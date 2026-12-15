@@ -1,4 +1,5 @@
 import { nextZoomLevel, zoomViewportToPoint } from '@repo/engine/geometry';
+import { getVisibleContentBounds } from '@repo/engine/scene';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -54,14 +55,21 @@ export function zoomTo100(binding?: CanvasStateBinding): void {
   zoomTo(1, binding);
 }
 
+/** Shift+1: frame what the page paints; hidden and clipped-away content does not count. */
 export function fitCanvas(
   session: CanvasSession | undefined = mainCanvasSession.read()?.session,
 ): void {
   if (session && !session.binding.isCurrent()) return;
   const ports = session?.binding.state ?? mainCanvasViewState;
-  focusNodes([...ports.scene.getState().getRootIds()], ports, session);
+  focusNodes(
+    [...ports.scene.getState().getRootIds()],
+    ports,
+    session,
+    getVisibleContentBounds,
+  );
 }
 
+/** Shift+2: frame the selected layers in full, hidden or clipped ones too. */
 export function fitSelection(
   session: CanvasSession | undefined = mainCanvasSession.read()?.session,
 ): void {

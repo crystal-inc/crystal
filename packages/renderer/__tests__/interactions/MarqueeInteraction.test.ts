@@ -169,6 +169,20 @@ describe('MarqueeInteraction: spatial-index-backed selection', () => {
     },
   );
 
+  it('never takes a locked layer or anything inside it', () => {
+    const { drag, graph } = hierarchy('frame');
+    graph.updateComponent('b', 'appearance', { locked: true });
+    expect(drag({ x: -10, y: -10, width: 300, height: 300 })).toEqual(
+      new Set(['a']),
+    );
+    // A locked frame keeps its children out of a marquee too.
+    graph.updateComponent('parent', 'appearance', { locked: true });
+    expect(drag({ x: 840, y: 40, width: 20, height: 20 })).toEqual(new Set());
+    expect(drag({ x: 790, y: -10, width: 220, height: 220 })).toEqual(
+      new Set(),
+    );
+  });
+
   it('partially selects childless nodes regardless of their click policy', () => {
     const leaves = NODE_TYPES.filter((type) => type !== 'slice').map(
       (type, index) => ({ type, x: 800 + index * 400 }),
@@ -1367,6 +1381,127 @@ describe('MarqueeInteraction: default pointing depth', () => {
       expect(f.drag({ x: 790, y: -10, width: 420, height: 420 })).toEqual(
         new Set(['workspace']),
       );
+    } finally {
+      f.marquee.destroy();
+      f.graph.destroy();
+    }
+  });
+});
+
+describe('MarqueeInteraction: Cmd/Ctrl-drag reaches nested layers', () => {
+  function nestedScene() {
+    return setup((graph) => {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 800, y: 0, width: 400, height: 400, rotation: 0 },
+        }),
+        id: 'workspace',
+      });
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+          }),
+          id: 'container',
+        },
+        'workspace',
+      );
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 20, y: 20, width: 40, height: 40, rotation: 0 },
+          }),
+          id: 'deep-child',
+        },
+        'container',
+      );
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 250, y: 250, width: 50, height: 50, rotation: 0 },
+          }),
+          id: 'other',
+        },
+        'workspace',
+      );
+    });
+  }
+
+  // The primary modifier is Cmd on Apple and Ctrl elsewhere; both are held so
+  // the fixture reads the same on every host.
+  const PRIMARY = { metaKey: true, ctrlKey: true };
+
+  /** One gesture; `held` lists, per move, whether the primary modifier is down. */
+  function drag(
+    f: ReturnType<typeof nestedScene>,
+    b: Bounds,
+    held: readonly boolean[] = [true],
+  ): Set<string> {
+    f.marquee.onPointerDown(
+      { shiftKey: false, ...PRIMARY } as PointerEvent,
+      { x: b.x, y: b.y },
+      f.rect,
+    );
+    held.forEach((primary, step) => {
+      const t = (step + 1) / held.length;
+      f.marquee.onPointerMove(
+        (primary ? PRIMARY : {}) as PointerEvent,
+        { x: b.x + b.width * t, y: b.y + b.height * t },
+        f.rect,
+      );
+    });
+    const selected = new Set(f.selectedIds);
+    f.marquee.onPointerUp({} as PointerEvent);
+    return selected;
+  }
+
+  it('selects the deepest touched layers at any depth', () => {
+    const f = nestedScene();
+    try {
+      // Container background and part of its child: the child, not the container.
+      expect(drag(f, { x: 840, y: 40, width: 50, height: 50 })).toEqual(
+        new Set(['deep-child']),
+      );
+      // Across the whole workspace: every leaf, none of their containers.
+      expect(drag(f, { x: 790, y: -10, width: 420, height: 420 })).toEqual(
+        new Set(['deep-child', 'other']),
+      );
+      // Only a container's own background: that container is the deepest hit.
+      expect(drag(f, { x: 840, y: 40, width: 15, height: 15 })).toEqual(
+        new Set(['container']),
+      );
+    } finally {
+      f.marquee.destroy();
+      f.graph.destroy();
+    }
+  });
+
+  it('skips hidden and locked layers', () => {
+    const f = nestedScene();
+    try {
+      f.graph.updateComponent('other', 'appearance', { visible: false });
+      f.graph.updateComponent('deep-child', 'appearance', { locked: true });
+      reconcileSpatialIndex(f.graph, f.spatialIndex, new Set(['__all__']));
+      expect(drag(f, { x: 790, y: -10, width: 420, height: 420 })).toEqual(
+        new Set(['container']),
+      );
+    } finally {
+      f.marquee.destroy();
+      f.graph.destroy();
+    }
+  });
+
+  it('follows the modifier while the marquee is drawn', () => {
+    const f = nestedScene();
+    try {
+      // Released before the last move: back to default depth, which takes the
+      // fully enclosed workspace as a whole.
+      expect(
+        drag(f, { x: 790, y: -10, width: 420, height: 420 }, [true, false]),
+      ).toEqual(new Set(['workspace']));
+      expect(
+        drag(f, { x: 790, y: -10, width: 420, height: 420 }, [false, true]),
+      ).toEqual(new Set(['deep-child', 'other']));
     } finally {
       f.marquee.destroy();
       f.graph.destroy();

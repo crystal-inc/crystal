@@ -1,6 +1,5 @@
 use super::consts::{
-    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA,
-    SNAP_GUIDE_RED, SNAP_RED,
+    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, HANDLE_PX, HOVER_STROKE_PX, SNAP_GUIDE_RED, SNAP_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::project::world_to_device;
@@ -286,23 +285,51 @@ fn rgba_color_unpacks_straight_alpha() {
     assert_eq!(c.b(), 0xFF);
 }
 
+/// An equal-spacing segment is part of the snap that found it, so it paints in
+/// the snap line's colour; an Option-hover measure keeps its own red. GPU-free:
+/// rasterize one of each as a crisp 1px row and read a pixel on each away from
+/// the `=` mark and the end ticks.
 #[test]
-fn equal_mark_lines_draw_magenta_others_red() {
-    // The per-line measurement color: equal-spacing markers are magenta, plain
-    // distance measures are red. Locks the B4 fidelity choice without needing a
-    // GPU (the golden covers the pixels).
-    let pick = |equal_mark: bool| {
-        if equal_mark {
-            MEASURE_MAGENTA
-        } else {
-            SNAP_RED
-        }
+fn equal_mark_lines_draw_in_the_snap_colour_and_measures_in_red() {
+    use crate::scene::chrome_state::ChromeMeasureLine;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+    let line = |y: f32, equal_mark: bool| ChromeMeasureLine {
+        x1: 4.0,
+        y1: y,
+        x2: 60.0,
+        y2: y,
+        start_tick: true,
+        end_tick: true,
+        equal_mark,
     };
-    assert_eq!(pick(true), 0xFFFF00FF, "equal mark → magenta");
-    assert_eq!(pick(false), 0xFFFF0000, "plain measure → red");
-    // Magenta is full red + full blue, no green: distinct from SNAP_RED.
-    let c = Color::from(MEASURE_MAGENTA);
-    assert_eq!((c.r(), c.g(), c.b(), c.a()), (0xFF, 0x00, 0xFF, 0xFF));
+    // Centred on a pixel row, so a 1px hairline covers that row fully.
+    let lines = [line(16.5, true), line(48.5, false)];
+    draw_measure_lines(surface.canvas(), &lines, &vp(1.0, 1.0), 1.0);
+
+    let image = surface.image_snapshot();
+    let pixel = |x: i32, y: i32| {
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::BGRA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
+        u32::from_le_bytes(px)
+    };
+    assert_eq!(pixel(14, 16), SNAP_GUIDE_RED, "equal mark → snap colour");
+    assert_eq!(pixel(14, 48), SNAP_RED, "Option measure → its own red");
+    assert_ne!(SNAP_GUIDE_RED, SNAP_RED);
 }
 
 /// The pen-creation rubber-band segment paints a selection-color line at the

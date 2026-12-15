@@ -1,7 +1,7 @@
 import type { ImageCrop } from '@repo/api-contracts';
 import { ImageCropDialog } from '@/shared/images/ImageCropDialog';
 import { useImageSource } from '@/shared/images/useImageSource';
-import type { AvatarUiState } from './mutations/useAvatarUpload';
+import type { AvatarUiState } from '@/shared/images/useAvatarUploadSession';
 
 export function AvatarPhotoEditor({
   state,

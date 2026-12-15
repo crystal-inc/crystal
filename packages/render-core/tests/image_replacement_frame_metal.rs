@@ -3,13 +3,11 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, OFFSET_BLENDMODE, OFFSET_FLAGS,
-    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
-    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
+    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, SECTION_BIT_IMAGE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+use render_core::testing::delta::{delta, image_section, upsert_record, CoreSpec};
 use skia_safe::{surfaces, Color, EncodedImageFormat, Paint, Rect};
 
 const WIDTH: i32 = 1024;
@@ -56,41 +54,20 @@ fn patterned_png() -> Vec<u8> {
         .to_vec()
 }
 
+/// An image node `size` square at `(x, 20)`.
+fn image_spec(id: u32, x: f32, size: f32) -> CoreSpec {
+    CoreSpec::boxed(id, 0, KIND_IMAGE, x, 20.0, size, size, SECTION_BIT_IMAGE)
+}
+
 fn image_record(id: u32, x: f32, size: f32) -> Vec<u8> {
     image_record_for_asset(id, x, size, 1)
 }
 
 fn image_record_for_asset(id: u32, x: f32, size: f32, asset: u32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_KIND] = KIND_IMAGE;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&20.0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&size.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&size.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-    let mut record = vec![OP_UPSERT, 0, 0, 0];
-    record.extend_from_slice(&((core.len() + 8) as u32).to_le_bytes());
-    record.extend_from_slice(&core);
-    record.extend_from_slice(&asset.to_le_bytes());
-    record.extend_from_slice(&[IMAGE_FIT_FILL, 0, 0, 0]);
-    record
-}
-
-fn delta(bulk: bool, records: &[Vec<u8>]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
-    for record in records {
-        bytes.extend_from_slice(record);
-    }
-    bytes
+    upsert_record(
+        &image_spec(id, x, size),
+        &image_section(asset, IMAGE_FIT_FILL),
+    )
 }
 
 /// Render until four Full frames in a row, letting each frame's image
@@ -364,24 +341,28 @@ fn an_image_user_discovered_after_upload_receives_the_resident_image() {
 }
 
 fn container_record(id: u32, parent: u32, kind: u8, x: f32, y: f32, variant: u32) -> Vec<u8> {
-    let mut record = image_record(id, x, 120.0);
-    record.truncate(8 + UPSERT_CORE_SIZE);
-    record[4..8].copy_from_slice(&(UPSERT_CORE_SIZE as u32).to_le_bytes());
-    let core = &mut record[8..];
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&0u16.to_le_bytes());
-    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&variant.to_le_bytes());
-    record
+    let spec = CoreSpec {
+        parent,
+        kind,
+        y,
+        section_mask: 0,
+        reserved: variant,
+        ..image_spec(id, x, 120.0)
+    };
+    upsert_record(&spec, &[])
 }
 
 #[test]
 fn image_replacement_refreshes_cached_outer_component_snapshots() {
     let mut state = make_state();
     state.register_asset(1, patterned_png());
-    let mut child = image_record(10, 0.0, 93.0);
-    child[8 + OFFSET_PARENT..8 + OFFSET_PARENT + 4].copy_from_slice(&2000u32.to_le_bytes());
+    let child = upsert_record(
+        &CoreSpec {
+            parent: 2000,
+            ..image_spec(10, 0.0, 93.0)
+        },
+        &image_section(1, IMAGE_FIT_FILL),
+    );
     let mut scene = vec![
         container_record(1000, 0, KIND_FRAME, 6000.0, 6000.0, 0),
         container_record(2000, 0, KIND_FRAME, 7000.0, 7000.0, 0),

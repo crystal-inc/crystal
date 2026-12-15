@@ -8,6 +8,7 @@ import {
 } from '@/features/auth/authorizedFetch';
 import type { RpcSessionAuthority } from '@/features/auth/authSession';
 import { env } from '@/env';
+import { readAuthErrorCode } from './readAuthErrorCode';
 
 export function createEmailChangeApi(
   session: RpcSessionAuthority,
@@ -23,17 +24,7 @@ export function createEmailChangeApi(
           body: JSON.stringify(emailChangeRequestSchema.parse(input)),
         },
       );
-      if (!response.ok) {
-        const body: unknown = await response.json();
-        const code =
-          body &&
-          typeof body === 'object' &&
-          'error' in body &&
-          typeof body.error === 'string'
-            ? body.error
-            : 'AUTH_EMAIL_CHANGE_FAILED';
-        throw new Error(code);
-      }
+      if (!response.ok) throw new Error(await readAuthErrorCode(response));
     },
   };
 }

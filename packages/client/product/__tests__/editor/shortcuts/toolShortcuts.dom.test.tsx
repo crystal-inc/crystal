@@ -117,6 +117,9 @@ describe('keyboard shortcuts: tool switching', () => {
         ['duplicate', ['frame'], `{${meta}>}d{/${meta}}`, 'd'],
         ['ungroup', ['group'], `{${meta}>}{Shift>}g{/Shift}{/${meta}}`, 'g'],
         ['remove AL', ['layout'], '{Alt>}{Shift>}a{/Shift}{/Alt}', 'a'],
+        ['hide', ['frame'], `{${meta}>}{Shift>}h{/Shift}{/${meta}}`, 'h'],
+        ['flip horizontal', ['frame'], '{Shift>}h{/Shift}', 'h'],
+        ['flip vertical', ['group', 'frame'], '{Shift>}v{/Shift}', 'v'],
         ['align', ['frame', 'second', 'third'], '{Alt>}a{/Alt}', 'a'],
         [
           'distribute',

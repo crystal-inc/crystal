@@ -17,37 +17,20 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    surfaces, AlphaType, Color, ColorType, EncodedImageFormat, ImageInfo,
-};
+use skia_safe::{surfaces, Color, EncodedImageFormat};
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_COVER, IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
-    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, OP_UPSERT, SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
+    IMAGE_FIT_COVER, IMAGE_FIT_FILL, KIND_IMAGE, SECTION_BIT_IMAGE,
 };
 use render_core::metrics::frame_metrics;
+use render_core::platform::metal::offscreen_pair;
+use render_core::render::InstantClock;
 use render_core::render::{Clock, RenderState, Viewport};
+use render_core::testing::delta::{bulk_header, core_bytes, image_section, write_upsert};
 
 const SURFACE: i32 = 512;
 /// Native pixel size of the test assets.
 const ASSET_PX: i32 = 200;
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
 
 /// A solid `ASSET_PX`-square PNG of one RGB color: a real decodable asset.
 fn solid_png(color: Color) -> Vec<u8> {
@@ -61,107 +44,31 @@ fn solid_png(color: Color) -> Vec<u8> {
         .to_vec()
 }
 
-/// The schema-generated CORE block for one image node.
+/// The CORE block for one image node.
 fn image_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_IMAGE;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-    core
-}
-
-/// The 8-byte IMAGE section (assetId u32 + fit u8 + pad×3).
-fn image_section(asset_id: u32) -> Vec<u8> {
-    image_section_fit(asset_id, IMAGE_FIT_FILL)
-}
-
-/// Same as `image_section` with an explicit fit byte (fill / contain / cover).
-fn image_section_fit(asset_id: u32, fit: u8) -> Vec<u8> {
-    let mut b = Vec::with_capacity(8);
-    b.extend_from_slice(&asset_id.to_le_bytes());
-    b.push(fit);
-    b.extend_from_slice(&[0u8; 3]);
-    b
+    core_bytes(id, 0, KIND_IMAGE, x, y, w, h, SECTION_BIT_IMAGE)
 }
 
 /// One UPSERT record (CORE + IMAGE section) appended to a BULK delta buffer
 /// under construction: the shared per-node building block the multi-node
 /// tests below use instead of the single-node `one_image_scene`.
 fn push_image_upsert(buf: &mut Vec<u8>, id: u32, x: f32, y: f32, w: f32, h: f32, section: Vec<u8>) {
-    let core = image_core(id, x, y, w, h);
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(&core);
-    buf.extend_from_slice(&section);
+    write_upsert(buf, &image_core(id, x, y, w, h), &section);
 }
 
-/// A BULK delta header (magic + version + `count` ops + BULK flag): the
-/// shared prefix every multi-node scene builder below writes before appending
-/// its own `push_image_upsert` calls.
-fn bulk_header(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    buf
-}
-
-/// A BULK delta with one image node at `(x, y)`, `w`×`h`, referencing `asset_id`.
+/// A BULK delta with one image node at `(x, y)`, `w`x`h`, referencing `asset_id`.
 fn one_image_scene(id: u32, x: f32, y: f32, w: f32, h: f32, asset_id: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-
-    let core = image_core(id, x, y, w, h);
-    let section = image_section(asset_id);
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(&core);
-    buf.extend_from_slice(&section);
-    buf
-}
-
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
+    let mut buf = bulk_header(1);
+    push_image_upsert(
+        &mut buf,
+        id,
+        x,
+        y,
+        w,
+        h,
+        image_section(asset_id, IMAGE_FIT_FILL),
     );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
+    buf
 }
 
 fn viewport() -> Viewport {
@@ -177,9 +84,7 @@ fn viewport() -> Viewport {
 /// One frame, then wait for the image preparation it queued (decodes and
 /// resamples run off the render thread), so the next frame finds it ready.
 fn render_once(state: &mut RenderState) {
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(16.0, &clock);
     render_core::testing::await_image_preparation(state);
 }
@@ -190,7 +95,7 @@ fn render_once(state: &mut RenderState) {
 /// lower (no mip chain).
 #[test]
 fn mipmap_gate_mips_downscaled_and_not_at_native() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("mipmap_gate: no system-default Metal device, skipping");
         return;
     };
@@ -211,7 +116,7 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
     );
 
     // ── at/above native: a fresh state with the asset drawn into a 300×300 box.
-    let Some((ctx2, screen2)) = make_metal() else {
+    let Some((ctx2, screen2)) = offscreen_pair(SURFACE, SURFACE) else {
         return;
     };
     let mut state2 = RenderState::new(ctx2, screen2, viewport());
@@ -261,7 +166,7 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
 /// which takes it with no decode of its own, and no later frame decodes again.
 #[test]
 fn placeholder_first_frame_then_real_image_pops_next_frame() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("placeholder_pop: no system-default Metal device, skipping");
         return;
     };
@@ -337,7 +242,7 @@ fn solid_rgba(color: Color) -> (Vec<u8>, u32, u32) {
 /// the node's tiles actually re-raster.
 #[test]
 fn rgba_asset_registered_after_paint_pops_same_frame_without_scroll() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("rgba_post_paint_pop: no system-default Metal device, skipping");
         return;
     };
@@ -389,7 +294,7 @@ fn rgba_asset_registered_after_paint_pops_same_frame_without_scroll() {
 /// well below native AND the image VRAM is a fraction of a full-size upload.
 #[test]
 fn upload_downscales_a_large_asset_to_its_small_footprint() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("footprint_downscale: no system-default Metal device, skipping");
         return;
     };
@@ -444,7 +349,7 @@ fn upload_downscales_a_large_asset_to_its_small_footprint() {
 /// frames.
 #[test]
 fn per_frame_image_uploads_are_capped_by_the_budget() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("upload_timeslice: no system-default Metal device, skipping");
         return;
     };
@@ -454,23 +359,22 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
     // Pack MANY small images all inside the viewport so every one is visible the
     // first frame → all need a first upload at once (the batch the budget spreads).
     const N: u32 = 30;
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&render_core::delta::generated_layout_v2::DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&N.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let mut buf = bulk_header(N);
     for i in 0..N {
         let id = i + 1;
         // A grid inside the 512² viewport: 6 cols × 5 rows of 40px boxes.
         let col = (i % 6) as f32;
         let row = (i / 6) as f32;
-        let core = image_core(id, col * 60.0 + 5.0, row * 60.0 + 5.0, 40.0, 40.0);
-        let section = image_section(id);
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&section);
+        let (x, y) = (col * 60.0 + 5.0, row * 60.0 + 5.0);
+        push_image_upsert(
+            &mut buf,
+            id,
+            x,
+            y,
+            40.0,
+            40.0,
+            image_section(id, IMAGE_FIT_FILL),
+        );
         // Distinct color per asset so they're real distinct textures.
         state.register_asset(id, solid_png(Color::from_rgb((10 + i * 5) as u8, 180, 60)));
     }
@@ -524,7 +428,7 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
 /// MIN for the mip decision, so ANY downscaling referencing node wins.
 #[test]
 fn mipmap_gate_uses_any_downscaling_referencing_node_not_the_largest() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("shared_asset_mipmap: no system-default Metal device, skipping");
         return;
     };
@@ -536,8 +440,24 @@ fn mipmap_gate_uses_any_downscaling_referencing_node_not_the_largest() {
     //   thumbnail: 40×40 box   → downscale.
     state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
     let mut buf = bulk_header(2);
-    push_image_upsert(&mut buf, 10, 20.0, 20.0, 300.0, 300.0, image_section(1));
-    push_image_upsert(&mut buf, 11, 340.0, 20.0, 40.0, 40.0, image_section(1));
+    push_image_upsert(
+        &mut buf,
+        10,
+        20.0,
+        20.0,
+        300.0,
+        300.0,
+        image_section(1, IMAGE_FIT_FILL),
+    );
+    push_image_upsert(
+        &mut buf,
+        11,
+        340.0,
+        20.0,
+        40.0,
+        40.0,
+        image_section(1, IMAGE_FIT_FILL),
+    );
     state.apply_deltas(&buf);
 
     // Frame 1 defers the first decode (placeholder); frame 2 decodes + uploads
@@ -560,7 +480,7 @@ fn mipmap_gate_uses_any_downscaling_referencing_node_not_the_largest() {
 /// region that's actually sampled at ~200px tall.
 #[test]
 fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("cover_footprint: no system-default Metal device, skipping");
         return;
     };
@@ -586,7 +506,7 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
         20.0,
         200.0,
         25.0,
-        image_section_fit(1, IMAGE_FIT_COVER),
+        image_section(1, IMAGE_FIT_COVER),
     );
     state.apply_deltas(&buf);
 
@@ -668,7 +588,7 @@ impl Clock for StepClock {
 /// Nothing is permanently lost.
 #[test]
 fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("decode_budget: no system-default Metal device, skipping");
         return;
     };
@@ -689,7 +609,7 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
             (i / 8) as f32 * 4.0,
             4.0,
             4.0,
-            image_section(i + 1),
+            image_section(i + 1, IMAGE_FIT_FILL),
         );
     }
     state.apply_deltas(&buf);
@@ -741,7 +661,7 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
 /// and moving the view at the same zoom uploads nothing.
 #[test]
 fn a_settled_zoom_uploads_the_image_once_at_its_footprint() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("settled_zoom_upload: no system-default Metal device, skipping");
         return;
     };
@@ -787,7 +707,7 @@ fn a_settled_zoom_uploads_the_image_once_at_its_footprint() {
 /// old texture and baked again when the new one arrives.
 #[test]
 fn a_settled_zoom_bakes_the_image_tiles_once_with_the_new_texture() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("settled_zoom_once: no system-default Metal device, skipping");
         return;
     };
@@ -799,9 +719,7 @@ fn a_settled_zoom_bakes_the_image_tiles_once_with_the_new_texture() {
         render_once(&mut state);
     }
     state.set_viewport(0.0, 0.0, 0.5, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     // (tiles painted, image uploads, image tiles held) per frame.
     let mut frames = Vec::new();
     for _ in 0..12 {

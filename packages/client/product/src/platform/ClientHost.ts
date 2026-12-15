@@ -696,10 +696,14 @@ export interface ClientHost {
    */
   renderDetached?: import('../features/detached-render/detachedRenderJob').RenderDetachedOffThread;
   retainDetachedRender?(): () => void;
-  /** Measure the supplied design off the interaction thread when the host can reproduce its metrics. */
+  /**
+   * Measure the supplied design off the interaction thread when the host can reproduce its
+   * metrics: the canvas's (`provider`), or with no canvas open (`null`, a file worked on in
+   * the background) the faces `loadFonts` answers. `null` when it cannot.
+   */
   measureAgentGeometry?(
     request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,
-    provider: TextLayoutMetricsProvider,
+    provider: TextLayoutMetricsProvider | null,
     loadFonts: (
       usages: readonly UsedFontUsage[],
       signal: AbortSignal,

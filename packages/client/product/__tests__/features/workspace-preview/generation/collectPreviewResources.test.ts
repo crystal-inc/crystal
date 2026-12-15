@@ -323,20 +323,40 @@ describe('collectPreviewResources', () => {
     ).resolves.toEqual({ images: [], fonts: [] });
   });
 
-  it('refuses a clone carrying two different binaries for one tuple', async () => {
-    await expect(
-      collectPreviewResources(
-        {
-          loadImage: async () => null,
-          getFonts: () => [
-            { id: 'a', ...INTER, bytes: new Uint8Array([1]) },
-            { id: 'b', ...INTER, bytes: new Uint8Array([2]) },
-          ],
-        },
+  it('draws with the face whose bytes are the weight when another is stored under it too', async () => {
+    // As earlier native builds left files: a static SemiBold registered for
+    // every weight its text used, stored as "Inter 400" beside the real
+    // Regular. The thumbnail used to be refused for the pair.
+    const semiBold = syntheticFontFace({ weightClass: 600, marker: 6 });
+    const regular = syntheticFontFace({ weightClass: 400, marker: 4 });
+    const result = await collectPreviewResources(
+      {
+        loadImage: async () => null,
+        getFonts: () => [
+          { id: 'native-font:semibold-as-400', ...INTER, bytes: semiBold },
+          { id: 'native-font:regular', ...INTER, bytes: regular },
+        ],
+      },
+      pageWithText(INTER),
+      fontSource(),
+    );
+    expect(result.fonts).toEqual([{ ...INTER, bytes: regular }]);
+  });
+
+  it('picks one of two different binaries for one tuple, whatever their stored order', async () => {
+    const a = { id: 'a', ...INTER, bytes: new Uint8Array([1]) };
+    const b = { id: 'b', ...INTER, bytes: new Uint8Array([2]) };
+    for (const fonts of [
+      [a, b],
+      [b, a],
+    ]) {
+      const result = await collectPreviewResources(
+        { loadImage: async () => null, getFonts: () => fonts },
         pageWithText(INTER),
         fontSource(),
-      ),
-    ).rejects.toThrow('conflicting font resources');
+      );
+      expect(result.fonts).toEqual([{ ...INTER, bytes: a.bytes }]);
+    }
   });
 });
 it('retains distinct embedded unicode subsets in reopened native previews', async () => {

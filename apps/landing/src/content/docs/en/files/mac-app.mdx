@@ -23,22 +23,11 @@ There is no Windows version yet.
 
 If you sign in with a provider account, Crystal opens your browser to finish signing in, then brings you back to the app.
 
-## Local files and cloud files
+## Where your files are kept
 
-Crystal can keep two kinds of files:
+Crystal is a local app. Your files live in a library on your Mac, open without a connection, and are not stored on Crystal's servers or shared with anyone. They save as you work; there is no Save command. See [Files and pages](/docs/files/files-and-pages).
 
-| Kind       | Where it lives                                    | Works offline              | Shared with others   |
-| ---------- | ------------------------------------------------- | -------------------------- | -------------------- |
-| Local file | In a library on your Mac                          | Yes                        | No                   |
-| Cloud file | On Crystal's servers, in your Drafts and projects | Needs a connection to open | Yes, with **Share…** |
-
-When your account has cloud files, the dashboard sidebar shows **On this device** to switch to your local library. From the local library, **Cloud projects** takes you back. Each side has its own Drafts and projects, and **New file** and **Import** create files on the side you are looking at.
-
-Both kinds save as you work. There is no Save command; see [Files and pages](/docs/files/files-and-pages).
-
-## Where local files are kept
-
-Local files are stored on your Mac in Crystal's application data folder, not in a browser cache. Each edit is written to disk as you make it, and Crystal keeps verified recovery copies of the library alongside it.
+The library is stored on your Mac in Crystal's application data folder, not in a browser cache. Each edit is written to disk as you make it, and Crystal keeps verified recovery copies of the library alongside it.
 
 Signing out, clearing Crystal's caches or uninstalling the app does not delete the library. Nothing protects against losing the disk itself or deleting that folder by hand, so for important work keep a separate copy as well: export the file as a `.crystal` file; see [Export](/docs/files/export).
 
@@ -46,9 +35,9 @@ To open a `.crystal` file in Crystal, import it from the dashboard with **Import
 
 ## Working offline
 
-If Crystal can't reach its servers when it starts, it opens the local library you used last, with the message "Opening local files…". You can open, edit and create local files as usual. Cloud files open again once the connection is back.
+If Crystal can't reach its servers when it starts, it opens the local library you used last, with the message "Opening local files…". You can open, edit and create files as usual.
 
-**Import from web** also works for local files: the page is captured by Crystal on your Mac.
+**Import from web** captures the page with Crystal on your Mac.
 
 ## Updates
 
@@ -56,7 +45,7 @@ Crystal checks for new versions on its own and downloads them in the background.
 
 ## The built-in agent
 
-The agent in the Mac app works on your files through Claude Code or Codex running on your Mac, signed in with your own Claude or ChatGPT plan. Crystal installs and prepares what the agent needs in the background. When you work on a local file, its content stays on your Mac. See [The built-in agent](/docs/agents/built-in-agent), or [Connect your own agent](/docs/agents/connect-your-agent) to use Claude Code, Cursor or another MCP client.
+The agent in the Mac app works on your files through Claude Code or Codex running on your Mac, signed in with your own Claude or ChatGPT plan. Crystal installs and prepares what the agent needs in the background. Your file's content stays on your Mac. See [The built-in agent](/docs/agents/built-in-agent), or [Connect your own agent](/docs/agents/connect-your-agent) to use Claude Code, Cursor or another MCP client.
 
 ## Troubleshooting
 
@@ -81,10 +70,6 @@ Crystal leaves your original files as they were. Try again, and restart Crystal 
 ### "Couldn't restart. Close and reopen the app to update."
 
 **Restart now** could not relaunch Crystal. Quit Crystal and open it again; the update is applied when it starts.
-
-### A cloud file says "Can't reach the server"
-
-Cloud files need a connection to open. Crystal keeps trying; click **Retry connection** to try again straight away. Local files are not affected.
 
 <Callout kind='tip' title='Back up what matters'>
   The local library survives sign-outs and reinstalls, but not a lost disk.

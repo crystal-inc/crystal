@@ -25,5 +25,6 @@ export {
   type RoundTripStage,
 } from './fidelityMatrix';
 export { bindImageNodeAssets } from './bindImageNodeAssets';
+export { importedPageNodes } from './importedPageNodes';
 
 export { stagePaintImageAssets } from './stagePaintImageAssets';

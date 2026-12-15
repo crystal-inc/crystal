@@ -343,6 +343,7 @@ export function createWorkspaceDocumentService(
   const service: WorkspaceDocumentService = {
     hostedLifecycle,
     lifetime: options.lifetime,
+    ...(options.localAgent ? { localAgent: options.localAgent } : {}),
     captureHosted,
     reference(workspaceId, origin) {
       if (origin) return parseWorkspaceRef({ workspaceId, origin });

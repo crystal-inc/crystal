@@ -21,7 +21,6 @@ import {
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
 import {
-  isValidInstanceParent,
   nodeSceneTarget,
   setInstancePropertyOverride,
   type SceneGraph,
@@ -98,8 +97,6 @@ export function createInstanceSync(
       variantId,
     });
 
-    // Instances must not parent into component sets, components, or anything
-    // descended from a component: would create a self-reference cycle.
     instance.name = reservedName ?? setNode.name;
     if (reservedName !== undefined) {
       instance.components.instanceOverrides = {
@@ -113,10 +110,10 @@ export function createInstanceSync(
         ),
       };
     }
+    // The placement takes the parent rule every reparent takes: an instance
+    // may sit inside another component, never inside its own set (a cycle).
     insertAtWorldPoint(graph, instance, input.position.x, input.position.y, {
       preserveName: reservedName !== undefined,
-      parentPredicate: (parent) =>
-        isValidInstanceParent(parent, (id) => graph.getNode(id)),
     });
 
     // Rotation is copied only at creation. Map the initial world pose into

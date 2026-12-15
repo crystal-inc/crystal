@@ -1,11 +1,13 @@
 import type { CanvasSession } from '../workspace/canvasSession';
 import { reorderLayersFromSelection } from '../operations/interactive/reorderLayersFromSelection';
 import type { ToolId } from '@/features/editor/core/types/tools';
-import type { ModifierKey } from '@/shared/utils/keyboard';
+import type { ModifierKey } from '@repo/shared';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
+import { flipFromSelection } from '@/features/editor/core/operations/interactive/flipFromSelection';
+import { toggleAppearanceFromSelection } from '@/features/editor/core/operations/interactive/toggleAppearanceFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import {
   addAutoLayoutFromSelection,
@@ -19,8 +21,13 @@ export interface Shortcut {
   subTool?: string;
   onSelect?: (canvas?: CanvasSession) => void;
   action?: boolean;
-  /** Actions edit the selection unless explicitly document-scoped (e.g. importing an image). */
-  scope?: 'document';
+  /**
+   * Actions edit the selection unless explicitly document-scoped (e.g.
+   * importing an image). `selection-lock` edits only the selection's lock, so
+   * a locked selection still admits it: a lock refuses every edit but its own
+   * removal.
+   */
+  scope?: 'document' | 'selection-lock';
 }
 
 /**
@@ -34,6 +41,12 @@ export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
 export const DUPLICATE_SHORTCUT_ID = 'duplicate';
 export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
 export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
+export const TOGGLE_VISIBILITY_SHORTCUT_ID = 'toggle-visibility';
+export const TOGGLE_LOCK_SHORTCUT_ID = 'toggle-lock';
+export const FLIP_SHORTCUT_IDS = {
+  horizontal: 'flip-horizontal',
+  vertical: 'flip-vertical',
+} as const;
 
 export const LAYER_ORDER_SHORTCUT_IDS = {
   front: 'bring-to-front',
@@ -180,6 +193,42 @@ export const SHORTCUTS: Shortcut[] = [
     tool: 'move',
     subTool: DETACH_INSTANCE_SHORTCUT_ID,
     onSelect: detachInstanceFromSelection,
+    action: true,
+  },
+  // Show/hide and flip keys. Exact modifier matching keeps them apart
+  // from H (Hand), V (Move), Alt+H/V (align) and Cmd+Alt+H/V (distribute).
+  {
+    key: 'h',
+    modifiers: ['ctrl', 'shift'],
+    tool: 'move',
+    subTool: TOGGLE_VISIBILITY_SHORTCUT_ID,
+    onSelect: (canvas) => void toggleAppearanceFromSelection('visible', canvas),
+    action: true,
+  },
+  // Shift+L alone draws an arrow; with Cmd/Ctrl it locks or unlocks.
+  {
+    key: 'l',
+    modifiers: ['ctrl', 'shift'],
+    tool: 'move',
+    subTool: TOGGLE_LOCK_SHORTCUT_ID,
+    onSelect: (canvas) => void toggleAppearanceFromSelection('locked', canvas),
+    action: true,
+    scope: 'selection-lock',
+  },
+  {
+    key: 'h',
+    modifiers: ['shift'],
+    tool: 'move',
+    subTool: FLIP_SHORTCUT_IDS.horizontal,
+    onSelect: (canvas) => void flipFromSelection('horizontal', canvas),
+    action: true,
+  },
+  {
+    key: 'v',
+    modifiers: ['shift'],
+    tool: 'move',
+    subTool: FLIP_SHORTCUT_IDS.vertical,
+    onSelect: (canvas) => void flipFromSelection('vertical', canvas),
     action: true,
   },
 ];

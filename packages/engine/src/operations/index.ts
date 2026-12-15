@@ -5,6 +5,7 @@ export {
   type NodeNameAssigner,
 } from './assignNumberedNodeNames';
 export { moveNodePreservingWorldPosition } from './moveNode';
+export { fixFillOutsideAutoLayout } from './fixFillOutsideAutoLayout';
 export { wrapInContainer } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
 export {
@@ -14,9 +15,11 @@ export {
 } from './combineNodesAsPath';
 export { pruneEmptyAncestors } from './pruneEmptyAncestors';
 export {
+  absorbAfterPlacing,
   absorbOverlappingNodes,
   maybeAbsorbAfterPlace,
   prepareSiblingAbsorption,
+  prepareSiblingAbsorptions,
 } from './absorbOverlappingNodes';
 export {
   prepareContainedSiblingCapture,
@@ -54,15 +57,25 @@ export {
 } from './insertionPointAfter';
 export {
   insertAtWorldPoint,
+  resolveWorldPointPlacement,
   type InsertAtWorldPointOptions,
 } from './insertAtWorldPoint';
 export {
   alignNodes,
+  canAlignNodes,
+  alignStatus,
+  type AlignStatus,
+  type AlignTarget,
   type AlignDelta,
   type AlignAxis,
   type AlignAnchor,
 } from './alignNodes';
-export { distributeNodes, type DistributeDelta } from './distributeNodes';
+export {
+  distributeNodes,
+  canDistributeNodes,
+  type DistributeDelta,
+} from './distributeNodes';
+export { resolveAlignmentSet } from './resolveAlignmentSet';
 export {
   detachInstanceInPlace,
   materializeInstanceRoot,

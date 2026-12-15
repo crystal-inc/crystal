@@ -86,16 +86,18 @@ interface StagedBase {
    * node (`defId` = the property's stable host key). NOT a settable field (it has
    * no create-config route): a dedicated emit method, so it lives on the handle
    * for the façade's `setProperties`/`setVariantProperty` to call. The op is ALWAYS
-   * staged here; whether the TARGET is a valid carrier is a HOST-adapter decision at
-   * commit: only an instance carries these properties, so figma / crystal reject a
-   * non-instance target with a typed `Unavailable`, and penpot rejects typed props
-   * outright (penpot#7518). It is NEVER a silent no-op at the host.
+   * staged here; whether the TARGET can take it is a HOST-adapter decision at
+   * commit. Crystal skips a write the instance cannot take (a property its
+   * component lacks, a value of the wrong type, a non-instance target) with a
+   * `componentProperty` degrade warning and lands the rest of the action; figma
+   * rejects a non-instance target with a typed `Unavailable`, and penpot rejects
+   * typed props outright (penpot#7518). It is NEVER a silent no-op at the host.
    */
   setComponentProperty(defId: string, value: string | boolean): void;
   setPrivatePluginData(key: string, value: string): void;
   setSharedPluginData(namespace: string, key: string, value: string): void;
-  /** Component/variant property values written in the current recorder action. */
-  componentPropertyWrites(): ReadonlyMap<string, string | boolean>;
+  /** Component/variant property writes in action order, including repeated writes. */
+  componentPropertyWrites(): readonly (readonly [string, string | boolean])[];
   /** Whether this field has been written in the current recorder action. */
   isStaged(field: string): boolean;
   remove(): void;
@@ -205,7 +207,7 @@ export function createRecorder(
   const ops: Operation[] = [];
   const buffers = new Map<NodeId, Buffer>();
   const written = new Map<NodeId, Set<string>>();
-  const componentWrites = new Map<NodeId, Map<string, string | boolean>>();
+  const componentWrites = new Map<NodeId, [string, string | boolean][]>();
   const revocers: Array<() => void> = [];
   const valid = configFields();
 
@@ -249,8 +251,8 @@ export function createRecorder(
           return (defId: string, value: string | boolean): void => {
             ops.push(componentPropertyOp(id, defId, value));
             let values = componentWrites.get(id);
-            if (!values) componentWrites.set(id, (values = new Map()));
-            values.set(defId, value);
+            if (!values) componentWrites.set(id, (values = []));
+            values.push([defId, value]);
           };
         }
         if (prop === 'setPrivatePluginData') {
@@ -264,8 +266,7 @@ export function createRecorder(
           };
         }
         if (prop === 'componentPropertyWrites') {
-          return (): ReadonlyMap<string, string | boolean> =>
-            componentWrites.get(id) ?? new Map();
+          return () => componentWrites.get(id) ?? [];
         }
         if (prop === 'isStaged') {
           return (field: string): boolean =>

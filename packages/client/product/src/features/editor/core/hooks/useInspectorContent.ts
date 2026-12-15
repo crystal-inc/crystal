@@ -16,6 +16,7 @@ import { useActiveTool } from './useTool';
  *
  *   - 'path': a path is being edited (selection properties plus
  *                       vertex controls)
+ *   - 'drawing': the Pen or Pencil stroke, including a live draft
  *   - 'frame-presets': the frame tool is active AND on its Frame sub-tool
  *                       (preset sizes)
  *   - 'selection': one or more nodes selected (settled, not a pending
@@ -38,7 +39,7 @@ import { useActiveTool } from './useTool';
  * whether the Frame tool is the one in hand.
  */
 export type InspectorContent =
-  'path' | 'frame-presets' | 'selection' | 'default';
+  'path' | 'drawing' | 'frame-presets' | 'selection' | 'default';
 
 export function useInspectorContent(): InspectorContent {
   const canvas = useSharedInspectorSession();
@@ -60,6 +61,7 @@ export function useInspectorContent(): InspectorContent {
     activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame';
 
   if (editingPathId) return 'path';
+  if (activeTool === 'pen') return 'drawing';
   if (frameToolActive && !authoredCreationActive) return 'frame-presets';
   if (selection.targets.size > 0) return 'selection';
   return 'default';

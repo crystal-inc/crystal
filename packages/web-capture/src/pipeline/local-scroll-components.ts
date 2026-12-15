@@ -3,7 +3,7 @@ import {
   CaptureControlChangedPageError,
   type CaptureHost,
 } from '../capture-host';
-import { parseColor } from '../css-paints';
+import { cssToRgba } from '@repo/paint';
 
 type ScrollFacts = NonNullable<
   NonNullable<WebImportLayerNode['interaction']>['scrollContainer']
@@ -578,8 +578,8 @@ export async function observeLocalScrollComponentScope(
             sourceKey: key,
             states: values.map((value) => ({
               index: value.index,
-              ...(background && parseColor(value.background)
-                ? { backgroundColor: parseColor(value.background) }
+              ...(background && cssToRgba(value.background)
+                ? { backgroundColor: cssToRgba(value.background) }
                 : {}),
               ...(opacity ? { opacity: value.opacity } : {}),
             })),

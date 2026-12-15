@@ -1,4 +1,4 @@
-import { isInputOwnedEvent } from '@repo/shared';
+import { isInputOwnedEvent, matchesShortcut } from '@repo/shared';
 import { isSceneSelectionEditable } from '../selection/selectionEditDecision';
 import { readCanvasSelectionOperation } from '../operations/interactive/canvasSelectionOperation';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
@@ -6,7 +6,7 @@ import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useCallback, useRef } from 'react';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { SHORTCUTS } from '@/features/editor/core/constants';
-import { matchesShortcut, isApplePlatform } from '@/shared/utils/keyboard';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import { startSelectedFillSampling } from '../eyedropper/startSelectedFillSampling';
 import { hasColorSamplingShortcutScope } from '../eyedropper/colorSamplingShortcutScope';
 import { useActiveTool } from './useTool';
@@ -63,13 +63,7 @@ export function useToolShortcuts() {
     useCallback(
       (e: KeyboardEvent) => {
         if (isInputOwnedEvent(e) || e.repeat || e.isComposing) return;
-        if (
-          e.key.toLowerCase() === 'i' &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          !e.altKey &&
-          !e.shiftKey
-        ) {
+        if (matchesShortcut(e, { key: 'i' })) {
           e.preventDefault();
           if (!hasColorSamplingShortcutScope()) sample();
           return;
@@ -84,7 +78,11 @@ export function useToolShortcuts() {
             const source = readCanvasSelectionOperation(canvas);
             if (
               !source ||
-              !isSceneSelectionEditable(source.selection, source.context)
+              !isSceneSelectionEditable(
+                source.selection,
+                source.context,
+                match.scope === 'selection-lock' ? 'admit' : 'refuse',
+              )
             )
               return;
           }

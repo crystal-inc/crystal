@@ -1,5 +1,5 @@
-import { parse, rgb } from 'culori';
 import type { RGBA } from '../types/rgba';
+import { parseColorString } from './parse';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const round255 = (v: number) => Math.round(clamp01(v) * 255);
@@ -10,7 +10,7 @@ export function rgbaToCss(rgba: RGBA): string {
 
 /** Parses any CSS color string into a packed `0xRRGGBB` integer. */
 export function cssToRgb24(raw: string): number {
-  const parsed = rgb(parse(raw));
+  const parsed = parseColorString(raw);
   if (!parsed) return 0x000000;
   return (
     (round255(parsed.r ?? 0) << 16) |
@@ -28,7 +28,7 @@ export function cssToRgb24(raw: string): number {
  * unparseable string is opaque black.
  */
 export function cssToRgba32(raw: string): number {
-  const parsed = rgb(parse(raw));
+  const parsed = parseColorString(raw);
   if (!parsed) return 0x000000ff;
   return (
     ((round255(parsed.r ?? 0) << 24) |

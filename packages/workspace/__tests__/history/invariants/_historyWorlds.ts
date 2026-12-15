@@ -149,15 +149,11 @@ function createdItems(transaction: Y.Transaction): Y.Item[] {
 }
 
 /**
- * Watch the Yjs world for the two `Y.UndoManager` defects the history
- * manager deliberately does not share:
- *
- * 1. A peer wrote into an entity this document had removed, and undo later
- *    restored that entity: Yjs refuses to restore every key the peer touched,
- *    leaving the entity without them (a node without `transform:x`).
- * 2. Undo restored a key of an entity removed in the same entry, anchoring the
- *    restored value to the old incarnation: the update does not converge;
- *    every peer, this one included after the next sync, loses the value.
+ * Watch the Yjs world for the `Y.UndoManager` defect the history manager
+ * deliberately does not share: a peer wrote into an entity this document had
+ * removed, and undo later restored that entity: Yjs refuses to restore every
+ * key the peer touched, leaving the entity without them (a node without
+ * `transform:x`).
  */
 function watchYjsDefects(world: World): void {
   const tainted = new Set<Y.Item>();
@@ -172,14 +168,6 @@ function watchYjsDefects(world: World): void {
         !Y.isDeleted(transaction.deleteSet, parent.id)
       )
         tainted.add(parent);
-      if (
-        fromUndo &&
-        item.parentSub !== null &&
-        item.left !== null &&
-        item.left.parent !== item.parent
-      )
-        world.yjsDefect.current ??=
-          'undo anchored a value to a removed incarnation';
     }
     if (fromUndo)
       for (const item of tainted)

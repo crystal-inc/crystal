@@ -268,7 +268,7 @@ it('keeps one-axis and combined indentation and spacing in editable paragraph CS
     'p',
     {
       style:
-        'margin:0;margin-bottom:16px;width:calc(100% + 0.015625px);margin-left:0px',
+        'margin:0;margin-top:16px;width:calc(100% + 0.015625px);margin-left:0px',
     },
     0,
   ]);
@@ -280,7 +280,7 @@ it('keeps one-axis and combined indentation and spacing in editable paragraph CS
     }),
   ).toEqual([
     'p',
-    { style: 'margin:0;text-align:justify;text-indent:12px;margin-bottom:8px' },
+    { style: 'margin:0;text-align:justify;text-indent:12px;margin-top:8px' },
     0,
   ]);
 });

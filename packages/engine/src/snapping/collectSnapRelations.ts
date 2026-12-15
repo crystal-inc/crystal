@@ -19,6 +19,8 @@ export function collectSnapRelations(
   const lines = new Map<string, SnapLine>();
   const contactsFor = createSnapContactCollector(bounds);
   for (const match of decision.matches) {
+    // An equal gap aligns no edge; its marks come from `computeEqualSpacing`.
+    if (match.equalSpacing) continue;
     const target = byId.get(match.sourceId);
     if (!target) continue;
     const points = getSnapPoints(target.bounds);

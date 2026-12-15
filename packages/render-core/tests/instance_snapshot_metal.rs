@@ -25,42 +25,22 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
-};
-
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_FRAME, KIND_INSTANCE, KIND_RECT, KIND_TEXT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
-    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_SOLID, REMOVE_SIZE,
-    SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
+    KIND_FRAME, KIND_INSTANCE, KIND_RECT, KIND_TEXT, SECTION_BIT_COMPONENT_PROPS,
+    SECTION_BIT_FILLS, SECTION_BIT_TEXT,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::platform::metal::offscreen_pair;
+use render_core::render::InstantClock;
+use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{
+    bulk_header, header, solid_fills, write_remove, write_upsert, CoreSpec,
+};
 
 /// Offscreen surface size (device px). Holds the variant + both instances at the
 /// origin so they're visible (the bake gate is visible-only).
 const SURFACE: i32 = 1024;
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
 
 /// The schema-generated CORE block for one node. `reserved` carries the interned variant id
 /// for `KIND_INSTANCE` (0 otherwise).
@@ -76,51 +56,11 @@ fn core_bytes(
     mask: u16,
     reserved: u32,
 ) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&reserved.to_le_bytes());
-    core
-}
-
-/// One FILL item with a solid paint, count-prefixed.
-fn fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(1); // visible
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-/// Append one UPSERT record (tag + CORE + sections) to `buf`.
-fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]); // pad
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-fn bulk_header(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    buf
+    CoreSpec {
+        reserved,
+        ..CoreSpec::boxed(id, parent, kind, x, y, w, h, mask)
+    }
+    .bytes()
 }
 
 const GREEN: u32 = 0x33CC66FF;
@@ -144,12 +84,12 @@ fn variant_with_two_instances() -> Vec<u8> {
     write_upsert(
         &mut buf,
         &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     write_upsert(
         &mut buf,
         &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
-        &fills_section(MAGENTA),
+        &solid_fills(MAGENTA),
     );
     // Two instances of variant 10 (reserved = 10), apart.
     write_upsert(
@@ -174,11 +114,7 @@ fn variant_with_two_instances() -> Vec<u8> {
 /// a content change in the variant SUBTREE, which must invalidate variant 10's
 /// snapshot so the next render re-bakes it.
 fn recolor_variant_child() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes()); // 1 record
-    buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
+    let mut buf = header(1, 0); // one incremental record
     write_upsert(
         &mut buf,
         &core_bytes(
@@ -192,28 +128,16 @@ fn recolor_variant_child() -> Vec<u8> {
             SECTION_BIT_FILLS,
             0,
         ),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     buf
-}
-
-/// Append one OP_REMOVE record (tag + id): the dirty-pull delete path.
-fn write_remove(buf: &mut Vec<u8>, id: u32) {
-    buf.push(OP_REMOVE);
-    buf.extend_from_slice(&[0u8; 3]); // pad
-    buf.extend_from_slice(&(REMOVE_SIZE as u32).to_le_bytes());
-    buf.extend_from_slice(&id.to_le_bytes());
 }
 
 /// An INCREMENTAL delta REMOVING the variant's magenta child (id 11): deleting
 /// content inside a variant, which must invalidate variant 10's snapshot AND repaint
 /// its instances.
 fn remove_variant_child() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes()); // 1 record
-    buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
+    let mut buf = header(1, 0); // one incremental record
     write_remove(&mut buf, 11);
     buf
 }
@@ -236,12 +160,12 @@ fn variant_with_distant_instance() -> Vec<u8> {
     write_upsert(
         &mut buf,
         &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     write_upsert(
         &mut buf,
         &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
-        &fills_section(MAGENTA),
+        &solid_fills(MAGENTA),
     );
     write_upsert(
         &mut buf,
@@ -251,43 +175,12 @@ fn variant_with_distant_instance() -> Vec<u8> {
     buf
 }
 
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
 /// Render once at the given scale, holding it fixed long enough to SETTLE so the
 /// debounced bake step is the band of `scale` (the snapshot pre-pass bakes only on
 /// a settled band). `SETTLE_FRAMES` is 4, so we drive a few identical viewport +
 /// render passes to cross the settle threshold and trigger the band re-tile.
 fn render_settled(state: &mut RenderState, scale: f32) {
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     for _ in 0..8 {
         state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
         state.render(1000.0, &clock);
@@ -296,7 +189,7 @@ fn render_settled(state: &mut RenderState, scale: f32) {
 
 #[test]
 fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance_snapshot: no system-default Metal device, skipping");
         return;
     };
@@ -315,9 +208,7 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
     // (a) COLD FRAME: the variant referenced by TWO instances bakes EXACTLY ONCE
     // (shared snapshot), and occupies VRAM. We render a single cold frame first
     // (the first frame is allowed through the mid-sweep gate).
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
     let cold = frame_metrics();
@@ -378,7 +269,7 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
 
 #[test]
 fn instance_snapshot_is_sharper_when_zoomed_in() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance_snapshot_sharpness: no system-default Metal device, skipping");
         return;
     };
@@ -436,7 +327,7 @@ fn instance_snapshot_is_sharper_when_zoomed_in() {
 /// like tiles: 100×100 local at settled 1.5 → 150×150 snapshot pixels.
 #[test]
 fn instance_snapshot_bakes_at_the_exact_settled_scale_within_a_band() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance_snapshot_intra_band: no system-default Metal device, skipping");
         return;
     };
@@ -506,7 +397,7 @@ fn editing_a_variant_repaints_its_on_screen_instances() {
     // nodes' cached tiles were never re-dirtied → they kept blitting the OLD snapshot.
     // The existing content-change test only asserts `instance_rebakes == 1`; it never
     // reads instance pixels, which is exactly why this slipped through.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance edit repaint: no Metal device, skipping");
         return;
     };
@@ -520,9 +411,7 @@ fn editing_a_variant_repaints_its_on_screen_instances() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_distant_instance());
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
 
@@ -552,7 +441,7 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
     // BUG #3: deleting a node inside a variant didn't even invalidate the variant
     // snapshot (`invalidated_variant_ids` broke on the already-gone removed id), so
     // every instance kept showing the deleted element.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance delete repaint: no Metal device, skipping");
         return;
     };
@@ -566,9 +455,7 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_distant_instance());
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
 
@@ -610,7 +497,7 @@ fn thirteen_variants_with_instances() -> Vec<u8> {
         write_upsert(
             &mut buf,
             &core_bytes(vid, 0, KIND_RECT, 0.0, 0.0, 60.0, 60.0, fmask, 0),
-            &fills_section(GREEN),
+            &solid_fills(GREEN),
         );
         // Instance in a 4-col grid within world (0..360)².
         let col = (i % 4) as f32;
@@ -646,7 +533,7 @@ fn all_instances_render_when_variants_exceed_the_per_frame_bake_budget() {
     // the fresh snapshot. (peek_any, the sibling fix, additionally prevents a BLANK
     // during a zoom-sweep band cross by blitting the old-band snapshot: covered by the
     // snapshot_cache unit tests.)
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance budget-defer: no Metal device, skipping");
         return;
     };
@@ -696,7 +583,7 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
     // `set_viewport` every iteration (which keeps `stable_frames` climbing). This test
     // deliberately drives `render()` with NO `set_viewport` after the zoom (exactly
     // what a real wheel-zoom-then-stop does) so it exercises the freeze.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance_snapshot_settle: no system-default Metal device, skipping");
         return;
     };
@@ -719,9 +606,7 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
         "1× band baseline before the zoom"
     );
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     // ZOOM to 2× with ONE viewport event (the last wheel tick), then STOP sending
     // viewport events: the moment a wheel/pinch zoom ends.
     state.set_viewport(0.0, 0.0, 2.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -758,7 +643,7 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
 /// pre-inline code with a gate would paint NOTHING here.
 #[test]
 fn under_threshold_variant_paints_inline_without_a_snapshot() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("inline_variant: no system-default Metal device, skipping");
         return;
     };
@@ -778,12 +663,12 @@ fn under_threshold_variant_paints_inline_without_a_snapshot() {
     write_upsert(
         &mut buf,
         &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     write_upsert(
         &mut buf,
         &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
-        &fills_section(MAGENTA),
+        &solid_fills(MAGENTA),
     );
     write_upsert(
         &mut buf,
@@ -797,9 +682,7 @@ fn under_threshold_variant_paints_inline_without_a_snapshot() {
     );
     state.apply_deltas(&buf);
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -913,11 +796,11 @@ fn variant_visible_override_two_instances() -> Vec<u8> {
             SECTION_BIT_FILLS,
             0,
         ),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     // Child 11: magenta fill + a visible ref to def 1 (fills THEN componentProps:
     // the fixed wire order).
-    let mut child = fills_section(MAGENTA);
+    let mut child = solid_fills(MAGENTA);
     child.extend_from_slice(&cp_refs(1, 0, 0));
     write_upsert(
         &mut buf,
@@ -975,7 +858,7 @@ fn per_instance_visible_override_hides_only_that_instances_child() {
     // (def1=false) HIDES it: same variant, different per-instance rendering.
     // Two instances < the promotion threshold → the INLINE path, so this proves the
     // OverrideContext lens with NO snapshot involved.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("per_instance_override: no system-default Metal device, skipping");
         return;
     };
@@ -990,9 +873,7 @@ fn per_instance_visible_override_hides_only_that_instances_child() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_visible_override_two_instances());
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1049,9 +930,9 @@ fn variant_two_override_groups_six_instances() -> Vec<u8> {
             SECTION_BIT_FILLS,
             0,
         ),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
-    let mut child = fills_section(MAGENTA);
+    let mut child = solid_fills(MAGENTA);
     child.extend_from_slice(&cp_refs(1, 0, 0));
     write_upsert(
         &mut buf,
@@ -1114,7 +995,7 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
     // two groups get DISTINCT snapshots → `instance_rebakes == 2` on the cold frame
     // (NOT 1 shared-per-variant, NOT 6 per-instance). The pixels prove each group
     // renders its own resolved content.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("override_grouping: no system-default Metal device, skipping");
         return;
     };
@@ -1129,9 +1010,7 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_two_override_groups_six_instances());
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
     let cold = frame_metrics();
@@ -1188,7 +1067,7 @@ fn variant_swap_three_instances() -> Vec<u8> {
     write_upsert(
         &mut buf,
         &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     // Nested instance 11 (child of 10): its own default variant is 50, its
     // mainComponent binds to swap def 2. No fills: it renders its (swapped) target.
@@ -1217,7 +1096,7 @@ fn variant_swap_three_instances() -> Vec<u8> {
         write_upsert(
             &mut buf,
             &core_bytes(id, 0, KIND_FRAME, 2000.0, y, 100.0, 100.0, fmask, 0),
-            &fills_section(color),
+            &solid_fills(color),
         );
     }
     // Outer instance 20 at (200,200): swap def 2 → target 30 (CYAN).
@@ -1268,7 +1147,7 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
     // instance 21 to component Y (YELLOW), instance 22 leaves it unset (its own
     // default GRAY). Three swap groups of one → all INLINE (no snapshot), so this
     // proves the `resolve_swap` lens end-to-end.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("per_instance_swap: no system-default Metal device, skipping");
         return;
     };
@@ -1283,9 +1162,7 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_swap_three_instances());
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1350,7 +1227,7 @@ fn cp_values_text(pairs: &[(u32, &str)]) -> Vec<u8> {
 /// One-paragraph one-span TEXT section carrying `text` (valid UTF-8) at `size`px,
 /// BLACK (`0x000000FF`), fixed box, using the shared TEXT wire fixture.
 fn cp_text_section(text: &str, size: f32) -> Vec<u8> {
-    text_fixture::solid_text_section(text, 1, size, 0x000000ff, 1)
+    render_core::testing::delta::solid_text_section(text, 1, size, 0x000000ff, 1)
 }
 
 /// Variant 10 (200×48 transparent frame at world 0,0) holds a TEXT child 11 whose
@@ -1448,7 +1325,7 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
     // shows the base "Base"; same variant, three DIFFERENT rendered strings. All
     // three < the promotion threshold → INLINE, so this proves the `resolve_text`
     // lens + the per-(node, string) override layout end-to-end (no snapshot).
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("per_instance_characters: no system-default Metal device, skipping");
         return;
     };
@@ -1463,9 +1340,7 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_characters_override_three_instances());
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1534,7 +1409,7 @@ fn five_deep_component_chain() -> Vec<u8> {
         write_upsert(
             &mut buf,
             &core_bytes(variant, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
-            &fills_section(GREEN),
+            &solid_fills(GREEN),
         );
         if depth < DEPTH {
             // The level's whole content: an instance of the level below it.
@@ -1568,7 +1443,7 @@ fn five_deep_component_chain() -> Vec<u8> {
                     fmask,
                     0,
                 ),
-                &fills_section(MAGENTA),
+                &solid_fills(MAGENTA),
             );
         }
     }
@@ -1588,11 +1463,7 @@ fn five_deep_component_chain() -> Vec<u8> {
 /// Recolour the INNERMOST component's child: five levels below the component the
 /// on-screen instances are of.
 fn recolor_innermost_child() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes());
-    buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
+    let mut buf = header(1, 0); // one incremental record
     write_upsert(
         &mut buf,
         &core_bytes(
@@ -1606,7 +1477,7 @@ fn recolor_innermost_child() -> Vec<u8> {
             SECTION_BIT_FILLS,
             0,
         ),
-        &fills_section(CYAN),
+        &solid_fills(CYAN),
     );
     buf
 }
@@ -1617,7 +1488,7 @@ fn editing_a_component_five_levels_down_repaints_the_instances_on_screen() {
     // is not an ancestor of variant 10, it is something variant 10 draws. An
     // invalidation that only walks ancestors leaves every instance on screen
     // showing the old picture until an unrelated edit happens to repaint it.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("five-deep chain: no Metal device, skipping");
         return;
     };
@@ -1631,9 +1502,7 @@ fn editing_a_component_five_levels_down_repaints_the_instances_on_screen() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&five_deep_component_chain());
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
 

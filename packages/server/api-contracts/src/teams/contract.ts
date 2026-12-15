@@ -1,3 +1,4 @@
+import { accountEmailSchema } from '../account-email';
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
 import {
@@ -39,13 +40,18 @@ export const updateTeamSchema = teamIdInputSchema
     (input) => input.name !== undefined || input.description !== undefined,
     { message: 'Provide at least one changed field' },
   );
+export const TEAM_MEMBER_SEARCH_MAX_LENGTH = 256;
+const teamMemberSearchSchema = z
+  .string()
+  .max(TEAM_MEMBER_SEARCH_MAX_LENGTH)
+  .optional();
 export const listTeamMembersSchema = teamIdInputSchema.extend({
   page: pageInputSchema,
-  search: z.string().max(256).optional(),
+  search: teamMemberSearchSchema,
 });
 export const teamManagementInputSchema = teamIdInputSchema.extend({
   members: z
-    .object({ page: pageInputSchema, search: z.string().max(256).optional() })
+    .object({ page: pageInputSchema, search: teamMemberSearchSchema })
     .strict(),
   blocked: z.object({ page: pageInputSchema }).strict(),
 });
@@ -61,7 +67,7 @@ export const listTeamInvitationsSchema = teamIdInputSchema.extend({
   page: pageInputSchema,
 });
 export const createTeamInvitationSchema = teamIdInputSchema.extend({
-  email: z.string().email(),
+  email: accountEmailSchema,
   role: teamRoleSchema,
   contentAccess: accessLevelSchema,
 });

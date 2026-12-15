@@ -1,6 +1,12 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, waitFor, cleanup, within } from '@testing-library/react';
+import {
+  screen,
+  waitFor,
+  cleanup,
+  within,
+  fireEvent,
+} from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
@@ -308,6 +314,157 @@ describe('AutoLayout distribution control', () => {
         .getByRole('button', { name: 'Bottom Center alignment' })
         .getAttribute('aria-pressed'),
     ).toBe('true');
+  });
+
+  it('moves alignment with the arrow keys and respects the Auto gap axis', async () => {
+    const { user, readFlex } = await renderDetails();
+    const cell = (name: string) =>
+      screen.getByRole('button', { name: name + ' alignment' });
+    await user.click(cell('Top Left'));
+    await user.keyboard('{ArrowRight}{ArrowDown}');
+    await waitFor(() =>
+      expect(readFlex()?.alignment).toEqual({
+        horizontal: 'center',
+        vertical: 'center',
+      }),
+    );
+    expect(document.activeElement).toBe(cell('Center Center'));
+    await user.keyboard('x');
+    await user.click(cell('Center'));
+    await user.keyboard('{ArrowLeft}{ArrowDown}{ArrowDown}');
+    await waitFor(() =>
+      expect(readFlex()?.alignment).toEqual({
+        horizontal: 'center',
+        vertical: 'end',
+      }),
+    );
+    expect(document.activeElement).toBe(cell('Bottom'));
+  });
+
+  it('jumps to edges with WASD, including vertical flows with automatic gaps', async () => {
+    const { user, readFlex } = await renderDetails({
+      layout: { ...baseLayout, direction: 'vertical' },
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Top Left alignment' }),
+    );
+    await user.keyboard('ds');
+    await waitFor(() =>
+      expect(readFlex()?.alignment).toEqual({
+        horizontal: 'end',
+        vertical: 'end',
+      }),
+    );
+    await user.keyboard('wa');
+    await waitFor(() =>
+      expect(readFlex()?.alignment).toEqual({
+        horizontal: 'start',
+        vertical: 'start',
+      }),
+    );
+    await user.keyboard('x');
+    await user.click(screen.getByRole('button', { name: 'Left alignment' }));
+    await user.keyboard('sd');
+    await waitFor(() =>
+      expect(readFlex()?.alignment).toEqual({
+        horizontal: 'end',
+        vertical: 'start',
+      }),
+    );
+  });
+
+  it('keeps grid keys away from inputs, text editing, compositions and modified shortcuts', async () => {
+    const { user, readFlex } = await renderDetails();
+    const reachedWindow: string[] = [];
+    const modifierKeys = new Set(['Meta', 'Control', 'Alt', 'Shift']);
+    const record = (event: KeyboardEvent) => {
+      if (modifierKeys.has(event.key)) return;
+      reachedWindow.push(
+        `${event.metaKey ? 'Meta+' : ''}${event.ctrlKey ? 'Control+' : ''}${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}${event.key.toLowerCase()}:${event.defaultPrevented ? 'taken' : 'free'}`,
+      );
+    };
+    window.addEventListener('keydown', record);
+    const topLeft = { horizontal: 'start', vertical: 'start' };
+    try {
+      // Typing into the Gap field is ordinary input.
+      const gap = screen.getByLabelText<HTMLInputElement>('Gap');
+      await user.click(gap);
+      await user.keyboard('wasd{ArrowRight}{ArrowDown}');
+      expect(readFlex()?.alignment).toEqual(topLeft);
+      await user.keyboard('{Escape}');
+
+      // A rich-text editor elsewhere on the page owns its keys too.
+      const editor = document.createElement('div');
+      editor.contentEditable = 'true';
+      document.body.append(editor);
+      editor.focus();
+      await user.keyboard('ds');
+      expect(readFlex()?.alignment).toEqual(topLeft);
+      editor.remove();
+
+      const cell = screen.getByRole('button', { name: 'Top Left alignment' });
+      await user.click(cell);
+      reachedWindow.length = 0;
+
+      // Modified keys belong to other shortcuts: they pass through untouched.
+      await user.keyboard('{Meta>}d{/Meta}');
+      await user.keyboard('{Control>}s{/Control}');
+      await user.keyboard('{Alt>}d{/Alt}');
+      await user.keyboard('{Shift>}a{/Shift}');
+      await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+      expect(readFlex()?.alignment).toEqual(topLeft);
+      expect(reachedWindow).toEqual([
+        'Meta+d:free',
+        'Control+s:free',
+        'Alt+d:free',
+        'Shift+a:free',
+        'Shift+arrowright:free',
+      ]);
+
+      // A key that is part of an IME composition is not a grid key.
+      reachedWindow.length = 0;
+      fireEvent.keyDown(cell, { key: 'd', isComposing: true });
+      expect(readFlex()?.alignment).toEqual(topLeft);
+      expect(reachedWindow).toEqual(['d:free']);
+
+      // Plain grid keys stay in the grid: the single-letter tools (A, S) and
+      // canvas nudges listening on the window never see them.
+      reachedWindow.length = 0;
+      await user.keyboard('ds{ArrowLeft}wa{ArrowDown}');
+      await waitFor(() =>
+        expect(readFlex()?.alignment).toEqual({
+          horizontal: 'start',
+          vertical: 'center',
+        }),
+      );
+      expect(reachedWindow).toEqual([]);
+    } finally {
+      window.removeEventListener('keydown', record);
+    }
+  });
+
+  it('keeps the physical grid keys in the grid on a non-Latin keyboard layout', async () => {
+    const { user, readFlex } = await renderDetails();
+    const reachedWindow: string[] = [];
+    const record = (event: KeyboardEvent) => reachedWindow.push(event.code);
+    window.addEventListener('keydown', record);
+    try {
+      const cell = screen.getByRole('button', { name: 'Top Left alignment' });
+      await user.click(cell);
+      // A Russian layout reports the letters it types; the tool shortcuts
+      // still match these physical keys by their code.
+      fireEvent.keyDown(cell, { key: 'ы', code: 'KeyS' });
+      fireEvent.keyDown(document.activeElement!, { key: 'в', code: 'KeyD' });
+      await waitFor(() =>
+        expect(readFlex()?.alignment).toEqual({
+          horizontal: 'end',
+          vertical: 'end',
+        }),
+      );
+      expect(reachedWindow).toEqual([]);
+    } finally {
+      window.removeEventListener('keydown', record);
+    }
   });
 
   it('toggles Fixed and Auto gap with X while the alignment grid has focus', async () => {

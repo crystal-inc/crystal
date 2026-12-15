@@ -5,6 +5,7 @@ import {
   getSnapTargetsForParent,
   reconcileSnapGuides,
   type SnapLine,
+  type SnapWriteError,
   getObjectSnapThreshold,
   SnapTargetIndex,
 } from '@repo/engine/snapping';
@@ -38,10 +39,11 @@ export class CreationSnapSession {
     this.anchor = anchor;
   }
 
-  publishFinalBounds(bounds: Bounds): void {
+  /** `writeError`: what the whole-pixel write moved the snapped box by. */
+  publishFinalBounds(bounds: Bounds, writeError?: SnapWriteError): void {
     this.context
       .getPlugin<SnapGuideStore>('snap')
-      ?.setGuides(reconcileSnapGuides(bounds, this.feedback));
+      ?.setGuides(reconcileSnapGuides(bounds, this.feedback, writeError));
   }
 
   snap(point: Point, bypass: boolean): Point {

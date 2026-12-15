@@ -378,6 +378,49 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('shows a member moved out of its landing in the frame that removes the landing’s roots', () => {
+    // Shrunk from the landing property (seed 1978638171): a staged member was
+    // moved under a shown node, then every root went (an undo) before the
+    // next frame. The cancel dropped the landing and the moved member's
+    // children never reached the mirror.
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, {
+      threshold: 3,
+      sliceNodes: 2,
+    });
+    const shown = frame(500);
+    graph.addNode(shown, null);
+    harness.frame();
+    const root = frame();
+    const holder = frame(0, 100, 100);
+    graph.batchUpdate(() => {
+      graph.addNode(root, null);
+      graph.addNode(holder, root.id);
+      for (let i = 0; i < 4; i += 1) graph.addNode(rect(i), holder.id);
+    });
+    // Frames until the moved member is on the wire, its children still owed.
+    for (let i = 0; i < 10 && !onWire(harness, holder.id); i += 1)
+      harness.frame();
+    expect(harness.staging.isStaged(holder.id)).toBe(true);
+    expect(onWire(harness, holder.id)).toBe(true);
+    expect(
+      graph.getChildIds(holder.id).some((id) => !onWire(harness, id)),
+    ).toBe(true);
+
+    graph.moveNode(holder.id, shown.id);
+    graph.removeNode(root.id);
+    harness.frame();
+    harness.settle();
+    expect(harness.staging.hasLandings()).toBe(false);
+    expect(onWire(harness, root.id)).toBe(false);
+    for (const id of [holder.id, ...graph.getChildIds(holder.id)])
+      expect(wireVisible(harness, id)).toBe(true);
+    expect(canonicalDump(harness.pool, harness.serializer, graph)).toEqual(
+      fullBulkDump(graph),
+    );
+    harness.dispose();
+  });
+
   it('finishes landings after a move from a visible node without readmitting their members', () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 10 });

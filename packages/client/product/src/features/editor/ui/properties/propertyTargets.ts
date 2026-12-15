@@ -62,6 +62,7 @@ export const PROPERTY_TARGET = {
   effects: componentFieldTarget('effects', ['effects']),
   appearance: {
     visible: componentFieldTarget('appearance', ['visible']),
+    locked: componentFieldTarget('appearance', ['locked']),
     opacity: componentFieldTarget('appearance', ['opacity']),
     blendMode: componentFieldTarget('appearance', ['blendMode']),
   },

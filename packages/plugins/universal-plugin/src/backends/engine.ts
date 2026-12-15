@@ -456,7 +456,10 @@ export function createBackend<H, S, V>(
         }
         // Deferred adapters buffer during apply. Keep flush inside the same error
         // boundary so their rollback hook can compensate a partially failed drain.
-        if (adapter.flush) await adapter.flush(commitContext);
+        if (adapter.flush) {
+          const flushed = await adapter.flush(commitContext);
+          if (flushed) warnings.push(...flushed);
+        }
       } catch (err) {
         // A host setter or deferred command can still fail after earlier writes.
         // Remove new nodes, compensate deferred writes, then restore checkpoints.

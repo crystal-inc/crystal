@@ -1497,6 +1497,37 @@ describe('SelectionHandler: shift/alt/shift-drag state machine', () => {
     expect(state.toggleSelect).not.toHaveBeenCalled();
     handler.destroy();
   });
+
+  it('passes a click and hover on a locked layer through to the layer beneath', async () => {
+    const graph = createStandaloneSceneGraph();
+    addSelectionSceneNodes(graph);
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'cover',
+    });
+    graph.updateComponent('cover', 'appearance', { locked: true });
+    const { handler, state, canvas, selectedIds } = setup([], { graph });
+
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    expect(state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('a'));
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    expect([...selectedIds]).toEqual(['a']);
+    handler.destroy();
+    graph.destroy();
+  });
 });
 
 describe('SelectionHandler: container label is a grab surface', () => {
@@ -1565,6 +1596,50 @@ describe('SelectionHandler: container label is a grab surface', () => {
       canvas,
     );
     handler.destroy();
+  });
+
+  it('is no surface on a locked frame, nor on a frame inside a locked one', async () => {
+    for (const lockedId of ['f', 'outer']) {
+      const graph = createStandaloneSceneGraph();
+      addSelectionSceneNodes(graph);
+      graph.addNode({
+        ...createNode('section', {
+          transform: { x: 300, y: 300, width: 300, height: 300, rotation: 0 },
+        }),
+        id: 'outer',
+      });
+      graph.moveNode('f', 'outer');
+      graph.updateComponent('f', 'transform', { x: 100, y: 100 });
+      graph.updateComponent(lockedId, 'appearance', { locked: true });
+      const { handler, state, canvas, selectedIds } = setup([], {
+        graph,
+        hitTestLabel,
+      });
+
+      handler.onPointerMove(pointerEvent('pointermove', labelPoint), canvas);
+      expect(state.setHovered).not.toHaveBeenCalledWith(nodeSceneTarget('f'));
+      handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
+      handler.onPointerMove(
+        pointerEvent('pointermove', { clientX: 460, clientY: 435 }),
+        canvas,
+      );
+      await handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: 460, clientY: 435 }),
+        canvas,
+      );
+
+      expect(state.select).not.toHaveBeenCalledWith(
+        [nodeSceneTarget('f')],
+        'preview',
+      );
+      expect(selectedIds.has('f')).toBe(false);
+      expect(graph.getNode('f')!.components.transform).toMatchObject({
+        x: 100,
+        y: 100,
+      });
+      handler.destroy();
+      graph.destroy();
+    }
   });
 });
 

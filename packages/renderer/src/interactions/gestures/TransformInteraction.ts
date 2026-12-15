@@ -25,8 +25,10 @@ import {
 import {
   getSnapTargets,
   getObjectSnapThreshold,
+  measureSnapWriteError,
   reconcileSnapGuides,
   type SnapLine,
+  type SnapWriteError,
 } from '@repo/engine/snapping';
 import {
   componentFieldTarget,
@@ -43,15 +45,15 @@ import {
   clampLayoutChildSize,
   getNodeAutoLayout,
   hasAutoLayout,
-  getNodeConstraints,
+  collectConstraintParticipants,
   isCurrentFlexFlowChild,
   manualResizeSizing,
-  resolveConstraints,
+  resolveFrameConstraints,
   textAutoResizeHugging,
   scaleFlexItemBounds,
   scaleFlexItemWrapBasis,
   scaleFlexLayoutLengths,
-  type ConstraintChildInput,
+  type ConstraintParticipant,
   type ConstraintPatch,
   type FlexItemLayout,
   type FlexLayout,
@@ -94,8 +96,11 @@ import {
 } from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
-import { measureDevWork, normalizeCanvasModifiers } from '@repo/shared';
-import { isModifierKeyEvent } from '../../shortcuts/matching';
+import {
+  isModifierKeyEvent,
+  measureDevWork,
+  normalizeCanvasModifiers,
+} from '@repo/shared';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
 import { rotateSelectionScopes } from './rotateSelectionScopes';
@@ -164,8 +169,12 @@ const EMPTY_HIT_GEOMETRY: SelectionHitGeometry = {
 interface ConstraintFrameSnapshot {
   /** The frame's OLD inner size: the reflow basis (immutable, captured at start). */
   oldSize: { width: number; height: number };
-  /** Direct children's committed LOCAL transforms + resolved constraints. */
-  children: ConstraintChildInput[];
+  /**
+   * What the frame reflows: its children, and through each group passing
+   * constraints through, that group's children (committed boxes in the
+   * frame's space + resolved constraints).
+   */
+  children: ConstraintParticipant[];
 }
 
 interface TransformState {
@@ -253,14 +262,15 @@ interface TransformState {
 
 /**
  * Walk a constraining frame subtree from `rootFrameId`, capturing each
- * constraining (frame/section), non-auto-layout frame's OLD inner size + its
- * direct children's committed LOCAL transforms + constraints. Keyed by frame
- * id; the root plus every nested constraining frame are recorded so the gesture
- * can cascade the reflow into grandchildren. A child that is itself a
- * constraining frame is recorded BOTH as its parent's `ConstraintChildInput`
- * AND as its own map entry; a group / auto-layout / leaf child is only an input
- * (no map entry → the cascade stops there). Data-driven: reads
- * `getParentingConfig`, never `node.type ===`.
+ * constraining (frame/section), non-auto-layout frame's OLD inner size + the
+ * participants its resize reflows (`collectConstraintParticipants`: its
+ * children, and the children of any group passing constraints through, in the
+ * frame's space). Keyed by frame id; the root plus every nested constraining
+ * frame are recorded so the gesture can cascade the reflow into grandchildren.
+ * A participant that is itself a constraining frame is recorded BOTH as its
+ * frame's participant AND as its own map entry; an auto-layout frame or a leaf
+ * is only a participant (no map entry: the cascade stops there). Data-driven:
+ * reads `getParentingConfig`, never `node.type ===`.
  */
 function captureConstraintFrames(
   graph: SceneGraphLike,
@@ -278,18 +288,7 @@ function captureConstraintFrames(
     if (!cfg.acceptsChildren || !cfg.constrainsChildren || hasAutoLayout(node))
       return;
 
-    const children: ConstraintChildInput[] = [];
-    for (const childId of graph.getChildIds(frameId)) {
-      const child = graph.getNode(childId);
-      if (!child) continue;
-      const t = child.components.transform;
-      children.push({
-        id: childId,
-        transform: { x: t.x, y: t.y, width: t.width, height: t.height },
-        constraints: getNodeConstraints(child),
-      });
-    }
-
+    const children = collectConstraintParticipants(graph, frameId);
     frames.set(frameId, {
       oldSize: {
         width: node.components.transform.width,
@@ -541,6 +540,13 @@ function gestureOwnershipWrites(
     ...(text && { text }),
     clearedBindingKeys,
   };
+}
+
+interface TransformModifiers {
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
 }
 
 export class TransformInteraction implements CanvasInteraction {
@@ -960,7 +966,10 @@ export class TransformInteraction implements CanvasInteraction {
     }
     if (constraintFrames) {
       for (const snap of constraintFrames.values()) {
-        for (const child of snap.children) nodeIdSet.add(child.id);
+        for (const child of snap.children) {
+          nodeIdSet.add(child.id);
+          for (const content of child.contents ?? []) nodeIdSet.add(content.id);
+        }
       }
     }
     const nodeIds = [...nodeIdSet];
@@ -1047,12 +1056,27 @@ export class TransformInteraction implements CanvasInteraction {
     this.applyTransform(e);
   }
 
-  private applyTransform(e: {
-    shiftKey: boolean;
-    altKey: boolean;
-    metaKey: boolean;
-    ctrlKey: boolean;
-  }): void {
+  /** The modifiers of the last sample, so a refresh repeats it exactly. */
+  private lastModifiers: TransformModifiers | null = null;
+
+  /**
+   * Handed to the snap guide store with each guide: when what a guide was
+   * measured from moves under a still pointer (a collaborator's edit, a
+   * reflow), the resize samples again, so the snapped size and its guides stay
+   * one decision instead of the guide being dropped.
+   */
+  private readonly refreshSnap = (): void => {
+    if (this.isActive && this.lastModifiers)
+      this.applyTransform(this.lastModifiers);
+  };
+
+  private applyTransform(e: TransformModifiers): void {
+    this.lastModifiers = {
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+    };
     if (this.endpointInteraction.isActive) {
       this.endpointInteraction.move(this.lastWorldPoint, e.shiftKey);
       if (!this.endpointInteraction.isActive) this.removeKeyListeners();
@@ -1147,6 +1171,9 @@ export class TransformInteraction implements CanvasInteraction {
     // Normalize through the engine-owned per-type write policy so the preview
     // and the persisted transform use the same precision.
     const normalizedUpdates = new Map<string, Partial<TransformComponent>>();
+    // The same boxes before the whole-pixel write: a snap guide may be short
+    // by what that write moved an edge, and by nothing else.
+    const exactUpdates = new Map<string, Partial<TransformComponent>>();
     const fillExtents = this.state.fillExtents;
     for (const [id, update] of updates) {
       const node = graph.getNode(id);
@@ -1187,6 +1214,7 @@ export class TransformInteraction implements CanvasInteraction {
               }),
             }
           : partial;
+      exactUpdates.set(id, bounded);
       normalizedUpdates.set(
         id,
         node ? normalizeTransformForWrite(node.type, bounded) : bounded,
@@ -1225,6 +1253,9 @@ export class TransformInteraction implements CanvasInteraction {
         });
         for (const child of rootSnap.children) {
           if (!selectedIds.has(child.id)) constraintResetIds.add(child.id);
+          for (const content of child.contents ?? [])
+            if (!selectedIds.has(content.id))
+              constraintResetIds.add(content.id);
         }
       }
     } else if (this.state.constraintFrames) {
@@ -1240,7 +1271,7 @@ export class TransformInteraction implements CanvasInteraction {
         const snap = frames.get(frameId);
         if (!snap) return;
         constraintSizes.set(frameId, newSize);
-        const patches = resolveConstraints(
+        const patches = resolveFrameConstraints(
           snap.oldSize,
           newSize,
           snap.children,
@@ -1391,6 +1422,7 @@ export class TransformInteraction implements CanvasInteraction {
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
     const feedbackPoints: Point[] = [];
+    let writeError: SnapWriteError = { x: 0, y: 0 };
     const overrides = new Map<string, NodeComponentOverride>();
     for (const id of previewIds) {
       const node = graph.getNode(id);
@@ -1456,7 +1488,7 @@ export class TransformInteraction implements CanvasInteraction {
         transform.flipHorizontal = partial.flipHorizontal;
       }
 
-      if (selectedIds.has(id))
+      if (selectedIds.has(id)) {
         feedbackPoints.push(
           { x: transform.x, y: transform.y },
           {
@@ -1464,6 +1496,20 @@ export class TransformInteraction implements CanvasInteraction {
             y: transform.y + transform.height,
           },
         );
+        const exact = exactUpdates.get(id);
+        if (exact) {
+          writeError = measureSnapWriteError(
+            {
+              x: (exact.x ?? committed.x) + offset.x,
+              y: (exact.y ?? committed.y) + offset.y,
+              width: exact.width ?? committed.width,
+              height: exact.height ?? committed.height,
+            },
+            transform,
+            writeError,
+          );
+        }
+      }
 
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag. Constraint children ride
@@ -1487,9 +1533,13 @@ export class TransformInteraction implements CanvasInteraction {
     });
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     const guides = feedbackPoints.length
-      ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)
+      ? reconcileSnapGuides(
+          boundsFromPoints(feedbackPoints),
+          snapFeedback,
+          writeError,
+        )
       : [];
-    if (guides.length) store?.setGuides(guides);
+    if (guides.length) store?.setGuides(guides, { refresh: this.refreshSnap });
     else store?.clearGuides();
   }
 

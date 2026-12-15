@@ -48,11 +48,12 @@ export function useRenameShortcut(
         const page = findScenePage(doc, graph);
         if (
           !page ||
-          !isSceneSelectionEditable(ports.selection.getState().selection, {
-            doc,
-            graph,
-            page,
-          })
+          // A rename in the Layers panel is deliberate: a lock does not stop it.
+          !isSceneSelectionEditable(
+            ports.selection.getState().selection,
+            { doc, graph, page },
+            'admit',
+          )
         )
           return;
 

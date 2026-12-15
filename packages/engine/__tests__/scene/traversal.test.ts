@@ -129,6 +129,50 @@ describe('hitTest', () => {
   });
 });
 
+describe('hitTest: locked layers', () => {
+  const box = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+  const point = { x: 50, y: 50 };
+  const pointing = (g: ReturnType<typeof createStandaloneSceneGraph>) =>
+    hitTest(g, point, 0, undefined, undefined, 0, undefined, 'pass-through');
+
+  it('stay hittable by default, for callers that sample what is drawn', () => {
+    const g = createStandaloneSceneGraph();
+    const rect = createNode('rect', { transform: box });
+    g.addNode(rect);
+    g.updateComponent(rect.id, 'appearance', { locked: true });
+
+    expect(hitTest(g, point)).toBe(rect.id);
+  });
+
+  it('pass a pointing hit through to the layer beneath or the parent', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: box });
+    const beneath = createNode('rect', { transform: box });
+    const top = createNode('rect', { transform: box });
+    g.addNode(frame);
+    g.addNode(beneath, frame.id);
+    g.addNode(top, frame.id);
+    g.updateComponent(top.id, 'appearance', { locked: true });
+
+    expect(pointing(g)).toBe(beneath.id);
+
+    g.updateComponent(beneath.id, 'appearance', { locked: true });
+    expect(pointing(g)).toBe(frame.id);
+  });
+
+  it('take their whole subtree out of pointing', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: box });
+    const child = createNode('rect', { transform: box });
+    g.addNode(frame);
+    g.addNode(child, frame.id);
+    g.updateComponent(frame.id, 'appearance', { locked: true });
+
+    expect(pointing(g)).toBeNull();
+    expect(hitTest(g, point)).toBe(child.id);
+  });
+});
+
 describe('hitTest: slice outline', () => {
   it('uses the slice outline until its own interior is selected', () => {
     const g = createStandaloneSceneGraph();

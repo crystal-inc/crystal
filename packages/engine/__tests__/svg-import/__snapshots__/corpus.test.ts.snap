@@ -15,6 +15,10 @@ exports[`SVG corpus snapshots > parses heroicons-style-solid.svg to a stable tre
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -93,12 +97,12 @@ exports[`SVG corpus snapshots > parses heroicons-style-solid.svg to a stable tre
                   },
                   {
                     "handleIn": {
-                      "x": -4.418277998646347,
+                      "x": -4.4182779986463485,
                       "y": 0,
                     },
                     "handleOut": null,
                     "vertexType": "disconnected",
-                    "x": 7.999999999999998,
+                    "x": 8,
                     "y": 16,
                   },
                 ],
@@ -259,6 +263,10 @@ exports[`SVG corpus snapshots > parses inkscape-with-stylesheet.svg to a stable 
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -323,12 +331,12 @@ exports[`SVG corpus snapshots > parses inkscape-with-stylesheet.svg to a stable 
                   {
                     "handleIn": {
                       "x": 1.7763568394002505e-15,
-                      "y": -5.522847498307932,
+                      "y": -5.522847498307934,
                     },
                     "handleOut": null,
                     "vertexType": "disconnected",
                     "x": 0,
-                    "y": 9.999999999999998,
+                    "y": 10,
                   },
                 ],
               },
@@ -377,6 +385,10 @@ exports[`SVG corpus snapshots > parses inkscape-with-stylesheet.svg to a stable 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -453,6 +465,10 @@ exports[`SVG corpus snapshots > parses inkscape-with-stylesheet.svg to a stable 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -594,6 +610,10 @@ exports[`SVG corpus snapshots > parses linear-gradient.svg to a stable tree 1`] 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -746,6 +766,10 @@ exports[`SVG corpus snapshots > parses lucide-style-stroke.svg to a stable tree 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -950,6 +974,10 @@ exports[`SVG corpus snapshots > parses material-symbols-filled.svg to a stable t
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -1371,6 +1399,10 @@ exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree
           "children": {
             "clipContent": false,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -1447,6 +1479,10 @@ exports[`SVG corpus snapshots > parses phosphor-style-duotone.svg to a stable tr
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -1522,6 +1558,10 @@ exports[`SVG corpus snapshots > parses phosphor-style-duotone.svg to a stable tr
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -1671,6 +1711,10 @@ exports[`SVG corpus snapshots > parses radial-gradient.svg to a stable tree 1`] 
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -1774,12 +1818,12 @@ exports[`SVG corpus snapshots > parses radial-gradient.svg to a stable tree 1`] 
                   {
                     "handleIn": {
                       "x": 7.105427357601002e-15,
-                      "y": -22.09138999323173,
+                      "y": -22.091389993231736,
                     },
                     "handleOut": null,
                     "vertexType": "disconnected",
                     "x": 0,
-                    "y": 39.99999999999999,
+                    "y": 40,
                   },
                 ],
               },
@@ -1860,6 +1904,10 @@ exports[`SVG corpus snapshots > parses with-clip-path.svg to a stable tree 1`] =
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],

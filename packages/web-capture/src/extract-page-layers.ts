@@ -31,9 +31,9 @@ import { scrollCaptureViewport } from './in-page/scroll-viewport';
 import {
   parseBackground,
   parseBoxShadows,
-  parseColor,
   splitCssList,
 } from './css-paints';
+import { cssToRgba } from '@repo/paint';
 import type { CaptureLimits } from './capture-limits';
 import { nodeWorld, paintsInViewport } from './pipeline/clip-editable-layers';
 import { transformAffine, type Affine2D } from '@repo/engine/geometry';
@@ -291,7 +291,7 @@ export async function extractPageLayers(
             );
             return state;
           }
-          const color = backgroundColor ? parseColor(backgroundColor) : null;
+          const color = backgroundColor ? cssToRgba(backgroundColor) : null;
           if (backgroundColor && !color)
             captured.unsupported.push(
               'CSS state color format was not captured',
@@ -395,7 +395,7 @@ export async function extractPageLayers(
         : [
             {
               type: 'solid',
-              color: parseColor(snapshot.background) ?? {
+              color: cssToRgba(snapshot.background) ?? {
                 r: 1,
                 g: 1,
                 b: 1,
@@ -499,7 +499,7 @@ export async function extractPageLayers(
           );
         }
       }
-      const color = parseColor(layer.backgroundColor);
+      const color = cssToRgba(layer.backgroundColor);
       const fills: WebImportLayerNode['fills'] = [
         ...(color && color.a > 0 ? [{ type: 'solid' as const, color }] : []),
         ...paints.fills,
@@ -592,7 +592,7 @@ export async function extractPageLayers(
             characters: text.characters,
             fontSize: text.fontSize,
             fontFamily: text.fontFamily,
-            color: parseColor(text.color) ?? { r: 0, g: 0, b: 0, a: 1 },
+            color: cssToRgba(text.color) ?? { r: 0, g: 0, b: 0, a: 1 },
             fontWeight: text.fontWeight,
             fontStyle: text.fontStyle,
             fontOpticalSizing: text.fontOpticalSizing,
@@ -914,14 +914,14 @@ function appendBorders(node: WebImportLayerNode, layer: DomLayer): number {
         b.style === 'solid',
     )
   ) {
-    const color = parseColor(borders[0]!.color);
+    const color = cssToRgba(borders[0]!.color);
     if (color) node.strokes = [{ color, weight: borders[0]!.width }];
     return 0;
   }
   if (node.kind !== 'frame') return 0;
   const before = node.children.length;
   borders.forEach((border, side) => {
-    const color = parseColor(border.color);
+    const color = cssToRgba(border.color);
     if (!color || !border.width || border.style === 'none') return;
     const w = node.rect.width,
       h = node.rect.height,

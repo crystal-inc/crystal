@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
-import { createNode, type BaseNode } from '@repo/engine/nodes';
+import {
+  MAX_NODE_NAME_LENGTH,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { encodeNativeSceneSnapshot } from '@repo/engine/serialization';
 import { SceneGeometryProjection } from '@repo/renderer';
@@ -16,6 +20,7 @@ import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes
 import { unwrapContainer } from '@/features/editor/core/operations/unwrapContainer';
 import { updateComponent } from '@/features/editor/core/operations/updateComponent';
 import { updateNode } from '@/features/editor/core/operations/updateNode';
+import { insertNode } from '@/features/editor/core/operations/insertNode';
 
 import { createTestNode } from '@repo/engine/testing';
 import { nodeSceneTargets } from '@repo/engine/scene';
@@ -63,7 +68,7 @@ function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
 }
 
 describe('updateComponent (plugin surface)', () => {
-  it('keeps the canonical node lock on component and legacy node writes', async () => {
+  it('writes a locked node: a lock protects the canvas, not the document', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
       graph.addNode({
@@ -72,26 +77,61 @@ describe('updateComponent (plugin surface)', () => {
         name: 'Original',
       });
     });
-    const baseline = doc.undo.undoStackLength;
 
     const result = await updateComponent({
       nodeId: 'locked',
       key: 'transform',
       patch: { x: 40 },
     });
-
-    expect(result.ok).toBe(false);
-    expect(graph.getNode('locked')!.components.transform.x).toBe(0);
-    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('locked')!.components.transform.x).toBe(40);
 
     const rename = await updateNode({
       nodeId: 'locked',
-      patch: { name: 'Bypassed' },
+      patch: { name: 'Renamed' },
     });
-    expect(rename.ok).toBe(false);
-    expect(graph.getNode('locked')!.name).toBe('Original');
-    expect(graph.getNode('locked')!.components.transform.x).toBe(0);
-    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(rename.ok).toBe(true);
+    expect(graph.getNode('locked')!.name).toBe('Renamed');
+    expect(graph.getNode('locked')!.components.appearance.locked).toBe(true);
+  });
+});
+
+describe('layer name limit (plugin surface)', () => {
+  const tooLong = 'n'.repeat(MAX_NODE_NAME_LENGTH + 1);
+
+  it.each([
+    ['renaming a layer', 'update-node-failed'],
+    ['inserting a layer', 'insert-failed'],
+  ])('refuses %s past the limit and writes nothing', async (action, code) => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...rectAt('card', 0, 0), name: 'Card' });
+    });
+    const roots = graph.getRootIds();
+
+    const result =
+      action === 'renaming a layer'
+        ? await updateNode({ nodeId: 'card', patch: { name: tooLong } })
+        : await insertNode({
+            parentId: null,
+            node: {
+              type: 'rect',
+              name: tooLong,
+              components: {
+                transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+              },
+            } as never,
+          });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code,
+        message: `name: at most ${MAX_NODE_NAME_LENGTH} characters`,
+      },
+    });
+    expect(graph.getNode('card')!.name).toBe('Card');
+    expect(graph.getRootIds()).toEqual(roots);
   });
 });
 

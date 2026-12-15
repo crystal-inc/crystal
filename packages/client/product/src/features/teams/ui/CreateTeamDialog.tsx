@@ -1,3 +1,4 @@
+import { RESOURCE_NAME_MAX_LENGTH } from '@repo/api-contracts';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FormDialog } from '@/features/workspace-dashboard/shared/form-dialog';
@@ -43,7 +44,7 @@ export function CreateTeamDialog({ onClose }: { onClose(): void }) {
           id='create-team-name'
           autoFocus
           required
-          maxLength={256}
+          maxLength={RESOURCE_NAME_MAX_LENGTH}
           placeholder='e.g. Design studio'
           value={name}
           disabled={actions.isPending}

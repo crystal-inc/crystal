@@ -102,3 +102,61 @@ describe('shared snap target selection', () => {
     }
   });
 });
+
+describe('equal spacing on the prepared snap index', () => {
+  it('does not show equal gaps across a touching edge tied with an unrelated edge', () => {
+    const bounds = { x: 40, y: 40, width: 20, height: 20 };
+    const targets: SnapTarget[] = [
+      frame,
+      {
+        kind: 'object',
+        id: 'elsewhere',
+        bounds: { x: 40, y: 20, width: 10, height: 10 },
+      },
+      {
+        kind: 'object',
+        id: 'farther',
+        bounds: { x: 10, y: 46, width: 20, height: 5 },
+      },
+      {
+        kind: 'object',
+        id: 'right',
+        bounds: { x: 70, y: 46, width: 20, height: 5 },
+      },
+      {
+        kind: 'object',
+        id: 'touching',
+        bounds: { x: 0, y: 46, width: 40, height: 5 },
+      },
+    ];
+    expect(new snapping.SnapTargetIndex(targets).equalSpacing(bounds)).toEqual(
+      snapping.computeEqualSpacing(bounds, targets),
+    );
+  });
+  it('uses the nearest overlapping edges, including a parent, without matching centres', () => {
+    const bounds = { x: 40, y: 40, width: 20, height: 20 };
+    const targets: SnapTarget[] = [
+      frame,
+      ...[
+        [0, 35],
+        [70, 35],
+        [8, 0],
+        [40, 0],
+        [40, 70],
+      ].map(([x, y], id) => ({
+        id: String(id),
+        kind: 'object' as const,
+        bounds: { x: x!, y: y!, width: 30, height: 30 },
+      })),
+    ];
+    for (const offset of [0, 5, -5, 0.2]) {
+      const moving = { ...bounds, x: 40 + offset, y: 40 + offset };
+      expect(
+        new snapping.SnapTargetIndex(targets).equalSpacing(moving),
+      ).toEqual(snapping.computeEqualSpacing(moving, targets));
+    }
+    expect(
+      new snapping.SnapTargetIndex([frame]).equalSpacing(bounds),
+    ).toHaveLength(4);
+  });
+});

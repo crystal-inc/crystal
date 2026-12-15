@@ -1,5 +1,5 @@
 import { createContext, use } from 'react';
-import type { SceneTargetKey } from '@repo/engine/scene';
+import type { SceneTarget, SceneTargetKey } from '@repo/engine/scene';
 
 export interface LayersContextValue {
   state: {
@@ -26,6 +26,15 @@ export interface LayersContextValue {
     setEditingPageId: (id: string | null) => void;
     setRenamingNodeId: (id: string | null) => void;
     setLastInteractedRowId: (id: string | null) => void;
+    /**
+     * The selection a Shift-click range extends: what was selected right
+     * after the anchor row was last clicked without Shift. A Shift-click
+     * selects this plus the new range, so a later Shift-click replaces the
+     * previous range (it can shrink it). Read at click time
+     * only, so it is kept outside render state.
+     */
+    getRangeBase: () => readonly SceneTarget[] | null;
+    setRangeBase: (targets: readonly SceneTarget[] | null) => void;
   };
 }
 

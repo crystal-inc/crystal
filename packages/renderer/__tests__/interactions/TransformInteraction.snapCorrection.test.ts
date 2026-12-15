@@ -238,6 +238,53 @@ describe('TransformInteraction resize snapping: the correction lands in the righ
     }
   });
 
+  it('re-snaps, rather than dropping its guide, when the snap source moves mid-resize', async () => {
+    const graph = offsetFrameScene();
+    const selected = new Set(['a']);
+    const { ctx } = makeCtx(graph, selected);
+    const store = new SnapGuideStore();
+    ctx.requestRender = vi.fn();
+    const otherPlugin = ctx.getPlugin.bind(ctx);
+    vi.spyOn(ctx, 'getPlugin').mockImplementation((name) =>
+      name === 'snap' ? store : otherPlugin(name),
+    );
+    store.init(ctx);
+    const grab = handlePoint(graph, ctx, selected, 'e');
+    const target = { x: grab.x + 20, y: grab.y };
+    const interaction = new TransformInteraction(ctx);
+    const guideValues = () =>
+      store
+        .getGuides()
+        .filter((g) => g.sourceId === 'target')
+        .map((g) => g.value);
+    try {
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', grab.x, grab.y),
+          grab,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+      expect(guideValues()).toContain(433);
+      // A collaborator moves the target 2 px right; the pointer stays still.
+      // The edge (dragged to 430) is still within reach of 435.
+      graph.updateComponent('target', 'transform', { x: 135 });
+      store.update();
+      expect(guideValues()).toContain(435);
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+      // The commit lands on the moved edge, not the stale snap.
+      expect(transformOf(graph, 'a')).toMatchObject({ x: 10, width: 125 });
+    } finally {
+      store.destroy();
+      graph.destroy();
+    }
+  });
+
   it('snaps inside an offset frame and clears the guide only while Control bypasses snapping', async () => {
     const graph = offsetFrameScene();
     const selectedIds = new Set(['a']);
@@ -373,30 +420,57 @@ describe('TransformInteraction resize snapping: the correction lands in the righ
   });
 });
 
-it('drops a fractional guide after rectangle precision normalizes the resize', async () => {
-  const graph = offsetFrameScene({ target: false });
-  graph.addNode(
-    {
-      ...createNode('line', {
-        transform: { x: 133.4, y: 300, width: 100, height: 1, rotation: 0 },
-      }),
-      id: 'fractional',
-    },
-    'f',
-  );
-  const selectedIds = new Set(['a']);
-  const { ctx, setGuides } = makeCtx(graph, selectedIds);
-  const interaction = new TransformInteraction(ctx);
-  const point = handlePoint(graph, ctx, selectedIds, 'e');
-  interaction.onPointerDown(ptr('pointerdown', point.x, point.y), point, RECT);
-  interaction.onPointerMove(
-    ptr('pointermove', point.x + 20, point.y),
-    { x: point.x + 20, y: point.y },
-    RECT,
-  );
-  expect(setGuides.mock.calls.at(-1)?.[0] ?? []).not.toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ axis: 'x', value: 433.4 }),
-    ]),
-  );
-});
+// The width is written in whole pixels, so an edge snapped onto a fractional
+// line (a target edge at 133.4, or an odd-width target's centre at 210.5)
+// lands up to half a pixel off it. It is still the snap the user made, so the
+// guide stays.
+it.each([
+  { case: 'fractional edge', by: 20, guide: 433.4, fractional: true },
+  { case: 'odd-width centre', by: 100.7, guide: 510.5, fractional: false },
+])(
+  'keeps the guide when rectangle precision rounds the snapped edge ($case)',
+  async ({ by, guide, fractional }) => {
+    const graph = offsetFrameScene({ target: !fractional });
+    if (fractional) {
+      graph.addNode(
+        {
+          ...createNode('line', {
+            transform: { x: 133.4, y: 300, width: 100, height: 1, rotation: 0 },
+          }),
+          id: 'target',
+        },
+        'f',
+      );
+    } else {
+      graph.updateComponent('target', 'transform', { x: 200, width: 21 });
+    }
+    const selected = new Set(['a']);
+    const { ctx, setGuides } = makeCtx(graph, selected);
+    const grab = handlePoint(graph, ctx, selected, 'e');
+    const interaction = new TransformInteraction(ctx);
+    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
+    const target = { x: grab.x + by, y: grab.y };
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    const width = (
+      ctx.presence.getLocalPresence() as unknown as {
+        overrides: Map<string, { transform?: { width: number } }>;
+      }
+    ).overrides.get('a')?.transform?.width;
+    expect(Number.isInteger(width)).toBe(true);
+    expect(setGuides).toHaveBeenLastCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: guide,
+          sourceId: 'target',
+        }),
+      ]),
+      expect.anything(),
+    );
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+  },
+);

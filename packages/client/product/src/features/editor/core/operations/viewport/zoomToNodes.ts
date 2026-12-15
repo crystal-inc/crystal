@@ -1,4 +1,4 @@
-import { getUnionWorldBounds } from '@repo/engine/geometry';
+import { getFramingBounds } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { focusBounds } from '../interactive/focusBounds';
 import {
@@ -33,7 +33,7 @@ export function zoomToNodes(
   // A node kept on an internal page (a library) is not somewhere a user goes.
   if (!page || !doc.getUserPages().includes(page)) return false;
   const present = ids.filter((id) => page.sceneGraph.getNode(id) !== undefined);
-  const bounds = getUnionWorldBounds(page.sceneGraph, present);
+  const bounds = getFramingBounds(page.sceneGraph, present);
   if (!bounds) return false;
   const active = ports.page.getState();
   if (active.activePageId !== page.id) active.setActivePageId(page.id);

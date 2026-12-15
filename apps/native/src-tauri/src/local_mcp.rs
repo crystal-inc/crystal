@@ -145,8 +145,8 @@ pub struct HostBinding {
 pub struct HostScope {
     user_id: String,
     session_id: String,
+    /// A host is admitted for the account's library; which file is open is not part of it.
     library_id: String,
-    document_id: String,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -837,7 +837,7 @@ mod tests {
         assert!(super::resolve_reply(connection, "different").is_err());
         let wrong_kind: super::ControlReply = serde_json::from_value(serde_json::json!({"id":"request", "result":{"origin":"http://127.0.0.1:23589", "clients":[]}})).unwrap();
         assert!(super::authorization_reply(wrong_kind, "request").is_err());
-        let proof = serde_json::json!({"kind":"local", "claims": {"binding":{"relayId":"relay", "hostId":"host", "relayOrigin":"http://127.0.0.1:23589"}, "scope":{"userId":"user", "sessionId":"session", "libraryId":"library", "documentId":"document"}, "expiresAt": 123}, "proof":"a".repeat(43)});
+        let proof = serde_json::json!({"kind":"local", "claims": {"binding":{"relayId":"relay", "hostId":"host", "relayOrigin":"http://127.0.0.1:23589"}, "scope":{"userId":"user", "sessionId":"session", "libraryId":"library"}, "expiresAt": 123}, "proof":"a".repeat(43)});
         let wrong_id: super::ControlReply =
             serde_json::from_value(serde_json::json!({"id":"other", "result":proof})).unwrap();
         assert!(super::authorization_reply(wrong_id, "request").is_err());
@@ -856,5 +856,14 @@ mod tests {
         .unwrap();
         assert!(super::resolve_reply(raw, "request").is_err());
         assert!(serde_json::from_value::<super::ControlReply>(serde_json::json!({"id":"request", "result":{"origin":"http://127.0.0.1:23589", "clients":[], "credential":"secret"}})).is_err());
+    }
+
+    #[test]
+    fn a_host_is_scoped_to_its_library_and_never_names_a_file() {
+        let library = serde_json::json!({"userId":"user", "sessionId":"session", "libraryId":"library"});
+        let scope: super::HostScope = serde_json::from_value(library.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&scope).unwrap(), library);
+        // A scope naming a file is not this protocol's: it is refused, never signed.
+        assert!(serde_json::from_value::<super::HostScope>(serde_json::json!({"userId":"user", "sessionId":"session", "libraryId":"library", "documentId":"document"})).is_err());
     }
 }

@@ -4,12 +4,16 @@
  */
 import type { Point } from '@repo/engine/geometry';
 import { componentFieldTarget, resolveEditDecision } from '@repo/engine/nodes';
-import { normalizeCanvasModifiers, type ModifierState } from '@repo/shared';
+import { isTargetLockedOnCanvas } from '@repo/engine/scene';
+import {
+  isModifierKeyEvent,
+  normalizeCanvasModifiers,
+  type ModifierState,
+} from '@repo/shared';
 import { projectSelectedTargets } from '../../../selection/projectSceneSelection';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { drawnSceneRead } from '../../helpers/drawnSceneRead';
 import type { CanvasInteraction } from '../../CanvasInteraction';
-import { isModifierKeyEvent } from '../../../shortcuts/matching';
 import type { NodeDragOrigin } from './NodeDragOrigin';
 import {
   startCanvasNodeDrag,
@@ -68,14 +72,22 @@ export class NodeDragInteraction implements CanvasInteraction {
     return true;
   }
 
-  /** Canvas movement follows the same Engine property decision as every edit path. */
+  /**
+   * Canvas movement follows the same Engine property decision as every edit
+   * path, plus the canvas lock rule: a layer selected from the Layers panel
+   * that is locked, or inside a locked layer, is never moved from the canvas.
+   */
   private canMoveSelection(): boolean {
     const selection = this.context.state.getSelection();
-    const projection = projectSelectedTargets(
-      selection,
-      drawnSceneRead(this.context),
-    );
+    const read = drawnSceneRead(this.context);
+    const projection = projectSelectedTargets(selection, read);
     if (projection.contexts.length !== selection.targets.size) return false;
+    if (
+      projection.contexts.some(({ target }) =>
+        isTargetLockedOnCanvas(read.graph, target),
+      )
+    )
+      return false;
     return resolveEditDecision({
       property: MOVE_PROPERTY,
       targets: projection.contexts,

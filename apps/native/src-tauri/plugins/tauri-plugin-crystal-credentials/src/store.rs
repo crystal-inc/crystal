@@ -104,11 +104,57 @@ pub trait RefreshTokenStore: Send + Sync {
     fn clear(&self) -> Result<(), CredentialError>;
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "e2e-memory-store"))]
 pub(crate) mod testing {
     use std::sync::Mutex;
 
-    use super::{CredentialError, RefreshToken, RefreshTokenStore};
+    use super::{
+        CredentialError, LocalLibraryIdentity, LocalLibraryIdentityStore, RefreshToken,
+        RefreshTokenStore,
+    };
+
+    #[derive(Default)]
+    pub struct MemoryIdentityStore(Mutex<Option<LocalLibraryIdentity>>);
+
+    impl LocalLibraryIdentityStore for MemoryIdentityStore {
+        fn load(&self) -> Result<Option<LocalLibraryIdentity>, CredentialError> {
+            Ok(self
+                .0
+                .lock()
+                .map_err(|_| CredentialError::StoreFailure)?
+                .clone())
+        }
+        fn save(&self, identity: &LocalLibraryIdentity) -> Result<(), CredentialError> {
+            identity.validate()?;
+            *self.0.lock().map_err(|_| CredentialError::StoreFailure)? = Some(identity.clone());
+            Ok(())
+        }
+        fn clear(&self) -> Result<(), CredentialError> {
+            *self.0.lock().map_err(|_| CredentialError::StoreFailure)? = None;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn volatile_identity_is_validated_and_scoped_to_one_store() {
+        let store = MemoryIdentityStore::default();
+        let mut identity = LocalLibraryIdentity {
+            version: 1,
+            account_id: "test".into(),
+            library_id: "library".into(),
+            verified_at: 0,
+        };
+        store.save(&identity).unwrap();
+        assert_eq!(store.load().unwrap(), Some(identity.clone()));
+        assert_eq!(MemoryIdentityStore::default().load().unwrap(), None);
+        identity.version = 0;
+        assert_eq!(
+            store.save(&identity),
+            Err(CredentialError::StoredValueUnreadable)
+        );
+        store.clear().unwrap();
+        assert_eq!(store.load().unwrap(), None);
+    }
 
     /// In-memory store for tests.
     #[derive(Default)]
@@ -133,6 +179,7 @@ pub(crate) mod testing {
     /// The whole store contract, asserted against an EMPTY store. Shared by
     /// the in-memory test and the manual Keychain test so both answer the
     /// same questions.
+    #[cfg(test)]
     pub fn assert_store_contract(store: &dyn RefreshTokenStore) {
         assert_eq!(store.load(), Ok(None), "an empty store loads as None");
         assert_eq!(store.clear(), Ok(()), "clearing an empty store succeeds");

@@ -47,7 +47,8 @@ import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
 import type { BrowserAuthSnapshot } from '@/features/auth/authSession';
 
 const io = vi.hoisted(() => ({ pick: vi.fn(), upload: vi.fn() }));
-vi.mock('@/features/profile/avatar/pickAvatarImage', () => ({
+vi.mock('@/shared/images/pickAvatarImage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/images/pickAvatarImage')>()),
   pickAvatarImage: io.pick,
 }));
 vi.mock('@/features/uploads/uploadStagedBytes', () => ({
@@ -782,6 +783,27 @@ it('keeps the old member access after refusal and until the actual retry returns
     ).toBe(true);
   });
 });
+it('a refused member change refreshes the team, so a member removed meanwhile goes', async () => {
+  const app = fixture({ role: 'admin' });
+  const remove = app.handlers.get('teams/members/remove')!;
+  // Another owner removed Alice while this admin was editing her.
+  app.handlers.set('teams/members/updateRole', async () => {
+    await remove({ teamId: app.team().id, memberId: 'alice' });
+    return new Response('Not found', { status: 404 });
+  });
+  const alice = within(
+    await screen.findByRole('form', { name: 'Manage Alice' }),
+  );
+  await app.user.selectOptions(
+    alice.getByRole('combobox', { name: 'Default content access' }),
+    'edit',
+  );
+  await app.user.click(alice.getByRole('button', { name: 'Save member' }));
+  await screen.findByText(/team could not be updated/);
+  await waitFor(() =>
+    expect(screen.queryByRole('form', { name: 'Manage Alice' })).toBeNull(),
+  );
+});
 it('member and invitation reads expose actionable failure and retry', async () => {
   const app = fixture({ section: 'invitations' });
   const original = app.handlers.get('teams/invitations/list')!;
@@ -1000,6 +1022,19 @@ async function choosePhoto(app: ReturnType<typeof fixture>) {
   );
   return screen.getByRole('button', { name: 'Save photo' });
 }
+it('never shows the browser’s own text when the Team photo picker fails', async () => {
+  const app = fixture({ section: 'general' });
+  io.pick.mockRejectedValueOnce(
+    new Error('NotReadableError: raw browser text'),
+  );
+  await app.user.click(
+    await screen.findByRole('button', { name: 'Change team photo' }),
+  );
+  expect(
+    await screen.findByText('Could not open this photo. Please try again.'),
+  ).toBeTruthy();
+  expect(screen.queryByText(/raw browser text/)).toBeNull();
+});
 it('uploads the crop through the captured Team API and scoped upload credentials', async () => {
   const app = fixture({ section: 'general' });
   const save = await choosePhoto(app);
@@ -1099,7 +1134,9 @@ it('avatar refusal remains an error and never displays a successful photo change
     ),
   );
   await app.user.click(await choosePhoto(app));
-  await screen.findAllByText(/server cancellation has not been confirmed/);
+  await screen.findAllByText(
+    /This photo operation has ended\. Choose another photo\./,
+  );
   expect(
     screen.getByRole('dialog', { name: 'Change team photo' }),
   ).toBeTruthy();
@@ -1138,7 +1175,8 @@ it('account retirement during avatar upload prevents finalize and obsolete edito
 });
 it('authenticated team images own and revoke scoped URLs while external avatars never send credentials', async () => {
   const app = fixture({ section: 'general' });
-  app.setAvatar('/rpc/teams/avatar/image/team/image');
+  const avatarUrl = '/rpc/teams/avatar/image/team/image';
+  app.setAvatar(avatarUrl);
   app.handlers.set(
     'teams/avatar/image/team/image',
     () =>
@@ -1163,14 +1201,37 @@ it('authenticated team images own and revoke scoped URLs while external avatars 
   expect(replacement).toMatch(/^blob:/);
   expect(revokedUrls).toContain(src);
   expect(revokedUrls).not.toContain(replacement);
+  const avatarQueryKey = workspaceCatalogQueryKeys.resource([
+    ...teamQueryKeys.all(app.scope.key),
+    'avatar',
+    avatarUrl,
+    '1',
+  ]);
+  expect(app.client.getQueryData(avatarQueryKey)).toBeDefined();
   app.view.unmount();
   expect(revokedUrls).toContain(replacement);
+  await waitFor(() =>
+    expect(app.client.getQueryData(avatarQueryKey)).toBeUndefined(),
+  );
   const external = fixture({ section: 'general' });
   external.setAvatar('https://public.example.test/photo.webp');
   await screen.findByRole('img', { name: 'Team photo' });
   expect(
     external.calls.every((call) => !call.path.includes('photo.webp')),
   ).toBe(true);
+});
+it('refuses a Team photo response that is not a WebP avatar', async () => {
+  const app = fixture({ section: 'general' });
+  app.setAvatar('/rpc/teams/avatar/image/team/html');
+  app.handlers.set(
+    'teams/avatar/image/team/html',
+    () =>
+      new Response('<html></html>', {
+        headers: { 'Content-Type': 'text/html' },
+      }),
+  );
+  expect(await screen.findByText('Photo unavailable')).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Team photo' })).toBeNull();
 });
 
 it('catalog access-change events refresh management capabilities and retire revoked actions', async () => {
@@ -1336,8 +1397,12 @@ it('an aborted avatar refetch releases its late blob and cannot replace a depart
   app.setAvatar('/rpc/teams/avatar/image/team/late');
   const held = deferred<Response>();
   let loading = false;
+  const webp = (bytes: number[]) =>
+    new Response(new Uint8Array(bytes), {
+      headers: { 'Content-Type': 'image/webp' },
+    });
   app.handlers.set('teams/avatar/image/team/late', () =>
-    loading ? held.promise : new Response(new Uint8Array([1])),
+    loading ? held.promise : webp([1]),
   );
   const first = (
     await screen.findByRole('img', { name: 'Team photo' })
@@ -1355,7 +1420,7 @@ it('an aborted avatar refetch releases its late blob and cannot replace a depart
   );
   app.view.unmount();
   await act(async () => {
-    held.resolve(new Response(new Uint8Array([2])));
+    held.resolve(webp([2]));
     await refetch;
   });
   expect(screen.queryByRole('img', { name: 'Team photo' })).toBeNull();

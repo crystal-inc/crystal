@@ -4,7 +4,7 @@
 
 use super::consts::{
     AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX,
-    MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
+    MEASURE_TICK_PX, SNAP_GUIDE_RED, SNAP_RED,
 };
 use super::project::world_to_device;
 use crate::render::paints::rgba_color;
@@ -31,11 +31,13 @@ pub(super) fn draw_layout_grids(canvas: &Canvas, grids: &[ChromeLayoutGrid], vp:
     }
 }
 
-/// Draw the live-measurement dimension lines (7c.2): each segment is a red
-/// (`SNAP_RED`) `1*dpr` line between two PURE WORLD endpoints, projected with the
-/// SAME `world_to_device` as everything else (no swim), with a short perpendicular
+/// Draw the live-measurement dimension lines (7c.2): each segment is a `1*dpr`
+/// line between two PURE WORLD endpoints, projected with the SAME
+/// `world_to_device` as everything else (no swim), with a short perpendicular
 /// end-tick (`MEASURE_TICK_PX*dpr` half-length) at whichever end carries the tick
-/// flag. The distance NUMBER is a separate red label (the existing label path), so
+/// flag. An equal-spacing segment is part of a snap, so it draws in the snap
+/// colour (`SNAP_GUIDE_RED`); an Option-hover measure draws in `SNAP_RED`. The
+/// distance NUMBER is a separate label in the same colour (the label path), so
 /// this fn only draws geometry. The tick direction is the segment's perpendicular
 /// in DEVICE space, so it stays a constant on-screen length at any zoom.
 pub(super) fn draw_measure_lines(
@@ -52,9 +54,10 @@ pub(super) fn draw_measure_lines(
     paint.set_stroke_width(HAIRLINE_PX * dpr);
 
     for line in lines {
-        // Equal-spacing markers draw in magenta; plain distance measures in red.
+        // An equal-spacing mark belongs to the snap that found it, so it shares
+        // the snap line's colour; an on-demand measure keeps its own.
         paint.set_color(Color::from(if line.equal_mark {
-            MEASURE_MAGENTA
+            SNAP_GUIDE_RED
         } else {
             SNAP_RED
         }));

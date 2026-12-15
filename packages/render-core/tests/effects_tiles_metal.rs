@@ -27,77 +27,24 @@
 
 use std::time::Instant;
 
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
-};
+use skia_safe::{AlphaType, ColorType, ImageInfo};
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_BLUR,
-    EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, HEADER_FLAG_BULK, KIND_FRAME, KIND_RECT,
-    OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, DELTA_MAGIC_BYTES, EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW,
+    KIND_FRAME, KIND_RECT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, FrameType, RenderState, Viewport, MAX_TILE_BAKES_PER_FRAME};
+use render_core::platform::metal::offscreen_pair;
+use render_core::render::InstantClock;
+use render_core::render::{FrameType, RenderState, Viewport, MAX_TILE_BAKES_PER_FRAME};
+use render_core::testing::delta::{
+    bulk_header, core_bytes, header, solid_fills, write_upsert, CoreSpec,
+};
 
 /// Offscreen surface size (device px). Large enough to hold all the test leaves at
 /// the origin so they're all visible (the bake gate is visible-only).
 const SURFACE: i32 = 1024;
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
-/// The schema-generated CORE block for one node.
-#[allow(clippy::too_many_arguments)]
-fn core_bytes(
-    id: u32,
-    parent: u32,
-    kind: u8,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    mask: u16,
-) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core
-}
-
-/// One FILL item with a solid paint (8 B header + 5 B paint), count-prefixed.
-fn fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(1); // visible
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
 
 /// One EFFECT item (24 B), count-prefixed: a visible drop shadow.
 fn effects_section(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Vec<u8> {
@@ -126,25 +73,6 @@ fn effects_section_kind(
     b
 }
 
-/// Append one UPSERT record (tag + CORE + sections) to `buf`.
-fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]); // pad
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-/// Start a BULK delta header for `count` records.
-fn bulk_header(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    buf
-}
-
 const SHADOW: u32 = 0x000000FF;
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
@@ -154,7 +82,7 @@ const BLUE: u32 = 0x0000FFFF;
 /// back to live). All at the origin so they're visible in the 1024² viewport.
 fn effects_scene() -> Vec<u8> {
     let fills_and_effects = |fill: u32| {
-        let mut s = fills_section(fill);
+        let mut s = solid_fills(fill);
         s.extend_from_slice(&effects_section(SHADOW, (0.0, 4.0), 8.0, 0.0));
         s
     };
@@ -196,12 +124,8 @@ fn effects_scene() -> Vec<u8> {
 /// An INCREMENTAL delta that re-upserts leaf 1 with a different fill (a content
 /// change): drops its cached snapshot so the next render re-bakes it.
 fn touch_leaf_1() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes()); // 1 record
-    buf.extend_from_slice(&0u16.to_le_bytes()); // NOT bulk (incremental)
-    let mut sections = fills_section(BLUE); // changed fill
+    let mut buf = header(1, 0); // 1 record, NOT bulk (incremental)
+    let mut sections = solid_fills(BLUE); // changed fill
     sections.extend_from_slice(&effects_section(SHADOW, (0.0, 4.0), 8.0, 0.0));
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     write_upsert(
@@ -212,42 +136,11 @@ fn touch_leaf_1() -> Vec<u8> {
     buf
 }
 
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
 fn render_once(state: &mut RenderState) {
     // Keep the viewport fixed (no zoom) so the snapshot step never crosses: a
     // re-bake then means content change only, isolating the cache-hit assertion.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock); // generous budget so the frame is Full
 }
 
@@ -259,7 +152,7 @@ fn warm_idle_reuses_effect_pixels_and_fingerprints_until_content_changes() {
     // nothing and therefore rebuilds NO chains: the static-view-is-free
     // guarantee the per-leaf snapshot cache used to provide, now held by the
     // tile cache alone.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("warm_idle_no_chains: no system-default Metal device, skipping");
         return;
     };
@@ -341,8 +234,8 @@ fn warm_idle_reuses_effect_pixels_and_fingerprints_until_content_changes() {
 
 #[test]
 fn resizing_an_instance_keeps_its_variant_shadow_across_tiles() {
-    use render_core::delta::generated_layout_v2::{KIND_INSTANCE, OFFSET__RESERVED};
-    let Some((ctx, screen)) = make_metal() else {
+    use render_core::delta::generated_layout_v2::KIND_INSTANCE;
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("instance resize shadow: no system-default Metal device, skipping");
         return;
     };
@@ -350,13 +243,15 @@ fn resizing_an_instance_keeps_its_variant_shadow_across_tiles() {
     render_core::testing::configure_test_background(&mut state);
     let scene = |width| {
         let mut delta = bulk_header(2);
-        let mut appearance = fills_section(RED);
+        let mut appearance = solid_fills(RED);
         appearance.extend(effects_section(0x00ff00ff, (270., 0.), 0., 0.));
         let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
         let variant = core_bytes(1, 0, KIND_FRAME, 2000., 0., 300., 100., mask);
         write_upsert(&mut delta, &variant, &appearance);
-        let mut instance = core_bytes(2, 0, KIND_INSTANCE, 0., 0., width, 100., 0);
-        instance[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&1u32.to_le_bytes());
+        let instance = CoreSpec {
+            reserved: 1,
+            ..CoreSpec::boxed(2, 0, KIND_INSTANCE, 0., 0., width, 100., 0)
+        };
         write_upsert(&mut delta, &instance, &[]);
         delta
     };
@@ -392,7 +287,7 @@ fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
     // finite lateral extent (halfwidth 200 = 2σ → lateral factor ~0.95).
     // The probe pixel sits in tile row 1 at 2.15σ below the silhouette (~1.6%
     // coverage → alpha ≈ 4/255): nonzero ONLY when row 1 is indexed + culled in.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("far_shadow_tail: no system-default Metal device, skipping");
         return;
     };
@@ -410,7 +305,7 @@ fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
     // background, so the probe reads RGB darkening vs a reference background
     // pixel (the alpha channel is 255 everywhere post-compose).
     let mut buf = bulk_header(1);
-    let mut sections = fills_section(RED);
+    let mut sections = solid_fills(RED);
     sections.extend_from_slice(&effects_section(SHADOW, (0.0, 0.0), 200.0, 0.0));
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     write_upsert(
@@ -467,7 +362,7 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     // Tile (0,0)'s boundary pixels then missed the stripe's darkening
     // (~9/255) that tile (1,0) has → a step exactly at x = 512. The adaptive
     // path culls by the PADDED rect, so the stripe is sampled on both sides.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("wide_layer_blur_seam: no system-default Metal device, skipping");
         return;
     };
@@ -484,7 +379,7 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     let mut buf = bulk_header(2);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     // Node 1: the blurred WHITE rect spanning the boundary (x 200..900).
-    let mut blurred = fills_section(0xFFFFFFFF);
+    let mut blurred = solid_fills(0xFFFFFFFF);
     blurred.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 80.0, 0.0));
     write_upsert(
         &mut buf,
@@ -495,7 +390,7 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     // save_layer wraps the whole subtree, so the stripe IS sampled by it) at
     // world x 582..622, in the margin band past the x=512 boundary (local to
     // the container at 200,100: x 382).
-    let stripe = fills_section(0x000000FF);
+    let stripe = solid_fills(0x000000FF);
     write_upsert(
         &mut buf,
         &core_bytes(2, 1, KIND_RECT, 382.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS),
@@ -533,7 +428,7 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
 /// settle re-raster covers more tiles than one frame's tile-bake budget allows.
 fn many_shadowed_leaves(count: u32) -> Vec<u8> {
     let fills_and_effects = |fill: u32| {
-        let mut s = fills_section(fill);
+        let mut s = solid_fills(fill);
         s.extend_from_slice(&effects_section(SHADOW, (0.0, 4.0), 8.0, 0.0));
         s
     };
@@ -568,7 +463,7 @@ fn effect_probe_scene(count: u32, probe: EffectProbe) -> Vec<u8> {
     for i in 0..count {
         let x = (i % columns) as f32 * 40.0;
         let y = (i / columns) as f32 * 40.0;
-        let mut sections = fills_section(if i % 2 == 0 { RED } else { BLUE });
+        let mut sections = solid_fills(if i % 2 == 0 { RED } else { BLUE });
         match probe {
             EffectProbe::Plain => {}
             EffectProbe::DropShadow => sections.extend_from_slice(&effects_section_kind(
@@ -612,9 +507,7 @@ fn effect_probe_scene(count: u32, probe: EffectProbe) -> Vec<u8> {
 /// so the bake budget + paint timeslice are both live.
 fn render_at(state: &mut RenderState, scale: f32) -> render_core::metrics::FrameMetrics {
     state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(16.0, &clock);
     frame_metrics()
 }
@@ -629,7 +522,7 @@ fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
     // stalling one). And the cache MUST still fully populate: after enough
     // settled frames every visible tile is baked (re-rasters AND effect-chain
     // builds drop to 0), proving the budget defers rather than drops work.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("settle_bake_storm_cap: no system-default Metal device, skipping");
         return;
     };
@@ -703,7 +596,7 @@ fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
 /// (`metrics::now`), NOT the injected `InstantClock`.
 #[test]
 fn per_pass_timing_attributes_work_to_the_right_pass() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("per_pass_timing: no system-default Metal device, skipping");
         return;
     };
@@ -736,9 +629,7 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
     // freshly-revealed edge tiles re-raster). The screen is recomposed every
     // frame → blit_visible_us > 0.
     state.set_viewport(50.0, 50.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock);
     let pan = frame_metrics();
     assert!(
@@ -782,7 +673,7 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
 /// radius far past the clamp: radius 200 → σ 100 → 3σ reach 300 ≫ 128.
 #[test]
 fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("giant_sigma_cap: no system-default Metal device, skipping");
         return;
     };
@@ -804,7 +695,7 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
     // samples it, tile (0,0)'s scratch cuts at 512+128=640 and does not. At
     // σ=100 its gaussian contribution at the boundary is ~6/255: above the
     // rounding threshold, so an uncapped σ shows a step exactly at x=512.
-    let mut blurred = fills_section(0xFFFFFFFF);
+    let mut blurred = solid_fills(0xFFFFFFFF);
     blurred.extend_from_slice(&effects_section_kind(
         EFFECT_BLUR,
         0,
@@ -817,7 +708,7 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
         &core_bytes(1, 0, KIND_RECT, 200.0, 100.0, 700.0, 300.0, mask),
         &blurred,
     );
-    let stripe = fills_section(0x000000FF);
+    let stripe = solid_fills(0x000000FF);
     write_upsert(
         &mut buf,
         &core_bytes(2, 1, KIND_RECT, 500.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS),
@@ -853,7 +744,7 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
 /// 0xRRGGBB (no alpha byte). The renderer was correct both times.
 #[test]
 fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("settled_high_zoom: no system-default Metal device, skipping");
         return;
     };
@@ -874,7 +765,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     let mut buf = bulk_header(9);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     for i in 0..9u32 {
-        let mut sec = fills_section(0x00FF00FF);
+        let mut sec = solid_fills(0x00FF00FF);
         sec.extend_from_slice(&effects_section_kind(
             EFFECT_DROP_SHADOW,
             0x00000066,
@@ -899,9 +790,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     }
     state.apply_deltas(&buf);
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     // Settle at 1.0 (the probe's starting state).
     for _ in 0..6 {
         state.set_viewport(40.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
@@ -999,7 +888,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
 /// test) must stay ≤ offset + 3σ + margin, at EVERY step of the sweep.
 #[test]
 fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("mid_sweep_shadow: no system-default Metal device, skipping");
         return;
     };
@@ -1018,7 +907,7 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
     let mut buf = bulk_header(9);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     for i in 0..9u32 {
-        let mut sec = fills_section(0x00FF00FF);
+        let mut sec = solid_fills(0x00FF00FF);
         sec.extend_from_slice(&effects_section_kind(
             EFFECT_DROP_SHADOW,
             0x000000AA,
@@ -1043,9 +932,7 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
     }
     state.apply_deltas(&buf);
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     for _ in 0..6 {
         state.set_viewport(40.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
         state.render(1000.0, &clock);
@@ -1119,7 +1006,7 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
 /// painted reach, on ANY partial frame of the sweep.
 #[test]
 fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("mid_sweep_partial: no system-default Metal device, skipping");
         return;
     };
@@ -1148,7 +1035,7 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
         buf[count_off..count_off + 4].copy_from_slice(&481u32.to_le_bytes());
     }
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
-    let mut sec = fills_section(0x00FF00FF);
+    let mut sec = solid_fills(0x00FF00FF);
     sec.extend_from_slice(&effects_section_kind(
         EFFECT_DROP_SHADOW,
         0x000000AA,
@@ -1163,9 +1050,7 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
     );
     state.apply_deltas(&buf);
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     // Settle at 1.0 with a REAL budget (drain over several frames).
     for _ in 0..30 {
         state.set_viewport(-500.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
@@ -1247,7 +1132,7 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
 /// value: they must match within rounding.
 #[test]
 fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("zoom_end_double: no system-default Metal device, skipping");
         return;
     };
@@ -1270,9 +1155,7 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
     // edge of the s=1.9 visible rect.
     state.apply_deltas(&many_shadowed_leaves(480));
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let probe = |state: &mut RenderState, s: f32| -> (u8, u8, u8) {
         // Leaf id 38 at world (200, 80), 30×30 → bottom edge 110; deep shadow
         // ~5 world below at (215, 115).
@@ -1327,7 +1210,7 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
 #[test]
 #[ignore = "diagnostic timing split, run manually"]
 fn effect_cost_split() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("effect_cost_split: no Metal device, skipping");
         return;
     };
@@ -1351,7 +1234,7 @@ fn effect_cost_split() {
             } else {
                 SECTION_BIT_FILLS | SECTION_BIT_EFFECTS
             };
-            let mut sec = fills_section(if i % 2 == 0 { RED } else { BLUE });
+            let mut sec = solid_fills(if i % 2 == 0 { RED } else { BLUE });
             if kind == 1 {
                 sec.extend_from_slice(&effects_section_kind(
                     EFFECT_DROP_SHADOW,
@@ -1400,16 +1283,14 @@ fn effect_cost_split() {
         ("layerBlur-r16", 4u8),
         ("layerBlur-r32", 5u8),
     ] {
-        let Some((ctx2, screen2)) = make_metal() else {
+        let Some((ctx2, screen2)) = offscreen_pair(SURFACE, SURFACE) else {
             return;
         };
         let mut state = RenderState::with_budget(ctx2, screen2, viewport, VramBudget::desktop());
         render_core::testing::configure_test_background(&mut state);
         state.set_background(0x1E1E1E, 0x444444, 0);
         state.apply_deltas(&build(kind));
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
         // Warm settle.
         for _ in 0..6 {
             state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1509,7 +1390,7 @@ fn effect_zoom_cost_split() {
         ("inner-shadow", EffectProbe::InnerShadow),
         ("layer-blur", EffectProbe::LayerBlur),
     ] {
-        let Some((ctx, screen)) = make_metal() else {
+        let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
             eprintln!("effect_zoom_cost_split: no Metal device, skipping");
             return;
         };
@@ -1523,9 +1404,7 @@ fn effect_zoom_cost_split() {
         let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
         render_core::testing::configure_test_background(&mut state);
         state.apply_deltas(&effect_probe_scene(NODES, probe));
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
 
         // Start from a fully populated 1× generation.
         for _ in 0..20 {
@@ -1593,7 +1472,7 @@ fn effect_zoom_cost_split() {
 /// falloff is symmetric around the edge.
 #[test]
 fn fused_leaf_blur_matches_gaussian_properties() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("fused_blur: no system-default Metal device, skipping");
         return;
     };
@@ -1611,7 +1490,7 @@ fn fused_leaf_blur_matches_gaussian_properties() {
     // One GREEN solid leaf, layer blur radius 16 (σ 8): the fused route.
     let mut buf = bulk_header(1);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
-    let mut sec = fills_section(0x00FF00FF);
+    let mut sec = solid_fills(0x00FF00FF);
     sec.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 16.0, 0.0));
     write_upsert(
         &mut buf,
@@ -1620,9 +1499,7 @@ fn fused_leaf_blur_matches_gaussian_properties() {
     );
     state.apply_deltas(&buf);
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
         state.render(1000.0, &clock);
@@ -1661,7 +1538,6 @@ fn fused_leaf_blur_matches_gaussian_properties() {
 /// reproduce the direct contour shader at each bake scale and device ratio.
 #[test]
 fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
-    use render_core::delta::generated_layout_v2::OFFSET_CORNERRADIUS;
     use render_core::render::effects::draw_inner_shadows;
     use render_core::scene::modifiers::EffectiveLocal;
     use render_core::scene::paint_data::{BlendMode, Effect, EffectKind};
@@ -1675,7 +1551,7 @@ fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
         (0.5, 2.0),
         (1.0, 2.0),
     ] {
-        let Some((ctx, screen)) = make_metal() else {
+        let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
             return;
         };
         let viewport = Viewport {
@@ -1688,21 +1564,20 @@ fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
         let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
         state.set_background(0x000000, 0x000000, 1);
         let mut delta = bulk_header(1);
-        let mut core = core_bytes(
-            1,
-            0,
-            KIND_RECT,
-            480.0,
-            120.0,
-            140.0,
-            110.0,
-            SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
-        );
-        for corner in 0..4 {
-            core[OFFSET_CORNERRADIUS + corner * 4..OFFSET_CORNERRADIUS + (corner + 1) * 4]
-                .copy_from_slice(&12.5_f32.to_le_bytes());
-        }
-        let mut sections = fills_section(0xDADFF2FF);
+        let core = CoreSpec {
+            corner_radius: [12.5; 4],
+            ..CoreSpec::boxed(
+                1,
+                0,
+                KIND_RECT,
+                480.0,
+                120.0,
+                140.0,
+                110.0,
+                SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+            )
+        };
+        let mut sections = solid_fills(0xDADFF2FF);
         sections.extend_from_slice(&effects_section_kind(
             EFFECT_INNER_SHADOW,
             0x1A284BA0,
@@ -1712,9 +1587,7 @@ fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
         ));
         write_upsert(&mut delta, &core, &sections);
         state.apply_deltas(&delta);
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
         for _ in 0..12 {
             state.set_viewport(-440.0, -80.0, scale, SURFACE as f32, SURFACE as f32, dpr);
             state.render(1000.0, &clock);
@@ -1736,7 +1609,7 @@ fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
             }],
             ..Shape::default()
         };
-        let (mut reference_ctx, mut reference) = make_metal().unwrap();
+        let (mut reference_ctx, mut reference) = offscreen_pair(SURFACE, SURFACE).unwrap();
         let canvas = reference.canvas();
         canvas.clear(Color::BLACK);
         canvas.scale((scale * dpr, scale * dpr));

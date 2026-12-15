@@ -19,7 +19,7 @@ import type {
   CollectionItem,
   SceneTarget,
 } from '@repo/engine/scene';
-import type { ProgramDefinition } from '@repo/paint';
+import type { ProgramDefinition, Stroke } from '@repo/paint';
 import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
 /**
@@ -128,6 +128,11 @@ export interface CanvasStateProvider {
 
   // Other reads
   getViewport(): ViewportState;
+  /** Session-local Pen/Pencil preferences. Only a live draft subscribes. */
+  readonly drawingStroke?: {
+    get(tool: 'pen' | 'pencil'): Stroke;
+    subscribe(tool: 'pen' | 'pencil', listener: () => void): () => void;
+  };
   getActiveTool(): { activeTool: string; activeSubTool: string };
   getCreationProperties<Type extends NodeType>(
     type: Type,
@@ -138,6 +143,14 @@ export interface CanvasStateProvider {
    * them. The host decides whether anything it captured from moved.
    */
   followCreationProperties?(): void;
+  /**
+   * A duplicate gesture (Alt-drag) landed these copies of these originals.
+   * The host may remember them, e.g. so a repeated duplicate continues the
+   * same offset. Called once per committed duplicate, after the write.
+   */
+  rememberDuplicate?(
+    pairs: readonly { readonly sourceId: string; readonly copyId: string }[],
+  ): void;
   /** Optional host capability for persisting post-transform creation defaults. */
   createCreationPropertyCapture?():
     ((targets: readonly SceneTarget[]) => void) | null;

@@ -9,6 +9,20 @@ const redBlue =
   '<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>';
 const square = { width: 100, height: 100 };
 
+describe('SVG stop fix-up', () => {
+  it('raises an out-of-order offset to the previous one and clamps stop-opacity', () => {
+    const [gradient] = parseSync(`<svg><defs><linearGradient>
+      <stop offset="0.6" stop-color="red" stop-opacity="1.5"/>
+      <stop offset="0.2" stop-color="blue" stop-opacity="-1"/>
+      <stop offset="1.4" stop-color="lime"/>
+    </linearGradient></defs></svg>`).children[0]!.children;
+    const stops = convertLinearGradient(gradient!, square, 1)!.stops;
+    expect(stops.map((stop) => stop.position)).toEqual([0.6, 0.6, 1]);
+    expect(stops.map((stop) => stop.color.a)).toEqual([1, 0, 1]);
+    expect(stops.every((stop) => stop.id.length > 0)).toBe(true);
+  });
+});
+
 describe('convertLinearGradient', () => {
   it('resolves default, authored, transformed and user-space angles with their own stops', () => {
     const definitions = parseSync(`<svg><defs>

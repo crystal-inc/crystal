@@ -1,10 +1,9 @@
 import * as Y from 'yjs';
 import {
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_STYLE,
-  DEFAULT_FONT_WEIGHT,
+  applyLeafFontMark,
+  createDefaultLeafFontTuple,
   textFragmentToPmJson,
-  resolveTextRunFills,
+  resolveTextFillMark,
 } from '@repo/engine/nodes';
 import type { BaseNode, TextComponent } from '@repo/engine/nodes';
 import { cssToRgba, isProgramPaint, type Fill, type RGBA } from '@repo/paint';
@@ -317,9 +316,7 @@ function resolveMarks(
   marks: PmNode['marks'],
   defaultFills: readonly Fill[] = [],
 ): ResolvedMarks {
-  let family = DEFAULT_FONT_FAMILY;
-  let weight = DEFAULT_FONT_WEIGHT;
-  let italic = DEFAULT_FONT_STYLE === ('italic' as string);
+  const font = createDefaultLeafFontTuple();
   let fontSize = 16;
   let lineHeight: { value: number; unit: FlatTextSpan['lineHeightUnit'] } = {
     value: 0,
@@ -338,18 +335,18 @@ function resolveMarks(
   let decorationColor: FlatTextSpan['decorationColor'] = null;
   let decorationThickness: FlatTextSpan['decorationThickness'] = null;
   let decorationOffset: FlatTextSpan['decorationOffset'] = null;
+  let fillsMark: NonNullable<PmNode['marks']>[number] | undefined;
 
   for (const mark of marks ?? []) {
     const value = mark.attrs?.value;
     switch (mark.type) {
       case 'fontFamily':
-        if (typeof value === 'string' && value.length > 0) family = value;
-        break;
       case 'fontWeight':
-        if (typeof value === 'number') weight = value;
-        break;
       case 'fontStyle':
-        if (typeof value === 'string') italic = value === 'italic';
+        applyLeafFontMark(font, mark.type, value);
+        break;
+      case 'fills':
+        fillsMark ??= mark;
         break;
       case 'fontSize':
         if (typeof value === 'number') fontSize = value;
@@ -387,6 +384,7 @@ function resolveMarks(
     }
   }
 
+  const { family, weight, italic } = font;
   return {
     family,
     weight,
@@ -394,7 +392,7 @@ function resolveMarks(
     span: {
       fontSize,
       fontWeight: weight,
-      fills: withoutProgramFills(resolveTextRunFills(marks, defaultFills)),
+      fills: withoutProgramFills(resolveTextFillMark(fillsMark, defaultFills)),
       letterSpacing: letterSpacing.value,
       letterSpacingUnit: letterSpacing.unit,
       lineHeight: lineHeight.value,
@@ -503,6 +501,7 @@ export function flattenTextDoc(
     node: PmNode,
     listItem: PmNode | undefined,
     list: PmNode | undefined,
+    listDepth: number,
   ): void => {
     const isDoc = node.type === 'doc';
     if (!isDoc) pmCursor += 1; // enter this block
@@ -559,7 +558,9 @@ export function flattenTextDoc(
             : 0,
         paragraphIndent:
           typeof attrs.paragraphIndent === 'number' ? attrs.paragraphIndent : 0,
-        listLevel: list !== undefined ? 1 : 0,
+        // 0-based nesting: a top-level list's items are level 0, each list
+        // nested inside an item one deeper. render-core indents by level.
+        listLevel: Math.max(0, listDepth - 1),
         spans,
       });
     } else {
@@ -567,14 +568,19 @@ export function flattenTextDoc(
         node.type === 'bullet_list' || node.type === 'ordered_list';
       const isItem = node.type === 'list_item';
       for (const child of node.content ?? []) {
-        walk(child, isItem ? node : listItem, isList ? node : list);
+        walk(
+          child,
+          isItem ? node : listItem,
+          isList ? node : list,
+          isList ? listDepth + 1 : listDepth,
+        );
       }
     }
 
     if (!isDoc) pmCursor += 1; // exit this block
   };
 
-  walk(root, undefined, undefined);
+  walk(root, undefined, undefined, 0);
 
   return {
     autoResize: config.autoResize,

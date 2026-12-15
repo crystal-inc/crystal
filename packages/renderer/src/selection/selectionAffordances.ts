@@ -4,7 +4,12 @@ import {
   type PropertyTarget,
   type SelectionCapabilityVisibility,
 } from '@repo/engine/nodes';
-import { nodeSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  isLockedOnCanvas,
+  isTargetLockedOnCanvas,
+  nodeSceneTarget,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { GestureKind } from '../core/PresenceProvider';
 import {
   ALL_HANDLES_MASK,
@@ -108,6 +113,13 @@ export function selectionOutlineVisible(
 export interface ResolveSelectionAffordancesInput {
   readonly targets: readonly EditTargetContext[];
   readonly visibility?: SelectionVisibility;
+  /**
+   * A target is locked, or inside a locked layer (the engine's
+   * `isLockedOnCanvas`). The canvas then offers no control that changes it:
+   * a lock protects the canvas, while the property decision behind each
+   * control answers for the panel and never consults a lock.
+   */
+  readonly lockedOnCanvas?: boolean;
 }
 
 /** Map Engine capability names onto Renderer-owned control names once. */
@@ -149,8 +161,10 @@ function propertyControl(
   property: PropertyTarget,
   targets: readonly EditTargetContext[],
   requestedVisible: boolean | undefined,
+  lockedOnCanvas: boolean,
 ): SelectionControlState {
-  const enabled = resolveEditDecision({ property, targets }).enabled;
+  const enabled =
+    !lockedOnCanvas && resolveEditDecision({ property, targets }).enabled;
   return {
     enabled,
     visible: enabled && requestedVisible !== false,
@@ -161,11 +175,13 @@ function propertyControl(
 export function resolveSelectionAffordances({
   targets,
   visibility = {},
+  lockedOnCanvas = false,
 }: ResolveSelectionAffordancesInput): SelectionAffordances {
   const resize = propertyControl(
     SELECTION_CONTROL_PROPERTIES.resize,
     targets,
     visibility.resize,
+    lockedOnCanvas,
   );
   const showsSizeBadgeByDefault = targets.every(
     ({ target }) => target.kind === 'node',
@@ -181,11 +197,13 @@ export function resolveSelectionAffordances({
       SELECTION_CONTROL_PROPERTIES.rotation,
       targets,
       visibility.rotation,
+      lockedOnCanvas,
     ),
     cornerRadius: propertyControl(
       SELECTION_CONTROL_PROPERTIES.cornerRadius,
       targets,
       visibility.cornerRadius,
+      lockedOnCanvas,
     ),
     sizeBadge: {
       enabled: true,
@@ -205,12 +223,18 @@ export function resolveNodeSelectionAffordances(
     return resolveSelectionAffordances({
       targets: targetContexts,
       visibility,
+      lockedOnCanvas: targetContexts.some(({ target }) =>
+        isTargetLockedOnCanvas(graph, target),
+      ),
     });
   }
   const targets: EditTargetContext[] = [];
+  let lockedOnCanvas = false;
   for (const nodeId of nodeIds) {
     const node = graph.getNode(nodeId);
-    if (node) targets.push({ target: nodeSceneTarget(nodeId), node });
+    if (!node) continue;
+    targets.push({ target: nodeSceneTarget(nodeId), node });
+    lockedOnCanvas ||= isLockedOnCanvas(graph, nodeId);
   }
-  return resolveSelectionAffordances({ targets, visibility });
+  return resolveSelectionAffordances({ targets, visibility, lockedOnCanvas });
 }

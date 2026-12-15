@@ -13,8 +13,6 @@ import {
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import type { WorkspaceActions } from '@repo/workspace/surface';
-import { createTestNode } from '@repo/engine/testing';
 
 describe('createWorkspaceSurface', () => {
   it('routes a committed operation batch through the workspace action runner', async () => {
@@ -32,8 +30,20 @@ describe('createWorkspaceSurface', () => {
       lifetime.signal,
     );
 
-    await surface.transact('Plugin batch', async () => {
-      page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'plugin-node' });
+    await surface.transact('Plugin batch', async (actions, reads) => {
+      expect(reads.getNode('plugin-node')).toBeNull();
+      const inserted = await actions.insertNode({
+        parentId: null,
+        node: {
+          id: 'plugin-node',
+          type: 'rect',
+          components: {
+            transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
+          },
+        },
+      });
+      expect(inserted.ok).toBe(true);
+      expect(reads.getNode('plugin-node')).toMatchObject({ type: 'rect' });
     });
 
     expect(doc.undo.undoStackLength).toBe(1);
@@ -223,7 +233,7 @@ it('a swallowed failed inner operation cannot partially commit the actual surfac
   }
 });
 
-it('captured passed actions expire and never adopt a replacement current document', async () => {
+it('captured transaction reads and actions expire with their transaction', async () => {
   const doc = await WorkspaceTesting.open({
     workspaceId: 'real-surface-expiring-actions',
   });
@@ -240,18 +250,23 @@ it('captured passed actions expire and never adopt a replacement current documen
     presenceProvider,
     lifetime.signal,
   );
-  let captured: WorkspaceActions | undefined;
   try {
-    await surface.transact('Capture only', async (actions) => {
-      captured = actions;
-    });
+    const captured = await surface.transact(
+      'Capture only',
+      async (actions, reads) => ({ actions, reads }),
+    );
+    expect(() => captured.reads.ownsDocument(doc)).toThrow('no longer active');
+    expect(() => captured.reads.getNode('missing')).toThrow('no longer active');
+    expect(() => captured.reads.resolveComponentSet('missing')).toThrow(
+      'no longer active',
+    );
     setCurrentDoc(replacement);
     useActivePageStore.setState({
       activePageId: replacement.getPages()[0]!.id,
     });
     useSceneStore.setState({ graph: replacement.getPages()[0]!.sceneGraph });
     await expect(
-      captured!.insertNode({
+      captured.actions.insertNode({
         parentId: null,
         node: {
           type: 'rect',

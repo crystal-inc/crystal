@@ -8,14 +8,23 @@ import {
 } from '@repo/api-contracts/mcp-host/authority';
 import {
   isJsonObject,
-  McpToolError,
   parseHostCommand,
   MCP_HOST_MAX_BODY_BYTES,
   toolError,
+  toolFailure,
   type McpExecutionPort,
 } from '@repo/api-contracts/mcp-host/relay';
 import type { BrowserAuthSession } from '../../auth/authSession';
 import { createAuthorizedFetch } from '../../auth/authorizedFetch';
+
+/** A running host session: calling it closes it. */
+export type HostSession = (() => void) & {
+  /**
+   * The tools the host offers changed without it reconnecting (a file opened or closed):
+   * the relay tells connected agents to list them again.
+   */
+  toolsChanged(): void;
+};
 
 /** Owns the transport, never the native document or the model's reasoning. */
 export function startHostSession(options: {
@@ -124,8 +133,7 @@ export function startHostSession(options: {
           JSON.stringify(binding) ||
         authorization.claims.scope.userId !== scope.userId ||
         authorization.claims.scope.sessionId !== scope.sessionId ||
-        authorization.claims.scope.libraryId !== scope.libraryId ||
-        authorization.claims.scope.documentId !== scope.documentId
+        authorization.claims.scope.libraryId !== scope.libraryId
       )
         throw new Error('Invalid Crystal MCP local authorization.');
       authority = { authorization };
@@ -194,11 +202,7 @@ export function startHostSession(options: {
             })
           : toolError('Crystal MCP account changed.');
       } catch (error) {
-        result = toolError(
-          error instanceof McpToolError
-            ? error.message
-            : 'The tool could not complete. Inspect the document before repeating a write.',
-        );
+        result = toolFailure(error);
       }
       if (closed) return;
       let body = JSON.stringify({ callId: command.callId, result });
@@ -301,6 +305,13 @@ export function startHostSession(options: {
         .then((response) => response.body?.cancel())
         .catch(() => undefined);
   }
+  function toolsChanged() {
+    // Before registration the relay announces the tools when the host registers.
+    if (closed || !hostToken) return;
+    void relay('/host/tools-changed', { method: 'POST' })
+      .then((response) => response.body?.cancel())
+      .catch(() => undefined);
+  }
   void loop();
-  return close;
+  return Object.assign(close, { toolsChanged }) as HostSession;
 }

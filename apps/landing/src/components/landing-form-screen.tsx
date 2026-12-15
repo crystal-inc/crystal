@@ -3,39 +3,27 @@ import { getCopy } from '../content/i18n';
 import { LocaleLink } from '../i18n/locale-link';
 import type { Locale } from '../i18n/locales';
 import { CrystalMark } from './crystal-mark';
-import styles from './waitlist-screen.module.css';
+import styles from './landing-form-screen.module.css';
 
 export function LandingFormScreen({
   label,
   locale,
-  visual,
   children,
 }: {
   label: string;
   locale: Locale;
-  visual?: ReactNode;
   children: ReactNode;
 }): JSX.Element {
   const copy = getCopy(locale).common;
   return (
     <main
-      className={
-        visual ? styles.screen : `${styles.screen} ${styles.accessScreen}`
-      }
+      className={`${styles.screen} ${styles.accessScreen}`}
       id='main-content'
     >
-      <section
-        className={visual ? styles.visual : styles.accessBrand}
-        aria-label='Crystal'
-      >
+      <section className={styles.accessBrand} aria-label='Crystal'>
         <LocaleLink href='/' aria-label={copy.home} className={styles.brand}>
           <CrystalMark solid className={styles.brandMark} />
         </LocaleLink>
-        {visual ? (
-          <div className={styles.visualCopy}>
-            <p>{visual}</p>
-          </div>
-        ) : null}
       </section>
       <section className={styles.content} aria-label={label}>
         <LocaleLink href='/' className={styles.back}>

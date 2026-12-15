@@ -7,6 +7,17 @@ import type {
 } from '../nodes/types';
 
 /**
+ * The syntax error `svgpath` finds in an SVG `d` string, or `undefined` when it reads whole.
+ * `convertPathD` keeps the segments before such an error and drops the rest silently, so a
+ * reader that must refuse a malformed `d` asks this first.
+ */
+export function pathDataError(d: string): string | undefined {
+  // `err` is set by the parser at runtime; the package's own typings leave it out.
+  const { err } = svgpath(d) as unknown as { readonly err: string };
+  return err || undefined;
+}
+
+/**
  * Parse an SVG `d` string with an accumulated SVG transform string, and emit
  * a `PathComponent` with cubic-only segments.
  *

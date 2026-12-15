@@ -116,11 +116,20 @@ export class NativeFixture {
       this.backend.listen(0, '127.0.0.1', resolve);
     });
   }
-  async start() {
+  /** `defaultPort`: start as the app does, at the installation's own address (no fixed `port`). */
+  async start(
+    options: {
+      defaultPort?: number;
+      /** Keep this installation's entries in the agent apps under `home` working. */
+      clientName?: string;
+    } = {},
+  ) {
     this.replies = [];
     this.stderr = '';
+    // The app starts its helper with a cleared environment: no PATH (`local_mcp.rs`).
+    const { PATH: _path, ...env } = this.env;
     const child = spawn(process.execPath, [executable, '--native'], {
-      env: this.env,
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = child;
@@ -133,9 +142,13 @@ export class NativeFixture {
       apiOrigin: `http://127.0.0.1:${portOf(this.backend)}`,
       hostOrigin,
       dataDirectory: join(this.home, 'relay'),
-      clientName: 'isolated-fixture',
-      port: 0,
-      configureClients: false,
+      clientName: options.clientName ?? 'isolated-fixture',
+      ...(options.defaultPort === undefined
+        ? { port: 0 }
+        : { defaultPort: options.defaultPort }),
+      configureClients: options.clientName !== undefined,
+      // Agent apps are found only under `home`, never on this Mac.
+      searchPlaces: { applications: [], commands: [] },
       applicationPath: join(this.home, 'fake-editor'),
     });
     this.connection = (await this.next()) as typeof this.connection;
@@ -169,7 +182,7 @@ export class NativeFixture {
     this.send({ action: 'resolve' });
     return this.next();
   }
-  async proof(hostId = randomUUID(), documentId = 'local-document') {
+  async proof(hostId = randomUUID(), sessionId = 'fixture-session') {
     const challenge = await (
       await fetch(this.connection.origin + '/host/challenge', {
         signal: AbortSignal.timeout(5000),
@@ -181,9 +194,8 @@ export class NativeFixture {
       binding,
       scope: {
         userId: 'fixture-user',
-        sessionId: 'fixture-session',
+        sessionId,
         libraryId: 'local-library',
-        documentId,
       },
       expiresAt: Date.now() + 120_000,
     })) as LocalMcpHostAuthorization;

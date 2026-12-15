@@ -1,14 +1,10 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::budget::VramBudget;
-use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_FRAME, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
-};
+use render_core::delta::generated_layout_v2::{KIND_FRAME, KIND_RECT, SECTION_BIT_FILLS};
 use render_core::metrics::frame_metrics;
 use render_core::render::{InstantClock, RenderState, Viewport};
+use render_core::testing::delta::{core_bytes, delta, solid_fills, upsert_record};
 
 const SURFACE: i32 = 512;
 
@@ -17,66 +13,19 @@ fn rect_core(id: u32, x: f32, y: f32, color: u32) -> Vec<u8> {
 }
 
 fn rect_core_under(id: u32, parent: u32, x: f32, y: f32, color: u32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&96.0f32.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&72.0f32.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&0u32.to_le_bytes());
-
-    let mut fills = Vec::new();
-    fills.extend_from_slice(&1u16.to_le_bytes());
-    fills.push(1);
-    fills.push(BLEND_NORMAL);
-    fills.extend_from_slice(&[0u8; 2]);
-    fills.extend_from_slice(&1.0f32.to_le_bytes());
-    fills.push(PAINT_SOLID);
-    fills.extend_from_slice(&color.to_le_bytes());
-
-    let mut record = Vec::new();
-    record.push(OP_UPSERT);
-    record.extend_from_slice(&[0u8; 3]);
-    record.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
-    record.extend_from_slice(&core);
-    record.extend_from_slice(&fills);
-    record
+    let core = core_bytes(id, parent, KIND_RECT, x, y, 96.0, 72.0, SECTION_BIT_FILLS);
+    upsert_record(&core, &solid_fills(color))
 }
 
 fn frame_core(id: u32, x: f32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_KIND] = KIND_FRAME;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&20.0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&180.0f32.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&180.0f32.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    let mut record = vec![OP_UPSERT, 0, 0, 0];
-    record.extend_from_slice(&(core.len() as u32).to_le_bytes());
-    record.extend_from_slice(&core);
-    record
+    upsert_record(
+        &core_bytes(id, 0, KIND_FRAME, x, 20.0, 180.0, 180.0, 0),
+        &[],
+    )
 }
 
 fn bulk<const N: usize>(records: [Vec<u8>; N]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    for record in records {
-        bytes.extend_from_slice(&record);
-    }
-    bytes
+    delta(true, &records)
 }
 
 fn scene_positions(first_x: f32, second_x: f32) -> Vec<u8> {

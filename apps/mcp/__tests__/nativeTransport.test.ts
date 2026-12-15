@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { portOf, closeServer } from './_http';
@@ -991,17 +992,24 @@ syncBuiltinESMExports();
       assert.deepEqual(resumedResult.structuredContent?.received, {
         restarted: oldPort,
       });
-      assert.equal(
+      const published = async () =>
         JSON.parse(
           await readFile(join(home, 'app-data/connection.json'), 'utf8'),
-        ).origin,
-        afterRestart,
-      );
+        ).origin;
       assert.ok(
         staleRequests.every((headers) => headers.authorization === undefined),
       );
-      if (oldPort === 'occupied') await closeBlocker();
-      await assert.rejects(fetch(beforeRestart + '/health'));
+      if (oldPort === 'occupied') {
+        assert.equal(await published(), afterRestart);
+        await closeBlocker();
+      } else {
+        // The running app takes its own address back once it is free.
+        const deadline = Date.now() + 10_000;
+        while ((await published()) !== beforeRestart && Date.now() < deadline)
+          await delay(50);
+        assert.equal(await published(), beforeRestart);
+        await assert.rejects(fetch(afterRestart + '/health'));
+      }
       const restartedExit = once(currentChild(), 'exit');
       currentChild().stdin.end();
       await restartedExit;
@@ -1181,7 +1189,6 @@ test('native control pipe mints scoped proofs only for an authenticated installa
       userId: 'user',
       sessionId: 'session',
       libraryId: 'library',
-      documentId: 'document',
     };
     const id = randomUUID();
     child.stdin.write(
@@ -1419,7 +1426,7 @@ test('an agent connecting by address starts while no editor is connected', async
     // A call still needs the editor, and says so.
     await assert.rejects(
       second.client.callTool({ name: 'read', arguments: {} }),
-      /No authenticated Crystal host is connected/,
+      /No signed-in Crystal is connected/,
     );
     await second.transport.terminateSession();
     await second.client.close();

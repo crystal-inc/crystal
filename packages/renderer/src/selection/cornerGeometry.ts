@@ -5,6 +5,7 @@ import {
 } from '@repo/engine/geometry';
 import { hasComponent, type CornerRadius } from '@repo/engine/nodes';
 import {
+  isLockedOnCanvas,
   nodeSceneTarget,
   type ResolvedSceneTarget,
   type SceneGraphLike,
@@ -69,6 +70,7 @@ export function effectiveNodeCornerGeometry(inputs: {
     !hasComponent(node, 'cornerRadius') ||
     !resolveSelectionAffordances({
       targets: [{ target: nodeSceneTarget(nodeId), node }],
+      lockedOnCanvas: isLockedOnCanvas(graph, nodeId),
     }).cornerRadius.visible
   ) {
     return null;

@@ -4,8 +4,10 @@ import {
   createStandaloneSceneGraph,
 } from '@repo/engine/testing';
 import {
+  childrenOfSelection,
   currentScopeChildren,
   nextSibling,
+  parentsOfSelection,
   prevSibling,
 } from '@/features/editor/core/utils/selectionNavigation';
 
@@ -58,5 +60,54 @@ describe('selectionNavigation', () => {
     graph.addNode({ ...createTestNode('rect'), id: 'only' }, 'single-parent');
     expect(nextSibling(graph, 'only')).toEqual([]);
     expect(prevSibling(graph, 'only')).toEqual([]);
+  });
+
+  it('Enter descends into every selected container, keeping leaves and skipping hidden or locked children', () => {
+    const graph = setup();
+    expect(childrenOfSelection(graph, new Set(['f1']))).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(childrenOfSelection(graph, new Set(['f1', 'root-r']))).toEqual([
+      'a',
+      'b',
+      'c',
+      'root-r',
+    ]);
+    graph.updateComponent('b', 'appearance', { visible: false });
+    graph.updateComponent('c', 'appearance', { locked: true });
+    expect(childrenOfSelection(graph, new Set(['f1']))).toEqual(['a']);
+    // Nothing to descend into: the caller leaves the selection alone.
+    expect(childrenOfSelection(graph, new Set(['root-r']))).toEqual([]);
+    expect(childrenOfSelection(graph, new Set())).toEqual([]);
+    graph.updateComponent('a', 'appearance', { visible: false });
+    expect(childrenOfSelection(graph, new Set(['f1']))).toEqual([]);
+  });
+
+  it('Shift+Enter climbs to each parent once, keeping top-level nodes', () => {
+    const graph = setup();
+    expect(parentsOfSelection(graph, new Set(['a']))).toEqual(['f1']);
+    expect(parentsOfSelection(graph, new Set(['a', 'b']))).toEqual(['f1']);
+    expect(parentsOfSelection(graph, new Set(['a', 'root-r']))).toEqual([
+      'f1',
+      'root-r',
+    ]);
+    // Already at the top: nothing changes.
+    expect(parentsOfSelection(graph, new Set(['root-r', 'f1']))).toEqual([]);
+    expect(parentsOfSelection(graph, new Set())).toEqual([]);
+  });
+
+  it('skips hidden and locked siblings exactly like the Cmd+A scope', () => {
+    const graph = setup();
+    graph.updateComponent('b', 'appearance', { visible: false });
+    expect(nextSibling(graph, 'a')).toEqual(['c']);
+    expect(prevSibling(graph, 'c')).toEqual(['a']);
+
+    graph.updateComponent('c', 'appearance', { locked: true });
+    expect(nextSibling(graph, 'a')).toEqual([]);
+    expect(prevSibling(graph, 'a')).toEqual([]);
+    // A hidden layer selected from the layers panel still steps to a navigable one.
+    expect(nextSibling(graph, 'b')).toEqual(['a']);
   });
 });

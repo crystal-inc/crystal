@@ -32,6 +32,7 @@ import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
@@ -84,6 +85,7 @@ async function rebuildScenario(
 
 function clearSessionState(): void {
   creationPropertyMemory.resetAll();
+  useDrawingStrokeStore.getState().reset();
   globalThis.sessionStorage.clear();
 }
 

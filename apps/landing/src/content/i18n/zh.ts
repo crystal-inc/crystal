@@ -2,9 +2,9 @@ import type { Copy } from './copy-type';
 
 export const zh: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal | AI 界面设计工具与协作编辑器',
+  metadataTitle: 'Crystal: Mac 上的 AI 设计工具',
   metadataDescription:
-    'Crystal 是一款内置 AI 智能体的免费开源设计工具。在同一块共享画布上，用 Claude 或 ChatGPT 设计界面。下载 Mac 版。',
+    'Crystal 是一款内置 AI 智能体的免费开源设计工具。用 Claude 或 ChatGPT 设计界面。下载 Mac 版。',
   navigationLabel: '主导航',
   menuLabel: '菜单',
   navigationAction: '下载',
@@ -38,9 +38,9 @@ export const zh: Copy = {
   },
   framer: {
     hero: {
-      title: '一款设计工具，\n内置 AI 智能体。',
+      title: '一款设计工具，\n内置智能体。',
       description:
-        '和团队在同一块共享画布上设计界面。\n智能体编辑的，正是你在用的图层、画框和组件。',
+        '和智能体一起快速迭代，掌控权始终在你手里。\n它们直接在真实的图层、画框和组件中工作，每一处改动你都能继续编辑。',
       primaryAction: '下载 Mac 版',
       secondaryAction: '联系团队',
       contactHref: '/contact',
@@ -92,7 +92,7 @@ export const zh: Copy = {
     ],
   },
   effects: {
-    title: '超越编辑器能画的。',
+    title: '没有边界的画布。',
     lead: '智能体直接把 GPU 程序写进 Crystal 的原生渲染器。',
     panelsLabel: 'GPU 效果',
     items: [
@@ -185,14 +185,14 @@ export const zh: Copy = {
         answer: '可以。Crystal 支持导入 Figma 文件。',
       },
       {
-        question: '团队能和我一起设计吗？',
+        question: '我的文件保存在哪里？',
         answer:
-          '可以。所有人都在同一块共享画布上工作，支持实时多人协作和评论；智能体也像任何一位队友一样编辑它。',
+          '保存在你的 Mac 上。Crystal 是一款本地应用：你的文件存放在磁盘上的资料库中，无需联网即可打开。文件中的任何内容都不会发送到 Crystal 的服务器；你的 AI 服务商只会收到智能体发送给它的内容。',
       },
       {
         question: '免费吗？',
         answer:
-          '免费。所有功能都免费，对你和整个团队都是，没有席位，也没有付费方案；源代码以 GNU AGPL v3 许可发布在 GitHub 上。Crystal 可在任何 Mac 上运行，无论 Apple Silicon 还是 Intel；Windows 版正在开发中。',
+          '免费。所有功能都免费，没有席位，也没有付费方案；源代码以 GNU AGPL v3 许可发布在 GitHub 上。Crystal 可在任何 Mac 上运行，无论 Apple Silicon 还是 Intel；Windows 版正在开发中。',
       },
     ],
   },
@@ -409,7 +409,7 @@ export const zh: Copy = {
     'introducing-crystal': {
       title: 'Crystal 来了',
       description:
-        '一款内置 AI 智能体的设计工具：在同一块共享画布上，你、你的团队和智能体编辑同样的图层。',
+        '一款内置 AI 智能体的设计工具：在同一块画布上，你和智能体编辑同样的图层。',
       author: 'Crystal 团队',
     },
   },
@@ -423,28 +423,6 @@ export const zh: Copy = {
     unsupported: '仅支持 macOS',
     unavailable: 'Mac 安装包暂时无法获取。',
     tryAgain: '重试',
-  },
-  waitlist: {
-    metadataTitle: '加入候补名单 — Crystal',
-    metadataDescription:
-      '加入 Crystal 候补名单。Crystal 是一块内置 AI 的设计画布。留下你的邮箱，邀请准备好后我们会联系你。',
-    label: '抢先体验',
-    visual: ['为你的下一个想法', '腾出空间。'],
-    title: '加入候补名单。',
-    description: '留下邮箱，获取 Crystal 的试用邀请。',
-    formLabel: '加入候补名单',
-    emailLabel: '邮箱地址',
-    newsletter: '给我发送产品动态',
-    optional: '（可选）',
-    submit: '加入候补名单',
-    submitting: '正在加入…',
-    privacyBefore: '请阅读我们的',
-    privacyLink: '隐私政策',
-    privacyAfter: '。',
-    successTitle: '你已在名单上。',
-    successDescription: '邀请准备好后，我们会发邮件给你。',
-    successAction: '返回 Crystal',
-    error: '出了点问题，请重试。',
   },
   invite: {
     metadataTitle: 'Crystal 邀请',

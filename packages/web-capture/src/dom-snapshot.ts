@@ -76,7 +76,10 @@ export interface DomSnapshotOptions {
   maxDepth: number;
   maxSnapshotBytes: number;
   stateKey: string;
-  /** globalThis key holding the Element to capture; absent = document.body. */
+  /**
+   * globalThis key holding the Element to capture; absent = document.body, or the document
+   * element of a document without a body (a standalone SVG file).
+   */
   rootKey?: string;
   /** Session-scoped DOM identities shared by the document and its local component observations. */
   identityKey?: string;
@@ -102,8 +105,11 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     (!(requested instanceof Element) || !requested.isConnected)
   )
     throw new Error('CRYSTAL_CAPTURE_ROOT_DETACHED');
+  // A standalone SVG (or other XML) document has no body: its document element is the page.
   const captureRoot: Element =
-    (requested as Element | undefined) ?? document.body;
+    (requested as Element | undefined) ??
+    document.body ??
+    document.documentElement;
   const pseudoNodes: {
     owner: Element;
     node: Element;
@@ -1571,7 +1577,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       if (which === 'before') owner.prepend(node);
       else owner.append(node);
     for (const { el } of marked) el.setAttribute(attr, '');
-    document.head.append(style);
+    (document.head ?? document.documentElement).append(style);
     // Measure layout with the supported affine orientation neutralized. Identity matrix
     // preserves CSS containing blocks; scale is baked into every descendant's geometry.
     for (const [el] of transforms) {
@@ -1590,7 +1596,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     const fullHeight = Math.max(
       innerHeight,
       root.scrollHeight,
-      document.body.scrollHeight,
+      document.body?.scrollHeight ?? 0,
     );
     const stack: { node: Node; parent: number; depth: number }[] = [
       { node: captureRoot, parent: -1, depth: 0 },

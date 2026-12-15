@@ -6,6 +6,7 @@ import { nodeId, type Operation } from '../../src/ir/operation';
 import { createCrystalBackend } from '../../src/backends/crystal';
 import { createUniversal } from '../../src/frontends/universal/universal';
 import { createFakeCrystal } from '../backends/crystal/_fakeCrystal';
+import type { DegradeWarning } from '../../src/degrade';
 
 const SEED_INSTANCE = {
   type: 'frame',
@@ -80,6 +81,102 @@ describe('set-component-property → crystal adapter (→ setInstanceProperty)',
     ]);
     // It is NOT routed through the ECS-bag `updateComponent` path (separate meaning of "component").
     expect(fake.updateComponentCalls).toHaveLength(0);
+  });
+
+  it('a property the instance lacks is skipped with a componentProperty warning; the rest of the edit lands', async () => {
+    const fake = createFakeCrystal();
+    fake.seed({ id: 'inst', ...SEED_INSTANCE });
+    const setInstanceProperty = fake.surface.setInstanceProperty;
+    fake.surface.setInstanceProperty = async (input) =>
+      input.defId === 'Size'
+        ? setInstanceProperty(input)
+        : {
+            ok: false,
+            error: {
+              code: 'invalid-instance-property',
+              message: 'the component has no property "Color"',
+            },
+          };
+    const warnings: DegradeWarning[] = [];
+    const universal = createUniversal(createCrystalBackend(fake.surface), {
+      onDegrade: (warning) => warnings.push(warning),
+    });
+
+    await universal.edit(
+      'Set component properties',
+      { hydrate: [nodeId('inst')] },
+      (tx) => {
+        const node = tx.node(nodeId('inst'));
+        node.setComponentProperty('Color', 'Red');
+        node.setComponentProperty('Size', 'Small');
+        node.name = 'Renamed';
+        return node.ref;
+      },
+    );
+
+    expect(fake.setInstancePropertyCalls).toEqual([
+      { nodeId: 'inst', defId: 'Size', value: 'Small' },
+    ]);
+    expect(fake.updateNodeCalls).toEqual([
+      { nodeId: 'inst', patch: { name: 'Renamed' } },
+    ]);
+    expect(warnings).toEqual([
+      {
+        field: 'componentProperty',
+        reason: 'the component has no property "Color"',
+        from: { defId: 'Color', value: 'Red' },
+        to: null,
+        host: 'crystal',
+        ref: nodeId('inst'),
+      },
+    ]);
+  });
+
+  it('a non-instance refusal is skipped with its reason as a warning', async () => {
+    const fake = createFakeCrystal();
+    fake.seed({ id: 'inst', ...SEED_INSTANCE });
+    fake.surface.setInstanceProperty = async () => ({
+      ok: false,
+      error: { code: 'not-instance', message: 'node is not an instance' },
+    });
+    const warnings: DegradeWarning[] = [];
+    const universal = createUniversal(createCrystalBackend(fake.surface), {
+      onDegrade: (warning) => warnings.push(warning),
+    });
+
+    await universal.edit(
+      'Set component property',
+      { hydrate: [nodeId('inst')] },
+      (tx) => {
+        const node = tx.node(nodeId('inst'));
+        node.setComponentProperty('cpd:show', false);
+        node.name = 'Renamed';
+        return node.ref;
+      },
+    );
+
+    expect(fake.updateNodeCalls).toEqual([
+      { nodeId: 'inst', patch: { name: 'Renamed' } },
+    ]);
+    expect(warnings.map(({ field, reason }) => ({ field, reason }))).toEqual([
+      { field: 'componentProperty', reason: 'node is not an instance' },
+    ]);
+  });
+
+  it('an infrastructure failure rejects the edit', async () => {
+    const fake = createFakeCrystal();
+    fake.seed({ id: 'inst', ...SEED_INSTANCE });
+    fake.surface.setInstanceProperty = async () => ({
+      ok: false,
+      error: { code: 'storage-failed', message: 'storage is offline' },
+    });
+    const backend = createCrystalBackend(fake.surface);
+
+    await expect(
+      backend.commit('Set component property', [
+        componentPropertyOp(nodeId('inst'), 'cpd:show', false),
+      ]),
+    ).rejects.toThrow('storage is offline');
   });
 
   it('a NEW node configured in the same stream also drains component properties (post-insert)', async () => {

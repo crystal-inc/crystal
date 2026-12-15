@@ -18,21 +18,20 @@
 //! page in view carries a bleed margin.
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use std::time::Instant;
 
 use objc2::rc::Retained;
 use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
-};
+use skia_safe::gpu::{self, mtl};
 
 use render_core::delta::generated_layout_v2::*;
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, FrameType, RenderState, Viewport};
+use render_core::platform::metal::layer_screen_surface;
+use render_core::render::InstantClock;
+use render_core::render::{FrameType, RenderState, Viewport};
+use render_core::testing::delta::{
+    core_bytes, effects_section_one_shadow, header, solid_fills, solid_text_section, write_upsert,
+};
 
 const SURFACE_W: i32 = 2880;
 const SURFACE_H: i32 = 1800;
@@ -50,53 +49,6 @@ fn stream_frames() -> u32 {
         .unwrap_or(30)
 }
 
-struct InstantClock(Instant);
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.0.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn core(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
-    let mut c = vec![0u8; UPSERT_CORE_SIZE];
-    c[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    c[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    c[OFFSET_KIND] = kind;
-    for (off, v) in [
-        (OFFSET_X, x),
-        (OFFSET_Y, y),
-        (OFFSET_W, w),
-        (OFFSET_H, h),
-        (OFFSET_OPACITY, 1.0),
-    ] {
-        c[off..off + 4].copy_from_slice(&v.to_le_bytes());
-    }
-    c[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    c[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    c[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    c
-}
-
-fn fills(rgba: u32) -> Vec<u8> {
-    let mut b = 1u16.to_le_bytes().to_vec();
-    b.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
-    b.extend_from_slice(&1.0f32.to_le_bytes());
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-fn shadow() -> Vec<u8> {
-    let mut b = 1u16.to_le_bytes().to_vec();
-    b.extend_from_slice(&[EFFECT_DROP_SHADOW, 1, BLEND_NORMAL, 0]);
-    b.extend_from_slice(&0x00000040u32.to_le_bytes());
-    for v in [0f32, 8., 20., 0.] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    b
-}
-
 fn blur() -> Vec<u8> {
     let mut b = 1u16.to_le_bytes().to_vec();
     b.extend_from_slice(&[EFFECT_BLUR, 1, BLEND_NORMAL, 0]);
@@ -107,19 +59,9 @@ fn blur() -> Vec<u8> {
     b
 }
 
-fn upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-fn delta(records: u32, body: Vec<u8>, bulk: bool) -> Vec<u8> {
-    let mut b = DELTA_MAGIC_BYTES.to_vec();
-    b.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    b.extend_from_slice(&records.to_le_bytes());
-    b.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
+/// A delta of `records` complete records already written into `body`.
+fn with_header(records: u32, body: Vec<u8>, bulk: bool) -> Vec<u8> {
+    let mut b = header(records, if bulk { HEADER_FLAG_BULK } else { 0 });
     b.extend(body);
     b
 }
@@ -135,11 +77,18 @@ fn card_xy(i: u32) -> (f32, f32) {
 fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
     let id = 10 + 4 * i;
     let (x, y) = card_xy(slot);
-    let mut frame = fills(0xffffffff);
-    frame.extend(shadow());
-    upsert(
+    let mut frame = solid_fills(0xffffffff);
+    frame.extend(effects_section_one_shadow(
+        0x00000040,
+        0.,
+        8.,
+        20.,
+        0.,
+        BLEND_NORMAL,
+    ));
+    write_upsert(
         buf,
-        &core(
+        &core_bytes(
             id,
             ROOT,
             KIND_FRAME,
@@ -152,15 +101,15 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
         &frame,
     );
     let blurred = i % 50 == 0 && i < seed_cards() && std::env::var("AGENT_BLUR").is_ok();
-    let mut body = fills(rgba);
+    let mut body = solid_fills(rgba);
     let mut body_mask = SECTION_BIT_FILLS;
     if blurred {
         body.extend(blur());
         body_mask |= SECTION_BIT_EFFECTS;
     }
-    upsert(
+    write_upsert(
         buf,
-        &core(
+        &core_bytes(
             id + 1,
             id,
             KIND_RECT,
@@ -172,9 +121,9 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
         ),
         &body,
     );
-    upsert(
+    write_upsert(
         buf,
-        &core(
+        &core_bytes(
             id + 2,
             id,
             KIND_TEXT,
@@ -184,11 +133,11 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
             24.,
             SECTION_BIT_TEXT,
         ),
-        &text_fixture::solid_text_section("Quarterly harbour report", 1, 16., 0x202024ff, 1),
+        &solid_text_section("Quarterly harbour report", 1, 16., 0x202024ff, 1),
     );
-    upsert(
+    write_upsert(
         buf,
-        &core(
+        &core_bytes(
             id + 3,
             id,
             KIND_TEXT,
@@ -198,7 +147,7 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
             36.,
             SECTION_BIT_TEXT,
         ),
-        &text_fixture::solid_text_section(
+        &solid_text_section(
             "Tide tables, ferry times and a short walk to every trailhead.",
             1,
             12.,
@@ -211,9 +160,9 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
 
 fn edit(buf: &mut Vec<u8>, i: u32, rgba: u32) -> u32 {
     let id = 10 + 4 * i;
-    upsert(
+    write_upsert(
         buf,
-        &core(
+        &core_bytes(
             id + 1,
             id,
             KIND_RECT,
@@ -223,7 +172,7 @@ fn edit(buf: &mut Vec<u8>, i: u32, rgba: u32) -> u32 {
             70.,
             SECTION_BIT_FILLS,
         ),
-        &fills(rgba),
+        &solid_fills(rgba),
     );
     1
 }
@@ -246,9 +195,9 @@ fn seed() -> Vec<u8> {
     let seed_cards = seed_cards();
     let mut body = Vec::new();
     let page_h = 40. + (seed_cards * 2 / COLS + 2) as f32 * (CARD_H + GAP);
-    upsert(
+    write_upsert(
         &mut body,
-        &core(
+        &core_bytes(
             ROOT,
             0,
             KIND_FRAME,
@@ -258,13 +207,13 @@ fn seed() -> Vec<u8> {
             page_h,
             SECTION_BIT_FILLS,
         ),
-        &fills(0xf4f4f6ff),
+        &solid_fills(0xf4f4f6ff),
     );
     let mut count = 1;
     for i in 0..seed_cards {
         count += card(&mut body, i, i, 0x6a8dffff);
     }
-    delta(count, body, true)
+    with_header(count, body, true)
 }
 
 fn make_state() -> Option<RenderState> {
@@ -277,22 +226,7 @@ fn make_state() -> Option<RenderState> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, &gpu::ContextOptions::new())?;
-    let info = ImageInfo::new(
-        (SURFACE_W, SURFACE_H),
-        ColorType::BGRA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
+    let surface = layer_screen_surface(&mut ctx, SURFACE_W, SURFACE_H)?;
     let vp = Viewport {
         scale: 1.,
         dpr: DPR,
@@ -332,7 +266,7 @@ fn agent_stream_while_panning_frame_costs() {
         eprintln!("no Metal device: skipping");
         return;
     };
-    let clock = InstantClock(Instant::now());
+    let clock = InstantClock::new();
     let batch: u32 = std::env::var("AGENT_BATCH")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -381,7 +315,7 @@ fn agent_stream_while_panning_frame_costs() {
                 };
             }
             let t = Instant::now();
-            assert_eq!(state.apply_deltas(&delta(count, body, false)), 0);
+            assert_eq!(state.apply_deltas(&with_header(count, body, false)), 0);
             rows.push((
                 frame,
                 true,

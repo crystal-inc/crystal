@@ -1042,6 +1042,9 @@ describe('SelectionHandler: the selection box is a drag surface, not a selection
       'grabs both children across settled $direction Auto Layout at zoom $scale',
       async ({ direction, scale }) => {
         const s = setup(['a', 'b']);
+        // Out on the page the pair snaps to page-level layers; `d` sits within
+        // reach of where it lands, and this case is about the grab alone.
+        s.graph.removeNode('d');
         vi.spyOn(s.state, 'getViewport').mockReturnValue({ x: 0, y: 0, scale });
         s.graph.addNode({
           ...createNode('frame', {

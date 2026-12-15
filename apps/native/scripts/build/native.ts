@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveE2EApiServer } from '../../../../scripts/e2e-api.ts';
 import { symbolConfig } from '../../../../scripts/analytics-symbols.ts';
 import {
   currentDevStack,
@@ -475,6 +476,9 @@ export async function runNativeLifecycle(
     return;
   }
   if (mode === 'e2e') {
+    // The standalone build must use the same test stack as the CLI. The
+    // provider opener parses this URL before React mounts, even without login.
+    const { origin } = resolveE2EApiServer(deps.env ?? process.env);
     const artifact = resolveNativeE2EArtifact(repoRoot, {
       readFile,
       realpath: deps.realpath,
@@ -504,15 +508,17 @@ export async function runNativeLifecycle(
       command: 'pnpm',
       args: ['build:e2e'],
       cwd: nativeRoot,
-      env: { VITE_NATIVE_AUTH_SCHEME: artifact.profile.authScheme },
+      env: {
+        VITE_NATIVE_AUTH_SCHEME: artifact.profile.authScheme,
+        VITE_API_URL: origin,
+        VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+      },
     });
     remove(artifact.sourceBundlePath);
     await deps.run({
       command: 'cargo',
       env: {
-        CRYSTAL_LOCAL_LIBRARY_API_URL:
-          (deps.env ?? process.env).VITE_API_URL ??
-          currentDevStack(deps.env ?? process.env).apiOrigin,
+        CRYSTAL_LOCAL_LIBRARY_API_URL: origin,
       },
       args: [
         'tauri',

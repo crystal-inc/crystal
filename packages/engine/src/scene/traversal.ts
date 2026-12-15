@@ -31,7 +31,6 @@ export interface EffectiveNodeBox {
 
 /**
  * Depth-first hit test. Returns the deepest visible node at the given point.
- * Locked nodes ARE hit-testable (preserving existing behavior).
  *
  * A node is hit where it is DRAWN, not where its box is: the point is measured
  * against the node's own contour; through `nodeShapeDistance`, which honours
@@ -74,6 +73,14 @@ export interface EffectiveNodeBox {
  * drawn in when its own transform does not say; see {@link EffectiveNodeBox}.
  * `null` (or an absent callback) means the node's own size and placement are the
  * truth, which is every node but an instance.
+ *
+ * `lockedLayers` (default `'hit'`): what a locked layer is to this probe. A
+ * caller that samples what is DRAWN (the eyedropper, a comment's anchor) keeps
+ * it hittable. A caller that PICKS a layer to act on passes `'pass-through'`:
+ * a lock means "leave this alone on the canvas", so the layer and everything
+ * inside it are skipped as if hidden, and the point resolves to whatever lies
+ * beneath, or to the parent. The Layers panel is the way back to it. This is
+ * `isLockedOnCanvas` walked from the top down.
  */
 export function hitTest(
   graph: SceneGraphLike,
@@ -83,6 +90,7 @@ export function hitTest(
   candidateIds?: ReadonlySet<string>,
   grabTolerance = 0,
   effectiveBox?: (id: string) => EffectiveNodeBox | null,
+  lockedLayers: 'hit' | 'pass-through' = 'hit',
 ): string | null {
   const rootIds = graph.getRootIds();
   // A spatial candidate needs its ancestors for visibility and clipping, even
@@ -120,6 +128,8 @@ export function hitTest(
       if (candidateBranches && !candidateBranches.has(id)) continue;
       const node = graph.getNode(id);
       if (!node?.components.appearance.visible) continue;
+      if (lockedLayers === 'pass-through' && node.components.appearance.locked)
+        continue;
       hitId =
         !isInertContainer(node) && (!candidateIds || candidateIds.has(id))
           ? id

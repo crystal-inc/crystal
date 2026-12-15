@@ -31,7 +31,7 @@ export function landingStructuredData(locale: Locale) {
     '@type': 'WebSite',
     '@id': `${SITE_URL}/#website`,
     name: copy.brandName,
-    alternateName: 'crystal.design',
+    alternateName: 'Crystal Design',
     url: `${SITE_URL}/`,
     description: copy.metadataDescription,
     inLanguage,

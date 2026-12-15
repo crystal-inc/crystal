@@ -319,6 +319,10 @@ function realPenCoordinator() {
         keydownListeners.add(listener);
         return () => keydownListeners.delete(listener);
       },
+      claimKeydown: (listener: (event: KeyboardEvent) => void) => {
+        keydownListeners.add(listener);
+        return () => keydownListeners.delete(listener);
+      },
       onKeyup: () => () => {},
     },
     getPlugin: () => undefined,

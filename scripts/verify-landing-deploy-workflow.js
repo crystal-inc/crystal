@@ -20,8 +20,11 @@ function jobBlock(name) {
 const validateBlock = jobBlock('validate');
 const developmentBlock = jobBlock('deploy-development');
 const deployBlock = jobBlock('deploy');
-// An action pinned to a full commit, its release named in a comment.
-const wranglerAction = /cloudflare\/wrangler-action@[0-9a-f]{40} # v4/;
+// The Cloudflare Vite plugin writes Build Output, which only cf deploys, with
+// the credentials of the job's environment. The output records the mode it
+// was built in, so the deploy names none.
+const cfDeploy =
+  /working-directory:\s+apps\/landing\s*\n(?:\s+.*\n)*?\s+run: pnpm exec cf deploy --prebuilt\n/;
 
 for (const requiredPath of [
   'apps/landing/**',
@@ -63,9 +66,9 @@ assert.doesNotMatch(validateBlock, /pnpm --filter=landing build$/m);
 assert.match(validateBlock, /pnpm --filter=landing check:vinext/);
 assert.match(validateBlock, /pnpm --filter=landing build:vinext/);
 assert.match(validateBlock, /pnpm --filter=landing verify:cloudflare:built/);
-assert.match(validateBlock, /wrangler deploy --dry-run --config dist\/server\/wrangler\.json/);
+assert.match(validateBlock, /cf deploy --prebuilt --dry-run/);
 assert.doesNotMatch(validateBlock, /secrets\./);
-assert.doesNotMatch(validateBlock, /wrangler-action/);
+assert.doesNotMatch(source, /wrangler/);
 
 // Validation runs on a push to main (for development) and on a manual run
 // from main (for production); never on pull requests, which stay paused.
@@ -75,8 +78,7 @@ assert.match(
 );
 
 // Development: every push to main, or a manual run that chooses it, after
-// validation, into its own Worker and database, with nothing that can reach
-// production.
+// validation, into its own Worker, with nothing that can reach production.
 assert.match(developmentBlock, /needs:\s+validate/);
 assert.match(
   developmentBlock,
@@ -85,16 +87,11 @@ assert.match(
 assert.match(developmentBlock, /environment:\s*\n\s+name:\s+development/);
 assert.match(developmentBlock, /group:\s+landing-development/);
 assert.match(developmentBlock, /cancel-in-progress:\s+true/);
-assert.match(developmentBlock, /CLOUDFLARE_ENV:\s+development/);
-assert.match(
-  developmentBlock,
-  /wrangler d1 migrations apply crystal-waitlist-dev --remote --config wrangler\.jsonc --env development/,
-);
-assert.doesNotMatch(developmentBlock, /crystal-waitlist /);
-assert.match(developmentBlock, /pnpm --filter=landing build:vinext/);
-assert.match(developmentBlock, /pnpm --filter=landing verify:cloudflare:built/);
-assert.match(developmentBlock, wranglerAction);
-assert.match(developmentBlock, /command:\s+deploy --config dist\/server\/wrangler\.json/);
+assert.match(developmentBlock, /pnpm --filter=landing build:vinext --mode dev\n/);
+assert.match(developmentBlock, /pnpm --filter=landing verify:cloudflare:built --mode dev\n/);
+assert.match(developmentBlock, cfDeploy);
+assert.match(developmentBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
+assert.match(developmentBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
 
 // Production: only a manual run from main that chooses it, after validation.
 assert.match(deployBlock, /needs:\s+validate/);
@@ -105,17 +102,14 @@ assert.match(
 assert.match(deployBlock, /environment:\s*\n\s+name:\s+production/);
 assert.match(deployBlock, /group:\s+landing-production/);
 assert.match(deployBlock, /cancel-in-progress:\s+true/);
-assert.doesNotMatch(deployBlock, /CLOUDFLARE_ENV/);
-assert.match(
-  deployBlock,
-  /wrangler d1 migrations apply crystal-waitlist --remote --config wrangler\.jsonc/,
-);
-assert.match(deployBlock, wranglerAction);
+assert.match(deployBlock, /pnpm --filter=landing build:vinext\n/);
+assert.doesNotMatch(deployBlock, /--mode/);
+assert.match(deployBlock, cfDeploy);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
-assert.match(deployBlock, /workingDirectory:\s+apps\/landing/);
-assert.match(deployBlock, /command:\s+deploy --config dist\/server\/wrangler\.json/);
 assert.doesNotMatch(source, /DATABASE_URL/);
+// The landing has no database: a deploy migrates nothing.
+assert.doesNotMatch(source, /\bd1\b/);
 assert.equal(
   packageJson.scripts['web:landing'],
   'pnpm --filter=landing exec vinext dev --port 3002',

@@ -388,6 +388,10 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   `ClientHost.localAgent.handleEditorRequests` while a local document is
   mirrored). Geometry is measured with the main canvas's text metrics over the
   editor's own font residency (`@repo/design-render`'s `measureSceneGeometry`).
+  A file no canvas shows (one an MCP agent works on in the background) is
+  measured by the host's `measureAgentGeometry` with no canvas metrics: the
+  macOS geometry worker registers the scene's own resident faces, as a look's
+  detached render does, so `read` and lint see the laid-out boxes a look draws.
   A look is a detached render (see "Rendering away from the canvas") of a scene
   that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
@@ -395,7 +399,7 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   drawn as an export draws them (time 0, no pointer); a definition the session
   refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
   so a look that uses programs is never taken from it. When the editor cannot
-  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  answer (no canvas and no host geometry, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the
@@ -441,8 +445,58 @@ as `.crystal` text, so it runs unchanged wherever it runs.
 
 ## MCP tools the editor runs itself
 
-An external agent connected over MCP (Codex, Claude Code, Cursor) reaches the
-open document through `features/mcp-host`. Most tools are the document tools
+An external agent connected over MCP (Codex, Claude Code, Cursor) reaches
+Crystal through `features/mcp-host`. The app holds one host on the relay for as
+long as the user is signed in (`McpAppHost`, mounted above the routes, owning
+the connection through `createMcpHostOwner`): an open editor contributes its
+file and its own tools to it (`McpWorkspaceAttachment`). The host is admitted
+for the account's library, never a file, so a file opening or closing only
+changes where a call without `fileId` goes (`McpHostRun.adopt`): the relay
+connection, agents' sessions and calls in flight carry on, and the relay is
+told the tools changed. The owner has no lifetime of its own: a session runs
+exactly while a library or a file is provided, and `close()` ends it without
+retiring the owner, so React mounting the effects again (StrictMode in every
+dev build and in the DOM tests) leaves one live session. A file admitted otherwise (hosted) gets a host of its
+own in place of the library's; two hosts never compete for the relay.
+
+**Files with no file open.** Where the account's library is local and the host
+runs the on-device agent (macOS), the host serves the library itself
+(`mcpLibraryHost`, `withMcpFiles`), on the dashboard as in the editor:
+
+- `list_files` answers the library's files (drafts and project files, never the
+  trash), newest first, with `id`, `name`, `updatedAt` and whether the file is
+  the one open; `create_file` (`name`) makes an empty file in the drafts and
+  answers its `fileId`. The file appears in the file list like any other and is
+  not opened. A file the agent creates or writes (below) is the user's own work
+  on it: it counts as their visit, so it joins their Recents, newest first. No tool deletes a file.
+- Every document tool takes an optional `fileId`. Without it a call means the
+  file open in Crystal, exactly as before (the open editor's port receives the
+  same name and arguments); with the open file's id it goes there too. Any
+  other id runs in the background (`backgroundMcpFiles`): the file is borrowed
+  from the library through the document service (the same pooled document an
+  editor would hold, so a file the user has open shows the edits live),
+  mirrored into the helper while borrowed (`localAgentDocuments.retainEditor`),
+  and its tools run with no page and no selection, in a tool session of their
+  own per connection and file. Nothing in the background opens the file, shows
+  a page, moves a camera or changes the selection; a tool that would default to
+  the page the user is on uses the file's first page. Up to four idle files stay
+  borrowed between calls. They belong to the library (`createMcpLibrary`), not
+  to a host session, so a file opening or closing never gives them back. A
+  write there moves the file's modified time (`WorkspaceCatalog.markEdited`,
+  which the local catalog has), so `list_files` shows it first. `navigate`, `comments`, `code_project` and `browser`
+  work only on the open file. `guide` reads only reference text: with no file
+  open and no `fileId` it answers through a blank document, like the catalog
+  below, opening none of the user's files.
+- With no file open the catalog is the document tools' last description (kept
+  for the signed-in session), else one the helper describes through a blank
+  document that exists only for that question (no user file is opened); it
+  lists `export` and the file tools but none of the open-file-only tools. The
+  instructions gain a Files section (`FILE_TOOLS_INSTRUCTIONS`).
+
+A hosted library (Pro) and the web keep the open-file host alone: with no file
+open there is no host.
+
+Most tools are the document tools
 the server or the on-device helper executes; `McpWorkspaceAttachment` adds the
 ones only the open editor can answer (`createEditorMcpTools`), each appended to
 the catalog and answering its own calls (`withEditorMcpTools`). A tool whose
@@ -525,17 +579,17 @@ The questions are the shared contract's steps (`getOnboardingSteps`: role, then 
 found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device
 agents, a **Connect agents** step follows, built on the same preparation and connection hooks as
 Settings → Agents → Integrated agents. Answers stay in the local draft until one completion write at the end of the
-flow. **Skip questions** leaves the questions with what was answered and goes on to the steps after
-them (Connect agents, the device's setup), or finishes when there are none; past the questions the same
-control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP),
-finishing on the last. The devtools Onboarding tab replays it on an account that already
-finished it.
+flow. The tools row skips a whole run of steps at once: **Skip questions**, then **Skip agents**,
+then **Skip**. The devtools Onboarding tab replays it on an account that already finished it.
+
+**Usage data**, a new account's last step, asks for the same consent as Settings → Privacy
+(`answerShareUsage`); nothing optional is collected before it is answered.
 
 **The device setup** comes after the questions, once per device rather than per account
 (`features/onboarding/device`): **Connect agents**, then **Connect MCP**. It needs the host's
 `ClientHost.mcp.clientSetup` (the macOS app); its choice is the device's, so a second account on
 the same Mac never sees it, and a device that has not chosen yet (an existing user's, a new Mac)
-gets the same two steps on their own after sign-in, on the same surface (**Set up later** in the
+gets the same two steps on their own after sign-in, on the same surface (**Skip agents** in the
 tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
 Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
 while a highlight sweeps their rows, ticks every app Crystal can add
@@ -967,7 +1021,7 @@ selected subtrees or a component source they render.
   written. Adding stops at 32 entries.
 - Every add, update and remove (`core/operations/behavior/`) commits the whole
   list as one `Edit behavior` action through a property intent, so the
-  engine's property decision (slice, instance layer, locked node) is the only
+  engine's property decision (slice, instance layer, read-only document) is the only
   editability rule.
 - **Open in browser** exports the selection as a standalone document whose
   extra pages are `collectNavigateClosure` of it, so navigate entries work
@@ -1017,6 +1071,19 @@ definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
   shows a **Missing program** placeholder with no knobs; they appear as soon
   as the definition arrives (it may sync later than the layer), and a
   redefined program shows its new inputs live.
+
+## Locked layers
+
+A lock protects a layer, and everything inside it, from accidental changes on
+the canvas only (the engine's `isLockedOnCanvas`; see the renderer README for
+the canvas gates). Arrow-key nudges and the canvas's keyboard and menu commands
+refuse it (`isSceneSelectionEditable`, except Shift+Cmd/Ctrl+L, which toggles
+the lock). The Layers panel still selects and renames it, and the properties
+panel still edits it. A row whose ancestor is locked shows a dimmed padlock;
+its padlock toggles the row's own lock. An instance layer's lock comes from its
+main component, so its row shows the lock without a button
+(`toggleLayerAppearance`, the one owner of the padlock and eye toggles, also
+behind the selection's).
 
 ## The three layers, and the rule that keeps them apart
 

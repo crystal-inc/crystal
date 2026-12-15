@@ -19,7 +19,10 @@ import type {
   WorkspaceFontResource,
   WorkspaceStoredFontResource,
 } from '@repo/workspace';
-import { selectDocumentFonts } from '@repo/workspace/resources';
+import {
+  selectDocumentFallbackFonts,
+  selectDocumentFonts,
+} from '@repo/workspace/resources';
 import { getAllRegistered, registerFont } from '@repo/renderer';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
@@ -263,7 +266,10 @@ export function createLocalResourceOwner(
     const exact = selected.filter((font) => font.weight === usage.weight);
     for (const stored of [
       ...exact,
-      ...metadata.filter((font) => font.isFallback && !exact.includes(font)),
+      // Saved fallbacks by the same rule: one face per subset of each tuple.
+      ...selectDocumentFallbackFonts(metadata, factsOf).filter(
+        (font) => !exact.includes(font),
+      ),
     ])
       await restore(stored);
     if (!exact.length)

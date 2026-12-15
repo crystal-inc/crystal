@@ -13,15 +13,15 @@
 //!     -- --ignored --nocapture
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use render_core::delta::generated_layout_v2::*;
 use render_core::native_api::{
     BuiltTarget, FramePresentOutcome, FrameTarget, HostConfig, PresentedFrameCallback,
     RenderDrivePolicy, RenderHost,
 };
 use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{
+    delta, solid_fills, solid_text_section, upsert_record, write_remove, CoreSpec,
+};
 use skia_safe::gpu::DirectContext;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -179,30 +179,6 @@ static RENDER_QOS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 
 // ── wire builders ────────────────────────────────────────────────────────────
 
-fn delta(records: &[Vec<u8>], bulk: bool) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    buf.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
-    for r in records {
-        buf.extend_from_slice(r);
-    }
-    buf
-}
-
-fn solid_fills(rgba: u32) -> Vec<u8> {
-    let mut fills = Vec::new();
-    fills.extend_from_slice(&1u16.to_le_bytes());
-    fills.push(1);
-    fills.push(BLEND_NORMAL);
-    fills.extend_from_slice(&[0u8; 2]);
-    fills.extend_from_slice(&1.0f32.to_le_bytes());
-    fills.push(PAINT_SOLID);
-    fills.extend_from_slice(&rgba.to_le_bytes());
-    fills
-}
-
 #[allow(clippy::too_many_arguments)]
 fn upsert(
     id: u32,
@@ -216,30 +192,17 @@ fn upsert(
     mask: u16,
     sections: &[u8],
 ) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = if visible { CORE_FLAG_VISIBLE } else { 0 };
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    let mut r = vec![OP_UPSERT, 0, 0, 0];
-    r.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    r.extend_from_slice(&core);
-    r.extend_from_slice(sections);
-    r
+    let core = CoreSpec {
+        flags: if visible { CORE_FLAG_VISIBLE } else { 0 },
+        ..CoreSpec::boxed(id, parent, kind, x, y, w, h, mask)
+    };
+    upsert_record(&core, sections)
 }
 
 fn remove(id: u32) -> Vec<u8> {
-    let mut r = vec![OP_REMOVE, 0, 0, 0];
-    r.extend_from_slice(&4u32.to_le_bytes());
-    r.extend_from_slice(&id.to_le_bytes());
-    r
+    let mut record = Vec::new();
+    write_remove(&mut record, id);
+    record
 }
 
 const WORDS: &[&str] = &[
@@ -287,7 +250,7 @@ fn child(i: u32, visible_root: bool) -> Vec<u8> {
     if i % 5 < 2 {
         let words = 6 + (i % 23);
         let text = sentence(i, words);
-        let section = text_fixture::solid_text_section(text, 1, 14.0, 0x1b1d22ff, 1);
+        let section = solid_text_section(text, 1, 14.0, 0x1b1d22ff, 1);
         upsert(
             id,
             ROOT,
@@ -635,7 +598,7 @@ fn run(label: &str, scenario: &Scenario) -> (Vec<PhaseStats>, Vec<f64>) {
     // Placeholder + sheen.
     assert_eq!(
         host.frame_commit(commit(&[
-            (TAG_APPLY_DELTAS, delta(&[placeholder()], true)),
+            (TAG_APPLY_DELTAS, delta(true, &[placeholder()])),
             (TAG_SET_CHROME, chrome(0., true)),
         ]))
         .unwrap(),
@@ -724,7 +687,7 @@ fn run(label: &str, scenario: &Scenario) -> (Vec<PhaseStats>, Vec<f64>) {
         for i in s * per_slice..(s + 1) * per_slice {
             records.push(child(i, false));
         }
-        let mut frame = vec![(TAG_APPLY_DELTAS, delta(&records, false))];
+        let mut frame = vec![(TAG_APPLY_DELTAS, delta(false, &records))];
         if scenario.resend_chrome_each_slice {
             frame.push((TAG_SET_CHROME, chrome(elapsed(), true)));
         }
@@ -740,7 +703,7 @@ fn run(label: &str, scenario: &Scenario) -> (Vec<PhaseStats>, Vec<f64>) {
         host.frame_commit(commit(&[
             (
                 TAG_APPLY_DELTAS,
-                delta(&[root(true), remove(PLACEHOLDER)], false)
+                delta(false, &[root(true), remove(PLACEHOLDER)])
             ),
             (TAG_SET_CHROME, chrome(elapsed(), true)),
         ]))

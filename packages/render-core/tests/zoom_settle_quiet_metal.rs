@@ -10,13 +10,6 @@
 
 use std::cell::Cell;
 
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
-};
-
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, FrameType, RenderState, Viewport};
 
@@ -31,31 +24,7 @@ impl Clock for ManualClock {
 }
 
 fn make_state() -> Option<RenderState> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
+    let (ctx, surface) = render_core::platform::metal::offscreen_pair(SURFACE, SURFACE)?;
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,

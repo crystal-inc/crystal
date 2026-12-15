@@ -230,7 +230,7 @@ describe('Component-system invariants (I-CS*)', () => {
     assertComponentSystemInvariants(graph);
   });
 
-  it('createInstance nested-component drop chooses root world coordinates', () => {
+  it('createInstance drop on a frame inside another component lands in that frame', () => {
     graph.addNode(makeFrame('outer-set'));
     graph.addNode(makeFrame('componentVariant'), 'outer-set');
     graph.updateComponent('componentVariant', 'transform', {
@@ -270,9 +270,10 @@ describe('Component-system invariants (I-CS*)', () => {
 
     expect(result.ok).toBe(true);
     const instance = graph.getNode(result.data!.instanceId)!;
-    expect(instance.parentId).toBe(null);
-    expect(instance.components.transform.x).toBe(100);
-    expect(instance.components.transform.y).toBe(100);
+    expect(instance.parentId).toBe('nested');
+    expect(instance.components.transform.x).toBe(30);
+    expect(instance.components.transform.y).toBe(30);
+    assertComponentSystemInvariants(graph);
   });
 
   it('I-CS5: addVariant appends a variant that lives under the componentSet', async () => {

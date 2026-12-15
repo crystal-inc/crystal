@@ -4,6 +4,7 @@ import { waitFor } from '@testing-library/react';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { renderWithDoc } from '../../../_test-utils';
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
@@ -184,17 +185,12 @@ describe('Cmd/Ctrl+Alt+G: wrap selection in a frame', () => {
     return null;
   }
 
-  /**
-   * `ctrlKey` covers Windows/Linux, `metaKey` covers Apple: `matchesShortcut`
-   * reads whichever its platform check selects, so setting both makes the test
-   * platform-independent.
-   */
+  /** The platform primary modifier: Cmd on Apple, Ctrl elsewhere. */
   function pressWrapInFrame(): KeyboardEvent {
     const event = new KeyboardEvent('keydown', {
       key: 'g',
       code: 'KeyG',
-      ctrlKey: true,
-      metaKey: true,
+      ...(isApplePlatform ? { metaKey: true } : { ctrlKey: true }),
       altKey: true,
       cancelable: true,
     });

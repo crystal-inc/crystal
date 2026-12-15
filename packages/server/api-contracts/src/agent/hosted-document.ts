@@ -9,12 +9,15 @@ import {
 
 export const HOSTED_AGENT_DOCUMENT_MAX_PATCH_BYTES = 2 * 1024 * 1024;
 export const HOSTED_AGENT_DOCUMENT_MAX_PROJECTION_BYTES = 32 * 1024 * 1024;
-const MAX_IMAGES = 4;
 const MAX_IMAGE_BASE64_CHARS = Math.ceil((8 * 1024 * 1024) / 3) * 4;
+/**
+ * The images one write carries, all together: what four full-size images
+ * always were. Their number is not limited, so many small files (an agent's
+ * folder of icons) fit one write.
+ */
+const MAX_IMAGES_BASE64_CHARS = 4 * MAX_IMAGE_BASE64_CHARS;
 export const HOSTED_AGENT_DOCUMENT_MAX_REQUEST_BYTES =
-  MAX_IMAGES * MAX_IMAGE_BASE64_CHARS +
-  HOSTED_AGENT_DOCUMENT_MAX_PATCH_BYTES +
-  64 * 1024;
+  MAX_IMAGES_BASE64_CHARS + HOSTED_AGENT_DOCUMENT_MAX_PATCH_BYTES + 64 * 1024;
 
 const safeSequence = z.number().int().nonnegative();
 const stateHash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -89,7 +92,12 @@ const hostedAgentWrite = z
           })
           .strict(),
       )
-      .max(MAX_IMAGES)
+      .refine(
+        (images) =>
+          images.reduce((sum, image) => sum + image.bytesBase64.length, 0) <=
+          MAX_IMAGES_BASE64_CHARS,
+        'The images of one write are too large together',
+      )
       .optional(),
     scopeRootId: z.string().min(1).max(512).optional(),
     scopeRootIds: z

@@ -1,6 +1,7 @@
 import { env } from '@/env';
 import { parseAuthProviders, type BrowserAuthProvider } from '../authSession';
 import { createPkcePair } from '../pkce';
+import { readAuthErrorCode } from './readAuthErrorCode';
 import type { SessionCarrier } from '@/platform';
 import {
   carrierRequestCredentials,
@@ -93,21 +94,6 @@ const NETWORK_UNAVAILABLE = Object.freeze({
 }) satisfies PasswordAuthResult;
 const OK = Object.freeze({ ok: true }) satisfies PasswordAuthResult;
 
-async function serverCode(response: Response): Promise<string> {
-  try {
-    const body = (await response.json()) as unknown;
-    if (body && typeof body === 'object') {
-      const code = (body as Record<string, unknown>).error;
-      if (typeof code === 'string' && code.length > 0 && code.length <= 128) {
-        return code;
-      }
-    }
-  } catch {
-    // Not JSON: the answer came from something in front of the server, not the server itself.
-  }
-  return `AUTH_HTTP_${response.status}`;
-}
-
 /**
  * The password routes, spoken exactly as the server expects them. On a cookie carrier every
  * request carries `credentials: 'include'`: the API is on another origin in development, and
@@ -160,7 +146,7 @@ export function createPasswordAuthApi(
     if (response === null) return NETWORK_UNAVAILABLE;
     return response.ok
       ? OK
-      : Object.freeze({ ok: false, code: await serverCode(response) });
+      : Object.freeze({ ok: false, code: await readAuthErrorCode(response) });
   };
 
   /** `path` is the full route: the password routes and the native code exchange both issue. */
@@ -171,7 +157,10 @@ export function createPasswordAuthApi(
     const response = await send(path, body);
     if (response === null) return NETWORK_UNAVAILABLE;
     if (!response.ok) {
-      return Object.freeze({ ok: false, code: await serverCode(response) });
+      return Object.freeze({
+        ok: false,
+        code: await readAuthErrorCode(response),
+      });
     }
     let issued: unknown = null;
     try {
@@ -238,7 +227,10 @@ export function createPasswordAuthApi(
       const response = await request('/auth/providers', { method: 'GET' });
       if (response === null) return NETWORK_UNAVAILABLE;
       if (!response.ok) {
-        return Object.freeze({ ok: false, code: await serverCode(response) });
+        return Object.freeze({
+          ok: false,
+          code: await readAuthErrorCode(response),
+        });
       }
       let body: unknown;
       try {

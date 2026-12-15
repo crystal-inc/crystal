@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { MAX_NODE_NAME_LENGTH } from '@repo/engine/nodes';
 import { componentsFromAttrs } from '../../src/model/attrs';
 import { childrenOf, documentEquals } from '../../src/model/document';
 import { parse } from '../../src/text/parse';
@@ -227,6 +228,72 @@ describe('parse (strict)', () => {
       expect.objectContaining({ code: 'token', line: 2 }),
     ]);
   });
+});
+
+describe('legacy layer names', () => {
+  it.each([
+    { mode: 'lenient' },
+    { mode: 'strict', dialect: 'agent' },
+    { mode: 'lenient', dialect: 'agent' },
+  ] as const)(
+    'preserves a name over the compact write limit (%j)',
+    (options) => {
+      const name = 'n'.repeat(MAX_NODE_NAME_LENGTH + 1);
+      const result = parse(`<Rect id="r" name="${name}" />`, {
+        ...options,
+        fragment: { pageId: 'p', parentId: null },
+      });
+      expect(result.diagnostics).toEqual([]);
+      expect(result.doc.nodes.get('r')?.attrs.name).toBe(name);
+    },
+  );
+});
+
+describe('JSON paints', () => {
+  it.each([
+    { mode: 'strict' },
+    { mode: 'lenient' },
+    { mode: 'strict', dialect: 'agent' },
+    { mode: 'lenient', dialect: 'agent' },
+  ] as const)(
+    'preserves extra fields on a solid fill and image stroke (%j)',
+    (options) => {
+      const fill = [
+        {
+          paint: {
+            type: 'solid',
+            color: { r: 0, g: 0, b: 0, a: 1 },
+            stops: null,
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ];
+      const stroke = [
+        {
+          paint: {
+            type: 'image',
+            imageHash: 'image',
+            scaleMode: 'fit',
+            stops: null,
+          },
+          opacity: 1,
+          visible: true,
+          weight: { kind: 'uniform', value: 1 },
+          position: 'center',
+        },
+      ];
+      const text = `<Rect id="r" fill={${JSON.stringify(fill)}} stroke={${JSON.stringify(stroke)}} />`;
+      const result = parse(text, {
+        ...options,
+        fragment: { pageId: 'p', parentId: null },
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.doc.nodes.get('r')?.attrs).toMatchObject({ fill, stroke });
+    },
+  );
 });
 
 describe('implied layout spacing', () => {

@@ -1,9 +1,11 @@
+import JSZip from 'jszip';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import {
   collectAssets,
   fromWorkspace,
+  MAX_ENTRY_BYTES,
   pack,
   print,
 } from '@repo/crystal-format';
@@ -112,7 +114,7 @@ interface ZipEntry {
  * Rebuilds a zip without one entry, copying every other local record and
  * central-directory record verbatim (only their offsets move). Enough to
  * tamper with a `.crystal` container so its manifest names an asset the zip
- * no longer carries, without a zip library in this package.
+ * no longer carries.
  */
 export function removeZipEntry(zip: Uint8Array, entryName: string): Uint8Array {
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
@@ -186,33 +188,8 @@ export function removeZipEntry(zip: Uint8Array, entryName: string): Uint8Array {
   return out;
 }
 
-/** The same zip whose central directory claims `size` uncompressed bytes for one entry. */
-export function claimZipEntrySize(
-  zip: Uint8Array,
-  entryName: string,
-  size: number,
-): Uint8Array {
-  const out = zip.slice();
-  const view = new DataView(out.buffer);
-  let eocd = out.byteLength - 22;
-  while (eocd >= 0 && view.getUint32(eocd, true) !== EOCD_SIGNATURE) eocd -= 1;
-  if (eocd < 0)
-    throw new Error('claimZipEntrySize: no end-of-central-directory record');
-  let cursor = view.getUint32(eocd + 16, true);
-  for (let index = 0; index < view.getUint16(eocd + 10, true); index += 1) {
-    const nameLength = view.getUint16(cursor + 28, true);
-    const name = new TextDecoder().decode(
-      out.subarray(cursor + 46, cursor + 46 + nameLength),
-    );
-    if (name === entryName) {
-      view.setUint32(cursor + 24, size, true);
-      return out;
-    }
-    cursor +=
-      46 +
-      nameLength +
-      view.getUint16(cursor + 30, true) +
-      view.getUint16(cursor + 32, true);
-  }
-  throw new Error(`claimZipEntrySize: no entry "${entryName}"`);
+export function oversizedCrystalArchive(): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file('design.crystal', new Uint8Array(MAX_ENTRY_BYTES + 1));
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

@@ -231,18 +231,38 @@ describe('BehaviorSection', () => {
   it('shows a refused write inline and clears it when the selection changes', async () => {
     const { user, readEntries, rerender } = await renderSection(
       ['page'],
-      (graph) => graph.updateComponent('cta', 'appearance', { locked: true }),
+      // A slice carries no behavior: one written there anyway (an older
+      // file, an import) is listed, and removing it is refused.
+      (graph) =>
+        graph.addNode(
+          {
+            ...createTestNode('slice', {
+              behavior: {
+                entries: [
+                  createBehaviorEntry({
+                    kind: 'navigate',
+                    title: 'Go',
+                    navigate: { frameId: 'gone' },
+                  }),
+                ],
+              },
+            }),
+            id: 'cut',
+            name: 'cut',
+          },
+          'page',
+        ),
     );
     await user.click(
       await screen.findByRole('button', {
-        name: 'Remove broken behavior on cta',
+        name: 'Remove broken behavior on cut',
       }),
     );
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      expect.stringContaining("can't be edited (locked)"),
+      expect.stringContaining("can't be edited (unsupported)"),
     );
-    expect(readEntries('cta')).toHaveLength(1);
+    expect(readEntries('cut')).toHaveLength(1);
 
     rerender(
       <PropertyPanelSelectionHarness ids={['r']} component={BehaviorSection} />,

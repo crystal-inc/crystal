@@ -25,6 +25,7 @@ import {
   devTraceObjectId,
 } from '@repo/shared';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { resolveWorkSurfaceColor } from '@/shared/work-surface';
@@ -59,6 +60,7 @@ import {
   createCurrentCreationPropertyCapture,
 } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
+import { rememberDuplicate } from '@/features/editor/core/operations/duplicateRepeat';
 import { getClientHost } from '@/platform';
 import { captureSelectionSnapshot } from '../workspace/captureSelection';
 
@@ -328,6 +330,13 @@ export function createStateProvider(
         activeSubTool,
       };
     },
+    drawingStroke: {
+      get: (tool) => useDrawingStrokeStore.getState().strokes[tool],
+      subscribe: (tool, listener) =>
+        useDrawingStrokeStore.subscribe((next, previous) => {
+          if (next.strokes[tool] !== previous.strokes[tool]) listener();
+        }),
+    },
     getCreationProperties,
     createCreationPropertyCapture: () => {
       if (!binding) return createCurrentCreationPropertyCapture();
@@ -534,6 +543,8 @@ export function createStateProvider(
     },
     followCreationProperties: () =>
       updateView(() => state.selection.getState().followCreationProperties()),
+    // An Alt-drag duplicate: Cmd/Ctrl+D on its copies repeats its offset.
+    rememberDuplicate: (pairs) => rememberDuplicate(getGraph(), pairs),
     select: (targets, presentation) =>
       updateView(() =>
         state.selection.getState().setSelection(targets, presentation),

@@ -40,6 +40,7 @@ export async function _alignSelection(
       [...input.nodeIds],
       input.axis,
       input.anchor,
+      input.target,
     );
     if (deltas.size === 0) return { ok: true };
     for (const [id, partial] of deltas)

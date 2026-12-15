@@ -26,7 +26,27 @@ fn raw_policy() -> native_crash_delivery::NativePrivacyPolicy {
         }),
     }
 }
+fn crash(kind: &str) -> ! {
+    match kind {
+        "segfault" => unsafe {
+            std::ptr::null_mut::<u8>().write_volatile(1);
+            unreachable!()
+        },
+        "stack-overflow" => {
+            #[allow(unconditional_recursion)]
+            fn recurse(depth: u64) -> u64 {
+                let frame = std::hint::black_box([depth; 512]);
+                recurse(depth + 1) + frame[0]
+            }
+            std::process::exit(recurse(0) as i32)
+        }
+        _ => std::process::abort(),
+    }
+}
 fn main() {
+    if std::env::var_os("CRYSTAL_CRASH_PROBE_GRANDCHILD").is_some() {
+        crash("segfault");
+    }
     if let Some(mode) = std::env::var_os("CRYSTAL_CRASH_PROBE_CHILD") {
         let root = std::path::PathBuf::from(std::env::var_os("CRYSTAL_CRASH_PROBE_ROOT").unwrap());
         let initialized = native_crash::init(root.clone()).unwrap();
@@ -85,7 +105,35 @@ fn main() {
             };
             libc::setrlimit(libc::RLIMIT_CORE, &limit);
         }
-        std::process::abort();
+        if mode == "crashing-subprocess" {
+            // A subprocess inherits the app's exception ports. Its crash must
+            // end it with the default signal instead of resuming it forever.
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .env("CRYSTAL_CRASH_PROBE_GRANDCHILD", "1")
+                .spawn()
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let status = loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    break Some(status);
+                }
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            use std::os::unix::process::ExitStatusExt;
+            let died = status.and_then(|s| s.signal());
+            std::process::exit(if matches!(died, Some(libc::SIGSEGV | libc::SIGBUS)) {
+                0
+            } else {
+                2
+            });
+        }
+        let mode = mode.to_string_lossy();
+        crash(mode.rsplit_once(':').map_or("abort", |(_, kind)| kind));
     }
     for mode in [
         "anonymous",
@@ -95,6 +143,9 @@ fn main() {
         "wrong-owner",
         "reopted",
         "owned",
+        "owned:segfault",
+        "owned:stack-overflow",
+        "crashing-subprocess",
         "busy-spool",
         "canonical-tmp",
         "near-limit-tmp",
@@ -105,7 +156,13 @@ fn main() {
         }
         let authorized = matches!(
             mode,
-            "owned" | "reopted" | "canonical-tmp" | "near-limit-tmp" | "long-tmp"
+            "owned"
+                | "owned:segfault"
+                | "owned:stack-overflow"
+                | "reopted"
+                | "canonical-tmp"
+                | "near-limit-tmp"
+                | "long-tmp"
         );
         let owner = Some("owner-a");
         let root = tempfile::tempdir().unwrap();
@@ -171,7 +228,20 @@ fn main() {
             .stderr(Stdio::null())
             .status()
             .unwrap();
-        assert!(!status.success());
+        if mode == "crashing-subprocess" {
+            assert!(
+                status.success(),
+                "a crashing subprocess of a watched app did not die of its signal"
+            );
+        } else {
+            assert!(!status.success());
+        }
+        if mode == "withdrawn" {
+            // Withdrawal detaches the handler: the crash takes the default
+            // path instead of reaching the reporter or its consent gate.
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(status.signal(), Some(libc::SIGABRT));
+        }
         if mode == "busy-spool" {
             println!(
                 "busy-spool: fatal child returned in {:?}",

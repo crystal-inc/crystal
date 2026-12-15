@@ -3,6 +3,7 @@ import type { Mark, Node as PMNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
+  firstParagraphPos,
   textSchema,
   type BaseNode,
   type LetterSpacingValue,
@@ -161,34 +162,38 @@ export function resolveActiveTextEditorMarks(
 
 function visitParagraph(
   node: PMNode,
-  visit: (paragraph: PMNode) => void,
+  pos: number,
+  visit: (paragraph: PMNode, pos: number) => void,
 ): boolean {
   if (node.type !== textSchema.nodes.paragraph) return true;
-  visit(node);
+  visit(node, pos);
   return false;
 }
 
+/** Each paragraph `mode` reads, with its position in `doc`. */
 export function walkTextParagraphs(
   doc: PMNode,
   mode: TextNodeReadMode,
-  visit: (paragraph: PMNode) => void,
+  visit: (paragraph: PMNode, pos: number) => void,
 ): void {
   if (mode.kind === 'range') {
-    doc.nodesBetween(mode.from, mode.to, (node) => visitParagraph(node, visit));
+    doc.nodesBetween(mode.from, mode.to, (node, pos) =>
+      visitParagraph(node, pos, visit),
+    );
     return;
   }
   if (mode.kind === 'cursor') {
-    const paragraph = resolveTextParagraphAt(doc, mode.pos);
-    if (paragraph) visit(paragraph);
+    const found = textParagraphAt(doc, mode.pos);
+    if (found) visit(found.paragraph, found.pos);
     return;
   }
-  doc.descendants((node) => visitParagraph(node, visit));
+  doc.descendants((node, pos) => visitParagraph(node, pos, visit));
 }
 
-export function resolveTextParagraphAt(
+function textParagraphAt(
   doc: PMNode,
   pos: number,
-): PMNode | null {
+): { paragraph: PMNode; pos: number } | null {
   const clamped = Math.max(0, Math.min(pos, doc.content.size));
   let resolved;
   try {
@@ -196,11 +201,19 @@ export function resolveTextParagraphAt(
   } catch {
     return null;
   }
-  for (let depth = resolved.depth; depth >= 0; depth -= 1) {
+  for (let depth = resolved.depth; depth > 0; depth -= 1) {
     const node = resolved.node(depth);
-    if (node.type === textSchema.nodes.paragraph) return node;
+    if (node.type === textSchema.nodes.paragraph)
+      return { paragraph: node, pos: resolved.before(depth) };
   }
   return null;
+}
+
+export function resolveTextParagraphAt(
+  doc: PMNode,
+  pos: number,
+): PMNode | null {
+  return textParagraphAt(doc, pos)?.paragraph ?? null;
 }
 
 function readListStyles(doc: PMNode, mode: TextNodeReadMode): ListStyle[] {
@@ -311,8 +324,13 @@ export function readTextNodeValues(
   }
 
   const textAligns: HorizontalAlign[] = [];
-  const paragraphSpacings: number[] = [];
-  walkTextParagraphs(doc, mode, (paragraph) => {
+  // Paragraph spacing is the gap ABOVE a paragraph, so the document's first paragraph's
+  // is never painted (`firstParagraphPos`). It counts only when it is all that is read,
+  // so a Text whose painted gaps agree never reads as Mixed.
+  const firstPos = firstParagraphPos(doc);
+  const paintedSpacings: number[] = [];
+  let unpaintedSpacing: number | undefined;
+  walkTextParagraphs(doc, mode, (paragraph, pos) => {
     if (
       paragraph.attrs.textAlign === 'left' ||
       paragraph.attrs.textAlign === 'center' ||
@@ -320,10 +338,15 @@ export function readTextNodeValues(
     ) {
       textAligns.push(paragraph.attrs.textAlign);
     }
-    if (typeof paragraph.attrs.paragraphSpacing === 'number') {
-      paragraphSpacings.push(paragraph.attrs.paragraphSpacing);
-    }
+    const spacing: unknown = paragraph.attrs.paragraphSpacing;
+    if (typeof spacing !== 'number') return;
+    if (pos === firstPos) unpaintedSpacing = spacing;
+    else paintedSpacings.push(spacing);
   });
+  const paragraphSpacings =
+    paintedSpacings.length > 0 || unpaintedSpacing === undefined
+      ? paintedSpacings
+      : [unpaintedSpacing];
 
   const fontSizes: number[] = [];
   const fontFamilies: string[] = [];

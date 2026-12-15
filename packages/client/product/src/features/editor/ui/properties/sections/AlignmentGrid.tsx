@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { isInputOwnedEvent, isKey } from '@repo/shared';
 import type { FlexAlignment, FlexDirection } from '@repo/engine/layout';
 import { isMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 
@@ -6,6 +7,54 @@ type Position = 'start' | 'center' | 'end';
 const POSITIONS: Position[] = ['start', 'center', 'end'];
 const HORIZONTAL_LABELS = ['Left', 'Center', 'Right'] as const;
 const VERTICAL_LABELS = ['Top', 'Center', 'Bottom'] as const;
+const GRID_KEYS = [
+  'arrowleft',
+  'arrowright',
+  'arrowup',
+  'arrowdown',
+  'w',
+  'a',
+  's',
+  'd',
+  'x',
+] as const;
+
+/**
+ * The cell a navigation key moves to, as an index into the grid's cells in
+ * reading order. Arrows step one cell and stop at the edge; W/A/S/D jump to
+ * the top row, left column, bottom row and right column. A fixed gap shows a
+ * 3×3 grid; with Auto only the cross axis remains, as one column or one row.
+ */
+function alignmentGridDestination(
+  key: string,
+  index: number,
+  columns: number,
+  cellCount: number,
+): number | undefined {
+  const row = Math.floor(index / columns);
+  const column = index % columns;
+  const lastRow = cellCount / columns - 1;
+  switch (key) {
+    case 'arrowleft':
+      return column > 0 ? index - 1 : index;
+    case 'arrowright':
+      return column < columns - 1 ? index + 1 : index;
+    case 'arrowup':
+      return row > 0 ? index - columns : index;
+    case 'arrowdown':
+      return row < lastRow ? index + columns : index;
+    case 'a':
+      return index - column;
+    case 'd':
+      return index - column + columns - 1;
+    case 'w':
+      return column;
+    case 's':
+      return lastRow * columns + column;
+    default:
+      return undefined;
+  }
+}
 
 const CROSS_ALIGN_CLASS: Record<Position, string> = {
   start: 'items-start',
@@ -72,12 +121,44 @@ export function AlignmentGrid({
   // Auto spacing hides the main axis; a cross-axis choice must not reset it.
   const mainAxis = horizontalFlow ? horizontal : vertical;
   const keptMainAxis: FlexAlignment = isMixed(mainAxis) ? 'start' : mainAxis;
+  // Plain keys only: a modifier means another shortcut (Cmd/Ctrl+D, Shift+A,
+  // Shift+S) and must reach it untouched, and an IME composition or an editor
+  // that already took the key owns it.
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!onToggleAutoSpacing || event.key.toLowerCase() !== 'x') return;
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing ||
+      isInputOwnedEvent(event.nativeEvent)
+    )
       return;
+    const cells = Array.from(event.currentTarget.querySelectorAll('button'));
+    const index = cells.findIndex((cell) => cell === event.target);
+    if (index < 0) return;
+    // Matched like the editor's own shortcuts, so on a non-Latin layout the
+    // physical W/A/S/D/X keys stay grid keys instead of reaching a tool.
+    const key = GRID_KEYS.find((name) => isKey(event.nativeEvent, name));
+    if (key === undefined) return;
+    if (onToggleAutoSpacing && key === 'x') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onToggleAutoSpacing();
+      return;
+    }
+    const next = alignmentGridDestination(
+      key,
+      index,
+      autoChoices && horizontalFlow ? 1 : 3,
+      cells.length,
+    );
+    if (next === undefined) return;
+    // The grid owns the key: canvas nudges and single-letter tools must not
+    // also act on it.
     event.preventDefault();
-    onToggleAutoSpacing();
+    event.stopPropagation();
+    if (next !== index) cells[next]?.click();
   };
   return (
     <div
@@ -108,12 +189,13 @@ export function AlignmentGrid({
                 type='button'
                 aria-label={`${horizontalFlow ? VERTICAL_LABELS[index] : HORIZONTAL_LABELS[index]} alignment`}
                 aria-pressed={active}
-                onClick={() =>
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
                   onChange(
                     horizontalFlow ? keptMainAxis : position,
                     horizontalFlow ? position : keptMainAxis,
-                  )
-                }
+                  );
+                }}
                 className={`group grid cursor-pointer rounded-sm ${horizontalFlow ? 'col-span-3 grid-cols-3' : 'row-span-3 grid-rows-3'}`}
               >
                 {POSITIONS.map((part, partIndex) => (
@@ -138,7 +220,10 @@ export function AlignmentGrid({
                   aria-label={`${VERTICAL_LABELS[POSITIONS.indexOf(row)]} ${HORIZONTAL_LABELS[POSITIONS.indexOf(column)]} alignment`}
                   aria-pressed={active}
                   disabled={mixedDirection}
-                  onClick={() => onChange(column, row)}
+                  onClick={(event) => {
+                    event.currentTarget.focus({ preventScroll: true });
+                    onChange(column, row);
+                  }}
                   className='group flex cursor-pointer items-center justify-center rounded-sm disabled:cursor-not-allowed disabled:opacity-40'
                 >
                   <AlignmentMark

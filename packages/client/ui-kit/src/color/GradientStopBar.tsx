@@ -135,7 +135,8 @@ export function GradientStopBar({
       data-testid='gradient-stop-bar'
       className='relative h-7 w-full cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10'
       style={{
-        background: paintToCss({ type: 'linear-gradient', angle: 90, stops }),
+        // Model angle 0: the ramp runs left to right, as the stops sit.
+        background: paintToCss({ type: 'linear-gradient', angle: 0, stops }),
         touchAction: 'none',
       }}
     >

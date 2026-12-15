@@ -1,3 +1,4 @@
+import { flexFlowParent } from '../../../systems/sceneGeometry/flexFlow';
 import { canvasLayoutChildren } from '../../../core/arrivalStaging/canvasLayoutChildren';
 import { isLiveDestination } from '../../../core/arrivalStaging/isLiveDestination';
 import { createAuthoredLocalScenePublisher } from '../../../core/AuthoredLocalScenePublisher';
@@ -7,7 +8,11 @@ import { generateId } from '@repo/shared';
  * Move/Duplicate per sample against the same frozen press anchor; nothing
  * writes the document until the one-shot terminal.
  */
-import { IDENTITY_AFFINE, type Point } from '@repo/engine/geometry';
+import {
+  IDENTITY_AFFINE,
+  type Bounds,
+  type Point,
+} from '@repo/engine/geometry';
 import {
   indexAfter,
   indexBetween,
@@ -28,10 +33,11 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import {
+  absorbAfterPlacing,
   applyPreparedSiblingReparent,
-  maybeAbsorbAfterPlace,
+  fixFillOutsideAutoLayout,
   prepareDuplicateForest,
-  prepareSiblingAbsorption,
+  prepareSiblingAbsorptions,
   pruneEmptyAncestors,
   type DuplicateForestFailure,
   type DuplicateForestPlacement,
@@ -45,7 +51,11 @@ import {
   isCurrentFlexFlowChild,
   resolveFlexLayout,
 } from '@repo/engine/layout';
-import { reconcileSnapGuides, type SnapLine } from '@repo/engine/snapping';
+import {
+  reconcileSnapGuides,
+  type SnapLine,
+  type SnapWriteError,
+} from '@repo/engine/snapping';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
 import {
   createCacheScope,
@@ -150,6 +160,16 @@ export interface DragSample {
   readonly pointerWorld: Point;
   /** What the held keys MEAN; see `normalizeCanvasModifiers`. */
   readonly modifiers: CanvasModifiers;
+}
+
+/**
+ * What one sample's snap shows: its alignment guides, and the session that
+ * measured them, which also measures equal gaps. No session: snapping is off
+ * for this sample, so nothing is shown.
+ */
+interface DragGuides {
+  readonly guides: SnapLine[];
+  readonly session?: DragSnapSession;
 }
 
 /**
@@ -826,8 +846,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             applyDragPlacementPlan(graph, {
               plan,
               state,
-              nodeId,
               placementFor,
+              drawnSize: (id) =>
+                this.multiSelect.getStartBox(
+                  frame?.sourceByResult.get(id) ?? id,
+                ),
               materializeDuplicates: frame
                 ? (target) => {
                     const materialized = frame.forest.materialize(
@@ -845,6 +868,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         });
         if (plan.mode === 'Duplicate' && result.failure === null) {
           this.duplicateCommitted = true;
+          if (frame) {
+            // A copy whose original is unknown has no offset to repeat: the
+            // duplicate is not remembered rather than remembered wrong.
+            const pairs: { sourceId: string; copyId: string }[] = [];
+            for (const copyId of frame.rootIds) {
+              const sourceId = frame.sourceByResult.get(copyId);
+              if (sourceId !== undefined) pairs.push({ sourceId, copyId });
+            }
+            if (pairs.length === frame.rootIds.length)
+              state.rememberDuplicate?.(pairs);
+          }
         }
       } finally {
         state.tryReleaseLock(nodeId);
@@ -1197,7 +1231,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private applySample(
     sample: DragSample,
     recheckDeparture = true,
-  ): SnapLine[] | null {
+  ): DragGuides | null {
     const active = this.active;
     if (!active) return null;
     publishAutoLayoutInsertion(this.context, null);
@@ -1234,10 +1268,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // Snap in both modes, anchored on the SOURCES (ghosts are not in the graph).
     // A Duplicate excludes nothing, so a copy can snap against its original.
     let guides: SnapLine[] = [];
-    if (!sample.modifiers.snapBypass) {
+    const snapped = { dx: 0, dy: 0 };
+    const session = sample.modifiers.snapBypass
+      ? undefined
+      : this.snapSession(graph);
+    if (session) {
       const combinedBounds =
         this.multiSelect.computeCombinedBounds(lockedCursor);
-      const snapDelta = this.snapSession(graph).computeSnap(
+      const snapDelta = session.computeSnap(
         combinedBounds,
         graph,
         sample.modifiers.axisLock
@@ -1251,9 +1289,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             }
           : undefined,
         departure,
+        // The roots share one drop target: the primary's parent names it.
+        [this.context.localScene.getEffectiveParentId(carriedId) ?? null],
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
+      snapped.dx = snapDelta.dx;
+      snapped.dy = snapDelta.dy;
       guides = snapDelta.guides;
     }
 
@@ -1416,17 +1458,27 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     } else {
       this.dwell.cancel();
     }
-    if (guides.length === 0 || hasFlowArrival || reorderId) return [];
-    // Flow children can also retain their slot without a reorder, for example
-    // when a parenting lock keeps them in their current container.
-    const retainsFlowSlot = carried.flowChildren.some(
-      ({ id, current }) =>
-        !active.pendingParents.has(id) &&
-        this.context.localScene.getEffectiveParentId(id) === current,
-    );
-    if (retainsFlowSlot || this.dropChangesParentBasis(active, effectiveGraph))
-      return [];
-    return guides;
+    if (!session) return { guides: [] };
+    // A snap is shown or not made: where the guide would not be honest (a
+    // flow slot places the layer, or the drop re-bases it in a turned or
+    // scaled parent), the snap's correction is taken back with it.
+    if (
+      hasFlowArrival ||
+      reorderId ||
+      // Flow children can also retain their slot without a reorder, for
+      // example when a parenting lock keeps them in their current container.
+      carried.flowChildren.some(
+        ({ id, current }) =>
+          !active.pendingParents.has(id) &&
+          this.context.localScene.getEffectiveParentId(id) === current,
+      ) ||
+      this.dropChangesParentBasis(active, effectiveGraph)
+    ) {
+      active.lastTargetX -= snapped.dx;
+      active.lastTargetY -= snapped.dy;
+      return { guides: [] };
+    }
+    return { guides, session };
   }
 
   /** Compare the axes of the preview and terminal parents, ignoring translation. */
@@ -1586,19 +1638,30 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const placementFor = createParentPlacementFrame(this.context, graph);
 
     // Emit a WORLD target, skipping a node that has vanished from the scene.
+    // The target is what the commit writes: whole pixels in the parent's
+    // space, unless an Auto Layout flow places the node (it writes no
+    // position), its type keeps exact geometry, or it has not moved at all.
     const setTarget = (id: string, x: number, y: number): void => {
       const node = graph.getNode(id);
       if (!node) return;
-      if (!isCurrentFlexFlowChild(node)) {
+      if (flexFlowParent(graph, id) === null) {
         const parentId = node.parentId;
+        const { transform } = node.components;
         if (parentId === null) {
           // Root placement is identity. Normalize the very same local x/y
           // without allocating a placement adapter for every root in a drag.
-          const local = normalizeTransformForWrite(node.type, { x, y });
-          x = local.x;
-          y = local.y;
+          if (x !== transform.x || y !== transform.y) {
+            const local = normalizeTransformForWrite(node.type, { x, y });
+            x = local.x;
+            y = local.y;
+          }
         } else {
           const placement = placementFor(parentId);
+          const current = placement.toWorld(transform, transform);
+          if (x === current.x && y === current.y) {
+            worldTargets.set(id, { x, y });
+            return;
+          }
           const local = normalizeTransformForWrite(
             node.type,
             placement.toLocal({ x, y }, node.components.transform),
@@ -1727,37 +1790,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     for (const [id, placement] of rootPlacements) {
       if (placement.transform) rootTransforms.set(id, placement.transform);
     }
-    const terminalGraph = this.effectiveGraph(rootTransforms);
-    const unavailableChildIds = new Set([
-      ...frame.rootIds,
-      ...this.active!.sourceRootIds,
-    ]);
-    const absorptions: PreparedSiblingReparent[] = [];
-    for (const resultId of frame.rootIds) {
-      const prepared = prepareSiblingAbsorption(terminalGraph, resultId);
-      if (!prepared) continue;
-      const children = prepared.children.filter(({ id }) => {
-        if (unavailableChildIds.has(id)) return false;
-        unavailableChildIds.add(id);
-        return true;
-      });
-      if (children.length > 0) absorptions.push({ ...prepared, children });
-    }
-    return absorptions;
+    return prepareSiblingAbsorptions(
+      this.effectiveGraph(rootTransforms),
+      frame.rootIds,
+      this.active!.sourceRootIds,
+    );
   }
 
   /**
    * Publish the plan as presence overrides: the full transform component with
    * the plan's WORLD x/y.
    */
-  private publishPreview(guides: SnapLine[]): void {
+  private publishPreview({ guides, session }: DragGuides): void {
     const active = this.active;
     if (!active) return;
-    if (guides.length === 0) this.snap.clearGuides();
-    const guideStore =
-      guides.length > 0
-        ? this.context.getPlugin<SnapGuideStore>('snap')
-        : undefined;
+    if (!session) this.snap.clearGuides();
+    const guideStore = session
+      ? this.context.getPlugin<SnapGuideStore>('snap')
+      : undefined;
     // Guides measured against a departure projection go stale with it: the
     // store checks this token on read, including after another owner edits a layout input.
     const departure = guideStore && this.departureProjection.current;
@@ -1766,9 +1816,26 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           this.departureProjection.current === departure &&
           this.context.state.getGraph().getVersion() === departure.version
       : undefined;
+    // When what the guides were measured from changes under a still pointer
+    // (a collaborator's edit, a reflow), the store asks for the same sample
+    // again, so the snapped position and its guides stay one decision.
+    const refresh = () => {
+      const sample = this.active?.lastSample;
+      if (!this.ended && sample) this.previewSample(sample);
+    };
     const setGuides = guideStore
-      ? (aligned: SnapLine[]) =>
-          guideStore.setGuides(aligned, sourcesAreCurrent)
+      ? (bounds: Bounds, writeError?: SnapWriteError) => {
+          const aligned = reconcileSnapGuides(bounds, guides, writeError);
+          const equalSpacing = session?.equalSpacing(bounds, writeError);
+          if (!aligned.length && !equalSpacing?.length)
+            guideStore.clearGuides();
+          else
+            guideStore.setGuides(aligned, {
+              sourcesAreCurrent,
+              refresh,
+              equalSpacing,
+            });
+        }
       : undefined;
     const graph = this.effectiveGraph();
     const sourceCurrent =
@@ -1839,7 +1906,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         if (setGuides) {
           measureDevWork(
             'drag.guide-bounds',
-            () => setGuides(reconcileSnapGuides(frame.bounds, guides)),
+            () =>
+              setGuides(
+                this.drawnGuideBounds(
+                  active,
+                  frame.presence.overrides.get(active.nodeId)?.transform,
+                ),
+                frame.writeError,
+              ),
             () => ({
               roots: active.sourceRootIds.length,
               guides: guides.length,
@@ -1896,31 +1970,49 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     measureDevWork(
       'drag.guide-bounds',
       () => {
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
         let hasRoots = false;
+        // What the whole-pixel write moved each root off the exact snapped
+        // translation; a guide short by that much is still a snap.
+        const writeError = { x: 0, y: 0 };
+        const startPositions = this.multiSelect.getStartPositions();
         for (const id of this.duplicateVisible
           ? (this.duplicate?.rootIds ?? [])
           : active.sourceRootIds) {
           const target = plan.worldTargets.get(id);
           const node = target ? graph.getNode(id) : null;
           if (!target || !node) continue;
-          const x2 = target.x + node.components.transform.width;
-          const y2 = target.y + node.components.transform.height;
-          minX = Math.min(minX, target.x, x2);
-          minY = Math.min(minY, target.y, y2);
-          maxX = Math.max(maxX, target.x, x2);
-          maxY = Math.max(maxY, target.y, y2);
+          const sourceId = this.sourceIdFor(id);
+          const start =
+            sourceId === active.nodeId
+              ? { x: active.nodeStartWorldX, y: active.nodeStartWorldY }
+              : startPositions.get(sourceId);
+          if (start) {
+            writeError.x = Math.max(
+              writeError.x,
+              Math.abs(
+                target.x -
+                  start.x -
+                  (active.lastTargetX - active.nodeStartWorldX),
+              ),
+            );
+            writeError.y = Math.max(
+              writeError.y,
+              Math.abs(
+                target.y -
+                  start.y -
+                  (active.lastTargetY - active.nodeStartWorldY),
+              ),
+            );
+          }
           hasRoots = true;
         }
         if (hasRoots)
           setGuides(
-            reconcileSnapGuides(
-              { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-              guides,
+            this.drawnGuideBounds(
+              active,
+              plan.worldTargets.get(this.carriedPrimaryId()),
             ),
+            writeError,
           );
         else guideStore?.clearGuides();
       },
@@ -1929,6 +2021,30 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         guides: guides.length,
       }),
     );
+  }
+
+  /**
+   * The box the carried layers are drawn in once written: the box the snap
+   * measured (turned layers by their drawn corners), moved with the primary
+   * root to where its write put it. Every root moves by the same delta, up to
+   * the write's own rounding, which the reconcile tolerates.
+   */
+  private drawnGuideBounds(
+    active: DragActive,
+    writtenPrimary: { x: number; y: number } | undefined,
+  ): Bounds {
+    const snapped = this.multiSelect.computeCombinedBounds({
+      x:
+        active.cursorStartWorld.x + active.lastTargetX - active.nodeStartWorldX,
+      y:
+        active.cursorStartWorld.y + active.lastTargetY - active.nodeStartWorldY,
+    });
+    if (!writtenPrimary) return snapped;
+    return {
+      ...snapped,
+      x: snapped.x + writtenPrimary.x - active.lastTargetX,
+      y: snapped.y + writtenPrimary.y - active.lastTargetY,
+    };
   }
 
   /** Select the plan's selection, only when it changes. */
@@ -2535,15 +2651,22 @@ function applyDragPlacementPlan(
   input: {
     readonly plan: DragPlacementPlan;
     readonly state: SharedEngineContext['state'];
-    readonly nodeId: string;
     readonly placementFor: (parentId: string | null) => ParentPlacement;
+    /** The size a carried root (or a copy's source) was drawn at on press. */
+    readonly drawnSize: (
+      id: string,
+    ) => { readonly width: number; readonly height: number } | undefined;
     /** Writes the copies, or `null` for a Move. Returns whether it succeeded. */
     readonly materializeDuplicates: ((graph: SceneGraphLike) => boolean) | null;
   },
 ): void {
-  const { plan, state, nodeId } = input;
+  const { plan, state } = input;
   const duplicating = plan.mode === 'Duplicate';
   const departedParents = new Set<string>();
+  // Roots that land under a new parent (every copy does).
+  const placedRoots = new Set<string>(
+    duplicating ? plan.rootPlacements.keys() : [],
+  );
 
   // 1. Materialize the copies in their FINAL state: new nodes are invisible
   // through the shadow until the atomic closes. A refused forest stops the plan.
@@ -2556,6 +2679,7 @@ function applyDragPlacementPlan(
       const current = graph.getNode(id)?.parentId;
       if (current === undefined || current === parentId) continue;
       state.moveNode(id, parentId);
+      placedRoots.add(id);
       if (current) departedParents.add(current);
     }
   }
@@ -2570,6 +2694,9 @@ function applyDragPlacementPlan(
       .toLocal(target, placement.transform);
     state.updateComponent(id, 'transform', { x, y });
   }
+  // A Fill child that left its Auto Layout keeps its drawn size, as Fixed.
+  for (const id of placedRoots)
+    fixFillOutsideAutoLayout(graph, id, input.drawnSize(id));
   // 4. Apply the recorded auto-layout reorder (if the parent still holds exactly
   //    the recorded sibling set: guards against a stale order).
   const reorder = plan.reorder;
@@ -2587,7 +2714,9 @@ function applyDragPlacementPlan(
   for (const prepared of plan.absorptions) {
     applyPreparedSiblingReparent(graph, prepared);
   }
-  if (!duplicating) maybeAbsorbAfterPlace(graph, nodeId);
+  // Every carried section absorbs, whichever layer the pointer grabbed, and
+  // none takes a layer carried with it.
+  if (!duplicating) absorbAfterPlacing(graph, plan.parentTargets.keys());
 }
 
 /** Begin one canvas drag from a resolved {@link NodeDragOrigin}; never hit-tests. */

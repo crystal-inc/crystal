@@ -88,9 +88,13 @@ export const penpotConverter: HostConverter<
             angle: penpotPointsToAngle(g),
             transform: penpotPointsToGradientTransform(g),
             stops: g.stops.map(penpotStopToNeutral),
+            opacity: fill.fillOpacity,
           });
         case 'radial':
-          return radialGradient({ stops: g.stops.map(penpotStopToNeutral) });
+          return radialGradient({
+            stops: g.stops.map(penpotStopToNeutral),
+            opacity: fill.fillOpacity,
+          });
         default: {
           const _never: never = g.type;
           throw new Unavailable(

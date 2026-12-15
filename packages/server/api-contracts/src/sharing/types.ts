@@ -1,3 +1,4 @@
+import { accountEmailSchema } from '../account-email';
 import { z } from 'zod';
 import { avatarReferenceSchema } from '../teams/types';
 import {
@@ -29,7 +30,7 @@ export const resourceInviteSchema = z
   .object({
     id: resourceIdSchema,
     resource: resourceRefSchema,
-    email: z.string().email(),
+    email: accountEmailSchema,
     level: accessLevelSchema,
     teamRole: teamRoleSchema.nullable(),
     status: z.enum(['pending', 'accepted', 'canceled', 'expired']),

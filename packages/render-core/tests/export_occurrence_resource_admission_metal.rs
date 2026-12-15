@@ -3,20 +3,17 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use std::collections::HashSet;
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_SLICE, KIND_TEXT, OFFSET_BLENDMODE,
-    OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT,
-    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT,
-    SECTION_BIT_IMAGE, SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE,
+    KIND_SLICE, KIND_TEXT, SECTION_BIT_IMAGE, SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_TEXT,
 };
 use render_core::render::{
     ExportOutcome, ExportStatus, InstantClock, NodeExportRequest, RenderState, Viewport,
+};
+use render_core::testing::delta::{
+    bulk_header, image_section, solid_text_section, write_upsert, CoreSpec,
 };
 use skia_safe::{
     image::CachingHint, surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image,
@@ -26,6 +23,7 @@ use skia_safe::{
 const PNG: u32 = 0;
 const JPEG: u32 = 1;
 
+/// A CORE block; `instance_variant` is the component an instance shows.
 #[allow(clippy::too_many_arguments)]
 fn core(
     id: u32,
@@ -39,45 +37,12 @@ fn core(
     sections: u16,
     instance_variant: u32,
 ) -> Vec<u8> {
-    let mut out = vec![0; UPSERT_CORE_SIZE];
-    out[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    out[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    out[OFFSET_KIND] = kind;
-    out[OFFSET_FLAGS] = if visible { CORE_FLAG_VISIBLE } else { 0 };
-    out[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    out[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    out[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    out[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    out[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    out[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    out[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&sections.to_le_bytes());
-    out[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&instance_variant.to_le_bytes());
-    out
-}
-
-fn header(count: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&DELTA_MAGIC_BYTES);
-    out.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    out
-}
-
-fn push(out: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    out.push(OP_UPSERT);
-    out.extend_from_slice(&[0; 3]);
-    out.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    out.extend_from_slice(core);
-    out.extend_from_slice(sections);
-}
-
-fn image_section(asset_id: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&asset_id.to_le_bytes());
-    out.push(IMAGE_FIT_FILL);
-    out.extend_from_slice(&[0; 3]);
-    out
+    CoreSpec {
+        flags: if visible { CORE_FLAG_VISIBLE } else { 0 },
+        reserved: instance_variant,
+        ..CoreSpec::boxed(id, parent, kind, x, y, w, h, sections)
+    }
+    .bytes()
 }
 
 fn normalized_image_override(source_id: u32, asset_id: u32) -> Vec<u8> {
@@ -98,23 +63,23 @@ fn normalized_image_override(source_id: u32, asset_id: u32) -> Vec<u8> {
     out.extend_from_slice(&48.0f32.to_le_bytes());
     out.extend_from_slice(&48.0f32.to_le_bytes());
     out.extend_from_slice(&[0; 8]); // x/y: unchanged source position
-    out.extend_from_slice(&image_section(asset_id));
+    out.extend_from_slice(&image_section(asset_id, IMAGE_FIT_FILL));
     out
 }
 
 fn ordinary_image_override_scene() -> Vec<u8> {
-    let mut out = header(4);
-    push(
+    let mut out = bulk_header(4);
+    write_upsert(
         &mut out,
         &core(100, 0, KIND_FRAME, 100.0, 100.0, 48.0, 48.0, false, 0, 0),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(10, 100, KIND_FRAME, 0.0, 0.0, 48.0, 48.0, true, 0, 0),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             11,
@@ -128,9 +93,9 @@ fn ordinary_image_override_scene() -> Vec<u8> {
             SECTION_BIT_IMAGE,
             0,
         ),
-        &image_section(1),
+        &image_section(1, IMAGE_FIT_FILL),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             20,
@@ -154,7 +119,7 @@ fn text_section(text: &str, font_id: u32) -> Vec<u8> {
 }
 
 fn text_section_paragraphs(text: &str, font_id: u32, paragraphs: usize) -> Vec<u8> {
-    text_fixture::solid_text_section(
+    solid_text_section(
         text,
         font_id,
         40.0,
@@ -164,8 +129,8 @@ fn text_section_paragraphs(text: &str, font_id: u32, paragraphs: usize) -> Vec<u
 }
 
 fn slice_text_scene(font_id: u32) -> Vec<u8> {
-    let mut out = header(2);
-    push(
+    let mut out = bulk_header(2);
+    write_upsert(
         &mut out,
         &core(
             31,
@@ -181,7 +146,7 @@ fn slice_text_scene(font_id: u32) -> Vec<u8> {
         ),
         &text_section("Ω", font_id),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(90, 0, KIND_SLICE, 0.0, 0.0, 64.0, 64.0, true, 0, 0),
         &[],
@@ -212,8 +177,8 @@ fn normalized_text_override(source_id: u32, paragraphs: usize) -> Vec<u8> {
 }
 
 fn large_base_text_scene(paragraphs: usize) -> Vec<u8> {
-    let mut out = header(2);
-    push(
+    let mut out = bulk_header(2);
+    write_upsert(
         &mut out,
         &core(
             31,
@@ -229,7 +194,7 @@ fn large_base_text_scene(paragraphs: usize) -> Vec<u8> {
         ),
         &text_section_paragraphs("x", 0, paragraphs),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(90, 0, KIND_SLICE, 0.0, 0.0, 8.0, 8.0, true, 0, 0),
         &[],
@@ -238,18 +203,18 @@ fn large_base_text_scene(paragraphs: usize) -> Vec<u8> {
 }
 
 fn overridden_text_scene(base_paragraphs: usize, override_paragraphs: usize) -> Vec<u8> {
-    let mut out = header(5);
-    push(
+    let mut out = bulk_header(5);
+    write_upsert(
         &mut out,
         &core(100, 0, KIND_FRAME, 20.0, 20.0, 8.0, 8.0, false, 0, 0),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(10, 100, KIND_FRAME, 0.0, 0.0, 8.0, 8.0, true, 0, 0),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             11,
@@ -265,7 +230,7 @@ fn overridden_text_scene(base_paragraphs: usize, override_paragraphs: usize) -> 
         ),
         &text_section_paragraphs("x", 0, base_paragraphs),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             20,
@@ -281,7 +246,7 @@ fn overridden_text_scene(base_paragraphs: usize, override_paragraphs: usize) -> 
         ),
         &normalized_text_override(11, override_paragraphs),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(90, 0, KIND_SLICE, 0.0, 0.0, 8.0, 8.0, true, 0, 0),
         &[],

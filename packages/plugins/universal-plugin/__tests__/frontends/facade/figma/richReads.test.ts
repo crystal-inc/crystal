@@ -8,8 +8,13 @@ import {
 } from '../../../../src/ir/operation';
 import type { Effect, RichNodeSnapshot } from '../../../../src/ir/read';
 import { solid } from '../../../../src/paint';
+import { figmaConverter } from '../../../../src/convert/figma';
 import { stroke } from '../../../../src/stroke';
 import { Unimplemented, Unavailable } from '../../../../src/errors';
+
+/** The figma paint a plugin reads for a neutral solid. */
+const figmaSolid = (hex: string) =>
+  figmaConverter.paintToHost(solid(hex)).value;
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
 function rich(
@@ -121,7 +126,7 @@ describe('figma façade: rich reads over a stubbed rich backend', () => {
       };
     });
 
-    expect(read.fills).toEqual([solid('#ff0000')]);
+    expect(read.fills).toEqual([figmaSolid('#ff0000')]);
     expect(read.strokes).toEqual([
       stroke({ color: '#0000ff', width: 2, align: 'inside' }),
     ]);
@@ -144,7 +149,7 @@ describe('figma façade: rich reads over a stubbed rich backend', () => {
       miss: figma.getNodeById('nope'),
     }));
 
-    expect(read.hit).toEqual([solid('#00ff00')]);
+    expect(read.hit).toEqual([figmaSolid('#00ff00')]);
     expect(read.type).toBe('RECTANGLE');
     expect(read.miss).toBeNull();
   });
@@ -160,7 +165,23 @@ describe('figma façade: rich reads over a stubbed rich backend', () => {
       return { fills: node.fills, cornerRadius: node.cornerRadius };
     });
 
-    expect(read).toEqual({ fills: [solid('#00ff00')], cornerRadius: 9 });
+    expect(read).toEqual({ fills: [figmaSolid('#00ff00')], cornerRadius: 9 });
+  });
+
+  it('appending to the fills a plugin read writes them back unchanged', async () => {
+    const box = rich({ id: 'b', fills: [solid('#ff0000')] });
+    const { backend } = richBackend({ nodes: [box], selection: ['b'] });
+
+    const read = await runFigmaPluginRich(backend, (figma) => {
+      const node = figma.currentPage.selection[0]!;
+      node.fills = [
+        ...node.fills,
+        { type: 'SOLID', color: { r: 0, g: 0, b: 1 } },
+      ];
+      return node.fills;
+    });
+
+    expect(read).toEqual([figmaSolid('#ff0000'), figmaSolid('#0000ff')]);
   });
 
   it('component and variant properties read back staged setProperties writes', async () => {

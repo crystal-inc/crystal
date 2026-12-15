@@ -36,7 +36,6 @@ function proof(
             userId: scope.userId,
             sessionId: scope.sessionId,
             libraryId: scope.libraryId,
-            documentId: scope.documentId,
           },
           expiresAt,
         }),

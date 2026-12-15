@@ -1,4 +1,4 @@
-import { notify } from '@repo/ui-kit/feedback/notify';
+import { notifyFailure } from './notifyFailure';
 
 /**
  * The outcome of a notified action, carrying whatever the action returned.
@@ -29,8 +29,8 @@ export async function runNotifiedActionForValue<T>(
 ): Promise<NotifiedActionResult<T>> {
   try {
     return { ok: true, value: await action() };
-  } catch {
-    notify(`Could not ${label}`, { severity: 'error' });
+  } catch (error) {
+    notifyFailure(error, `Could not ${label}`);
     return { ok: false };
   }
 }

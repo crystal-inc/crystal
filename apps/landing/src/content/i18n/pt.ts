@@ -2,10 +2,9 @@ import type { Copy } from './copy-type';
 
 export const pt: Copy = {
   brandName: 'Crystal',
-  metadataTitle:
-    'Crystal | Ferramenta de design de UI com IA e editor colaborativo',
+  metadataTitle: 'Crystal: ferramenta de design com IA para Mac',
   metadataDescription:
-    'Crystal é uma ferramenta de design gratuita e open source com um agente de IA integrado. Crie interfaces com Claude ou ChatGPT em um canvas compartilhado. Baixe para Mac.',
+    'Crystal é uma ferramenta de design gratuita e open source com um agente de IA integrado. Crie interfaces com Claude ou ChatGPT. Baixe para Mac.',
   navigationLabel: 'Navegação principal',
   menuLabel: 'Menu',
   navigationAction: 'Baixar',
@@ -39,9 +38,9 @@ export const pt: Copy = {
   },
   framer: {
     hero: {
-      title: 'Uma ferramenta de design\ncom um agente de IA integrado.',
+      title: 'Uma ferramenta de design\ncom agentes integrados.',
       description:
-        'Crie interfaces com seu time em um canvas compartilhado.\nO agente edita as mesmas camadas, frames e componentes que você.',
+        'Itere rápido com seus agentes sem perder o controle.\nEles trabalham em camadas, frames e componentes reais, então cada mudança continua editável por você.',
       primaryAction: 'Baixar para Mac',
       secondaryAction: 'Fale com o time',
       contactHref: '/contact',
@@ -93,7 +92,7 @@ export const pt: Copy = {
     ],
   },
   effects: {
-    title: 'Além do que um editor desenha.',
+    title: 'Um canvas sem limites.',
     lead: 'Seu agente escreve programas de GPU direto no renderizador nativo do Crystal.',
     panelsLabel: 'Efeitos de GPU',
     items: [
@@ -189,14 +188,14 @@ export const pt: Copy = {
         answer: 'Sim. O Crystal importa arquivos do Figma.',
       },
       {
-        question: 'Meu time pode criar comigo?',
+        question: 'Onde ficam meus arquivos?',
         answer:
-          'Sim. Todos trabalham em um canvas compartilhado, com multiplayer ao vivo e comentários, e o agente edita como qualquer pessoa do time.',
+          'No seu Mac. O Crystal é um app local: seus arquivos ficam em uma biblioteca no seu disco e abrem sem conexão. Nada de um arquivo é enviado aos servidores do Crystal; seu provedor de IA recebe apenas o que o agente envia a ele.',
       },
       {
         question: 'É grátis?',
         answer:
-          'Sim. Todos os recursos são grátis, para você e todo o seu time, sem licenças por usuário e sem planos, e o código está no GitHub sob a GNU AGPL v3. O Crystal roda em qualquer Mac, Apple Silicon ou Intel; uma versão para Windows está a caminho.',
+          'Sim. Todos os recursos são grátis, sem licenças por usuário e sem planos, e o código está no GitHub sob a GNU AGPL v3. O Crystal roda em qualquer Mac, Apple Silicon ou Intel; uma versão para Windows está a caminho.',
       },
     ],
   },
@@ -422,7 +421,7 @@ export const pt: Copy = {
     'introducing-crystal': {
       title: 'Apresentando o Crystal',
       description:
-        'Uma ferramenta de design com um agente de IA integrado: um canvas compartilhado onde você, seu time e o agente editam as mesmas camadas.',
+        'Uma ferramenta de design com um agente de IA integrado: um canvas onde você e o agente editam as mesmas camadas.',
       author: 'Time do Crystal',
     },
   },
@@ -437,29 +436,6 @@ export const pt: Copy = {
     unavailable:
       'Os instaladores para Mac estão temporariamente indisponíveis.',
     tryAgain: 'Tentar de novo',
-  },
-  waitlist: {
-    metadataTitle: 'Entre na lista de espera — Crystal',
-    metadataDescription:
-      'Entre na lista de espera do Crystal, um canvas de design com IA integrada. Deixe seu e-mail e avisaremos quando seu convite estiver pronto.',
-    label: 'Acesso antecipado',
-    visual: ['Abra espaço para', 'sua próxima ideia.'],
-    title: 'Entre na lista de espera.',
-    description: 'Deixe seu e-mail e receba um convite para testar o Crystal.',
-    formLabel: 'Entrar na lista de espera',
-    emailLabel: 'Endereço de e-mail',
-    newsletter: 'Quero receber novidades do produto',
-    optional: '(opcional)',
-    submit: 'Entrar na lista',
-    submitting: 'Entrando…',
-    privacyBefore: 'Leia nossa',
-    privacyLink: 'política de privacidade',
-    privacyAfter: '.',
-    successTitle: 'Você está na lista.',
-    successDescription:
-      'Vamos te avisar por e-mail quando seu convite estiver pronto.',
-    successAction: 'Voltar ao Crystal',
-    error: 'Algo deu errado. Tente de novo.',
   },
   invite: {
     metadataTitle: 'Convite do Crystal',

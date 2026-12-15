@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { parseBackground, parseColor } from '../src/css-paints';
+import { cssToRgba } from '@repo/paint';
+import { parseBackground } from '../src/css-paints';
 
 const fade =
   'linear-gradient(to top in oklab, rgb(250,250,250) 0%, rgba(0,0,0,0) 100%)';
@@ -55,7 +56,7 @@ it('keeps interior transparent stops, opaque colors and all-transparent ramps au
     { r: 1, g: 0, b: 0, a: 0 },
     { r: 0, g: 0, b: 1, a: 0 },
   ]);
-  expect(parseColor('rgba(250,250,250,0)')).toEqual({ ...white, a: 0 });
+  expect(cssToRgba('rgba(250,250,250,0)')).toEqual({ ...white, a: 0 });
 });
 
 it('retains hard-stop positions and unsupported interpolation diagnostics', () => {
