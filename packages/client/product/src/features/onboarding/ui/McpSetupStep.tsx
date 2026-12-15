@@ -369,11 +369,10 @@ function ClientRow({
       onClick={onToggle}
       className={cn(
         rowClass,
-        'onboarding-mcp-row outline-none focus-visible:shadow-[0_0_0_2px_var(--onboarding-focus)]',
+        'outline-none focus-visible:shadow-[0_0_0_2px_var(--onboarding-focus)]',
         !disabled && blocked === null && 'hover:bg-[var(--onboarding-hover)]',
         blocked !== null && 'opacity-60',
       )}
-      style={style}
     >
       {mark}
       {text}
@@ -401,7 +400,7 @@ function RowState({
   if (result && result !== 'pending') {
     const added = result.status === 'configured';
     return added ? (
-      <span className='onboarding-mcp-check flex shrink-0 items-center gap-1 text-[12px] leading-4 font-medium text-[var(--onboarding-text-secondary)]'>
+      <span className='flex shrink-0 items-center gap-1 text-[12px] leading-4 font-medium text-[var(--onboarding-text-secondary)]'>
         <Check aria-hidden='true' className='size-3.5' />
         Added
       </span>
@@ -419,7 +418,7 @@ function RowState({
       className={cn(
         'flex size-[18px] shrink-0 items-center justify-center rounded-[5px] transition-colors duration-[var(--duration-fast,120ms)]',
         ticked
-          ? 'onboarding-mcp-tick bg-[var(--onboarding-inverse)] text-[var(--onboarding-on-inverse)]'
+          ? 'bg-[var(--onboarding-inverse)] text-[var(--onboarding-on-inverse)]'
           : 'shadow-[inset_0_0_0_1.5px_var(--onboarding-border-strong,rgb(0_0_0/0.2))]',
       )}
     >
