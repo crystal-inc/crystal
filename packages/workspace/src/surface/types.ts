@@ -68,6 +68,7 @@ import type {
 } from '../operations';
 import type { UserId } from '@repo/workspace';
 import type { TokenId } from '@repo/engine/tokens';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 
 // ── Subscriptions ───────────────────────────────────────────────
 export interface SubscriptionOptions {
@@ -215,6 +216,13 @@ export interface WorkspaceReads {
   getPages(): Promise<PageMeta[]>;
   getTheme(): Promise<'light' | 'dark'>;
   getWorkspaceMeta(): Promise<WorkspaceMeta>;
+}
+
+/** Reads the current contents of the page acquired by `transact`. Expires with its actions. */
+export interface WorkspaceTransactionReads {
+  ownsDocument(document: WorkspaceDoc): boolean;
+  getNode(id: NodeId): BaseNode | null;
+  resolveComponentSet(id: NodeId): BaseNode | null;
 }
 
 // ── Awareness (keyed presence, generic) ─────────────────────────
@@ -369,7 +377,10 @@ export interface WorkspaceSurface {
   controls: WorkspaceControls;
   transact<T>(
     label: string,
-    fn: (actions: WorkspaceActions) => Promise<T>,
+    fn: (
+      actions: WorkspaceActions,
+      reads: WorkspaceTransactionReads,
+    ) => Promise<T>,
   ): Promise<T>;
   /**
    * Run an async write that should NOT appear in the undo stack: the

@@ -84,15 +84,13 @@ export function instancePluginProperties(
 }
 
 export function instancePluginPropertyProblem(
-  doc: WorkspaceDoc,
-  pageId: string,
-  componentSetId: string,
+  set: BaseNode | null,
   defId: string,
   value: string | boolean,
 ): string | null {
-  const source = instanceComponentSource(doc, pageId, componentSetId);
-  if (!source) return 'instance component set not found';
-  const { componentSet, componentPropertyDefs } = source.node.components;
+  if (!set || !hasComponent(set, 'componentSet'))
+    return 'instance component set not found';
+  const { componentSet, componentPropertyDefs } = set.components;
   const type = componentSet.variantAxes.some(({ id }) => id === defId)
     ? 'variant'
     : componentPropertyDefs?.definitions.find(({ id }) => id === defId)?.type;
@@ -109,7 +107,7 @@ export function snapshotPageId(
   return sceneNodePageId(doc, first.value[1]);
 }
 
-export function sceneNodePageId(
+function sceneNodePageId(
   doc: WorkspaceDoc,
   node: BaseNode,
 ): string | undefined {

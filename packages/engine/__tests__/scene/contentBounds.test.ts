@@ -3,7 +3,11 @@ import { uniformValue } from '@repo/shared';
 import type { BuiltinEffect, Stroke } from '@repo/paint';
 import { createNode } from '../../src/nodes';
 import { getNodeRotatedVisualBounds } from '../../src/geometry';
-import { getFramingBounds, getVisibleContentBounds } from '../../src/scene';
+import {
+  getFramingBounds,
+  getVisibleContentBounds,
+  type SceneGraphLike,
+} from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
 const black = { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } };
@@ -144,6 +148,154 @@ describe('getFramingBounds', () => {
       ...extra,
     });
   }
+
+  it('uses a bounded number of graph reads per layer in a nested selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const ids: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const frame = createNode('frame', {
+        transform: { x: 1 },
+        children: { clipContent: true },
+      });
+      graph.addNode(frame, ids.at(-1) ?? null);
+      ids.push(frame.id);
+    }
+
+    let reads = 0;
+    const countedGraph = Object.assign(Object.create(graph) as SceneGraphLike, {
+      getNode(id: string) {
+        reads++;
+        return graph.getNode(id);
+      },
+      getParent(id: string) {
+        reads++;
+        return graph.getParent(id);
+      },
+      getChildIds(id: string | null) {
+        reads++;
+        return graph.getChildIds(id);
+      },
+    });
+
+    expect(getFramingBounds(countedGraph, ids)).toEqual({
+      x: 1,
+      y: 0,
+      width: 159,
+      height: 100,
+    });
+    expect(reads).toBeLessThanOrEqual(8 * ids.length);
+  });
+
+  it('restarts clipping for a selected descendant while keeping the clips below it', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame', {
+      children: { clipContent: true },
+    });
+    const selected = createNode('frame', {
+      transform: { x: 110, width: 20, height: 20 },
+      children: { clipContent: false },
+    });
+    const innerClip = createNode('frame', {
+      transform: { x: 90, width: 100, height: 80 },
+      children: { clipContent: true },
+    });
+    graph.addNode(outer);
+    graph.addNode(selected, outer.id);
+    graph.addNode(innerClip, selected.id);
+    graph.addNode(rect(80, 70), innerClip.id);
+    graph.addNode(rect(140, -40), innerClip.id);
+
+    expect(getFramingBounds(graph, [outer.id, selected.id, outer.id])).toEqual({
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 100,
+    });
+  });
+
+  it('frames named nodes beyond a hidden path and only shows children of visible roots', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame');
+    const hidden = createNode('frame', {
+      transform: { x: -180, y: -50, width: 15, height: 20 },
+      appearance: { visible: false },
+    });
+    const visible = createNode('frame', {
+      transform: { x: 200, width: 10, height: 10 },
+      children: { clipContent: false },
+    });
+    graph.addNode(outer);
+    graph.addNode(hidden, outer.id);
+    graph.addNode(visible, hidden.id);
+    graph.addNode(rect(180, 0), visible.id);
+    graph.addNode(rect(0, -900), hidden.id);
+
+    expect(
+      getFramingBounds(graph, [visible.id, 'missing', hidden.id, outer.id]),
+    ).toEqual({ x: -180, y: -50, width: 480, height: 150 });
+  });
+
+  it('includes an inert component set box only when it is named', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame', { children: { clipContent: false } });
+    const variant = createNode('frame', { transform: { x: 500, width: 120 } });
+    const set = createNode('frame', {
+      transform: { x: -400, width: 300 },
+      children: { clipContent: false },
+      componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+    });
+    graph.addNode(outer);
+    graph.addNode(set, outer.id);
+    graph.addNode(variant, set.id);
+
+    expect(getFramingBounds(graph, [outer.id])).toEqual({
+      x: 0,
+      y: 0,
+      width: 220,
+      height: 100,
+    });
+    expect(getFramingBounds(graph, [set.id, outer.id])).toEqual({
+      x: -400,
+      y: 0,
+      width: 620,
+      height: 100,
+    });
+  });
+
+  it('uses the parent chain for clipping when read-only child edges disagree', () => {
+    const graph = createStandaloneSceneGraph();
+    const clip = createNode('frame', {
+      transform: { width: 50 },
+      children: { clipContent: true },
+    });
+    const outer = createNode('frame', { children: { clipContent: false } });
+    const selected = createNode('frame', {
+      transform: { x: 10, width: 30 },
+      children: { clipContent: false },
+    });
+    const child = rect(130, 0);
+    graph.addNode(clip);
+    graph.addNode(outer, clip.id);
+    graph.addNode(selected, outer.id);
+    graph.addNode(child, outer.id);
+
+    const projectedGraph = Object.assign(
+      Object.create(graph) as SceneGraphLike,
+      {
+        getChildIds(id: string | null) {
+          if (id === outer.id) return [selected.id];
+          if (id === selected.id) return [child.id];
+          return graph.getChildIds(id);
+        },
+      },
+    );
+    expect(getFramingBounds(projectedGraph, [outer.id, selected.id])).toEqual({
+      x: 0,
+      y: 0,
+      width: 230,
+      height: 100,
+    });
+  });
 
   it('frames a named hidden layer beside a visible one, where fitting the page skips it', () => {
     const graph = createStandaloneSceneGraph();

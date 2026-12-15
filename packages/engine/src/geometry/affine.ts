@@ -315,7 +315,18 @@ export function nodeLocalAffine(node: BaseNode): Affine2D {
   return transformAffine(node.components.transform);
 }
 
-export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
+export function nodeWorldAffine(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  id: string,
+): Affine2D {
+  return composeNodeWorldAffine(graph, id, nodeLocalAffine);
+}
+
+function composeNodeWorldAffine(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  id: string,
+  localAffine: (node: BaseNode) => Affine2D,
+): Affine2D {
   let current = graph.getNode(id);
   if (!current) return IDENTITY_AFFINE;
 
@@ -328,10 +339,26 @@ export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
       );
     }
     visited.add(current.id);
-    world = concatAffine(nodeLocalAffine(current), world);
+    world = concatAffine(localAffine(current), world);
     current = current.parentId ? graph.getNode(current.parentId) : undefined;
   }
   return world;
+}
+
+/** Reuse local affines during one query while preserving leaf-to-root composition
+ * and its intermediate normalization. */
+export function createNodeWorldAffineReader(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+): (id: string) => Affine2D {
+  const locals = new WeakMap<BaseNode, Affine2D>();
+  const localAffine = (node: BaseNode): Affine2D => {
+    const cached = locals.get(node);
+    if (cached) return cached;
+    const affine = nodeLocalAffine(node);
+    locals.set(node, affine);
+    return affine;
+  };
+  return (id) => composeNodeWorldAffine(graph, id, localAffine);
 }
 
 export function mapAffinePoint(matrix: Affine2D, point: Point): Point {

@@ -2,6 +2,7 @@ export type {
   WorkspaceSurface,
   WorkspaceEvents,
   WorkspaceReads,
+  WorkspaceTransactionReads,
   WorkspaceAwareness,
   WorkspaceActions,
   SubscriptionOptions,

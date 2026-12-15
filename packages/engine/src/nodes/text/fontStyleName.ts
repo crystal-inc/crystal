@@ -38,12 +38,11 @@ function compact(value: string): string {
  * ("600"), or `null` when it is neither.
  */
 export function parseFontWeightName(value: string): number | null {
-  const key = compact(value);
-  if (key.length === 0) return null;
-  const named = WEIGHT_BY_NAME.get(key);
-  if (named !== undefined) return named;
-  const numeric = Number(key);
-  return Number.isFinite(numeric) ? numeric : null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  const numeric = Number(trimmed);
+  if (Number.isFinite(numeric)) return numeric;
+  return WEIGHT_BY_NAME.get(compact(trimmed)) ?? null;
 }
 
 export interface FontStyleName {
@@ -60,10 +59,11 @@ export interface FontStyleName {
 export function parseFontStyleName(style: string): FontStyleName {
   const lower = style.toLowerCase();
   const italic = /italic|oblique/.test(lower);
-  const rest = compact(lower.replace(/italic|oblique/g, ''));
+  const rest = lower.replace(/italic|oblique/g, '');
+  const name = compact(rest);
   const weight =
     parseFontWeightName(rest) ??
-    WEIGHT_NAMES.find(([name]) => rest.includes(name))?.[1] ??
+    WEIGHT_NAMES.find(([weightName]) => name.includes(weightName))?.[1] ??
     DEFAULT_FONT_WEIGHT;
   return { weight, italic };
 }

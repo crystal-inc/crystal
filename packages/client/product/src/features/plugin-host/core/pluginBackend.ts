@@ -1,6 +1,7 @@
 import type {
   WorkspaceSurface,
   WorkspaceActions,
+  WorkspaceTransactionReads,
 } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type {
@@ -60,7 +61,6 @@ import { getPluginBridge } from './bridge';
 import {
   instancePluginProperties,
   instancePluginPropertyProblem,
-  sceneNodePageId,
   snapshotPageId,
 } from './instancePluginProperties';
 import { createUiHost } from './uiHost';
@@ -81,9 +81,8 @@ import { createExportPort } from './ports/exportPort';
  * component, collection, and text commands.
  * We reuse it by building a structural `CrystalSurface` whose WRITE methods route to
  * the `WorkspaceActions` handed in by `surface.transact(label, …)`, so one
- * `commit(label, ops)` becomes exactly one labeled undo entry. Reads come off
- * `surface.reads`; events off `surface.events`; the R5 ports are never-silent
- * `Unimplemented` stubs until R4 (ui) and R5 (the rest) wire real adapters.
+ * `commit(label, ops)` becomes exactly one labeled undo entry. Commit reads
+ * use the same transaction, and standalone reads come off `surface.reads`.
  */
 
 // ── BaseNode → CrystalRichNode (the R1 read direction, at the host boundary) ──
@@ -444,18 +443,28 @@ export function baseNodeToCrystalRich(
 }
 
 /**
- * Build the structural `CrystalSurface` over the workspace surface. Writes route to
- * the current transaction's `WorkspaceActions`, and reads use `surface.reads`.
+ * Build the structural `CrystalSurface` over the workspace surface.
  */
 function createCrystalSurface(
   surface: WorkspaceSurface,
-  getActions: () => WorkspaceActions,
-  pluginId?: string,
-  doc?: WorkspaceDoc,
+  { pluginId, doc }: PluginBackendOptions,
+  transaction?: Readonly<{
+    actions: WorkspaceActions;
+    reads: WorkspaceTransactionReads;
+  }>,
 ): {
   crystalSurface: CrystalSurface;
   readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']>;
 } {
+  function requireTransaction() {
+    if (!transaction)
+      throw new Error(
+        'pluginBackend: no active transact (a write ran outside commit)',
+      );
+    return transaction;
+  }
+  const getActions = () => requireTransaction().actions;
+
   function treeFromSnapshot(
     snap: Awaited<ReturnType<typeof surface.reads.snapshot>>,
   ): Map<string, CrystalRichNode> {
@@ -625,7 +634,7 @@ function createCrystalSurface(
       const refusal = programUsageRefusal(input.collection, input.items);
       if (refusal) return { ok: false, error: refusal };
       const stored = storedCollection(
-        await surface.reads.getNode(input.nodeId),
+        requireTransaction().reads.getNode(input.nodeId),
         input.collection,
       );
       if (input.collection === 'fills') {
@@ -661,21 +670,19 @@ function createCrystalSurface(
     setInstanceProperty: async ({ nodeId, defId, value }) => {
       // Bound workspace actions roll back the batch on any failure. Recognize
       // inapplicable plugin writes before invoking the canonical mutation.
-      const node = await surface.reads.getNode(nodeId);
+      const { actions, reads } = requireTransaction();
+      const node = reads.getNode(nodeId);
       if (!node || !hasComponent(node, 'instance'))
         return {
           ok: false,
           error: { code: 'not-instance', message: 'node is not an instance' },
         };
-      const pageId = doc ? sceneNodePageId(doc, node) : undefined;
-      if (!doc || pageId === undefined)
+      if (!doc || !reads.ownsDocument(doc))
         throw new Error(
           'Instance scene does not belong to the plugin workspace',
         );
       const problem = instancePluginPropertyProblem(
-        doc,
-        pageId,
-        node.components.instance.componentSetId,
+        reads.resolveComponentSet(node.components.instance.componentSetId),
         defId,
         value,
       );
@@ -684,7 +691,7 @@ function createCrystalSurface(
           ok: false,
           error: { code: 'invalid-instance-property', message: problem },
         };
-      return getActions().setInstanceProperty({
+      return actions.setInstanceProperty({
         instanceId: nodeId,
         defId,
         value,
@@ -695,7 +702,9 @@ function createCrystalSurface(
     removeNode: (input) => getActions().removeNode(input),
 
     getNodeSnapshot: async (id) => {
-      const node = await surface.reads.getNode(id);
+      const node = transaction
+        ? transaction.reads.getNode(id)
+        : await surface.reads.getNode(id);
       return node ? baseNodeToScalar(node) : null;
     },
     getSelection: () => surface.reads.getSelection(),
@@ -771,22 +780,12 @@ export interface PluginBackendOptions {
  */
 export function createPluginBackend(
   surface: WorkspaceSurface,
-  { pluginId, doc, signal }: PluginBackendOptions = {},
+  options: PluginBackendOptions = {},
 ): SessionBackend {
-  let currentActions: WorkspaceActions | null = null;
-  const requireActions = (): WorkspaceActions => {
-    if (!currentActions)
-      throw new Error(
-        'pluginBackend: no active transact (a write ran outside commit)',
-      );
-    return currentActions;
-  };
-
+  const { pluginId, doc, signal } = options;
   const { crystalSurface, readActionSnapshot } = createCrystalSurface(
     surface,
-    requireActions,
-    pluginId,
-    doc,
+    options,
   );
   const crystalBackend = createCrystalBackend(crystalSurface);
   const stubs = unimplementedRuntimePorts('crystal');
@@ -799,18 +798,20 @@ export function createPluginBackend(
     actionSignal?.throwIfAborted();
     let warnings: DegradeWarning[] = [];
     try {
-      await surface.transact(label, async (actions) => {
+      await surface.transact(label, async (actions, reads) => {
         // These checks deliberately live INSIDE the atomic callback. If the signal
         // aborts while crystal's async flush is in flight, the final check throws
         // before the callback returns and WorkspaceDoc rolls the mutation back.
         actionSignal?.throwIfAborted();
-        currentActions = actions;
-        try {
-          warnings = await crystalBackend.commit(label, ops);
-          actionSignal?.throwIfAborted();
-        } finally {
-          currentActions = null;
-        }
+        const transactionSurface = createCrystalSurface(surface, options, {
+          actions,
+          reads,
+        }).crystalSurface;
+        warnings = await createCrystalBackend(transactionSurface).commit(
+          label,
+          ops,
+        );
+        actionSignal?.throwIfAborted();
       });
     } catch (error) {
       // Workspace atomicity wraps callback failures. Preserve the session API's

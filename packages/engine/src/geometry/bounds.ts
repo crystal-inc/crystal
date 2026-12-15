@@ -265,6 +265,11 @@ export function getNodeRotatedVisualBounds(
     return { x: 0, y: 0, width: 0, height: 0 };
   }
 
+  return padVisualBounds(node, aabb);
+}
+
+/** Add selection stroke and effect reach to a node's world corner envelope. */
+export function padVisualBounds(node: BaseNode, aabb: Bounds): Bounds {
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
   return {
     x: aabb.x - pad,

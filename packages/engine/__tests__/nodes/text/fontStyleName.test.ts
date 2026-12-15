@@ -7,6 +7,8 @@ import {
 describe('parseFontWeightName', () => {
   it.each([
     ['600', 600],
+    ['  -600  ', -600],
+    ['5000e-1', 500],
     ['Bold', 700],
     ['Semi Bold', 600],
     ['SemiBold', 600],
@@ -17,10 +19,12 @@ describe('parseFontWeightName', () => {
     expect(parseFontWeightName(name)).toBe(weight);
   });
 
-  it('refuses empty and unknown names', () => {
-    expect(parseFontWeightName('')).toBeNull();
-    expect(parseFontWeightName('Condensed')).toBeNull();
-  });
+  it.each(['', ' \t ', 'Condensed', '600 - 100', '6_00', '6 00'])(
+    'refuses %j as a weight literal',
+    (name) => {
+      expect(parseFontWeightName(name)).toBeNull();
+    },
+  );
 });
 
 describe('parseFontStyleName', () => {
@@ -36,6 +40,8 @@ describe('parseFontStyleName', () => {
     ['Semi Bold Italic', 600, true],
     ['Bold Oblique', 700, true],
     ['Bold Condensed', 700, false],
+    ['600 Italic', 600, true],
+    ['5000e-1 Oblique', 500, true],
     ['Condensed', 400, false],
     ['', 400, false],
   ])('%j -> weight %d, italic %s', (style, weight, italic) => {

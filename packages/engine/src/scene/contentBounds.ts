@@ -1,10 +1,6 @@
-import {
-  getNodeRotatedVisualBounds,
-  unionBounds,
-  type Bounds,
-} from '../geometry';
+import { unionBounds, type Bounds } from '../geometry';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { visibleVisualBoxes } from './visibleVisualBoxes';
+import { framingVisualBoxes, visibleVisualBoxes } from './visibleVisualBoxes';
 
 /**
  * World-space bounding box enclosing everything a page actually paints, or
@@ -40,14 +36,5 @@ export function getFramingBounds(
   graph: SceneGraphLike,
   ids: readonly string[],
 ): Bounds | null {
-  return unionBounds(
-    ids.flatMap((id) => {
-      const node = graph.getNode(id);
-      if (!node) return [];
-      const own = getNodeRotatedVisualBounds(graph, id);
-      return node.components.appearance.visible
-        ? [own, ...visibleVisualBoxes(graph, graph.getChildIds(id), id)]
-        : [own];
-    }),
-  );
+  return unionBounds(framingVisualBoxes(graph, ids));
 }

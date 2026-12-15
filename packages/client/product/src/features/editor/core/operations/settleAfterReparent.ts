@@ -13,8 +13,8 @@ import {
  * after the nodes have moved and inside the caller's workspace action so they
  * are one undo step with it:
  *
- *  1. every placed section absorbs the siblings it now overlaps, never a node
- *     moved with it,
+ *  1. sections placed in a new slot absorb the siblings they now overlap,
+ *     excluding nodes moved with them,
  *  2. a departed parent that cannot exist empty (a group) is pruned, cascading up,
  *  3. the geometry of both ancestor chains settles (auto layout, hug sizing).
  *
@@ -26,6 +26,7 @@ export function settleAfterReparent(
     readonly movedIds: readonly string[];
     readonly oldParentIds: Iterable<string | null>;
     readonly targetParentId: string | null;
+    readonly absorbSections?: boolean;
   },
   projection?: SceneGeometryProjection,
 ): void {
@@ -40,7 +41,7 @@ export function settleAfterReparent(
       currentId = graph.getNode(currentId)?.parentId ?? null;
     }
   }
-  absorbAfterPlacing(graph, input.movedIds);
+  if (input.absorbSections !== false) absorbAfterPlacing(graph, input.movedIds);
   for (const parentId of departed) pruneEmptyAncestors(graph, parentId);
   materializeSceneGeometry(
     graph,

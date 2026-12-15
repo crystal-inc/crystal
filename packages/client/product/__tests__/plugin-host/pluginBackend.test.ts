@@ -7,15 +7,16 @@ import {
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { WorkspaceSurface } from '@repo/workspace/surface';
+import type {
+  SelectionChangedEvent,
+  WorkspaceSurface,
+} from '@repo/workspace/surface';
 import { createTestNode } from '@repo/engine/testing';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { createSceneReads } from '@/features/workspace-surface/reads/scene';
-import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
@@ -238,7 +239,7 @@ describe('normalizeCrystalInsertNode', () => {
 
 describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTesting doc', () => {
   let doc: WorkspaceDoc;
-  let selectionStream: ReturnType<typeof pushable>;
+  let selectionStream: ReturnType<typeof pushable<SelectionChangedEvent>>;
   let surface: WorkspaceSurface;
 
   beforeEach(async () => {
@@ -251,7 +252,7 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
     useSceneStore.setState({ graph: doc.getPage(pageId)!.sceneGraph });
     useSelectionStore.setState(selectionState());
 
-    selectionStream = pushable();
+    selectionStream = pushable<SelectionChangedEvent>();
     const empty = pushable<never>();
     const events = {
       selectionChanged: (opts?: { signal?: AbortSignal }) =>
@@ -266,16 +267,150 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
         empty.iterable(opts?.signal),
     };
 
-    surface = {
-      // Only the scene + selection reads are needed by the plugin backend; the
-      // full `createWorkspaceReads` also pulls theme reads that touch `document`
-      // (unavailable in the node test env).
-      reads: { ...createSceneReads(doc), ...createSelectionReads() },
-      events,
-      transact: <T>(label: string, fn: (a: typeof actions) => Promise<T>) =>
-        doc.atomic(label, () => fn(actions)),
-    } as unknown as WorkspaceSurface;
+    const actual = createWorkspaceSurface(
+      doc,
+      presenceProvider,
+      new AbortController().signal,
+    );
+    surface = { ...actual, events: { ...actual.events, ...events } };
   });
+
+  it.each(['before hydration', 'during flush'] as const)(
+    'keeps plugin reads and writes on the acquired page when the active page changes %s',
+    async (when) => {
+      const { id: pageId, sceneGraph: graph } = doc.getPages()[0]!;
+      const frame = createTestNode('frame');
+      const rect = createTestNode('rect');
+      const text = createTestNode('text');
+      const removed = createTestNode('ellipse');
+      rect.components.fills = {
+        fills: [
+          {
+            paint: { type: 'program', programId: 'p', inputs: {} },
+            opacity: 1,
+            visible: true,
+            referenceId: 'program-fill',
+          },
+        ],
+      };
+      graph.addNode(frame);
+      graph.addNode(rect);
+      graph.addNode(text);
+      graph.addNode(removed);
+      const { setId } = (await createComponent({ nodeIds: [frame.id] })).data!;
+      const { defId } = (
+        await actions.addComponentProperty({
+          setId,
+          name: 'Title',
+          type: 'text',
+          defaultValue: 'Old',
+        })
+      ).data!;
+      const { instanceId } = (
+        await createInstance({
+          componentSetId: setId,
+          position: { x: 900, y: 0 },
+        })
+      ).data!;
+      const otherPageId = await doc.atomic('Add page', () =>
+        doc.addPage('Other'),
+      );
+      const otherGraph = doc.getPage(otherPageId)!.sceneGraph;
+      const switchPage = () => {
+        useActivePageStore.setState({ activePageId: otherPageId });
+        useSceneStore.setState({ graph: otherGraph });
+      };
+      const actual = createWorkspaceSurface(
+        doc,
+        presenceProvider,
+        new AbortController().signal,
+      );
+      const snapshot = vi.spyOn(actual.reads, 'snapshot');
+      const backend = createPluginBackend(
+        {
+          ...actual,
+          transact: (label, run) =>
+            actual.transact(label, (bound, reads) => {
+              if (when === 'before hydration') switchPage();
+              return run(
+                {
+                  ...bound,
+                  async insertNode(input) {
+                    const result = await bound.insertNode(input);
+                    if (when === 'during flush') switchPage();
+                    return result;
+                  },
+                },
+                reads,
+              );
+            }),
+        },
+        { doc },
+      );
+      const instance = nodeId(instanceId);
+      const container = nodeId('temporary-frame');
+      const child = nodeId(rect.id);
+      const undoCount = doc.undo.undoStackLength;
+      await expect(
+        backend.commit('Edit the acquired page', [
+          {
+            kind: 'create',
+            ref: container,
+            nodeKind: 'frame',
+            config: { name: 'Earlier edit' },
+          },
+          {
+            kind: 'set-component-property',
+            ref: instance,
+            defId,
+            value: 'New',
+          },
+          { kind: 'place-node', ref: child, parent: container },
+          {
+            kind: 'set-fills',
+            ref: child,
+            value: [{ type: 'solid', color: '#0000ff' }],
+          },
+          { kind: 'set-scalar', ref: child, prop: 'opacity', value: 0.5 },
+          { kind: 'set-text', ref: nodeId(text.id), characters: 'Updated' },
+          { kind: 'remove', ref: nodeId(removed.id) },
+        ]),
+      ).resolves.toEqual([
+        expect.objectContaining({ field: 'textStructure', ref: text.id }),
+      ]);
+      expect(snapshot).not.toHaveBeenCalled();
+      const edited = graph.getNode(rect.id);
+      expect(graph.getNode(edited!.parentId!)?.name).toBe('Earlier edit');
+      expect(edited?.components.fills?.fills).toEqual([
+        rect.components.fills.fills[0],
+        expect.objectContaining({
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+        }),
+      ]);
+      expect(edited?.components.appearance.opacity).toBe(0.5);
+      expect(graph.readTextBody(text.id)?.content).toEqual([
+        expect.objectContaining({
+          content: [{ type: 'text', text: 'Updated' }],
+        }),
+      ]);
+      expect(graph.getNode(removed.id)).toBeUndefined();
+      expect(await backend.hydrate([instance])).toEqual(new Map());
+      expect(otherGraph.getRootIds()).toHaveLength(0);
+      expect(doc.undo.undoStackLength).toBe(undoCount + 1);
+      expect(doc.undo.peekUndoLabel()).toBe('Edit the acquired page');
+
+      useActivePageStore.setState({ activePageId: pageId });
+      useSceneStore.setState({ graph });
+      const readTitle = async () =>
+        (await backend.getNodeRich(instance))?.componentProperties?.[defId]
+          ?.value;
+      expect(await readTitle()).toBe('New');
+      doc.undo.undo();
+      expect(await readTitle()).toBe('Old');
+      expect(graph.getNode(rect.id)?.parentId).toBeNull();
+      expect(graph.getNode(removed.id)).toBeDefined();
+    },
+  );
 
   it('the shipped real surface commits actual neutral plugin nodes and tokens under one batch origin', async () => {
     const lifetime = new AbortController();
@@ -751,8 +886,8 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
       {
         ...actual,
         transact: (label, run) =>
-          actual.transact(label, (bound) =>
-            run({ ...bound, setInstanceProperty }),
+          actual.transact(label, (bound, reads) =>
+            run({ ...bound, setInstanceProperty }, reads),
           ),
       },
       { doc },
@@ -982,16 +1117,19 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
         label: string,
         fn: Parameters<WorkspaceSurface['transact']>[1],
       ): Promise<T> =>
-        surface.transact(label, (workspaceActions) =>
-          fn({
-            ...workspaceActions,
-            insertNode: async (input) => {
-              const result = await workspaceActions.insertNode(input);
-              markStarted(); // mutation is staged inside WorkspaceDoc.atomic
-              await gate;
-              return result;
+        surface.transact(label, (workspaceActions, reads) =>
+          fn(
+            {
+              ...workspaceActions,
+              insertNode: async (input) => {
+                const result = await workspaceActions.insertNode(input);
+                markStarted(); // mutation is staged inside WorkspaceDoc.atomic
+                await gate;
+                return result;
+              },
             },
-          }),
+            reads,
+          ),
         ) as Promise<T>,
     } as WorkspaceSurface;
 
@@ -1033,15 +1171,18 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
         label: string,
         fn: Parameters<WorkspaceSurface['transact']>[1],
       ): Promise<T> =>
-        surface.transact(label, (workspaceActions) =>
-          fn({
-            ...workspaceActions,
-            insertNode: async () => {
-              markStarted();
-              await gate;
-              throw hostFailure;
+        surface.transact(label, (workspaceActions, reads) =>
+          fn(
+            {
+              ...workspaceActions,
+              insertNode: async () => {
+                markStarted();
+                await gate;
+                throw hostFailure;
+              },
             },
-          }),
+            reads,
+          ),
         ) as Promise<T>,
     } as WorkspaceSurface;
 

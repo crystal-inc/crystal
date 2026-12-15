@@ -59,6 +59,50 @@ describe('moveNode follow-ups', () => {
     expect(graph.getNode('rect')!.parentId).toBe('section');
   });
 
+  it.each([
+    { sectionLast: false, index: 0 },
+    { sectionLast: false, index: 1 },
+    { sectionLast: true, index: undefined },
+  ])(
+    'leaves overlapping siblings alone when the section stays in its slot (%j)',
+    async ({ sectionLast, index }) => {
+      const section = createTestNode('section', {
+        transform: { x: 0, y: 0, width: 300, height: 300 },
+      });
+      const rect = createTestNode('rect', {
+        transform: { x: 35, y: 35, width: 25, height: 25 },
+      });
+      const roots = sectionLast ? [rect, section] : [section, rect];
+      for (const root of roots) graph.addNode(root, null);
+
+      const result = await _moveNode({
+        nodeId: section.id,
+        newParentId: null,
+        index,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(graph.getChildIds(null)).toEqual(roots.map((root) => root.id));
+      expect(graph.getNode(rect.id)?.parentId).toBeNull();
+    },
+  );
+
+  it('lets a section reordered to a new slot absorb its overlapping siblings', async () => {
+    const section = createTestNode('section', {
+      transform: { x: 0, y: 0, width: 300, height: 300 },
+    });
+    const rect = createTestNode('rect', {
+      transform: { x: 35, y: 35, width: 25, height: 25 },
+    });
+    graph.addNode(section, null);
+    graph.addNode(rect, null);
+
+    const result = await _moveNode({ nodeId: section.id, newParentId: null });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode(rect.id)?.parentId).toBe(section.id);
+  });
+
   it('lets every section moved together absorb, but never a layer moved with it', async () => {
     graph.addNode({
       ...createTestNode('frame', {
