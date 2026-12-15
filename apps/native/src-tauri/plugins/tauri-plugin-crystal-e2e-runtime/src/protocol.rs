@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn accepts_a_balanced_keyboard_only_undo_chord() {
         let request = json!({
-            "protocolVersion": 4,
+            "protocolVersion": PROTOCOL_VERSION,
             "coordinateSpace": "viewport-css-pixels",
             "programId": "native-undo",
             "ticks": [

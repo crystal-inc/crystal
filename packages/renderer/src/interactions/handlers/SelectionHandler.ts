@@ -16,6 +16,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   findClickTarget,
+  isLockedOnCanvas,
   resolveClickTarget,
   nodeHitDistance,
   nodeSceneTarget,
@@ -419,6 +420,23 @@ export class SelectionHandler extends BaseInputHandler {
   /** Where hover was last asked, so a modifier key can re-ask it without a move. */
   private lastHoverPoint: { canvasX: number; canvasY: number } | null = null;
   private lastHoverEvent: PointerEvent | KeyboardEvent | null = null;
+  get measureOnHover(): boolean {
+    return (
+      this.lastHoverPoint !== null &&
+      this.lastHoverEvent?.altKey === true &&
+      !this.isHoverSuppressed
+    );
+  }
+
+  private rememberHoverEvent(event: PointerEvent | KeyboardEvent): void {
+    const changed =
+      Boolean(this.lastHoverEvent?.altKey) !== Boolean(event.altKey);
+    this.lastHoverEvent = event;
+    // The target may be unchanged when Option is pressed or released.
+    if (changed && this.lastHoverPoint && !this.isHoverSuppressed)
+      this.context.requestRender();
+  }
+
   private marqueeInteraction!: MarqueeInteraction;
   private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
@@ -492,7 +510,7 @@ export class SelectionHandler extends BaseInputHandler {
     );
     const onModifierKey = (e: KeyboardEvent) => {
       if (!isModifierKeyEvent(e) || this.lastHoverPoint === null) return;
-      this.lastHoverEvent = e;
+      this.rememberHoverEvent(e);
       const { canvasX, canvasY } = this.lastHoverPoint;
       this.updateHover(
         canvasX,
@@ -503,9 +521,35 @@ export class SelectionHandler extends BaseInputHandler {
     };
     const offKeydown = context.keyboard.onKeydown(onModifierKey);
     const offKeyup = context.keyboard.onKeyup(onModifierKey);
+    // A window that loses focus never hears a held modifier come up: forget
+    // the modifiers, so an Option measurement or a nested hover does not stay
+    // on screen until the pointer next moves.
+    const onWindowBlur = () => {
+      const event = this.lastHoverEvent;
+      const point = this.lastHoverPoint;
+      if (!event || !point) return;
+      const primary = normalizeCanvasModifiers(event).primary;
+      if (!event.altKey && !primary) return;
+      this.lastHoverEvent = null;
+      if (this.isHoverSuppressed) return;
+      this.context.requestRender();
+      if (primary)
+        this.updateHover(
+          point.canvasX,
+          point.canvasY,
+          screenToWorld(
+            point.canvasX,
+            point.canvasY,
+            context.state.getViewport(),
+          ),
+          false,
+        );
+    };
+    window.addEventListener('blur', onWindowBlur);
     this.unsubscribeModifierKeys = () => {
       offKeydown();
       offKeyup();
+      window.removeEventListener('blur', onWindowBlur);
     };
     this.marqueeInteraction = new MarqueeInteraction(context);
     this.transformInteraction = new TransformInteraction(
@@ -583,6 +627,7 @@ export class SelectionHandler extends BaseInputHandler {
       worldPoint,
       screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport()),
       screenDistanceToWorld(GRAB_HIT_PADDING, state.getViewport()),
+      'pass-through',
     );
     if (!hit) return null;
     return {
@@ -600,6 +645,8 @@ export class SelectionHandler extends BaseInputHandler {
    * A name label is the weakest grab surface: content drawn under the pointer
    * wins over it, except the label's owner and its ancestors, which the label
    * sits on by construction. Content within grab reach only still loses.
+   * A locked container's label is no surface at all (the engine's lock rule):
+   * the press and the hover fall through to what lies under it.
    */
   private labelHitAt(
     canvasPoint: Point,
@@ -610,7 +657,8 @@ export class SelectionHandler extends BaseInputHandler {
   ): LabelHit | null {
     const labels =
       this.context.getPlugin<ContainerLabelHitProvider>('containerLabels');
-    const label = labels?.hitTestLabel(canvasPoint.x, canvasPoint.y) ?? null;
+    const hit = labels?.hitTestLabel(canvasPoint.x, canvasPoint.y) ?? null;
+    const label = hit && isLockedOnCanvas(graph, hit.nodeId) ? null : hit;
     if (label === null || rawHitId === null || rawHitId === label.nodeId)
       return label;
     if (graph.getAncestors(label.nodeId).some((node) => node.id === rawHitId))
@@ -1275,7 +1323,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (this.disposed) return;
-    this.lastHoverEvent = event;
+    this.rememberHoverEvent(event);
     if (this.terminalTask !== null) {
       // New input cannot start an interaction while its predecessor commits.
       // Retain only the latest hover point; do not rebuild the selection's

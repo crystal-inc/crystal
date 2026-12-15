@@ -54,7 +54,7 @@ catalogs:
   eslint-9:
     eslint: ^9.39.4
     "@eslint/js": ^9.39.5
-    "typescript-eslint": ^8.74.0
+    "typescript-eslint": ^8.75.0
     "eslint-plugin-react": ^7.37.5
     "eslint-plugin-react-hooks": ^7.1.1
     "eslint-plugin-react-refresh": ^0.5.8
@@ -86,7 +86,7 @@ catalogs:
   prosemirror:
     prosemirror-model: ^1.25.13
     prosemirror-state: ^1.4.4
-    prosemirror-view: ^1.44.1
+    prosemirror-view: ^1.44.2
     prosemirror-commands: ^1.7.2
     prosemirror-keymap: ^1.2.3
     prosemirror-schema-list: ^1.6.1
@@ -130,7 +130,6 @@ publicHoistPattern:
 overrides:
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
-  "@wdio/tauri-service>@wdio/native-utils": "2.5.0"
 
 patchedDependencies:
   "yjs@13.6.30": "patches/yjs@13.6.30.patch"

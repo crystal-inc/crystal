@@ -392,6 +392,8 @@ export function createHostBridge(options: {
   return {
     relayId,
     execution,
+    /** Whether an editor is registered here; its calls in flight are held by it. */
+    serving: () => hosts.size > 0,
     /** This MCP connection was opened by address and follows the editor's open file. */
     followCurrentHost(connectionId: string) {
       following.add(connectionId);

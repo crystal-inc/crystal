@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
+import type { SceneGraph } from '@repo/engine/scene';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import {
   attachSceneGraph,
@@ -22,7 +23,10 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-async function renderLayers() {
+async function renderLayers(
+  build: (graph: SceneGraph) => void = (graph) =>
+    graph.addNode({ ...createTestNode('rect'), id: 'card', name: 'Card' }),
+) {
   const rendered = await renderWithDoc(
     <Layers.Provider>
       <Layers.Tree />
@@ -31,7 +35,7 @@ async function renderLayers() {
       setup(doc) {
         const graph = doc.getPages()[0]!.sceneGraph;
         attachSceneGraph(graph);
-        graph.addNode({ ...createTestNode('rect'), id: 'card', name: 'Card' });
+        build(graph);
       },
     },
   );
@@ -62,5 +66,42 @@ describe('Layers row padlock', () => {
 
     await doc.undo.undoAsync();
     await waitFor(() => expect(locked()).toBe(true));
+  });
+
+  it('shows and hides a locked layer from its eye: a lock protects the canvas only', async () => {
+    const { user, doc, graph } = await renderLayers((graph) => {
+      graph.addNode({ ...createTestNode('rect'), id: 'card', name: 'Card' });
+      graph.updateComponent('card', 'appearance', { locked: true });
+    });
+    const visible = () => graph.getNode('card')!.components.appearance.visible;
+
+    await user.click(screen.getByRole('button', { name: 'Hide layer Card' }));
+    await awaitWorkspaceActionsIdle(doc);
+    expect(visible()).toBe(false);
+    expect(graph.getNode('card')!.components.appearance.locked).toBe(true);
+  });
+
+  it("keeps a padlock on a locked frame's children that locks the child's own flag", async () => {
+    const { user, doc, graph } = await renderLayers((graph) => {
+      graph.addNode({
+        ...createTestNode('frame'),
+        id: 'frame',
+        name: 'Frame',
+      });
+      graph.addNode(
+        { ...createTestNode('rect'), id: 'card', name: 'Card' },
+        'frame',
+      );
+      graph.updateComponent('frame', 'appearance', { locked: true });
+    });
+    await user.click(screen.getByRole('treeitem', { name: 'Frame' }));
+    await user.keyboard('{ArrowRight}');
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Lock layer Card' }),
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    expect(graph.getNode('card')!.components.appearance.locked).toBe(true);
+    expect(graph.getNode('frame')!.components.appearance.locked).toBe(true);
   });
 });

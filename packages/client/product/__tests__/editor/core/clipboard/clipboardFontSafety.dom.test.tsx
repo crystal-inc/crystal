@@ -677,9 +677,11 @@ it('captures a runtime Cyrillic subset beside a stored canonical Latin face afte
       resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
     ),
   );
+  // A second body with a wght axis: the registry drops wght from a binary
+  // without one, and InterVariable-Bold.ttf varies only in optical size.
   const cyrillic = new Uint8Array(
     await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Italic.ttf'),
     ),
   );
   const source = await bound('stored-runtime-source');
@@ -966,9 +968,11 @@ it('keeps a completed runtime replacement between authored preparation and atomi
       resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
     ),
   );
+  // A second body with a wght axis: the registry drops wght from a binary
+  // without one, and InterVariable-Bold.ttf varies only in optical size.
   const replacement = new Uint8Array(
     await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Italic.ttf'),
     ),
   );
   const source = await bound('authored-intervening-font');
@@ -1037,9 +1041,11 @@ it('keeps a current runtime subset independent of its shared stored canonical bo
       resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
     ),
   );
+  // A second body with a wght axis: the registry drops wght from a binary
+  // without one, and InterVariable-Bold.ttf varies only in optical size.
   const b = new Uint8Array(
     await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Italic.ttf'),
     ),
   );
   const source = await bound('authored-shared-provenance');

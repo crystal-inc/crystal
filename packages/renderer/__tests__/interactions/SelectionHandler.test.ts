@@ -1597,6 +1597,50 @@ describe('SelectionHandler: container label is a grab surface', () => {
     );
     handler.destroy();
   });
+
+  it('is no surface on a locked frame, nor on a frame inside a locked one', async () => {
+    for (const lockedId of ['f', 'outer']) {
+      const graph = createStandaloneSceneGraph();
+      addSelectionSceneNodes(graph);
+      graph.addNode({
+        ...createNode('section', {
+          transform: { x: 300, y: 300, width: 300, height: 300, rotation: 0 },
+        }),
+        id: 'outer',
+      });
+      graph.moveNode('f', 'outer');
+      graph.updateComponent('f', 'transform', { x: 100, y: 100 });
+      graph.updateComponent(lockedId, 'appearance', { locked: true });
+      const { handler, state, canvas, selectedIds } = setup([], {
+        graph,
+        hitTestLabel,
+      });
+
+      handler.onPointerMove(pointerEvent('pointermove', labelPoint), canvas);
+      expect(state.setHovered).not.toHaveBeenCalledWith(nodeSceneTarget('f'));
+      handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
+      handler.onPointerMove(
+        pointerEvent('pointermove', { clientX: 460, clientY: 435 }),
+        canvas,
+      );
+      await handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: 460, clientY: 435 }),
+        canvas,
+      );
+
+      expect(state.select).not.toHaveBeenCalledWith(
+        [nodeSceneTarget('f')],
+        'preview',
+      );
+      expect(selectedIds.has('f')).toBe(false);
+      expect(graph.getNode('f')!.components.transform).toMatchObject({
+        x: 100,
+        y: 100,
+      });
+      handler.destroy();
+      graph.destroy();
+    }
+  });
 });
 
 describe('SelectionHandler: Escape cancels visible gestures', () => {

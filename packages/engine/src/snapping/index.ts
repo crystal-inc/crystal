@@ -4,6 +4,7 @@ export { getSnapPoints } from './getSnapPoints';
 export type { SnapPoints } from './getSnapPoints';
 export { SNAP_THRESHOLD } from './constants';
 export { getObjectSnapThreshold } from './getObjectSnapThreshold';
+export { getEqualSpacingTolerance } from './getEqualSpacingTolerance';
 export type { SnapAxis, SnapLine, SnapResult, SnapTarget } from './types';
 export { computeResizeSnap } from './computeResizeSnap';
 export { getFreeEdges } from './getFreeEdges';
@@ -19,7 +20,10 @@ export { getSnapTargets, getSnapTargetsForParent } from './getSnapTargets';
 export { computeMeasurements } from './computeMeasurements';
 export type { Measurement } from './computeMeasurements';
 export { computeEqualSpacing } from './computeEqualSpacing';
-export type { EqualSpacingSegment } from './computeEqualSpacing';
+export type {
+  EqualSpacingSegment,
+  EqualSpacingTolerance,
+} from './computeEqualSpacing';
 export { computeAltMeasure } from './computeAltMeasure';
 export type { AltMeasureLine } from './computeAltMeasure';
 export {

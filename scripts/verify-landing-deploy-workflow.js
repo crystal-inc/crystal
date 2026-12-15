@@ -75,8 +75,7 @@ assert.match(
 );
 
 // Development: every push to main, or a manual run that chooses it, after
-// validation, into its own Worker and database, with nothing that can reach
-// production.
+// validation, into its own Worker, with nothing that can reach production.
 assert.match(developmentBlock, /needs:\s+validate/);
 assert.match(
   developmentBlock,
@@ -86,11 +85,6 @@ assert.match(developmentBlock, /environment:\s*\n\s+name:\s+development/);
 assert.match(developmentBlock, /group:\s+landing-development/);
 assert.match(developmentBlock, /cancel-in-progress:\s+true/);
 assert.match(developmentBlock, /CLOUDFLARE_ENV:\s+development/);
-assert.match(
-  developmentBlock,
-  /wrangler d1 migrations apply crystal-waitlist-dev --remote --config wrangler\.jsonc --env development/,
-);
-assert.doesNotMatch(developmentBlock, /crystal-waitlist /);
 assert.match(developmentBlock, /pnpm --filter=landing build:vinext/);
 assert.match(developmentBlock, /pnpm --filter=landing verify:cloudflare:built/);
 assert.match(developmentBlock, wranglerAction);
@@ -106,16 +100,14 @@ assert.match(deployBlock, /environment:\s*\n\s+name:\s+production/);
 assert.match(deployBlock, /group:\s+landing-production/);
 assert.match(deployBlock, /cancel-in-progress:\s+true/);
 assert.doesNotMatch(deployBlock, /CLOUDFLARE_ENV/);
-assert.match(
-  deployBlock,
-  /wrangler d1 migrations apply crystal-waitlist --remote --config wrangler\.jsonc/,
-);
 assert.match(deployBlock, wranglerAction);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
 assert.match(deployBlock, /workingDirectory:\s+apps\/landing/);
 assert.match(deployBlock, /command:\s+deploy --config dist\/server\/wrangler\.json/);
 assert.doesNotMatch(source, /DATABASE_URL/);
+// The landing has no database: a deploy migrates nothing.
+assert.doesNotMatch(source, /wrangler d1/);
 assert.equal(
   packageJson.scripts['web:landing'],
   'pnpm --filter=landing exec vinext dev --port 3002',

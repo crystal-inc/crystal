@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { findInsertionTarget } from '../../src/scene/hierarchy';
 import { createInstanceNode, createNode } from '../../src/nodes/factory';
+import { canAcceptChildInGraph } from '../../src/nodes/typeConfig';
 import { setIdGenerator } from '@repo/shared';
 
 let counter = 0;
@@ -91,5 +92,40 @@ describe('findInsertionTarget', () => {
         },
       ),
     ).toBe(outer.id);
+  });
+
+  it('prefers the refusing frame’s accepting ancestor over a section behind it', () => {
+    const g = createStandaloneSceneGraph();
+    const section = () =>
+      createNode('section', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+      });
+    const parent = section();
+    g.addNode(parent);
+    const behind = section();
+    g.addNode(behind, parent.id);
+    const front = frameAt(0, 0, 100, 100);
+    g.addNode(front, parent.id);
+    const child = section();
+
+    expect(
+      findInsertionTarget(
+        g,
+        { x: 50, y: 50 },
+        {
+          accepts: (node, graph) => canAcceptChildInGraph(graph, node, child),
+        },
+      ),
+    ).toBe(parent.id);
+    expect(
+      findInsertionTarget(
+        g,
+        { x: 50, y: 50 },
+        {
+          accepts: (node, graph) =>
+            node.id !== parent.id && canAcceptChildInGraph(graph, node, child),
+        },
+      ),
+    ).toBe(behind.id);
   });
 });

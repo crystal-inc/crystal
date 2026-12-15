@@ -44,7 +44,40 @@ refresh discovery and authenticate the relay before reconnecting.
 Selection and publication share a lock for the installation, including when
 separate clients start simultaneously. A running desktop helper can resolve its
 connection again if a borrowed relay exits; the editor retries at the new address.
-A process closes only the relay it started. Crystal must be open and signed in
+A process closes only the relay it started, with one exception: a desktop start
+that finds this installation's own relay at its address with other settings (a
+stdio bridge started it with another backend or other editor origins, or under
+the relay protocol of the build before an update) asks it to give the address
+back (`POST /relay/yield`, a bearer derived from the installation key and that
+relay's id). Only a stdio bridge's relay that has no editor registered agrees;
+it closes, the desktop binds the address, and an agent connected by address is
+answered 404 on its next request and initializes again with the desktop's relay.
+The bridge borrows the desktop's relay from then on. A foreign listener, another
+installation, a desktop's relay or one holding an editor keeps its address, and
+the endpoint needs no protocol version. A relay without it (builds before it)
+answers 404; when that relay is older (another protocol or other settings) and
+the process listening there is a stdio bridge's worker staged for this
+installation's connection file (`<tmp>/crystal-mcp-worker-*/mcp-worker.mjs
+<connection.json>`, the form of every build with fixed addresses), the desktop
+ends it with SIGTERM (`src/retireOlderWorker.ts`): it closes its sessions and
+relay as when its client quits, and its bridge starts a worker of the installed
+build on its next request, which borrows the desktop's relay. The bridge
+process itself, which the agent app talks to, is never ended.
+
+A desktop that still cannot bind its own address serves on another port, and
+publishes it in `connection.json` for stdio clients. While this
+installation's own relay holds the address (one too old to end, or serving an
+editor), agent apps keep the address: a running agent keeps the address it
+started with, so moving them would strand it on a port nobody else uses. Only
+a listener that is not this installation's moves them, as before. Either way
+the desktop takes its address back as soon as it can, without a restart
+(`claimLocalAddress`, tried every 2 s and on every `resolve`, since nothing
+announces a port's release): it binds there, republishes discovery, closes
+the relay it used meanwhile so its editor resolves again, and moves agent apps
+back. A stdio bridge's error tells
+"no relay reachable" apart from "relay running, no signed-in Crystal", and its
+worker's stderr goes to the client's log for the server.
+Crystal must be open and signed in
 for reads/writes; no file needs to be open (see the `@repo/product` README, "MCP
 tools the editor runs itself").
 

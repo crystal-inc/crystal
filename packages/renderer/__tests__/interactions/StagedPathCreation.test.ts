@@ -1,3 +1,4 @@
+import { createDefaultStroke } from '@repo/paint';
 import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
@@ -49,6 +50,52 @@ function pathNode() {
 }
 
 describe('StagedPathCreation', () => {
+  it('updates the live drawing when its tool stroke changes, with one final write and no lingering subscription', async () => {
+    const graph = createStandaloneSceneGraph();
+    const localScene = new LocalScene(graph);
+    const commit = vi.fn(
+      async (_label: string, action: (scene: typeof graph) => void) =>
+        action(graph),
+    );
+    let stroke = createDefaultStroke();
+    let refresh: () => void = () => {};
+    const unsubscribe = vi.fn();
+    const state = testCanvasStateProvider(graph, {
+      commit,
+      drawingStroke: {
+        get: () => stroke,
+        subscribe: (_tool: string, listener: () => void) => {
+          refresh = listener;
+          return unsubscribe;
+        },
+      },
+    });
+    const staged = new StagedPathCreation({ state, localScene });
+    const node = pathNode();
+    staged.preview(node, null);
+    stroke = {
+      ...stroke,
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 0.65,
+    };
+    refresh();
+    expect(
+      localScene.getEffectiveNode(node.id)?.components.strokes?.strokes[0],
+    ).toEqual(stroke);
+    expect(commit).not.toHaveBeenCalled();
+    staged.preview(node, null);
+    await staged.commit('Create path');
+    expect(
+      graph.getNode(node.id)?.components.strokes?.strokes[0],
+    ).toMatchObject(stroke);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    const other = new StagedPathCreation({ state, localScene, tool: 'pencil' });
+    other.preview(pathNode(), null);
+    other.cancel();
+    expect(unsubscribe).toHaveBeenCalledTimes(2);
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
   it('only updates the preview until it commits the latest path once', async () => {
     const { graph, localScene, commit, staged } = harness();
     const initial = pathNode();

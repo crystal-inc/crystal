@@ -142,8 +142,11 @@ src/
 │   ├── insertionPointAfter.ts # insertionPointsAfter / insertionPointAfter: the
 │   │                            (parent, index) that puts each new node directly
 │   │                            after its anchor (z-order above, next in a flow)
-│   ├── alignNodes.ts          # alignNodes (start / center / end on either axis)
+│   ├── alignNodes.ts          # alignNodes (start / center / end on either axis; a
+│   │                            lone layer, or `target: 'parent'`, aligns to its parent)
 │   ├── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
+│   ├── resolveAlignmentSet.ts # the layers align / distribute move: the selection
+│   │                            without layers whose ancestor is also selected
 │   └── shiftAlongAxis.ts      # visual world bounds + world offset → local x/y,
 │                                shared by align and distribute
 ├── compact/               # the compact document model's client core (see "Compact store")
@@ -718,6 +721,7 @@ the remaining static behavior groups:
 | `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null`: child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']`: sections may only be nested inside other sections or at root.                                                                                                                                                                                                            |
 | `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                                                                                                               |
 | `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption (paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent), the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
+| `parenting`       | `holdsFreeStandingChildren`                    | Its children stand free, side by side, as page roots do. Cmd/Ctrl+D puts a copy of a container placed in it beside the original, clear of its siblings, and grows it to hold the copy. Section: true.                                                                                                                                                                                                                                         |
 | `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                                                                                                  |
 | `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'`: drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                                                                                                |
 | `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                                                                                                            |
@@ -906,7 +910,8 @@ computeCombinedBounds(graph, ids); // AABB of a selection
 
 overlapsFrame(item, frame, threshold); // drop-target helper
 placeRightOfContent(graph, size?, contentIds?); // where a new page root lands: right of the
-//   content, or centred on the origin of an empty page (web import, agent roots)
+//   content, or centred on the origin of an empty page (web import, agent roots);
+//   content is measured by what it draws (getNodeRotatedVisualBounds)
 transformBoxesCoincide(childBox, parentBox); // the two are the SAME rectangle
 ```
 
@@ -1397,6 +1402,14 @@ hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, g
   // picks a layer to act on passes 'pass-through': a locked layer and its
   // subtree are skipped like hidden ones, so the point resolves to what lies
   // beneath or to the parent.
+isLockedOnCanvas(graph, nodeId)              // the lock rule: the node or an ancestor is locked
+isTargetLockedOnCanvas(graph, target)        // the same, for a scene target (an instance layer asks its instance)
+instanceLayersLockedOnCanvas(layers)         // the layers of a resolved instance tree a lock holds, from its main component
+  // ONE rule for every canvas gate (`scene/canvasLock.ts`): a lock protects a
+  // layer, and everything inside it, from the canvas only: pointing, the
+  // marquee, a label press, a drag, a nudge, a canvas command. The Layers
+  // panel still selects it and the properties panel and agents still edit it;
+  // the property decision does not consult the lock.
 nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?, maxDistance?, effectiveBox?)
   // the smallest grabTolerance at which hitTest would take the point for this
   // node; 0 when the pointer is on it, Infinity when no tolerance ever will.
@@ -1634,7 +1647,7 @@ A body VALUE no graph owns (a clone being materialized, a LocalScene overlay pat
 - History: `crdt/yjsHistory.ts` reports a carrier append as a `text` step whose `TextChange` is in the body document's own clock space; `YjsHistoryTarget.revertText` / `textChangeIsLive` act on the body through the store.
 - Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic: the first entry is written under a client id derived from the node id, so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
 
-**Schema (`schema.ts`).** Block nodes: `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks: `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Marks carry `{ value, tokenRef }`. The `fills` mark overrides the node's Fill for a text range; its bindings live in `valueSources`.
+**Schema (`schema.ts`).** Block nodes: `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs; `paragraphSpacing` is the gap ABOVE the paragraph, between it and the one before, so the document's first paragraph, counted into lists, has none painted whatever it stores: `paragraphSpacing.ts` states the rule and `firstParagraphPos` finds that paragraph for the editing overlay, whose `toDOM` gives each paragraph a `margin-top`), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks: `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Marks carry `{ value, tokenRef }`. The `fills` mark overrides the node's Fill for a text range; its bindings live in `valueSources`.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
 

@@ -114,14 +114,26 @@ function createFlexState(
         horizontal: item?.bounds.horizontal ?? {},
         vertical: item?.bounds.vertical ?? {},
       },
+      // Fill equalizes content areas inside padding. An Inside stroke insets
+      // the item's own children but is painted within its box, so it never
+      // takes a share of the parent's Fill allocation: a stroked card and its
+      // unstroked sibling get the same outer size.
       nonContentInsets: {
         horizontal: nestedLayoutBox
-          ? nestedLayoutBox.contentInsets.left +
-            nestedLayoutBox.contentInsets.right
+          ? nestedLayoutBox.padding.left + nestedLayoutBox.padding.right
           : 0,
         vertical: nestedLayoutBox
-          ? nestedLayoutBox.contentInsets.top +
-            nestedLayoutBox.contentInsets.bottom
+          ? nestedLayoutBox.padding.top + nestedLayoutBox.padding.bottom
+          : 0,
+      },
+      layoutStrokeInsets: {
+        horizontal: nestedLayoutBox
+          ? nestedLayoutBox.layoutStroke.left +
+            nestedLayoutBox.layoutStroke.right
+          : 0,
+        vertical: nestedLayoutBox
+          ? nestedLayoutBox.layoutStroke.top +
+            nestedLayoutBox.layoutStroke.bottom
           : 0,
       },
       ...(measuredBaseline === undefined || measuredBaseline === null

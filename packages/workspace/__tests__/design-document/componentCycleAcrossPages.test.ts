@@ -78,4 +78,82 @@ describe('component cycle placement across pages', () => {
 
     await doc.destroy();
   });
+
+  it('refuses a cycle through the foreign occurrence of a shared set ID', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'component-cycle-shared-set-foreign',
+    });
+    try {
+      const { sceneGraph: graph } = doc.getPages()[0]!;
+      for (const node of [
+        ...componentSet('target'),
+        ...componentSet('shared'),
+        frame('moving', null),
+        instance('foreign-entry', 'entry', 'moving'),
+        instance('local-shared', 'shared', 'moving'),
+      ])
+        graph.addNode(node, node.parentId);
+
+      const library = doc.getPage(doc.addPage('Library'))!.sceneGraph;
+      for (const node of [
+        ...componentSet('entry'),
+        ...componentSet('shared'),
+        instance('shared-in-entry', 'shared', 'entry-v'),
+        instance('target-in-shared', 'target', 'shared-v'),
+      ])
+        library.addNode(node, node.parentId);
+
+      const target = graph.getNode('target-v')!;
+      expect(
+        canAcceptChildInGraph(graph, target, instance('insert', 'entry', null)),
+      ).toBe(false);
+      expect(
+        canAcceptChildInGraph(graph, target, graph.getNode('moving')!),
+      ).toBe(false);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('allows placement when the same-named local set would form a cycle', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'component-cycle-shared-set-local',
+    });
+    try {
+      const { sceneGraph: graph } = doc.getPages()[0]!;
+      for (const node of [
+        ...componentSet('target'),
+        ...componentSet('shared'),
+        ...componentSet('bridge'),
+        instance('target-in-shared', 'target', 'shared-v'),
+      ])
+        graph.addNode(node, node.parentId);
+
+      const library = doc.getPage(doc.addPage('Library'))!.sceneGraph;
+      for (const node of [
+        ...componentSet('entry'),
+        ...componentSet('shared'),
+        instance('shared-in-entry', 'shared', 'entry-v'),
+        instance('bridge-in-entry', 'bridge', 'entry-v'),
+      ])
+        library.addNode(node, node.parentId);
+
+      const target = graph.getNode('target-v')!;
+      const inserted = instance('insert', 'entry', null);
+      expect(canAcceptChildInGraph(graph, target, inserted)).toBe(true);
+
+      // The reference from the library back to this page must see its preview.
+      const projected = Object.assign(Object.create(graph) as typeof graph, {
+        getDescendants(id: string) {
+          const descendants = graph.getDescendants(id);
+          return id === 'bridge'
+            ? [...descendants, instance('preview', 'target', 'bridge-v')]
+            : descendants;
+        },
+      });
+      expect(canAcceptChildInGraph(projected, target, inserted)).toBe(false);
+    } finally {
+      await doc.destroy();
+    }
+  });
 });

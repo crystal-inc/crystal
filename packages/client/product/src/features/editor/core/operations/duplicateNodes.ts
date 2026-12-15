@@ -11,7 +11,7 @@ import {
   type DuplicateForestFailure,
 } from '@repo/engine/operations';
 import type { Point } from '@repo/engine/geometry';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
 import { materializeSceneGeometry } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
@@ -23,7 +23,11 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
-import { planDuplicatePlacement } from './duplicatePlacement';
+import {
+  planDuplicatePlacement,
+  type DuplicatePlacement,
+} from './duplicatePlacement';
+import { growSectionsToHold } from './growSectionsToHold';
 import type { DuplicatePair } from './duplicateRepeat';
 
 export interface DuplicateNodesData {
@@ -114,6 +118,7 @@ export function duplicateAfterPending(
           MAIN_THREAD_WRITE_SLICES,
           request.placement,
           request.onDuplicated,
+          request.turns,
         )
       : null;
   });
@@ -126,9 +131,11 @@ export interface DuplicateRequest {
     targets: ReturnType<typeof nodeSceneTargets>,
   ) => void;
   /** Where the copies land (`planDuplicatePlacement`); in place by default. */
-  readonly placement?: Point | 'auto';
+  readonly placement?: DuplicatePlacement;
   /** Told each copy and its original once the copies are written. */
   readonly onDuplicated?: (pairs: readonly DuplicatePair[]) => void;
+  /** How far to turn the copy of each original, keyed by the original. */
+  readonly turns?: ReadonlyMap<string, number>;
 }
 
 /** Duplicates on one document run in turn: none prepares mid-write of another. */
@@ -153,8 +160,9 @@ async function runDuplicate(
   selectCopies:
     ((targets: ReturnType<typeof nodeSceneTargets>) => void) | undefined,
   slices: WriteSlices = MAIN_THREAD_WRITE_SLICES,
-  placement: Point | 'auto' = IN_PLACE,
+  placement: DuplicatePlacement = IN_PLACE,
   onDuplicated?: (pairs: readonly DuplicatePair[]) => void,
+  turns?: ReadonlyMap<string, number>,
 ): Promise<OperationResult<DuplicateNodesData>> {
   try {
     // One graph for the whole duplicate: the page may change between slices.
@@ -172,7 +180,7 @@ async function runDuplicate(
         let forest = prepared.prepared;
         let started = forest.beginMaterialize(
           graph,
-          planDuplicatePlacement(graph, forest, placement),
+          planDuplicatePlacement(graph, forest, placement, turns),
         );
         if (!started.ok && started.error.kind === 'stale-source') {
           // Edited between slices: copy the sources as they stand now.
@@ -181,21 +189,27 @@ async function runDuplicate(
           forest = fresh.prepared;
           started = forest.beginMaterialize(
             graph,
-            planDuplicatePlacement(graph, forest, placement),
+            planDuplicatePlacement(graph, forest, placement, turns),
           );
         }
         if (!started.ok) return duplicateFailure(started.error);
         const { writer } = started;
         await writeInSlices(slices, (more) => writer.writeSlice(more));
+        const pairs = forest.rootsInInsertionOrder.map((root) => ({
+          sourceId: root.sourceId,
+          copyId: root.resultId,
+        }));
+        // A copy placed beside its original stays inside its section.
+        growSectionsToHold(
+          graph,
+          pairs
+            .filter((pair) => movedFromSource(graph, pair))
+            .map((pair) => pair.copyId),
+        );
         // A duplicate inserted into current Flex changes the owning island.
         // Persist its one validated fixpoint in the same atomic action.
         materializeSceneGeometry(graph, writer.rootIds);
-        onDuplicated?.(
-          forest.rootsInInsertionOrder.map((root) => ({
-            sourceId: root.sourceId,
-            copyId: root.resultId,
-          })),
-        );
+        onDuplicated?.(pairs);
         const targets = nodeSceneTargets(writer.rootIds);
         if (selectCopies) selectCopies(targets);
         // Not when the user went to another page meanwhile.
@@ -214,4 +228,18 @@ async function runDuplicate(
       },
     };
   }
+}
+
+/** Whether a copy landed anywhere but on its original. */
+function movedFromSource(
+  graph: SceneGraphLike,
+  { sourceId, copyId }: DuplicatePair,
+): boolean {
+  const source = graph.getNode(sourceId)?.components.transform;
+  const copy = graph.getNode(copyId)?.components.transform;
+  return (
+    source !== undefined &&
+    copy !== undefined &&
+    (source.x !== copy.x || source.y !== copy.y)
+  );
 }

@@ -56,7 +56,8 @@ describe('SnapGuideStore source snapshots', () => {
     expect(store.getGuides()).toEqual(guides);
     expect(getNode).toHaveBeenCalledTimes(oneSourceReads);
     graph.updateComponent('b', 'transform', { x: 25 });
-    expect(store.getGuides()).toEqual(guides);
+    store.update();
+    expect(store.getGuides()).toBe(guides);
     getNode.mockClear();
     store.update();
     store.getGuides();
@@ -76,14 +77,20 @@ describe('SnapGuideStore source snapshots', () => {
     const refresh = vi.fn(() => store.setGuides([line('b', 30)], { refresh }));
     store.setGuides([line('b')], { refresh });
     graph.updateComponent('a', 'transform', { x: 25 });
+    store.update();
     expect(store.getGuides()).toEqual([line('b')]);
     expect(refresh).not.toHaveBeenCalled();
     graph.updateComponent('b', 'transform', { y: 30 });
+    // Reading is a projection: only the system pass asks for a refresh.
+    expect(store.getGuides()).toEqual([line('b')]);
+    expect(refresh).not.toHaveBeenCalled();
+    store.update();
     expect(store.getGuides()).toEqual([line('b', 30)]);
     expect(refresh).toHaveBeenCalledTimes(1);
     // A refresh that publishes nothing leaves nothing stale behind.
     refresh.mockImplementation(() => {});
     graph.updateComponent('b', 'transform', { y: 40 });
+    store.update();
     expect(store.getGuides()).toEqual([]);
     store.destroy();
   });
@@ -92,12 +99,23 @@ describe('SnapGuideStore source snapshots', () => {
     const { graph, store, line, replaceGraph } = setup();
     store.setGuides([line('a')]);
     graph.removeNode('a');
+    store.update();
     expect(store.getGuides()).toEqual([]);
 
     store.setGuides([line('b')]);
     expect(store.getGuides()).toEqual([line('b')]);
     replaceGraph();
+    store.update();
     expect(store.getGuides()).toEqual([]);
+    store.destroy();
+  });
+
+  it('drops the guide of a source that is hidden without moving', () => {
+    const { graph, store, line } = setup();
+    store.setGuides([line('a'), line('b')]);
+    graph.updateComponent('a', 'appearance', { visible: false });
+    store.update();
+    expect(store.getGuides()).toEqual([line('b')]);
     store.destroy();
   });
 
@@ -106,6 +124,7 @@ describe('SnapGuideStore source snapshots', () => {
     store.setGuides([line('a')]);
     store.setGuides([line('b')]);
     graph.updateComponent('a', 'transform', { x: 25 });
+    store.update();
     expect(store.getGuides()).toEqual([line('b')]);
     store.clearGuides();
     expect(store.getGuides()).toEqual([]);
@@ -116,5 +135,107 @@ describe('SnapGuideStore source snapshots', () => {
     store.update();
     expect(store.getGuides()).toEqual([]);
     expect(requestRender).not.toHaveBeenCalled();
+  });
+});
+
+describe('SnapGuideStore equal-gap marks', () => {
+  const pair = (axis: 'x' | 'y', ids: readonly [string, string]) =>
+    ids.map((targetId, i) => ({
+      targetId,
+      equal: true,
+      x1: axis === 'x' ? 20 * i : 5,
+      x2: axis === 'x' ? 20 * i + 10 : 5,
+      y1: axis === 'y' ? 20 * i : 30,
+      y2: axis === 'y' ? 20 * i + 10 : 30,
+      distance: 10,
+    }));
+
+  it('clears both marks of a pair when either neighbour moves, even without alignment guides', () => {
+    const { store, graph } = setup();
+    const equalSpacing = pair('x', ['a', 'b']);
+    store.setGuides([], { equalSpacing });
+    expect(store.getEqualSpacing()).toEqual(equalSpacing);
+    graph.updateComponent('b', 'transform', { x: 40 });
+    store.update();
+    expect(store.getEqualSpacing()).toEqual([]);
+    store.setGuides([], { equalSpacing });
+    store.clearGuides();
+    expect(store.getEqualSpacing()).toEqual([]);
+    store.destroy();
+  });
+
+  it('keeps the other axis and the alignment guides, by identity, when one pair breaks', () => {
+    const { store, graph, line } = setup();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 80, y: 80, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'c',
+    });
+    const across = pair('x', ['a', 'b']);
+    const down = pair('y', ['c', 'c']);
+    const guides = [line('c')];
+    store.setGuides(guides, { equalSpacing: [...across, ...down] });
+    const before = store.getEqualSpacing();
+    graph.updateComponent('a', 'transform', { y: 25 });
+    store.update();
+    expect(store.getEqualSpacing()).toEqual(down);
+    expect(store.getGuides()).toBe(guides);
+    const kept = store.getEqualSpacing();
+    expect(kept).not.toBe(before);
+    // An unrelated edit keeps the publication as it was.
+    graph.updateComponent('b', 'transform', { y: 25 });
+    store.update();
+    expect(store.getEqualSpacing()).toBe(kept);
+    expect(store.getGuides()).toBe(guides);
+    store.destroy();
+  });
+
+  it('never validates on read: chrome encoding stays a projection', () => {
+    const { store, graph } = setup();
+    const refresh = vi.fn();
+    store.setGuides([], { equalSpacing: pair('x', ['a', 'b']), refresh });
+    graph.updateComponent('a', 'transform', { x: 0 });
+    const getNode = vi.spyOn(graph, 'getNode');
+    store.getGuides();
+    store.getEqualSpacing();
+    expect(getNode).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    store.update();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
+});
+
+describe('SnapGuideStore staging', () => {
+  it('re-checks its sources when staging takes one off the canvas without a write', () => {
+    const { store, graph, line } = setup();
+    const staged = new Set<string>();
+    const listeners = new Set<() => void>();
+    let revision = 0;
+    const context = {
+      state: { getGraph: () => graph },
+      requestRender: vi.fn(),
+      staging: {
+        isStaged: (id: string) => staged.has(id),
+        get revision() {
+          return revision;
+        },
+        subscribeStaging: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    } as unknown as SharedEngineContext;
+    store.init(context);
+    store.setGuides([line('a'), line('b')]);
+    expect(listeners.size).toBe(1);
+    staged.add('b');
+    revision++;
+    for (const listener of listeners) listener();
+    expect(store.getGuides()).toEqual([line('a')]);
+    store.clearGuides();
+    expect(listeners.size).toBe(0);
+    store.destroy();
   });
 });

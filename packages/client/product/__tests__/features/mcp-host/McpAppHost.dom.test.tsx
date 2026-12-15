@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, configure, render } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { WorkspaceDoc, type WorkspaceSummary } from '@repo/workspace';
 import type { LocalMcpHostScope } from '@repo/api-contracts/mcp-host/authority';
@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => ({
   }[],
 }));
 // The relay is the I/O boundary: each started host session is recorded, never connected.
+
+// Rendered as the app roots render: React mounts, cleans up and mounts the host again.
+configure({ reactStrictMode: true });
 vi.mock('@/features/mcp-host/application/startHostSession', () => ({
   startHostSession: (options: HostOptions) => {
     const close = vi.fn();
@@ -163,12 +166,17 @@ async function app() {
   };
 }
 
+/** The host sessions running now: StrictMode closes the one its first mount started. */
+const live = () =>
+  mocks.sessions.filter((started) => !started.close.mock.calls.length);
+
 it('connects one host for the library while signed in, the same with or without a file open', async () => {
   const shown = await app();
   try {
-    // Signed in, no file open: one host, admitted for the library alone.
-    expect(mocks.sessions).toHaveLength(1);
-    const dashboard = mocks.sessions[0]!;
+    // Signed in, no file open: one host, admitted for the library alone. React mounts, cleans
+    // up and mounts again (StrictMode, as in every dev build): the host comes back, once.
+    expect(live()).toHaveLength(1);
+    const dashboard = live()[0]!;
     expect(scopeOf(dashboard.options)).toEqual({
       userId: fakeUserId,
       sessionId: 'test-session',
@@ -182,20 +190,22 @@ it('connects one host for the library while signed in, the same with or without 
     expect(JSON.stringify(unaddressed.content)).toContain('no-open-file');
 
     // Opening a file keeps that host: the agent's session goes on, its tools changed.
+    const started = mocks.sessions.length;
     shown.showEditor();
-    expect(mocks.sessions).toHaveLength(1);
+    expect(mocks.sessions).toHaveLength(started);
     expect(dashboard.close).not.toHaveBeenCalled();
-    expect(dashboard.toolsChanged).toHaveBeenCalledOnce();
+    expect(dashboard.toolsChanged).toHaveBeenCalled();
     const withEditor = await call(dashboard.options, 'list_files');
     expect(withEditor.structuredContent).toMatchObject({
       files: [{ id: 'open-file', open: true }],
     });
 
     // Closing the file gives the same host back to the library alone.
+    const changed = dashboard.toolsChanged.mock.calls.length;
     shown.showDashboard();
-    expect(mocks.sessions).toHaveLength(1);
+    expect(mocks.sessions).toHaveLength(started);
     expect(dashboard.close).not.toHaveBeenCalled();
-    expect(dashboard.toolsChanged).toHaveBeenCalledTimes(2);
+    expect(dashboard.toolsChanged.mock.calls.length).toBeGreaterThan(changed);
     const closed = await call(dashboard.options, 'list_files');
     expect(closed.structuredContent).toMatchObject({
       files: [{ id: 'open-file', open: false }],
@@ -205,5 +215,5 @@ it('connects one host for the library while signed in, the same with or without 
   } finally {
     shown.close();
   }
-  expect(mocks.sessions[0]!.close).toHaveBeenCalledOnce();
+  expect(live()).toHaveLength(0);
 });

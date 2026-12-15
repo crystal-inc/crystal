@@ -779,21 +779,15 @@ function nodeCollectionItems(
 }
 
 /**
- * Shared write permission for properties and selection commands. A lock stops
- * edits of the layer; unlocking it and re-resolving a value the document
- * already declares (`reevaluation`) are the exceptions.
+ * Shared write permission for properties and selection commands: a read-only
+ * document refuses every edit. A lock does not: it protects a layer on the
+ * CANVAS only (`isLockedOnCanvas` in `@repo/engine/scene`), and an edit made
+ * through the properties or Layers panel, or by an agent, is deliberate.
  */
 export function resolveTargetEditDecision(
-  context: Pick<EditTargetContext, 'node' | 'readOnly' | 'reevaluation'>,
-  allowLocked = false,
+  context: Pick<EditTargetContext, 'readOnly'>,
 ): EditDecision {
   if (context.readOnly) return { enabled: false, reason: 'read-only' };
-  if (
-    context.node.components.appearance.locked &&
-    !allowLocked &&
-    context.reevaluation !== true
-  )
-    return { enabled: false, reason: 'locked' };
   return { enabled: true };
 }
 
@@ -801,12 +795,11 @@ function resolveOneTargetDecision(
   property: PropertyTarget,
   context: EditTargetContext,
   definition: PropertySchemaDefinition,
-  isLockProperty: boolean,
 ): EditDecision {
   if (!isSupported(property, context, definition)) {
     return { enabled: false, reason: 'unsupported' };
   }
-  const permission = resolveTargetEditDecision(context, isLockProperty);
+  const permission = resolveTargetEditDecision(context);
   if (!permission.enabled) return permission;
   if (
     context.node.components.instance !== undefined &&
@@ -846,7 +839,7 @@ const POLICY_PRESENCE_COMPONENTS = Object.entries(NODE_PROPERTY_SCHEMA)
  * discarded after construction; representatives live with the input snapshot.
  *
  * Keep the equivalence key beside resolveOneTargetDecision: ordinary addresses
- * depend only on kind/component support, lock, read-only and occurrence policy.
+ * depend only on kind/component support, read-only and occurrence policy.
  * An exact collection-item address also depends on individual item identities,
  * so it continues to inspect the complete selection through the same evaluator.
  */
@@ -872,7 +865,7 @@ export function preparePropertyAvailability(
         Reflect.get(context.node.components, component) !== undefined
           ? '1'
           : '0';
-    const key = `${context.node.type}|${context.readOnly ? 1 : 0}|${context.reevaluation ? 1 : 0}|${context.node.components.appearance.locked ? 1 : 0}|${context.target.kind}|${presence}`;
+    const key = `${context.node.type}|${context.readOnly ? 1 : 0}|${context.target.kind}|${presence}`;
     if (!classes.has(key)) classes.set(key, context);
   }
   const representatives = [...classes.values()];
@@ -904,11 +897,6 @@ function evaluatePropertySelection(
     };
   }
   const definition = getPropertyDefinition(property);
-  const isLockProperty =
-    property.kind === 'component-field' &&
-    property.component === 'appearance' &&
-    property.path.length === 1 &&
-    property.path[0] === 'locked';
   let first: EditDecision | undefined;
   let mixed = false;
   let supported = true;
@@ -917,7 +905,6 @@ function evaluatePropertySelection(
       property,
       target,
       definition,
-      isLockProperty,
     );
     if (!next.enabled && next.reason === 'unsupported') supported = false;
     if (first === undefined) first = next;

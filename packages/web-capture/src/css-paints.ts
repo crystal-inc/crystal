@@ -1,5 +1,5 @@
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { cssToRgba, type RGBA } from '@repo/paint';
+import { cssToRgba, modelAngleFromCssDegrees, type RGBA } from '@repo/paint';
 
 type Fill = WebImportLayerNode['fills'][number];
 type Stop = { position: number; color: RGBA };
@@ -148,7 +148,7 @@ function linearGradient(
   if (!stops || !(length > 0)) return null;
   return {
     type: 'linear-gradient',
-    angle: (degrees - 90 + 360) % 360,
+    angle: modelAngleFromCssDegrees('linear-gradient', degrees),
     stops,
     transform: [
       (width * dx) / length,

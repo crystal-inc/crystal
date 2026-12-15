@@ -23,22 +23,11 @@ Crystal 是一款 Mac 应用。它可在搭载 Apple Silicon 或 Intel 芯片的
 
 如果你用第三方账号登录，Crystal 会打开浏览器完成登录，然后把你带回应用。
 
-## 本地文件与云端文件
+## 文件保存在哪里
 
-Crystal 可以保存两种文件：
+Crystal 是一款本地应用。你的文件存放在 Mac 上的资料库中，无需联网即可打开，不会存储在 Crystal 的服务器上，也不会与任何人共享。它们会在你工作时自动保存，没有“保存”命令；参见[文件与页面](/docs/files/files-and-pages)。
 
-| 类型     | 存放位置                                     | 离线可用         | 与他人共享          |
-| -------- | -------------------------------------------- | ---------------- | ------------------- |
-| 本地文件 | 你 Mac 上的资料库中                          | 是               | 否                  |
-| 云端文件 | Crystal 的服务器上，位于你的 Drafts 和项目中 | 需要联网才能打开 | 是，通过 **Share…** |
-
-当你的账号有云端文件时，仪表盘侧边栏会显示 **On this device**，用于切换到本地资料库。在本地资料库中，点击 **Cloud projects** 即可返回。两边各有自己的 Drafts 和项目，**New file** 和 **Import** 会在你当前查看的一边创建文件。
-
-两种文件都会在你工作时自动保存。没有“保存”命令；参见[文件与页面](/docs/files/files-and-pages)。
-
-## 本地文件存放在哪里
-
-本地文件存放在你 Mac 上 Crystal 的应用数据文件夹中，而不是浏览器缓存里。每次编辑都会在你做出时写入磁盘，Crystal 还会在旁边保留经过校验的资料库恢复副本。
+资料库存放在你 Mac 上 Crystal 的应用数据文件夹中，而不是浏览器缓存里。每次编辑都会在你做出时写入磁盘，Crystal 还会在旁边保留经过校验的资料库恢复副本。
 
 退出登录、清除 Crystal 的缓存或卸载应用，都不会删除资料库。但磁盘本身丢失或手动删除该文件夹的情况无法防范，所以重要的作品请另外保留一份副本：把文件导出为 `.crystal` 文件；参见[导出](/docs/files/export)。
 
@@ -46,9 +35,9 @@ Crystal 可以保存两种文件：
 
 ## 离线工作
 
-如果 Crystal 启动时无法连接服务器，它会打开你上次使用的本地资料库，并显示 “Opening local files…”。你可以照常打开、编辑和新建本地文件。网络恢复后，云端文件就可以再次打开。
+如果 Crystal 启动时无法连接服务器，它会打开你上次使用的本地资料库，并显示 “Opening local files…”。你可以照常打开、编辑和新建文件。
 
-**Import from web** 同样适用于本地文件：页面由你 Mac 上的 Crystal 截取。
+**Import from web** 由你 Mac 上的 Crystal 截取页面。
 
 ## 更新
 
@@ -56,7 +45,7 @@ Crystal 会自动检查新版本，并在后台下载。准备就绪时，你会
 
 ## 内置智能体
 
-Mac 应用中的智能体通过你 Mac 上运行的 Claude Code 或 Codex 处理你的文件，并用你自己的 Claude 或 ChatGPT 订阅登录。Crystal 会在后台安装和准备智能体所需的一切。处理本地文件时，文件内容始终留在你的 Mac 上。参见[内置智能体](/docs/agents/built-in-agent)；如果想使用 Claude Code、Cursor 或其他 MCP 客户端，参见[接入你自己的智能体](/docs/agents/connect-your-agent)。
+Mac 应用中的智能体通过你 Mac 上运行的 Claude Code 或 Codex 处理你的文件，并用你自己的 Claude 或 ChatGPT 订阅登录。Crystal 会在后台安装和准备智能体所需的一切。文件内容始终留在你的 Mac 上。参见[内置智能体](/docs/agents/built-in-agent)；如果想使用 Claude Code、Cursor 或其他 MCP 客户端，参见[接入你自己的智能体](/docs/agents/connect-your-agent)。
 
 ## 疑难解答
 
@@ -81,10 +70,6 @@ Crystal 不会改动你的原始文件。请重试；如果问题反复出现，
 ### “Couldn't restart. Close and reopen the app to update.”
 
 **Restart now** 未能重新启动 Crystal。退出 Crystal 再重新打开；更新会在启动时应用。
-
-### 云端文件显示 “Can't reach the server”
-
-云端文件需要联网才能打开。Crystal 会持续重试；点击 **Retry connection** 可立即重试。本地文件不受影响。
 
 <Callout kind='tip' title='备份重要的作品'>
   本地资料库在退出登录和重装后依然存在，但磁盘丢失时无法幸免。

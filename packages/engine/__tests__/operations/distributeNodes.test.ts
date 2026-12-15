@@ -1,10 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
-import { distributeNodes } from '../../src/operations/distributeNodes';
+import {
+  canDistributeNodes,
+  distributeNodes,
+} from '../../src/operations/distributeNodes';
 import { createNode } from '../../src/nodes/factory';
 import { getNodeWorldBounds } from '../../src/geometry';
 
 describe('distributeNodes', () => {
+  it('moves a layer selected with its ancestor only once, with that ancestor', () => {
+    const graph = createStandaloneSceneGraph();
+    for (const [id, x] of [
+      ['a', 0],
+      ['b', 30],
+      ['c', 100],
+    ] as const) {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x, y: 0, width: 10, height: 10, rotation: 0 },
+        }),
+        id,
+      });
+    }
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 2, y: 2, width: 4, height: 4, rotation: 0 },
+        }),
+        id: 'inside-b',
+      },
+      'b',
+    );
+    const r = distributeNodes(graph, ['a', 'b', 'inside-b', 'c'], 'horizontal');
+    expect(r.get('b')).toEqual({ x: 50 });
+    expect(r.has('inside-b')).toBe(false);
+
+    // A descendant does not count towards the three a distribute needs.
+    expect(canDistributeNodes(graph, ['a', 'b', 'inside-b'])).toBe(false);
+    expect(
+      distributeNodes(graph, ['a', 'b', 'inside-b'], 'horizontal').size,
+    ).toBe(0);
+    expect(canDistributeNodes(graph, ['a', 'b', 'inside-b', 'c'])).toBe(true);
+  });
+
   it('returns empty map when ids.length < 3', () => {
     const graph = createStandaloneSceneGraph();
     expect(distributeNodes(graph, [], 'horizontal').size).toBe(0);

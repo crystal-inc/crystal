@@ -379,6 +379,10 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   `ClientHost.localAgent.handleEditorRequests` while a local document is
   mirrored). Geometry is measured with the main canvas's text metrics over the
   editor's own font residency (`@repo/design-render`'s `measureSceneGeometry`).
+  A file no canvas shows (one an MCP agent works on in the background) is
+  measured by the host's `measureAgentGeometry` with no canvas metrics: the
+  macOS geometry worker registers the scene's own resident faces, as a look's
+  detached render does, so `read` and lint see the laid-out boxes a look draws.
   A look is a detached render (see "Rendering away from the canvas") of a scene
   that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
@@ -386,7 +390,7 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   drawn as an export draws them (time 0, no pointer); a definition the session
   refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
   so a look that uses programs is never taken from it. When the editor cannot
-  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  answer (no canvas and no host geometry, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the
@@ -440,7 +444,10 @@ file and its own tools to it (`McpWorkspaceAttachment`). The host is admitted
 for the account's library, never a file, so a file opening or closing only
 changes where a call without `fileId` goes (`McpHostRun.adopt`): the relay
 connection, agents' sessions and calls in flight carry on, and the relay is
-told the tools changed. A file admitted otherwise (hosted) gets a host of its
+told the tools changed. The owner has no lifetime of its own: a session runs
+exactly while a library or a file is provided, and `close()` ends it without
+retiring the owner, so React mounting the effects again (StrictMode in every
+dev build and in the DOM tests) leaves one live session. A file admitted otherwise (hosted) gets a host of its
 own in place of the library's; two hosts never compete for the relay.
 
 **Files with no file open.** Where the account's library is local and the host
@@ -451,7 +458,8 @@ runs the on-device agent (macOS), the host serves the library itself
   trash), newest first, with `id`, `name`, `updatedAt` and whether the file is
   the one open; `create_file` (`name`) makes an empty file in the drafts and
   answers its `fileId`. The file appears in the file list like any other and is
-  not opened. No tool deletes a file.
+  not opened. A file the agent creates or writes (below) is the user's own work
+  on it: it counts as their visit, so it joins their Recents, newest first. No tool deletes a file.
 - Every document tool takes an optional `fileId`. Without it a call means the
   file open in Crystal, exactly as before (the open editor's port receives the
   same name and arguments); with the open file's id it goes there too. Any
@@ -467,7 +475,9 @@ runs the on-device agent (macOS), the host serves the library itself
   to a host session, so a file opening or closing never gives them back. A
   write there moves the file's modified time (`WorkspaceCatalog.markEdited`,
   which the local catalog has), so `list_files` shows it first. `navigate`, `comments`, `code_project` and `browser`
-  work only on the open file.
+  work only on the open file. `guide` reads only reference text: with no file
+  open and no `fileId` it answers through a blank document, like the catalog
+  below, opening none of the user's files.
 - With no file open the catalog is the document tools' last description (kept
   for the signed-in session), else one the helper describes through a blank
   document that exists only for that question (no user file is opened); it
@@ -1002,7 +1012,7 @@ selected subtrees or a component source they render.
   written. Adding stops at 32 entries.
 - Every add, update and remove (`core/operations/behavior/`) commits the whole
   list as one `Edit behavior` action through a property intent, so the
-  engine's property decision (slice, instance layer, locked node) is the only
+  engine's property decision (slice, instance layer, read-only document) is the only
   editability rule.
 - **Open in browser** exports the selection as a standalone document whose
   extra pages are `collectNavigateClosure` of it, so navigate entries work
@@ -1052,6 +1062,19 @@ definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
   shows a **Missing program** placeholder with no knobs; they appear as soon
   as the definition arrives (it may sync later than the layer), and a
   redefined program shows its new inputs live.
+
+## Locked layers
+
+A lock protects a layer, and everything inside it, from accidental changes on
+the canvas only (the engine's `isLockedOnCanvas`; see the renderer README for
+the canvas gates). Arrow-key nudges and the canvas's keyboard and menu commands
+refuse it (`isSceneSelectionEditable`, except Shift+Cmd/Ctrl+L, which toggles
+the lock). The Layers panel still selects and renames it, and the properties
+panel still edits it. A row whose ancestor is locked shows a dimmed padlock;
+its padlock toggles the row's own lock. An instance layer's lock comes from its
+main component, so its row shows the lock without a button
+(`toggleLayerAppearance`, the one owner of the padlock and eye toggles, also
+behind the selection's).
 
 ## The three layers, and the rule that keeps them apart
 

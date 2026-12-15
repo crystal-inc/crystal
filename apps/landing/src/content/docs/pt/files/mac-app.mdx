@@ -23,22 +23,11 @@ Ainda não há versão para Windows.
 
 Se você entrar com a conta de um provedor, o Crystal abre seu navegador para concluir o login e depois traz você de volta ao app.
 
-## Arquivos locais e arquivos na nuvem
+## Onde seus arquivos ficam
 
-O Crystal pode guardar dois tipos de arquivo:
+O Crystal é um app local. Seus arquivos ficam em uma biblioteca no seu Mac, abrem sem conexão e não são guardados nos servidores do Crystal nem compartilhados com ninguém. Eles são salvos enquanto você trabalha; não existe comando Save. Veja [Arquivos e páginas](/docs/files/files-and-pages).
 
-| Tipo             | Onde fica                                             | Funciona offline              | Compartilhado com outras pessoas |
-| ---------------- | ----------------------------------------------------- | ----------------------------- | -------------------------------- |
-| Arquivo local    | Em uma biblioteca no seu Mac                          | Sim                           | Não                              |
-| Arquivo na nuvem | Nos servidores do Crystal, nos seus Drafts e projetos | Precisa de conexão para abrir | Sim, com **Share…**              |
-
-Quando sua conta tem arquivos na nuvem, a barra lateral do dashboard mostra **On this device** para alternar para sua biblioteca local. Na biblioteca local, **Cloud projects** leva você de volta. Cada lado tem os próprios Drafts e projetos, e **New file** e **Import** criam arquivos no lado que você está vendo.
-
-Os dois tipos salvam enquanto você trabalha. Não existe comando Save; veja [Arquivos e páginas](/docs/files/files-and-pages).
-
-## Onde os arquivos locais ficam
-
-Os arquivos locais ficam no seu Mac, na pasta de dados do aplicativo do Crystal, não em um cache de navegador. Cada edição é gravada no disco assim que você a faz, e o Crystal mantém cópias de recuperação verificadas da biblioteca ao lado dela.
+A biblioteca fica no seu Mac, na pasta de dados do aplicativo do Crystal, não em um cache de navegador. Cada edição é gravada no disco assim que você a faz, e o Crystal mantém cópias de recuperação verificadas da biblioteca ao lado dela.
 
 Sair da conta, limpar os caches do Crystal ou desinstalar o app não apaga a biblioteca. Nada protege contra a perda do próprio disco ou contra a exclusão manual dessa pasta, então, para trabalhos importantes, mantenha também uma cópia separada: exporte o arquivo como arquivo `.crystal`; veja [Exportação](/docs/files/export).
 
@@ -46,9 +35,9 @@ Para abrir um arquivo `.crystal` no Crystal, importe-o pelo dashboard com **Impo
 
 ## Trabalhando offline
 
-Se o Crystal não consegue acessar os servidores ao iniciar, ele abre a última biblioteca local que você usou, com a mensagem "Opening local files…". Você pode abrir, editar e criar arquivos locais normalmente. Os arquivos na nuvem voltam a abrir quando a conexão volta.
+Se o Crystal não consegue acessar os servidores ao iniciar, ele abre a última biblioteca local que você usou, com a mensagem "Opening local files…". Você pode abrir, editar e criar arquivos normalmente.
 
-**Import from web** também funciona para arquivos locais: a página é capturada pelo Crystal no seu Mac.
+**Import from web** captura a página com o Crystal no seu Mac.
 
 ## Atualizações
 
@@ -56,7 +45,7 @@ O Crystal verifica novas versões sozinho e as baixa em segundo plano. Quando um
 
 ## O agente integrado
 
-O agente do app para Mac trabalha nos seus arquivos pelo Claude Code ou pelo Codex rodando no seu Mac, conectados com o seu próprio plano do Claude ou do ChatGPT. O Crystal instala e prepara o que o agente precisa em segundo plano. Quando você trabalha em um arquivo local, o conteúdo dele fica no seu Mac. Veja [O agente integrado](/docs/agents/built-in-agent), ou [Conecte seu próprio agente](/docs/agents/connect-your-agent) para usar o Claude Code, o Cursor ou outro cliente MCP.
+O agente do app para Mac trabalha nos seus arquivos pelo Claude Code ou pelo Codex rodando no seu Mac, conectados com o seu próprio plano do Claude ou do ChatGPT. O Crystal instala e prepara o que o agente precisa em segundo plano. O conteúdo dos seus arquivos fica no seu Mac. Veja [O agente integrado](/docs/agents/built-in-agent), ou [Conecte seu próprio agente](/docs/agents/connect-your-agent) para usar o Claude Code, o Cursor ou outro cliente MCP.
 
 ## Solução de problemas
 
@@ -81,10 +70,6 @@ O Crystal deixa seus arquivos originais como estavam. Tente de novo e reinicie o
 ### "Couldn't restart. Close and reopen the app to update."
 
 **Restart now** não conseguiu reabrir o Crystal. Feche o Crystal e abra de novo; a atualização é aplicada quando ele iniciar.
-
-### Um arquivo na nuvem diz "Can't reach the server"
-
-Arquivos na nuvem precisam de conexão para abrir. O Crystal continua tentando; clique em **Retry connection** para tentar de novo na hora. Arquivos locais não são afetados.
 
 <Callout kind='tip' title='Faça backup do que importa'>
   A biblioteca local sobrevive a saídas da conta e reinstalações, mas não à

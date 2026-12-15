@@ -335,8 +335,7 @@ async function prepareControlForPointer(
 > {
   if (key !== 'web-bidi' && key !== 'macos-native-pointer') return null;
   const domElement = element as WebdriverIO.Element;
-  // Native activation must precede layout observation: WebKit stops animation
-  // frames while the window is inactive, before a pointer event can activate it.
+  // Order the native window in before observing its geometry.
   if (key === 'macos-native-pointer') {
     requireNativeRuntimeCommand(browser, 'crystalActivateMainWindow');
     await browser.crystalActivateMainWindow();
@@ -344,8 +343,36 @@ async function prepareControlForPointer(
   await scrollControlIntoView(domElement, 'nearest');
   // Layout in a sibling can move the control too. Observe its actual bounds,
   // then authorize the point, rather than predicting which animation affects it.
-  if (key === 'macos-native-pointer')
-    await domElement.waitForStable({ timeout: POINTER_AIM_TIMEOUT_MS });
+  if (key === 'macos-native-pointer') {
+    try {
+      await domElement.waitForStable({ timeout: POINTER_AIM_TIMEOUT_MS });
+    } catch (error) {
+      // WDIO uses animation frames, unavailable when another window fully
+      // covers WKWebView. Read layout across native command turns instead.
+      if (
+        !(error instanceof Error) ||
+        !error.message.includes('animations on an inactive tab')
+      )
+        throw error;
+      let previous = await domElementBounds(domElement);
+      await waitUntilValue(
+        async () => observedValue(await domElementBounds(domElement)),
+        (next) => {
+          const stable =
+            next.x === previous.x &&
+            next.y === previous.y &&
+            next.width === previous.width &&
+            next.height === previous.height;
+          previous = next;
+          return stable;
+        },
+        {
+          description: 'stable background control bounds',
+          timeout: POINTER_AIM_TIMEOUT_MS,
+        },
+      );
+    }
+  }
   const near = await firstReachableAim(domElement, requireAvailable);
   if (near.reached !== undefined) return near.reached;
 

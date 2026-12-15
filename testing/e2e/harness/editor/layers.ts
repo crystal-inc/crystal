@@ -189,8 +189,10 @@ export function createLayerActions(
     },
     async addLayerPathToSelection(path): Promise<void> {
       const result = await resolve(path);
+      if (await isSelected(result)) return;
       const { visible } = await viewport.geometry(result);
-      await input.clickBounds(visible, { whileHolding: ['Shift'] });
+      // Shift selects a contiguous range, including intervening parent rows.
+      await input.clickBounds(visible, { whileHolding: ['Meta'] });
       await waitUntilValue(
         async () => observedValue(await isSelected(result)),
         (selected) => selected,

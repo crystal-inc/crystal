@@ -297,7 +297,7 @@ function ConnectedWorkspace({
       if (disposed) return;
       disposed = true;
       withdraw();
-      if (!owner) hostOwner.dispose();
+      if (!owner) hostOwner.close();
       void local?.dispose();
       activity.dispose();
       lease?.release();

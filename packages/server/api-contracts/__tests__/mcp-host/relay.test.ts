@@ -50,14 +50,14 @@ it('answers a definite tool failure with its reason and any other failure as unc
   });
 });
 
-it('repeats a result as structuredContent only when it carries no image', () => {
+it('keeps structured metadata when the result also carries an image', () => {
   const image = { type: 'image', mimeType: 'image/png', data: 'YWJj' } as const;
   expect(buildMcpToolResult({ ok: true })).toEqual({
     content: [{ type: 'text', text: '{"ok":true}' }],
     structuredContent: { ok: true },
   });
-  // A client preferring structuredContent over content would otherwise never see the image.
   expect(buildMcpToolResult({ ok: true }, [image])).toEqual({
     content: [{ type: 'text', text: '{"ok":true}' }, image],
+    structuredContent: { ok: true },
   });
 });

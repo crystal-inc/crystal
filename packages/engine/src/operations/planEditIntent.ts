@@ -20,6 +20,7 @@ import {
   propertyOverrideValuesEqual,
   propertyTargetKey,
   resolveEditDecision,
+  resolveTargetEditDecision,
   serializePropertyOverrideValue,
 } from '../nodes/propertySchema/accessors';
 import { NODE_PROPERTY_SCHEMA } from '../nodes/propertySchema/schema';
@@ -392,12 +393,7 @@ function planBindingIntent(
     shapeDecision.enabled === false &&
     shapeDecision.reason === 'unsupported' &&
     clearsOrphanNodeBinding
-      ? context.readOnly
-        ? ({ enabled: false, reason: 'read-only' } as const)
-        : effectiveNode.components.appearance.locked &&
-            context.reevaluation !== true
-          ? ({ enabled: false, reason: 'locked' } as const)
-          : ({ enabled: true } as const)
+      ? resolveTargetEditDecision(context)
       : shapeDecision;
   if (!decision.enabled) return { ok: false, decision };
 

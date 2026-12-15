@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents, NodeType } from '../types';
 import type { EditCapability } from '../propertySchema/types';
+import type { PageComponentSources } from '../../scene/ComponentIndexReader';
 import type {
   CreationPropertyMemoryFor,
   CreationPropertiesFor,
@@ -40,6 +41,11 @@ export interface ParentingConfig {
    *  are. Read by SceneGeometryProjection and TransformInteraction;
    *  the engine only owns the field + default. Default: true. */
   constrainsChildren: boolean;
+  /** Is this container transparent to its parent frame's constraints? Its
+   *  children resolve their own constraints against the nearest frame above,
+   *  as if they sat in it directly, and the container's bounds follow them.
+   *  Group: true. Frame / section: false. Default: false. */
+  passesConstraintsThrough: boolean;
   /** Can this container clip its children to its box? Frame / group: true
    *  (designer's choice, the Clip content toggle). Section: false, an
    *  organizing area never hides what sits in it, so the toggle is not offered.
@@ -87,6 +93,11 @@ export interface ParentingConfig {
    *  drag creation uses `creation.interaction.drag.captureContainedSiblings`.
    *  Used by section to capture content on non-direct placement paths. */
   absorbsSiblingsOnPlace: boolean;
+  /** Its children stand free, side by side, as the page's roots do: a
+   *  container placed in it is laid out among its siblings rather than within
+   *  a design. Where Cmd/Ctrl+D puts a copy of a container beside its
+   *  original instead of on top of it. True for section. */
+  holdsFreeStandingChildren: boolean;
   /** Right-click "Ungroup" / Cmd+Backspace shortcut removes this node and
    *  promotes its children to the grandparent (positions preserved). True
    *  for frames and sections. Can be flipped on for any container type
@@ -362,6 +373,7 @@ export interface ValidatorContext<
   child: BaseNode;
   getAncestors?: () => BaseNode[];
   getDescendants?: (id: string) => BaseNode[];
+  getComponentSources?: () => PageComponentSources | null;
 }
 
 export type ValidatorFn<Key extends keyof NodeComponents> = (

@@ -1,20 +1,24 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createCacheScope } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { selectRecentWorkspaces } from '@repo/workspace/catalog';
 import {
   workspaceDbName,
   type WorkspaceDoc,
   type WorkspaceSummary,
+  type WorkspaceVisit,
 } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
-import type {
-  JsonObject,
-  McpExecutionPort,
-  McpToolResult,
+import {
+  isJsonObject,
+  type JsonObject,
+  type McpExecutionPort,
+  type McpToolResult,
 } from '@repo/api-contracts/mcp-host/relay';
 import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
+import type { LocalAgentHost } from '@/platform';
 import { backgroundConnectionId } from '@/features/mcp-host/application/backgroundMcpFiles';
 import {
   createMcpLibrary,
@@ -127,6 +131,13 @@ async function library(
       actorId: fakeUserId,
       at: file.updatedAt,
     });
+  // Visits are kept as the catalog keeps them, and Recent is the catalog's own selection.
+  const visits: WorkspaceVisit[] = [];
+  vi.mocked(fake.catalog.recordVisit).mockImplementation(
+    async (workspaceId, userId, lastOpenedAt) => {
+      visits.push({ workspaceId, userId, lastOpenedAt });
+    },
+  );
   vi.mocked(fake.catalog.listWorkspaces).mockImplementation(async (query) =>
     query.kind === 'drafts'
       ? fake.workspaces.map((row): WorkspaceSummary => ({
@@ -134,7 +145,9 @@ async function library(
           lastOpenedAt: null,
           thumbnail: null,
         }))
-      : [],
+      : query.kind === 'recent'
+        ? selectRecentWorkspaces(fake.workspaces, visits, query)
+        : [],
   );
   // The local catalog's own markEdited is tested in @repo/workspace; this one records it.
   fake.catalog.markEdited = vi.fn(async (id, actorId, at) => {
@@ -143,7 +156,38 @@ async function library(
       Object.assign(row, { updatedAt: at, updatedBy: actorId });
   });
   const { host, requests, gate } = helperTools();
-  const agentDocuments = createLocalAgentDocuments();
+  // The shell keeps one handler for the helper's editor requests: a second registration
+  // replaces the first, and releasing removes only the current one.
+  type Answer = Parameters<LocalAgentHost['handleEditorRequests']>[0];
+  const editorRequests: { current: Answer | null } = { current: null };
+  host.handleEditorRequests.mockImplementation((handler) => {
+    editorRequests.current = handler;
+    return () => {
+      if (editorRequests.current === handler) editorRequests.current = null;
+    };
+  });
+  // As in the app, the library's files are offered on the account's leased host, which
+  // wraps the shell's own and shares its one handler.
+  const leased = {
+    ...host,
+    handleEditorRequests: (handler: Answer) =>
+      host.handleEditorRequests((request, signal, observe) =>
+        handler(request, signal, observe),
+      ),
+  } satisfies LocalAgentHost;
+  const answered: string[] = [];
+  const agentDocuments = createLocalAgentDocuments({
+    editorRequestHandler: (findDocument) => async (request) => {
+      answered.push(findDocument(request.documentId)?.id ?? 'none');
+      return {
+        op: 'geometry',
+        boxes: [],
+        textExtents: [],
+        substitutedFontIds: [],
+        diagnostics: [],
+      };
+    },
+  });
   const docs = new Map<string, WorkspaceDoc>();
   const open = vi.fn<WorkspaceDocumentService['open']>(async (ref) => {
     const doc =
@@ -154,7 +198,7 @@ async function library(
         'library',
       );
     docs.set(ref.workspaceId, doc);
-    const unregister = agentDocuments.register(doc, host);
+    const unregister = agentDocuments.register(doc, leased);
     return {
       doc,
       ref,
@@ -171,6 +215,7 @@ async function library(
       origin: from,
     }),
     open,
+    localAgent: leased,
   } as unknown as WorkspaceDocumentService;
   const cache = createCacheScope();
   const value: McpLibrary = createMcpLibrary(
@@ -221,8 +266,23 @@ async function library(
       background: value.background,
       described: value.described,
       describeWithoutFile: value.describeTools,
+      callWithoutFile: value.callWithoutFile,
     });
-  return { value, port, fake, requests, gate, open, host, docs };
+  /** Asks the editor what the agent asks of it (a look) through the shell's one handler. */
+  const askEditor = async (documentId: string) => {
+    const handler = editorRequests.current;
+    if (!handler) return 'the editor is not answering agent requests';
+    await handler(
+      {
+        op: 'geometry',
+        documentId,
+        libraryId: 'library',
+      } as Parameters<Answer>[0],
+      new AbortController().signal,
+    );
+    return answered.at(-1);
+  };
+  return { value, port, fake, requests, gate, open, host, docs, askEditor };
 }
 
 /** The open editor's own port: what a call without `fileId` reached before. */
@@ -319,6 +379,45 @@ it('works on the library with no file open: lists, creates without opening, and 
 
   const missing = await port.execute('read', { fileId: 'nope' }, context());
   expect(JSON.stringify(missing.content)).toContain('no-file');
+});
+
+it('answers guide with no file open and no fileId, through a blank document, opening none of the user’s files', async () => {
+  const lib = await library([{ id: 'older', name: 'Older', updatedAt: 1_000 }]);
+  const guide = await lib
+    .port()
+    .execute('guide', { topic: 'crystal/format' }, context());
+  expect(guide.isError).toBeFalsy();
+  expect(lib.open).not.toHaveBeenCalled();
+  const [request] = lib.requests;
+  expect(request).toMatchObject({
+    action: 'call',
+    name: 'guide',
+    args: { topic: 'crystal/format' },
+  });
+  expect(request!.documentId).not.toBe('older');
+  expect(lib.host.closeDocument).toHaveBeenCalledWith(
+    request!.documentId,
+    'library',
+  );
+});
+
+it('keeps answering the agent’s looks at a background file while and after guide answers with no file open', async () => {
+  const lib = await library([{ id: 'older', name: 'Older', updatedAt: 1_000 }]);
+  const port = lib.port();
+  await port.execute('read', { fileId: 'older' }, context());
+  expect(await lib.askEditor('older')).toBe('older');
+
+  let open!: () => void;
+  lib.gate.next = new Promise((resolve) => (open = resolve));
+  const guide = port.execute('guide', { topic: 'crystal/format' }, context());
+  await vi.waitFor(() =>
+    expect(lib.requests.at(-1)).toMatchObject({ name: 'guide' }),
+  );
+  // The blank document guide answers through is held now, beside the background file.
+  expect(await lib.askEditor('older')).toBe('older');
+  open();
+  expect((await guide).isError).toBeFalsy();
+  expect(await lib.askEditor('older')).toBe('older');
 });
 
 it('describes the tools with no file open without opening any of the user’s files, with fileId and the file tools, and offers no way to delete a file', async () => {
@@ -489,13 +588,55 @@ it('moves a file’s modified time when the agent writes to it in the background
   );
 });
 
+it('puts a file the agent creates or writes in the background in the user’s Recents, not one it only reads', async () => {
+  const lib = await library([
+    { id: 'opened', name: 'Opened', updatedAt: 1_000 },
+    { id: 'read', name: 'Read', updatedAt: 2_000 },
+    { id: 'worked', name: 'Worked', updatedAt: 3_000 },
+  ]);
+  await lib.fake.catalog.recordVisit('opened' as never, fakeUserId, 1);
+  const port = lib.port();
+  await port.execute('__describe', {}, context());
+  const recents = async () =>
+    (
+      await lib.fake.catalog.listWorkspaces({
+        kind: 'recent',
+        teamId: null,
+        userId: fakeUserId,
+      })
+    ).map((file) => file.id);
+  expect(await recents()).toEqual(['opened']);
+
+  const created = await port.execute(
+    'create_file',
+    { name: 'Agent draft' },
+    context(),
+  );
+  const fileId = String(created.structuredContent?.fileId);
+  cleanups.push(async () => {
+    claimImportHandoff(fileId);
+    indexedDB.deleteDatabase(workspaceDbName(fileId));
+  });
+  expect(await recents()).toEqual([fileId, 'opened']);
+
+  await port.execute('read', { fileId: 'read' }, context());
+  await port.execute('edit', { fileId: 'worked', ops: [] }, context());
+  await vi.waitFor(async () =>
+    expect(await recents()).toEqual(['worked', fileId, 'opened']),
+  );
+  // Nothing was opened for the user.
+  expect(lib.open.mock.calls.map(([ref]) => ref.workspaceId)).not.toContain(
+    fileId,
+  );
+});
+
 it('keeps an agent working on a file while the user opens and closes another: one host, the same session, a write in flight lands once', async () => {
   const lib = await library([
     { id: 'x', name: 'X', updatedAt: 1_000 },
     { id: 'y', name: 'Y', updatedAt: 2_000 },
   ]);
   const owner = createMcpHostOwner<McpLibrary>(startMcpAppHostSession);
-  cleanups.push(() => owner.dispose());
+  cleanups.push(() => owner.close());
   owner.provideLibrary(lib.value);
   expect(relay.sessions).toHaveLength(1);
   const host = relay.sessions[0]!;
@@ -552,4 +693,89 @@ it('keeps an agent working on a file while the user opens and closes another: on
       (request) => request.action === 'release' && request.documentId === 'x',
     ),
   ).toBe(false);
+});
+
+it('advertises fileId on every document tool that takes it, whatever shape its input schema has, with a file open and without', async () => {
+  const object = (properties: JsonObject) => ({
+    type: 'object',
+    properties,
+    additionalProperties: false,
+  });
+  // The shapes the executor's document tools come in: plain, a list of op unions, no listed
+  // property at all, and a union at the top.
+  const documentTools = [
+    READ,
+    {
+      name: 'edit',
+      description: 'Change the document.',
+      inputJsonSchema: {
+        ...object({
+          ops: {
+            type: 'array',
+            items: {
+              oneOf: [
+                object({ op: { const: 'insert' } }),
+                object({ op: { const: 'set' } }),
+              ],
+            },
+          },
+        }),
+        required: ['ops'],
+      },
+      readOnly: false,
+    },
+    {
+      name: 'complete_node_work',
+      description: 'Finish.',
+      inputJsonSchema: { type: 'object', additionalProperties: false },
+      readOnly: false,
+    },
+    {
+      name: 'assets',
+      description: 'Assets.',
+      inputJsonSchema: {
+        anyOf: [
+          object({ ids: { type: 'array' } }),
+          object({ types: { type: 'array' } }),
+        ],
+      },
+      readOnly: true,
+    },
+  ];
+  const openFileOnly = [NAVIGATE, { ...NAVIGATE, name: 'comments' }];
+  const lib = await library([{ id: 'open', name: 'Open', updatedAt: 1 }]);
+  const base: McpExecutionPort = {
+    async execute(): Promise<McpToolResult> {
+      return {
+        content: [],
+        structuredContent: {
+          tools: [...documentTools, ...openFileOnly] as JsonObject[],
+          instructions: '',
+        },
+      };
+    },
+  };
+  const objectsOf = (schema: JsonObject): JsonObject[] =>
+    Array.isArray(schema.anyOf)
+      ? (schema.anyOf as JsonObject[])
+      : Array.isArray(schema.oneOf)
+        ? (schema.oneOf as JsonObject[])
+        : [schema];
+  const takesFileId = (tool: JsonObject) =>
+    objectsOf(tool.inputJsonSchema as JsonObject).every(
+      (branch) =>
+        isJsonObject(branch.properties) && 'fileId' in branch.properties,
+    );
+  for (const port of [lib.port(base, 'open'), lib.port()]) {
+    const described = await port.execute('__describe', {}, context());
+    const tools = described.structuredContent!.tools as JsonObject[];
+    const byName = new Map(tools.map((tool) => [String(tool.name), tool]));
+    for (const name of [...documentTools.map((tool) => tool.name), 'export'])
+      expect({ name, takesFileId: takesFileId(byName.get(name)!) }).toEqual({
+        name,
+        takesFileId: true,
+      });
+    for (const name of ['navigate', 'comments'])
+      if (byName.has(name)) expect(takesFileId(byName.get(name)!)).toBe(false);
+  }
 });

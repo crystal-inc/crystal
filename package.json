@@ -68,13 +68,13 @@
     "setup:submodules": "bash scripts/setup-submodules.sh"
   },
   "devDependencies": {
-    "@sentry/cli": "3.8.3",
+    "@sentry/cli": "3.8.4",
     "@stryker-mutator/core": "catalog:testing",
     "@stryker-mutator/vitest-runner": "catalog:testing",
     "@vitest/coverage-v8": "catalog:testing",
     "prettier": "3.10.2",
     "tsx": "catalog:",
-    "turbo": "^2.11.13"
+    "turbo": "^2.11.14"
   },
   "packageManager": "pnpm@12.26.0",
   "engines": {

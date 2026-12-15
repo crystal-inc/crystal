@@ -23,7 +23,12 @@ import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 import type { CanvasStateBinding } from '../engine/canvasStateBinding';
 import { useCallback } from 'react';
 import { useKeyDown } from '@repo/shared/react';
-import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
+import {
+  canAlignNodes,
+  canDistributeNodes,
+  type AlignAxis,
+  type AlignAnchor,
+} from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -138,7 +143,7 @@ export function handleSelectionShortcut(
   for (const combo of DISTRIBUTE_COMBOS) {
     if (matchesShortcut(e, combo)) {
       if (
-        ids.length < 3 ||
+        !canDistributeNodes(graph, ids) ||
         !isWorkspaceEditable(binding?.document ?? getCurrentDoc())
       )
         return;
@@ -152,7 +157,7 @@ export function handleSelectionShortcut(
   for (const combo of ALIGN_COMBOS) {
     if (matchesShortcut(e, combo)) {
       if (
-        ids.length < 2 ||
+        !canAlignNodes(graph, ids) ||
         !isWorkspaceEditable(binding?.document ?? getCurrentDoc())
       )
         return;

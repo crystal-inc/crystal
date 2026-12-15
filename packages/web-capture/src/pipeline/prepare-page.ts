@@ -208,7 +208,7 @@ function prepare(
           const style = document.createElement('style');
           style.textContent =
             '*,*::before,*::after{transition:none!important;scroll-behavior:auto!important;caret-color:transparent!important}';
-          document.head.append(style);
+          (document.head ?? document.documentElement).append(style);
           return { height: height(), ready: ready && remaining() > 0 };
         } finally {
           scrollTo({ top: original.y, left: original.x, behavior: 'instant' });

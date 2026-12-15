@@ -1,5 +1,8 @@
 import { createSameOriginModuleWorker } from '@repo/product/platform';
-import { captureNativeGeometryFonts } from '../render-core/nativeGeometryFonts';
+import {
+  captureNativeGeometryFonts,
+  releaseSceneGeometryFonts,
+} from '../render-core/nativeGeometryFonts';
 import geometryWorkerUrl from './geometry.worker.ts?worker&url';
 import { createGeometryWorkerClient } from './geometryWorkerClient';
 
@@ -15,5 +18,7 @@ export function createNativeAgentGeometry() {
         'agent-geometry',
       ),
     captureNativeGeometryFonts,
+    undefined,
+    releaseSceneGeometryFonts,
   );
 }

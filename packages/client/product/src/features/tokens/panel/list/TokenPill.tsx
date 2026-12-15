@@ -122,6 +122,7 @@ export function TokenPill({
               type='button'
               // Not a toggle and not disabled, an inert pill still opens the
               // editor, so both states are DESCRIBED rather than asserted.
+              aria-description={tooltip}
               aria-describedby={description === '' ? undefined : descriptionId}
               onClick={onClick}
               onDoubleClick={onDoubleClick}

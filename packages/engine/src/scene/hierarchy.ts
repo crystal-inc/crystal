@@ -53,9 +53,51 @@ export function findInsertionTarget(
   const worldAffine =
     query.worldAffine ?? ((id: string) => nodeWorldAffine(graph, id));
   const accepts = (node: BaseNode) => query.accepts?.(node, graph) !== false;
+  const contains = (node: BaseNode, exact: boolean): boolean => {
+    if (!getParentingConfig(node).acceptsChildren || isInertContainer(node))
+      return false;
+    const id = node.id;
+    const tolerance =
+      !exact &&
+      query.pointTolerance &&
+      !node.components.children?.flexLayout &&
+      getSnapTarget(graph, id)?.kind === 'frame'
+        ? query.pointTolerance
+        : 0;
+    if (tolerance === 0)
+      return nodeClipContainsPoint(node, worldAffine(id), point);
+    let local: Point;
+    try {
+      local = mapAffinePoint(invertAffine(worldAffine(id)), point);
+    } catch {
+      return false;
+    }
+    const { width, height } = node.components.transform;
+    return (
+      local.x >= -tolerance &&
+      local.y >= -tolerance &&
+      local.x <= width + tolerance &&
+      local.y <= height + tolerance
+    );
+  };
+
   // Enter a candidate from the front of the paint stack. Test the candidate
   // itself only after its unclipped children have had their chance.
   const pending: (string | BaseNode)[] = [...graph.getRootIds()];
+  const ancestors: BaseNode[] = [];
+  // A refused candidate may try its current ancestors before traversal resumes.
+  // Keep the length of the already-checked prefix of the active path.
+  let checkedAncestors = 0;
+  const targetOf = (node: BaseNode, exact: boolean): string | null => {
+    if (!contains(node, exact)) return null;
+    if (accepts(node)) return node.id;
+    for (let i = ancestors.length - 1; i >= checkedAncestors; i--) {
+      const ancestor = ancestors[i]!;
+      if (contains(ancestor, false) && accepts(ancestor)) return ancestor.id;
+    }
+    checkedAncestors = ancestors.length;
+    return null;
+  };
   while (pending.length) {
     const next = pending.pop()!;
     if (typeof next === 'string') {
@@ -71,16 +113,12 @@ export function findInsertionTarget(
       )
         continue;
       if (id === query.reorderContainer) {
-        if (
-          getParentingConfig(node).acceptsChildren &&
-          !isInertContainer(node) &&
-          nodeClipContainsPoint(node, worldAffine(id), point) &&
-          accepts(node)
-        )
-          return id;
+        const target = targetOf(node, true);
+        if (target !== null) return target;
         continue;
       }
       pending.push(node);
+      ancestors.push(node);
       if (
         node.components.children?.clipContent !== true ||
         nodeClipContainsPoint(node, worldAffine(id), point)
@@ -89,36 +127,13 @@ export function findInsertionTarget(
       }
       continue;
     }
-    const node = next;
-    const id = node.id;
-    const { width, height } = node.components.transform;
-    if (!getParentingConfig(node).acceptsChildren || isInertContainer(node))
-      continue;
-    const tolerance =
-      query.pointTolerance &&
-      !node.components.children?.flexLayout &&
-      getSnapTarget(graph, id)?.kind === 'frame'
-        ? query.pointTolerance
-        : 0;
-    if (tolerance === 0) {
-      if (nodeClipContainsPoint(node, worldAffine(id), point) && accepts(node))
-        return id;
+    ancestors.pop();
+    if (ancestors.length < checkedAncestors) {
+      checkedAncestors = ancestors.length;
       continue;
     }
-    let local: Point;
-    try {
-      local = mapAffinePoint(invertAffine(worldAffine(id)), point);
-    } catch {
-      continue;
-    }
-    if (
-      local.x >= -tolerance &&
-      local.y >= -tolerance &&
-      local.x <= width + tolerance &&
-      local.y <= height + tolerance &&
-      accepts(node)
-    )
-      return id;
+    const target = targetOf(next, false);
+    if (target !== null) return target;
   }
   return null;
 }

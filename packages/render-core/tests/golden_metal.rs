@@ -1013,7 +1013,7 @@ mod metal_golden {
     /// measurement segments (left sibling, top sibling, right parent edge) + their
     /// numbers via the production `paint_chrome` at dpr 2 and compares against the
     /// committed golden. Proves the engine draws red 1px segments, constant-px end-
-    /// ticks, and the red numbers; the COMPUTE lives in the engine
+    /// ticks, and the numbers plated in red; the COMPUTE lives in the engine
     /// (`computeMeasurements`, TS-unit-tested).
     #[test]
     fn golden_chrome_measure() {
@@ -1046,8 +1046,8 @@ mod metal_golden {
     }
 
     /// Equal-spacing affordance (7c.3): a dragged box centered between two
-    /// neighbors so its two X gaps equalize; the matched red segments + the small
-    /// `=` markers at each midpoint. COMPUTE lives in the engine
+    /// neighbors so its two X gaps equalize; the matched snap-coloured segments, the
+    /// small `=` markers at each midpoint, and the numbers plated clear of them. COMPUTE lives in the engine
     /// (`computeEqualSpacing`, TS-unit-tested); this proves the render.
     #[test]
     fn golden_chrome_equal_spacing() {

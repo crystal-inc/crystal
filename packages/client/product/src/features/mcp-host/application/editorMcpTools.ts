@@ -91,5 +91,3 @@ export function parseToolInput<Schema extends z.ZodType>(
   if (parsed.success) return parsed.data;
   throw new McpToolError(`invalid-input: ${z.prettifyError(parsed.error)}`);
 }
-
-

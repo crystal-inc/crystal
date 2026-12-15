@@ -26,7 +26,9 @@ import { NATIVE_E2E_PROFILE } from './nativeE2EArtifact.ts';
  * app's Keychain entry, keyed by the worktree's persistent development identifier, emptied
  * before the app first launches and again after the run.
  */
-export function nativeAccountLifecycle(): NativeAccountLifecycle {
+export function nativeAccountLifecycle({
+  volatileSession = false,
+} = {}): NativeAccountLifecycle {
   let teams = false;
   let nativeProvider = false;
   let documentTransportFault = false;
@@ -116,6 +118,7 @@ export function nativeAccountLifecycle(): NativeAccountLifecycle {
           })
         : provisionTestAccount(stack),
     forgetKeychainSession: async () => {
+      if (volatileSession) return;
       const outcome = await forgetNativeRefreshToken(
         NATIVE_E2E_PROFILE.identifier,
       );

@@ -171,7 +171,7 @@ export class PenCreationHandler extends BaseInputHandler {
     this.currentVertices = [];
     // TODO(pen-resume-open-path): hit-test committed open-path endpoints and append
     // to the existing path node instead of always allocating a fresh draft node.
-    this.draft = new StagedPathDraft(this.context, worldPoint, 'pen-creation');
+    this.draft = new StagedPathDraft(this.context, worldPoint, 'pen');
     this.unsubscribeKeys = this.context.keyboard.claimKeydown(this.onKeyDown);
     return this.draft;
   }

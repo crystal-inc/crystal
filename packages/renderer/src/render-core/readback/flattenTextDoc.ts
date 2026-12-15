@@ -498,6 +498,7 @@ export function flattenTextDoc(
     node: PmNode,
     listItem: PmNode | undefined,
     list: PmNode | undefined,
+    listDepth: number,
   ): void => {
     const isDoc = node.type === 'doc';
     if (!isDoc) pmCursor += 1; // enter this block
@@ -554,7 +555,9 @@ export function flattenTextDoc(
             : 0,
         paragraphIndent:
           typeof attrs.paragraphIndent === 'number' ? attrs.paragraphIndent : 0,
-        listLevel: list !== undefined ? 1 : 0,
+        // 0-based nesting: a top-level list's items are level 0, each list
+        // nested inside an item one deeper. render-core indents by level.
+        listLevel: Math.max(0, listDepth - 1),
         spans,
       });
     } else {
@@ -562,14 +565,19 @@ export function flattenTextDoc(
         node.type === 'bullet_list' || node.type === 'ordered_list';
       const isItem = node.type === 'list_item';
       for (const child of node.content ?? []) {
-        walk(child, isItem ? node : listItem, isList ? node : list);
+        walk(
+          child,
+          isItem ? node : listItem,
+          isList ? node : list,
+          isList ? listDepth + 1 : listDepth,
+        );
       }
     }
 
     if (!isDoc) pmCursor += 1; // exit this block
   };
 
-  walk(root, undefined, undefined);
+  walk(root, undefined, undefined, 0);
 
   return {
     autoResize: config.autoResize,

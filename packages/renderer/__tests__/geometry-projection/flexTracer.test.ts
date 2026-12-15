@@ -547,7 +547,7 @@ describe('current Flex geometry tracer', () => {
       strokesIncludedInLayout: true,
     };
     const parent = createTestNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 80, rotation: 0 },
+      transform: { x: 0, y: 0, width: 50, height: 80, rotation: 0 },
       children: {
         clipContent: false,
         flexLayout: { ...baseFlex, strokesIncludedInLayout: false },
@@ -623,12 +623,12 @@ describe('current Flex geometry tracer', () => {
       {
         nodeId: 'excluded',
         preserveFractionalTransform: true,
-        transform: { x: 230, y: 0, width: 170, height: 20, rotation: 0 },
+        transform: { x: 60, y: 0, width: 0, height: 20, rotation: 0 },
       },
       {
         nodeId: 'included',
         preserveFractionalTransform: true,
-        transform: { x: 0, y: 0, width: 230, height: 20, rotation: 0 },
+        transform: { x: 0, y: 0, width: 60, height: 20, rotation: 0 },
       },
     ]);
   });

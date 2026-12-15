@@ -2,7 +2,6 @@ import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
-import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import { memo, use, useRef } from 'react';
 import { hasMod } from '@repo/shared';
@@ -26,8 +25,7 @@ import {
   useCanvasSelectionStore,
 } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
+import { useLayerAppearanceToggle } from '@/features/editor/core/hooks/useLayerAppearanceToggle';
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import {
@@ -50,8 +48,6 @@ import {
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import { layerRowIndent } from '../layerRowMetrics';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
-import { PROPERTY_TARGET } from '../../properties/propertyTargets';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 
 interface NodeIcon {
@@ -88,6 +84,8 @@ export interface LayersRowProps {
   depth: number;
   hasChildren: boolean;
   isDropTarget?: boolean;
+  /** A layer above this one is locked, so the canvas leaves this one alone too. */
+  lockedByAncestor?: boolean;
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
@@ -125,6 +123,7 @@ const LayersRowContent = memo(function LayersRowContent({
   depth,
   hasChildren,
   isDropTarget,
+  lockedByAncestor = false,
   rowKey: key,
   isCollapsed,
   renamingNodeId,
@@ -141,8 +140,7 @@ const LayersRowContent = memo(function LayersRowContent({
   const ports = useCanvasPorts();
   const session = useOptionalCanvasSession();
   const context = useWorkspaceSceneContext();
-  const doc = useWorkspaceDoc();
-  const graph = useSceneGraph();
+  const appearance = useLayerAppearanceToggle(target, node);
   // Subscribe to this row's own selected state, not to the selection itself.
   // The selection object is rebuilt on every write, so reading it whole would
   // re-render every mounted row on every marquee pointermove: the enclosing
@@ -160,12 +158,16 @@ const LayersRowContent = memo(function LayersRowContent({
   );
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
-  const visibilityAction = isVisible ? 'Hide layer' : 'Show layer';
+  const visibilityAction = appearance.label('visible');
   const visibilityActionClass = isVisible ? HOVER_REVEALED_ACTION_CLASS : '';
   const isLocked = node.components.appearance.locked;
-  const lockAction = isLocked ? 'Unlock layer' : 'Lock layer';
-  // A locked layer keeps its padlock: that is the row's state.
-  const lockActionClass = isLocked ? '' : HOVER_REVEALED_ACTION_CLASS;
+  const lockAction = appearance.label('locked');
+  // A locked layer, or one inside a locked layer, keeps its padlock: that is
+  // the row's state. An inherited lock is dimmed; the padlock still toggles
+  // the row's own lock.
+  const lockActionClass =
+    isLocked || lockedByAncestor ? '' : HOVER_REVEALED_ACTION_CLASS;
+  const canToggleLock = appearance.canToggle('locked');
   const nodeId = target.kind === 'node' ? target.nodeId : null;
 
   /**
@@ -243,8 +245,13 @@ const LayersRowContent = memo(function LayersRowContent({
       ports.selection.getState().setSelection(nodeSceneTargets(restore));
     }
     preClickSelectionRef.current = null;
+    // A rename in the Layers panel is deliberate: a lock does not stop it.
     if (
-      !isSceneSelectionEditable(ports.selection.getState().selection, context)
+      !isSceneSelectionEditable(
+        ports.selection.getState().selection,
+        context,
+        'admit',
+      )
     )
       return;
     setLastInteractedRowId(nodeId);
@@ -330,36 +337,35 @@ const LayersRowContent = memo(function LayersRowContent({
         {/* The padlock and the eye are actions, shown on hover or keyboard
             focus. A locked layer keeps its padlock and a hidden layer its
             crossed eye: that is the row's state. */}
-        <span
-          className={`flex shrink-0 ${lockActionClass}`}
-          onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
-          onClick={(e: React.MouseEvent) => e.stopPropagation()}
-        >
-          <IconButton
-            icon={isLocked ? Lock : Unlock}
-            variant='compact'
-            className='ml-1'
-            size={12}
-            ariaLabel={`${lockAction} ${nodeName}`}
-            tooltip={lockAction}
-            onClick={() => {
-              void commitEditIntents(
-                lockAction,
-                [
-                  createSetPropertyIntent(
-                    target,
-                    PROPERTY_TARGET.appearance.locked,
-                    !isLocked,
-                  ),
-                ],
-                graph ?? undefined,
-                doc,
-                context?.captureSelection,
-                true,
-              );
-            }}
-          />
-        </span>
+        {canToggleLock ? (
+          <span
+            className={`flex shrink-0 ${lockActionClass} ${
+              lockedByAncestor && !isLocked ? 'opacity-50' : ''
+            }`}
+            onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+            onClick={(e: React.MouseEvent) => e.stopPropagation()}
+          >
+            <IconButton
+              icon={isLocked || lockedByAncestor ? Lock : Unlock}
+              variant='compact'
+              className='ml-1'
+              size={12}
+              ariaLabel={`${lockAction} ${nodeName}`}
+              tooltip={lockAction}
+              onClick={() => appearance.toggle('locked')}
+            />
+          </span>
+        ) : isLocked || lockedByAncestor ? (
+          // A lock this row cannot change (an instance layer's, which its
+          // main component owns) shows as state only, never as a dead button.
+          <span
+            className='ml-1 flex shrink-0 opacity-50'
+            role='img'
+            aria-label={`${nodeName} is locked`}
+          >
+            <Lock size={12} />
+          </span>
+        ) : null}
         <span
           className={`flex shrink-0 ${visibilityActionClass}`}
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
@@ -372,22 +378,7 @@ const LayersRowContent = memo(function LayersRowContent({
             size={12}
             ariaLabel={`${visibilityAction} ${nodeName}`}
             tooltip={visibilityAction}
-            onClick={() => {
-              void commitEditIntents(
-                visibilityAction,
-                [
-                  createSetPropertyIntent(
-                    target,
-                    PROPERTY_TARGET.appearance.visible,
-                    !isVisible,
-                  ),
-                ],
-                graph ?? undefined,
-                doc,
-                context?.captureSelection,
-                true,
-              );
-            }}
+            onClick={() => appearance.toggle('visible')}
           />
         </span>
         {/* Disclosure sits on the far edge only when there are children. */}

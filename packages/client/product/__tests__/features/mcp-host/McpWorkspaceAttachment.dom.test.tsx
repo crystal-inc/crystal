@@ -17,7 +17,7 @@ import {
 } from '@/features/agent/local/localAgentDocuments';
 import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { createAgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, configure, render } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
@@ -37,6 +37,8 @@ const mocks = vi.hoisted(() => ({
   waitForReady: vi.fn(async (_id: string) => {}),
 }));
 
+// Rendered as the app roots render: React mounts, cleans up and mounts the attachment again.
+configure({ reactStrictMode: true });
 vi.mock('@/features/agent/context/AgentSessionContext', () => ({
   useOptionalAgentSessionService: () => ({
     canvas: { acquire: mocks.acquire },
@@ -208,7 +210,7 @@ async function attach(
   );
   const mount = render(tree());
   return {
-    execution: mocks.connect.mock.calls[0]?.[0].execution,
+    execution: mocks.connect.mock.calls.at(-1)?.[0].execution,
     rerender: (
       origin: WorkspaceRef['origin'],
       context: ProductRuntimeContext,
@@ -365,7 +367,7 @@ it.each([free, pro])(
       selectedIds: ['second-node'],
     });
     expect(requests).toEqual([]);
-    expect(mocks.connect.mock.calls[0]![0].authorization).toMatchObject({
+    expect(mocks.connect.mock.calls.at(-1)![0].authorization).toMatchObject({
       kind: 'local',
       scope: { userId: 'test-user', libraryId: 'library' },
     });
@@ -412,7 +414,7 @@ it('routes a hosted native document through its canonical helper library and nat
   expect(
     fake.host.fetch.mock.calls[0]![0].headers.get('x-crystal-local-library'),
   ).toBe(libraryId);
-  expect(mocks.connect.mock.calls[0]![0].authorization).toEqual({
+  expect(mocks.connect.mock.calls.at(-1)![0].authorization).toEqual({
     kind: 'local',
     authorize,
     scope: {
@@ -450,7 +452,7 @@ it.each([
     expect(result.isError).not.toBe(true);
     expect(requests).toHaveLength(1);
     expect(fake.host.fetch).not.toHaveBeenCalled();
-    expect(mocks.connect.mock.calls[0]![0].authorization).toMatchObject({
+    expect(mocks.connect.mock.calls.at(-1)![0].authorization).toMatchObject({
       kind: 'hosted',
     });
   },

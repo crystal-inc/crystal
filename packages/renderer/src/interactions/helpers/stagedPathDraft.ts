@@ -38,7 +38,11 @@ export class StagedPathDraft {
   private readonly creation: StagedPathCreation;
   private readonly context: SharedEngineContext;
 
-  constructor(context: SharedEngineContext, firstPoint: Point, owner: string) {
+  constructor(
+    context: SharedEngineContext,
+    firstPoint: Point,
+    tool: 'pen' | 'pencil',
+  ) {
     this.context = context;
     this.parentId = resolveCreationParent(context, firstPoint, this.draft);
     const graph = effectiveSceneGraph(
@@ -57,7 +61,8 @@ export class StagedPathDraft {
       localScene: context.localScene,
       presence: context.presence,
       state: context.state,
-      owner: Symbol(owner),
+      owner: Symbol(`${tool}-creation`),
+      tool,
     });
   }
 

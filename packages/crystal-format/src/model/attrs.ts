@@ -65,6 +65,17 @@ export interface AttrDiagnostic {
    */
   readonly loss?: 'part' | 'value';
   readonly partId?: string;
+  /** What the attribute accepts, when the value was refused (e.g. `"#rrggbb" or [fill, …]`). */
+  readonly expected?: string;
+  /** A short excerpt of the refused value. */
+  readonly got?: string;
+}
+
+/** A refused value with what the attribute accepts (`expected`) and what it was given (`got`). */
+export interface AttrWriteError {
+  readonly message: string;
+  readonly expected: string;
+  readonly got: string;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -135,12 +146,15 @@ export interface AttrSpec<
   ) => readonly { readonly paint: Paint }[] | undefined;
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
-  /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
+  /**
+   * Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an
+   * error message, or an `AttrWriteError` that also says what was expected, to reject.
+   */
   write(
     value: CrystalAttrValue,
     draft: Draft,
     attrs: CrystalAttrs,
-  ): string | undefined;
+  ): string | AttrWriteError | undefined;
 }
 
 // ── value codecs ────────────────────────────────────────────────
@@ -398,14 +412,43 @@ function hexRoundTrips(color: {
   );
 }
 
-const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/**
+ * The hex a colour prints as, judged on its canonical value (see `hexRoundTrips`): the hex
+ * of `canonicalColor(color)` when it reads back to that same canonical colour, else `null`.
+ */
+export function exactHex(color: {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}): string | null {
+  const canonical = canonicalColor(color);
+  return hexRoundTrips(canonical) ? hexOf(canonical) : null;
+}
+
+/** A hex colour the v1 `fill` / `stroke` shorthand reads: `#rrggbb` or `#rrggbbaa`. */
+export const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/** What `fill` / `stroke` accept, for a diagnostic's `expected`. */
+export const FILL_EXPECTED = '"#rrggbb", "#rrggbbaa" or [fill, …]';
+export const STROKE_EXPECTED = '"#rrggbb", "#rrggbbaa" or [stroke, …]';
+
+const EXCERPT_CHARS = 40;
+
+/** A short, single-line excerpt of a refused value for a diagnostic's `got`. */
+export function excerptValue(value: CrystalAttrValue): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > EXCERPT_CHARS
+    ? `${text.slice(0, EXCERPT_CHARS - 1)}…`
+    : text;
+}
 
 /** Shared node/span Fill syntax. Rich spans preserve item ids for range bindings. */
 export function fillsToAttrValue(fills: readonly Fill[]): CrystalAttrValue {
   const only = fills.length === 1 ? fills[0]! : null;
   if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
-    const canonical = canonicalColor(only.paint.color);
-    if (hexRoundTrips(canonical)) return hexOf(canonical);
+    const hex = exactHex(only.paint.color);
+    if (hex !== null) return hex;
   }
   return fills as unknown as CrystalAttrValue;
 }
@@ -439,11 +482,45 @@ const fillSpec: AttrSpec<'fills'> = {
   },
   write(value, draft) {
     const parsed = fillsFromAttrValue(value);
-    if (parsed.error !== undefined) return parsed.error;
+    if (parsed.error !== undefined)
+      return isArr(value)
+        ? parsed.error
+        : {
+            message: parsed.error,
+            expected: FILL_EXPECTED,
+            got: excerptValue(value),
+          };
     draft.fills = { fills: parsed.fills };
     return undefined;
   },
 };
+
+/** The attributes a stroke list prints as, exactly as `stroke` and its companions read it. */
+export interface StrokeAttrs {
+  readonly stroke: CrystalAttrValue;
+  readonly strokeWidth?: number;
+  readonly strokeAlign?: Stroke['position'];
+}
+
+/**
+ * Stroke items as their attributes: `stroke="#hex"` with `strokeWidth` / `strokeAlign`
+ * (each left out at its default) for one plain solid whose canonical colour round-trips
+ * through hex, the JSON list otherwise. `strokes` are the items the text shows.
+ */
+export function strokesToAttrs(strokes: readonly Stroke[]): StrokeAttrs {
+  const only = strokes.length === 1 ? strokes[0]! : null;
+  if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
+    const hex = exactHex(only.paint.color);
+    if (hex !== null && only.weight.kind === 'uniform') {
+      return {
+        stroke: hex,
+        ...(only.weight.value === 1 ? {} : { strokeWidth: only.weight.value }),
+        ...(only.position === 'center' ? {} : { strokeAlign: only.position }),
+      };
+    }
+  }
+  return { stroke: strokes as unknown as CrystalAttrValue };
+}
 
 function isPlainStroke(stroke: Stroke): boolean {
   return (
@@ -464,17 +541,16 @@ const strokeSpec: AttrSpec<'strokes'> = {
   read(components) {
     const stored = components.strokes?.strokes;
     if (stored === undefined) return undefined;
-    const strokes = printedItems(components, 'stroke', stored);
-    const only = strokes.length === 1 ? strokes[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
-      const canonical = canonicalColor(only.paint.color);
-      if (hexRoundTrips(canonical)) return hexOf(canonical);
-    }
-    return strokes as unknown as CrystalAttrValue;
+    return strokesToAttrs(printedItems(components, 'stroke', stored)).stroke;
   },
   write(value, draft, attrs) {
     if (isStr(value)) {
-      if (!HEX.test(value)) return `stroke: not a hex color: ${value}`;
+      if (!HEX.test(value))
+        return {
+          message: `stroke: not a hex color: ${value}`,
+          expected: STROKE_EXPECTED,
+          got: excerptValue(value),
+        };
       // An invalid companion reports under its OWN name (see `strokeCompanion`); the
       // shorthand itself still builds, with that companion's default in its place.
       const width = isStrokeWidth(attrs.strokeWidth) ? attrs.strokeWidth : 1;
@@ -498,7 +574,11 @@ const strokeSpec: AttrSpec<'strokes'> = {
       };
       return undefined;
     }
-    return 'stroke: expected a hex string or an array of strokes';
+    return {
+      message: 'stroke: expected a hex string or an array of strokes',
+      expected: STROKE_EXPECTED,
+      got: excerptValue(value),
+    };
   },
 };
 
@@ -528,15 +608,9 @@ function strokeCompanion(
     read(components) {
       const stored = components.strokes?.strokes;
       const strokes = stored && printedItems(components, 'stroke', stored);
-      const only = strokes?.length === 1 ? strokes[0]! : null;
-      if (
-        !only ||
-        only.paint.type !== 'solid' ||
-        !isPlainStroke(only) ||
-        !hexRoundTrips(canonicalColor(only.paint.color))
-      )
+      if (!strokes || typeof strokesToAttrs(strokes).stroke !== 'string')
         return undefined;
-      const value = pick(only);
+      const value = pick(strokes[0]!);
       return value === defaultValue ? undefined : value;
     },
     write(value, _draft, attrs) {
@@ -1321,6 +1395,25 @@ function createAttrNode(type: NodeType, instance: boolean) {
     : base;
 }
 
+/** Finite node/instance default-name catalogue, valid for the process lifetime. */
+const defaultNamesByType = new Map<NodeType | 'instance', string>();
+
+/**
+ * The name a node of `type` gets when its text leaves `name` out: the creation default
+ * `validateNodeAttrs` falls back to (an instance's when `attrs` carries `of` / `ofSet`).
+ */
+export function defaultNodeName(type: NodeType, attrs: CrystalAttrs): string {
+  const instance =
+    type === 'frame' && (attrs.of !== undefined || attrs.ofSet !== undefined);
+  const key = instance ? 'instance' : type;
+  let name = defaultNamesByType.get(key);
+  if (name === undefined) {
+    name = createAttrNode(type, instance).name;
+    defaultNamesByType.set(key, name);
+  }
+  return name;
+}
+
 /** Canonical creation defaults keyed by attribute name. */
 function typeDefaults(
   type: NodeType,
@@ -1340,6 +1433,30 @@ function typeDefaults(
   );
   defaultsByType.set(key, cached);
   return cached;
+}
+
+/**
+ * `attr`'s print group (`stroke` with `strokeWidth` / `strokeAlign`) on a `type` node: its
+ * members, and what the text means by leaving the whole group out, the creation default of
+ * each member that reads one.
+ */
+export function attrGroupDefaults(
+  type: NodeType,
+  attr: string,
+): { readonly members: readonly string[]; readonly defaults: CrystalAttrs } {
+  const spec = ATTR_BY_NAME.get(attr);
+  if (!spec) return { members: [], defaults: {} };
+  const group = spec.group ?? spec.attr;
+  const typeDefault = typeDefaults(type, false);
+  const members: string[] = [];
+  const defaults: Record<string, CrystalAttrValue> = {};
+  for (const member of ATTR_SPECS as readonly AttrSpec[]) {
+    if ((member.group ?? member.attr) !== group) continue;
+    members.push(member.attr);
+    const value = typeDefault.get(member.attr);
+    if (value !== undefined) defaults[member.attr] = value;
+  }
+  return { members, defaults };
 }
 
 /** One attribute's canonical value. For geometry a paint's colour counts only through its visibility. */
@@ -1497,11 +1614,19 @@ function applyNodeAttrs(
       continue;
     }
     const error = spec.write(value, draft, attrs);
-    if (error)
+    if (typeof error === 'string')
       diagnostics.push({
         code: 'invalid-attr',
         attr: spec.attr,
         message: error,
+      });
+    else if (error)
+      diagnostics.push({
+        code: 'invalid-attr',
+        attr: spec.attr,
+        message: error.message,
+        expected: error.expected,
+        got: error.got,
       });
   }
   for (const key of Object.keys(attrs)) {

@@ -101,6 +101,26 @@ pointer plugin. `mac2` drives the outer application through Appium Mac2. A spec
 is assigned to one or both profiles by the execution plan; profiles are run
 sequentially against the same built application.
 
+### Running embedded tests in the background
+
+By default an `embedded` run activates the app and brings its window to the
+front, as a person would open it, so it takes the keyboard focus while it
+runs. To keep working meanwhile, opt in to background mode:
+
+```sh
+CRYSTAL_E2E_BACKGROUND=1 pnpm e2e:macos --profile embedded
+```
+
+The app then stays behind your windows, out of the Dock and the app switcher,
+and ignores your clicks. The test's own pointer, key and modifier events are
+dispatched to its window in process, Cmd+C/V/X go straight to the WebView's
+edit actions, and animation frames keep running while the window is covered.
+`mac2` ignores the variable: it drives system UI and keeps its foreground
+launch. Adding `CRYSTAL_E2E_VOLATILE_SESSION=1` in background mode keeps the
+signed-in session and local library identity in memory instead of the
+Keychain, so the run never touches it; the app build accepts that only for a
+worktree development identifier (`com.crystal.design.dev.w…`).
+
 ### Which macOS profile a spec belongs to
 
 The two are not two ways of doing the same thing. They differ in **what they can

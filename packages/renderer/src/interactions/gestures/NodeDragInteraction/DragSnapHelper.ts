@@ -1,3 +1,4 @@
+import type { Bounds } from '@repo/engine/geometry';
 import { withStagedRoots } from '../../../core/arrivalStaging/snapExclusions';
 import { createCacheScope, measureDevWork } from '@repo/shared';
 import {
@@ -5,9 +6,12 @@ import {
   getSnapTargetsForParent,
   getSnapTarget,
   getObjectSnapThreshold,
+  getEqualSpacingTolerance,
   SnapTargetIndex,
+  type EqualSpacingSegment,
   type SnapConstraints,
   type SnapLine,
+  type SnapWriteError,
 } from '@repo/engine/snapping';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
@@ -106,17 +110,46 @@ export class DragSnapSession {
         }
         const viewport = this.context.state.getViewport();
         const threshold = getObjectSnapThreshold(viewport);
-        const snapResult = prepared.index.compute(
-          movingBounds,
-          threshold,
-          constraints,
-        );
+        // A move also snaps to equal gaps between its nearest neighbours.
+        const snapResult = prepared.index.compute(movingBounds, threshold, {
+          ...constraints,
+          equalSpacing: true,
+        });
 
         return {
           dx: snapResult.x - movingBounds.x,
           dy: snapResult.y - movingBounds.y,
           guides: snapResult.guides,
         };
+      },
+      () => ({ anchors: this.anchorIds.length }),
+    );
+  }
+
+  /**
+   * The equal gaps around the box actually drawn, measured on the index this
+   * sample's snap prepared (so against the same drop projection).
+   *
+   * `writeError` is how far the whole-pixel write moved the box off the
+   * snapped geometry on each axis (`reconcileSnapGuides`). A box centred on a
+   * half pixel is written a half pixel to one side, which lengthens one gap
+   * and shortens the other by that much: the pair is still the snap, so the
+   * tolerance on that axis grows by twice the error.
+   */
+  equalSpacing(
+    bounds: Bounds,
+    writeError?: SnapWriteError,
+  ): EqualSpacingSegment[] {
+    return measureDevWork(
+      'drag.equal-spacing',
+      () => {
+        const base = getEqualSpacingTolerance(this.context.state.getViewport());
+        return (
+          this.prepared.current?.index.equalSpacing(bounds, {
+            x: base + 2 * Math.abs(writeError?.x ?? 0),
+            y: base + 2 * Math.abs(writeError?.y ?? 0),
+          }) ?? []
+        );
       },
       () => ({ anchors: this.anchorIds.length }),
     );

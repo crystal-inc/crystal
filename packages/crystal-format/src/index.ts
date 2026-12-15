@@ -17,6 +17,14 @@ export {
   type RenderScope,
 } from './model/document';
 export { canonicalNumber, canonicalizeValue } from './model/numbers';
+export {
+  restoreShownGeometry,
+  shownGeometry,
+  withShownGeometry,
+  type ResolvedBox,
+  type ShownGeometry,
+  type WroteField,
+} from './model/shownGeometry';
 export type { ProjectionPrecision } from './model/precision';
 export { nodeProgramIds, canonicalProgramDefinition } from './model/programs';
 export {
@@ -42,6 +50,7 @@ export {
   type ParseOptions,
   type ParseResult,
   type ParseDiagnostic,
+  type ParseIgnored,
 } from './text/parse';
 export {
   print,
@@ -50,6 +59,10 @@ export {
   type PrintOptions,
 } from './text/print';
 export { bindKeyAttribute } from './text/inlineReferences';
+export {
+  overrideTypographyFields,
+  type ParseDetached,
+} from './text/typographyOverrides';
 export { createTextTokenContext } from './text/tokenContext';
 export {
   printRichText,

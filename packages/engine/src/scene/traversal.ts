@@ -79,7 +79,8 @@ export interface EffectiveNodeBox {
  * it hittable. A caller that PICKS a layer to act on passes `'pass-through'`:
  * a lock means "leave this alone on the canvas", so the layer and everything
  * inside it are skipped as if hidden, and the point resolves to whatever lies
- * beneath, or to the parent. The Layers panel is the way back to it.
+ * beneath, or to the parent. The Layers panel is the way back to it. This is
+ * `isLockedOnCanvas` walked from the top down.
  */
 export function hitTest(
   graph: SceneGraphLike,

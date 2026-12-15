@@ -137,6 +137,27 @@ describe('hitTestInstanceTree', () => {
     expect(hitTestInstanceTree(tree([bottom, top]), point)).toBe(top);
   });
 
+  it('passes a pointing hit through a layer its main component locks, and through what is inside it', () => {
+    const beneath = layer('beneath', { x: 100, y: 80, width: 40, height: 20 });
+    const group = layer('group', { x: 100, y: 80, width: 40, height: 20 });
+    group.node.components.appearance.locked = true;
+    const inside = layer('inside', {
+      parent: group,
+      x: 100,
+      y: 80,
+      width: 40,
+      height: 20,
+    });
+    const resolved = tree([beneath, group, inside]);
+    const point = { x: 110, y: 85 };
+
+    // The eyedropper samples what is drawn; a pick passes through the lock.
+    expect(hitTestInstanceTree(resolved, point)).toBe(inside);
+    expect(hitTestInstanceTree(resolved, point, 0, 0, 'pass-through')).toBe(
+      beneath,
+    );
+  });
+
   it('ignores hidden layers and enforces rectangular and rounded ancestral clips', () => {
     const hidden = layer('hidden', {
       x: 50,

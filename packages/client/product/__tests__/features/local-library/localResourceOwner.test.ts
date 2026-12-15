@@ -459,3 +459,32 @@ it('never draws a damaged stored face at the weight it was mislabelled with, nor
   ]);
   await session.close();
 });
+
+it('restores one saved fallback face per subset, by the rule every reader draws by', async () => {
+  const fallback = (
+    id: string,
+    weightClass: number,
+  ): WorkspaceFontResource => ({
+    id,
+    family: 'Noto Sans Arabic',
+    weight: 400,
+    italic: false,
+    isFallback: true,
+    bytes: syntheticFontFace({ weightClass }),
+  });
+  // Two binaries for one fallback subset: restoring every record would let
+  // the one restored last replace the other.
+  const session = await openWithStoredInter([
+    legacyStatic('regular', 400),
+    fallback('a-near', 400),
+    fallback('b-off', 440),
+    fallback('mislabeled', 700),
+  ]);
+  await session.write(400);
+  // Inter Regular and the nearer fallback; neither the farther binary nor
+  // the face whose bytes are Bold.
+  expect(session.restored.map(({ bytes }) => weightClassOf(bytes))).toEqual([
+    400, 400,
+  ]);
+  await session.close();
+});

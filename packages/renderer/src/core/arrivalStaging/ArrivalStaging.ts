@@ -919,8 +919,13 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     let changed = removedLandingNodes.size > 0;
     for (const landing of [...this.landings]) {
       if (landing.roots.size > 0 || !landing.ended) continue;
-      // Every root removed (an undo, a peer's delete): nothing left to show.
-      this.drop(landing, 'cancelled');
+      // Every root removed (an undo, a peer's delete): nothing left to show,
+      // but members moved out from under it first (escalated above) survive
+      // the removal and are shown now, with whatever they hold.
+      if (escalate.delete(landing)) {
+        this.release(new Set([landing]), dirty, 'cancelled');
+        changed = true;
+      } else this.drop(landing, 'cancelled');
     }
     const live = new Set(
       [...escalate].filter((landing) => this.landings.includes(landing)),

@@ -146,3 +146,14 @@ describe('gamut clamping + rounding (edge cases)', () => {
     expect(hexToRgba('oklch(70.4% 0.191 22.216)').r).toBe(1);
   });
 });
+
+describe('malformed colour strings', () => {
+  // culori's parser throws on some malformed text instead of returning
+  // undefined; every string conversion must answer "not a colour" instead.
+  it.each(['blr(4px)'])('%s is not a colour, never an exception', (text) => {
+    expect(cssToRgba(text)).toBeUndefined();
+    expect(hexToRgba(text)).toEqual({ r: 0, g: 0, b: 0, a: 1 });
+    expect(cssToRgb24(text)).toBe(0x000000);
+    expect(cssToRgba32(text)).toBe(0x000000ff);
+  });
+});

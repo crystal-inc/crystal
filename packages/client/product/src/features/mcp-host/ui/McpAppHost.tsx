@@ -42,7 +42,7 @@ export function McpAppHost({ children }: { children: ReactNode }) {
   const [owner] = useState(() =>
     createMcpHostOwner<McpLibrary>(startMcpAppHostSession),
   );
-  useMountEffect(() => () => owner.dispose());
+  useMountEffect(() => () => owner.close());
   return (
     <McpHostOwnerContext value={owner}>
       <McpLibraryBinding owner={owner} />

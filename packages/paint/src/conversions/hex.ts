@@ -1,5 +1,6 @@
-import { formatHex, formatHex8, parse, rgb } from 'culori';
+import { formatHex, formatHex8 } from 'culori';
 import type { RGBA } from '../types/rgba';
+import { parseColorString } from './parse';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
@@ -36,7 +37,7 @@ export function hexToRgba(hex: string, a?: number): RGBA {
  * clamped to 0..1 one by one, so every parsed color is a valid RGBA.
  */
 export function cssToRgba(css: string): RGBA | undefined {
-  const parsed = rgb(parse(css));
+  const parsed = parseColorString(css);
   if (!parsed) return undefined;
   return {
     r: clamp01(parsed.r ?? 0),

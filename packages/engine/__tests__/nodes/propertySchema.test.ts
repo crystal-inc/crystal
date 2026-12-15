@@ -574,7 +574,9 @@ describe('node property schema', () => {
           },
         ],
       }),
-    ).toEqual({ enabled: false, reason: 'locked' });
+      // A lock protects the layer on the canvas only; a property edit is
+      // deliberate and goes through.
+    ).toEqual({ enabled: true });
 
     expect(
       resolveEditDecision({

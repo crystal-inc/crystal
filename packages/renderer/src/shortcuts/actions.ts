@@ -41,6 +41,7 @@ import type { SharedEngineContext } from '../core/EnginePlugin';
 import {
   pastedPosition,
   planPasteDestination,
+  pasteTargetInView,
   resolvePasteTarget,
   type PasteContext,
 } from '../interactions/helpers/pastePlacement';
@@ -435,7 +436,17 @@ export function pasteInternalClipboard(
         : [],
     ),
   );
-  const target = resolvePasteTarget(graph, paste.selectedIds, sourceIds);
+  const subtrees = items.filter((item) => item.kind === 'subtree');
+  const target = pasteTargetInView(
+    graph,
+    resolvePasteTarget(graph, paste.selectedIds, sourceIds),
+    paste.viewport,
+    subtrees.flatMap((item) =>
+      item.companionOfRootId === undefined && item.nodes[0]
+        ? [{ node: item.nodes[0], parentId: item.destinationParentId }]
+        : [],
+    ),
+  );
   // The previously pasted root, so the next item lands after it rather than
   // between the anchor and it.
   let previousRootId: string | null = null;
@@ -455,7 +466,6 @@ export function pasteInternalClipboard(
   const allCloneIds: string[] = [];
   const selectedCloneIds = new Set<string>();
   const placedRoots = new Map<string, { source: BaseNode; clone: BaseNode }>();
-  const subtrees = items.filter((item) => item.kind === 'subtree');
   const snapshotById = new Map(
     subtrees.flatMap((item) =>
       item.nodes.map((node) => [node.id, node] as const),

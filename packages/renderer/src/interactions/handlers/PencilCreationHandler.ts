@@ -36,11 +36,7 @@ export class PencilCreationHandler extends BaseInputHandler {
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     this.cancelDrawing();
     const worldPoint = pointerWorld(this.context, event, canvas);
-    this.draft = new StagedPathDraft(
-      this.context,
-      worldPoint,
-      'pencil-creation',
-    );
+    this.draft = new StagedPathDraft(this.context, worldPoint, 'pencil');
     this.addPoint(worldPoint);
   }
 

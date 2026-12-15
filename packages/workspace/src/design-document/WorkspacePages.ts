@@ -113,14 +113,10 @@ export function bindPageIndexes(
   storageHooks: NodeLifecycleHooks = {},
 ): void {
   page.sceneGraph.setChangeSourceClassifier(host.classifyChangeSource);
-  // Placement follows an instance into its set on another page (cycle rule).
-  page.sceneGraph.setComponentSources((componentSetId) => {
-    const source = host.componentRegistry.resolveComponentSet({
-      pageId: page.id,
-      nodeId: componentSetId,
-    });
-    if (!source || source.address.pageId === page.id) return undefined;
-    return source.scene.getDescendants(source.address.nodeId);
+  page.sceneGraph.setComponentSources({
+    pageId: page.id,
+    resolveComponentSet: (reference) =>
+      host.componentRegistry.resolveComponentSet(reference),
   });
   const valueSourceHooks = host.valueSourceIndex.createHooksForPage(
     page.id,

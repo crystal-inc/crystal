@@ -690,7 +690,7 @@ const SAVE_TOKEN = 'Create';
 const CANCEL_TOKEN = 'Cancel';
 const CLOSE_TOKEN_EDITOR = 'Close token editor';
 const MORE_TYPES = 'More token types';
-const MORE_MENU = 'More token options';
+const CLOSE_TOKENS = 'Close Tokens';
 const VIEW_TABLE = 'Table';
 const VIEW_LIST = 'List';
 /** The List | Table segment; its two choices are only unambiguous inside it. */
@@ -730,7 +730,8 @@ const COMMON_TYPE_LABELS: ReadonlySet<string> = new Set([
  * is named by a heading instead of `aria-label`, so it is outside this query and
  * its chips can never be mistaken for the panel's.
  */
-const TOKEN_CHIP_SELECTOR = 'section[aria-label="Tokens"] button[title]';
+const TOKEN_CHIP_SELECTOR =
+  'section[aria-label="Tokens"] button[aria-description]';
 
 /** Rendered prefix on every leaf of the "Apply to…" menu. */
 const APPLY_PREFIX = 'Apply to ';
@@ -816,33 +817,26 @@ export async function runTokensCase(
 
 // ── The panel ───────────────────────────────────────────────────────────────
 
-/**
- * Open the Tokens work space, if it is not already open.
- *
- * "Open" is read from the panel titlebar's own `⋯` rather than from the
- * button's pressed state: the control that toggles the space is one of several
- * things in the document called `Tokens`, while `More token options` exists
- * only while the panel is on screen, with or without Tokens, where `Add token`
- * gives way to the empty state's `Create first token`.
- */
+// The More menu stays mounted in the hidden titlebar. Only the expanded
+// workspace has the dedicated Close Tokens control.
 export async function openTokensPanel(harness: Harness): Promise<void> {
   if (await isTokensPanelOpen(harness)) return;
   await (await harness.editor.property(TOKENS_WORKSPACE_CONTROL)).click();
   await waitForUniqueByAccessibleName(
     harness.target,
     harness.automationProfile,
-    MORE_MENU,
+    CLOSE_TOKENS,
   );
 }
 
 /** Close the Tokens work space when its floating panel would cover the canvas. */
 export async function closeTokensPanel(harness: Harness): Promise<void> {
   if (!(await isTokensPanelOpen(harness))) return;
-  await (await harness.editor.property(TOKENS_WORKSPACE_CONTROL)).click();
+  await (await harness.editor.property(CLOSE_TOKENS)).click();
   await waitForAbsentByAccessibleName(
     harness.target,
     harness.automationProfile,
-    MORE_MENU,
+    CLOSE_TOKENS,
   );
 }
 
@@ -850,7 +844,7 @@ async function isTokensPanelOpen(harness: Harness): Promise<boolean> {
   const controls = await findAllByAccessibleName(
     harness.target,
     harness.automationProfile,
-    MORE_MENU,
+    CLOSE_TOKENS,
     browser,
   );
   return controls.length > 0;
@@ -1693,7 +1687,7 @@ export async function readTokenChipLines(
 ): Promise<readonly string[]> {
   const tooltip = await (
     await tokenChipElement(harness, path)
-  ).getAttribute('title');
+  ).getAttribute('aria-description');
   return typeof tooltip === 'string' ? tooltip.split('\n') : [];
 }
 
@@ -1716,7 +1710,9 @@ export async function waitForTokenChipAbsent(
           TOKEN_CHIP_SELECTOR,
         );
         const tooltips = await Promise.all(
-          candidates.map((candidate) => candidate.getAttribute('title')),
+          candidates.map((candidate) =>
+            candidate.getAttribute('aria-description'),
+          ),
         );
         return tooltips.some((tooltip) => firstLine(tooltip) === path)
           ? retryableObservation(
@@ -1748,7 +1744,9 @@ async function tokenChipElement(
           TOKEN_CHIP_SELECTOR,
         );
         const tooltips = await Promise.all(
-          candidates.map((candidate) => candidate.getAttribute('title')),
+          candidates.map((candidate) =>
+            candidate.getAttribute('aria-description'),
+          ),
         );
         const matches = candidates.filter(
           (_, index) => firstLine(tooltips[index]) === path,

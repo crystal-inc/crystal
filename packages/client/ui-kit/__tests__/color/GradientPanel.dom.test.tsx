@@ -109,6 +109,70 @@ describe('<GradientPanel> rotation control → 2×3 transform', () => {
   });
 });
 
+describe('<GradientPanel> Angle field in CSS degrees', () => {
+  const linear = (angle: number): GradientPaint => ({
+    type: 'linear-gradient',
+    stops: STOPS,
+    angle,
+  });
+
+  function renderAngle(initial: GradientPaint) {
+    let latest: GradientPaint = initial;
+    render(<Harness initial={initial} onPaint={(p) => (latest = p)} />);
+    const input = screen.getByLabelText('Angle') as HTMLInputElement;
+    return { input, latest: () => latest as GradientPaint & { angle: number } };
+  }
+
+  async function typeAngle(input: HTMLInputElement, text: string) {
+    const user = userEvent.setup();
+    await user.clear(input);
+    await user.type(input, text);
+  }
+
+  it('shows 180 for a top-to-bottom linear gradient (model 90)', () => {
+    const { input } = renderAngle(linear(90));
+    expect(input.value).toBe('180');
+  });
+
+  it('draws the stop bar left to right whatever the angle', () => {
+    renderAngle(linear(90));
+    expect(screen.getByTestId('gradient-stop-bar').style.background).toMatch(
+      /^linear-gradient\(90deg, /,
+    );
+  });
+
+  it('stores model 0 (left to right) when 90 is typed', async () => {
+    const { input, latest } = renderAngle(linear(90));
+    await typeAngle(input, '90');
+    expect(latest().angle).toBe(0);
+    expect(Number(input.value)).toBe(90);
+  });
+
+  it.each([
+    ['0', 270, 0],
+    ['359', 269, 359],
+    ['360', 270, 0],
+    ['450', 0, 90],
+  ])('typing %s stores model %d and shows %d', async (typed, model, shown) => {
+    const { input, latest } = renderAngle(linear(90));
+    await typeAngle(input, typed);
+    expect(latest().angle).toBe(model);
+    expect(Number(input.value)).toBe(shown);
+  });
+
+  it('shows and stores an angular gradient’s angle unshifted, as conic from', async () => {
+    const { input, latest } = renderAngle({
+      type: 'angular-gradient',
+      stops: STOPS,
+      center: { x: 0.5, y: 0.5 },
+      angle: 45,
+    });
+    expect(input.value).toBe('45');
+    await typeAngle(input, '90');
+    expect(latest().angle).toBe(90);
+  });
+});
+
 it('shows only the native angle or sole rotation control for each gradient kind', () => {
   const noop = () => {};
   const panel = (paint: GradientPaint) => (

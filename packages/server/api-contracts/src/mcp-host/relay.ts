@@ -35,8 +35,9 @@ export interface McpExecutionPort {
   releaseConnection?(connectionId: string): void | Promise<void>;
 }
 /**
- * A successful result: its JSON as text, then `extra` content. structuredContent repeats the
- * JSON only without images, so clients that prefer it over content still see the images.
+ * A successful result includes its JSON as text and any attached content.
+ * Object results keep their metadata in structuredContent, including file
+ * metadata the relay augments with artifact paths.
  */
 export function buildMcpToolResult(
   output: JsonValue,
@@ -44,9 +45,7 @@ export function buildMcpToolResult(
 ): McpToolResult {
   return {
     content: [{ type: 'text', text: JSON.stringify(output) }, ...extra],
-    ...(isJsonObject(output) && !extra.some((item) => item.type === 'image')
-      ? { structuredContent: output }
-      : {}),
+    ...(isJsonObject(output) ? { structuredContent: output } : {}),
   };
 }
 /** Images a tool published, as MCP content. */

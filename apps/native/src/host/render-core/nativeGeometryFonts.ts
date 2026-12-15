@@ -59,6 +59,11 @@ interface BoundOutput {
   whenReady(): Promise<void>;
 }
 
+/** Where a packet's registrations and font ids come from: a canvas output, or the scene's own faces. */
+interface FontOutput extends BoundOutput {
+  internFont(family: string, weight: number, italic: boolean): number;
+}
+
 let nextLog = 1;
 // A provider belongs to one canvas binding. Teardown releases its replay
 // immediately, even if an in-flight request still holds a reference to the provider.
@@ -151,16 +156,135 @@ export function createNativeGeometryFontSource(
   };
 }
 
-/** Capture fonts after the UI has settled the requested glyphs and subsets. */
+interface SceneFontLog {
+  readonly log: FontLog;
+  /** Logical `(family, weight, italic)` ids; a canonical face registers under its family's id. */
+  readonly familyIds: Map<string, number>;
+  /** Unicode-subset faces, in the high half of u32 so they never equal a family id. */
+  readonly subsetIds: Map<string, number>;
+  /** What each physical face id holds now, so a face already replayed is not sent again. */
+  readonly installed: Map<number, string>;
+  nextSubsetId: number;
+}
+
+/**
+ * The fonts geometry is measured with when no canvas is open (a file an agent works on in the
+ * background): the scene's own resident faces, numbered as a detached render numbers them
+ * (`WireFontIds`), in a replay log of their own that grows as later scenes need more faces.
+ *
+ * Owner: this module, one per realm. Valid until a scene's faces no longer fit the replay
+ * budget beside the faces already logged; the log then starts again with only that scene's
+ * faces, under a new id, so the worker rebuilds its core; likewise once it names more than
+ * `MAX_SCENE_FONT_IDS` tuples. Released when the geometry worker holding its replay retires
+ * (`releaseSceneGeometryFonts`): a new worker replays from the start anyway, and the log
+ * would otherwise keep font buffers the registry has since evicted. Capacity: the candidate
+ * render's resource budget for registrations and bytes, and that many ids.
+ */
+const sceneFontScope = createCacheScope();
+/** Tuples a log may name, missing ones included, before it starts again. */
+const MAX_SCENE_FONT_IDS = 4 * CANDIDATE_RENDER_LIMITS.maxResources;
+const sceneFonts = sceneFontScope.slot<SceneFontLog | null>(null);
+
+/** The worker that replayed the scene faces is gone: drop their log and the bytes it holds. */
+export function releaseSceneGeometryFonts(): void {
+  sceneFontScope.clear();
+}
+
+function freshSceneFontLog(): SceneFontLog {
+  return {
+    log: { id: nextLog++, entries: [], buffers: new Set(), bytes: 0 },
+    familyIds: new Map(),
+    subsetIds: new Map(),
+    installed: new Map(),
+    nextSubsetId: 0x8000_0000,
+  };
+}
+
+function sceneFamilyId(
+  state: SceneFontLog,
+  family: string,
+  weight: number,
+  italic: boolean,
+): number {
+  const key = fontTupleKey(family, weight, italic);
+  let id = state.familyIds.get(key);
+  if (id === undefined)
+    state.familyIds.set(key, (id = state.familyIds.size + 1));
+  return id;
+}
+
+/** Log every face of the scene; `false` when the log's budget cannot hold them. */
+function admitSceneFaces(state: SceneFontLog, fonts: SceneFonts): boolean {
+  for (const face of fonts.faces) {
+    const familyId = sceneFamilyId(
+      state,
+      face.family,
+      face.weight,
+      face.italic,
+    );
+    let faceId = familyId;
+    if (face.subsetTag !== undefined) {
+      const key = `${fontTupleKey(face.family, face.weight, face.italic)}|${face.subsetTag}`;
+      const known = state.subsetIds.get(key);
+      faceId = known ?? state.nextSubsetId++;
+      if (known === undefined) state.subsetIds.set(key, faceId);
+    }
+    const held = `${face.hash}|${face.isFallback ? 1 : 0}`;
+    if (state.installed.get(faceId) === held) continue;
+    const options = {
+      weight: face.weight,
+      italic: face.italic,
+      ...(face.isFallback ? { isFallback: true } : {}),
+    };
+    if (!append(state.log, { familyId, faceId, bytes: face.bytes, options }))
+      return false;
+    state.installed.set(faceId, held);
+  }
+  return true;
+}
+
+function sceneFontOutput(fonts: SceneFonts): FontOutput | null {
+  let state = sceneFonts.current;
+  if (
+    !state ||
+    state.familyIds.size > MAX_SCENE_FONT_IDS ||
+    !admitSceneFaces(state, fonts)
+  ) {
+    state = freshSceneFontLog();
+    if (!admitSceneFaces(state, fonts)) {
+      sceneFontScope.clear();
+      return null;
+    }
+  }
+  sceneFonts.current = state;
+  const current = state;
+  return {
+    readLog: () => (sceneFonts.current === current ? current.log : null),
+    readFontIds: () => current.familyIds,
+    internFont: (family, weight, italic) =>
+      sceneFamilyId(current, family, weight, italic),
+    whenReady: () => Promise.resolve(),
+  };
+}
+
+/**
+ * Capture fonts after the UI has settled the requested glyphs and subsets. With the canvas's
+ * `provider`, the packet replays that canvas's registrations; with none, the scene's own faces.
+ */
 export async function captureNativeGeometryFonts(
   provider: TextLayoutMetricsProvider | null,
   usages: readonly UsedFontUsage[],
   fonts: SceneFonts,
   previous?: NativeGeometryFontCursor | null,
 ): Promise<NativeGeometryFontPacket | null> {
-  const output = provider && outputFor.get(provider);
-  if (!output || fonts.faces.length > CANDIDATE_RENDER_LIMITS.maxResources)
-    return null;
+  if (fonts.faces.length > CANDIDATE_RENDER_LIMITS.maxResources) return null;
+  const bound = provider && outputFor.get(provider);
+  const output: FontOutput | null = provider
+    ? bound
+      ? { ...bound, internFont: provider.internFont }
+      : null
+    : sceneFontOutput(fonts);
+  if (!output) return null;
   await output.whenReady();
   let log = output.readLog();
   if (!log) return null;
@@ -204,7 +328,7 @@ export async function captureNativeGeometryFonts(
   for (const { family, weight, italic } of usages) {
     fontIds.set(
       fontTupleKey(family, weight, italic),
-      provider.internFont(family, weight, italic),
+      output.internFont(family, weight, italic),
     );
   }
   return {

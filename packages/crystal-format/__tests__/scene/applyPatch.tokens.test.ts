@@ -186,7 +186,7 @@ it.each([
   ['compact', false],
   ['compact', true],
 ] as const)(
-  "rejects a binding declared on a locked layer as one op and writes the patch's other ops (%s, sliced %s)",
+  "writes a binding declared on a locked layer: a lock protects the canvas, not the document (%s, sliced %s)",
   async (backend, sliced) => {
     await seed(
       '<Tokens id="base" name="Base">space.base: spacing = "8"\nspace.wide: spacing = "24"</Tokens>',
@@ -213,16 +213,10 @@ it.each([
         ...(sliced ? { slices: { budgetMs: 0, async yield() {} } } : {}),
       },
     );
-    expect(result.rejected).toEqual([
-      expect.objectContaining({
-        id: 'locked',
-        reason: 'not-allowed',
-        message: expect.stringContaining('locked'),
-      }),
-    ]);
-    expect(result.applied).toBe(2);
-    expect(gap('locked')).toBe(4);
-    expect(fromWorkspace(doc).nodes.get('locked')?.attrs.bind).toBeUndefined();
+    expect(result.rejected).toEqual([]);
+    expect(result.applied).toBe(3);
+    expect(gap('locked')).toBe(12);
+    expect(fromWorkspace(doc).nodes.get('locked')?.attrs.bind).toBeDefined();
     expect(gap('open')).toBe(24);
     expect(
       fromWorkspace(doc).tokenSets[0]?.tokens.find(

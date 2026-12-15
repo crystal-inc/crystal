@@ -131,6 +131,15 @@ export function movePointerGesture(
   return compileGesture('move-pointer', [approach(point)], options);
 }
 
+export function beginHoverGesture(
+  point: ViewportPoint,
+  keys: readonly [HeldKey, ...HeldKey[]],
+): InputProgram {
+  return compileHeldGesture('held-hover', [approach(point)], [], {
+    whileHolding: keys,
+  });
+}
+
 export function clickGesture(
   point: ViewportPoint,
   options: ClickOptions = {},

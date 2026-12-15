@@ -6,8 +6,10 @@ import {
   type WorkspaceId,
   type WorkspaceOrigin,
 } from '@repo/workspace';
+import type { DesignToolRequest } from '@repo/api-contracts/mcp-host/design-tools';
 import {
   McpToolError,
+  type JsonObject,
   type McpCallContext,
   type McpExecutionPort,
   type McpToolResult,
@@ -66,6 +68,12 @@ export interface McpLibrary extends McpLibrarySource {
   readonly files: McpFileLibrary;
   readonly background: BackgroundMcpFiles;
   describeTools(context: McpCallContext): Promise<McpToolResult>;
+  /** Runs a tool that reads no document (`DOCUMENT_FREE_TOOLS`) without any of the user's files. */
+  callWithoutFile(
+    name: string,
+    input: JsonObject,
+    context: McpCallContext,
+  ): Promise<McpToolResult>;
   /** Gives every background file back; the library is done (sign-out, account change). */
   dispose(): Promise<void>;
 }
@@ -82,14 +90,34 @@ export function createMcpLibrary(
     ...source,
     files: catalogFileLibrary(source),
     background,
-    describeTools: describeLibraryTools(source),
+    describeTools: (context) =>
+      withoutFile(source, context, (documentId) => ({
+        action: 'describe',
+        connectionId: crypto.randomUUID(),
+        documentId,
+      })),
+    callWithoutFile: (name, args, context) =>
+      withoutFile(source, context, (documentId) => ({
+        action: 'call',
+        connectionId: crypto.randomUUID(),
+        documentId,
+        name,
+        args,
+        callId: crypto.randomUUID(),
+      })),
     dispose: () => background.dispose(),
   };
 }
 
-/** The library's files as metadata, and new ones made in its drafts. */
+/**
+ * The library's files as metadata, and new ones made in its drafts. A file the user's agent
+ * creates or writes is work the user did on it, so it counts as their visit and joins their
+ * Recents (newest first) as a file they opened would, though nothing opens it.
+ */
 function catalogFileLibrary(library: McpLibrarySource): McpFileLibrary {
   const userId = library.identity.userId;
+  const worked = (fileId: string, at: number) =>
+    library.catalog.recordVisit(fileId as WorkspaceId, userId, at);
   return {
     async list() {
       library.assertActive();
@@ -102,15 +130,18 @@ function catalogFileLibrary(library: McpLibrarySource): McpFileLibrary {
         location: { kind: 'draft', userId },
         ...(name ? { name } : {}),
       });
+      // The file exists either way: a visit that could not be kept costs it only its place
+      // in Recents.
+      await worked(workspace.id, Date.now()).catch(() => undefined);
       return { id: workspace.id, name: workspace.name };
     },
     async markEdited(fileId) {
       library.assertActive();
-      await library.catalog.markEdited?.(
-        fileId as WorkspaceId,
-        userId,
-        Date.now(),
-      );
+      const at = Date.now();
+      await Promise.all([
+        library.catalog.markEdited?.(fileId as WorkspaceId, userId, at),
+        worked(fileId, at),
+      ]);
     },
   };
 }
@@ -169,45 +200,50 @@ function openLibraryFile(library: McpLibrarySource) {
 }
 
 /**
- * The document tools' catalog without any of the user's files: the helper describes them
- * through a blank document of this library that exists only for that question, is never
- * stored and is gone once answered.
+ * Ask the helper something that needs none of the user's files (the tools' catalog, a guide
+ * topic): it answers through a blank document of this library that exists only for that
+ * question, is never stored and is gone once answered.
  */
-function describeLibraryTools(library: McpLibrarySource) {
-  return async (context: McpCallContext): Promise<McpToolResult> => {
-    library.assertActive();
-    const documentId = `mcp-describe-${crypto.randomUUID()}`;
-    const doc = await WorkspaceDoc.createEphemeral({
-      workspaceId: documentId,
-      backend: 'yjs',
-    });
-    bindWorkspaceDocumentRef(doc, {
-      workspaceId: documentId,
-      origin: library.origin,
-    });
-    const unregister = library.agentDocuments.register(doc, library.agent);
-    const lifetime = new AbortController();
-    library.agentDocuments.retainEditor(doc, lifetime.signal);
-    const tools = documentTools(library, documentId);
-    try {
-      return await sendDesignToolRequest(
-        tools.fetch,
-        tools.origin,
-        {
-          action: 'describe',
-          connectionId: crypto.randomUUID(),
-          documentId,
-          editorContext: { pageId: null, selectedIds: [] },
-        },
-        context.signal,
-      );
-    } finally {
-      await tools.dispose().catch(() => undefined);
-      lifetime.abort();
-      await unregister().catch(() => undefined);
-      doc.destroy();
-    }
-  };
+async function withoutFile(
+  library: McpLibrarySource,
+  context: McpCallContext,
+  request: (documentId: string) => Omit<DesignToolRequest, 'editorContext'>,
+): Promise<McpToolResult> {
+  library.assertActive();
+  const documentId = `mcp-describe-${crypto.randomUUID()}`;
+  const doc = await WorkspaceDoc.createEphemeral({
+    workspaceId: documentId,
+    backend: 'yjs',
+  });
+  bindWorkspaceDocumentRef(doc, {
+    workspaceId: documentId,
+    origin: library.origin,
+  });
+  // Offered on the host the library's files are offered on: the host has one editor-request
+  // handler, so a document on another host would take the agent's looks at those files over.
+  const unregister = library.agentDocuments.register(
+    doc,
+    library.documents.localAgent ?? library.agent,
+  );
+  const lifetime = new AbortController();
+  library.agentDocuments.retainEditor(doc, lifetime.signal);
+  const tools = documentTools(library, documentId);
+  try {
+    return await sendDesignToolRequest(
+      tools.fetch,
+      tools.origin,
+      {
+        ...request(documentId),
+        editorContext: { pageId: null, selectedIds: [] },
+      } as DesignToolRequest,
+      context.signal,
+    );
+  } finally {
+    await tools.dispose().catch(() => undefined);
+    lifetime.abort();
+    await unregister().catch(() => undefined);
+    doc.destroy();
+  }
 }
 
 /** Whether `options` is admitted as `library`'s host is: the same account, session and library. */
@@ -237,6 +273,7 @@ function libraryPort(
     background: library.background,
     described: library.described,
     describeWithoutFile: library.describeTools,
+    callWithoutFile: library.callWithoutFile,
   });
 }
 

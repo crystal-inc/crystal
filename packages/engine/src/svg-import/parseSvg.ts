@@ -11,6 +11,8 @@ import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
+import { getParentingConfig } from '../nodes/typeConfig/accessors';
+import type { BaseNode } from '../nodes/types';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
 
 /**
@@ -130,6 +132,25 @@ export async function parseSvg(
   // Root frame stays at its declared `width`/`height`, so we relocalize
   // each direct child rather than the root itself.
   for (const child of children) relocalizeFrame(child);
+
+  // The root frame is the box the artwork is drawn in: resizing it scales the
+  // artwork, as the viewBox mapped it into that box at import. Every layer a
+  // frame holds scales with it on both axes. A group passes its constraints
+  // to its layers, so they inherit its scale and stay unset: a later change
+  // to the group's constraints then reaches them.
+  const scaleWithFrame = (layers: readonly BaseNode[]): void => {
+    for (const layer of layers) {
+      layer.components.constraints = { horizontal: 'scale', vertical: 'scale' };
+      scaleNested(layer);
+    }
+  };
+  const scaleNested = (node: BaseNode): void => {
+    const layers = (node as { _children?: BaseNode[] })._children ?? [];
+    if (!getParentingConfig(node).passesConstraintsThrough)
+      scaleWithFrame(layers);
+    else for (const layer of layers) scaleNested(layer);
+  };
+  scaleWithFrame(children);
 
   // Transient: caller extracts and detaches before persisting.
   (root as { _children?: unknown })._children = children;
