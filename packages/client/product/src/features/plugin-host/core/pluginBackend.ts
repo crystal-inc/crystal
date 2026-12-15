@@ -13,7 +13,6 @@ import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createTokenId } from '@repo/engine/tokens';
 import {
   cloneCanonicalJson,
-  createCacheScope,
   generateId,
   isUniformValue,
   perCornerValue,
@@ -31,13 +30,10 @@ import {
 import type {
   InsertNodeInput,
   UpdateComponentInput,
-  SetInstancePropertyInput,
 } from '@repo/workspace/operations';
 import {
   nodeId,
   type DegradeWarning,
-  type NodeId,
-  type NodeSnapshot,
   type Operation,
 } from '@crystal/universal-plugin';
 import {
@@ -63,6 +59,8 @@ import {
 import { getPluginBridge } from './bridge';
 import {
   instancePluginProperties,
+  instancePluginPropertyProblem,
+  sceneNodePageId,
   snapshotPageId,
 } from './instancePluginProperties';
 import { createUiHost } from './uiHost';
@@ -90,12 +88,9 @@ import { createExportPort } from './ports/exportPort';
 
 // ── BaseNode → CrystalRichNode (the R1 read direction, at the host boundary) ──
 
-type CrystalScalar =
-  ReturnType<NonNullable<CrystalSurface['getNodeSnapshot']>> extends infer T
-    ? T extends null
-      ? never
-      : NonNullable<T>
-    : never;
+type CrystalScalar = NonNullable<
+  Awaited<ReturnType<CrystalSurface['getNodeSnapshot']>>
+>;
 
 function baseNodeToScalar(node: BaseNode): NonNullable<CrystalScalar> {
   const t = node.components.transform;
@@ -450,39 +445,20 @@ export function baseNodeToCrystalRich(
 
 /**
  * Build the structural `CrystalSurface` over the workspace surface. Writes route to
- * the CURRENT transact's `WorkspaceActions` (set by `commit`); async rich reads
- * come off `surface.reads` (and populate a scalar cache the sync `getNodeSnapshot`,
- * used only by the commit's external-ref pre-hydration, serves).
+ * the current transaction's `WorkspaceActions`, and reads use `surface.reads`.
  */
 function createCrystalSurface(
   surface: WorkspaceSurface,
   getActions: () => WorkspaceActions,
   pluginId?: string,
   doc?: WorkspaceDoc,
-  signal?: AbortSignal,
 ): {
   crystalSurface: CrystalSurface;
   readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']>;
 } {
-  // One plugin-session cache: each rich read replaces its complete scene
-  // snapshot, and the session abort invalidates pending reads and releases it.
-  // Cardinality is bounded by the nodes in that one snapshot.
-  const cacheScope = createCacheScope();
-  const snapCache = cacheScope.map<string, NonNullable<CrystalScalar>>();
-  const lastSelection = cacheScope.slot<readonly string[]>(Object.freeze([]));
-
-  if (signal?.aborted) cacheScope.dispose();
-  else
-    signal?.addEventListener('abort', () => cacheScope.dispose(), {
-      once: true,
-    });
-
-  /** Materialize one workspace snapshot and replace (not merge) the scalar cache. */
   function treeFromSnapshot(
     snap: Awaited<ReturnType<typeof surface.reads.snapshot>>,
-    cacheCurrentSnapshot: boolean,
   ): Map<string, CrystalRichNode> {
-    if (cacheCurrentSnapshot) snapCache.clear();
     const childrenOf = new Map<string, string[]>();
     for (const [id, node] of snap.nodes) {
       const parent =
@@ -500,17 +476,13 @@ function createCrystalSurface(
           ? instancePluginProperties(doc, pageId, node)
           : {}),
       });
-      if (cacheCurrentSnapshot)
-        snapCache.set(String(id), baseNodeToScalar(node));
     }
     return out;
   }
 
   /** One snapshot read → the whole page as CrystalRichNodes. */
   async function loadTree(): Promise<Map<string, CrystalRichNode>> {
-    const generation = cacheScope.capture();
-    const snapshot = await surface.reads.snapshot();
-    return treeFromSnapshot(snapshot, cacheScope.isCurrent(generation));
+    return treeFromSnapshot(await surface.reads.snapshot());
   }
 
   const crystalSurface: CrystalSurface = {
@@ -686,34 +658,58 @@ function createCrystalSurface(
       });
     },
     setTextContent: (input) => getActions().setTextContent(input),
-    setInstanceProperty: (input) =>
-      getActions().setInstanceProperty({
-        instanceId: input.nodeId,
-        defId: input.defId,
-        value: input.value,
-      } as SetInstancePropertyInput),
+    setInstanceProperty: async ({ nodeId, defId, value }) => {
+      // Bound workspace actions roll back the batch on any failure. Recognize
+      // inapplicable plugin writes before invoking the canonical mutation.
+      const node = await surface.reads.getNode(nodeId);
+      if (!node || !hasComponent(node, 'instance'))
+        return {
+          ok: false,
+          error: { code: 'not-instance', message: 'node is not an instance' },
+        };
+      const pageId = doc ? sceneNodePageId(doc, node) : undefined;
+      if (!doc || pageId === undefined)
+        throw new Error(
+          'Instance scene does not belong to the plugin workspace',
+        );
+      const problem = instancePluginPropertyProblem(
+        doc,
+        pageId,
+        node.components.instance.componentSetId,
+        defId,
+        value,
+      );
+      if (problem)
+        return {
+          ok: false,
+          error: { code: 'invalid-instance-property', message: problem },
+        };
+      return getActions().setInstanceProperty({
+        instanceId: nodeId,
+        defId,
+        value,
+      });
+    },
     // The CrystalSurface removeNode input `{ nodeIds: readonly string[] }` is
     // structurally identical to `RemoveNodeInput` (engine `NodeId` = string): no cast.
     removeNode: (input) => getActions().removeNode(input),
 
-    // SYNC reads: used only by the commit's external-ref pre-hydration; the rich
-    // reads below warm the cache (they run in `loadActionReads` before commit).
-    getNodeSnapshot: (id) => snapCache.get(id) ?? null,
-    getSelection: () => [...lastSelection.current],
+    getNodeSnapshot: async (id) => {
+      const node = await surface.reads.getNode(id);
+      return node ? baseNodeToScalar(node) : null;
+    },
+    getSelection: () => surface.reads.getSelection(),
 
     // ASYNC rich reads → surface.reads.
     getNodeRich: async (id) => (await loadTree()).get(id) ?? null,
     findAll: async () => [...(await loadTree()).values()],
     getSelectionRich: async () => {
-      const generation = cacheScope.capture();
       const [snapshot, ids] = await Promise.all([
         surface.reads.snapshot(),
         surface.reads.getSelection(),
       ]);
-      const current = cacheScope.isCurrent(generation);
-      const tree = treeFromSnapshot(snapshot, current);
+      const tree = treeFromSnapshot(snapshot);
       const selection = ids.map(String);
-      if (current) lastSelection.current = selection;
       return selection.flatMap((id) => (tree.has(id) ? [tree.get(id)!] : []));
     },
     // crystal pages have MANY root nodes, not one root node. There is no single
@@ -724,12 +720,11 @@ function createCrystalSurface(
   const readActionSnapshot: NonNullable<
     SessionBackend['readActionSnapshot']
   > = async () => {
-    const generation = cacheScope.capture();
     const [snapshot, selected] = await Promise.all([
       surface.reads.snapshot(),
       surface.reads.getSelection(),
     ]);
-    const tree = treeFromSnapshot(snapshot, cacheScope.isCurrent(generation));
+    const tree = treeFromSnapshot(snapshot);
     const all = [...tree.values()].map((node) =>
       crystalRichNodeToNeutral(node),
     );
@@ -754,9 +749,9 @@ export interface PluginBackendOptions {
    */
   pluginId?: string;
   /**
-   * The mounted `WorkspaceDoc`: backs `figma.createImage` / `getImageByHash`
-   * against the doc's content-addressed image registry. ABSENT → the image port
-   * stays the never-silent stub.
+   * The mounted `WorkspaceDoc`: resolves instance properties against their
+   * component source and backs `figma.createImage` / `getImageByHash` with the
+   * document's image registry.
    */
   doc?: WorkspaceDoc;
   /**
@@ -792,7 +787,6 @@ export function createPluginBackend(
     requireActions,
     pluginId,
     doc,
-    signal,
   );
   const crystalBackend = createCrystalBackend(crystalSurface);
   const stubs = unimplementedRuntimePorts('crystal');
@@ -834,36 +828,8 @@ export function createPluginBackend(
   };
 
   return {
-    // Reads: rich reads come off the crystal backend (which reads crystalSurface →
-    // surface.reads); selection + hydrate read surface.reads DIRECTLY (crystal's
-    // getSelection / getNodeSnapshot are SYNC, but WorkspaceReads is async).
-    selection: async () =>
-      (await surface.reads.getSelection()).map((id) => nodeId(String(id))),
-    hydrate: async (ids) => {
-      const out = new Map<NodeId, NodeSnapshot>();
-      for (const id of ids) {
-        // The SDK's branded `NodeId` (`string & …`) is a subtype of the engine's
-        // `NodeId` (= plain string) that `reads.getNode` expects: no cast needed.
-        const node = await surface.reads.getNode(id);
-        if (!node) continue;
-        const s = baseNodeToScalar(node);
-        // The neutral NodeSnapshot uses `kind`; the crystal scalar uses `type`.
-        out.set(id, {
-          id,
-          kind: node.type,
-          x: s.x,
-          y: s.y,
-          width: s.width,
-          height: s.height,
-          rotation: s.rotation,
-          name: s.name,
-          opacity: s.opacity,
-          visible: s.visible,
-          locked: s.locked,
-        });
-      }
-      return out;
-    },
+    selection: crystalBackend.selection,
+    hydrate: crystalBackend.hydrate,
     getNodeRich: crystalBackend.getNodeRich!,
     findAll: crystalBackend.findAll!,
     getSelectionRich: crystalBackend.getSelectionRich!,

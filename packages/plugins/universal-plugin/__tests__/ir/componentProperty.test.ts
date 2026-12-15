@@ -86,18 +86,17 @@ describe('set-component-property → crystal adapter (→ setInstanceProperty)',
   it('a property the instance lacks is skipped with a componentProperty warning; the rest of the edit lands', async () => {
     const fake = createFakeCrystal();
     fake.seed({ id: 'inst', ...SEED_INSTANCE });
-    fake.seedRich({
-      id: 'inst',
-      ...SEED_INSTANCE,
-      fills: [],
-      strokes: [],
-      effects: [],
-      blendMode: 'normal',
-      parentId: null,
-      childrenIds: [],
-      variantProperties: { Size: 'Large' },
-      componentProperties: { Size: { type: 'variant', value: 'Large' } },
-    });
+    const setInstanceProperty = fake.surface.setInstanceProperty;
+    fake.surface.setInstanceProperty = async (input) =>
+      input.defId === 'Size'
+        ? setInstanceProperty(input)
+        : {
+            ok: false,
+            error: {
+              code: 'invalid-instance-property',
+              message: 'the component has no property "Color"',
+            },
+          };
     const warnings: DegradeWarning[] = [];
     const universal = createUniversal(createCrystalBackend(fake.surface), {
       onDegrade: (warning) => warnings.push(warning),
@@ -133,7 +132,7 @@ describe('set-component-property → crystal adapter (→ setInstanceProperty)',
     ]);
   });
 
-  it('a write the host refuses is skipped with its reason as a warning, never rejecting the edit', async () => {
+  it('a non-instance refusal is skipped with its reason as a warning', async () => {
     const fake = createFakeCrystal();
     fake.seed({ id: 'inst', ...SEED_INSTANCE });
     fake.surface.setInstanceProperty = async () => ({
@@ -162,6 +161,22 @@ describe('set-component-property → crystal adapter (→ setInstanceProperty)',
     expect(warnings.map(({ field, reason }) => ({ field, reason }))).toEqual([
       { field: 'componentProperty', reason: 'node is not an instance' },
     ]);
+  });
+
+  it('an infrastructure failure rejects the edit', async () => {
+    const fake = createFakeCrystal();
+    fake.seed({ id: 'inst', ...SEED_INSTANCE });
+    fake.surface.setInstanceProperty = async () => ({
+      ok: false,
+      error: { code: 'storage-failed', message: 'storage is offline' },
+    });
+    const backend = createCrystalBackend(fake.surface);
+
+    await expect(
+      backend.commit('Set component property', [
+        componentPropertyOp(nodeId('inst'), 'cpd:show', false),
+      ]),
+    ).rejects.toThrow('storage is offline');
   });
 
   it('a NEW node configured in the same stream also drains component properties (post-insert)', async () => {

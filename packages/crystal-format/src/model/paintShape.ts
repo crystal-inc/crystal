@@ -3,6 +3,7 @@ import {
   EFFECT_TYPES,
   normalizeColorStops,
   validateProgramUsage,
+  type GradientPaint,
   type Paint,
 } from '@repo/paint';
 
@@ -48,13 +49,21 @@ function pointError(v: Json, label: string): string | undefined {
     : `${label} must be an { x, y } object`;
 }
 
-const GRADIENT_TYPES = [
+const GRADIENT_TYPES: readonly GradientPaint['type'][] = [
   'linear-gradient',
   'radial-gradient',
   'angular-gradient',
   'diamond-gradient',
 ];
 const IMAGE_SCALE_MODES = ['fill', 'fit', 'crop', 'tile'];
+
+function isGradientType(type: Json): type is GradientPaint['type'] {
+  return has(GRADIENT_TYPES, type);
+}
+
+function isGradientPaint(paint: Paint): paint is GradientPaint {
+  return isGradientType(paint.type);
+}
 
 /** A program usage is checked by `@repo/paint`'s one validator, as every other boundary does. */
 function programUsageError(
@@ -80,7 +89,7 @@ export function paintError(v: Json, label: string): string | undefined {
       ? undefined
       : `${label}.scaleMode must be one of ${IMAGE_SCALE_MODES.join(' | ')}`;
   }
-  if (!has(GRADIENT_TYPES, v.type))
+  if (!isGradientType(v.type))
     return `${label}.type must be solid | image | program | ${GRADIENT_TYPES.join(' | ')}`;
   if (!Array.isArray(v.stops)) return `${label}.stops must be an array`;
   for (const [index, stop] of (v.stops as Json[]).entries()) {
@@ -182,12 +191,12 @@ export function listError(
 export function withNormalizedStops<T extends { readonly paint: Paint }>(
   items: readonly T[],
 ): T[] {
-  return items.map((item) =>
-    'stops' in item.paint
-      ? {
-          ...item,
-          paint: { ...item.paint, stops: normalizeColorStops(item.paint.stops) },
-        }
-      : item,
-  );
+  return items.map((item) => {
+    const { paint } = item;
+    if (!isGradientPaint(paint)) return item;
+    return {
+      ...item,
+      paint: { ...paint, stops: normalizeColorStops(paint.stops) },
+    };
+  });
 }

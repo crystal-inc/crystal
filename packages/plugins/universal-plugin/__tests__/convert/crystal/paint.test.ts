@@ -112,9 +112,8 @@ describe('crystal node blend mode read', () => {
   it.each(['linear-dodge', 'linear-burn'])(
     'reports crystal-only %s as Unavailable instead of a value it cannot write back',
     (mode) => {
-      expect(() => crystalRichNodeToNeutral(nodeWith(mode))).toThrow(
-        Unavailable,
-      );
+      const read = crystalRichNodeToNeutral(nodeWith(mode));
+      expect(() => read.blendMode).toThrow(Unavailable);
     },
   );
 });

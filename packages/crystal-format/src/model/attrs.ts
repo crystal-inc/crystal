@@ -5,7 +5,6 @@ import {
   createNode,
   createInstanceNode,
   createStandaloneTextFragment,
-  nodeNameProblem,
   type NodeComponents,
   type NodeType,
   type TransformComponent,
@@ -1638,15 +1637,6 @@ function applyNodeAttrs(
       });
     }
   }
-  const nameProblem =
-    typeof attrs.name === 'string' ? nodeNameProblem(attrs.name) : null;
-  if (nameProblem)
-    diagnostics.push({
-      code: 'invalid-attr',
-      attr: 'name',
-      message: nameProblem,
-    });
-  const name =
-    typeof attrs.name === 'string' && !nameProblem ? attrs.name : base.name;
+  const name = typeof attrs.name === 'string' ? attrs.name : base.name;
   return { components: draft, name, diagnostics };
 }

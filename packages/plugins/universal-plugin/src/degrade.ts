@@ -2,8 +2,8 @@ import type { HostId } from './host';
 import type { NodeId } from './ir/operation';
 
 /**
- * Every nuance a degrade can report, the one list both the type and the wire
- * check (a Crystal RPC response) read, so a new producer is accepted everywhere.
+ * Every nuance a degrade can report, the list shared by the type and the
+ * current Crystal RPC decoder.
  * `componentProperty` is a component/variant property write an instance cannot
  * take (a property its component lacks, a value of the wrong type, a layer that
  * is not an instance): that write is skipped and the rest of the action lands.

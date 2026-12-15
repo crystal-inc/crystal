@@ -96,8 +96,8 @@ interface StagedBase {
   setComponentProperty(defId: string, value: string | boolean): void;
   setPrivatePluginData(key: string, value: string): void;
   setSharedPluginData(namespace: string, key: string, value: string): void;
-  /** Component/variant property values written in the current recorder action. */
-  componentPropertyWrites(): ReadonlyMap<string, string | boolean>;
+  /** Component/variant property writes in action order, including repeated writes. */
+  componentPropertyWrites(): readonly (readonly [string, string | boolean])[];
   /** Whether this field has been written in the current recorder action. */
   isStaged(field: string): boolean;
   remove(): void;
@@ -207,7 +207,7 @@ export function createRecorder(
   const ops: Operation[] = [];
   const buffers = new Map<NodeId, Buffer>();
   const written = new Map<NodeId, Set<string>>();
-  const componentWrites = new Map<NodeId, Map<string, string | boolean>>();
+  const componentWrites = new Map<NodeId, [string, string | boolean][]>();
   const revocers: Array<() => void> = [];
   const valid = configFields();
 
@@ -251,8 +251,8 @@ export function createRecorder(
           return (defId: string, value: string | boolean): void => {
             ops.push(componentPropertyOp(id, defId, value));
             let values = componentWrites.get(id);
-            if (!values) componentWrites.set(id, (values = new Map()));
-            values.set(defId, value);
+            if (!values) componentWrites.set(id, (values = []));
+            values.push([defId, value]);
           };
         }
         if (prop === 'setPrivatePluginData') {
@@ -266,8 +266,7 @@ export function createRecorder(
           };
         }
         if (prop === 'componentPropertyWrites') {
-          return (): ReadonlyMap<string, string | boolean> =>
-            componentWrites.get(id) ?? new Map();
+          return () => componentWrites.get(id) ?? [];
         }
         if (prop === 'isStaged') {
           return (field: string): boolean =>

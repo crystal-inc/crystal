@@ -13,7 +13,7 @@
  * by STRUCTURE, so the host injects its concrete surface and the SDK never
  * imports it.
  */
-import type { ReadableNodeKind } from '../../ir/operation';
+import type { NodeSnapshot, ReadableNodeKind } from '../../ir/operation';
 import type { ComponentPropertyType } from '../../ir/read';
 import type { BlendMode } from '../../blendMode';
 import type { ImageAdjustments, ImageCropTransform } from '../../image';
@@ -218,8 +218,7 @@ export interface CrystalOpResult<T = unknown> {
  * The narrow async command surface the crystal host injects. Mirrors the subset of
  * `WorkspaceActions` this adapter needs: a new node is ONE `insertNode` carrying
  * the full component bag; edits to an existing node use the canonical node,
- * component, collection, hierarchy, and text commands. Reads (`getNodeSnapshot`
- * / `getSelection`) are synchronous snapshots.
+ * component, collection, hierarchy, and text commands.
  */
 export interface CrystalSurface {
   readonly pluginId?: string;
@@ -302,6 +301,8 @@ export interface CrystalSurface {
    * method (NOT `updateComponent`) precisely because crystal's `updateComponent`
    * "component" is the ECS component bag (transform / appearance / …), whereas THIS
    * writes a DESIGN component property; see the note on {@link CrystalHandle.componentProperties}.
+   * A host can refuse an inapplicable write with `invalid-instance-property` or
+   * `not-instance`. Other failures reject the commit.
    */
   setInstanceProperty(input: {
     nodeId: string;
@@ -309,19 +310,10 @@ export interface CrystalSurface {
     value: string | boolean;
   }): Promise<CrystalOpResult>;
   removeNode(input: { nodeIds: readonly string[] }): Promise<CrystalOpResult>;
-  getNodeSnapshot(id: string): {
-    type: ReadableNodeKind;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    rotation: number;
-    name: string;
-    opacity: number;
-    visible: boolean;
-    locked: boolean;
-  } | null;
-  getSelection(): readonly string[];
+  getNodeSnapshot(
+    id: string,
+  ): CrystalNodeSnapshot | null | Promise<CrystalNodeSnapshot | null>;
+  getSelection(): readonly string[] | Promise<readonly string[]>;
 
   // --- RICH reads (async): the substrate for reading plugins (R1). ---
   //
@@ -336,6 +328,10 @@ export interface CrystalSurface {
   getSelectionRich(): Promise<readonly CrystalRichNode[]>;
   getPageRoot(): Promise<CrystalRichNode | null>;
 }
+
+type CrystalNodeSnapshot = Omit<NodeSnapshot, 'id' | 'kind'> & {
+  type: ReadableNodeKind;
+};
 
 /**
  * A crystal node hydrated to its RICH readable shape: the host-side twin of the
@@ -397,8 +393,8 @@ export interface CrystalRichNode {
  *   component's fields.
  * - `fills` / `strokes` / `effects`: buffered collection items (full crystal
  *   fill/stroke/effect objects).
- * - `componentProperties`: buffered DESIGN component-property writes (`defId → value`),
- *   drained by flush through `surface.setInstanceProperty`. NAMING-COLLISION NOTE:
+ * - `componentProperties`: ordered DESIGN component-property writes drained by
+ *   flush through `surface.setInstanceProperty`. NAMING-COLLISION NOTE:
  *   this is NOT the `components` bag above. `components` holds crystal's ECS COMPONENTS
  *   (the `transform` / `appearance` / `cornerRadius` data-carriers written via
  *   `updateComponent`); `componentProperties` holds DESIGN COMPONENT properties (the
@@ -421,7 +417,7 @@ export interface CrystalHandle {
   groupMembers?: readonly CrystalHandle[];
   ungrouped?: boolean;
   characters?: string;
-  componentProperties?: Record<string, string | boolean>;
+  componentProperties?: [string, string | boolean][];
   privatePluginData?: Map<string, string>;
   sharedPluginData?: Map<
     string,

@@ -1,4 +1,4 @@
-import type { RichNodeSnapshot } from './read';
+import type { ComponentPropertyType, RichNodeSnapshot } from './read';
 
 /**
  * Why an instance cannot take a component/variant property write, or `null` when
@@ -17,8 +17,17 @@ export function componentPropertyProblem(
   if (variantProperties === undefined && componentProperties === undefined)
     return 'the layer is not a component instance';
   const type =
-    ownEntry(componentProperties, defId)?.type ??
-    (ownEntry(variantProperties, defId) === undefined ? undefined : 'variant');
+    ownEntry(variantProperties, defId) === undefined
+      ? ownEntry(componentProperties, defId)?.type
+      : 'variant';
+  return componentPropertyValueProblem(type, defId, value);
+}
+
+export function componentPropertyValueProblem(
+  type: ComponentPropertyType | undefined,
+  defId: string,
+  value: string | boolean,
+): string | null {
   if (type === undefined) return `the component has no property "${defId}"`;
   const expected = type === 'boolean' ? 'boolean' : 'string';
   return typeof value === expected

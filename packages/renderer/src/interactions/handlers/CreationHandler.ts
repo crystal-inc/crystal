@@ -969,11 +969,19 @@ export class CreationHandler extends BaseInputHandler {
 
   /** The container a click creates `child` in (`null` = page root). */
   private resolveParent(child: BaseNode | (() => BaseNode)): string | null {
-    return resolveCreationParent(
+    const parentId = resolveCreationParent(
       this.context,
       { x: this.startX, y: this.startY },
       child,
     );
+    // A preview-only container cannot receive an authored child.
+    return isLiveDestination(
+      this.context.state.getGraph(),
+      this.context.staging,
+      parentId,
+    )
+      ? parentId
+      : null;
   }
 
   private localCreationPoint(

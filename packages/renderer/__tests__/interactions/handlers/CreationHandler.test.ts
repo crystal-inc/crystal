@@ -28,6 +28,7 @@ import {
   type NodeType,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
+import { prepareDuplicateForest } from '@repo/engine/operations';
 import { uniformValue, markInputDismissal } from '@repo/shared';
 import { InteractionLayer } from '../../../src/interactions/InteractionLayer';
 import { PenCreationHandler } from '../../../src/interactions/handlers/PenCreationHandler';
@@ -1210,6 +1211,33 @@ describe('CreationHandler: authored viewport-box creation', () => {
       clearSettledCreation(h, ...outside);
       h.graph.removeNode(parent.id);
     }
+  });
+
+  it('creates at the page root while a duplicate frame at the click awaits commit', async () => {
+    const source = createNode('frame', {
+      transform: { x: 400, y: 10, width: 300, height: 200 },
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    h.graph.addNode(source);
+    const duplicate = prepareDuplicateForest(h.graph, [source.id]);
+    if (!duplicate.ok) throw new Error('Failed to prepare frame duplicate');
+    const { resultId } = duplicate.prepared.roots[0]!;
+    const projected = duplicate.prepared.project(
+      h.localScene.forOwner('node-drag-duplicate'),
+      new Map([[resultId, { parentId: null, transform: { x: 10, y: 10 } }]]),
+    );
+    expect(projected.ok).toBe(true);
+
+    h.handler.onPointerDown(down(50, 50), canvas);
+    const preview = readAutoLayoutInsertion(h.context);
+    await h.handler.onPointerUp(up(50, 50), canvas);
+
+    expect(
+      [...h.graph.getAllNodes().values()].filter(
+        (node) => node.id !== source.id,
+      ),
+    ).toMatchObject([{ type: 'rect', parentId: null }]);
+    expect(preview).toBeNull();
   });
 
   it('prefers ordinary nested and foreground frames for both click and drag', async () => {

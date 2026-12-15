@@ -1,4 +1,5 @@
 import { validateOps, type Operation } from '@crystal/universal-plugin';
+import { encodeCrystalCommitWarnings } from '@crystal/universal-plugin/crystal';
 import type { SessionBackend } from '@crystal/universal-plugin/session';
 import {
   parseOpaqueDocumentHandle,
@@ -219,17 +220,9 @@ export function createPluginRpcDispatcher(
   );
   const commitOperations = async (params: JsonValue): Promise<JsonValue> => {
     const batch = operationBatch(params);
-    const warnings = await backend.commit(batch.label, batch.operations);
-    return {
-      warnings: warnings.map(({ host, ref, field, reason, from, to }) => ({
-        host,
-        ref,
-        field,
-        reason,
-        from: from as JsonValue,
-        to: to as JsonValue,
-      })),
-    };
+    return encodeCrystalCommitWarnings(
+      await backend.commit(batch.label, batch.operations),
+    );
   };
 
   const handlers = new Map<string, PluginRpcMethodHandler>([

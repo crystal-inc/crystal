@@ -230,43 +230,68 @@ describe('parse (strict)', () => {
   });
 });
 
-describe('layer name limit', () => {
-  const name = (length: number) => 'n'.repeat(length);
-  const rect = (length: number) =>
-    `<Rect id="r" name="${name(length)}" x={0} y={0} w={1} h={1} />`;
-  const fragment = { pageId: 'p', parentId: null };
-
+describe('legacy layer names', () => {
   it.each([
-    {
-      mode: 'strict',
-      length: MAX_NODE_NAME_LENGTH,
-      ok: true,
-      kept: MAX_NODE_NAME_LENGTH,
-    },
-    {
-      mode: 'strict',
-      length: MAX_NODE_NAME_LENGTH + 1,
-      ok: false,
-      kept: undefined,
-    },
-    {
-      mode: 'lenient',
-      length: MAX_NODE_NAME_LENGTH + 1,
-      ok: true,
-      kept: MAX_NODE_NAME_LENGTH,
-    },
+    { mode: 'lenient' },
+    { mode: 'strict', dialect: 'agent' },
+    { mode: 'lenient', dialect: 'agent' },
   ] as const)(
-    '$mode parse of a $length-character name',
-    ({ mode, length, ok, kept }) => {
-      const result = parse(rect(length), { mode, fragment });
-      expect(result.ok).toBe(ok);
-      if (kept !== undefined)
-        expect(result.doc.nodes.get('r')?.attrs.name).toBe(name(kept));
-      expect(
-        result.diagnostics.some(
-          (d) => d.code === 'invalid-attr' && d.attr === 'name',
-        ),
-      ).toBe(length > MAX_NODE_NAME_LENGTH);
+    'preserves a name over the compact write limit (%j)',
+    (options) => {
+      const name = 'n'.repeat(MAX_NODE_NAME_LENGTH + 1);
+      const result = parse(`<Rect id="r" name="${name}" />`, {
+        ...options,
+        fragment: { pageId: 'p', parentId: null },
+      });
+      expect(result.diagnostics).toEqual([]);
+      expect(result.doc.nodes.get('r')?.attrs.name).toBe(name);
+    },
+  );
+});
+
+describe('JSON paints', () => {
+  it.each([
+    { mode: 'strict' },
+    { mode: 'lenient' },
+    { mode: 'strict', dialect: 'agent' },
+    { mode: 'lenient', dialect: 'agent' },
+  ] as const)(
+    'preserves extra fields on a solid fill and image stroke (%j)',
+    (options) => {
+      const fill = [
+        {
+          paint: {
+            type: 'solid',
+            color: { r: 0, g: 0, b: 0, a: 1 },
+            stops: null,
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ];
+      const stroke = [
+        {
+          paint: {
+            type: 'image',
+            imageHash: 'image',
+            scaleMode: 'fit',
+            stops: null,
+          },
+          opacity: 1,
+          visible: true,
+          weight: { kind: 'uniform', value: 1 },
+          position: 'center',
+        },
+      ];
+      const text = `<Rect id="r" fill={${JSON.stringify(fill)}} stroke={${JSON.stringify(stroke)}} />`;
+      const result = parse(text, {
+        ...options,
+        fragment: { pageId: 'p', parentId: null },
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.doc.nodes.get('r')?.attrs).toMatchObject({ fill, stroke });
     },
   );
 });

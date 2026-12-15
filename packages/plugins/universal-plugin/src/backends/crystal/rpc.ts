@@ -147,9 +147,17 @@ export function createCrystalRpcBackend(rpc: CrystalRpc): HostBackend {
           operations,
         } as unknown as JsonValue),
       );
-      if (!response || !Array.isArray(response.warnings))
+      if (
+        !response ||
+        !Array.isArray(response.warnings) ||
+        (response.additionalWarnings !== undefined &&
+          !Array.isArray(response.additionalWarnings))
+      )
         throw invalid('workspace.applyOperations');
-      const warnings = response.warnings.map(warning);
+      const warnings = [
+        ...response.warnings,
+        ...(response.additionalWarnings ?? []),
+      ].map(warning);
       if (warnings.some((item) => item === undefined))
         throw invalid('workspace.applyOperations');
       return warnings as DegradeWarning[];

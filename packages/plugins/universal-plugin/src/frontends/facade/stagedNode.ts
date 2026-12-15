@@ -215,8 +215,10 @@ export function stagedNodeProxy<Node, HostPaint, ExportConfig>(
 export function acceptedComponentPropertyWrites(
   staged: StagedAll,
   rich: RichNodeSnapshot,
-): [string, string | boolean][] {
-  return [...staged.componentPropertyWrites()].filter(
-    ([defId, value]) => componentPropertyProblem(rich, defId, value) === null,
-  );
+): (readonly [string, string | boolean])[] {
+  return staged
+    .componentPropertyWrites()
+    .filter(
+      ([defId, value]) => componentPropertyProblem(rich, defId, value) === null,
+    );
 }

@@ -17,7 +17,6 @@ import { Unavailable } from '../../errors';
 import { assertScalarValue } from '../scalarValue';
 import { crystalConverter } from '../../convert/crystal';
 import type { DegradeSink, DegradeWarning } from '../../degrade';
-import { componentPropertyProblem } from '../../ir/componentProperty';
 import type {
   CrystalCornerRadius,
   CrystalFill,
@@ -225,7 +224,7 @@ const applyFlexChild = (
 /** A raw crystal snapshot (from {@link CrystalSurface.getNodeSnapshot}) → the neutral {@link NodeSnapshot}. */
 const toSnapshot = (
   id: NodeId,
-  s: NonNullable<ReturnType<CrystalSurface['getNodeSnapshot']>>,
+  s: NonNullable<Awaited<ReturnType<CrystalSurface['getNodeSnapshot']>>>,
 ): NodeSnapshot => ({
   id,
   kind: s.type,
@@ -261,10 +260,9 @@ const toNeutralFill = (f: CrystalFill): Paint => {
 /**
  * A raw {@link CrystalRichNode} → the neutral {@link RichNodeSnapshot}. Fills /
  * strokes / effects route through the host→neutral converters, so an unmappable
- * host paint / gradient stroke / effect, or a crystal-only node blend mode, throws a
- * typed {@link Unavailable} at the READ boundary, never a silent drop. A program fill / stroke / effect has no
- * neutral form, so it is omitted from the snapshot with a `programItem`
- * {@link DegradeWarning} instead of failing the whole read.
+ * host paint / gradient stroke / effect throws a typed {@link Unavailable}.
+ * Crystal-only blend modes throw when the blend mode is read. Program items
+ * are omitted from the snapshot with a `programItem` {@link DegradeWarning}.
  */
 export const crystalRichNodeToNeutral = (
   g: CrystalRichNode,
@@ -298,10 +296,7 @@ export const crystalRichNodeToNeutral = (
     omitted(e, 'effect');
     return false;
   });
-  // crystal's own `linear-dodge` / `linear-burn` have no neutral form, and the
-  // write path refuses them, so reading one is an `Unavailable` too.
   const blendMode = g.blendMode;
-  assertNeutralBlendMode('crystal', blendMode);
   return {
     id: nodeId(g.id),
     kind: g.type,
@@ -318,7 +313,10 @@ export const crystalRichNodeToNeutral = (
     strokes: strokes.map((s) => crystalConverter.strokeToNeutral(s)),
     cornerRadius: toNeutralCorner(g.cornerRadius),
     effects: effects.map((e) => crystalConverter.effectToNeutral(e)),
-    blendMode,
+    get blendMode() {
+      assertNeutralBlendMode('crystal', blendMode);
+      return blendMode;
+    },
     parentId: g.parentId === null ? null : nodeId(g.parentId),
     childrenIds: g.childrenIds.map((id) => nodeId(id)),
     ...(g.characters !== undefined ? { characters: g.characters } : {}),
@@ -356,43 +354,39 @@ export function crystalAdapter(
    * in one stream, or an existing instance re-configured, both land the same way.
    * A write the instance cannot take (a property its component lacks, a value of
    * the wrong type, a layer that is not an instance) is skipped with a
-   * `componentProperty` degrade, judged against the node's rich read before the
-   * call and by the host's own refusal after it, so the rest of the action lands.
+   * `componentProperty` degrade when the host reports a known property refusal.
    */
   const drainComponentProperties = async (
     ref: NodeId,
     id: string,
     handle: CrystalHandle,
   ): Promise<DegradeWarning[]> => {
-    if (!handle.componentProperties) return [];
     const skipped: DegradeWarning[] = [];
-    const skip = (
-      defId: string,
-      value: string | boolean,
-      reason: string,
-    ): void => {
+    for (const [defId, value] of handle.componentProperties ?? []) {
+      const { ok, error } = await surface.setInstanceProperty({
+        nodeId: id,
+        defId,
+        value,
+      });
+      if (ok) continue;
+      if (
+        error?.code !== 'invalid-instance-property' &&
+        error?.code !== 'not-instance'
+      ) {
+        throw new Unavailable(
+          'flush',
+          'crystal',
+          error?.message ?? 'setInstanceProperty failed',
+        );
+      }
       skipped.push({
         field: 'componentProperty',
-        reason,
+        reason: error.message,
         from: { defId, value },
         to: null,
         host: 'crystal',
         ref,
       });
-    };
-    const current =
-      handle.refKind === 'existing' ? await surface.getNodeRich(id) : null;
-    for (const [defId, value] of Object.entries(handle.componentProperties)) {
-      const problem = current
-        ? componentPropertyProblem(current, defId, value)
-        : null;
-      if (problem) {
-        skip(defId, value, problem);
-        continue;
-      }
-      const r = await surface.setInstanceProperty({ nodeId: id, defId, value });
-      if (!r.ok)
-        skip(defId, value, r.error?.message ?? 'setInstanceProperty failed');
     }
     return skipped;
   };
@@ -571,9 +565,8 @@ export function crystalAdapter(
     setComponentProperty: (handle, defId, value) => {
       // Buffer the DESIGN component-property write: flush drains it through
       // `surface.setInstanceProperty` (NOT `updateComponent`; see the ECS-bag
-      // naming-collision note on CrystalHandle.componentProperties). crystal has the
-      // native typed model, so this never degrades.
-      (handle.componentProperties ??= {})[defId] = value;
+      // naming-collision note on CrystalHandle.componentProperties).
+      (handle.componentProperties ??= []).push([defId, value]);
       return [];
     },
     remove: (handle) => {
@@ -670,7 +663,7 @@ export function crystalAdapter(
 
     // --- reads + identity ---
     resolveExisting: async (id) => {
-      const s = surface.getNodeSnapshot(String(id));
+      const s = await surface.getNodeSnapshot(String(id));
       if (s === null) return null;
       // A pre-hydrated external ref: real id known from the start, components buffer empty.
       return {
@@ -683,12 +676,13 @@ export function crystalAdapter(
     hydrate: async (ids) => {
       const out = new Map<NodeId, NodeSnapshot>();
       for (const id of ids) {
-        const s = surface.getNodeSnapshot(String(id));
+        const s = await surface.getNodeSnapshot(String(id));
         if (s) out.set(id, toSnapshot(id, s));
       }
       return out;
     },
-    selection: async () => surface.getSelection().map((id) => nodeId(id)),
+    selection: async () =>
+      (await surface.getSelection()).map((id) => nodeId(id)),
     newId: () => nodeId(`crystal-tmp-${++counter}`),
 
     // --- rich read port (R1): map CrystalRichNode → RichNodeSnapshot via the converters ---
