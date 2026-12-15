@@ -146,6 +146,44 @@ describe('moveNode follow-ups', () => {
     expect(graph.getNode('carried')!.parentId).toBeNull();
   });
 
+  it.each([
+    { dropIndex: 2, siblingParent: null },
+    { dropIndex: 3, siblingParent: 'section' },
+  ])(
+    'absorbs overlapping siblings only when a selected run changes placement (%j)',
+    async ({ dropIndex, siblingParent }) => {
+      graph.addNode({
+        ...createTestNode('section', {
+          transform: { x: 0, y: 0, width: 300, height: 300 },
+        }),
+        id: 'section',
+      });
+      for (const id of ['carried', 'sibling']) {
+        graph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 35, y: 35, width: 25, height: 25 },
+          }),
+          id,
+        });
+      }
+
+      const result = await _moveSelection({
+        nodeIds: ['section', 'carried'],
+        anchorId: 'section',
+        targetParentId: null,
+        dropIndex,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(graph.getRootIds()).toEqual(
+        siblingParent
+          ? ['section', 'carried']
+          : ['section', 'carried', 'sibling'],
+      );
+      expect(graph.getNode('sibling')?.parentId).toBe(siblingParent);
+    },
+  );
+
   it('prunes a group left empty by the move', async () => {
     graph.addNode({ ...createTestNode('group'), id: 'group' });
     graph.addNode({ ...createTestNode('rect'), id: 'only' }, 'group');

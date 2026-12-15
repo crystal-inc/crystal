@@ -12,7 +12,6 @@ import { canAcceptChildInGraph } from '@repo/engine/nodes';
 import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { SceneGeometryProjection } from '@repo/renderer';
-import { isLayerDropNoOp } from '@/features/editor/core/utils/layerDropIndex';
 import { settleAfterReparent } from './settleAfterReparent';
 
 /**
@@ -65,13 +64,10 @@ export async function _moveNode(
   }
 
   const oldParentId = node.parentId;
-  let absorbSections = true;
-  if (node.type === 'section' && oldParentId === input.newParentId) {
-    const siblings = graph.getChildIds(oldParentId);
-    // The move primitive treats an omitted or oversized index as append.
-    const index = Math.min(input.index ?? siblings.length, siblings.length);
-    absorbSections = !isLayerDropNoOp(siblings, input.nodeId, index);
-  }
+  const previousTargetSiblings =
+    node.type === 'section' && oldParentId === input.newParentId
+      ? graph.getChildIds(oldParentId)
+      : undefined;
   moveNodePreservingWorldPosition(
     graph,
     input.nodeId,
@@ -84,7 +80,7 @@ export async function _moveNode(
       movedIds: [input.nodeId],
       oldParentIds: [oldParentId],
       targetParentId: input.newParentId,
-      absorbSections,
+      previousTargetSiblings,
     },
     projection,
   );

@@ -72,7 +72,12 @@ export async function _moveSelection(
   }
   settleAfterReparent(
     graph,
-    { movedIds: ordered, oldParentIds, targetParentId: input.targetParentId },
+    {
+      movedIds: ordered,
+      oldParentIds,
+      targetParentId: input.targetParentId,
+      previousTargetSiblings: targetSiblings,
+    },
     projection,
   );
   return { ok: true };
