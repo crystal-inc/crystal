@@ -169,6 +169,8 @@ export {
   DEFAULT_FONT_WEIGHT,
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
+  applyLeafFontMark,
+  createDefaultLeafFontTuple,
   resolveLeafFontTuple,
 } from './text/fontDefaults';
 export {
@@ -191,6 +193,7 @@ export {
 export {
   identifyTextFills,
   resolveTextRunFills,
+  resolveTextFillMark,
   readTextRangeFills,
   readTextFillRuns,
   replaceTextRangeFills,

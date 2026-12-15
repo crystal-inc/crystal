@@ -16,10 +16,8 @@ import type {
   CandidateRenderRootSelectionV1,
 } from './candidateRenderContracts';
 import {
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_WEIGHT,
-  DEFAULT_ITALIC,
-  resolveLeafFontTuple,
+  applyLeafFontMark,
+  createDefaultLeafFontTuple,
 } from '@repo/engine/nodes';
 import { findReferences, forEachSource } from '@repo/engine/tokens';
 import { referencedProgramIds } from '@repo/engine/programs';
@@ -163,15 +161,14 @@ function scanTextFonts(
 ): void {
   if (!isRecord(value)) return;
   if (value.type === 'text') {
-    const marks = Array.isArray(value.marks)
-      ? value.marks.filter(isRecord)
-      : undefined;
-    const { family, weight, italic } = resolveLeafFontTuple(
-      marks as Parameters<typeof resolveLeafFontTuple>[0],
-      DEFAULT_FONT_FAMILY,
-      DEFAULT_FONT_WEIGHT,
-      DEFAULT_ITALIC,
-    );
+    const font = createDefaultLeafFontTuple();
+    if (Array.isArray(value.marks)) {
+      for (const mark of value.marks) {
+        if (isRecord(mark) && isRecord(mark.attrs))
+          applyLeafFontMark(font, mark.type, mark.attrs.value);
+      }
+    }
+    const { family, weight, italic } = font;
     const style: SceneFontKeyV1['style'] = italic ? 'italic' : 'normal';
     addFontReference(references, { family, weight, style }, nodeId);
     return;

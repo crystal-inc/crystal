@@ -33,4 +33,20 @@ describe('extractRuns font tuple', () => {
       fontStyle: 'normal',
     });
   });
+
+  it('reads each font mark value once while collecting run style', () => {
+    let reads = 0;
+    const result = run([
+      {
+        type: 'fontFamily',
+        get attrs() {
+          reads += 1;
+          return { value: 'Roboto' };
+        },
+      },
+      { type: 'fontSize', attrs: { value: 24 } },
+    ]);
+    expect(result).toMatchObject({ fontFamily: 'Roboto', fontSize: 24 });
+    expect(reads).toBe(1);
+  });
 });

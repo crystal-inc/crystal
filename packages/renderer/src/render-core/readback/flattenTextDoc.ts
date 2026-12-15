@@ -1,11 +1,9 @@
 import * as Y from 'yjs';
 import {
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_ITALIC,
-  DEFAULT_FONT_WEIGHT,
+  applyLeafFontMark,
+  createDefaultLeafFontTuple,
   textFragmentToPmJson,
-  resolveLeafFontTuple,
-  resolveTextRunFills,
+  resolveTextFillMark,
 } from '@repo/engine/nodes';
 import type { BaseNode, TextComponent } from '@repo/engine/nodes';
 import { cssToRgba, isProgramPaint, type Fill, type RGBA } from '@repo/paint';
@@ -318,12 +316,7 @@ function resolveMarks(
   marks: PmNode['marks'],
   defaultFills: readonly Fill[] = [],
 ): ResolvedMarks {
-  const { family, weight, italic } = resolveLeafFontTuple(
-    marks,
-    DEFAULT_FONT_FAMILY,
-    DEFAULT_FONT_WEIGHT,
-    DEFAULT_ITALIC,
-  );
+  const font = createDefaultLeafFontTuple();
   let fontSize = 16;
   let lineHeight: { value: number; unit: FlatTextSpan['lineHeightUnit'] } = {
     value: 0,
@@ -342,10 +335,19 @@ function resolveMarks(
   let decorationColor: FlatTextSpan['decorationColor'] = null;
   let decorationThickness: FlatTextSpan['decorationThickness'] = null;
   let decorationOffset: FlatTextSpan['decorationOffset'] = null;
+  let fillsMark: NonNullable<PmNode['marks']>[number] | undefined;
 
   for (const mark of marks ?? []) {
     const value = mark.attrs?.value;
     switch (mark.type) {
+      case 'fontFamily':
+      case 'fontWeight':
+      case 'fontStyle':
+        applyLeafFontMark(font, mark.type, value);
+        break;
+      case 'fills':
+        fillsMark ??= mark;
+        break;
       case 'fontSize':
         if (typeof value === 'number') fontSize = value;
         break;
@@ -382,6 +384,7 @@ function resolveMarks(
     }
   }
 
+  const { family, weight, italic } = font;
   return {
     family,
     weight,
@@ -389,7 +392,7 @@ function resolveMarks(
     span: {
       fontSize,
       fontWeight: weight,
-      fills: withoutProgramFills(resolveTextRunFills(marks, defaultFills)),
+      fills: withoutProgramFills(resolveTextFillMark(fillsMark, defaultFills)),
       letterSpacing: letterSpacing.value,
       letterSpacingUnit: letterSpacing.unit,
       lineHeight: lineHeight.value,
