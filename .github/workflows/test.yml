@@ -184,20 +184,15 @@ jobs:
           name: render-core-wasm
           path: packages/render-core/dist
 
-      # check-types and lint of TypeScript packages pull in render-core's cargo
-      # check and clippy. Install its toolchain once, before turbo runs both in
-      # parallel and each tries to download it.
-      - name: Install the render-core Rust toolchain
-        working-directory: packages/render-core
-        run: rustup toolchain install
-
       - name: Typecheck and lint affected packages
         env:
           PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
           mapfile -t filters < <(jq -r '.[] | select(. != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
+          # --only: a package's check-types and lint need no task of its
+          # dependencies, and render-core's are cargo, run by its own job.
           if [ "${#filters[@]}" -gt 0 ]; then
-            pnpm turbo run check-types lint "${filters[@]}" --continue
+            pnpm turbo run check-types lint "${filters[@]}" --continue --only
           fi
 
       # Product is tested sharded in its own job, native on macOS, render-core's
