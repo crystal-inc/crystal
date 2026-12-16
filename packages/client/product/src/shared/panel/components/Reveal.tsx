@@ -35,6 +35,8 @@ interface PanelRevealProps {
   immediate?: boolean;
   size: number;
   reveal?: PanelRevealMotion;
+  /** Space outside the left edge for a shadow, without widening the panel. */
+  leftShadowSpace?: number;
   as?: 'section' | 'nav';
   id?: string;
   'aria-label': string;
@@ -50,6 +52,7 @@ export function PanelReveal({
   immediate = false,
   size,
   reveal,
+  leftShadowSpace = 0,
   as = 'section',
   children,
   handle,
@@ -95,7 +98,10 @@ export function PanelReveal({
       transition={transition}
       style={trackStyle}
     >
-      <div className='absolute inset-0 overflow-hidden'>
+      <div
+        className='absolute inset-0 overflow-hidden'
+        style={{ left: -leftShadowSpace, paddingLeft: leftShadowSpace }}
+      >
         <AnimatePresence initial={false}>
           {open ? (
             <motion.div

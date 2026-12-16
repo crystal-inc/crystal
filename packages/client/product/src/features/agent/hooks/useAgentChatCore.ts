@@ -79,6 +79,7 @@ export interface UseAgentChatInput {
   readonly draftModelId: string | null;
   readonly initialDraft?: string;
   readonly initialError?: string | null;
+  onSessionCreated?(sessionId: string): void;
   onOpenSession(sessionId: string): void;
   onNewChat(modelId: string | null): void;
 }
@@ -339,6 +340,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             model,
             text: trimmed,
             editorContext: context,
+            ...(input.onSessionCreated && {
+              onSessionCreated: input.onSessionCreated,
+            }),
             ...(selectedAttachments.length
               ? { attachments: selectedAttachments }
               : {}),

@@ -43,6 +43,7 @@ export async function startAgentChat(
     text: string;
     editorContext: AgentEditorContext;
     attachments?: readonly AiAttachmentRef[];
+    onSessionCreated?(sessionId: string): void;
   }>,
   launch = captureAgentChatLaunch(service, input.documentId),
 ): Promise<Readonly<{ sessionId: string; turnId: string }>> {
@@ -50,6 +51,7 @@ export async function startAgentChat(
     documentId: input.documentId,
     model: input.model,
   });
+  input.onSessionCreated?.(session.sessionId);
   const { turnId } = await launch.sendMessage({
     documentId: input.documentId,
     sessionId: session.sessionId,

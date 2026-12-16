@@ -207,13 +207,31 @@ describe('editor work space', () => {
     expect(mark()).toBeTruthy();
   });
 
-  it('auto-opens the toolbar prompt on an empty canvas opened directly', async () => {
+  it('dismisses the empty page prompt when opening Agents, only for that page', async () => {
     pageView.current.pages[0]!.emptyCanvasIntroPending = true;
-    await renderEditor();
+    const { user, rerender } = await renderEditor();
+    const prompt = () =>
+      screen.queryByRole('textbox', { name: 'Toolbar AI prompt' });
+    const agents = screen.getByRole('button', { name: 'Agents' });
+    expect(prompt()).toBeTruthy();
 
-    expect(
-      screen.getByRole('textbox', { name: 'Toolbar AI prompt' }),
-    ).toBeTruthy();
+    await user.click(agents);
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
+    expect(prompt()).toBeNull();
+    await user.click(agents);
+    expect(prompt()).toBeNull();
+
+    pageView.current.pages.push({
+      id: 'page-2',
+      name: 'Page 2',
+      emptyCanvasIntroPending: true,
+    });
+    pageView.current.activePageId = 'page-2';
+    rerender(<TestEditor />);
+    expect(prompt()).toBeTruthy();
+    pageView.current.activePageId = 'page-1';
+    rerender(<TestEditor />);
+    expect(prompt()).toBeNull();
   });
 
   it('hands off the dashboard prompt without auto-opening the toolbar prompt on its page', async () => {
