@@ -353,8 +353,11 @@ jobs:
         with:
           workspaces: apps/native/src-tauri
 
-      - name: Generate the third-party notices the app bundles
-        run: pnpm --filter native prepare:third-party-licenses
+      # The bundle maps these generated resources, so tauri-build requires them
+      # to exist; checking and testing never read them.
+      - name: Stand in for the generated bundle resources
+        working-directory: apps/native/src-tauri
+        run: mkdir -p resources/local-ai && touch resources/THIRD_PARTY_LICENSES
 
       - name: Check the native app
         run: cargo check --manifest-path apps/native/src-tauri/Cargo.toml --locked --lib --tests
