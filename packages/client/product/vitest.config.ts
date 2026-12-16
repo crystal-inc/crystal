@@ -2,6 +2,7 @@ import {
   documentPreviewAssets,
   documentPreviewDependencies,
   documentPreviewPrebundle,
+  documentPreviewRuntimes,
   documentPreviewSharedData,
 } from './scripts/document-preview-assets.ts';
 import { defineConfig } from 'vitest/config';
@@ -29,7 +30,8 @@ export default defineConfig({
       '@engine-test': resolve(__dirname, '../../engine/__tests__'),
     },
   },
-  plugins: [react()],
+  // Tests parse with the installed parsers, never the CDN copies the apps fetch.
+  plugins: [react(), documentPreviewRuntimes({ source: 'local' })],
   test: {
     // The same budget for every project. DOM tests render React and drive
     // user-event, so they are the slower ones, and a busy machine running the
