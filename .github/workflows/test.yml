@@ -362,5 +362,7 @@ jobs:
       - name: Check the native app
         run: cargo check --manifest-path apps/native/src-tauri/Cargo.toml --locked --lib --tests
 
+      # vitest directly: the WASM build is restored or built above, and the
+      # package's pretest would fingerprint it with emcc, absent on a cache hit.
       - name: Test the native app
-        run: pnpm turbo run test --filter=native
+        run: pnpm --filter native exec vitest run
