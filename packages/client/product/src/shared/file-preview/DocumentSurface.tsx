@@ -1,5 +1,6 @@
 import { useMountEffect } from '@repo/shared/react';
-import { useRef, useState, type ReactNode } from 'react';
+import { createContext, use, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { createPreviewStage, type PreviewFlow } from './previewStage';
 import { bindPreviewViewportInput } from './previewViewportInput';
 import { FilePreviewToolbar } from './FilePreviewToolbar';
@@ -31,6 +32,39 @@ export function FailedPreview({
     onError?.(error);
   });
   return null;
+}
+
+/** The box the document viewport, and the status layer over it, occupy in the preview. */
+const VIEWPORT_BOX = 'absolute inset-x-4 bottom-4 top-14';
+
+/** The surface's layer over its viewport, outside the zoomed and scrolled stage. */
+const PreviewStatusLayer = createContext<HTMLElement | null>(null);
+
+/**
+ * What a document preview says while it loads, centred in the visible viewport wherever it is
+ * rendered: a renderer's own loading slot may sit inside a tall, still hidden document.
+ */
+export function PreviewLoadingStatus() {
+  const layer = use(PreviewStatusLayer);
+  return layer
+    ? createPortal(
+        <p role='status' className='text-label text-white/70'>
+          Loading preview…
+        </p>,
+        layer,
+      )
+    : null;
+}
+
+/** A document preview whose renderer or bytes are not ready yet. */
+export function LoadingPreview({
+  onClose,
+}: Pick<DocumentRendererProps, 'onClose'>) {
+  return (
+    <DocumentSurface onClose={onClose}>
+      <PreviewLoadingStatus />
+    </DocumentSurface>
+  );
 }
 
 export function DocumentSurface({
@@ -83,6 +117,7 @@ export function DocumentSurface({
       stage.current = null;
     };
   });
+  const [statusLayer, setStatusLayer] = useState<HTMLElement | null>(null);
   return (
     <div
       className='size-full'
@@ -122,30 +157,36 @@ export function DocumentSurface({
         role='group'
         aria-label='Document viewport'
         style={rendererZoom ? undefined : { scrollbarGutter: 'stable' }}
-        className={`absolute inset-x-4 bottom-4 top-14 overscroll-contain rounded-xl text-white ${rendererZoom ? 'overflow-hidden' : 'overflow-auto'}`}
+        className={`${VIEWPORT_BOX} overscroll-contain rounded-xl text-white ${rendererZoom ? 'overflow-hidden' : 'overflow-auto'}`}
       >
-        {rendererZoom ? (
-          children
-        ) : (
-          <div
-            ref={extent}
-            data-preview-background
-            style={{ position: 'relative', overflow: 'clip' }}
-          >
+        <PreviewStatusLayer value={statusLayer}>
+          {rendererZoom ? (
+            children
+          ) : (
             <div
-              ref={content}
-              data-preview-content={contentSelector ? undefined : true}
-              data-preview-background={contentSelector ? true : undefined}
-              style={{
-                position: 'absolute',
-                transformOrigin: '0 0',
-              }}
+              ref={extent}
+              data-preview-background
+              style={{ position: 'relative', overflow: 'clip' }}
             >
-              {children}
+              <div
+                ref={content}
+                data-preview-content={contentSelector ? undefined : true}
+                data-preview-background={contentSelector ? true : undefined}
+                style={{
+                  position: 'absolute',
+                  transformOrigin: '0 0',
+                }}
+              >
+                {children}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </PreviewStatusLayer>
       </div>
+      <div
+        ref={setStatusLayer}
+        className={`${VIEWPORT_BOX} pointer-events-none flex items-center justify-center`}
+      />
     </div>
   );
 }
