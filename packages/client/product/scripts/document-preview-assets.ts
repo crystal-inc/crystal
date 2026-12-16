@@ -250,3 +250,31 @@ export function documentPreviewRuntimes({
     },
   };
 }
+
+/**
+ * The spreadsheet viewer starts its worker from a file URL, so the worker can load chunks beside
+ * it: split it even where the app keeps its Blob-inlined workers whole (native). Its fonts and
+ * chart engine then stay separate chunks shared with the page, loaded only by a sheet that uses
+ * them, instead of being inlined into the worker.
+ */
+export function documentPreviewSplitWorkers(): Plugin {
+  let split = false;
+  return {
+    name: 'crystal-document-preview-split-workers',
+    options({ input }) {
+      const entries =
+        typeof input === 'string'
+          ? [input]
+          : Array.isArray(input)
+            ? input
+            : Object.values(input ?? {});
+      split = entries.some((entry) =>
+        /\/@extend-ai\/react-xlsx\/dist\/xlsx-worker\.js$/.test(entry),
+      );
+      return null;
+    },
+    outputOptions(output) {
+      return split ? { ...output, codeSplitting: true } : null;
+    },
+  };
+}
