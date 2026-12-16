@@ -6,6 +6,7 @@ import {
 } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import { markProjectedScene } from '../../core/committedSceneGraph';
 
 /**
  * A read-only `SceneGraphLike` whose nodes come back CHANGED, built from the
@@ -67,7 +68,7 @@ export function projectedSceneGraph(
     return descendants;
   };
 
-  return Object.assign(Object.create(graph) as SceneGraphLike, {
+  const view = Object.assign(Object.create(graph) as SceneGraphLike, {
     // A projection may hide nodes. Its backing graph's count is only valid
     // when the projection explicitly preserves membership.
     getNodeCount: () => undefined,
@@ -93,4 +94,6 @@ export function projectedSceneGraph(
           }),
         )),
   });
+  markProjectedScene(view, graph);
+  return view;
 }

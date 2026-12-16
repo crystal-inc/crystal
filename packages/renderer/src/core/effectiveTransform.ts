@@ -13,6 +13,7 @@
  * local. The decoder below is the one inverse used by selection chrome and the
  * render-core modifier bridge.
  */
+import { committedSceneGraph } from './committedSceneGraph';
 import {
   IDENTITY_AFFINE,
   concatAffine,
@@ -182,6 +183,32 @@ export function decodeHybridTransformOverride(
   };
 }
 
+/**
+ * The committed scene box-gesture transport is encoded against, under any
+ * projected view of it. A parent placed by private derived geometry (Auto
+ * Layout) is drawn elsewhere than committed, so the drawn view cannot decode.
+ */
+export function transportSceneGraph(
+  graph: SceneGraphLike,
+  nodeId: string,
+): SceneGraphLike {
+  const committed = committedSceneGraph(graph);
+  return committed.getNode(nodeId) ? committed : graph;
+}
+
+/** The parent offset the transport adds to a target local x/y. Encoder and
+ * every decoder read it here, so the two sides cannot disagree. */
+export function transportParentOffset(
+  graph: SceneGraphLike,
+  nodeId: string,
+): Point {
+  const committed = transportSceneGraph(graph, nodeId);
+  return getParentWorldOffset(
+    committed,
+    committed.getNode(nodeId)?.parentId ?? null,
+  );
+}
+
 /** Decode a drag's world box origin through a previously inverted parent.
  * Shared by the frame decoder and compiled expression readouts; preserving
  * the centre operation order also preserves equality at floating boundaries.
@@ -231,13 +258,14 @@ export function resolveEffectiveLocalTransform(
   ) {
     local = { ...local, ...override };
   } else if (presence && override && isBoxTransformGesture(presence.kind)) {
+    const committed = transportSceneGraph(graph, nodeId);
     local =
       decodeHybridTransformOverride(
         presence.kind,
         override,
         node.components.transform,
-        worldTransformCache.get(graph, nodeId),
-        getParentWorldOffset(graph, node.parentId),
+        worldTransformCache.get(committed, nodeId),
+        transportParentOffset(committed, nodeId),
       ) ?? node.components.transform;
   } else if (presence?.kind === 'drag' && override) {
     const committedWorld = worldTransformCache.get(graph, nodeId);
