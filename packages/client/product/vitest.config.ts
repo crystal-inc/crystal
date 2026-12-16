@@ -2,6 +2,7 @@ import {
   documentPreviewAssets,
   documentPreviewDependencies,
   documentPreviewPrebundle,
+  documentPreviewSharedData,
 } from './scripts/document-preview-assets.ts';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
@@ -99,7 +100,7 @@ export default defineConfig({
         },
       },
       {
-        plugins: [documentPreviewAssets()],
+        plugins: [documentPreviewAssets(), documentPreviewSharedData()],
         worker: { format: 'es' },
         test: {
           name: 'accessibility-browser',

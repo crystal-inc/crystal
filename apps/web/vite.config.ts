@@ -2,6 +2,7 @@ import {
   documentPreviewAssets,
   documentPreviewDependencies,
   documentPreviewPrebundle,
+  documentPreviewSharedData,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
@@ -66,6 +67,7 @@ export default defineConfig({
     watchWorkspaceSourcesPlugin(resolve(__dirname, '../..')),
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),
+    documentPreviewSharedData(),
     benchWorkspaceFilesPlugin(),
     devClientCatalogEnvPlugin(),
     e2eBuildFlagPlugin(),
@@ -84,6 +86,7 @@ export default defineConfig({
   // Module workers (the page preview worker's); they may split chunks.
   worker: {
     format: 'es',
+    plugins: () => [documentPreviewSharedData()],
     rolldownOptions: { output: { assetFileNames: buildAssetFileNames } },
   },
   build: {

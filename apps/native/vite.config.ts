@@ -2,6 +2,7 @@ import {
   documentPreviewAssets,
   documentPreviewDependencies,
   documentPreviewPrebundle,
+  documentPreviewSharedData,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
 import { agentFunctionTimings } from './scripts/dev/agentFunctionTimings';
 import { agentCanvasCapture } from './scripts/dev/agentCanvasCapture';
@@ -116,6 +117,7 @@ export default defineConfig({
     agentCanvasCapture(),
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),
+    documentPreviewSharedData(),
     benchWorkspaceFilesPlugin(),
     browserPreviewEnvPlugin(),
     {
@@ -141,6 +143,7 @@ export default defineConfig({
   // a dependency's dynamic import (a Node-only branch, an on-demand module) is inlined.
   worker: {
     format: 'es',
+    plugins: () => [documentPreviewSharedData()],
     rolldownOptions: {
       output: { codeSplitting: false, assetFileNames: buildAssetFileNames },
     },
