@@ -13,7 +13,7 @@
  * local. The decoder below is the one inverse used by selection chrome and the
  * render-core modifier bridge.
  */
-import { committedSceneGraph } from './committedSceneGraph';
+import { committedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 import {
   IDENTITY_AFFINE,
   concatAffine,

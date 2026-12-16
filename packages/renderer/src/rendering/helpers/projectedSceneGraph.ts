@@ -6,7 +6,18 @@ import {
 } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { markProjectedScene } from '../../core/committedSceneGraph';
+
+/** Each projected view's source graph, kept exactly as long as the view. */
+const sources = new WeakMap<SceneGraphLike, SceneGraphLike>();
+
+/** The committed graph under a chain of projected views (LocalScene, Presence,
+ * previews): what a gesture encoded its transport against. */
+export function committedSceneGraph(graph: SceneGraphLike): SceneGraphLike {
+  let current = graph;
+  for (let next = sources.get(current); next; next = sources.get(current))
+    current = next;
+  return current;
+}
 
 /**
  * A read-only `SceneGraphLike` whose nodes come back CHANGED, built from the
@@ -94,6 +105,6 @@ export function projectedSceneGraph(
           }),
         )),
   });
-  markProjectedScene(view, graph);
+  sources.set(view, graph);
   return view;
 }
