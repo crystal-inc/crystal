@@ -129,7 +129,7 @@ afterEach(() => {
 });
 
 describe('ProductApp behind the auth boundary', () => {
-  it('shows the new account questionnaire before product, with discovery second, and opens product after completion', async () => {
+  it('shows the new account questionnaire before product, with discovery second and usage data last, and opens product after completion', async () => {
     const pending = (currentStep: OnboardingStep, revision: number) => ({
       status: 'pending' as const,
       version: 1,
@@ -156,6 +156,12 @@ describe('ProductApp behind the auth boundary', () => {
     expect(accountRpc.complete).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Skip' }));
+    // The usage-data question is the last step (#653): product opens after it.
+    await screen.findByRole('heading', { name: 'Build Crystal with us' });
+    expect(screen.queryByRole('region', { name: 'Recents' })).toBeNull();
+    expect(accountRpc.complete).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
     expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
     expect(accountRpc.complete).toHaveBeenCalledTimes(1);
     expect(accountRpc.complete).toHaveBeenCalledWith({
