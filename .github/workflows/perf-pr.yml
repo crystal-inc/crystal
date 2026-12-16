@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 # The work counters run on every ready pull request that touches the code they
-# measure (paused until the repository is public: remove `false &&` to enable).
+# measure.
 # The paired timing run stays opt-in through the perf-timing label.
 jobs:
   bench:
@@ -36,7 +36,6 @@ jobs:
       pull-requests: write
     # Label events repeat the counters only when lifting the explicit opt-out.
     if: >-
-      false &&
       github.event.pull_request.draft == false &&
       !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
       (
@@ -110,9 +109,8 @@ jobs:
           pnpm --filter @repo/crystal-format exec vitest run __tests__/model/attrs.test.ts
           pnpm --filter @repo/renderer exec vitest run __tests__/render-core/RenderCoreCanvasEngine.test.ts -t 'reflows a ready font'
 
-      # crystal is private: an unauthenticated fetch fails every run. A 404
-      # from the refs API means "not recorded yet" (normal); any other
-      # failure is real and must not collapse into that same signal.
+      # A 404 from the refs API means "not recorded yet" (normal); any
+      # other failure is real and must not collapse into that same signal.
       - name: Fetch baseline branch
         id: baseline_fetch
         if: steps.scope.outputs.run == 'true'

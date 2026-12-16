@@ -30,11 +30,9 @@ env:
   ENSURE_LINKS_ALLOW_UNINITIALIZED: .private/crystal-server
   EMSDK_VERSION: 6.0.1
 
-# Paused until the repository is public. To enable, remove `false &&` from each
-# job's condition below.
 jobs:
   scope:
-    if: false && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -113,7 +111,7 @@ jobs:
   # once per source state and cached, since emscripten Skia takes minutes.
   wasm:
     needs: scope
-    if: false && needs.scope.outputs.packages != '[]'
+    if: needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -158,7 +156,7 @@ jobs:
 
   typescript:
     needs: [scope, wasm]
-    if: false && needs.scope.outputs.packages != '[]'
+    if: needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -214,7 +212,7 @@ jobs:
 
   product:
     needs: [scope, wasm]
-    if: false && needs.scope.outputs.product == 'true'
+    if: needs.scope.outputs.product == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -256,7 +254,7 @@ jobs:
 
   render-core:
     needs: scope
-    if: false && needs.scope.outputs.render_core == 'true'
+    if: needs.scope.outputs.render_core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -284,7 +282,7 @@ jobs:
 
   plugin-runtime:
     needs: scope
-    if: false && needs.scope.outputs.plugin_runtime == 'true'
+    if: needs.scope.outputs.plugin_runtime == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -304,7 +302,7 @@ jobs:
 
   native:
     needs: scope
-    if: false && (needs.scope.outputs.native == 'true' || contains(fromJSON(needs.scope.outputs.packages), 'native'))
+    if: needs.scope.outputs.native == 'true' || contains(fromJSON(needs.scope.outputs.packages), 'native')
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
