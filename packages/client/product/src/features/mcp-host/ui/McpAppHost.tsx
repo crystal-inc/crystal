@@ -8,7 +8,7 @@ import {
 import { createCacheScope, devTrace } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { useAuthServices } from '@/features/auth/core/authServices';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog/context/WorkspaceCatalogContext';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { useOptionalProductRuntimeContext } from '@/features/product-access/ProductAccessProvider';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
