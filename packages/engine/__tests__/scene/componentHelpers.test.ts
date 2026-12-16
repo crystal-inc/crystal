@@ -13,7 +13,6 @@ import {
   deepCloneSubtree,
   deepCloneForest,
   isInsideComponent,
-  isValidInstanceParent,
   resolveChildrenIds,
 } from '../../src/scene/componentHelpers';
 
@@ -171,25 +170,6 @@ describe('isInsideComponent', () => {
     expect(isInsideComponent(graph, component.id)).toBe(false);
     expect(isInsideComponent(graph, child.id)).toBe(true);
     expect(isInsideComponent(graph, nested.id)).toBe(true);
-  });
-});
-
-describe('isValidInstanceParent', () => {
-  it('rejects a plain frame nested inside a component', () => {
-    const g = createStandaloneSceneGraph();
-    const component = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(component);
-    g.updateComponent(component.id, 'componentVariant', { coordinates: {} });
-    const nestedFrame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(nestedFrame, component.id);
-
-    expect(isValidInstanceParent(nestedFrame, (id) => g.getNode(id))).toBe(
-      false,
-    );
   });
 });
 

@@ -119,7 +119,7 @@ fn truncation_inside_a_section_is_truncated() {
         OP_UPSERT,
         (UPSERT_CORE_SIZE + sections.len() - 4) as u32,
     );
-    short.extend_from_slice(&core_bytes(&spec));
+    short.extend_from_slice(&spec.bytes());
     short.extend_from_slice(&sections[..sections.len() - 4]);
     assert_eq!(
         apply_delta_v2(&mut ShapesPool::new(), &short),
@@ -141,7 +141,7 @@ fn body_len_disagreeing_with_parsed_length_is_mismatch() {
         OP_UPSERT,
         (UPSERT_CORE_SIZE + sections.len() + 4) as u32,
     );
-    buf.extend_from_slice(&core_bytes(&spec));
+    buf.extend_from_slice(&spec.bytes());
     buf.extend_from_slice(&sections);
     buf.extend_from_slice(&[0u8; 4]); // the over-declared slack
     assert_eq!(

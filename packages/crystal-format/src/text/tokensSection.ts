@@ -9,7 +9,14 @@ import type {
   CrystalToken,
   CrystalTokenSet,
 } from '../model/types';
-import { inertJson, printAttrValue } from './values';
+import { inertJson, printAttrValue, type TextDialect } from './values';
+import {
+  NESTED_RULE,
+  printCompositeToken,
+  readBoxShadow,
+  readTypographyRule,
+  ruleEnd,
+} from './agentDialect/compositeTokens';
 
 /** Every Token type the engine's registry defines: derived, never hand-maintained. */
 const TOKEN_TYPES: ReadonlySet<string> = new Set<TokenType>(
@@ -156,8 +163,15 @@ function parseBlockValue(
   );
 }
 
-/** Reads both typed-prefix blocks and legacy explicit lines in a Tokens body. */
-export function parseTokenBody(body: string): TokenBodyResult {
+/**
+ * Reads both typed-prefix blocks and legacy explicit lines in a Tokens body. The agent
+ * dialect also reads composite Tokens in CSS (`compositeTokens.ts`): a typography Token as
+ * a nested rule, an effect Token as a `box-shadow`.
+ */
+export function parseTokenBody(
+  body: string,
+  dialect: TextDialect = 'v1',
+): TokenBodyResult {
   const tokens: CrystalToken[] = [];
   const errors: { offset: number; message: string }[] = [];
   let pos = 0;
@@ -199,6 +213,27 @@ export function parseTokenBody(body: string): TokenBodyResult {
       }
       if (pos >= body.length) break;
       const start = pos;
+      const rule =
+        dialect === 'agent' ? NESTED_RULE.exec(body.slice(start)) : null;
+      if (rule) {
+        const close = ruleEnd(body, start + rule[0].length);
+        const read =
+          type === 'typography'
+            ? readTypographyRule(body.slice(start + rule[0].length, close))
+            : { error: `a nested rule is a typography Token; got ${type}` };
+        if ('error' in read)
+          errors.push({ offset: start, message: read.error });
+        else
+          tokens.push({
+            path: `${prefix}.${rule[1]}`,
+            type: 'typography',
+            value: { type: 'typography', parts: read.parts },
+          } as CrystalToken);
+        if (close >= body.length)
+          errors.push({ offset: start, message: 'unclosed typography rule' });
+        pos = close + 1;
+        continue;
+      }
       const declaration = DECLARATION.exec(body.slice(start));
       const valueStart = declaration ? start + declaration[0].length : start;
       const end = declarationEnd(body, valueStart);
@@ -212,7 +247,21 @@ export function parseTokenBody(body: string): TokenBodyResult {
           offset: start,
           message: 'token declaration must end with ";"',
         });
-      else if (knownType) {
+      else if (
+        knownType &&
+        dialect === 'agent' &&
+        type === 'effect' &&
+        readBoxShadow(body.slice(valueStart, end)) !== null
+      ) {
+        tokens.push({
+          path: `${prefix}.${declaration[1]}`,
+          type: 'effect',
+          value: {
+            type: 'effect',
+            parts: readBoxShadow(body.slice(valueStart, end))!,
+          },
+        } as CrystalToken);
+      } else if (knownType) {
         const parsed = parseBlockValue(
           `${prefix}.${declaration[1]}`,
           type!,
@@ -259,6 +308,7 @@ function blockValue(token: CrystalToken): string {
 function printTokenBody(
   tokens: readonly CrystalToken[],
   indent: string,
+  dialect: TextDialect,
 ): string {
   let out = '';
   let currentBlock: string | null = null;
@@ -270,9 +320,14 @@ function printTokenBody(
       if (block !== null) out += `${indent}${block} {\n`;
       currentBlock = block;
     }
-    out += path
-      ? `${indent}  ${path[2]}: ${blockValue(token)};\n`
-      : `${indent}${printTokenLine(token)}\n`;
+    const css =
+      path && dialect === 'agent' ? printCompositeToken(path[2]!, token) : null;
+    out +=
+      css !== null
+        ? `${indent}  ${css}\n`
+        : path
+          ? `${indent}  ${path[2]}: ${blockValue(token)};\n`
+          : `${indent}${printTokenLine(token)}\n`;
   }
   if (currentBlock !== null) out += `${indent}}\n`;
   return out;
@@ -281,6 +336,7 @@ function printTokenBody(
 export function printTokenSets(
   sets: readonly CrystalTokenSet[],
   indent: string,
+  dialect: TextDialect = 'v1',
 ): string {
   let out = '';
   for (const set of sets) {
@@ -292,7 +348,7 @@ export function printTokenSets(
       continue;
     }
     out += `${head}>\n`;
-    out += printTokenBody(set.tokens, `${indent}  `);
+    out += printTokenBody(set.tokens, `${indent}  `, dialect);
     out += `${indent}</Tokens>\n`;
   }
   return out;

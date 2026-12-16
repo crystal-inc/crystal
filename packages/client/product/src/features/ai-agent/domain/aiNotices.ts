@@ -529,6 +529,7 @@ function agentToolRunningLabel({
     case 'read':
       return subject ? `Reading: ${subject}` : 'Reading page';
     case 'find_context':
+    case 'grep':
       return 'Searching canvas';
     case 'inspect':
       return 'Inspecting canvas';

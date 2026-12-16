@@ -19,7 +19,7 @@ import {
 } from '@/features/editor/core/operations/viewport/zoomActions';
 
 import { createTestNode } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, getVisibleContentBounds } from '@repo/engine/scene';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { LocalPresenceProvider } from '@/features/editor/core/engine/localPresence';
 import { createCanvasSession } from '@/features/editor/core/workspace/canvasSession';
@@ -139,6 +139,7 @@ describe('zoom actions', () => {
       ['root-a', 'root-b'],
       mainCanvasViewState,
       undefined,
+      getVisibleContentBounds,
     );
   });
 

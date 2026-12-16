@@ -624,23 +624,17 @@ impl Capture {
             .spawn()?;
         let allowed = self.allowed.clone();
         self.allowed.store(true, Ordering::SeqCst);
-        let connection = minidumper_child::client::start(
-            minidumper_child::OwnedSocketName::Path(socket.clone()),
-            Duration::from_secs(3),
-            reporter.id(),
-            Duration::from_secs(1),
-            Some(Box::new(move |_, _| {
-                // Signal-safe and allocation-free; do not request a dump after
-                // withdrawal even if an already-entered handler is still running.
-                if !allowed.load(Ordering::SeqCst) {
-                    unsafe {
-                        libc::_exit(1);
-                    }
+        let connection = attach_handler(&socket, Duration::from_secs(3), move || {
+            // Signal-safe and allocation-free; do not request a dump after
+            // withdrawal even if an already-entered handler is still running.
+            if !allowed.load(Ordering::SeqCst) {
+                unsafe {
+                    libc::_exit(1);
                 }
-            })),
-        );
+            }
+        });
         match connection {
-            Ok((_client, handler)) => {
+            Ok(handler) => {
                 *runtime = Some(CaptureRuntime {
                     handler: Some(handler),
                     reporter,
@@ -660,6 +654,53 @@ impl Capture {
             }
         }
     }
+}
+
+/// `MACH_RCV_TOO_LARGE` from `<mach/message.h>`, typed by crash-context's own mach2.
+const MACH_RCV_TOO_LARGE: crash_context::ipc::mach_msg_return_t = 0x1000_4004;
+
+/// Connects to the reporter process and attaches the crash handler. On a
+/// crash `gate` runs first, then the reporter writes the dump and the app
+/// exits without raising the signal, so Apple's crash dialog never shows.
+fn attach_handler(
+    socket: &Path,
+    connect_timeout: Duration,
+    gate: impl Fn() + Send + Sync + 'static,
+) -> io::Result<crash_handler::CrashHandler> {
+    let started = std::time::Instant::now();
+    let client = loop {
+        match minidumper::Client::with_name(minidumper::SocketName::Path(socket)) {
+            Ok(client) => break client,
+            Err(_) if started.elapsed() < connect_timeout => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(_) => return Err(io::Error::other("native reporter unreachable")),
+        }
+    };
+    let event = unsafe {
+        crash_handler::make_crash_event(move |context: &crash_handler::CrashContext| {
+            gate();
+            // The reporter answers a ping only after every earlier message.
+            client.ping().ok();
+            let dumped = match client.request_dump(context) {
+                Ok(()) => true,
+                // The reporter acked, so the dump is written: crash-context
+                // reads the ack into a buffer without room for the trailer the
+                // kernel adds.
+                Err(minidumper::Error::PortError(crash_context::ipc::Error::Message(
+                    MACH_RCV_TOO_LARGE,
+                ))) => true,
+                Err(_) => false,
+            };
+            if dumped {
+                // Signal-safe; no EXC_CRASH, so no "quit unexpectedly" dialog.
+                libc::_exit(1);
+            }
+            crash_handler::CrashEventResult::Handled(dumped)
+        })
+    };
+    crash_handler::CrashHandler::attach(event)
+        .map_err(|_| io::Error::other("native crash handler unavailable"))
 }
 struct Reporter {
     spool: Spool,

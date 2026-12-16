@@ -10,12 +10,10 @@ import type { NodeId } from '@repo/engine/nodes';
 import {
   canAcceptChildInGraph,
   createNode,
+  nodeNameProblem,
   parseNodeTransformGeometry,
 } from '@repo/engine/nodes';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
   assignNumberedNodeNames,
@@ -29,24 +27,31 @@ import { materializeSceneGeometry } from '@repo/renderer';
  */
 export async function _insertNode(
   input: InsertNodeInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   const geometry = parseNodeTransformGeometry(input, 'complete');
   if (!geometry.ok) return { ok: false, error: geometry.error };
 
-  const scene = useSceneStore.getState();
   const { node: inputNode, componentOverrides, transform } = geometry.value;
+  const nameProblem =
+    inputNode.name === undefined ? null : nodeNameProblem(inputNode.name);
+  if (nameProblem)
+    return {
+      ok: false,
+      error: { code: 'insert-failed', message: nameProblem },
+    };
   const node = createNode(inputNode.type, {
     ...componentOverrides,
     transform,
   });
   if (inputNode.name !== undefined) node.name = inputNode.name;
   if (inputNode.id) node.id = inputNode.id;
+  const graph = context?.graph ?? requireGraph();
   // `parentId` arrives from the caller and `SceneGraph.addNode` writes it unchecked.
   // This operation is on the plugin surface, so without this the sandbox could
   // create a node inside a read-only instance or park a section under a plain
   // frame, and nothing downstream would report it.
   if (input.parentId != null) {
-    const graph = requireGraph();
     const parent = graph.getNode(input.parentId);
     if (!parent) {
       return {
@@ -67,10 +72,8 @@ export async function _insertNode(
       };
     }
   }
-  if (inputNode.name === undefined)
-    assignNumberedNodeNames(requireGraph(), [node]);
-  scene.addNode(node, input.parentId ?? undefined, input.index);
-  const graph = requireGraph();
+  if (inputNode.name === undefined) assignNumberedNodeNames(graph, [node]);
+  graph.addNode(node, input.parentId ?? undefined, input.index);
   maybeAbsorbAfterPlace(graph, node.id);
   materializeSceneGeometry(graph, [node.id]);
   return { ok: true, data: { nodeId: node.id as NodeId } };
@@ -86,7 +89,7 @@ export async function insertNode(
   input: InsertNodeInput,
   context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -97,7 +100,7 @@ export async function insertNode(
     return await executeOperationAction(
       doc,
       'Insert node',
-      () => _insertNode(input),
+      () => _insertNode(input, context),
       context,
     );
   } catch (e) {

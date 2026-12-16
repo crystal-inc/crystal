@@ -17,6 +17,7 @@ import {
 } from '@repo/api-contracts/mcp-host/relay';
 import { fileURLToPath } from 'node:url';
 import {
+  editTakesUnreadAssets,
   homeDirectoryRoots,
   readLocalAssets,
   type LocalAssetPolicy,
@@ -78,11 +79,15 @@ export async function createMcpServer(
       },
     },
   );
+  // Whether the tools the agent was last shown skip an unreadable asset op
+  // on their own (older tools refuse the whole call instead).
+  let unreadOps = editTakesUnreadAssets(initial.tools);
   mcp.setRequestHandler(ListToolsRequestSchema, async (_, extra) => {
     const described = await runtime.describe({
       connectionId,
       signal: extra.signal,
     });
+    unreadOps = editTakesUnreadAssets(described.tools);
     return { tools: described.tools };
   });
   // The client's own working directories, when it declares them.
@@ -119,6 +124,7 @@ export async function createMcpServer(
           raw,
           assets,
           extra.signal,
+          { unreadOps },
         );
     } catch (error) {
       if (error instanceof McpToolError) return { ...toolError(error.message) };

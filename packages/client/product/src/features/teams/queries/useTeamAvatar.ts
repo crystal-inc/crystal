@@ -2,18 +2,14 @@ import {
   useWorkspaceCatalog,
   useWorkspaceCatalogResourceQuery,
 } from '@/features/workspace-catalog';
-import { useRef } from 'react';
-import { useMountEffect } from '@repo/shared/react';
 import { type AvatarReference } from '@repo/api-contracts';
+import { readAvatarImage } from '@/shared/images/readAvatarImage';
 import { teamQueryKeys } from './useTeams';
+
+/** A Team photo: the server's image as a Blob, or the address of an external public one. */
 export function useTeamAvatar(avatar: AvatarReference) {
   const { hosted } = useWorkspaceCatalog();
-  const ownedUrl = useRef<string | null>(null);
-  useMountEffect(() => () => {
-    if (ownedUrl.current?.startsWith('blob:'))
-      URL.revokeObjectURL(ownedUrl.current);
-  });
-  const query = useWorkspaceCatalogResourceQuery({
+  return useWorkspaceCatalogResourceQuery({
     key: [
       ...teamQueryKeys.all(hosted!.scope.key),
       'avatar',
@@ -22,19 +18,18 @@ export function useTeamAvatar(avatar: AvatarReference) {
     ],
     gcTime: 0,
     staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      const url = await hosted!.scope.assetUrl(avatar.url);
-      if (signal.aborted) {
-        if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    queryFn: async ({ signal }): Promise<Blob | string> => {
+      const scope = hosted!.scope;
+      scope.assertActive();
+      const target = new URL(avatar.url, scope.endpoint);
+      if (target.protocol !== 'https:' && target.protocol !== 'http:')
+        throw new Error('Invalid public asset URL.');
+      // External public avatars keep their URL and never receive server credentials.
+      if (target.origin !== new URL(scope.endpoint).origin) return target.href;
+      return readAvatarImage(await scope.fetch(target, { signal }), () => {
         signal.throwIfAborted();
-      }
-      hosted!.scope.assertActive();
-      const previous = ownedUrl.current;
-      ownedUrl.current = url;
-      if (previous !== url && previous?.startsWith('blob:'))
-        URL.revokeObjectURL(previous);
-      return url;
+        scope.assertActive();
+      });
     },
   });
-  return query;
 }

@@ -1,4 +1,5 @@
 import type { Bounds } from '../geometry/types';
+import { SNAP_RELATION_EPSILON } from './collectSnapRelations';
 import type { SnapTarget } from './types';
 
 /**
@@ -45,17 +46,96 @@ function overlapMid(a0: number, a1: number, b0: number, b1: number): number {
 }
 
 /** A located neighbor edge: the candidate edge value, the gap, and the id. */
-interface NeighborGap {
-  edge: number;
-  gap: number;
-  id: string;
+export interface NeighborGap {
+  readonly edge: number;
+  readonly gap: number;
+  readonly id: string;
+}
+
+/** The nearest neighbour edge on each side of a box, where it has one. */
+export interface SpacingNeighbors {
+  readonly left: NeighborGap | null;
+  readonly right: NeighborGap | null;
+  readonly top: NeighborGap | null;
+  readonly bottom: NeighborGap | null;
 }
 
 /**
+ * On each side of `movingBounds`, the nearest edge of a target that overlaps it
+ * across that axis (touching counts): a sibling's facing edge, else the same
+ * side of a target that encloses it along the axis (its parent). A target that
+ * only partly overlaps the box on the axis is no neighbour on either side: its
+ * edges are not a gap the box could be centred in. The gap is never negative.
+ */
+export function findSpacingNeighbors(
+  movingBounds: Bounds,
+  targets: readonly SnapTarget[],
+): SpacingNeighbors {
+  const m = edgesOf(movingBounds);
+  let left: NeighborGap | null = null;
+  let right: NeighborGap | null = null;
+  let top: NeighborGap | null = null;
+  let bottom: NeighborGap | null = null;
+
+  for (const t of targets) {
+    const e = edgesOf(t.bounds);
+
+    if (overlaps(m.top, m.bottom, e.top, e.bottom)) {
+      // LEFT side: a sibling right edge left of the box, else the left edge
+      // of a target enclosing it across x (its parent).
+      const lEdge =
+        e.right <= m.left
+          ? e.right
+          : e.left <= m.left && e.right >= m.right
+            ? e.left
+            : null;
+      if (lEdge !== null && (left === null || lEdge > left.edge)) {
+        left = { edge: lEdge, gap: m.left - lEdge, id: t.id };
+      }
+      const rEdge =
+        e.left >= m.right
+          ? e.left
+          : e.right >= m.right && e.left <= m.left
+            ? e.right
+            : null;
+      if (rEdge !== null && (right === null || rEdge < right.edge)) {
+        right = { edge: rEdge, gap: rEdge - m.right, id: t.id };
+      }
+    }
+
+    if (overlaps(m.left, m.right, e.left, e.right)) {
+      const tEdge =
+        e.bottom <= m.top
+          ? e.bottom
+          : e.top <= m.top && e.bottom >= m.bottom
+            ? e.top
+            : null;
+      if (tEdge !== null && (top === null || tEdge > top.edge)) {
+        top = { edge: tEdge, gap: m.top - tEdge, id: t.id };
+      }
+      const bEdge =
+        e.top >= m.bottom
+          ? e.top
+          : e.bottom >= m.bottom && e.top <= m.top
+            ? e.bottom
+            : null;
+      if (bEdge !== null && (bottom === null || bEdge < bottom.edge)) {
+        bottom = { edge: bEdge, gap: bEdge - m.bottom, id: t.id };
+      }
+    }
+  }
+  return { left, right, top, bottom };
+}
+
+/** How far apart two gaps may be and still be marked equal, per axis. */
+export type EqualSpacingTolerance =
+  number | Readonly<Record<'x' | 'y', number>>;
+
+/**
  * Detect equal spacing around a dragged box: on each axis, find the nearest
- * neighbor gap on BOTH sides (the same nearest-edge logic as `computeMeasurements`)
- * and, when both sides have a non-zero gap that matches within `epsilon`, emit the
- * matched pair of segments (both flagged `equal`). This is the canonical
+ * neighbor gap on BOTH sides (`findSpacingNeighbors`) and, when both sides have
+ * a non-zero gap that matches within `epsilon` (per axis when it differs), emit
+ * the matched pair of segments (both flagged `equal`). This is the canonical
  * equal-spacing cue: the dragged box centered between two siblings so its two
  * gaps become equal.
  *
@@ -65,57 +145,30 @@ interface NeighborGap {
 export function computeEqualSpacing(
   movingBounds: Bounds,
   targets: SnapTarget[],
-  epsilon = 0.5,
+  epsilon: EqualSpacingTolerance = 0.5,
 ): EqualSpacingSegment[] {
   if (targets.length === 0) return [];
   const m = edgesOf(movingBounds);
   const out: EqualSpacingSegment[] = [];
+  const { left, right, top, bottom } = findSpacingNeighbors(
+    movingBounds,
+    targets,
+  );
+  const epsilonX = typeof epsilon === 'number' ? epsilon : epsilon.x;
+  const epsilonY = typeof epsilon === 'number' ? epsilon : epsilon.y;
 
-  // --- Horizontal axis: nearest left + nearest right neighbor (vertical overlap) ---
-  let left: NeighborGap | null = null;
-  let right: NeighborGap | null = null;
-  // --- Vertical axis: nearest top + nearest bottom neighbor (horizontal overlap) ---
-  let top: NeighborGap | null = null;
-  let bottom: NeighborGap | null = null;
-
-  for (const t of targets) {
-    const e = edgesOf(t.bounds);
-
-    if (overlaps(m.top, m.bottom, e.top, e.bottom)) {
-      // LEFT side: a sibling right edge left of the box, else parent left edge.
-      const lEdge =
-        e.right <= m.left ? e.right : e.left <= m.left ? e.left : null;
-      if (lEdge !== null && (left === null || lEdge > left.edge)) {
-        left = { edge: lEdge, gap: m.left - lEdge, id: t.id };
-      }
-      const rEdge =
-        e.left >= m.right ? e.left : e.right >= m.right ? e.right : null;
-      if (rEdge !== null && (right === null || rEdge < right.edge)) {
-        right = { edge: rEdge, gap: rEdge - m.right, id: t.id };
-      }
-    }
-
-    if (overlaps(m.left, m.right, e.left, e.right)) {
-      const tEdge =
-        e.bottom <= m.top ? e.bottom : e.top <= m.top ? e.top : null;
-      if (tEdge !== null && (top === null || tEdge > top.edge)) {
-        top = { edge: tEdge, gap: m.top - tEdge, id: t.id };
-      }
-      const bEdge =
-        e.top >= m.bottom ? e.top : e.bottom >= m.bottom ? e.bottom : null;
-      if (bEdge !== null && (bottom === null || bEdge < bottom.edge)) {
-        bottom = { edge: bEdge, gap: bEdge - m.bottom, id: t.id };
-      }
-    }
-  }
-
-  // Horizontal pair: both gaps present, non-zero, equal within epsilon.
+  // A pair needs two real gaps (a touching neighbour is no gap) that match
+  // within the tolerance. The tolerance does not set how small a gap may be:
+  // an equal-gap snap centres the box in whatever room there is, and a write
+  // that rounds it widens the tolerance, so either would hide the marks of a
+  // snap that was made.
+  // Horizontal pair: both gaps present, non-zero, equal within epsilonX.
   if (
     left !== null &&
     right !== null &&
-    left.gap > epsilon &&
-    right.gap > epsilon &&
-    Math.abs(left.gap - right.gap) <= epsilon
+    left.gap > SNAP_RELATION_EPSILON &&
+    right.gap > SNAP_RELATION_EPSILON &&
+    Math.abs(left.gap - right.gap) <= epsilonX
   ) {
     const lt = targets.find((t) => t.id === left.id)!;
     const ly = overlapMid(
@@ -155,9 +208,9 @@ export function computeEqualSpacing(
   if (
     top !== null &&
     bottom !== null &&
-    top.gap > epsilon &&
-    bottom.gap > epsilon &&
-    Math.abs(top.gap - bottom.gap) <= epsilon
+    top.gap > SNAP_RELATION_EPSILON &&
+    bottom.gap > SNAP_RELATION_EPSILON &&
+    Math.abs(top.gap - bottom.gap) <= epsilonY
   ) {
     const tt = targets.find((t) => t.id === top.id)!;
     const tx = overlapMid(

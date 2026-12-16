@@ -1,5 +1,5 @@
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
 import {
   HEADER_OFFSETS,
@@ -161,6 +161,10 @@ function writeCore(
   if (a.visible && !ctx.wireHidden?.(node.id)) flags |= CORE_FLAGS.VISIBLE;
   if (node.components.children?.clipContent) flags |= CORE_FLAGS.CLIP_CONTENT;
   if (t.flipHorizontal) flags |= CORE_FLAGS.FLIP_HORIZONTAL;
+  // render-core paints the set's editor-only wrapper in z-order with content.
+  if (hasComponent(node, 'componentSet')) flags |= CORE_FLAGS.COMPONENT_SET;
+  if (hasComponent(node, 'componentVariant'))
+    flags |= CORE_FLAGS.COMPONENT_VARIANT;
   view.setUint8(off + CORE_OFFSETS.flags, flags);
 
   view.setUint8(off + CORE_OFFSETS.blendMode, coreBlendMode(kind, a.blendMode));

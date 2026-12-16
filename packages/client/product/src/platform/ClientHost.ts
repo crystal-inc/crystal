@@ -646,6 +646,22 @@ export interface McpClientSetupHost {
   apply(choice: McpSetupChoice): Promise<readonly McpClientConfiguration[]>;
 }
 
+/**
+ * A document preview's parser (WebAssembly) at the pinned CDN copy of the installed viewer
+ * version, with the SHA-256 (hex) and size of that copy. Read from the package at build time.
+ */
+export interface PreviewRuntime {
+  readonly url: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+/** A shell that keeps the previews' parsers in its own store: fetched once, then offline. */
+export interface PreviewRuntimeHost {
+  /** The verified parser, downloading it first if the store does not hold it yet. */
+  load(runtime: PreviewRuntime): Promise<ArrayBuffer>;
+}
+
 export interface ClientHost {
   /** Raw native envelopes remain in the shell; the shared product sees metadata only. */
   nativeDiagnostics?: {
@@ -685,6 +701,8 @@ export interface ClientHost {
   publicApplicationOrigin?(): string | null;
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
+  /** Absent, a preview fetches its parser from the CDN through the browser's HTTP cache. */
+  previewRuntimes?: PreviewRuntimeHost;
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;
@@ -696,10 +714,14 @@ export interface ClientHost {
    */
   renderDetached?: import('../features/detached-render/detachedRenderJob').RenderDetachedOffThread;
   retainDetachedRender?(): () => void;
-  /** Measure the supplied design off the interaction thread when the host can reproduce its metrics. */
+  /**
+   * Measure the supplied design off the interaction thread when the host can reproduce its
+   * metrics: the canvas's (`provider`), or with no canvas open (`null`, a file worked on in
+   * the background) the faces `loadFonts` answers. `null` when it cannot.
+   */
   measureAgentGeometry?(
     request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,
-    provider: TextLayoutMetricsProvider,
+    provider: TextLayoutMetricsProvider | null,
     loadFonts: (
       usages: readonly UsedFontUsage[],
       signal: AbortSignal,

@@ -1,5 +1,6 @@
 import {
   getSnapTarget,
+  type EqualSpacingSegment,
   type SnapLine,
   type SnapTarget,
 } from '@repo/engine/snapping';
@@ -17,6 +18,12 @@ import type { EngineSystem } from '../../systems/SystemLayer';
  *
  * This store is pure state with no draw responsibility. It triggers
  * `requestRender()` on each mutation so chrome re-encodes in the same frame.
+ *
+ * The reads are pure: chrome encoding only projects what is published. Sources
+ * are checked where they change: in `update()`, which the system pass runs
+ * before chrome on every frame whose graph or overlay changed, and when canvas
+ * staging changes, which can take a source off the canvas without a write. A
+ * publisher's `refresh` therefore runs there, never inside an encode.
  */
 /**
  * What a publisher may hand along with its guides. `sourcesAreCurrent` lets a
@@ -26,8 +33,30 @@ import type { EngineSystem } from '../../systems/SystemLayer';
  * changes, instead of the guides being dropped until the next pointer move.
  */
 export interface SnapGuidePublication {
+  readonly equalSpacing?: readonly EqualSpacingSegment[];
   readonly sourcesAreCurrent?: () => boolean;
   readonly refresh?: () => void;
+}
+
+const NO_EQUAL_SPACING: readonly EqualSpacingSegment[] = [];
+
+/**
+ * Equal gaps come in pairs, one per side of an axis: a pair whose either
+ * neighbour moved no longer measures two equal gaps, so both marks go.
+ * The same array comes back when no mark measured a moved neighbour.
+ */
+function withoutMovedPairs(
+  segments: readonly EqualSpacingSegment[] | undefined,
+  moved: ReadonlySet<string>,
+): readonly EqualSpacingSegment[] | undefined {
+  if (!segments?.some((segment) => moved.has(segment.targetId)))
+    return segments;
+  const axisOf = (segment: EqualSpacingSegment) =>
+    segment.y1 === segment.y2 ? 'x' : 'y';
+  const brokenAxes = new Set(
+    segments.filter((s) => moved.has(s.targetId)).map(axisOf),
+  );
+  return segments.filter((segment) => !brokenAxes.has(axisOf(segment)));
 }
 
 export class SnapGuideStore implements EngineSystem {
@@ -40,6 +69,8 @@ export class SnapGuideStore implements EngineSystem {
   private stagingRevision: number | undefined;
   private publication: SnapGuidePublication = {};
   private refreshing = false;
+  /** Held while something is published: staging can retire a source. */
+  private stopWatchingStaging: (() => void) | null = null;
   // Owned by this store, bounded by current guide sources; refreshed on publish,
   // revalidated on graph identity/version changes, released on clear/destroy.
   private readonly sourceSnapshots = createCacheScope();
@@ -60,8 +91,12 @@ export class SnapGuideStore implements EngineSystem {
     this.validateTargets();
   }
 
+  private get empty(): boolean {
+    return this.guides.length === 0 && !this.publication.equalSpacing?.length;
+  }
+
   private validateTargets(): void {
-    if (!this.context || this.guides.length === 0 || this.refreshing) return;
+    if (!this.context || this.empty || this.refreshing) return;
     const graph = this.context.state.getGraph();
     const staging = this.context.staging;
     const projectionStale = this.publication.sourcesAreCurrent?.() === false;
@@ -120,8 +155,19 @@ export class SnapGuideStore implements EngineSystem {
       this.clearGuides();
       return;
     }
-    this.guides = this.guides.filter((guide) => !changed.has(guide.sourceId));
-    if (this.guides.length === 0) this.publication = {};
+    // Keep what still holds, by identity when nothing it measured moved.
+    if (this.guides.some((guide) => changed.has(guide.sourceId)))
+      this.guides = this.guides.filter((guide) => !changed.has(guide.sourceId));
+    const equalSpacing = withoutMovedPairs(
+      this.publication.equalSpacing,
+      changed,
+    );
+    if (equalSpacing !== this.publication.equalSpacing)
+      this.publication = { ...this.publication, equalSpacing };
+    if (this.empty) {
+      this.publication = {};
+      this.unwatchStaging();
+    }
     for (const id of changed) this.targets.delete(id);
     this.graphVersion = graph.getVersion();
     this.stagingRevision = staging?.revision;
@@ -131,40 +177,63 @@ export class SnapGuideStore implements EngineSystem {
   /** A gesture with projected targets can also validate its own dependencies. */
   setGuides(guides: SnapLine[], publication: SnapGuidePublication = {}): void {
     this.guides = guides;
-    this.publication = guides.length > 0 ? publication : {};
+    this.publication = publication;
+    if (this.empty) this.publication = {};
     this.graph = this.context?.state.getGraph() ?? null;
     this.graphVersion = this.graph?.getVersion() ?? -1;
     this.stagingRevision = this.context?.staging?.revision;
     this.sourceSnapshots.clear();
-    for (const guide of guides) {
-      if (this.context?.staging?.isStaged(guide.sourceId)) {
-        this.clearGuides();
-        return;
-      }
-      if (this.targets.has(guide.sourceId)) continue;
-      this.targets.set(
-        guide.sourceId,
-        this.graph ? getSnapTarget(this.graph, guide.sourceId) : null,
-      );
-    }
+    for (const guide of guides) if (!this.captureSource(guide.sourceId)) return;
+    for (const gap of publication.equalSpacing ?? [])
+      if (!this.captureSource(gap.targetId)) return;
+    if (this.empty) this.unwatchStaging();
+    else this.watchStaging();
     this.context?.requestRender();
   }
 
+  private watchStaging(): void {
+    if (this.stopWatchingStaging) return;
+    this.stopWatchingStaging =
+      this.context?.staging?.subscribeStaging?.(() => this.validateTargets()) ??
+      null;
+  }
+
+  private unwatchStaging(): void {
+    this.stopWatchingStaging?.();
+    this.stopWatchingStaging = null;
+  }
+
+  private captureSource(id: string): boolean {
+    if (this.context?.staging?.isStaged(id)) {
+      this.clearGuides();
+      return false;
+    }
+    if (!this.targets.has(id))
+      this.targets.set(id, this.graph ? getSnapTarget(this.graph, id) : null);
+    return true;
+  }
+
+  /** The current equal-gap marks: read by `ChromeProducer` each frame. */
+  getEqualSpacing(): readonly EqualSpacingSegment[] {
+    return this.publication.equalSpacing ?? NO_EQUAL_SPACING;
+  }
+
   clearGuides(): void {
-    if (this.guides.length === 0) return;
+    if (this.empty) return;
     this.guides = [];
     this.publication = {};
     this.sourceSnapshots.clear();
+    this.unwatchStaging();
     this.context?.requestRender();
   }
 
   /** The current snap guides: read by `ChromeProducer` each frame. */
   getGuides(): readonly SnapLine[] {
-    this.validateTargets();
     return this.guides;
   }
 
   destroy(): void {
+    this.unwatchStaging();
     this.guides = [];
     this.publication = {};
     this.context = null;

@@ -6,7 +6,7 @@ import {
   isInviteAcceptance,
   isInviteReservation,
 } from '../../lib/access-invite';
-import { readJsonObjectRequest } from '../http/read-json-object-request';
+import { readSameOriginJsonObject } from '../http/read-json-object-request';
 import { readInviteSession } from './browser-session';
 import { requestInviteApi } from './request-invite-api';
 
@@ -33,28 +33,10 @@ export async function forwardInviteRequest(
   operation: Operation,
 ): Promise<Response> {
   const browserSession = readInviteSession(request);
-  if (
-    request.headers.get('origin') !== new URL(request.url).origin ||
-    !browserSession
-  ) {
-    return json({ error: 'FORBIDDEN' }, 403);
-  }
+  if (!browserSession) return json({ error: 'FORBIDDEN' }, 403);
 
-  const contentType = request.headers
-    .get('content-type')
-    ?.split(';')[0]
-    ?.trim();
-  if (contentType !== 'application/json') {
-    return json({ error: 'INVALID_JSON' }, 415);
-  }
-
-  const body = await readJsonObjectRequest(request, MAX_BODY_BYTES);
-  if (!body.ok) {
-    return json(
-      { error: body.code },
-      body.code === 'PAYLOAD_TOO_LARGE' ? 413 : 400,
-    );
-  }
+  const body = await readSameOriginJsonObject(request, MAX_BODY_BYTES);
+  if (!body.ok) return json({ error: body.code }, body.status);
 
   const { token, email } = body.value;
   if (typeof token !== 'string' || !inviteTokenPattern.test(token)) {

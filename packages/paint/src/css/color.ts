@@ -1,4 +1,5 @@
-import { cssToRgba, rgbaToHex, rgbaToHex8 } from '../conversions/hex';
+import { rgbaToHex, rgbaToHex8 } from '../conversions/hex';
+import { parseColorString } from '../conversions/parse';
 import type { RGBA } from '../types/rgba';
 import { firstExact } from './exact';
 import { cssError, fail, ok, type CssParseResult } from './result';
@@ -29,9 +30,14 @@ export function parseCssColor(text: string): CssParseResult<RGBA> {
       ),
     );
   }
-  const parsed = raw ? cssToRgba(raw) : undefined;
+  const parsed = raw ? parseColorString(raw) : undefined;
   if (!parsed) return fail(cssError(EXPECTED_COLOR, raw));
-  const channels = [parsed.r, parsed.g, parsed.b, parsed.a];
+  const channels = [
+    parsed.r ?? 0,
+    parsed.g ?? 0,
+    parsed.b ?? 0,
+    parsed.alpha ?? 1,
+  ];
   if (!channels.every(Number.isFinite))
     return fail(cssError(EXPECTED_COLOR, raw));
   const clipped = channels.map((v) => Math.min(1, Math.max(0, v)));

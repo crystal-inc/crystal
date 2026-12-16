@@ -9,18 +9,18 @@ use std::time::Instant;
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
-    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
-    UPSERT_CORE_SIZE,
+    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_RECT, OFFSET_ID, OFFSET_PARENT, OP_UPSERT,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::{frame_metrics, FrameMetrics};
+use render_core::platform::metal::offscreen_surface;
 use render_core::render::{InstantClock, RenderState, Viewport};
+use render_core::testing::delta::{
+    bulk_header, image_section, solid_fills, write_upsert, CoreSpec,
+};
 use serde_json::json;
 use skia_safe::{
-    gpu::{self, Budgeted, SurfaceOrigin},
-    AlphaType, BlendMode, Color, ColorType, ImageInfo, Paint, PictureRecorder, Rect, Surface,
+    gpu, AlphaType, BlendMode, Color, ColorType, ImageInfo, Paint, PictureRecorder, Rect, Surface,
 };
 
 const SURFACE_W: i32 = 1_200;
@@ -28,82 +28,39 @@ const SURFACE_H: i32 = 800;
 const WARMUP_FRAMES: u32 = 10;
 const MEASURED_FRAMES: u32 = 60;
 
-fn core_bytes(id: u32, x: f32, y: f32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&24.0f32.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&24.0f32.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&0u32.to_le_bytes());
-    core
-}
+/// The one fill colour every measured rect carries.
+const RECT_FILL: u32 = 0x3C5F81FF;
 
-fn fills_section() -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&1u16.to_le_bytes());
-    bytes.push(1);
-    bytes.push(BLEND_NORMAL);
-    bytes.extend_from_slice(&[0u8; 2]);
-    bytes.extend_from_slice(&1.0f32.to_le_bytes());
-    bytes.push(PAINT_SOLID);
-    bytes.extend_from_slice(&0x3C5F81FFu32.to_le_bytes());
-    bytes
+/// A 24x24 solid-filled rect at `(x, y)` under `parent`.
+fn rect(id: u32, parent: u32, x: f32, y: f32) -> CoreSpec {
+    CoreSpec::boxed(id, parent, KIND_RECT, x, y, 24.0, 24.0, SECTION_BIT_FILLS)
 }
 
 fn flat_scene(count: u32) -> Vec<u8> {
     let columns = (count as f64).sqrt().ceil() as u32;
-    let fills = fills_section();
-    let mut bytes = Vec::with_capacity(12 + count as usize * 96);
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&count.to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let fills = solid_fills(RECT_FILL);
+    let mut bytes = bulk_header(count);
     for index in 0..count {
-        let id = index + 1;
         let x = (index % columns) as f32 * 32.0;
         let y = (index / columns) as f32 * 32.0;
-        let core = core_bytes(id, x, y);
-        bytes.push(OP_UPSERT);
-        bytes.extend_from_slice(&[0u8; 3]);
-        bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
-        bytes.extend_from_slice(&core);
-        bytes.extend_from_slice(&fills);
+        write_upsert(&mut bytes, &rect(index + 1, 0, x, y), &fills);
     }
     bytes
 }
 
 fn image_scene(count: u32, asset_id: u32) -> Vec<u8> {
     let columns = (count as f64).sqrt().ceil() as u32;
-    let mut image = Vec::with_capacity(8);
-    image.extend_from_slice(&asset_id.to_le_bytes());
-    image.push(IMAGE_FIT_FILL);
-    image.extend_from_slice(&[0u8; 3]);
-    let mut bytes = Vec::with_capacity(12 + count as usize * 80);
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&count.to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let image = image_section(asset_id, IMAGE_FIT_FILL);
+    let mut bytes = bulk_header(count);
     for index in 0..count {
-        let id = index + 1;
         let x = (index % columns) as f32 * 32.0;
         let y = (index / columns) as f32 * 32.0;
-        let mut core = core_bytes(id, x, y);
-        core[OFFSET_KIND] = KIND_IMAGE;
-        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-            .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-        bytes.push(OP_UPSERT);
-        bytes.extend_from_slice(&[0u8; 3]);
-        bytes.extend_from_slice(&((core.len() + image.len()) as u32).to_le_bytes());
-        bytes.extend_from_slice(&core);
-        bytes.extend_from_slice(&image);
+        let core = CoreSpec {
+            kind: KIND_IMAGE,
+            section_mask: SECTION_BIT_IMAGE,
+            ..rect(index + 1, 0, x, y)
+        };
+        write_upsert(&mut bytes, &core, &image);
     }
     bytes
 }
@@ -148,85 +105,35 @@ fn root_ids_from_bulk_delta(bytes: &[u8]) -> Vec<u32> {
 }
 
 fn single_parent_scene(child_count: u32) -> Vec<u8> {
-    let columns = (child_count as f64).sqrt().ceil() as u32;
-    let rows = child_count.div_ceil(columns);
-    let fills = fills_section();
-    let record_count = child_count + 1;
-    let mut bytes = Vec::with_capacity(12 + record_count as usize * 96);
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&record_count.to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-
-    let mut parent = core_bytes(1, 0.0, 0.0);
-    parent[OFFSET_KIND] = KIND_FRAME;
-    parent[OFFSET_W..OFFSET_W + 4].copy_from_slice(&(columns as f32 * 32.0).to_le_bytes());
-    parent[OFFSET_H..OFFSET_H + 4].copy_from_slice(&(rows as f32 * 32.0).to_le_bytes());
-    parent[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&0u16.to_le_bytes());
-    bytes.push(OP_UPSERT);
-    bytes.extend_from_slice(&[0u8; 3]);
-    bytes.extend_from_slice(&(parent.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&parent);
-
-    for index in 0..child_count {
-        let id = index + 2;
-        let x = (index % columns) as f32 * 32.0;
-        let y = (index / columns) as f32 * 32.0;
-        let mut core = core_bytes(id, x, y);
-        core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&1u32.to_le_bytes());
-        bytes.push(OP_UPSERT);
-        bytes.extend_from_slice(&[0u8; 3]);
-        bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
-        bytes.extend_from_slice(&core);
-        bytes.extend_from_slice(&fills);
-    }
-    bytes
+    single_parent_with_siblings_scene(child_count, 0)
 }
 
 fn single_parent_with_siblings_scene(child_count: u32, sibling_roots: u32) -> Vec<u8> {
     let columns = (child_count as f64).sqrt().ceil() as u32;
     let rows = child_count.div_ceil(columns);
-    let fills = fills_section();
-    let record_count = child_count + sibling_roots + 1;
-    let mut bytes = Vec::with_capacity(12 + record_count as usize * 96);
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&record_count.to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let fills = solid_fills(RECT_FILL);
+    let mut bytes = bulk_header(child_count + sibling_roots + 1);
 
-    let mut parent = core_bytes(1, 0.0, 0.0);
-    parent[OFFSET_KIND] = KIND_FRAME;
-    parent[OFFSET_W..OFFSET_W + 4].copy_from_slice(&(columns as f32 * 32.0).to_le_bytes());
-    parent[OFFSET_H..OFFSET_H + 4].copy_from_slice(&(rows as f32 * 32.0).to_le_bytes());
-    parent[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&0u16.to_le_bytes());
-    bytes.push(OP_UPSERT);
-    bytes.extend_from_slice(&[0u8; 3]);
-    bytes.extend_from_slice(&(parent.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&parent);
+    let parent = CoreSpec {
+        kind: KIND_FRAME,
+        w: columns as f32 * 32.0,
+        h: rows as f32 * 32.0,
+        section_mask: 0,
+        ..rect(1, 0, 0.0, 0.0)
+    };
+    write_upsert(&mut bytes, &parent, &[]);
 
     for index in 0..child_count {
-        let id = index + 2;
         let x = (index % columns) as f32 * 32.0;
         let y = (index / columns) as f32 * 32.0;
-        let mut core = core_bytes(id, x, y);
-        core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&1u32.to_le_bytes());
-        bytes.push(OP_UPSERT);
-        bytes.extend_from_slice(&[0u8; 3]);
-        bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
-        bytes.extend_from_slice(&core);
-        bytes.extend_from_slice(&fills);
+        write_upsert(&mut bytes, &rect(index + 2, 1, x, y), &fills);
     }
 
     for index in 0..sibling_roots {
         let id = child_count + index + 2;
         let x = (index % columns) as f32 * 32.0;
         let y = (rows + 2 + index / columns) as f32 * 32.0;
-        let core = core_bytes(id, x, y);
-        bytes.push(OP_UPSERT);
-        bytes.extend_from_slice(&[0u8; 3]);
-        bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
-        bytes.extend_from_slice(&core);
-        bytes.extend_from_slice(&fills);
+        write_upsert(&mut bytes, &rect(id, 0, x, y), &fills);
     }
     bytes
 }
@@ -770,23 +677,8 @@ fn measure_snapshot_transport(count: u32) -> serde_json::Value {
     let (mut ctx, mut screen) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
         .expect("snapshot transport measurement requires a Metal device");
     let prepare_started = Instant::now();
-    let info = ImageInfo::new(
-        (SURFACE_W, SURFACE_H),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let mut overlay = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )
-    .expect("gesture overlay surface");
+    let mut overlay =
+        offscreen_surface(&mut ctx, SURFACE_W, SURFACE_H).expect("gesture overlay surface");
     let columns = (count as f64).sqrt().ceil() as u32;
     let mut paint = Paint::default();
     paint.set_color(Color::from_rgb(60, 95, 129));
@@ -845,23 +737,8 @@ fn measure_tight_snapshot_transport(count: u32) -> serde_json::Value {
     let texture_h = (world_h * 0.25).ceil() as i32;
 
     let prepare_started = Instant::now();
-    let info = ImageInfo::new(
-        (texture_w, texture_h),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let mut overlay = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )
-    .expect("tight gesture overlay surface");
+    let mut overlay =
+        offscreen_surface(&mut ctx, texture_w, texture_h).expect("tight gesture overlay surface");
     let mut paint = Paint::default();
     paint.set_color(Color::from_rgb(60, 95, 129));
     overlay.canvas().clear(Color::TRANSPARENT);
@@ -956,18 +833,7 @@ fn measure_per_node_image_replay(count: u32) -> serde_json::Value {
     let (mut ctx, mut screen) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
         .expect("per-node image replay measurement requires a Metal device");
     let prepare_started = Instant::now();
-    let info = ImageInfo::new((24, 24), ColorType::RGBA8888, AlphaType::Premul, None);
-    let mut node_surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )
-    .expect("per-node image surface");
+    let mut node_surface = offscreen_surface(&mut ctx, 24, 24).expect("per-node image surface");
     node_surface.canvas().clear(Color::TRANSPARENT);
     let mut paint = Paint::default();
     paint.set_color(Color::from_rgb(60, 95, 129));
@@ -1011,23 +877,7 @@ fn measure_per_node_image_replay(count: u32) -> serde_json::Value {
 }
 
 fn test_surface(ctx: &mut gpu::DirectContext, width: i32, height: i32) -> Surface {
-    let info = ImageInfo::new(
-        (width, height),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    gpu::surfaces::render_target(
-        ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )
-    .expect("compositor correctness surface")
+    offscreen_surface(ctx, width, height).expect("compositor correctness surface")
 }
 
 fn read_surface(surface: &mut Surface, width: i32, height: i32) -> Vec<u8> {

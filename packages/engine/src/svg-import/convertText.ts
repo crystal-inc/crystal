@@ -10,6 +10,7 @@ import {
   DEFAULT_TEXT_FONT_SIZE,
   canonicalizeTextFontSize,
 } from '../nodes/text/textCreationProperties';
+import { DEFAULT_FONT_WEIGHT } from '../nodes/text/fontDefaults';
 import {
   resolveStyle,
   toInheritedStyle,
@@ -71,7 +72,7 @@ interface RunSpec {
  *   - `fill`        → `fills` mark (shared Fill paint model)
  *   - `font-family` → `fontFamily` mark
  *   - `font-size`   → `fontSize` mark (scaled by the accumulated transform)
- *   - `font-weight` → `fontWeight` mark (normalized to 400 / 700)
+ *   - `font-weight` → `fontWeight` mark
  *   - `font-style`  → `fontStyle` mark (`italic`)
  *   - `text-anchor` → paragraph `textAlign` (+ box left offset)
  *   - `x` / `y` (+ transform) → the node's `transform` (SVG `y` is the BASELINE,
@@ -216,7 +217,9 @@ function marksFor(
     attrs: { value: unknown; tokenRef: null };
   }> = [mark('fontSize', fontSize), mark('fontFamily', style.fontFamily)];
   marks.push(mark('fills', resolveTextFills(style, defs)));
-  if (style.fontWeight >= 700) marks.push(mark('fontWeight', 700));
+  if (style.fontWeight !== DEFAULT_FONT_WEIGHT) {
+    marks.push(mark('fontWeight', style.fontWeight));
+  }
   if (style.fontStyle === 'italic') marks.push(mark('fontStyle', 'italic'));
   return marks;
 }

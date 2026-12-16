@@ -2,10 +2,10 @@ import type { OperationResult } from '@repo/workspace/operations';
 import {
   componentFieldTarget,
   resolveEditDecision,
-  type BaseNode,
   type NodeId,
 } from '@repo/engine/nodes';
 import {
+  flowContainerOf,
   getNodeAutoLayout,
   isCurrentFlexFlowChild,
   type FlexDirection,
@@ -43,19 +43,6 @@ export function flowStepFor(
   if (arrow === 'up') return 'earlier';
   if (arrow === 'down') return 'later';
   return null;
-}
-
-/**
- * The auto layout container that positions `node`, or `null` when the node is
- * not in a flow: a root, a child of a plain frame, or an absolute / hidden /
- * non-participating child of an auto layout frame.
- */
-export function flowContainerOf(
-  node: BaseNode,
-  parent: BaseNode | null | undefined,
-): BaseNode | null {
-  if (!parent || getNodeAutoLayout(parent) === null) return null;
-  return isCurrentFlexFlowChild(node) ? parent : null;
 }
 
 /** One parent's move, in `_moveSelection`'s vocabulary. */

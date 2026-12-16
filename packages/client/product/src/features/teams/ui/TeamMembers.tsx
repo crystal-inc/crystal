@@ -1,3 +1,4 @@
+import { TEAM_MEMBER_SEARCH_MAX_LENGTH } from '@repo/api-contracts';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -26,7 +27,7 @@ export function TeamMembers({
       <label className='flex max-w-sm flex-col gap-1 text-label'>
         Search members
         <input
-          maxLength={256}
+          maxLength={TEAM_MEMBER_SEARCH_MAX_LENGTH}
           type='search'
           value={query.search}
           onChange={(event) => query.setSearch(event.target.value)}

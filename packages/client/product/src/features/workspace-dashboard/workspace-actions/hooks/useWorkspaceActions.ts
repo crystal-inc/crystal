@@ -20,6 +20,7 @@ import {
 } from '@/features/crystal-file/exportCrystal';
 import { createElement, Fragment, useRef, useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
+import { notifyFailure } from '@/shared/notifyFailure';
 import { type WorkspaceSummary } from '@repo/workspace';
 
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -140,11 +141,11 @@ export function useWorkspaceActions(
               : null;
         if (partial) setIncomplete(partial);
         else
-          notify(
+          notifyFailure(
+            error,
             kind === 'duplicate'
               ? 'Could not duplicate file. Try again.'
               : 'Could not export file. Try again.',
-            { severity: 'error' },
           );
       }
     } finally {
@@ -155,6 +156,7 @@ export function useWorkspaceActions(
   };
   const { confirm, element: confirmation } = useConfirmDialog();
   const trashMutation = useTrashWorkspaceMutation();
+  const trashing = useRef(false);
   const canShowProject =
     surface.kind === 'recent' &&
     workspace.location.kind === 'project' &&
@@ -187,45 +189,39 @@ export function useWorkspaceActions(
       documents,
     ).catch((error: unknown) => {
       console.error('.crystal export error:', error);
-      notify("Couldn't export workspace. Try again.", { severity: 'error' });
+      notifyFailure(error, "Couldn't export workspace. Try again.");
     });
   };
+  // A local and a cloud file answer alike; only an account or scope that has
+  // since ended keeps the cloud answer from being shown.
   const handleTrash = () => {
-    if (!local && !caps?.canTrash) return;
-    const api =
-      hosted?.version === 2
-        ? createHostedCatalogApi(
-            hosted.scope,
-            hosted.links.capture({ kind: 'workspace', id: workspace.id }),
-          )
-        : null;
+    if ((!local && !caps?.canTrash) || trashing.current) return;
+    trashing.current = true;
     void confirm({
       title: 'Move file to trash?',
       message: `Move “${workspace.name}” to trash? Its document content will be preserved.`,
       confirmLabel: 'Move to trash',
       destructive: true,
     }).then((confirmed) => {
-      if (!confirmed || !alive.current || hosted?.scope.signal.aborted) return;
-      if (api) {
-        void api.catalog.trash
-          .move({ resource: { kind: 'workspace', id: workspace.id } })
-          .then(async () => {
-            hosted?.scope.assertActive();
-            await client.invalidate();
-          })
-          .catch(() => {
-            if (alive.current && !hosted?.scope.signal.aborted)
-              notify('Could not move file to trash.', { severity: 'error' });
-          });
+      if (!confirmed || !alive.current || hosted?.scope.signal.aborted) {
+        trashing.current = false;
         return;
       }
-      void trashMutation.mutateAsync(workspace.id).then(
-        () => notify(`Moved ${workspace.name} to trash.`),
-        () =>
-          notify("Couldn't move file to trash. Try again.", {
-            severity: 'error',
-          }),
-      );
+      void trashMutation
+        .mutateAsync(workspace.id)
+        .finally(() => {
+          trashing.current = false;
+        })
+        .then(
+          () => {
+            if (!hosted?.scope.signal.aborted)
+              notify(`Moved ${workspace.name} to trash.`);
+          },
+          (error: unknown) => {
+            if (!hosted?.scope.signal.aborted)
+              notifyFailure(error, "Couldn't move file to trash. Try again.");
+          },
+        );
     });
   };
   const actionItems: WorkspaceActionItemsModel = {

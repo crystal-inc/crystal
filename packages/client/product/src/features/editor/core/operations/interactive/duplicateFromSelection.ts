@@ -4,6 +4,7 @@ import { duplicateAfterPending } from '@/features/editor/core/operations/duplica
 import {
   rememberDuplicate,
   repeatDuplicatePlacement,
+  repeatDuplicateTurns,
 } from '@/features/editor/core/operations/duplicateRepeat';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
@@ -27,12 +28,14 @@ export async function duplicateFromSelection(
     if (!source || !graph) return null;
     const selectedIds = eligibleSceneSelectionNodeIds(source.selection);
     if (!selectedIds || selectedIds.size === 0) return null;
-    const placement = repeatDuplicatePlacement(graph, selectedIds) ?? 'auto';
+    const repeat = repeatDuplicatePlacement(graph, selectedIds);
+    const placement = repeat ?? 'auto';
     return {
       input: { nodeIds: [...selectedIds] },
       context: source.context,
       selectCopies: source.setSelection,
       placement,
+      ...(repeat ? { turns: repeatDuplicateTurns(graph) } : {}),
       onDuplicated: (pairs) =>
         rememberDuplicate(
           graph,

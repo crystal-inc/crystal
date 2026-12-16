@@ -5,6 +5,7 @@ import { TEXT_LAYOUT_FORMAT_KEYS } from '@repo/engine/nodes';
 
 /** Read by flattenTextDoc but carried to paint only (ink, colour, decoration). */
 const PAINT_ONLY_KEYS = new Set([
+  'fills',
   'textDecoration',
   'textDecorationStyle',
   'textDecorationColor',

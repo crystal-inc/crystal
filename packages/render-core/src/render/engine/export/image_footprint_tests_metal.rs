@@ -6,16 +6,14 @@
 
 use super::*;
 
-use crate::render::{FrameType, InstantClock, RenderState, Viewport};
+use crate::render::{FrameType, InstantClock, RenderState};
 use crate::scene::paint_data::{ImageFit, ImageRef};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::ROOT_PARENT;
 use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
 
 fn state() -> Option<RenderState> {
-    let (ctx, screen) = crate::platform::metal::offscreen_pair(8, 8)?;
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
+    let state = crate::testing::offscreen_state(8, 8)?;
     Some(state)
 }
 

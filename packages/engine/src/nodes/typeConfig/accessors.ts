@@ -35,6 +35,7 @@ import type {
   SelectionConfig,
   SelectionCapabilityVisibility,
   SelectionVisualState,
+  ValidatorContext,
   ValidatorFn,
 } from './types';
 
@@ -442,19 +443,44 @@ export function getSelectionCapabilityVisibility(
  * that intentionally skip relational checks (rare).
  */
 export function canAcceptChildInGraph(
-  graph: {
-    getAncestors(id: string): BaseNode[];
-    getDescendants(id: string): BaseNode[];
-  },
+  graph: Pick<
+    SceneGraphLike,
+    | 'getNode'
+    | 'getChildren'
+    | 'getChildIds'
+    | 'getAncestors'
+    | 'getDescendants'
+    | 'getComponentSources'
+  >,
   parent: BaseNode,
   child: BaseNode,
 ): boolean {
-  return canAcceptChild(
+  return canAcceptChildWithContext({
     parent,
     child,
-    () => graph.getAncestors(parent.id),
-    (id) => graph.getDescendants(id),
-  );
+    hasChildNodes: () => graph.getChildIds(child.id).length > 0,
+    getAncestors: () => graph.getAncestors(parent.id),
+    getDescendants: (id) => graph.getDescendants(id),
+    getComponentSources: () => {
+      const sources = graph.getComponentSources?.();
+      if (!sources) return null;
+      const { pageId } = sources;
+      return {
+        pageId,
+        resolveComponentSet(reference) {
+          // Reads on the active page include transaction writes and projections.
+          const node =
+            reference.pageId === pageId && graph.getNode(reference.nodeId);
+          if (node && hasComponent(node, 'componentSet'))
+            return { address: reference, node, scene: graph };
+          const source = sources.resolveComponentSet(reference);
+          return source?.address.pageId === pageId
+            ? { ...source, scene: graph }
+            : source;
+        },
+      };
+    },
+  });
 }
 
 /**
@@ -472,21 +498,10 @@ export function canParentAcceptAnyChild(parent: BaseNode): boolean {
 
 function componentValidatorBlocks<Key extends keyof NodeComponents>(
   key: Key,
-  parent: BaseNode,
-  child: BaseNode,
-  getAncestors?: () => BaseNode[],
-  getDescendants?: (id: string) => BaseNode[],
+  context: Omit<ValidatorContext, 'component'>,
 ): boolean {
   const validate = COMPONENT_CONFIG[key].validate as ValidatorFn<Key> | null;
-  return (
-    validate?.({
-      component: key,
-      parent,
-      child,
-      getAncestors,
-      getDescendants,
-    }) ?? false
-  );
+  return validate?.({ component: key, ...context }) ?? false;
 }
 
 export function canAcceptChild(
@@ -495,6 +510,18 @@ export function canAcceptChild(
   getAncestors?: () => BaseNode[],
   getDescendants?: (id: string) => BaseNode[],
 ): boolean {
+  return canAcceptChildWithContext({
+    parent,
+    child,
+    getAncestors,
+    getDescendants,
+  });
+}
+
+function canAcceptChildWithContext(
+  context: Omit<ValidatorContext, 'component'>,
+): boolean {
+  const { parent, child } = context;
   // 1. Type-static rules (NodeTypeConfig)
   const childP = getParentingConfig(child);
   if (!canParentAcceptAnyChild(parent)) return false;
@@ -504,9 +531,7 @@ export function canAcceptChild(
 
   // 2. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
-    if (
-      componentValidatorBlocks(key, parent, child, getAncestors, getDescendants)
-    ) {
+    if (componentValidatorBlocks(key, context)) {
       return false;
     }
   }

@@ -76,6 +76,74 @@ describe('createCrystalRpcBackend', () => {
     });
   });
 
+  it('accepts additional warnings for a skipped component property', async () => {
+    const warning = {
+      host: 'crystal',
+      ref: 'node_1',
+      field: 'componentProperty',
+      reason: 'the component has no property "Color"',
+      from: { defId: 'Color', value: 'Red' },
+      to: null,
+    };
+    const backend = createCrystalRpcBackend(async () => ({
+      warnings: [],
+      additionalWarnings: [warning],
+    }));
+
+    await expect(
+      backend.commit('Set', [
+        {
+          kind: 'set-component-property',
+          ref: nodeId('node_1'),
+          defId: 'Color',
+          value: 'Red',
+        },
+      ]),
+    ).resolves.toEqual([{ ...warning, ref: nodeId('node_1') }]);
+  });
+
+  it('accepts a legacy host response with no additional warnings', async () => {
+    const warning = {
+      host: 'crystal',
+      ref: 'node_1',
+      field: 'textStructure',
+      reason: 'Plain text only',
+      from: 'rich',
+      to: 'plain',
+    };
+    const backend = createCrystalRpcBackend(async () => ({
+      warnings: [warning],
+    }));
+    await expect(backend.commit('Set', [])).resolves.toEqual([warning]);
+  });
+
+  it.each([
+    { additionalWarnings: 'malformed' },
+    {
+      additionalWarnings: [
+        {
+          host: 'crystal',
+          ref: 'node_1',
+          field: 'unknown',
+          reason: '',
+          from: null,
+          to: null,
+        },
+      ],
+    },
+  ])(
+    'rejects malformed additional warnings %j',
+    async ({ additionalWarnings }) => {
+      const backend = createCrystalRpcBackend(async () => ({
+        warnings: [],
+        additionalWarnings,
+      }));
+      await expect(backend.commit('Set', [])).rejects.toThrow(
+        /invalid workspace\.applyOperations response/i,
+      );
+    },
+  );
+
   it('fails closed on malformed host responses', async () => {
     const backend = createCrystalRpcBackend(async () => ({
       nodes: [{ id: 'node_1' }],

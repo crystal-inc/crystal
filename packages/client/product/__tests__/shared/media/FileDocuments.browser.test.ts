@@ -305,10 +305,10 @@ for (const kind of ['docx', 'xlsx', 'pptx', 'text', 'markdown'] as const) {
               : null;
           })
           .toEqual({
-            left: '100px',
-            top: '45px',
-            width: '60px',
-            height: '21px',
+            left: '110.667px',
+            top: '44px',
+            width: '70.6667px',
+            height: '20px',
           });
       }
       const scrollOffset = () =>

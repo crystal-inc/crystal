@@ -2,9 +2,9 @@ import type { Copy } from './copy-type';
 
 export const ja: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal | AIでUIをデザインできる共同編集ツール',
+  metadataTitle: 'Crystal: Mac向けのAIデザインツール',
   metadataDescription:
-    'Crystalは、AIエージェントを内蔵した無料のオープンソースデザインツール。ClaudeやChatGPTと、ひとつのキャンバスでインターフェースをデザインできます。Mac版をダウンロード。',
+    'Crystalは、AIエージェントを内蔵した無料のオープンソースデザインツール。ClaudeやChatGPTでインターフェースをデザインできます。Mac版をダウンロード。',
   navigationLabel: 'メインナビゲーション',
   menuLabel: 'メニュー',
   navigationAction: 'ダウンロード',
@@ -38,9 +38,9 @@ export const ja: Copy = {
   },
   framer: {
     hero: {
-      title: 'AIエージェントを内蔵した、\nデザインツール。',
+      title: 'エージェントを内蔵した、\nデザインツール。',
       description:
-        'チームでひとつのキャンバスを共有して、インターフェースをデザイン。\nエージェントも、あなたと同じレイヤー、フレーム、コンポーネントを編集します。',
+        'エージェントとすばやく試行錯誤。主導権はあなたのまま。\n本物のレイヤー、フレーム、コンポーネントで作業するので、どの変更も自由に編集できます。',
       primaryAction: 'Mac版をダウンロード',
       secondaryAction: 'チームに相談する',
       contactHref: '/contact',
@@ -92,7 +92,7 @@ export const ja: Copy = {
     ],
   },
   effects: {
-    title: 'エディタで描ける、その先へ。',
+    title: '限界のないキャンバス。',
     lead: 'エージェントがGPUプログラムを書き、Crystalのネイティブレンダラーで直接動かします。',
     panelsLabel: 'GPUエフェクト',
     items: [
@@ -190,14 +190,14 @@ export const ja: Copy = {
         answer: 'はい。CrystalはFigmaのファイルを読み込めます。',
       },
       {
-        question: 'チームで一緒にデザインできる？',
+        question: 'ファイルはどこに保存される？',
         answer:
-          'はい。全員がひとつのキャンバスを共有し、リアルタイム共同編集とコメントで作業できます。エージェントも、ほかのメンバーと同じように編集します。',
+          'あなたのMacの中です。Crystalはローカルアプリで、ファイルはディスク上のライブラリに保存され、接続なしで開けます。ファイルの内容がCrystalのサーバーに送られることはありません。AIプロバイダーが受け取るのは、エージェントが送った内容だけです。',
       },
       {
         question: '無料で使える？',
         answer:
-          'はい。すべての機能が、あなたにもチーム全員にも無料です。シート数もプランもありません。ソースコードはGNU AGPL v3でGitHubに公開しています。CrystalはApple SiliconでもIntelでも、すべてのMacで動きます。Windows版も開発中です。',
+          'はい。すべての機能が無料です。シート数もプランもありません。ソースコードはGNU AGPL v3でGitHubに公開しています。CrystalはApple SiliconでもIntelでも、すべてのMacで動きます。Windows版も開発中です。',
       },
     ],
   },
@@ -422,7 +422,7 @@ export const ja: Copy = {
     'introducing-crystal': {
       title: 'Crystalのご紹介',
       description:
-        'AIエージェントを内蔵したデザインツール。あなたとチーム、そしてエージェントが、ひとつのキャンバスで同じレイヤーを編集します。',
+        'AIエージェントを内蔵したデザインツール。あなたとエージェントが、ひとつのキャンバスで同じレイヤーを編集します。',
       author: 'Crystalチーム',
     },
   },
@@ -437,29 +437,6 @@ export const ja: Copy = {
     unsupported: 'macOSのみ対応しています',
     unavailable: 'Mac用インストーラは一時的に利用できません。',
     tryAgain: '再試行',
-  },
-  waitlist: {
-    metadataTitle: 'ウェイティングリストに登録 — Crystal',
-    metadataDescription:
-      'AIを内蔵したデザインキャンバス、Crystalのウェイティングリストに登録。メールアドレスを登録いただくと、招待の準備ができ次第ご連絡します。',
-    label: '先行アクセス',
-    visual: ['次のアイデアのために、', '余白をつくろう。'],
-    title: 'ウェイティングリストに登録。',
-    description:
-      'メールアドレスを登録して、Crystalへの招待を受け取りましょう。',
-    formLabel: 'ウェイティングリストに登録',
-    emailLabel: 'メールアドレス',
-    newsletter: '製品のお知らせを受け取る',
-    optional: '（任意）',
-    submit: '登録する',
-    submitting: '登録中…',
-    privacyBefore: '詳しくは',
-    privacyLink: 'プライバシーポリシー',
-    privacyAfter: 'をご覧ください。',
-    successTitle: '登録が完了しました。',
-    successDescription: '招待の準備ができたら、メールでお知らせします。',
-    successAction: 'Crystalに戻る',
-    error: '問題が発生しました。もう一度お試しください。',
   },
   invite: {
     metadataTitle: 'Crystalへの招待',

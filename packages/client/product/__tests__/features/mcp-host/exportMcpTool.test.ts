@@ -103,6 +103,44 @@ describe('export MCP tool', () => {
     ).rejects.toThrow(/^too-large:/);
   });
 
+  it('names each element the file leaves out, with why', async () => {
+    const tool = createExportMcpTool({
+      document: fixture.doc,
+      session: fixture.session,
+      produce: async ({ nodeId, setting }) => ({
+        ok: true,
+        data: {
+          filename: `${nodeId}.${setting.format}`,
+          mimeType: `image/${setting.format}`,
+          bytes: new Uint8Array(16),
+          report: {
+            outcomes: [
+              {
+                kind: 'omitted',
+                nodeId: 'broken',
+                reason: { code: 'unsupported-node', detail: 'bad line height' },
+              },
+            ],
+          },
+        },
+      }),
+    });
+
+    const result = await tool.execute(
+      { nodeIds: ['card'], format: 'png' },
+      callContext(),
+    );
+
+    expect(result.structuredContent).toMatchObject({
+      files: [
+        {
+          approximations: 1,
+          omitted: [{ nodeId: 'broken', reason: 'bad line height' }],
+        },
+      ],
+    });
+  });
+
   it('names a node that is missing from the document', async () => {
     const tool = createExportMcpTool({
       document: fixture.doc,

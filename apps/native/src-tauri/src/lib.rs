@@ -34,6 +34,8 @@ pub mod local_close;
 #[cfg(target_os = "macos")]
 pub mod local_library;
 #[cfg(target_os = "macos")]
+mod preview_runtimes;
+#[cfg(target_os = "macos")]
 mod local_mcp;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
@@ -355,10 +357,20 @@ pub fn run() {
         // Test processes must read assets from this exact release-derived
         // binary instead of a previous WKWebView cache.
         window.incognito = true;
+        #[cfg(target_os = "macos")]
+        if tauri_plugin_crystal_e2e_runtime::background_input() {
+            window.focus = false;
+            window.background_throttling =
+                Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+        }
     }
 
+    let builder = tauri::Builder::default();
+    #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+    let builder =
+        builder.activate_ignoring_other_apps(!tauri_plugin_crystal_e2e_runtime::background_input());
     // Advertise the decoder in this binary before a dev WebView loads newer JS.
-    let builder = tauri::Builder::default().append_invoke_initialization_script(
+    let builder = builder.append_invoke_initialization_script(
         "Object.defineProperties(window, {
             __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
             __CRYSTAL_FRAME_GROWTH__: { value: true },
@@ -434,7 +446,8 @@ pub fn run() {
                 let test_run=None;
                 let profile=local_library::commands::LibraryProfile::new(app_data_dir.clone(),production_root,test_run)?;
                 let backend=option_env!("CRYSTAL_LOCAL_LIBRARY_API_URL").unwrap_or("https://api.crystal.design").to_owned();
-                app.manage(Arc::new(local_library::commands::LibraryCommandState::new(profile,backend)?.with_identity_store(Arc::new(tauri_plugin_crystal_credentials::KeychainIdentityStore::new(app.config().identifier.clone())))));
+                let identity = tauri_plugin_crystal_credentials::library_identity_store(app.config().identifier.clone());
+                app.manage(Arc::new(local_library::commands::LibraryCommandState::new(profile,backend)?.with_identity_store(identity)));
                 #[cfg(feature="e2e-runtime")]
                 app.add_capability(tauri::ipc::CapabilityBuilder::new("local-library-e2e").webview("main")
                     .permission("allow-local-library-test-environment").permission("allow-local-library-test-cleanup").permission("allow-local-library-test-configure").permission("allow-local-library-test-clear-faults").permission("allow-local-library-test-crash-now").permission("allow-local-library-test-cleanup-run"))?;
@@ -478,6 +491,11 @@ pub fn run() {
                     provider_cache,
                 );
                 app.manage(provider_tools.clone());
+                // The document previews' parsers, downloaded when a preview first needs one.
+                app.manage(preview_runtimes::PreviewRuntimes::new(
+                    preview_runtimes::root(app.path().data_dir()?),
+                    provider_tools.admission(),
+                ));
                 // The helpers' Node runtime is installed on demand, not shipped in the bundle.
                 // It shares disk admission with the provider CLIs it downloads beside.
                 let (node_data, node_cache) = local_ai::node_runtime::roots(
@@ -623,6 +641,16 @@ pub fn run() {
                 }
             }
             let main = app.get_webview_window("main").expect("main window");
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            if tauri_plugin_crystal_e2e_runtime::background_input() {
+                // Tauri show() calls makeKeyAndOrderFront. Keep the window in
+                // the compositor without raising it over the user's work.
+                // Keep the runner out of the Dock and the app switcher.
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                tauri_plugin_crystal_e2e_runtime::order_in_behind(&main)?;
+                platform::macos::traffic_lights::reapply(&main.as_ref().window());
+                return Ok(());
+            }
             main.show()?;
             deep_link::focus_main_window_on_open(app);
             #[cfg(target_os = "macos")]
@@ -684,6 +712,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            preview_runtimes::preview_runtime_load,
             #[cfg(target_os = "macos")]
             local_close::local_close_arm,
             #[cfg(target_os = "macos")]

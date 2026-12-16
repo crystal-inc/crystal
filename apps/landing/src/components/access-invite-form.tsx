@@ -10,7 +10,7 @@ import {
 } from '../lib/access-invite';
 import { useCopy } from '../i18n/locale-context';
 import { InviteConfirmation } from './invite-confirmation';
-import styles from './waitlist-screen.module.css';
+import styles from './landing-form-screen.module.css';
 
 type Reservation =
   | { phase: 'loading' | 'unavailable' | 'retry' }

@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { nativeBackgroundMode } from '../nativeBackground.ts';
 import {
   teamsBrowserServices,
   assertTeamsBrowserServer,
@@ -41,6 +40,7 @@ interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(MACOS_TARGET);
+const { background, volatileSession } = nativeBackgroundMode();
 const automationProfile = configureAutomationProfile(
   target,
   MACOS_EMBEDDED_PROFILE,
@@ -71,7 +71,7 @@ if (typeof initializeWorker !== 'function') {
     'The shared WDIO config must initialize each worker with one before hook',
   );
 }
-const nativeAccount = nativeAccountLifecycle();
+const nativeAccount = nativeAccountLifecycle({ volatileSession });
 const nativeSession = nativeSessionWorkerHooks(target);
 
 export const config: WebdriverIO.Config = {
@@ -90,6 +90,12 @@ export const config: WebdriverIO.Config = {
       'tauri',
       {
         appArgs: ['-ApplePersistenceIgnoreState', 'YES'],
+        // Embedded events stay inside Crystal. Mac2 drives the system UI and
+        // deliberately keeps its foreground launch contract.
+        env: {
+          CRYSTAL_E2E_BACKGROUND: background ? '1' : '0',
+          CRYSTAL_E2E_VOLATILE_SESSION: volatileSession ? '1' : '0',
+        },
         captureBackendLogs: true,
         driverProvider: 'embedded',
       },
@@ -97,7 +103,8 @@ export const config: WebdriverIO.Config = {
     [EmbeddedLocatorService, {}],
     [
       CrystalNativeRuntimeService,
-      { applicationPath: NATIVE_E2E_APP_BUNDLE_PATH },
+      // Supplying applicationPath explicitly activates the app via open -a.
+      background ? {} : { applicationPath: NATIVE_E2E_APP_BUNDLE_PATH },
     ],
   ],
   capabilities: [capabilities],
@@ -118,10 +125,6 @@ export const config: WebdriverIO.Config = {
   },
   async before(capabilities, specs, browser): Promise<void> {
     await initializeWorker(capabilities, specs, browser);
-    await promisify(execFile)('/usr/bin/open', [
-      '-a',
-      NATIVE_E2E_APP_BUNDLE_PATH,
-    ]);
     nativeSession.rememberSpecs(specs);
   },
   async beforeSuite(): Promise<void> {

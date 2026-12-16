@@ -1,3 +1,4 @@
+import { DrawingInspector } from '@/features/editor/ui/properties/sections/DrawingInspector';
 import { CanvasPropertyEditScope } from '../../core/workspace/CanvasPropertyEditScope';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
@@ -68,6 +69,8 @@ function PropertiesPanelContent() {
   const content = useInspectorContent();
 
   switch (content) {
+    case 'drawing':
+      return <DrawingInspector />;
     case 'path':
       return <SelectionInspector showPathEdit />;
     case 'selection':
@@ -153,19 +156,18 @@ function SelectionInspector({
 
   return (
     <Properties.Stack gap='0'>
-      {selection.nodeIds.length >= 2 &&
-        selection.nodeIds.length === targets.length && (
-          <AlignDistributeSection
-            ids={selection.nodeIds}
-            action={
-              isMultiInstanceSelection ? (
-                <InstanceOptionsMenu
-                  targets={targets.map(({ target }) => target)}
-                />
-              ) : undefined
-            }
-          />
-        )}
+      {selection.nodeIds.length === targets.length && (
+        <AlignDistributeSection
+          ids={selection.nodeIds}
+          action={
+            isMultiInstanceSelection ? (
+              <InstanceOptionsMenu
+                targets={targets.map(({ target }) => target)}
+              />
+            ) : undefined
+          }
+        />
+      )}
       {singleTarget && <NodeNameInput selection={selection} />}
       {showPathEdit && <PathEditSection />}
       {has('transform') && (

@@ -4,7 +4,9 @@
 //! paint walk gives it exactly that for free, because it reaches a node only
 //! after everything behind it is on the surface.
 
-use skia_safe::{canvas::SaveLayerRec, image_filters, Canvas, ClipOp, TileMode};
+use skia_safe::{
+    canvas::SaveLayerRec, image_filters, BlendMode, Canvas, ClipOp, Paint, Picture, TileMode,
+};
 
 use crate::render::geometry::silhouette;
 use crate::scene::modifiers::EffectiveLocal;
@@ -46,7 +48,7 @@ use super::shadow_sigma;
 /// The largest visible `backgroundBlur` radius on `shape`, or `None` if it has
 /// no visible backgroundBlur effect. Mirrors the "widest blur wins" rule the
 /// layer-blur path uses implicitly.
-fn max_visible_background_blur_radius(shape: &Shape) -> Option<f32> {
+pub(crate) fn max_visible_background_blur_radius(shape: &Shape) -> Option<f32> {
     shape
         .effects
         .iter()
@@ -67,6 +69,17 @@ pub fn push_background_blur(
     eff: &EffectiveLocal,
     sigma_cap: f32,
 ) -> usize {
+    push_background_blur_with_input(canvas, shape, eff, sigma_cap, None)
+}
+
+/// Push background blur using an explicit backdrop when one was prepared.
+pub(crate) fn push_background_blur_with_input(
+    canvas: &Canvas,
+    shape: &Shape,
+    eff: &EffectiveLocal,
+    sigma_cap: f32,
+    input: Option<Picture>,
+) -> usize {
     let Some(radius) = max_visible_background_blur_radius(shape) else {
         return 0;
     };
@@ -79,16 +92,31 @@ pub fn push_background_blur(
     if !sigma.is_finite() || sigma <= 0.0 {
         return 0;
     }
-    let Some(blur) = image_filters::blur((sigma, sigma), None, None, None) else {
+    // The save layer mirrors its implicit input at the edges. An explicit
+    // input bypasses that source, so give the blur the same edge treatment.
+    let tile_mode = input.as_ref().map(|_| TileMode::Mirror);
+    let filter_input = input
+        .as_ref()
+        .and_then(|picture| image_filters::picture(picture.clone(), None));
+    let Some(blur) = image_filters::blur((sigma, sigma), tile_mode, filter_input, None) else {
         return 0; // filter failed to build: paint the plain body rather than wrong pixels
     };
 
     canvas.save();
     canvas.clip_path(&path, ClipOp::Intersect, true);
-    // A `backdrop` filter implies INIT_WITH_PREVIOUS: the layer starts as the
-    // surface content already beneath the node, blurred, inside the clip. Mirror
-    // tiling gives cleaner clip edges than the default clamp (no smeared border).
+    // The layer starts with the blurred backdrop inside the silhouette.
+    // Mirror tiling gives cleaner edges than the default clamp.
     let bounds = *path.bounds();
+    if let Some(picture) = input {
+        // Cover the editor outline even over transparent artwork. Starting
+        // the pane over the original clean pixels also preserves the normal
+        // SrcOver restore and the node's fill blend modes.
+        let mut replace = Paint::default();
+        replace.set_blend_mode(BlendMode::Src);
+        canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).paint(&replace));
+        canvas.draw_picture(picture, None, None);
+        canvas.restore();
+    }
     let rec = SaveLayerRec::default()
         .bounds(&bounds)
         .backdrop(&blur)

@@ -1013,7 +1013,7 @@ mod metal_golden {
     /// measurement segments (left sibling, top sibling, right parent edge) + their
     /// numbers via the production `paint_chrome` at dpr 2 and compares against the
     /// committed golden. Proves the engine draws red 1px segments, constant-px end-
-    /// ticks, and the red numbers; the COMPUTE lives in the engine
+    /// ticks, and the numbers plated in red; the COMPUTE lives in the engine
     /// (`computeMeasurements`, TS-unit-tested).
     #[test]
     fn golden_chrome_measure() {
@@ -1046,8 +1046,8 @@ mod metal_golden {
     }
 
     /// Equal-spacing affordance (7c.3): a dragged box centered between two
-    /// neighbors so its two X gaps equalize; the matched red segments + the small
-    /// `=` markers at each midpoint. COMPUTE lives in the engine
+    /// neighbors so its two X gaps equalize; the matched snap-coloured segments, the
+    /// small `=` markers at each midpoint, and the numbers plated clear of them. COMPUTE lives in the engine
     /// (`computeEqualSpacing`, TS-unit-tested); this proves the render.
     #[test]
     fn golden_chrome_equal_spacing() {
@@ -1538,14 +1538,9 @@ mod metal_golden {
 /// the same way).
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod render_state_native {
-    use skia_safe::{gpu, Surface};
-
-    use render_core::delta::generated_layout_v2::{
-        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-        OFFSET_OPACITY, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
-    };
+    use render_core::delta::generated_layout_v2::KIND_RECT;
     use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+    use render_core::testing::delta::{bulk_header, core_bytes, write_upsert};
 
     const SIZE: i32 = 256;
 
@@ -1554,36 +1549,16 @@ mod render_state_native {
     /// fixed CORE block the TS writer emits), so the test stays in lockstep with
     /// the wire layout without duplicating the encoder.
     fn tiny_scene_delta() -> Vec<u8> {
-        let mut buf = Vec::new();
-        // 12-byte header: magic, version, record count = 1, BULK flag.
-        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-        buf.extend_from_slice(&1u32.to_le_bytes());
-        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-
-        // One UPSERT record: 8-byte tag (op + 3 pad + bodyLen) then the
-        // schema-generated CORE block with no trailing sections.
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&(UPSERT_CORE_SIZE as u32).to_le_bytes());
-
-        let mut core = vec![0u8; UPSERT_CORE_SIZE];
-        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
-        core[OFFSET_KIND] = KIND_RECT;
-        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
-        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
-        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
-        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
-        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-        buf.extend_from_slice(&core);
+        // One UPSERT record: the CORE block with no trailing sections.
+        let mut buf = bulk_header(1);
+        let core = core_bytes(1, 0, KIND_RECT, 10.0, 10.0, 80.0, 60.0, 0);
+        write_upsert(&mut buf, &core, &[]);
         buf
     }
 
     #[test]
     fn render_state_drives_a_frame_natively() {
-        let Some((ctx, screen)) = fresh_metal_context() else {
+        let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SIZE, SIZE) else {
             eprintln!(
                 "render_state_drives_a_frame_natively: no system-default Metal device available; \
                  skipping (needs a GUI/GPU session)"
@@ -1614,14 +1589,6 @@ mod render_state_native {
         );
     }
 
-    /// Build a fresh native Metal GPU context + offscreen target surface. The
-    /// native analog of the WebGL re-acquire after a context-loss event: each call
-    /// stands up an INDEPENDENT context with its own GPU resource pool. Returns
-    /// `None` when no Metal device is available (headless CI).
-    fn fresh_metal_context() -> Option<(gpu::DirectContext, Surface)> {
-        render_core::platform::metal::offscreen_pair(SIZE, SIZE)
-    }
-
     /// Task 9b.3 proof: the re-init path the WebGL `webglcontextrestored` handler
     /// drives is sound natively; construct → drive a frame → DROP (frees the dead
     /// GPU pool, the teardown the wasm `reinit_gl` performs) → reconstruct a FRESH
@@ -1635,7 +1602,7 @@ mod render_state_native {
     /// (fresh state over a fresh context renders a frame) is correct.
     #[test]
     fn render_state_reinitializes_after_context_drop() {
-        let Some((ctx, screen)) = fresh_metal_context() else {
+        let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SIZE, SIZE) else {
             eprintln!(
                 "render_state_reinitializes_after_context_drop: no system-default Metal device \
                  available; skipping (needs a GUI/GPU session)"
@@ -1668,8 +1635,8 @@ mod render_state_native {
         // RE-INIT: a brand-new context + surface (the re-acquired WebGL2 context),
         // a fresh RenderState with empty pools/caches, then the BULK re-apply
         // (the whole scene re-uploads: the page-switch path) + a render.
-        let (ctx2, screen2) =
-            fresh_metal_context().expect("re-acquire a fresh Metal context after drop");
+        let (ctx2, screen2) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)
+            .expect("re-acquire a fresh Metal context after drop");
         let mut state2 = RenderState::new(ctx2, screen2, viewport);
         render_core::testing::configure_test_background(&mut state2);
         state2.apply_deltas(&tiny_scene_delta());
@@ -1692,45 +1659,23 @@ mod render_state_native {
 /// not change what is drawn (the goldens cover that).
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod render_state_metrics {
-    use render_core::delta::generated_layout_v2::{
-        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-        OFFSET_OPACITY, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
-    };
+    use render_core::delta::generated_layout_v2::KIND_RECT;
     use render_core::metrics::frame_metrics;
     use render_core::render::{InstantClock, RenderState, Viewport};
+    use render_core::testing::delta::{bulk_header, core_bytes, write_upsert};
 
     const SIZE: i32 = 256;
 
     /// Append one UPSERT record carrying a visible rect at `(x, y, w, h)` with id
-    /// `id`, no parent (root). Mirrors `tiny_scene_delta`'s single-record encoding.
+    /// `id`, no parent (root), no sections.
     fn push_rect(buf: &mut Vec<u8>, id: u32, x: f32, y: f32, w: f32, h: f32) {
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&(UPSERT_CORE_SIZE as u32).to_le_bytes());
-
-        let mut core = vec![0u8; UPSERT_CORE_SIZE];
-        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-        core[OFFSET_KIND] = KIND_RECT;
-        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-        buf.extend_from_slice(&core);
+        write_upsert(buf, &core_bytes(id, 0, KIND_RECT, x, y, w, h, 0), &[]);
     }
 
     /// A BULK delta carrying TWO visible root rects: the known small scene the
     /// metrics assertions read against.
     fn two_rect_scene() -> Vec<u8> {
-        let mut buf = Vec::new();
-        // 12-byte header: magic, version, record count = 2, BULK flag.
-        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-        buf.extend_from_slice(&2u32.to_le_bytes());
-        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+        let mut buf = bulk_header(2);
         push_rect(&mut buf, 1, 10.0, 10.0, 80.0, 60.0);
         push_rect(&mut buf, 2, 120.0, 120.0, 80.0, 60.0);
         buf
@@ -1856,13 +1801,9 @@ mod top_band_isolation {
         AlphaType, ColorType, ImageInfo,
     };
 
-    use render_core::delta::generated_layout_v2::{
-        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
-    };
+    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
     use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+    use render_core::testing::delta::{bulk_header, core_bytes, solid_fills, write_upsert};
 
     const SIZE: i32 = 256;
 
@@ -1896,37 +1837,9 @@ mod top_band_isolation {
 
     /// A BULK delta with ONE visible solid-RED rect at world `(x, y, w, h)`.
     fn rect_scene(x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
-        let mut fills = Vec::new();
-        fills.extend_from_slice(&1u16.to_le_bytes());
-        fills.push(1); // visible
-        fills.push(BLEND_NORMAL);
-        fills.extend_from_slice(&[0u8; 2]); // pad
-        fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-        fills.push(PAINT_SOLID);
-        fills.extend_from_slice(&0xFF0000FFu32.to_le_bytes()); // opaque red
-
-        let mut buf = Vec::new();
-        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-        buf.extend_from_slice(&1u32.to_le_bytes());
-        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
-        let mut core = vec![0u8; UPSERT_CORE_SIZE];
-        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
-        core[OFFSET_KIND] = KIND_RECT;
-        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-            .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&fills);
+        let mut buf = bulk_header(1);
+        let core = core_bytes(1, 0, KIND_RECT, x, y, w, h, SECTION_BIT_FILLS);
+        write_upsert(&mut buf, &core, &solid_fills(0xFF0000FF)); // opaque red
         buf
     }
 
@@ -2097,13 +2010,9 @@ mod top_band_isolation {
 mod warmup_isolation {
     use skia_safe::gpu;
 
-    use render_core::delta::generated_layout_v2::{
-        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
-    };
+    use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
     use render_core::render::{InstantClock, RenderState, Viewport};
+    use render_core::testing::delta::{bulk_header, core_bytes, solid_fills, write_upsert};
 
     const SIZE: i32 = 256;
 
@@ -2120,39 +2029,9 @@ mod warmup_isolation {
     /// identical proof compares a frame that actually drew content (not just the
     /// background): a non-vacuous determinism + isolation check.
     fn one_rect_scene() -> Vec<u8> {
-        // FILLS section: count u16 = 1, then one FILL (visible u8 + blend u8 +
-        // pad u16 + opacity f32 + PAINT_SOLID + rgba u32).
-        let mut fills = Vec::new();
-        fills.extend_from_slice(&1u16.to_le_bytes());
-        fills.push(1); // visible
-        fills.push(BLEND_NORMAL);
-        fills.extend_from_slice(&[0u8; 2]); // pad
-        fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-        fills.push(PAINT_SOLID);
-        fills.extend_from_slice(&0xFF0000FFu32.to_le_bytes()); // opaque red
-
-        let mut buf = Vec::new();
-        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-        buf.extend_from_slice(&1u32.to_le_bytes());
-        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
-        let mut core = vec![0u8; UPSERT_CORE_SIZE];
-        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
-        core[OFFSET_KIND] = KIND_RECT;
-        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-            .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
-        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
-        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
-        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
-        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&fills);
+        let mut buf = bulk_header(1);
+        let core = core_bytes(1, 0, KIND_RECT, 10.0, 10.0, 80.0, 60.0, SECTION_BIT_FILLS);
+        write_upsert(&mut buf, &core, &solid_fills(0xFF0000FF)); // opaque red
         buf
     }
 

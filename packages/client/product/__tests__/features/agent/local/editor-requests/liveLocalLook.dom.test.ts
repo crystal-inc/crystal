@@ -1403,7 +1403,7 @@ it('measures a complete revision off-thread and certifies live only if the worke
           observer,
           loadFonts: async (usages) => ({
             fonts: await loadFonts(usages, signal),
-            provider,
+            provider: provider ?? fixedGlyphProvider,
           }),
         },
         () => null,

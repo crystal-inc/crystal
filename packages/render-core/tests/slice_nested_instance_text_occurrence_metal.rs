@@ -8,23 +8,18 @@
 
 #[path = "support/pdf_oracle.rs"]
 mod pdf_oracle;
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use std::sync::Arc;
 
 use hayro::hayro_interpret::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_FRAME, KIND_INSTANCE, KIND_SLICE, KIND_TEXT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
-    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, SECTION_BIT_COMPONENT_PROPS,
-    SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, KIND_FRAME, KIND_INSTANCE, KIND_SLICE, KIND_TEXT,
+    SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_TEXT,
 };
 use render_core::render::{
     ExportOutcome, ExportStatus, InstantClock, NodeExportRequest, RenderState, Viewport,
 };
+use render_core::testing::delta::{bulk_header, solid_text_section, write_upsert, CoreSpec};
 use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
 
 const PNG: u32 = 0;
@@ -36,6 +31,7 @@ const ORDINARY_TEXT_ID: u32 = 91;
 const W: i32 = 210;
 const H: i32 = 60;
 
+/// A CORE block; `instance_variant` is the component an instance shows.
 #[allow(clippy::too_many_arguments)]
 fn core(
     id: u32,
@@ -49,41 +45,16 @@ fn core(
     sections: u16,
     instance_variant: u32,
 ) -> Vec<u8> {
-    let mut out = vec![0; UPSERT_CORE_SIZE];
-    out[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    out[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    out[OFFSET_KIND] = kind;
-    out[OFFSET_FLAGS] = if visible { CORE_FLAG_VISIBLE } else { 0 };
-    out[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    out[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    out[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    out[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    out[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    out[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    out[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&sections.to_le_bytes());
-    out[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&instance_variant.to_le_bytes());
-    out
-}
-
-fn header(count: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&DELTA_MAGIC_BYTES);
-    out.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    out
-}
-
-fn push(out: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    out.push(OP_UPSERT);
-    out.extend_from_slice(&[0; 3]);
-    out.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    out.extend_from_slice(core);
-    out.extend_from_slice(sections);
+    CoreSpec {
+        flags: if visible { CORE_FLAG_VISIBLE } else { 0 },
+        reserved: instance_variant,
+        ..CoreSpec::boxed(id, parent, kind, x, y, w, h, sections)
+    }
+    .bytes()
 }
 
 fn text_section(text: &str) -> Vec<u8> {
-    text_fixture::solid_text_section(text, 1, 24.0, 0x000000ff, 1)
+    solid_text_section(text, 1, 24.0, 0x000000ff, 1)
 }
 
 fn text_refs() -> Vec<u8> {
@@ -132,32 +103,32 @@ fn normalized_component_text_records() -> Vec<u8> {
 }
 
 fn scene() -> Vec<u8> {
-    let mut out = header(9);
-    push(
+    let mut out = bulk_header(9);
+    write_upsert(
         &mut out,
         &core(100, 0, KIND_FRAME, 500.0, 500.0, 210.0, 60.0, false, 0, 0),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(10, 100, KIND_FRAME, 0.0, 0.0, 210.0, 60.0, true, 0, 0),
         &[],
     );
     for (id, x) in [(11, 0.0), (12, 110.0)] {
-        push(
+        write_upsert(
             &mut out,
             &core(id, 10, KIND_INSTANCE, x, 0.0, 100.0, 60.0, true, 0, 30),
             &[],
         );
     }
-    push(
+    write_upsert(
         &mut out,
         &core(30, 100, KIND_FRAME, 0.0, 0.0, 100.0, 60.0, true, 0, 0),
         &[],
     );
     let mut source_text = text_section("BASE");
     source_text.extend_from_slice(&text_refs());
-    push(
+    write_upsert(
         &mut out,
         &core(
             SOURCE_TEXT,
@@ -173,7 +144,7 @@ fn scene() -> Vec<u8> {
         ),
         &source_text,
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             20,
@@ -189,14 +160,14 @@ fn scene() -> Vec<u8> {
         ),
         &normalized_component_text_records(),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             SLICE_ID, 0, KIND_SLICE, 0.0, 0.0, W as f32, H as f32, true, 0, 0,
         ),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             ORDINARY_TEXT_ID,

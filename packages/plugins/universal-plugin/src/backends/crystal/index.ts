@@ -19,7 +19,12 @@ export const createCrystalBackend = (
   onDegrade?: DegradeSink,
 ): HostBackend => createBackend(crystalAdapter(surface, onDegrade));
 export { createCrystalRpcBackend } from './rpc';
+export {
+  decodeCrystalRpcOperations,
+  encodeCrystalCommitWarnings,
+} from './compatibility/index';
 export type { CrystalRpc } from './rpc';
+export { componentPropertyValueProblem } from '../../ir/componentProperty';
 
 // The structural crystal surface + rich-node shapes, re-exported so a host binding
 // (apps/web's plugin backend) can build a `CrystalSurface` off its own

@@ -127,6 +127,8 @@ struct CachedSnapshot {
     content_version: u64,
     bytes: usize,
     last_used: u64,
+    /// Marks an authored effect input that an instance must not reuse.
+    contains_component_set_outline: bool,
 }
 
 /// The unified, byte-accounted snapshot pool (decision 2). All three snapshot
@@ -222,21 +224,51 @@ impl SnapshotPool {
         frame: u64,
         bake: impl FnOnce() -> Option<(Image, usize)>,
     ) -> Option<&Image> {
-        let valid = self
-            .entries
-            .get(&key)
-            .is_some_and(|e| e.step == step && e.content_version == content_version);
-        if valid {
+        self.get_or_bake_entry(key, step, content_version, frame, || {
+            bake().map(|(image, bytes)| (image, bytes, false))
+        })
+        .map(|entry| &entry.image)
+    }
+
+    /// Get or bake an authored program-effect input and report whether it
+    /// contains a Component Set outline.
+    pub(crate) fn get_or_bake_program_effect(
+        &mut self,
+        node_id: u32,
+        step: f32,
+        content_version: u64,
+        frame: u64,
+        bake: impl FnOnce() -> Option<(Image, usize, bool)>,
+    ) -> Option<(&Image, bool)> {
+        self.get_or_bake_entry(
+            SnapshotKey::ProgramEffect { node_id },
+            step,
+            content_version,
+            frame,
+            bake,
+        )
+        .map(|entry| (&entry.image, entry.contains_component_set_outline))
+    }
+
+    fn get_or_bake_entry(
+        &mut self,
+        key: SnapshotKey,
+        step: f32,
+        content_version: u64,
+        frame: u64,
+        bake: impl FnOnce() -> Option<(Image, usize, bool)>,
+    ) -> Option<&CachedSnapshot> {
+        if self.is_valid(key, step, content_version) {
             let entry = self.entries.get_mut(&key).expect("checked just above");
             entry.last_used = frame;
-            return Some(&self.entries.get(&key).expect("present").image);
+            return Some(entry);
         }
 
         // STALE or absent: drop the old bytes, bake fresh.
         if let Some(old) = self.entries.remove(&key) {
             self.bytes -= old.bytes;
         }
-        let (image, bytes) = bake()?;
+        let (image, bytes, contains_component_set_outline) = bake()?;
         self.bytes += bytes;
         self.entries.insert(
             key,
@@ -246,9 +278,10 @@ impl SnapshotPool {
                 content_version,
                 bytes,
                 last_used: frame,
+                contains_component_set_outline,
             },
         );
-        Some(&self.entries.get(&key).expect("just inserted").image)
+        Some(self.entries.get(&key).expect("just inserted"))
     }
 
     /// Peek the cached `Image` for `key` IGNORING step / content_version: the
@@ -646,6 +679,32 @@ mod tests {
         pool.invalidate(effect);
         assert_eq!(pool.program_effect_byte_usage(), 0);
         assert_eq!(pool.byte_usage(), 4 * 4 * 4);
+    }
+
+    #[test]
+    fn program_effect_outline_metadata_follows_the_cached_image() {
+        let mut pool = SnapshotPool::new();
+        let (_, contains_outline) = pool
+            .get_or_bake_program_effect(7, 1.0, 3, 1, || {
+                let (image, bytes) = solid_snapshot(8, 8, Color::BLUE);
+                Some((image, bytes, true))
+            })
+            .expect("effect bake");
+        assert!(contains_outline);
+
+        let (_, contains_outline) = pool
+            .get_or_bake_program_effect(7, 1.0, 3, 2, || panic!("cache hit"))
+            .expect("cached effect");
+        assert!(contains_outline);
+
+        let (_, contains_outline) = pool
+            .get_or_bake_program_effect(7, 1.0, 4, 3, || {
+                let (image, bytes) = solid_snapshot(8, 8, Color::BLUE);
+                Some((image, bytes, false))
+            })
+            .expect("effect rebake");
+        assert!(!contains_outline);
+        assert_eq!(pool.byte_usage(), 8 * 8 * 4);
     }
 
     #[test]

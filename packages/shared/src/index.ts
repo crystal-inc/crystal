@@ -135,6 +135,17 @@ export {
   type ModifierState,
 } from './utils/modifiers';
 export {
+  hasPrimaryModifier,
+  isKey,
+  isModifierKeyEvent,
+  matchKey,
+  matchesModifiers,
+  matchesShortcut,
+  type KeyCombo,
+  type KeyLike,
+  type ModifierKey,
+} from './utils/keyboard';
+export {
   createCacheScope,
   createCachedSnapshotSource,
   type CachedSnapshotSource,

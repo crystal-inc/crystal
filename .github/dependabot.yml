@@ -34,6 +34,9 @@ updates:
     groups:
       document-format:
         patterns: ["yjs", "y-*", "prosemirror-*"]
+      # 0.x, so a minor can break: the document viewers move and are checked together.
+      extend-ai:
+        patterns: ["@extend-ai/*"]
       tauri:
         patterns: ["@tauri-apps/*"]
       vitest:
@@ -55,7 +58,7 @@ updates:
       # The landing's Cloudflare deploy toolchain, pinned to exact versions that
       # apps/landing/scripts/verify-cloudflare-config.js asserts.
       cloudflare:
-        patterns: ["wrangler", "@cloudflare/*", "@vitejs/plugin-rsc"]
+        patterns: ["cf", "@cloudflare/*", "@vitejs/plugin-rsc"]
       # The catch-all group names "*" so the groups above win: Dependabot gives a
       # package to its most specific matching group, and a group without
       # patterns would outrank "@tauri-apps/*".
@@ -90,12 +93,8 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "prosemirror-*"
         update-types: ["version-update:semver-major"]
-      # Patched in patches/ for one exact version: a bump needs the patch remade
-      # with it, and the install refuses a patch that no longer applies.
       - dependency-name: "yjs"
-      - dependency-name: "wawoff2"
-      - dependency-name: "@extend-ai/react-docx"
-      - dependency-name: "@extend-ai/react-xlsx"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directories:
@@ -110,17 +109,10 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
-    # minidumper-child pins the crash-handler and minidumper versions it works
-    # with, which Dependabot does not follow; their breaking (0.x minor)
-    # releases are bumped together by hand, patches arrive as usual.
-    ignore:
-      - dependency-name: "crash-handler"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      - dependency-name: "minidumper*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
+      # They share crash-context types, so they move together.
       crash-reporting:
-        patterns: ["crash-handler", "minidumper*"]
+        patterns: ["crash-handler", "crash-context", "minidumper"]
       skia:
         patterns: ["skia-*"]
       objc2:

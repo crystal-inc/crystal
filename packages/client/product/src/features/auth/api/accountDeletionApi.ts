@@ -8,20 +8,11 @@ import {
 } from '@/features/auth/authorizedFetch';
 import type { RpcSessionAuthority } from '@/features/auth/authSession';
 import { env } from '@/env';
+import { readAuthErrorCode } from './readAuthErrorCode';
 
 async function readResponse(response: Response): Promise<unknown> {
-  const body: unknown = await response.json();
-  if (!response.ok) {
-    const code =
-      body &&
-      typeof body === 'object' &&
-      'error' in body &&
-      typeof body.error === 'string'
-        ? body.error
-        : 'ACCOUNT_REQUEST_FAILED';
-    throw new Error(code);
-  }
-  return body;
+  if (!response.ok) throw new Error(await readAuthErrorCode(response));
+  return response.json();
 }
 export function createAccountDeletionApi(
   session: RpcSessionAuthority,

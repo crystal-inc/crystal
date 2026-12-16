@@ -22,7 +22,6 @@ Crystal 启动后打开的就是仪表盘。它的侧边栏包含：
 - **Home**：包含 **Start something** 快捷入口和你最近打开的文件。
 - **Recents**：你打开过的所有文件，最新的在前。
 - **Drafts**：你自己的、尚未归入项目的文件，旁边显示数量。
-- **Shared with me**：其他人与你共享的文件（当你的账号使用云端文件时）。
 - **Projects**：你的项目，后面是 **New project**。
 
 ## 新建文件
@@ -54,17 +53,15 @@ Crystal 会创建一个空文件并打开它。从 **Home**、**Recents** 和 **
 
 在仪表盘中右键点击文件卡片。菜单会列出你对该文件有权执行的操作：
 
-| 菜单项                  | 作用                                       |
-| ----------------------- | ------------------------------------------ |
-| **Rename**              | 修改文件名称。                             |
-| **Move…**               | 打开 **Move file**，选择要移入的项目。     |
-| **Share…**              | 与其他人共享云端文件。                     |
-| **Duplicate to Drafts** | 为别人与你共享的文件创建一份你自己的副本。 |
-| **Show in project**     | 打开文件所属的项目。                       |
-| **Export .crystal**     | 把整个文件保存为 `.crystal` 文件。         |
-| **Move to trash**       | 确认后把文件移到废纸篓。文件内容会被保留。 |
+| 菜单项              | 作用                                       |
+| ------------------- | ------------------------------------------ |
+| **Rename**          | 修改文件名称。                             |
+| **Move…**           | 打开 **Move file**，选择要移入的项目。     |
+| **Show in project** | 打开文件所属的项目。                       |
+| **Export .crystal** | 把整个文件保存为 `.crystal` 文件。         |
+| **Move to trash**   | 确认后把文件移到废纸篓。文件内容会被保留。 |
 
-并非每个文件都会显示所有菜单项。例如，**Share…** 和 **Duplicate to Drafts** 只在适用时出现。
+并非每个文件都会显示所有菜单项。例如，**Show in project** 只在文件属于某个项目时出现。
 
 ### 查找文件
 
@@ -168,17 +165,9 @@ Crystal 会创建一个空文件并打开它。从 **Home**、**Recents** 和 **
 
 ## 疑难解答
 
-### New page 按钮呈灰色
-
-你暂时还不能编辑该文件。云端文件在 Crystal 确认你有编辑权限之前，会以只读方式打开。等待期间，编辑器会显示 “Connecting to verify this file. Editing will be available when sync is ready.”（正在连接以验证此文件，同步就绪后即可编辑。）检查完成后，编辑会自动开启。
-
 ### Delete page 不可用
 
 这是文件中唯一的页面。先添加另一个页面，再删除这一个。
-
-### 文件显示 “Can't reach the server”
-
-云端文件需要联网才能打开。Crystal 会持续重试；点击 **Retry connection** 可立即重试。Mac 本地资料库中的文件无需联网即可打开；参见[Mac 应用](/docs/files/mac-app)。
 
 <Callout kind='tip' title='保留一份由你掌控的副本'>
   `.crystal` 导出文件包含文件中的每个页面、组件、令牌和图片。

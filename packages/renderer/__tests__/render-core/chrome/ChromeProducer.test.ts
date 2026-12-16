@@ -97,6 +97,7 @@ import {
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_HOVER_ALPHA,
+  CONTAINER_LABEL_LINE_BOX_EM,
   GRAB_HIT_PADDING,
 } from '../../../src/config';
 import { CONTAINER_NAME_PLACEMENT } from '../../../src/rendering/helpers/containerLabelLayout';
@@ -126,6 +127,7 @@ import { uniformValue } from '@repo/shared';
 interface Plugins {
   autoLayoutPointer?: AutoLayoutPointer | null;
   marquee?: MarqueeState | null;
+  measureOnHover?: boolean;
   isHoverSuppressed?: boolean;
   snapGuides?: readonly SnapLine[];
   pen?: PenPreviewState | null;
@@ -203,6 +205,9 @@ function makeContext(
   const selection = {
     get marquee() {
       return plugins.marquee ?? null;
+    },
+    get measureOnHover() {
+      return plugins.measureOnHover;
     },
     isHoverSuppressed: plugins.isHoverSuppressed ?? false,
     autoLayoutPointer: plugins.autoLayoutPointer ?? null,
@@ -484,6 +489,170 @@ describe('ChromeProducer: path edit projection', () => {
       ax: 100,
       ay: 200,
     });
+  });
+});
+
+describe('ChromeProducer: Option measurements', () => {
+  it('draws the selected gap on demand and drops it on release', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createTestNode('rect', {
+      transform: { x: 10, y: 15, width: 40, height: 30 },
+    });
+    const b = createTestNode('rect', {
+      transform: { x: 70, y: 15, width: 40, height: 30 },
+    });
+    graph.addNode(a);
+    graph.addNode(b);
+    const plugins = { measureOnHover: false };
+    const producer = new ChromeProducer(
+      makeContext(plugins, {
+        graph,
+        selectedIds: new Set([a.id]),
+        hoveredId: b.id,
+      }),
+    );
+    try {
+      expect(producer.build().measureLines).toEqual([]);
+      plugins.measureOnHover = true;
+      const frame = producer.build();
+      expect(frame.measureLines).toMatchObject([
+        { x1: 50, x2: 70, y1: 30, y2: 30, startTick: true, endTick: true },
+      ]);
+      expect(frame.labels).toContainEqual(
+        expect.objectContaining({ anchorX: 60, anchorY: 30, text: '20' }),
+      );
+      plugins.measureOnHover = false;
+      expect(producer.build().measureLines).toEqual([]);
+    } finally {
+      producer.dispose();
+    }
+  });
+
+  it('measures from the box a turned selection is drawn in', () => {
+    const graph = createStandaloneSceneGraph();
+    // 40 × 40 turned 45° about its centre (30, 35): drawn to x = 30 + 20√2.
+    const a = createTestNode('rect', {
+      transform: { x: 10, y: 15, width: 40, height: 40, rotation: 45 },
+    });
+    const b = createTestNode('rect', {
+      transform: { x: 70, y: 15, width: 40, height: 40 },
+    });
+    graph.addNode(a);
+    graph.addNode(b);
+    const producer = new ChromeProducer(
+      makeContext(
+        { measureOnHover: true },
+        { graph, selectedIds: new Set([a.id]), hoveredId: b.id },
+      ),
+    );
+    try {
+      const [line] = producer.build().measureLines;
+      expect(line!.x1).toBeCloseTo(30 + 20 * Math.SQRT2);
+      expect(line!.x2).toBeCloseTo(70);
+    } finally {
+      producer.dispose();
+    }
+  });
+
+  it.each([0.25, 1, 4])(
+    'puts each number beside its line, not across it, at %sx',
+    (scale) => {
+      const graph = createStandaloneSceneGraph();
+      // b is right of a (a horizontal gap) and c is below it (a vertical one).
+      const a = createTestNode('rect', {
+        transform: { x: 0, y: 0, width: 40, height: 40 },
+      });
+      const b = createTestNode('rect', {
+        transform: { x: 100, y: 0, width: 40, height: 40 },
+      });
+      const c = createTestNode('rect', {
+        transform: { x: 0, y: 100, width: 40, height: 40 },
+      });
+      for (const node of [a, b, c]) graph.addNode(node);
+      const viewport = { x: 13, y: -7, scale };
+      const screen = (x: number, y: number) => ({
+        x: x * scale + viewport.x,
+        y: y * scale + viewport.y,
+      });
+      const footprint = (label: FlatChromeLabel) => {
+        const padX = label.pill?.padXPx ?? 0;
+        const padY = label.pill?.padYPx ?? 0;
+        const height = label.fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * padY;
+        return boxLabelBounds(
+          {
+            anchor: screen(label.anchorX, label.anchorY),
+            tangent: { x: label.tangentX, y: label.tangentY },
+            normal: { x: label.normalX, y: label.normalY },
+            angleRad: 0,
+            align: label.align,
+            gapPx: label.gapPx,
+            edgeLengthPx: 0,
+          },
+          { width: 6 * label.text.length + 2 * padX, height },
+        ).aabb;
+      };
+      for (const hovered of [b, c]) {
+        const producer = new ChromeProducer(
+          makeContext(
+            { measureOnHover: true },
+            {
+              graph,
+              selectedIds: new Set([a.id]),
+              hoveredId: hovered.id,
+              getViewport: () => viewport,
+            },
+          ),
+        );
+        try {
+          const frame = producer.build();
+          const [line] = frame.measureLines;
+          const label = frame.labels.find((l) => l.text === '60')!;
+          const box = footprint(label);
+          const from = screen(line!.x1, line!.y1);
+          const to = screen(line!.x2, line!.y2);
+          const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+          if (hovered === b) {
+            // Above the horizontal line, centred on its middle.
+            expect(box.y + box.height).toBeLessThan(from.y);
+            expect(box.x + box.width / 2).toBeCloseTo(mid.x);
+          } else {
+            // Right of the vertical line, centred on its middle.
+            expect(box.x).toBeGreaterThan(from.x);
+            expect(box.x - from.x).toBeCloseTo(4);
+            expect(box.y + box.height / 2).toBeCloseTo(mid.y);
+          }
+        } finally {
+          producer.dispose();
+        }
+      }
+    },
+  );
+
+  it('measures all four insets inside the hovered parent', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { x: 200, y: 40, width: 150, height: 90 },
+    });
+    const a = createTestNode('rect', {
+      transform: { x: 10, y: 15, width: 40, height: 30 },
+    });
+    graph.addNode(parent);
+    graph.addNode(a, parent.id);
+    const producer = new ChromeProducer(
+      makeContext(
+        { measureOnHover: true },
+        { graph, selectedIds: new Set([a.id]), hoveredId: parent.id },
+      ),
+    );
+    try {
+      const frame = producer.build();
+      expect(frame.measureLines).toHaveLength(4);
+      expect(frame.labels.map((l) => l.text)).toEqual(
+        expect.arrayContaining(['10', '100', '15', '45']),
+      );
+    } finally {
+      producer.dispose();
+    }
   });
 });
 
@@ -2094,275 +2263,23 @@ describe('ChromeProducer: chrome a move gets out of the way of', () => {
   });
 });
 
-describe('ChromeProducer: persistent Component Set outlines', () => {
-  function addComponentSet(graph: SceneGraph, variantCount: number) {
+describe('ChromeProducer: Component Set wrappers', () => {
+  it('leaves the wrapper to the content renderer so later siblings cover it', () => {
+    const graph = createStandaloneSceneGraph();
     const set = createTestNode('frame', {
       transform: { x: 10, y: 20, width: 300, height: 180, rotation: 0 },
       componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
     });
     graph.addNode(set);
-    for (let index = 0; index < variantCount; index++) {
-      const variant = createTestNode('frame', {
-        componentVariant: { coordinates: {} },
-      });
-      graph.addNode(variant, set.id);
-      if (index === 0) {
-        graph.updateComponent(set.id, 'componentSet', {
-          defaultVariantId: variant.id,
-        });
-      }
-    }
-    return set;
-  }
-
-  it('emits a rectangular wrapper only when a Component Set has at least two variants', () => {
-    const oneVariantGraph = createStandaloneSceneGraph();
-    addComponentSet(oneVariantGraph, 1);
+    for (let index = 0; index < 2; index++)
+      graph.addNode(
+        createTestNode('frame', { componentVariant: { coordinates: {} } }),
+        set.id,
+      );
     expect(
-      new ChromeProducer(makeContext({}, { graph: oneVariantGraph })).build()
+      new ChromeProducer(makeContext({}, { graph })).build()
         .componentSetOutlines,
     ).toEqual([]);
-
-    const twoVariantGraph = createStandaloneSceneGraph();
-    const set = addComponentSet(twoVariantGraph, 2);
-    expect(
-      new ChromeProducer(makeContext({}, { graph: twoVariantGraph })).build()
-        .componentSetOutlines,
-    ).toEqual([{ x: 10, y: 20, w: 300, h: 180 }]);
-
-    twoVariantGraph.removeNode(twoVariantGraph.getChildIds(set.id)[1]!);
-    expect(
-      new ChromeProducer(makeContext({}, { graph: twoVariantGraph })).build()
-        .componentSetOutlines,
-    ).toEqual([]);
-  });
-
-  it('projects a Component Set wrapper through its live transform override', () => {
-    const graph = createStandaloneSceneGraph();
-    const set = addComponentSet(graph, 2);
-    const localPresence: GesturePresence = {
-      gestureId: 'component-set-live-resize',
-      kind: 'resize',
-      nodeIds: [set.id],
-      overrides: new Map([
-        [
-          set.id,
-          {
-            transform: {
-              ...set.components.transform,
-              x: 110,
-              y: 220,
-              width: 450,
-              height: 270,
-            },
-          },
-        ],
-      ]),
-    };
-
-    const chrome = new ChromeProducer(
-      makeContext({}, { graph, localPresence }),
-    ).build();
-
-    expect(chrome.componentSetOutlines).toEqual([
-      { x: 110, y: 220, w: 450, h: 270 },
-    ]);
-  });
-
-  it('invalidates the committed Component Set wrapper cache on a live presence frame', () => {
-    const graph = createStandaloneSceneGraph();
-    const set = addComponentSet(graph, 2);
-    const opts: ContextOptions = { graph, localPresence: null };
-    const producer = new ChromeProducer(makeContext({}, opts));
-
-    expect(producer.build(emptyDirty()).componentSetOutlines).toEqual([
-      { x: 10, y: 20, w: 300, h: 180 },
-    ]);
-
-    opts.localPresence = {
-      gestureId: 'component-set-cached-live-resize',
-      kind: 'resize',
-      nodeIds: [set.id],
-      overrides: new Map([
-        [
-          set.id,
-          {
-            transform: {
-              ...set.components.transform,
-              x: 110,
-              y: 220,
-              width: 450,
-              height: 270,
-            },
-          },
-        ],
-      ]),
-    };
-
-    expect(
-      producer.build({ ...emptyDirty(), isEmpty: false, presence: true })
-        .componentSetOutlines,
-    ).toEqual([{ x: 110, y: 220, w: 450, h: 270 }]);
-  });
-
-  it('projects the auto-fit wrapper from a variant live drag before commit', () => {
-    const graph = createStandaloneSceneGraph();
-    const set = addComponentSet(graph, 2);
-    const [firstId, secondId] = graph.getChildIds(set.id);
-    graph.updateComponent(firstId!, 'transform', {
-      x: 20,
-      y: 20,
-      width: 100,
-      height: 80,
-      rotation: 0,
-    });
-    graph.updateComponent(secondId!, 'transform', {
-      x: 160,
-      y: 20,
-      width: 100,
-      height: 80,
-      rotation: 0,
-    });
-    graph.updateComponent(set.id, 'transform', {
-      x: 10,
-      y: 20,
-      width: 280,
-      height: 120,
-      rotation: 0,
-    });
-
-    const second = graph.getNode(secondId!)!;
-    const localPresence: GesturePresence = {
-      gestureId: 'component-set-variant-live-drag',
-      kind: 'drag',
-      nodeIds: [second.id],
-      overrides: new Map([
-        [
-          second.id,
-          {
-            transform: {
-              ...second.components.transform,
-              // World x/y: move the second variant +100 along the set's X axis.
-              x: 270,
-              y: 40,
-            },
-          },
-        ],
-      ]),
-    };
-
-    const chrome = new ChromeProducer(
-      makeContext({}, { graph, localPresence }),
-    ).build();
-
-    // The committed auto-fit pass will grow the wrapper from 280 to 380.
-    // Live chrome must already show that final box, without a pointerup jump.
-    expect(chrome.componentSetOutlines).toEqual([
-      { x: 10, y: 20, w: 380, h: 120 },
-    ]);
-  });
-
-  it('fails the live auto-fit wrapper closed when any variant transform is non-finite', () => {
-    const graph = createStandaloneSceneGraph();
-    const set = addComponentSet(graph, 2);
-    const [firstId] = graph.getChildIds(set.id);
-    const first = graph.getNode(firstId!)!;
-    const localPresence: GesturePresence = {
-      gestureId: 'component-set-invalid-variant-live-drag',
-      kind: 'drag',
-      nodeIds: [first.id],
-      overrides: new Map([
-        [
-          first.id,
-          {
-            transform: {
-              ...first.components.transform,
-              x: Number.POSITIVE_INFINITY,
-              y: first.components.transform.y,
-            },
-          },
-        ],
-      ]),
-    };
-
-    const chrome = new ChromeProducer(
-      makeContext({}, { graph, localPresence }),
-    ).build();
-
-    expect(chrome.componentSetOutlines).toEqual([]);
-  });
-
-  it('keeps auto-fit stable when a live drag carries the set and its variants together', () => {
-    const graph = createStandaloneSceneGraph();
-    const set = addComponentSet(graph, 2);
-    const [firstId, secondId] = graph.getChildIds(set.id);
-    graph.updateComponent(firstId!, 'transform', {
-      x: 20,
-      y: 20,
-      width: 100,
-      height: 80,
-      rotation: 0,
-    });
-    graph.updateComponent(secondId!, 'transform', {
-      x: 160,
-      y: 20,
-      width: 100,
-      height: 80,
-      rotation: 0,
-    });
-    graph.updateComponent(set.id, 'transform', {
-      x: 10,
-      y: 20,
-      width: 280,
-      height: 120,
-      rotation: 0,
-    });
-
-    const localPresence: GesturePresence = {
-      gestureId: 'component-set-carried-live-drag',
-      kind: 'drag',
-      nodeIds: [set.id, firstId!, secondId!],
-      overrides: new Map([
-        [
-          set.id,
-          {
-            transform: {
-              ...set.components.transform,
-              x: 110,
-              y: 220,
-            },
-          },
-        ],
-        [
-          firstId!,
-          {
-            transform: {
-              ...graph.getNode(firstId!)!.components.transform,
-              x: 130,
-              y: 240,
-            },
-          },
-        ],
-        [
-          secondId!,
-          {
-            transform: {
-              ...graph.getNode(secondId!)!.components.transform,
-              x: 270,
-              y: 240,
-            },
-          },
-        ],
-      ]),
-    };
-
-    const chrome = new ChromeProducer(
-      makeContext({}, { graph, localPresence }),
-    ).build();
-
-    expect(chrome.componentSetOutlines).toEqual([
-      { x: 110, y: 220, w: 280, h: 120 },
-    ]);
   });
 });
 
@@ -4304,23 +4221,9 @@ describe('ChromeProducer: ordinary canvas chrome', () => {
 
 describe('ChromeProducer: one visible scene for body-aligned chrome', () => {
   it.each(['cancel', 'commit'] as const)(
-    'follows LocalScene wrapper and grid previews before %s',
+    'follows LocalScene grid previews before %s',
     (ending) => {
       const graph = createStandaloneSceneGraph();
-      const set = createTestNode('frame', {
-        transform: { x: 500, y: 0, width: 200, height: 100 },
-        componentSet: { defaultVariantId: 'preview-first', variantAxes: [] },
-      });
-      graph.addNode(set);
-      for (const id of ['preview-first', 'preview-second']) {
-        const variant = {
-          ...createTestNode('frame', {
-            componentVariant: { coordinates: {} },
-          }),
-          id,
-        };
-        graph.addNode(variant, set.id);
-      }
       const gridFrame = createTestNode('frame', {
         transform: { x: 0, y: 200, width: 100, height: 100 },
         layoutGrids: {
@@ -4343,20 +4246,14 @@ describe('ChromeProducer: one visible scene for body-aligned chrome', () => {
       const producer = new ChromeProducer(context);
       const owner = context.localScene.forOwner(Symbol('geometry-preview'));
       const initial = producer.build();
-      owner.overrideNode(set.id, { transform: { x: 700, width: 300 } });
       owner.overrideNode(gridFrame.id, {
         transform: { x: 50, width: 160, height: 300 },
       });
       const live = producer.build();
-      expect
-        .soft(live.componentSetOutlines)
-        .toEqual([{ x: 700, y: 0, w: 300, h: 100 }]);
-      expect
-        .soft(live.layoutGrids)
-        .toMatchObject([{ x: 50, y: 200, w: 160, h: 300 }]);
-      expect(graph.getNode(set.id)!.components.transform.x).toBe(500);
+      expect(live.layoutGrids).toMatchObject([
+        { x: 50, y: 200, w: 160, h: 300 },
+      ]);
       if (ending === 'commit') {
-        graph.updateComponent(set.id, 'transform', { x: 700, width: 300 });
         graph.updateComponent(gridFrame.id, 'transform', {
           x: 50,
           width: 160,
@@ -4365,9 +4262,6 @@ describe('ChromeProducer: one visible scene for body-aligned chrome', () => {
       }
       owner.clear();
       const final = producer.build();
-      expect(final.componentSetOutlines).toEqual(
-        (ending === 'commit' ? live : initial).componentSetOutlines,
-      );
       expect(final.layoutGrids).toEqual(
         (ending === 'commit' ? live : initial).layoutGrids,
       );

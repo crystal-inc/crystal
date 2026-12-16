@@ -26,6 +26,10 @@ on:
   repository_dispatch:
     types: [crystal-server-updated]
 
+concurrency:
+  group: bump-server-submodule
+  cancel-in-progress: false
+
 # A maintainer can also run it by hand with a reviewed server SHA. Either way
 # it only opens a pointer PR; it never builds or deploys.
 jobs:

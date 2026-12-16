@@ -4,18 +4,11 @@ use crate::scene::apply_delta_v2::reader;
 use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::dump::dump_json_v2;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
+use crate::testing::delta::header;
 use reader::{u16_at, u32_at};
 use std::{fs, path::Path};
-fn header(count: u32, bulk: bool) -> Vec<u8> {
-    let mut v = Vec::new();
-    v.extend_from_slice(&DELTA_MAGIC_BYTES);
-    v.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    v.extend_from_slice(&count.to_le_bytes());
-    v.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
-    v
-}
 fn pos(id: u32, x: f32, y: f32) -> Vec<u8> {
-    let mut v = header(1, false);
+    let mut v = header(1, 0);
     v.extend_from_slice(&[OP_POSITION, 0, 0, 0]);
     v.extend_from_slice(&(POSITION_RECORD_SIZE as u32).to_le_bytes());
     v.extend_from_slice(&id.to_le_bytes());
@@ -77,8 +70,8 @@ fn same(a: &ShapesPool, b: &ShapesPool) {
 // Only pure UPSERT bulk fixtures qualify; non-UPSERT fixtures are explicitly excluded.
 fn shifted(full: &[u8], dx: f32, dy: f32) -> Option<(Vec<u8>, Vec<u8>)> {
     let count = u32_at(full, 6);
-    let mut out = header(count, false);
-    let mut patch = header(count, false);
+    let mut out = header(count, 0);
+    let mut patch = header(count, 0);
     let mut cursor = HEADER_SIZE;
     for _ in 0..count {
         let op = full[cursor];
@@ -230,7 +223,7 @@ fn position_signed_zero_and_noop_text_ack() {
     apply_delta_v2(&mut b, &zero).unwrap();
     let mut negative = zero.clone();
     let mut cursor = HEADER_SIZE;
-    let mut patches = header(u32_at(&zero, 6), false);
+    let mut patches = header(u32_at(&zero, 6), 0);
     while cursor < negative.len() {
         let start = cursor + RECORD_TAG_V2_SIZE;
         let len = u32_at(&negative, cursor + 4) as usize;

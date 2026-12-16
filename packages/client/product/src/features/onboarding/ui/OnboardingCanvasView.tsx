@@ -16,6 +16,7 @@ import {
 } from './OnboardingActions';
 import { ConnectAiProviders } from './ConnectAiStep';
 import { McpSetupStep } from './McpSetupStep';
+import { ShareUsageStep } from './ShareUsageStep';
 import { OnboardingStepHeader as StepHeader } from './OnboardingStepHeader';
 import {
   useCanvasPanZoom,
@@ -146,6 +147,8 @@ export function OnboardingCanvas() {
             session={session}
             device={session.device}
           />
+        ) : session.current === 'share_usage' ? (
+          <ShareUsageStep session={session} />
         ) : (
           <ConnectStep session={session} />
         )}

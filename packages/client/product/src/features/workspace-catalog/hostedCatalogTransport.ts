@@ -83,12 +83,7 @@ export function createHostedCatalogScope(input: {
   const { userId, sessionId } = snapshot.principal;
   const endpoint = new URL(input.baseUrl).href;
   const controller = new AbortController();
-  const urls = new Set<string>();
-  const retire = () => {
-    controller.abort();
-    for (const url of urls) URL.revokeObjectURL(url);
-    urls.clear();
-  };
+  const retire = () => controller.abort();
   const assertActive = () => {
     const current = input.session.getSnapshot();
     if (
@@ -168,23 +163,6 @@ export function createHostedCatalogScope(input: {
     session,
     assertActive,
     fetch,
-    async assetUrl(url: string) {
-      assertActive();
-      const target = new URL(url, endpoint);
-      if (target.protocol !== 'https:' && target.protocol !== 'http:')
-        throw new Error('Invalid public asset URL.');
-      // External public avatars keep their URL and never receive server credentials.
-      if (target.origin !== new URL(endpoint).origin) return target.href;
-      const response = await fetch(target);
-      assertActive();
-      if (!response.ok)
-        throw new Error(`Hosted asset request failed (${response.status})`);
-      const blob = await response.blob();
-      assertActive();
-      const objectUrl = URL.createObjectURL(blob);
-      urls.add(objectUrl);
-      return objectUrl;
-    },
     destroy() {
       retire();
       unsubscribe();

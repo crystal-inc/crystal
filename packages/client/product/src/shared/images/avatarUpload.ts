@@ -14,7 +14,7 @@ export interface AvatarAttempt {
   crop: ImageCrop;
   ticket?: AvatarUploadTicket;
 }
-type AvatarStatus = {
+export type AvatarStatus = {
   state: 'pending' | 'published' | 'cancelled' | 'expired' | 'rejected';
 };
 export interface AvatarUploadDependencies<T extends AvatarStatus> {

@@ -98,7 +98,8 @@ describe('RichNodeSnapshot: host → neutral round-trip via the crystal adapter'
     const grad = rich.fills[1]!;
     if (grad.type !== 'linear-gradient')
       throw new Error('expected a linear-gradient fill');
-    expect(grad.angle).toBe(90);
+    // Crystal 90deg points down, which is CSS (neutral) 180deg.
+    expect(grad.angle).toBe(180);
     expect(grad.stops).toEqual([
       { color: '#000000', position: 0 },
       { color: '#ffffff', position: 1 },

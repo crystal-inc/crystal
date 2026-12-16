@@ -1,3 +1,4 @@
+import { degradation, omittedOutcome } from '@repo/engine/export';
 import { parse } from '@repo/crystal-format';
 import {
   materializeRasterScene,
@@ -116,7 +117,15 @@ export async function exportDesign(
       ok: true,
       format: exported.file.format,
       bytes: exported.file.bytes,
-      report: exported.file.report,
+      report: {
+        outcomes: [
+          // Named in the report, so a caller can find the element it lost.
+          ...prepared.notRendered.map(({ id, reason }) =>
+            omittedOutcome(id, degradation('unsupported-node', reason)),
+          ),
+          ...exported.file.report.outcomes,
+        ],
+      },
     };
   } finally {
     await scene.dispose();

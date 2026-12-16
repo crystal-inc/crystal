@@ -249,7 +249,8 @@ describe('createCrystalBackend: op stream → deferred surface.* (buffer-then-fl
     expect(paint.type).toBe('linear-gradient');
     if (paint.type !== 'linear-gradient')
       throw new Error('expected linear-gradient');
-    expect(paint.angle).toBe(90);
+    // Neutral 90° (CSS: points right) is crystal 0° (points right).
+    expect(paint.angle).toBe(0);
     expect(paint.stops.length).toBe(2);
     // RGBA stops (0..1 channels): stop 0 red-ish, stop 1 blue-ish
     expect(paint.stops[0]!.color).toEqual({ r: 1, g: 0, b: 0, a: 1 });

@@ -1,7 +1,8 @@
 import type { TransformComponent } from '@repo/engine/nodes';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import { projectedSceneGraph } from '../../rendering/helpers/projectedSceneGraph';
-import { getParentWorldOffset, getWorldTransform } from '@repo/engine/geometry';
+import { getWorldTransform } from '@repo/engine/geometry';
+import { transportParentOffset } from '../../core/effectiveTransform';
 import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type {
   BaseLocalBoxResolver,
@@ -65,7 +66,6 @@ export function createPresenceModifierResolvers(
       effectiveBodyParentOffset(mirrored, localScene, id),
     baseWorldTransform: (id) =>
       graph.getNode(id) ? getWorldTransform(graph, id) : undefined,
-    committedParentOffset: (id) =>
-      getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
+    committedParentOffset: (id) => transportParentOffset(graph, id),
   };
 }

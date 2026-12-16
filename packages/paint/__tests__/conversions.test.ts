@@ -133,6 +133,18 @@ describe('gamut clamping + rounding (edge cases)', () => {
     // The explicit alpha arg is honoured even on the not-a-colour fallback.
     expect(hexToRgba('nonsense', 0.25)).toEqual({ r: 0, g: 0, b: 0, a: 0.25 });
   });
+
+  it('cssToRgba clamps a wide-gamut color into 0..1 per channel', () => {
+    // Tailwind red-400: its red channel is 1.0056 in unclamped sRGB.
+    const color = cssToRgba('oklch(70.4% 0.191 22.216)')!;
+    expect(color.r).toBe(1);
+    for (const channel of [color.g, color.b, color.a]) {
+      expect(channel).toBeGreaterThanOrEqual(0);
+      expect(channel).toBeLessThanOrEqual(1);
+    }
+    expect(cssToRgba('color(display-p3 0 1 0)')).toMatchObject({ r: 0, g: 1 });
+    expect(hexToRgba('oklch(70.4% 0.191 22.216)').r).toBe(1);
+  });
 });
 
 describe('malformed colour strings', () => {

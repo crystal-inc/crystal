@@ -13,6 +13,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
+import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
@@ -89,6 +90,8 @@ export function __resetForMeasurement(): void {
   // otherwise leaves the next run's click-created frame at 240 x 160. Backed by
   // sessionStorage, which `resetAll` clears alongside the in-memory baseline.
   creationPropertyMemory.resetAll();
+  // The Pen and Pencil strokes a live draft reads, kept the same way.
+  useDrawingStrokeStore.getState().reset();
 
   // The provider's theme memo; see the note on the function itself.
   __resetThemeCacheForMeasurement();

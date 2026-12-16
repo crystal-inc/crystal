@@ -38,7 +38,7 @@ export async function waitForNativeDevServer(
   do {
     try {
       const response = await fetchRequest(devOrigin, {
-        signal: AbortSignal.timeout(1000),
+        signal: AbortSignal.timeout(15_000),
       });
       const html = await response.text();
       if (

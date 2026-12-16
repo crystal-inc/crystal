@@ -11,6 +11,7 @@ import {
   canonicalizeTextFontSize,
   DEFAULT_TEXT_FONT_SIZE,
   normalizeTextMaxLines,
+  parseFontStyleName,
   type LineMeta,
   type TextComponent,
   type LineHeightValue,
@@ -20,43 +21,6 @@ import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolve
 import type { PushWarning } from './importWarnings';
 import { buildStyledParagraphs } from './convertTextRuns';
 import { convertFills } from './convertPaint';
-
-// Order matters: substring matching means longer/more-specific keys must come
-// first so e.g. "ExtraBold" doesn't get short-circuited by "Bold".
-const fontWeightMap: Record<string, number> = {
-  ExtraLight: 200,
-  UltraLight: 200,
-  ExtraBold: 800,
-  UltraBold: 800,
-  SemiBold: 600,
-  DemiBold: 600,
-  Thin: 100,
-  Light: 300,
-  Regular: 400,
-  Medium: 500,
-  Bold: 700,
-  Black: 900,
-  Heavy: 900,
-};
-
-export function parseFontWeight(style: string | undefined): number {
-  if (!style) return 400;
-  for (const [key, weight] of Object.entries(fontWeightMap)) {
-    if (style.includes(key)) return weight;
-  }
-  return 400;
-}
-
-/**
- * Italic lives in the same `fontName.style` string as the weight (e.g.
- * "Bold Italic", "Medium Italic"). The engine carries it as a separate
- * `fontStyle` mark ('normal' | 'italic') which the doc scanners read to pick
- * the italic atlas slot, so a `.fig` italic run must set it explicitly or it
- * paints upright.
- */
-export function parseFontStyle(style: string | undefined): 'normal' | 'italic' {
-  return style?.toLowerCase().includes('italic') ? 'italic' : 'normal';
-}
 
 /**
  * Map external textAutoResize enum to the engine's 4-state union.
@@ -354,8 +318,13 @@ export function buildRunMarks(
       );
     }
   }
-  const fontWeight = parseFontWeight(source.fontName?.style);
-  const fontStyle = parseFontStyle(source.fontName?.style);
+  // Italic lives in the same style string as the weight ("Bold Italic"); the
+  // engine carries it as a separate `fontStyle` mark, so an italic run must
+  // set it explicitly or it paints upright.
+  const { weight: fontWeight, italic } = parseFontStyleName(
+    source.fontName?.style ?? '',
+  );
+  const fontStyle = italic ? 'italic' : 'normal';
   const lineHeight = convertLineHeight(source.lineHeight);
   const letterSpacing = convertLetterSpacing(source.letterSpacing);
   const textDecoration = convertTextDecoration(source.textDecoration);

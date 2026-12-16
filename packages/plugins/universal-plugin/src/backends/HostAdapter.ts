@@ -13,7 +13,7 @@ import type { Stroke } from '../stroke';
 import type { Effect } from '../effect';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
-import type { DegradeDetail } from '../degrade';
+import type { DegradeDetail, DegradeWarning } from '../degrade';
 import type { ImageNodePropertiesPatch } from '../image';
 import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
 import type {
@@ -143,8 +143,10 @@ export interface HostAdapter<
   /**
    * Set ONE component/variant property on an instance handle (`defId` = the
    * property's stable host key). figma → `instance.setProperties({ [defId]: value })`;
-   * crystal → buffers a `componentProperties.values[defId]` write; penpot → throws
-   * `Unavailable` (its plugin API has no per-instance typed/variant setter).
+   * crystal → buffers a `componentProperties.values[defId]` write, which its flush
+   * skips with a `componentProperty` degrade when the instance cannot take it;
+   * penpot → throws `Unavailable` (its plugin API has no per-instance typed/variant
+   * setter).
    */
   setComponentProperty(
     handle: Handle,
@@ -207,11 +209,14 @@ export interface HostAdapter<
   /**
    * Optional. Deferred hosts (async command surfaces) buffer mutations during
    * apply and translate them to awaited host calls here, after the whole op
-   * stream is applied. Immediate hosts (live-handle mutation) omit it.
+   * stream is applied. Immediate hosts (live-handle mutation) omit it. Returns
+   * the soft degrade warnings only the host call can know (a component property
+   * the instance turns out not to have); the engine returns them with the apply
+   * pass's own, only if the commit lands.
    */
   flush?(
     ctx: HostCommitContext<Handle, SetHandle, VariableHandle>,
-  ): Promise<void>;
+  ): Promise<readonly DegradeWarning[] | void>;
   /** Compensate any writes performed by a failed flush. Called best-effort. */
   rollback?(
     ctx: HostCommitContext<Handle, SetHandle, VariableHandle>,

@@ -10,16 +10,16 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_PROGRAM,
-    HEADER_FLAG_BULK, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_REMOVE, OP_UPSERT,
-    PAINT_PROGRAM, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, EFFECT_PROGRAM, KIND_RECT, PAINT_PROGRAM, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::{
     REGISTER_PROGRAM_MALFORMED, REGISTER_PROGRAM_OK, REGISTER_PROGRAM_REFUSED,
 };
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+use render_core::testing::delta::{
+    core_bytes, delta, fill_solid_bytes, fills_section, upsert_record, write_remove,
+};
 
 /// Two 512-px tiles side by side: node 1 lives in the left one, node 2 in the
 /// right one.
@@ -52,13 +52,6 @@ enum Use {
     Effect(u32),
 }
 
-fn solid_fill(b: &mut Vec<u8>, rgba: u32) {
-    b.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
-    b.extend_from_slice(&1.0f32.to_le_bytes());
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-}
-
 fn program_payload(b: &mut Vec<u8>, wire_id: u32) {
     b.extend_from_slice(&wire_id.to_le_bytes());
     b.extend_from_slice(&0u16.to_le_bytes()); // floatCount
@@ -68,17 +61,16 @@ fn program_payload(b: &mut Vec<u8>, wire_id: u32) {
 /// A 60×60 rect at `x` with a solid `rgba` fill and the given program use.
 fn rect(id: u32, x: f32, rgba: u32, usage: Use) -> Vec<u8> {
     let mut mask = SECTION_BIT_FILLS;
-    let mut sections = Vec::new();
-    let fill_count: u16 = if matches!(usage, Use::Fill(_)) { 2 } else { 1 };
-    sections.extend_from_slice(&fill_count.to_le_bytes());
-    solid_fill(&mut sections, rgba);
+    let mut fills = vec![fill_solid_bytes(true, BLEND_NORMAL, 1.0, rgba)];
     if let Use::Fill(wire_id) = usage {
         // Above the solid: until the program is registered, the solid shows.
-        sections.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
-        sections.extend_from_slice(&1.0f32.to_le_bytes());
-        sections.push(PAINT_PROGRAM);
-        program_payload(&mut sections, wire_id);
+        let mut item = vec![1, BLEND_NORMAL, 0, 0];
+        item.extend_from_slice(&1.0f32.to_le_bytes());
+        item.push(PAINT_PROGRAM);
+        program_payload(&mut item, wire_id);
+        fills.push(item);
     }
+    let mut sections = fills_section(&fills);
     if let Use::Effect(wire_id) = usage {
         mask |= SECTION_BIT_EFFECTS;
         sections.extend_from_slice(&1u16.to_le_bytes());
@@ -86,41 +78,14 @@ fn rect(id: u32, x: f32, rgba: u32, usage: Use) -> Vec<u8> {
         sections.extend_from_slice(&[0u8; 20]); // rgba, offset, radius, spread
         program_payload(&mut sections, wire_id);
     }
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&40.0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&60.0f32.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    let mut record = vec![OP_UPSERT, 0, 0, 0];
-    record.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
-    record.extend_from_slice(&core);
-    record.extend_from_slice(&sections);
-    record
+    let core = core_bytes(id, 0, KIND_RECT, x, 40.0, 60.0, 60.0, mask);
+    upsert_record(&core, &sections)
 }
 
 fn remove(id: u32) -> Vec<u8> {
-    let mut record = vec![OP_REMOVE, 0, 0, 0];
-    record.extend_from_slice(&4u32.to_le_bytes());
-    record.extend_from_slice(&id.to_le_bytes());
+    let mut record = Vec::new();
+    write_remove(&mut record, id);
     record
-}
-
-fn delta(bulk: bool, records: &[Vec<u8>]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
-    for record in records {
-        bytes.extend_from_slice(record);
-    }
-    bytes
 }
 
 /// A registration payload (the shared contract's layout) for a fill or effect

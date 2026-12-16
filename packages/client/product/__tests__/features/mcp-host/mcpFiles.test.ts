@@ -18,6 +18,7 @@ import {
 import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
+import type { LocalAgentHost } from '@/platform';
 import { backgroundConnectionId } from '@/features/mcp-host/application/backgroundMcpFiles';
 import {
   createMcpLibrary,
@@ -155,7 +156,38 @@ async function library(
       Object.assign(row, { updatedAt: at, updatedBy: actorId });
   });
   const { host, requests, gate } = helperTools();
-  const agentDocuments = createLocalAgentDocuments();
+  // The shell keeps one handler for the helper's editor requests: a second registration
+  // replaces the first, and releasing removes only the current one.
+  type Answer = Parameters<LocalAgentHost['handleEditorRequests']>[0];
+  const editorRequests: { current: Answer | null } = { current: null };
+  host.handleEditorRequests.mockImplementation((handler) => {
+    editorRequests.current = handler;
+    return () => {
+      if (editorRequests.current === handler) editorRequests.current = null;
+    };
+  });
+  // As in the app, the library's files are offered on the account's leased host, which
+  // wraps the shell's own and shares its one handler.
+  const leased = {
+    ...host,
+    handleEditorRequests: (handler: Answer) =>
+      host.handleEditorRequests((request, signal, observe) =>
+        handler(request, signal, observe),
+      ),
+  } satisfies LocalAgentHost;
+  const answered: string[] = [];
+  const agentDocuments = createLocalAgentDocuments({
+    editorRequestHandler: (findDocument) => async (request) => {
+      answered.push(findDocument(request.documentId)?.id ?? 'none');
+      return {
+        op: 'geometry',
+        boxes: [],
+        textExtents: [],
+        substitutedFontIds: [],
+        diagnostics: [],
+      };
+    },
+  });
   const docs = new Map<string, WorkspaceDoc>();
   const open = vi.fn<WorkspaceDocumentService['open']>(async (ref) => {
     const doc =
@@ -166,7 +198,7 @@ async function library(
         'library',
       );
     docs.set(ref.workspaceId, doc);
-    const unregister = agentDocuments.register(doc, host);
+    const unregister = agentDocuments.register(doc, leased);
     return {
       doc,
       ref,
@@ -183,6 +215,7 @@ async function library(
       origin: from,
     }),
     open,
+    localAgent: leased,
   } as unknown as WorkspaceDocumentService;
   const cache = createCacheScope();
   const value: McpLibrary = createMcpLibrary(
@@ -235,7 +268,21 @@ async function library(
       describeWithoutFile: value.describeTools,
       callWithoutFile: value.callWithoutFile,
     });
-  return { value, port, fake, requests, gate, open, host, docs };
+  /** Asks the editor what the agent asks of it (a look) through the shell's one handler. */
+  const askEditor = async (documentId: string) => {
+    const handler = editorRequests.current;
+    if (!handler) return 'the editor is not answering agent requests';
+    await handler(
+      {
+        op: 'geometry',
+        documentId,
+        libraryId: 'library',
+      } as Parameters<Answer>[0],
+      new AbortController().signal,
+    );
+    return answered.at(-1);
+  };
+  return { value, port, fake, requests, gate, open, host, docs, askEditor };
 }
 
 /** The open editor's own port: what a call without `fileId` reached before. */
@@ -352,6 +399,25 @@ it('answers guide with no file open and no fileId, through a blank document, ope
     request!.documentId,
     'library',
   );
+});
+
+it('keeps answering the agent’s looks at a background file while and after guide answers with no file open', async () => {
+  const lib = await library([{ id: 'older', name: 'Older', updatedAt: 1_000 }]);
+  const port = lib.port();
+  await port.execute('read', { fileId: 'older' }, context());
+  expect(await lib.askEditor('older')).toBe('older');
+
+  let open!: () => void;
+  lib.gate.next = new Promise((resolve) => (open = resolve));
+  const guide = port.execute('guide', { topic: 'crystal/format' }, context());
+  await vi.waitFor(() =>
+    expect(lib.requests.at(-1)).toMatchObject({ name: 'guide' }),
+  );
+  // The blank document guide answers through is held now, beside the background file.
+  expect(await lib.askEditor('older')).toBe('older');
+  open();
+  expect((await guide).isError).toBeFalsy();
+  expect(await lib.askEditor('older')).toBe('older');
 });
 
 it('describes the tools with no file open without opening any of the user’s files, with fileId and the file tools, and offers no way to delete a file', async () => {

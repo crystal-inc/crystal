@@ -18,7 +18,7 @@
  * get placeholders of their own as soon as the IR is known.
  */
 import {
-  bindImageNodeAssets,
+  importedPageNodes,
   validateSourceIRSteps,
   type SourceImportIR,
 } from '@repo/engine/import';
@@ -288,7 +288,7 @@ export async function beginPlaceholderImport(
     // all before any content refers to them.
     await registerResourcesInSlices(doc, ir, action, slices, turnOf(slices));
 
-    const nodes = bindImageNodeAssets(irPage);
+    const { nodes } = importedPageNodes(irPage);
     const byId = new Map(nodes.map((node) => [node.id, node]));
     // Every top-level node is placed and held, declared root or not (a
     // definition beside a page); the first declared root sits in the frame.

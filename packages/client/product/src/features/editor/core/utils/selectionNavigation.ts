@@ -8,16 +8,19 @@
 
 import type { SceneGraphLike } from '@repo/engine/scene';
 
+/** Whether keyboard navigation may land on `id`: it exists, is visible and is unlocked. */
+function isNavigable(graph: SceneGraphLike, id: string): boolean {
+  const n = graph.getNode(id);
+  return (
+    !!n && n.components.appearance.visible && !n.components.appearance.locked
+  );
+}
+
 function filterVisible(
   graph: SceneGraphLike,
   ids: readonly string[],
 ): readonly string[] {
-  return ids.filter((id) => {
-    const n = graph.getNode(id);
-    return (
-      !!n && n.components.appearance.visible && !n.components.appearance.locked
-    );
-  });
+  return ids.filter((id) => isNavigable(graph, id));
 }
 
 /**
@@ -43,30 +46,42 @@ export function currentScopeChildren(
   return filterVisible(graph, graph.getChildIds(parentId));
 }
 
-/** Next sibling of `id` (wraps around). Empty when the node has no siblings. */
+/**
+ * The first navigable sibling of `id` stepping `direction` from it (wraps
+ * around). Empty when no other sibling is navigable.
+ */
+function stepSibling(
+  graph: SceneGraphLike,
+  id: string,
+  direction: 1 | -1,
+): readonly string[] {
+  const n = graph.getNode(id);
+  if (!n) return [];
+  const siblings = graph.getChildIds(n.parentId);
+  const i = siblings.indexOf(id);
+  if (i < 0) return [];
+  for (let step = 1; step < siblings.length; step++) {
+    const candidate =
+      siblings[(i + direction * step + siblings.length) % siblings.length];
+    if (isNavigable(graph, candidate)) return [candidate];
+  }
+  return [];
+}
+
+/** Next navigable sibling of `id` (wraps around). */
 export function nextSibling(
   graph: SceneGraphLike,
   id: string,
 ): readonly string[] {
-  const n = graph.getNode(id);
-  if (!n) return [];
-  const siblings = graph.getChildIds(n.parentId);
-  const i = siblings.indexOf(id);
-  if (i < 0 || siblings.length < 2) return [];
-  return [siblings[(i + 1) % siblings.length]];
+  return stepSibling(graph, id, 1);
 }
 
-/** Previous sibling of `id` (wraps around). Empty when the node has no siblings. */
+/** Previous navigable sibling of `id` (wraps around). */
 export function prevSibling(
   graph: SceneGraphLike,
   id: string,
 ): readonly string[] {
-  const n = graph.getNode(id);
-  if (!n) return [];
-  const siblings = graph.getChildIds(n.parentId);
-  const i = siblings.indexOf(id);
-  if (i < 0 || siblings.length < 2) return [];
-  return [siblings[(i - 1 + siblings.length) % siblings.length]];
+  return stepSibling(graph, id, -1);
 }
 
 /** True when `next` names exactly the ids already selected, in any order. */

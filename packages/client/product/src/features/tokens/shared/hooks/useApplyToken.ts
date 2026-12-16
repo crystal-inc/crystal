@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
+import { notifyFailure } from '@/shared/notifyFailure';
 import {
   defaultTargetsForToken,
   type BindingTarget,
@@ -260,13 +260,7 @@ export function useApplyToken() {
           return { succeeded, errors };
         });
       } catch (error) {
-        notify(
-          describeLocalStorageFailure(error) ??
-            `${label} failed. Please try again.`,
-          {
-            severity: 'error',
-          },
-        );
+        notifyFailure(error, `${label} failed. Please try again.`);
         return {
           applied: 0,
           skipped: selectedTargets.length,

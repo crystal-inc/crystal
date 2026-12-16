@@ -86,6 +86,38 @@ it('opening a local document mirrors nothing into the helper', async () => {
   expect(documents.status(doc.id)).toBe('detached');
 });
 
+it('answers editor requests for a file borrowed in the background, with no canvas', async () => {
+  const found: (WorkspaceDoc | undefined)[] = [];
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: (findDocument) => async (request) => {
+      found.push(findDocument(request.documentId));
+      return {
+        op: 'geometry',
+        boxes: [],
+        textExtents: [],
+        substitutedFontIds: [],
+        diagnostics: [],
+      };
+    },
+  });
+  const host = fakeHost();
+  // What the MCP library does for a `fileId` call: borrow, then hold it like an editor.
+  documents.register(bindLocalAgentTestDocument(doc), host);
+  retain(documents, doc);
+  const [request] = host.handleEditorRequests.mock.calls[0]!;
+  await request(
+    {
+      op: 'geometry',
+      documentId: doc.id,
+      libraryId: 'library',
+      crystal: '',
+      rootIds: [],
+    },
+    new AbortController().signal,
+  );
+  expect(found).toEqual([doc]);
+});
+
 it('reads the open Hosted copy without a backend request, even when sync is offline', async () => {
   const documents = createLocalAgentDocuments({
     editorRequestHandler: () => async () => {
@@ -632,6 +664,66 @@ it('answers the agent’s editor requests once per host while any of its documen
   closeSecond();
   expect(released).toHaveBeenCalledTimes(1);
   expect(work.held).toBe(0);
+});
+
+it('gives the shared handler back to a host whose documents are still open when another host lets it go', async () => {
+  const geometry = {
+    op: 'geometry' as const,
+    boxes: [],
+    textExtents: [],
+    substitutedFontIds: [],
+    diagnostics: [],
+  };
+  const answered: string[] = [];
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: (findDocument) => async (request) => {
+      answered.push(findDocument(request.documentId)?.id ?? 'none');
+      return geometry;
+    },
+  });
+  // One handler for the helper's editor requests, as the shell keeps it: a second
+  // registration replaces the first, and releasing removes only the current one.
+  type Answer = Parameters<LocalAgentHost['handleEditorRequests']>[0];
+  let current: Answer | null = null;
+  const shell = fakeHost();
+  shell.handleEditorRequests.mockImplementation((handler) => {
+    current = handler;
+    return () => {
+      if (current === handler) current = null;
+    };
+  });
+  // The account's leased host wraps the shell's and shares its one handler.
+  const leased = {
+    ...shell,
+    handleEditorRequests: (handler: Answer) =>
+      shell.handleEditorRequests((request, signal, observe) =>
+        handler(request, signal, observe),
+      ),
+  } satisfies LocalAgentHost;
+  const other = await WorkspaceTesting.open({ workspaceId: 'local-doc-2' });
+
+  retain(documents, doc);
+  documents.register(bindLocalAgentTestDocument(doc), leased);
+  // A document offered on the shell's own host, held only for one question.
+  const question = new AbortController();
+  documents.retainEditor(other, question.signal);
+  const closeOther = documents.register(
+    bindLocalAgentTestDocument(other),
+    shell,
+  );
+  question.abort();
+  await closeOther();
+
+  expect(current).not.toBeNull();
+  await current!(
+    {
+      op: 'geometry',
+      documentId: doc.id,
+      libraryId: 'library',
+    } as Parameters<Answer>[0],
+    new AbortController().signal,
+  );
+  expect(answered).toEqual([doc.id]);
 });
 
 it('waits only for requests that need the current canvas during a local write', async () => {

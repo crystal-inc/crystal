@@ -228,7 +228,7 @@ describe('renderer command admission through the product owner', () => {
     handler.init(t.context);
     const gate = deferred();
     t.interactionTasks.track(gate.promise);
-    t.press('k', { code: 'KeyK', metaKey: true, altKey: true });
+    t.press('k', { code: 'KeyK', ctrlKey: true, altKey: true });
     useSelectionStore.getState().setSelection(nodeSceneTargets([t.b.id]));
     gate.resolve();
     await t.interactionTasks.awaitCurrentTasks();

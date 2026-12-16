@@ -72,6 +72,15 @@ export const ExportedFileSchema = z.strictObject({
   delivered: z.enum(['image', 'file', 'saved']),
   /** Features the format could not express faithfully (an angular gradient in SVG, a blur rasterized in PDF, …). */
   approximations: z.number().int().nonnegative(),
+  /** Elements the file leaves out because they could not be drawn, each with why. Absent when none. */
+  omitted: z
+    .array(
+      z.strictObject({
+        nodeId: z.string(),
+        reason: z.string(),
+      }),
+    )
+    .optional(),
 });
 export type ExportedFile = z.infer<typeof ExportedFileSchema>;
 export const ExportResultSchema = z.strictObject({

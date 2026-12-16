@@ -173,6 +173,7 @@ export function nodeShapeDistance(
 
 /**
  * Whether `worldPoint` survives the hard clip made by `node`'s fill contour.
+ * The edge is included at the precision of the world-to-local conversion.
  *
  * A clip follows the shape the node paints, including rounded and smoothed
  * corners, but never inherits the node's stroke or the caller's grab
@@ -187,22 +188,36 @@ export function nodeClipContainsPoint(
   if (localPoint === null) return false;
 
   const contour = nodeHitContour(node);
+  let distance: number;
   if (contour === null) {
     const { width, height } = node.components.transform;
-    return (
-      distanceToLocalBox(localPoint, {
-        minX: 0,
-        minY: 0,
-        maxX: width,
-        maxY: height,
-      }) === 0
-    );
+    distance = distanceToLocalBox(localPoint, {
+      minX: 0,
+      minY: 0,
+      maxX: width,
+      maxY: height,
+    });
+  } else {
+    const fillRule = hasComponent(node, 'path')
+      ? node.components.path.fillRule
+      : 'nonzero';
+    distance = distanceToSubPaths(contour.subPaths, localPoint, fillRule);
   }
+  if (distance === 0) return true;
+  if (!Number.isFinite(distance)) return false;
 
-  const fillRule = hasComponent(node, 'path')
-    ? node.components.path.fillRule
-    : 'nonzero';
-  return distanceToSubPaths(contour.subPaths, localPoint, fillRule, 0) === 0;
+  // Inverting a composed transform can put a boundary point a few floating
+  // point units outside. Use the coordinate scale of that conversion.
+  const scale = Math.max(
+    1,
+    Math.abs(worldPoint.x),
+    Math.abs(worldPoint.y),
+    Math.abs(worldAffine.tx),
+    Math.abs(worldAffine.ty),
+    Math.abs(localPoint.x),
+    Math.abs(localPoint.y),
+  );
+  return distance <= 8 * Number.EPSILON * scale;
 }
 
 /**
