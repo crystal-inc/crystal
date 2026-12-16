@@ -166,6 +166,8 @@ interface CreateNativeHostOptions {
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
+  /** Keep the document previews' parsers in the per-user store (`preview_runtimes`). */
+  readonly enablePreviewRuntimes?: boolean;
   readonly enableNativeDiagnostics?: boolean;
   readonly enableCameraPresentation?: boolean;
   /** The shell installs its own updates (a packaged macOS release). */
@@ -388,6 +390,14 @@ export function createNativeHost(
       options.documentLocation ?? window.location,
       options.providerSignInPorts,
     ),
+    ...(options.enablePreviewRuntimes
+      ? {
+          previewRuntimes: {
+            load: (runtime) =>
+              invoke<ArrayBuffer>('preview_runtime_load', { runtime }),
+          },
+        }
+      : {}),
     ...(options.enableColorSampling
       ? {
           colorSampler: createNativeColorSampler(() =>

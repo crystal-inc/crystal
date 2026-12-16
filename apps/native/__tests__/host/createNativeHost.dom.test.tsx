@@ -782,7 +782,9 @@ it('invitation and provider listeners remain independent while a native sign-in 
     attempt.signal,
   );
   try {
-    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith(startUrl));
+    await vi.waitFor(() =>
+      expect(openUrl).toHaveBeenCalledWith(`${startUrl}&scheme=crystal-auth`),
+    );
     deepLinks.deliver('crystal-auth://invitations#token=recipient');
     expect(window.location.hash).toBe('#token=recipient');
     deepLinks.deliver('crystal-auth://callback?code=provider-code');

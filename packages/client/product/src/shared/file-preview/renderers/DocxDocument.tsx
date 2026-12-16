@@ -5,7 +5,7 @@ import {
   useDocxEditor,
   type ParsedDocxDocument,
 } from '@extend-ai/react-docx';
-import wasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url';
+import parser from '@extend-ai/react-docx/docx_wasm_bg.wasm?preview-runtime';
 import {
   DocumentSurface,
   FailedPreview,
@@ -16,8 +16,7 @@ import {
 import { usePreviewBytes } from '../queries/usePreviewBytes';
 import { usePreviewDocument } from '../queries/filePreviewCache';
 import { docxImportOptions } from './docx/docxImportOptions';
-
-setWasmSource(wasmUrl);
+import { preparePreviewRuntime } from './office/preparePreviewRuntime';
 
 function ReadyDocx({
   document,
@@ -53,13 +52,15 @@ export default function DocxDocument(props: DocumentRendererProps) {
   const parsed = usePreviewDocument(
     props.src,
     bytes.snapshot,
-    (buffer, signal) =>
-      parseDocxForViewer(buffer, {
+    async (buffer, signal) => {
+      await preparePreviewRuntime(parser, setWasmSource);
+      return parseDocxForViewer(buffer, {
         ...docxImportOptions,
         signal,
         // The mounted editor owns font resources and releases them on close.
         loadEmbeddedFonts: false,
-      }),
+      });
+    },
   );
   if (bytes.isError || parsed.isError)
     return <FailedPreview {...props} error={bytes.error ?? parsed.error} />;
