@@ -5,7 +5,9 @@ let browser: Browser | null = null;
 export async function newPage(
   viewport: { width: number; height: number } = { width: 800, height: 600 },
 ): Promise<Page> {
-  browser ??= await chromium.launch();
+  // Unhinted glyph advances, as WebKit lays text out: on Linux, Chromium
+  // otherwise wraps lines at different words than WebKit does.
+  browser ??= await chromium.launch({ args: ['--font-render-hinting=none'] });
   return browser.newPage({ viewport });
 }
 
