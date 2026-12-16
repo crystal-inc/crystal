@@ -84,6 +84,30 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # The canvas tests load render-core's WASM build: the one test.yml caches,
+      # built here only when that cache has no entry for this source state.
+      - name: Restore the WASM build
+        id: wasm-cache
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/render-core/dist
+          key: render-core-wasm-${{ runner.os }}-${{ hashFiles('packages/render-core/src/**', 'packages/render-core/vendor/**', 'packages/render-core/Cargo.toml', 'packages/render-core/Cargo.lock', 'packages/render-core/rust-toolchain.toml', 'packages/render-core/scripts/*.sh') }}
+
+      - name: Build the WASM renderer
+        if: steps.scope.outputs.run == 'true' && steps.wasm-cache.outputs.cache-hit != 'true'
+        working-directory: packages/render-core
+        env:
+          EMSDK_VERSION: 6.0.1
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+          export EMSDK="$RUNNER_TEMP/emsdk"
+          rustup target add wasm32-unknown-emscripten
+          rustup component add rust-src
+          bash scripts/ensure-wasm.sh
+
       - name: Check agent geometry, frame delivery, animation and font work during canvas edits
         if: steps.scope.outputs.run == 'true'
         run: |
