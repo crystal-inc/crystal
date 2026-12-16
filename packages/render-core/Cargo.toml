@@ -40,6 +40,14 @@ skia-safe = { version = "0.158", features = ["gl"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 skia-safe = { version = "0.158", features = ["ganesh", "metal"] }
 
+# Linux and Windows are not render hosts, but they build and test this crate
+# (CI runs clippy and the tests on Linux), and the paint model compiles against
+# Ganesh on every target. `vulkan` only selects the published Skia binary that
+# carries Ganesh with WebP there (`…-ganesh-…-svg-textlayout-vulkan-webpd-webpe`);
+# it links no system library, and nothing here draws through it.
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+skia-safe = { version = "0.158", features = ["ganesh", "vulkan"] }
+
 [patch.crates-io]
 krilla = { path = "vendor/krilla" }
 
