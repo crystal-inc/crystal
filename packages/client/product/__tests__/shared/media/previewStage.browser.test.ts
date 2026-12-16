@@ -6,8 +6,22 @@ const painted = () =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
 
+/**
+ * Classic scrollbars, which take room from the viewport (Windows, Linux, macOS set to always
+ * show them), on every platform the suite runs on: overlay scrollbars would hide a gutter bug.
+ */
+function withClassicScrollbars(viewport: HTMLElement): () => void {
+  const style = document.createElement('style');
+  style.textContent =
+    '.classic-scrollbars::-webkit-scrollbar{width:17px;height:17px}';
+  document.head.append(style);
+  viewport.classList.add('classic-scrollbars');
+  return () => style.remove();
+}
+
 it('keeps document layout and the pointer anchor stable through zoom bursts, fit and teardown', async () => {
   const viewport = document.createElement('div');
+  const removeScrollbars = withClassicScrollbars(viewport);
   const extent = document.createElement('div');
   const content = document.createElement('div');
   const marker = document.createElement('div');
@@ -82,6 +96,7 @@ it('keeps document layout and the pointer anchor stable through zoom bursts, fit
   } finally {
     stage.dispose();
     viewport.remove();
+    removeScrollbars();
   }
 });
 
