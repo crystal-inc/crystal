@@ -94,6 +94,7 @@ mod registry;
 mod tests;
 
 pub use apply::{draw_effects_at, push_effect_layers_at};
+pub(crate) use backdrop::{max_visible_background_blur_radius, push_background_blur_with_input};
 pub(crate) use blur::apply_solid_blur;
 pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;

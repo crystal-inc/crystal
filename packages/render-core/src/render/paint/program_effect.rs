@@ -258,6 +258,8 @@ pub(super) fn paint_effect_content(
         path_simplify_area: 0.0,
         program_content_root: Some(id),
         component_set_outline_trace: Some(&outline_trace),
+        guide_backdrop: None,
+        backdrop_capture: None,
         ..*pass
     };
     canvas.save();

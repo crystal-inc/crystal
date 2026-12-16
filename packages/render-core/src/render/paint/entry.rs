@@ -592,6 +592,8 @@ fn paint_region_root_slice_inner(
         paint_slice_guides: true,
         paint_component_set_outlines: true,
         component_set_outline_trace: None,
+        guide_backdrop: None,
+        backdrop_capture: None,
         images,
         instances,
         relevant: plan.map(|plan| &plan.buffers.tree),
@@ -614,13 +616,35 @@ fn paint_region_root_slice_inner(
         program_content_root: None,
     };
 
-    let identity = Matrix::new_identity();
     let unit_count = plan.map_or_else(
         || pool.children_of(ROOT_PARENT).len(),
         |plan| plan.buffers.units.len(),
     );
     let start = unit_range.start.min(unit_count);
     let end = unit_range.end.min(unit_count).max(start);
+    let outlines = backdrop_outlines(pool, &pass);
+    let prefix = |canvas: &Canvas, capture: &super::guide_backdrop::BackdropCapture| {
+        paint_regular_units(
+            canvas,
+            &PaintPass {
+                paint_component_set_outlines: false,
+                backdrop_capture: Some(capture),
+                ..pass
+            },
+            plan,
+            0..end,
+            u32::MAX,
+        );
+    };
+    let backdrop = super::guide_backdrop::GuideBackdrop {
+        prefix: &prefix,
+        outlines: &outlines,
+        pool,
+    };
+    let pass = PaintPass {
+        guide_backdrop: (!outlines.is_empty()).then_some(&backdrop),
+        ..pass
+    };
     if let Some((ctx, executor)) = filters {
         let next = paint_filtered_units(
             canvas,
@@ -634,30 +658,74 @@ fn paint_region_root_slice_inner(
         canvas.restore();
         return next;
     }
+    let next = paint_regular_units(canvas, &pass, plan, start..end, max_save_layers);
+    canvas.restore();
+    next
+}
+
+fn backdrop_outlines(
+    pool: &ShapesPool,
+    pass: &PaintPass<'_>,
+) -> Vec<super::guide_backdrop::OutlineBounds> {
+    if !pool.has_backdrop_or_spatial_filter() {
+        return Vec::new();
+    }
+    let ids = || {
+        pass.relevant.into_iter().flat_map(|tree| tree.ids()).chain(
+            (pass.relevant.is_none())
+                .then(|| pool.ids())
+                .into_iter()
+                .flatten(),
+        )
+    };
+    let mut outlines = super::guide_backdrop::outline_bounds(pool, pass, ids());
+    if !super::guide_backdrop::overlaps_a_backdrop(pool, pass, ids(), &outlines) {
+        outlines.clear();
+    }
+    outlines
+}
+
+fn paint_regular_units(
+    canvas: &Canvas,
+    pass: &PaintPass<'_>,
+    plan: Option<&RegionPaintPlan>,
+    range: Range<usize>,
+    max_save_layers: u32,
+) -> usize {
+    let identity = Matrix::new_identity();
     let cost_start = super::save_layer_count();
-    let mut next = start;
+    let mut next = range.start;
     // One path-local cycle set is enough for the whole ordered walk: every
     // completed subtree removes the ids it inserted. Reusing its allocation
     // avoids one HashSet allocation per root (thousands for flat documents).
     let mut active = ActivePath::default();
     let mut ancestor_ids = crate::scratch::ID_VECS.acquire();
-    for index in start..end {
+    for index in range {
+        if pass.backdrop_capture.is_some_and(|capture| capture.done()) {
+            break;
+        }
         // The cursor represents consumed authored-order work, including units
         // that culling can prove need no pixels. Advance before any early skip
         // so an all-subpixel slice still makes forward progress.
         next = index + 1;
-        let (root, root_scope, _) = region_unit_at(plan, pool, index, &mut ancestor_ids);
+        let (root, root_scope, _) = region_unit_at(plan, pass.pool, index, &mut ancestor_ids);
         // SUB-PIXEL LEAF SKIP (8c.2); mirrors the per-child prune in
         // `paint_subtree`: a root-level leaf below one device pixel is dropped
         // before it's visited.
-        if let Some(root_shape) = pool.get(root) {
-            if is_subpixel_leaf(root_shape, pool, factor, modifiers, text_layout) {
+        if let Some(root_shape) = pass.pool.get(root) {
+            if is_subpixel_leaf(
+                root_shape,
+                pass.pool,
+                pass.factor,
+                pass.modifiers,
+                pass.text_layout,
+            ) {
                 continue;
             }
         }
         let _ = paint_region_unit(
             canvas,
-            &pass,
+            pass,
             &ancestor_ids,
             root,
             &identity,
@@ -670,7 +738,6 @@ fn paint_region_root_slice_inner(
         }
     }
 
-    canvas.restore();
     next
 }
 
@@ -821,6 +888,8 @@ fn paint_viewport_impl(
         paint_slice_guides: true,
         paint_component_set_outlines: true,
         component_set_outline_trace: None,
+        guide_backdrop: None,
+        backdrop_capture: None,
         images,
         instances,
         relevant: Some(&plan.tree),
@@ -835,25 +904,66 @@ fn paint_viewport_impl(
     canvas.save();
     canvas.translate((viewport.tx * factor, viewport.ty * factor));
     canvas.scale((factor, factor));
-    if retained && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree) {
+    let outlines = backdrop_outlines(pool, &pass);
+    if outlines.is_empty()
+        && retained
+        && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
+    {
         canvas.restore();
         crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
         return;
     }
+    let prefix = |canvas: &Canvas, capture: &super::guide_backdrop::BackdropCapture| {
+        paint_viewport_roots(
+            canvas,
+            &PaintPass {
+                paint_component_set_outlines: false,
+                backdrop_capture: Some(capture),
+                ..pass
+            },
+        );
+    };
+    let backdrop = super::guide_backdrop::GuideBackdrop {
+        prefix: &prefix,
+        outlines: &outlines,
+        pool,
+    };
+    paint_viewport_roots(
+        canvas,
+        &PaintPass {
+            guide_backdrop: (!outlines.is_empty()).then_some(&backdrop),
+            ..pass
+        },
+    );
+    canvas.restore();
+    crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
+}
+
+fn paint_viewport_roots(canvas: &Canvas, pass: &PaintPass<'_>) {
     let identity = Matrix::new_identity();
-    let roots = plan.tree.children_of(ROOT_PARENT);
+    let roots = pass
+        .relevant
+        .expect("viewport has a paint tree")
+        .children_of(ROOT_PARENT);
     let mut active = ActivePath::default();
     for &root in roots {
-        if let Some(root_shape) = pool.get(root) {
-            if is_subpixel_leaf(root_shape, pool, factor, modifiers, text_layout) {
+        if pass.backdrop_capture.is_some_and(|capture| capture.done()) {
+            break;
+        }
+        if let Some(root_shape) = pass.pool.get(root) {
+            if is_subpixel_leaf(
+                root_shape,
+                pass.pool,
+                pass.factor,
+                pass.modifiers,
+                pass.text_layout,
+            ) {
                 continue;
             }
         }
-        let _ = paint_subtree(canvas, &pass, root, &identity, 1.0, 0, &mut active);
+        let _ = paint_subtree(canvas, pass, root, &identity, 1.0, 0, &mut active);
         debug_assert!(active.is_empty());
     }
-    canvas.restore();
-    crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
 }
 
 /// Render ONE variant subtree into `canvas` for an instance snapshot (C.7,
@@ -915,6 +1025,8 @@ pub fn snapshot_variant(
         paint_slice_guides: true,
         paint_component_set_outlines: false,
         component_set_outline_trace: None,
+        guide_backdrop: None,
+        backdrop_capture: None,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
@@ -989,6 +1101,8 @@ pub fn bake_program_effect_content(
         paint_slice_guides: true,
         paint_component_set_outlines: true,
         component_set_outline_trace: None,
+        guide_backdrop: None,
+        backdrop_capture: None,
         images,
         instances,
         relevant: None,
@@ -1280,6 +1394,8 @@ fn try_paint_root_slice_scope(
         paint_slice_guides: false,
         paint_component_set_outlines: false,
         component_set_outline_trace: None,
+        guide_backdrop: None,
+        backdrop_capture: None,
         images,
         // Whatever the caller supplies. Both export callers pass an EMPTY map,
         // so every instance takes the walk's inline fallback and paints its
@@ -1389,7 +1505,9 @@ fn paint_filtered_units(
                 cursor += 1;
                 continue;
             };
-            let preparation = if native_filters {
+            // A clean backdrop replays these same units through Skia. Keep
+            // the timed continuation even when the region uses that route.
+            let preparation = if native_filters && pass.guide_backdrop.is_none() {
                 super::filtered::prepare(
                     canvas,
                     pass,

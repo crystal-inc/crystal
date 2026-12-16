@@ -735,6 +735,7 @@ impl Program {
                 scope.shadows_visible,
                 scope.fused_blur,
                 Matrix::new_identity(),
+                None,
             )
         });
         let picture = recorder.finish_recording_as_picture(None)?;
@@ -879,6 +880,7 @@ impl Program {
                             scope.shadows_visible,
                             scope.fused_blur,
                             world,
+                            None,
                         );
                     }
                 }
@@ -1031,6 +1033,8 @@ mod tests {
             paint_slice_guides: false,
             paint_component_set_outlines: false,
             component_set_outline_trace: None,
+            guide_backdrop: None,
+            backdrop_capture: None,
             images: &crate::render::images::EmptyImageProvider,
             instances: &crate::render::instances::EmptyInstanceProvider,
             relevant: None,

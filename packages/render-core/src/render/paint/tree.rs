@@ -61,6 +61,10 @@ impl PaintTree {
             .map(|range| &self.ids[range.clone()])
             .unwrap_or(&[])
     }
+
+    pub(super) fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.ids.iter().copied()
+    }
 }
 
 #[cfg(test)]
