@@ -105,9 +105,11 @@ function createGhCommentsApi(repo: string): GitHubCommentsApi {
       return rows.map((n) => ({ number: n as number }));
     },
     async listComments(prNumber: number): Promise<RawComment[]> {
+      // Only the workflow's own comments: anyone can comment on a public pull
+      // request, and a copied marker must not be read or overwritten.
       const rows = ghApiLines(
         `repos/${repo}/issues/${prNumber}/comments?per_page=100`,
-        '.[] | {id,body}',
+        '.[] | select(.user.login == "github-actions[bot]") | {id,body}',
       );
       return rows as RawComment[];
     },

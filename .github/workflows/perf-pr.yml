@@ -225,9 +225,11 @@ jobs:
             || warn "could not read the rendered comment at testing/perf/comment.md"
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
+          # Only this workflow's own comment: anyone can comment on a public pull
+          # request, and a copied marker must not redirect the update.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
             | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+              '[.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains($marker)))][0].id // empty') \
             || warn "could not list comments on #$PR (auth, rate limit, or API error)"
           # -F, not -f: only `--field` expands `@path` to file contents. `-f` would
           # post the literal string "@testing/perf/comment.md" as the whole comment.
@@ -397,9 +399,11 @@ jobs:
           MARKER=$(head -n 1 "$TIMING_MD") || warn "could not read the rendered timing comment at $TIMING_MD"
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
+          # Only this workflow's own comment: anyone can comment on a public pull
+          # request, and a copied marker must not redirect the update.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
             | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+              '[.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains($marker)))][0].id // empty') \
             || warn "could not list comments on #$PR (auth, rate limit, or API error)"
           # -F, not -f: only `--field` expands `@path` to file contents.
           if [ -n "$ID" ]; then
