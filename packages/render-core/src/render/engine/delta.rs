@@ -431,7 +431,21 @@ impl RenderState {
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
-        update_subtrees_tiles_and_invalidate(self, &applied.upserted);
+        // A wrapper toggle also changes pixels beyond the touched variant's
+        // bounds. Include the set in the same projection as the scene edits.
+        let projection_roots = if applied.rewrapped_component_sets.is_empty() {
+            std::borrow::Cow::Borrowed(applied.upserted.as_slice())
+        } else {
+            std::borrow::Cow::Owned(
+                applied
+                    .upserted
+                    .iter()
+                    .chain(&applied.rewrapped_component_sets)
+                    .copied()
+                    .collect(),
+            )
+        };
+        update_subtrees_tiles_and_invalidate(self, &projection_roots);
         if let Some(screen) = screen {
             let reached = self.reveal_tiles(&revealed, &screen);
             if !reached.is_empty() {
@@ -750,10 +764,24 @@ impl RenderState {
         upserts: Vec<crate::scene::shape::Shape>,
         removes: &[u32],
     ) {
+        // The old ancestor chain, captured as the decoder does before an edit
+        // tears it down.
+        fn chain(pool: &ShapesPool, mut current: Option<u32>, into: &mut Vec<u32>) {
+            while let Some(ancestor) = current.filter(|&a| a != ROOT_PARENT) {
+                into.push(ancestor);
+                current = pool.get(ancestor).map(|shape| shape.parent);
+            }
+        }
         let applied = self.apply_scene_edit(|pool| {
             let mut applied = AppliedDelta::default();
+            let mut membership = crate::scene::component_set::VariantMembershipChanges::default();
             for shape in upserts {
                 if pool.get(shape.id) != Some(&shape) {
+                    membership.record(pool, pool.get(shape.id), Some(&shape));
+                    let old_parent = pool.get(shape.id).map(|old| old.parent);
+                    if old_parent.is_some_and(|parent| parent != shape.parent) {
+                        chain(pool, old_parent, &mut applied.previous_ancestors);
+                    }
                     applied.upserted.push(shape.id);
                     let id = shape.id;
                     let change = pool.replace_shape(shape);
@@ -761,12 +789,19 @@ impl RenderState {
                 }
             }
             for &id in removes {
+                membership.record(pool, pool.get(id), None);
+                chain(
+                    pool,
+                    pool.get(id).map(|shape| shape.parent),
+                    &mut applied.removed_ancestors,
+                );
                 let removed = pool.remove(id);
                 for &gone in &removed {
                     applied.note(gone, NodeChange::HIERARCHY);
                 }
                 applied.removed.extend(removed);
             }
+            applied.rewrapped_component_sets = membership.changed_wrappers(pool);
             Ok(applied)
         });
         assert!(applied.is_ok());

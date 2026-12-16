@@ -83,6 +83,7 @@ pub struct EffectContent {
     pub image: Image,
     pub density: f32,
     pub origin: [f32; 2],
+    pub(crate) contains_component_set_outline: bool,
 }
 
 /// The program effects of one node about to be drawn, in stack order.
@@ -106,6 +107,9 @@ pub struct EffectOccurrence {
     pub world: [u32; 9],
     /// Screen-only animation inputs have an independent lifetime from authored content.
     pub(crate) revealed: bool,
+    /// An instance and an authored node at the same transform bake distinct
+    /// inputs when only one of them paints Component Set wrappers.
+    pub(crate) paint_component_set_outlines: bool,
 }
 
 impl EffectOccurrence {
@@ -119,6 +123,7 @@ impl EffectOccurrence {
             occurrence,
             world: bits,
             revealed: false,
+            paint_component_set_outlines: false,
         }
     }
 }
@@ -579,6 +584,7 @@ mod occurrence_tests {
             image: surface.image_snapshot(),
             density: 1.0,
             origin: [0.0, 0.0],
+            contains_component_set_outline: false,
         }
     }
 

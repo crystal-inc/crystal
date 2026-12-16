@@ -126,6 +126,8 @@ mod image_resources;
 mod occurrence;
 mod program_effect;
 pub(crate) use image_resources::ImageResourceCursor;
+mod component_set;
+mod guide_backdrop;
 mod slice;
 mod telemetry;
 mod tree;
@@ -1084,9 +1086,15 @@ struct PaintPass<'a> {
     /// dashed outline stays screen-stable across zoom and reads the same
     /// logical size on any dpr. B.6.
     screen_scale: f32,
-    /// Whether editor-only Slice guides may paint. Canvas tiles enable this;
-    /// exported assets disable it because a Slice owns only a crop region.
+    /// Slice markers paint on canvas but not in exported assets.
     paint_slice_guides: bool,
+    /// Component Set outlines belong to authored canvas nodes, not instances
+    /// of their containing component or exported assets.
+    paint_component_set_outlines: bool,
+    /// Marks a procedural effect's baked input when it receives a wrapper.
+    component_set_outline_trace: Option<&'a std::cell::Cell<bool>>,
+    guide_backdrop: Option<&'a guide_backdrop::GuideBackdrop<'a>>,
+    backdrop_capture: Option<&'a guide_backdrop::BackdropCapture<'a>>,
     /// Decoded image assets, keyed by interned asset id (C.5). A `Kind::Image`
     /// node resolves its `ImageRef.asset_id` here; a miss (no asset registered
     /// yet, or a decode failure) paints the gray placeholder. The `wasm_api`

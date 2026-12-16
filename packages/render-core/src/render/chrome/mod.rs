@@ -7,9 +7,9 @@
 //!
 //! THE INTERACTION-CHROME INVARIANT: every interaction stroke width, handle size,
 //! and label/cursor font is `* dpr` (device px), NEVER `* scale`, so it stays crisp
-//! and constant-size at any zoom. Persistent Component Set wrappers and layout
-//! grids intentionally scale with their world geometry. All world geometry uses
-//! the SAME `Viewport` mapping as `blit_visible` → sync-by-construction.
+//! and constant-size at any zoom. Layout grids intentionally scale with their
+//! world geometry. All world geometry uses the SAME `Viewport` mapping as
+//! `blit_visible` → sync-by-construction.
 //!
 //! All `ChromeState` colors are wire straight-alpha `0xRRGGBBAA`; the chrome
 //! constants here are skia ARGB (`0xAARRGGBB`). `rgba_color` bridges the former,
@@ -37,9 +37,7 @@ use consts::{
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
-use overlays::{
-    draw_auto_layout_marks, draw_component_set_outlines, draw_layout_grids, draw_measure_lines,
-};
+use overlays::{draw_auto_layout_marks, draw_layout_grids, draw_measure_lines};
 use project::{
     append_contour_device_path, contour_device_path, device_corners, stroke_corner_quad,
 };
@@ -59,9 +57,8 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// Paint the full chrome over the already-composited content. Interaction sizes
 /// are in DEVICE px (`* dpr`) so they stay crisp and constant at any zoom. Draws
 /// in back-to-front order: layout grids → snap lines → marquee → hover → selection
-/// (+ handles) → snap contacts → remote selections → Auto Layout marks → labels → cursors. Layout-grid bands and
-/// persistent Component Set wrappers are world-scaled; interaction affordances
-/// are constant device px. A non-finite-or-zero `dpr` is clamped
+/// (+ handles) → snap contacts → remote selections → Auto Layout marks → labels → cursors. Layout-grid bands
+/// are world-scaled; interaction affordances are constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
 /// below `LOD_MIN_LABEL`) only fit-based labels are drawn.
 pub fn paint_chrome(
@@ -107,17 +104,6 @@ pub(crate) fn paint_chrome_with_strokes(
     // own low-alpha color.
     if !chrome.layout_grids.is_empty() {
         draw_layout_grids(canvas, &chrome.layout_grids, viewport);
-    }
-
-    // Persistent Component Set wrapper: above design-aid grids, below every
-    // transient interaction affordance so selection always wins visually.
-    if !chrome.component_set_outlines.is_empty() {
-        draw_component_set_outlines(
-            canvas,
-            &chrome.component_set_outlines,
-            viewport,
-            component_selection_color,
-        );
     }
 
     snap_guides::draw_snap_lines(canvas, &chrome.snap_lines, viewport);

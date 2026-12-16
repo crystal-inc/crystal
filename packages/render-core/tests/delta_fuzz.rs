@@ -629,12 +629,7 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
         Ok(AppliedDelta {
             bulk: true,
             upserted: vec![1],
-            removed: Vec::new(),
-            reordered_moved: Vec::new(),
-            dirty_variants: Vec::new(),
-            previous_ancestors: Vec::new(),
-            removed_ancestors: Vec::new(),
-            changes: Default::default(),
+            ..AppliedDelta::default()
         })
     );
     assert_eq!(pool.get(1).map(|s| s.parent), Some(2));

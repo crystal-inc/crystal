@@ -5,11 +5,12 @@
 use super::*;
 use crate::delta::generated_layout_v2::{
     BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL, CORE_FLAG_CLIP_CONTENT,
-    CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, EFFECT_PROGRAM, ENDPOINT_ARROW, ENDPOINT_NONE,
-    FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE,
-    KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, PAINT_PROGRAM, SECTION_BIT_EFFECTS,
-    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
-    SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
+    CORE_FLAG_COMPONENT_SET, CORE_FLAG_COMPONENT_VARIANT, CORE_FLAG_FLIP_HORIZONTAL,
+    CORE_FLAG_VISIBLE, EFFECT_PROGRAM, ENDPOINT_ARROW, ENDPOINT_NONE, FILL_RULE_EVENODD,
+    HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_FRAME, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE, KIND_LINE,
+    KIND_PATH, KIND_RECT, KIND_TEXT, PAINT_PROGRAM, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
+    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, VERTEX_MIRRORED,
+    VERTEX_STRAIGHT,
 };
 use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::paint_data::{
@@ -18,6 +19,27 @@ use crate::scene::paint_data::{
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
+
+#[test]
+fn component_variant_is_distinct_from_an_ordinary_child_of_a_set() {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 3, true);
+    let mut set = CoreSpec::new(1, 0, KIND_FRAME);
+    set.flags |= CORE_FLAG_COMPONENT_SET;
+    write_upsert(&mut buf, &set, &[]);
+    let mut variant = CoreSpec::new(2, 1, KIND_FRAME);
+    variant.flags |= CORE_FLAG_COMPONENT_VARIANT;
+    write_upsert(&mut buf, &variant, &[]);
+    write_upsert(&mut buf, &CoreSpec::new(3, 1, KIND_FRAME), &[]);
+
+    let mut pool = ShapesPool::new();
+    apply_delta_v2(&mut pool, &buf).unwrap();
+    assert!(pool.get(1).unwrap().component_set);
+    assert!(!pool.get(1).unwrap().component_variant);
+    assert!(pool.get(2).unwrap().component_variant);
+    assert!(!pool.get(2).unwrap().component_set);
+    assert!(!pool.get(3).unwrap().component_variant);
+}
 
 #[test]
 fn instance_retains_appearance_section_presence_even_when_empty() {
@@ -188,7 +210,10 @@ fn full_section_record_round_trips_all_fields() {
     let mut buf = Vec::new();
     write_header(&mut buf, 1, true);
     let mut spec = CoreSpec::new(7, 0, KIND_LINE);
-    spec.flags = CORE_FLAG_VISIBLE | CORE_FLAG_CLIP_CONTENT | CORE_FLAG_FLIP_HORIZONTAL;
+    spec.flags = CORE_FLAG_VISIBLE
+        | CORE_FLAG_CLIP_CONTENT
+        | CORE_FLAG_FLIP_HORIZONTAL
+        | CORE_FLAG_COMPONENT_SET;
     spec.blend = BLEND_MULTIPLY;
     spec.x = 1.5;
     spec.y = -2.5;
@@ -230,7 +255,7 @@ fn full_section_record_round_trips_all_fields() {
 
     // CORE.
     assert_eq!(s.kind, Kind::Line);
-    assert!(s.visible && s.clip_content && s.flip_horizontal);
+    assert!(s.visible && s.clip_content && s.flip_horizontal && s.component_set);
     assert_eq!(s.blend_mode, BlendMode::Multiply);
     assert_eq!((s.x, s.y, s.w, s.h), (1.5, -2.5, 100.0, 50.0));
     assert_eq!((s.rotation, s.opacity), (45.0, 0.75));

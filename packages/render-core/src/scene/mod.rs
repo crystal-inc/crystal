@@ -4,6 +4,7 @@
 
 pub mod apply_delta_v2;
 pub mod chrome_state;
+pub(crate) mod component_set;
 pub mod dump;
 pub mod modifiers;
 pub mod paint_data;
