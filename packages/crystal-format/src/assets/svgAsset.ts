@@ -29,8 +29,14 @@ export interface SvgAssetOptions {
   idFor(index: number): string;
   /** The root frame's name; the SVG's own when omitted. */
   readonly name?: string;
-  /** The box to draw it in; a missing side follows the SVG's aspect ratio. */
+  /** The box to draw it in; a missing side follows the SVG's aspect ratio (of the drawn content when trimmed). */
   readonly size?: RequestedAssetSize;
+  /**
+   * Crop to what the SVG draws (`contentBounds`), leaving out the empty margin
+   * its viewBox keeps around the artwork. Off by default: an icon set's shared
+   * box, padding included, is part of how its icons line up.
+   */
+  readonly trim?: boolean;
   /** The most layers (the root frame included) it may become. */
   readonly maxLayers?: number;
 }
@@ -48,6 +54,18 @@ export interface SvgAsset {
   }> | null;
   /** The root frame's size. */
   readonly size: AssetSize;
+  /**
+   * Where the drawn content sits inside the SVG's own box (`intrinsicSize`
+   * units): every layer's box widened by its stroke. `null` when it draws nothing.
+   */
+  readonly contentBounds: Readonly<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }> | null;
+  /** Whether the root frame was cropped to `contentBounds`. */
+  readonly trimmed: boolean;
   /** Distinct solid and gradient-stop colours its layers paint, `#rrggbb` (or `#rrggbbaa`), in first-use order. */
   readonly colors: readonly string[];
   /** SVG features the layers could not keep (masks, filters, …). */
@@ -82,27 +100,35 @@ function collectColors(node: BaseNode, into: Set<string>): void {
 /**
  * An SVG document as editable layers: the root frame sized to the box asked
  * for (a missing side following the SVG's aspect ratio, its own size when none
- * is given), holding its groups and paths with their fills and strokes,
+ * is given; with `trim`, the box is what the SVG draws rather than its viewBox), holding its groups and paths with their fills and strokes,
  * geometry mapped through the viewBox (any origin). Pure: nothing is written.
  */
 export async function svgAssetNodes(
   svg: string,
   options: SvgAssetOptions,
 ): Promise<SvgAsset> {
-  const parse = (size?: AssetSize) =>
-    parseSvg(svg, size ? { size: { ...size } } : {}).catch((cause: unknown) => {
+  const parse = (size?: AssetSize, crop?: SvgAsset['contentBounds']) =>
+    parseSvg(svg, {
+      ...(size ? { size: { ...size } } : {}),
+      ...(crop ? { crop: { ...crop } } : {}),
+    }).catch((cause: unknown) => {
       throw new SvgAssetError(
         'invalid-svg',
         cause instanceof Error ? cause.message : 'could not parse the SVG',
       );
     });
   const natural = await parse();
-  const size = deriveAssetSize(natural.intrinsicSize, options.size);
+  const crop = options.trim ? natural.contentBounds : null;
+  const box = crop
+    ? { width: crop.width, height: crop.height }
+    : natural.intrinsicSize;
+  const size = deriveAssetSize(box, options.size);
   const sized =
+    !crop &&
     size.width === natural.intrinsicSize.width &&
     size.height === natural.intrinsicSize.height
       ? natural
-      : await parse(size);
+      : await parse(size, crop);
 
   const nodes: CrystalNode[] = [];
   const colors = new Set<string>();
@@ -137,6 +163,8 @@ export async function svgAssetNodes(
     intrinsicSize: natural.intrinsicSize,
     viewBox: natural.viewBox,
     size,
+    contentBounds: natural.contentBounds,
+    trimmed: crop !== null,
     colors: [...colors],
     skipped: sized.skipReport.skipped,
     embeddedImages,
