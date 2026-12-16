@@ -276,11 +276,14 @@ jobs:
         with:
           workspaces: packages/render-core
 
+      # From the package directory, so rustup picks its rust-toolchain.toml.
       - name: Lint render-core
-        run: cargo clippy --manifest-path packages/render-core/Cargo.toml --locked -- -D warnings
+        working-directory: packages/render-core
+        run: cargo clippy --locked -- -D warnings
 
       - name: Test render-core
-        run: cargo test --manifest-path packages/render-core/Cargo.toml --locked --no-fail-fast
+        working-directory: packages/render-core
+        run: cargo test --locked --no-fail-fast
 
   plugin-runtime:
     needs: scope
