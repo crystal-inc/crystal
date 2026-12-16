@@ -184,6 +184,9 @@ jobs:
           name: render-core-wasm
           path: packages/render-core/dist
 
+      - name: Install browsers for browser tests
+        run: pnpm --filter @repo/web-capture exec playwright install --with-deps chromium webkit
+
       - name: Typecheck and lint affected packages
         env:
           PACKAGES: ${{ needs.scope.outputs.packages }}
@@ -196,12 +199,12 @@ jobs:
           fi
 
       # Product is tested sharded in its own job, native on macOS, render-core's
-      # Rust in the render-core job.
+      # Rust in the render-core job. The e2e harness runs only locally.
       - name: Test affected packages
         env:
           PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
-          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native" and . != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
+          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native" and . != "@repo/render-core" and . != "e2e") | "--filter=" + .' <<< "$PACKAGES")
           if [ "${#filters[@]}" -gt 0 ]; then
             pnpm turbo run test "${filters[@]}" --continue --concurrency=2
           fi
@@ -257,7 +260,8 @@ jobs:
   render-core:
     needs: scope
     if: needs.scope.outputs.render_core == 'true'
-    runs-on: ubuntu-latest
+    # macOS, the platform render-core ships natively on.
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - name: Checkout crystal
@@ -265,11 +269,6 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-
-      - name: Install native Skia link dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfreetype-dev libfontconfig1-dev
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -353,6 +352,9 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/native/src-tauri
+
+      - name: Generate the third-party notices the app bundles
+        run: pnpm --filter native prepare:third-party-licenses
 
       - name: Check the native app
         run: cargo check --manifest-path apps/native/src-tauri/Cargo.toml --locked --lib --tests
