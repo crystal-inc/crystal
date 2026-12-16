@@ -17,6 +17,7 @@ import {
   crystalNodeFromBaseNode,
 } from '../scene/nodeConversion';
 import { canonicalizeValue } from '../model/numbers';
+import { withWrittenRunMarks } from './typographyOverrides';
 import type {
   CrystalAttrs,
   CrystalAttrValue,
@@ -42,6 +43,15 @@ function reference(value: CrystalAttrValue | undefined): string | null {
     value.trim().endsWith('}')
     ? asPureReference(value)
     : null;
+}
+
+/** A binding of one field to a Token of its own (`{ source }`), not a Text style's part. */
+function ownSource(value: CrystalAttrValue | undefined): boolean {
+  return (
+    object(value) &&
+    typeof value.source === 'string' &&
+    value.subField === undefined
+  );
 }
 
 /** Project the engine's already-resolved composite plan, without resolving fields a second time. */
@@ -194,10 +204,20 @@ export function lowerCompositeReferences(input: CompositeReferenceInput): {
       errors.push({ attr, message: `${attr}: ${prepared.error.message}` });
       continue;
     }
+    // A Text field bound to its own Token beside the style (`weight="{weight.bold}"`) keeps
+    // that Token: the style drives every other field, as after the inspector binds one field.
+    const own = new Set<string>();
+    if (attr === 'typography')
+      for (const intent of prepared.value.intents) {
+        if (intent.kind !== 'set-binding-source') continue;
+        const key = bindingTargetKey(intent.binding);
+        if (key.startsWith('text:') && ownSource(explicit[key])) own.add(key);
+      }
     const conflict = prepared.value.intents.find(
       (intent) =>
         intent.kind === 'set-binding-source' &&
-        Object.hasOwn(explicit, bindingTargetKey(intent.binding)),
+        Object.hasOwn(explicit, bindingTargetKey(intent.binding)) &&
+        !own.has(bindingTargetKey(intent.binding)),
     );
     if (conflict?.kind === 'set-binding-source') {
       errors.push({
@@ -209,10 +229,11 @@ export function lowerCompositeReferences(input: CompositeReferenceInput): {
     current = seedTarget(current, attr, alignment);
     for (const intent of prepared.value.intents) {
       current = materialize(current, intent);
-      if (intent.kind === 'set-binding-source')
-        bindings[bindingTargetKey(intent.binding)] =
-          intent.source as unknown as CrystalAttrValue;
-      else if (intent.kind === 'clear-binding')
+      if (intent.kind === 'set-binding-source') {
+        if (!own.has(bindingTargetKey(intent.binding)))
+          bindings[bindingTargetKey(intent.binding)] =
+            intent.source as unknown as CrystalAttrValue;
+      } else if (intent.kind === 'clear-binding')
         delete bindings[bindingTargetKey(intent.binding)];
     }
     // The conversion sees source ownership so bound collection IDs remain visible.
@@ -230,7 +251,12 @@ export function lowerCompositeReferences(input: CompositeReferenceInput): {
     const projected = crystalNodeFromBaseNode(current, input.node.pageId);
     if (attr === 'typography') {
       delete attrs.typography;
-      text = projected.text;
+      // The runs keep what they hold for a field bound to its own Token; the binding settles it.
+      text = withWrittenRunMarks(
+        projected.text,
+        input.node.text,
+        new Set([...own].map((key) => key.slice('text:'.length))),
+      );
     } else {
       attrs[attr] = canonicalizeValue(
         (attr === 'effects'
