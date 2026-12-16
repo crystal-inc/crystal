@@ -709,9 +709,6 @@ const INCLUDED = 'Included';
 const NEW_TOKEN_DIALOG = 'New Token';
 const EDIT_TOKEN_DIALOG = 'Edit Token';
 
-/** The row on a Token chip's own menu that opens its editor. */
-const EDIT_TOKEN_ROW = 'Edit';
-
 /** The type-grid entries visible before "More" (spec §4.5). */
 const COMMON_TYPE_LABELS: ReadonlySet<string> = new Set([
   'Color',
@@ -1497,8 +1494,7 @@ export async function openNewTokenForm(
 }
 
 /**
- * Open one Token's form through the chip's own menu: the way a designer edits
- * a Token they can see.
+ * A single click opens the Token editor with or without a canvas selection.
  *
  * The returned {@link DialogHarness} is what makes this usable WHILE A NODE IS
  * SELECTED: the form's fields are called `Name` and `Value`, and so are the
@@ -1508,10 +1504,7 @@ export async function openTokenForm(
   harness: Harness,
   path: string,
 ): Promise<DialogHarness> {
-  await harness.editor.contextMenu.openOn(
-    await tokenChipElement(harness, path),
-  );
-  await harness.editor.contextMenu.select([EDIT_TOKEN_ROW]);
+  await harness.input.clickControl(await tokenChipElement(harness, path));
   const form = harness.editor.dialog(EDIT_TOKEN_DIALOG);
   await form.waitForOpen();
   return form;
@@ -1780,15 +1773,14 @@ async function tokenChipElement(
 
 // ── Applying ────────────────────────────────────────────────────────────────
 
-/**
- * Put a Token on the selection with a plain left click: the gesture that asks
- * for the type's DEFAULT property and no question.
- */
+/** Apply a Token to its default property on the selection. */
 export async function applyToken(
   harness: Harness,
   path: string,
 ): Promise<void> {
-  await harness.input.clickControl(await tokenChipElement(harness, path));
+  await harness.input.clickControl(await tokenChipElement(harness, path), {
+    whileHolding: ['Meta'],
+  });
 }
 
 /**

@@ -19,3 +19,12 @@ export function renderTokensPanel(options: RenderTokensPanelOptions = {}) {
     options.setup ? { setup: options.setup } : {},
   );
 }
+
+export async function applyTokenToSelection(
+  user: Awaited<ReturnType<typeof renderTokensPanel>>['user'],
+  pill: HTMLElement,
+) {
+  await user.keyboard('{Meta>}');
+  await user.click(pill);
+  await user.keyboard('{/Meta}');
+}

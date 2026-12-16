@@ -1,4 +1,4 @@
-import { useId, useRef, type CSSProperties, type MouseEvent } from 'react';
+import { useId, useRef, type MouseEvent } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -8,17 +8,14 @@ import type { EffectiveTokenEntry } from '../domain/effectiveTokens';
 import { resolvePillPress } from '../domain/pillGesture';
 import type { PillPreview } from '../domain/pillPreview';
 import { inactiveReasonText } from '../domain/pillTooltip';
-import {
-  PillLeading,
-  PillTrailing,
-  UNRESOLVED_EDGE_STYLE,
-} from './PillPreviewParts';
+import { PillLeading, UNRESOLVED_EDGE_STYLE } from './PillPreviewParts';
 import { TokenPillMenu } from './TokenPillMenu';
 import type { TokenPillActions, TokenSetOption } from './types';
 import { usePillModel } from './usePillModel';
 
 interface TokenPillProps {
   readonly entry: EffectiveTokenEntry;
+  readonly editing?: boolean;
   /** Bound somewhere on the current selection. */
   readonly applied: boolean;
   readonly hasSelection: boolean;
@@ -28,7 +25,7 @@ interface TokenPillProps {
 }
 
 const FOCUS_RING_CLASS =
-  'outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
+  'outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 /** What a screen reader hears after the name: the states the pill shows visually. */
 function describePill(
@@ -45,26 +42,33 @@ function describePill(
     .join('. ');
 }
 
-function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
-  if (preview.kind === 'radius') return { borderRadius: preview.radiusPx };
-  if (preview.kind === 'unresolved') return UNRESOLVED_EDGE_STYLE;
-  return undefined;
+/** Scale a radius from the old 24px preview to a 12px square. */
+function TokenPreviewIcon({ preview }: { preview: PillPreview }) {
+  if (preview.kind === 'radius') {
+    return (
+      <span
+        aria-hidden='true'
+        className='size-3 border border-current'
+        style={{ borderRadius: preview.radiusPx / 2 }}
+      />
+    );
+  }
+  return <PillLeading preview={preview} />;
 }
 
-/**
- * One Token in the List: its leaf name, a per-type preview, and the gestures
- * of spec §4.4. It decides WHICH gesture a press is (`resolvePillPress`) and
- * nothing else: every effect is an injected action.
- */
 export function TokenPill({
   entry,
+  editing = false,
   applied,
   hasSelection,
   applyMenu,
   moveTargets,
   actions,
 }: TokenPillProps) {
-  const { preview, tooltip, unresolved } = usePillModel(entry);
+  const { preview, tooltip, unresolved, colorHex } = usePillModel(entry);
+  const value = unresolved
+    ? '?'
+    : (colorHex ?? ('text' in preview ? preview.text : null));
   const buttonRef = useRef<HTMLButtonElement>(null);
   const anchor = () =>
     buttonRef.current?.getBoundingClientRect() ?? new DOMRect();
@@ -72,30 +76,17 @@ export function TokenPill({
   const descriptionId = useId();
   const description = describePill(entry, applied, unresolved);
 
-  const pressOf = (event: MouseEvent<HTMLButtonElement>) =>
-    resolvePillPress({
+  const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.detail > 1) return;
+    const gesture = resolvePillPress({
       hasSelection,
       applicable: entry.applicable,
       modifier: event.metaKey || event.ctrlKey,
     });
-
-  // A double-click arrives as click (detail 1), click (detail 2), dblclick.
-  // Only the first click is a press; the dblclick opens the editor unless that
-  // first press already did, so every double-click edits exactly once.
-  const onClick = (event: MouseEvent<HTMLButtonElement>) => {
-    if (event.detail > 1) return;
-    const gesture = pressOf(event);
-    if (gesture === 'apply') actions.apply(entry);
-    else if (gesture === 'edit')
-      actions.edit(
-        entry,
-        event.currentTarget.getBoundingClientRect(),
-        event.currentTarget,
-      );
-  };
-
-  const onDoubleClick = (event: MouseEvent<HTMLButtonElement>) => {
-    if (pressOf(event) === 'edit') return;
+    if (gesture === 'apply') {
+      actions.apply(entry);
+      return;
+    }
     actions.edit(
       entry,
       event.currentTarget.getBoundingClientRect(),
@@ -105,38 +96,46 @@ export function TokenPill({
 
   return (
     <ContextMenu>
-      <ContextMenu.Trigger className='inline-flex max-w-full'>
+      <ContextMenu.Trigger className='flex min-w-0'>
         <span
           className={cn(
-            'inline-flex h-6 max-w-[180px] items-center rounded-md text-label font-medium',
-            applied
-              ? 'bg-foreground text-primary-foreground'
-              : 'bg-[var(--panel-input-bg)] text-foreground',
+            'group/token flex h-[30px] min-w-0 flex-1 items-center rounded-[6px] text-[var(--editor-list-text)]',
+            applied || editing
+              ? 'bg-[var(--editor-list-control)]'
+              : 'hover:bg-[var(--editor-list-hover)]',
             !entry.applicable && 'opacity-40',
           )}
-          style={surfaceStyle(preview)}
+          style={unresolved ? UNRESOLVED_EDGE_STYLE : undefined}
         >
           <Tooltip text={tooltip}>
             <button
               ref={buttonRef}
               type='button'
-              // Not a toggle and not disabled, an inert pill still opens the
-              // editor, so both states are DESCRIBED rather than asserted.
               aria-description={tooltip}
               aria-describedby={description === '' ? undefined : descriptionId}
               onClick={onClick}
-              onDoubleClick={onDoubleClick}
               className={cn(
-                'flex h-full min-w-0 items-center gap-1.5 rounded-[inherit] px-2',
+                'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[inherit] px-3 text-left',
                 FOCUS_RING_CLASS,
-                entry.applicable
-                  ? 'cursor-pointer active:scale-95 motion-reduce:active:scale-100'
-                  : 'cursor-default',
               )}
             >
-              <PillLeading preview={preview} />
-              <span className='truncate'>{getLeafName(entry.token.path)}</span>
-              <PillTrailing preview={preview} applied={applied} />
+              <span className='grid size-4 shrink-0 place-items-center'>
+                <TokenPreviewIcon preview={preview} />
+              </span>
+              <span className='min-w-0 flex-1 truncate tracking-[-0.07px] group-hover/token:text-[var(--editor-list-emphasis)]'>
+                {getLeafName(entry.token.path)}
+              </span>
+              {value !== null && (
+                <span
+                  aria-hidden='true'
+                  className={cn(
+                    'max-w-[45%] truncate text-right',
+                    unresolved && 'text-danger',
+                  )}
+                >
+                  {value}
+                </span>
+              )}
             </button>
           </Tooltip>
           {description === '' ? null : (

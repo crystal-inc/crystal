@@ -1,13 +1,6 @@
-/**
- * The Tokens header's quiet controls; one look for every text and icon
- * button in it, so no single action outweighs the rest: 28px, secondary ink,
- * a soft fill under the pointer.
- */
+/** Shared by the Tokens toolbar and actions in the list. */
 const HEADER_BUTTON_BASE =
-  'flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
+  'flex h-[30px] shrink-0 cursor-pointer items-center rounded-[6px] text-[var(--editor-list-text)] hover:bg-[var(--editor-list-hover)] hover:text-[var(--editor-list-emphasis)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground';
 
-/** A labelled header action, e.g. Add theme. */
-export const HEADER_TEXT_BUTTON_CLASS = `${HEADER_BUTTON_BASE} gap-1.5 px-2 text-[13px] font-[450]`;
-
-/** An icon-only header action, e.g. Manage, Import, Export. */
-export const HEADER_ICON_BUTTON_CLASS = `${HEADER_BUTTON_BASE} w-7`;
+export const HEADER_TEXT_BUTTON_CLASS = `${HEADER_BUTTON_BASE} gap-2 px-2 text-[12px] leading-[18px] font-normal tracking-[-0.07px]`;
+export const HEADER_ICON_BUTTON_CLASS = `${HEADER_BUTTON_BASE} w-[30px] justify-center aria-pressed:bg-[var(--editor-list-control)]`;

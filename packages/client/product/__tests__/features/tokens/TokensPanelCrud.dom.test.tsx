@@ -11,7 +11,10 @@ import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { renderTokensPanel } from './_tokensPanelHarness';
+import {
+  applyTokenToSelection,
+  renderTokensPanel,
+} from './_tokensPanelHarness';
 import { getTestToken, setTestToken } from '../../_tokenTestUtils';
 
 function seed(doc: WorkspaceDoc) {
@@ -189,7 +192,7 @@ describe('Tokens panel: Token CRUD', () => {
    * clicking a Token pill in the panel binds it to that node's best-match
    * Property, writing both the source and the resolved value.
    */
-  it('binds a Token to the canvas selection by clicking its pill', async () => {
+  it('binds a Token to the canvas selection by modifier-clicking its pill', async () => {
     const { user, doc } = await renderTokensPanel({
       setup: (workspace) => {
         workspace.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
@@ -211,7 +214,10 @@ describe('Tokens panel: Token CRUD', () => {
       useSelectionStore.getState().select({ kind: 'node', nodeId: rect.id });
     });
 
-    await user.click(await screen.findByRole('button', { name: /^card/ }));
+    await applyTokenToSelection(
+      user,
+      await screen.findByRole('button', { name: /^card/ }),
+    );
 
     await waitFor(() => {
       const stored = page.sceneGraph.getNode(rect.id);

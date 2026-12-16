@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronRight, Folder, Globe, Plus, Search } from '@repo/ui-kit/icons';
+import { ChevronRight, Folder, Globe, Plus } from '@repo/ui-kit/icons';
+import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
@@ -100,28 +101,16 @@ export function ComponentsBrowser({
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
-      <div className='shrink-0 px-3 pb-2 pt-2'>
-        <label className='flex h-7 min-w-0 items-center gap-2 rounded-[6px] bg-[var(--panel-input-bg)] px-2'>
-          <Search
-            aria-hidden
-            size={13}
-            strokeWidth={1.5}
-            className='shrink-0 text-[var(--page-tab-resource-icon)]'
-          />
-          <input
-            type='search'
-            aria-label='Search components'
-            placeholder='Search components'
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            className='min-w-0 flex-1 bg-transparent text-[13px] font-[450] text-foreground outline-none placeholder:text-foreground-subtle'
-          />
-        </label>
+      <div className='flex shrink-0 pr-1.5 pl-3'>
+        <EditorListSearch
+          label='Search components'
+          query={query}
+          onQueryChange={onQueryChange}
+        />
       </div>
-      <div className='flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-4'>
+      <div className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pt-3 pr-1.5 pb-4 pl-3 text-[12px] leading-[18px] font-normal tracking-[-0.07px] text-[var(--editor-list-text)] [scrollbar-width:none]'>
         <Group
           label={rootName}
-          count={tree.total}
           // The file's own name takes a component out of every folder.
           dropTarget={{
             [DROP_TARGET_ATTRIBUTE]: 'folder',
@@ -165,15 +154,15 @@ export function ComponentsBrowser({
           ) : null}
         </Group>
         <Group label='Shared'>
-          <ul className='flex list-none flex-col gap-px p-0'>
+          <ul className='flex list-none flex-col gap-1 p-0'>
             <SharedRow
-              icon={<Globe aria-hidden size={14} strokeWidth={1.5} />}
+              icon={<Globe aria-hidden size={16} strokeWidth={1.5} />}
               label='All files'
               scope='all-files'
               title='Drag a component here to share it with every file'
             />
             <SharedRow
-              icon={<Folder aria-hidden size={14} strokeWidth={1.5} />}
+              icon={<Folder aria-hidden size={16} strokeWidth={1.5} />}
               label={projectName ?? 'This project'}
               scope='project'
               title={
@@ -192,7 +181,6 @@ export function ComponentsBrowser({
 /** A named run of rows under a quiet caption, as the dashboard sidebar groups them. */
 function Group({
   label,
-  count,
   dropTarget,
   menu,
   action,
@@ -200,7 +188,6 @@ function Group({
   children,
 }: {
   readonly label: string;
-  readonly count?: number;
   readonly dropTarget?: Record<string, string>;
   readonly menu?: ReactNode;
   /** A heading action, revealed on hover, e.g. New folder. */
@@ -216,18 +203,12 @@ function Group({
       >
         {label}
       </span>
-      {count ? (
-        <span className='tabular-nums font-normal opacity-80'>{count}</span>
-      ) : null}
       <span className='flex-1' />
       {action}
     </h3>
   );
   return (
-    <section
-      aria-label={label}
-      className='flex flex-col gap-px pt-3 first:pt-0'
-    >
+    <section aria-label={label} className='flex flex-col pt-1 first:pt-0'>
       {menu ? (
         <ContextMenu appearance='inverted'>
           <ContextMenu.Trigger>{caption}</ContextMenu.Trigger>
@@ -236,7 +217,7 @@ function Group({
       ) : (
         caption
       )}
-      {children}
+      <div className='flex flex-col gap-1'>{children}</div>
     </section>
   );
 }
@@ -255,7 +236,7 @@ function FolderBranch({
     context.renaming?.kind === 'folder' &&
     context.renaming.path === folder.path;
   return (
-    <section aria-label={folder.name} className='flex flex-col gap-px'>
+    <section aria-label={folder.name} className='flex flex-col gap-1'>
       <ContextMenu appearance='inverted'>
         <ContextMenu.Trigger>
           <div
@@ -278,7 +259,15 @@ function FolderBranch({
             className={cn(ROW_CLASS, DROP_OVER_CLASS)}
           >
             <span className={ROW_ICON_CLASS}>
-              <Folder aria-hidden size={14} strokeWidth={1.5} />
+              <ChevronRight
+                aria-hidden
+                size={16}
+                strokeWidth={1.5}
+                className={cn(
+                  'transition-transform motion-reduce:transition-none',
+                  open && 'rotate-90',
+                )}
+              />
             </span>
             {renaming ? (
               <RenameField
@@ -295,15 +284,6 @@ function FolderBranch({
                 <span className='min-w-0 truncate' {...REPLAY_PRIVATE}>
                   {folder.name}
                 </span>
-                <ChevronRight
-                  aria-hidden
-                  size={10}
-                  strokeWidth={2}
-                  className={cn(
-                    '-ml-0.5 shrink-0 text-foreground-subtle transition-transform duration-150 motion-reduce:transition-none',
-                    open && 'rotate-90',
-                  )}
-                />
                 <span className='flex-1' />
                 <span className={ROW_COUNT_CLASS}>{folder.total}</span>
               </>
@@ -362,7 +342,7 @@ function ComponentRows({
 }) {
   if (entries.length === 0) return null;
   return (
-    <ul className='flex list-none flex-col gap-px p-0'>
+    <ul className='flex list-none flex-col gap-1 p-0'>
       {entries.map((entry) => (
         <ComponentItem
           key={`${entry.pageId}:${entry.componentSetId}`}
@@ -417,7 +397,7 @@ function SharedRow({
 
 function Note({ children }: { readonly children: ReactNode }) {
   return (
-    <p className='px-2 py-1 text-[12px] leading-4 text-foreground-subtle'>
+    <p className='px-3 py-1 text-[12px] leading-4 text-foreground-subtle'>
       {children}
     </p>
   );
