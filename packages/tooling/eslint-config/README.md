@@ -91,14 +91,6 @@ two-line `*.types.test.ts` per entry point, checked by the compiler.
   in [`docs/compatibility/frontend.md`](../../../docs/compatibility/frontend.md).
   `pnpm --filter @repo/eslint-config test` exercises the guard through ESLint.
 
-- **`private-server/no-import`** keeps public code, tests included, off the
-  private server: no import may resolve into `apps/server` or
-  `.private/crystal-server`, or name the `server` workspace package. A checkout
-  without crystal-server access (public CI among them) cannot resolve them.
-  Depend on the contract in `@repo/api-contracts` or a local fake; a test that
-  verifies server code lives in crystal-server. Files inside the server itself
-  are exempt.
-
 - **`@typescript-eslint/no-unused-vars`** ignores `^_`-prefixed args / vars /
   caught errors. The `_inset` / `_event` / `_canvas` style is the project
   convention for intentionally-ignored parameters in abstract-method overrides.

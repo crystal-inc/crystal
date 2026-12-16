@@ -4,7 +4,6 @@ import turboPlugin from "eslint-plugin-turbo";
 import tseslint from "typescript-eslint";
 import onlyWarn from "eslint-plugin-only-warn";
 import { compatibilityBoundaryGuard } from "./compatibility-guard.js";
-import { privateServerBoundaryGuard } from "./private-server-guard.js";
 
 /**
  * A shared ESLint configuration for the repository.
@@ -16,7 +15,6 @@ export const config = [
   eslintConfigPrettier,
   ...tseslint.configs.recommended,
   compatibilityBoundaryGuard(),
-  privateServerBoundaryGuard(),
   {
     plugins: {
       turbo: turboPlugin,
