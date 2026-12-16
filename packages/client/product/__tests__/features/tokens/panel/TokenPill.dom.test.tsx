@@ -51,6 +51,16 @@ function seed(doc: WorkspaceDoc) {
           },
         },
       },
+      'color.glass': {
+        name: 'color.glass',
+        type: 'color',
+        value: { type: 'color', source: '#aabbcc80' },
+      },
+      'color.overlay': {
+        name: 'color.overlay',
+        type: 'color',
+        value: { type: 'color', source: '{color.glass}' },
+      },
       'text.link': {
         name: 'text.link',
         type: 'color',
@@ -123,7 +133,11 @@ describe('TokenPill', () => {
       'true',
     );
     expect(heading.textContent).toContain('32 / 600');
-    expect(pill('pill').parentElement?.style.borderRadius).toBe('12px');
+    const radius = pill('pill');
+    expect(radius.parentElement?.style.borderRadius).toBe('');
+    expect(
+      radius.querySelector<HTMLElement>('.border-current')?.style.borderRadius,
+    ).toBe('6px');
 
     const button = pill('md');
     expect(button.textContent).toContain('16');
@@ -133,6 +147,18 @@ describe('TokenPill', () => {
     expect(button.getAttribute('aria-description')).toBe(tooltip.textContent);
     expect(tooltip.textContent?.split('\n')[0]).toBe('space.md');
     expect(tooltip.textContent).toContain('Set: Core');
+  });
+
+  it('keeps alpha in the resolved color of an alias and its tooltip', async () => {
+    await renderWithDoc(
+      <PillHarness path='color.overlay' actions={spyActions()} />,
+      { setup: seed },
+    );
+    const button = pill('overlay');
+    expect(button.textContent).toContain('#AABBCC80');
+    expect(button.getAttribute('aria-description')).toContain(
+      'Resolved: #aabbcc80',
+    );
   });
 
   it('marks an unresolved token with ? and says why', async () => {
@@ -151,47 +177,51 @@ describe('TokenPill', () => {
     ).toContain('Resolved: unresolved');
   });
 
-  it('applies and edits once according to selection and the actual click gesture', async () => {
-    const actions = spyActions();
-    const { user, rerender } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} />,
-      { setup: seed },
-    );
+  it.each([false, true])(
+    'edits on the first click without applying (selection %s)',
+    async (hasSelection) => {
+      const actions = spyActions();
+      const { user } = await renderWithDoc(
+        <PillHarness
+          path='space.md'
+          actions={actions}
+          hasSelection={hasSelection}
+        />,
+        { setup: seed },
+      );
+      const button = pill('md');
+      await user.click(button);
+      expect(actions.edit).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        anchorRect,
+        button,
+      );
+      expect(actions.apply).not.toHaveBeenCalled();
 
-    await user.click(pill('md'));
-    expect(actions.edit).toHaveBeenCalledOnce();
-    expect(actions.edit.mock.calls[0]![1]).toEqual(anchorRect);
-    expect(actions.apply).not.toHaveBeenCalled();
+      actions.edit.mockClear();
+      await user.dblClick(button);
+      expect(actions.edit).toHaveBeenCalledOnce();
+      expect(actions.apply).not.toHaveBeenCalled();
+    },
+  );
 
-    actions.edit.mockClear();
-    await user.dblClick(pill('md'));
-    expect(actions.edit).toHaveBeenCalledOnce();
-    expect(actions.edit.mock.calls[0]![1]).toEqual(anchorRect);
-    expect(actions.apply).not.toHaveBeenCalled();
+  it.each(['Meta', 'Control'])(
+    'applies to a selection with %s + click',
+    async (key) => {
+      const actions = spyActions();
+      const { user } = await renderWithDoc(
+        <PillHarness path='space.md' actions={actions} hasSelection />,
+        { setup: seed },
+      );
+      await user.keyboard(`{${key}>}`);
+      await user.click(pill('md'));
+      await user.keyboard(`{/${key}}`);
+      expect(actions.apply).toHaveBeenCalledOnce();
+      expect(actions.edit).not.toHaveBeenCalled();
+    },
+  );
 
-    rerender(<PillHarness path='space.md' actions={actions} hasSelection />);
-    actions.edit.mockClear();
-    await user.click(pill('md'));
-    expect(actions.apply).toHaveBeenCalledOnce();
-    expect(actions.edit).not.toHaveBeenCalled();
-
-    actions.apply.mockClear();
-    await user.keyboard('{Meta>}');
-    await user.click(pill('md'));
-    await user.keyboard('{/Meta}');
-    expect(actions.edit).toHaveBeenCalledOnce();
-    expect(actions.apply).not.toHaveBeenCalled();
-
-    actions.edit.mockClear();
-    await user.dblClick(pill('md'));
-    expect(actions.apply).toHaveBeenCalledOnce();
-    expect(actions.edit).toHaveBeenCalledOnce();
-    expect(actions.apply.mock.invocationCallOrder[0]).toBeLessThan(
-      actions.edit.mock.invocationCallOrder[0]!,
-    );
-  });
-
-  it('describes a disabled-set pill and still allows the gestures that edit it', async () => {
+  it('describes a disabled set and opens its tokens on a single click', async () => {
     const actions = spyActions();
     const { user, rerender } = await renderWithDoc(
       <PillHarness path='space.md' actions={actions} hasSelection />,
@@ -213,10 +243,7 @@ describe('TokenPill', () => {
 
     await user.click(button);
     expect(actions.apply).not.toHaveBeenCalled();
-    expect(actions.edit).not.toHaveBeenCalled();
-    await user.dblClick(button);
     expect(actions.edit).toHaveBeenCalledOnce();
-    expect(actions.apply).not.toHaveBeenCalled();
 
     rerender(<PillHarness path='space.md' actions={actions} />);
     actions.edit.mockClear();

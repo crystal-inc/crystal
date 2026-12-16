@@ -51,6 +51,28 @@ describe('placeComponentInstance', () => {
     ).toMatchObject({ x: 150, y: 100, width: 200, height: 100 });
   });
 
+  it('inserts the previewed variant using its own dimensions', async () => {
+    const { graph, setId } = await component();
+    const large = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: { x: 0, y: 0, width: 300, height: 120, rotation: 0 },
+    });
+    graph.addNode(large, setId);
+    const result = await placeComponentInstance(setId, {
+      kind: 'center',
+      variantId: large.id,
+    });
+    expect(result?.ok).toBe(true);
+    const instance = graph.getNode(result!.data!.instanceId)!;
+    expect(instance.components.instance?.variantId).toBe(large.id);
+    expect(instance.components.transform).toMatchObject({
+      x: 100,
+      y: 90,
+      width: 300,
+      height: 120,
+    });
+  });
+
   it('centres an instance under the pointer, and ignores a drop off the canvas', async () => {
     const { graph, setId } = await component();
     const placed = await placeComponentInstance(setId, {

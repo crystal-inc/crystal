@@ -516,6 +516,7 @@
   --editor-list-emphasis: #171717;
   --editor-list-control: #e8e8e8;
   --editor-list-hover: #ebebeb;
+  --editor-preview-bg: #f8f8f8;
   --app-inverted-bg: #1f1f1f;
   --app-inverted-foreground: #ffffff;
   --app-ink: #1f1f1f;
@@ -769,6 +770,7 @@
   --editor-list-emphasis: var(--app-ink);
   --editor-list-control: var(--app-control-bg);
   --editor-list-hover: rgb(255 255 255 / 0.06);
+  --editor-preview-bg: var(--app-subtle-bg);
   --app-inverted-bg: #303030;
   --app-inverted-foreground: #ffffff;
   --app-ink: #e8e8e8;

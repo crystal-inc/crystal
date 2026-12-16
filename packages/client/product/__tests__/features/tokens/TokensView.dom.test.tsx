@@ -14,7 +14,10 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
-import { renderTokensPanel } from './_tokensPanelHarness';
+import {
+  applyTokenToSelection,
+  renderTokensPanel,
+} from './_tokensPanelHarness';
 import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 
 function seed(doc: WorkspaceDoc) {
@@ -150,7 +153,7 @@ describe('Tokens panel: List', () => {
     expect(screen.getByRole('button', { name: 'Spacing' })).toBeTruthy();
   });
 
-  it('applies on click and never unbinds on a second click; ✕ unbinds', async () => {
+  it('edits with a selection without changing it and applies only on modifier click', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
@@ -163,12 +166,21 @@ describe('Tokens panel: List', () => {
     );
 
     const pill = () => screen.getByRole('button', { name: /^primary/ });
+    const beforeEdit = doc.undo.undoStackLength;
     await user.click(pill());
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    expect(description(pill())).not.toContain('Applied');
+    expect(doc.undo.undoStackLength).toBe(beforeEdit);
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close token editor' }),
+    );
+
+    await applyTokenToSelection(user, pill());
     await waitFor(() => expect(description(pill())).toContain('Applied'));
     const undoDepth = doc.undo.undoStackLength;
-    await user.click(pill());
+    await applyTokenToSelection(user, pill());
     expect(description(pill())).toContain('Applied');
-    // A second click on an applied pill writes nothing at all.
+    expect(screen.queryByRole('dialog', { name: 'Edit Token' })).toBeNull();
     expect(doc.undo.undoStackLength).toBe(undoDepth);
     await user.click(
       screen.getByRole('button', { name: 'Unbind brand.primary' }),

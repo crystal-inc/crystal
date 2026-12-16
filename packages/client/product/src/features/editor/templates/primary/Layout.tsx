@@ -446,7 +446,7 @@ function PrimaryEditorBody({
                           paddingRight: WORK_SURFACE_GUTTER,
                         }}
                       >
-                        <h2 className='truncate text-title font-medium text-foreground'>
+                        <h2 className='sr-only'>
                           {workSpace.leftView === 'components'
                             ? 'Components'
                             : 'Tokens'}
@@ -465,7 +465,7 @@ function PrimaryEditorBody({
                         ) : null}
                         <AppShell.PanelToggle
                           side='left'
-                          surface='raised'
+                          surface='plain'
                           expandedLabel={
                             workSpace.leftView === 'components'
                               ? 'Close Components'
