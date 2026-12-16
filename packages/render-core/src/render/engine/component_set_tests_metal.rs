@@ -15,6 +15,7 @@ fn set() -> Shape {
         w: SIZE.0 as f32,
         h: SIZE.1 as f32,
         component_set: true,
+        blend_mode: BlendMode::PassThrough,
         ..Shape::default()
     }
 }
@@ -28,6 +29,7 @@ fn variant(id: u32, x: f32) -> Shape {
         y: 40.,
         w: 80.,
         h: 80.,
+        component_variant: true,
         fills: vec![Fill {
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -132,4 +134,25 @@ fn editing_inside_a_wrapped_set_repaints_only_the_variant() {
         "a variant edit must not repaint the whole set",
     );
     assert!(far_edge_wrapper_pixels(&mut state) > 0);
+}
+
+#[test]
+fn deleting_inside_the_only_variant_dirties_only_the_deleted_layer_tile() {
+    use crate::testing::delta::{header, write_remove};
+
+    let mut state = fixture(&[11]);
+    let mut leaf = variant(30, 12.);
+    leaf.parent = 11;
+    leaf.kind = Kind::Rect;
+    leaf.component_variant = false;
+    leaf.w = 12.;
+    leaf.h = 12.;
+    state.apply_edit_for_test(vec![leaf], &[]);
+    settle(&mut state);
+    state.grid.take_dirty();
+
+    let mut edit = header(1, 0);
+    write_remove(&mut edit, 30);
+    assert_eq!(state.apply_deltas(&edit), 0);
+    assert_eq!(state.grid.take_dirty().len(), 1);
 }

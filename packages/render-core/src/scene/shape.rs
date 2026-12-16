@@ -233,6 +233,8 @@ pub struct Shape {
     /// A Component Set: its editor-only dashed wrapper paints in z-order with
     /// content (`render::paint::component_set`), never in exports.
     pub component_set: bool,
+    /// An authored variant that counts toward its parent Component Set's wrapper.
+    pub component_variant: bool,
     pub blend_mode: BlendMode,
     // Corner order [tl, tr, br, bl] (engine model).
     pub corner_radius: [f32; 4],
@@ -352,6 +354,7 @@ impl Shape {
             clip_content,
             flip_horizontal,
             component_set,
+            component_variant,
             blend_mode,
             corner_radius,
             corner_smoothing,
@@ -389,6 +392,7 @@ impl Shape {
         );
         mark(*clip_content != old.clip_content, C::SCOPE);
         mark(*component_set != old.component_set, C::SCOPE | C::BODY);
+        mark(*component_variant != old.component_variant, C::RESTRUCTURE);
         mark(
             *corner_radius != old.corner_radius || *corner_smoothing != old.corner_smoothing,
             C::SCOPE | C::BODY,
@@ -508,6 +512,7 @@ impl Default for Shape {
             clip_content: false,
             flip_horizontal: false,
             component_set: false,
+            component_variant: false,
             blend_mode: BlendMode::Normal,
             corner_radius: [0.0; 4],
             corner_smoothing: 0.0,
@@ -549,7 +554,7 @@ mod tests {
         };
         assert!(original.change_from(&original).is_empty());
         type Edit = fn(&mut Shape);
-        let cases: [(Edit, NodeChange); 15] = [
+        let cases: [(Edit, NodeChange); 16] = [
             (
                 |s| s.fills[1].paint = Paint::Solid { rgba: 0xffaa33ff },
                 C::BODY,
@@ -563,6 +568,7 @@ mod tests {
             (|s| s.opacity = 0.5, C::SCOPE),
             (|s| s.clip_content = true, C::SCOPE),
             (|s| s.component_set = true, C::SCOPE | C::BODY),
+            (|s| s.component_variant = true, C::RESTRUCTURE),
             (|s| s.corner_radius[0] = 4., C::SCOPE | C::BODY),
             (|s| s.visible = false, C::VISIBILITY),
             (|s| s.parent = 9, C::HIERARCHY),

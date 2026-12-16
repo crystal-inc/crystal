@@ -616,6 +616,7 @@ export const CORE_FLAGS = {
   CLIP_CONTENT: 0x02,
   FLIP_HORIZONTAL: 0x04,
   COMPONENT_SET: 0x08,
+  COMPONENT_VARIANT: 0x10,
 } as const;
 
 // Offsets relative to the start of the UPSERT CORE block (after the 8 B tag).

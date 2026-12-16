@@ -25,7 +25,7 @@
     { "name": "id", "type": "u32" },
     { "name": "parent", "type": "u32" },
     { "name": "kind", "type": "u8" },
-    { "name": "flags", "type": "u8", "bits": ["visible", "clipContent", "flipHorizontal", "componentSet"] },
+    { "name": "flags", "type": "u8", "bits": ["visible", "clipContent", "flipHorizontal", "componentSet", "componentVariant"] },
     { "name": "blendMode", "type": "u8" },
     { "name": "_pad", "type": "u8" },
     { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },

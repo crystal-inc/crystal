@@ -20,10 +20,11 @@ use crate::render::text::{
     paint_text, paint_text_shadows, text_paint_extent, text_vertical_offset,
 };
 use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
+use crate::scene::component_set::has_wrapper;
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 
-use super::component_set::{draw_component_set_outline, shows_outline};
+use super::component_set::draw_component_set_outline;
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
 use super::group::{effective_drawables, WithSubstitutedShape};
@@ -91,6 +92,8 @@ pub(super) enum RootPaintScope {
     Complete,
     /// Paint only the static body of a sliceable pass-through container.
     BodyOnly,
+    /// Paint the wrapper of a sliceable Component Set after its children.
+    ComponentSetOutline,
     /// Capture the input to the root's layer blur. The caller composes its
     /// group opacity/blend around the filtered result. Per-drawable opacity
     /// remains governed by the ordinary group-isolation calculation below.
@@ -100,7 +103,7 @@ pub(super) enum RootPaintScope {
 impl RootPaintScope {
     fn captures_source(self) -> bool {
         match self {
-            Self::Complete | Self::BodyOnly => false,
+            Self::Complete | Self::BodyOnly | Self::ComponentSetOutline => false,
             Self::LayerBlurSource => true,
         }
     }
@@ -168,14 +171,14 @@ pub(super) fn paint_subtree_scope(
         if let Some(node) = next.take() {
             match enter_node(canvas, pass, node, depth + open.len(), active) {
                 Ok(Some(frame)) if frame.children.len() == 0 && frame.variant.is_none() => {
-                    let composition = frame.finish(canvas, active);
+                    let composition = frame.finish(canvas, pass, active);
                     if open.is_empty() {
                         return Ok(composition);
                     }
                 }
                 Ok(Some(frame)) => {
                     if open.try_reserve(1).is_err() {
-                        frame.finish(canvas, active);
+                        frame.finish(canvas, pass, active);
                         error = Some(PaintWalkError::ResourceLimit);
                     } else {
                         open.push(frame);
@@ -231,7 +234,7 @@ pub(super) fn paint_subtree_scope(
             }
         }
         let frame = open.pop().expect("current node");
-        let composition = frame.finish(canvas, active);
+        let composition = frame.finish(canvas, pass, active);
         if open.is_empty() {
             return error.map_or(Ok(composition), Err);
         }
@@ -266,8 +269,13 @@ struct OpenNode<'a> {
 }
 
 impl OpenNode<'_> {
-    fn finish(self, canvas: &Canvas, active: &mut ActivePath) -> Option<Paint> {
+    fn finish(self, canvas: &Canvas, pass: &PaintPass, active: &mut ActivePath) -> Option<Paint> {
         let shape = self.effective.as_deref().unwrap_or(self.source);
+        if let Some(trace) = pass.component_set_outline_trace {
+            if self.intersects && self.scope.component_set_outline {
+                trace.set(true);
+            }
+        }
         let composition = self.scope.finish_layers(
             canvas,
             &shape.kind,
@@ -301,6 +309,9 @@ fn enter_node<'a>(
     let pass = &PaintPass {
         overrides: node.overrides.as_deref(),
         relevant,
+        paint_component_set_outlines: base.paint_component_set_outlines
+            && !node.inline_variant
+            && !matches!(node.scope, RootPaintScope::BodyOnly),
         ..*base
     };
     let captures_source = node.scope.captures_source();
@@ -551,7 +562,7 @@ fn enter_node<'a>(
     let layers = node_scope.begin_layers(canvas, pass, || Some(s), &eff);
 
     let mut variant = None;
-    if intersects {
+    if intersects && !matches!(node.scope, RootPaintScope::ComponentSetOutline) {
         paint_body(
             canvas,
             pass,
@@ -605,11 +616,16 @@ fn enter_node<'a>(
             }
         }
     }
-    let children = if matches!(node.scope, RootPaintScope::BodyOnly) {
-        &[]
-    } else {
-        node_scope.clip_children(canvas);
-        relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id))
+    let children = match node.scope {
+        RootPaintScope::BodyOnly => &[],
+        RootPaintScope::ComponentSetOutline => {
+            node_scope.clip_children(canvas);
+            &[]
+        }
+        RootPaintScope::Complete | RootPaintScope::LayerBlurSource => {
+            node_scope.clip_children(canvas);
+            relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id))
+        }
     };
     Ok(Some(OpenNode {
         node,
@@ -834,7 +850,7 @@ pub(super) fn prepare_node_scope(
         fused_blur,
         blur_bounds,
         captures_source,
-        component_set_outline: shows_outline(pass.pool, s, pass.paint_editor_guides),
+        component_set_outline: pass.paint_component_set_outlines && has_wrapper(pass.pool, s),
         anti_alias: pass.edges().for_thickness(0.0),
     }
 }
@@ -860,7 +876,7 @@ pub(super) fn paint_body(
         // the dashed outline is an internal painting rule (the wire sends
         // no fills/strokes for slices; any that arrive are ignored). A
         // slice paints no effects either. It's a marker.
-        if pass.paint_editor_guides {
+        if pass.paint_slice_guides {
             draw_slice_marker(
                 canvas,
                 &eff,

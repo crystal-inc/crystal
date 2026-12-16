@@ -163,6 +163,8 @@ function writeCore(
   if (t.flipHorizontal) flags |= CORE_FLAGS.FLIP_HORIZONTAL;
   // render-core paints the set's editor-only wrapper in z-order with content.
   if (hasComponent(node, 'componentSet')) flags |= CORE_FLAGS.COMPONENT_SET;
+  if (hasComponent(node, 'componentVariant'))
+    flags |= CORE_FLAGS.COMPONENT_VARIANT;
   view.setUint8(off + CORE_OFFSETS.flags, flags);
 
   view.setUint8(off + CORE_OFFSETS.blendMode, coreBlendMode(kind, a.blendMode));

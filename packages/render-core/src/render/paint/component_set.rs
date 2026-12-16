@@ -6,8 +6,6 @@ use skia_safe::{Canvas, Color, Rect};
 
 use crate::render::primitives::{draw_dashed_rounded_rect, DashedRoundedRect};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::shape::Shape;
-use crate::scene::shapes_pool::ShapeSource;
 
 /// `COMPONENT_SELECTION_COLOR` in `packages/renderer/src/config.ts` (ARGB here).
 const OUTLINE_COLOR: Color = Color::new(0xFF_97_47_FF);
@@ -16,14 +14,6 @@ pub(super) const CORNER_RADIUS_WORLD: f32 = 8.0;
 pub(super) const DASH_WORLD: f32 = 8.0;
 pub(super) const GAP_WORLD: f32 = 4.0;
 pub(super) const STROKE_WORLD: f32 = 1.0;
-
-/// Sets keep only variants as children, so this many children wrap a set.
-pub(crate) const MIN_WRAPPED_VARIANTS: usize = 2;
-
-/// Whether `s` shows the wrapper in this pass.
-pub(super) fn shows_outline(pool: &dyn ShapeSource, s: &Shape, editor_guides: bool) -> bool {
-    editor_guides && s.component_set && pool.children_of(s.id).len() >= MIN_WRAPPED_VARIANTS
-}
 
 /// Draw the wrapper in the set's local space, inset by half its stroke so the
 /// set's own clip and painted bounds already contain it.

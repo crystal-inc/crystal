@@ -1226,6 +1226,16 @@ describe('DeltaSerializerV2', () => {
       view.getUint8(r.bodyOff + CORE_OFFSETS.kind),
     );
     expect(kinds).toEqual([KINDS_V2.frame, KINDS_V2.frame, KINDS_V2.rect]);
+    const componentRoles = records.map(
+      (r) =>
+        view.getUint8(r.bodyOff + CORE_OFFSETS.flags) &
+        (CORE_FLAGS.COMPONENT_SET | CORE_FLAGS.COMPONENT_VARIANT),
+    );
+    expect(componentRoles).toEqual([
+      CORE_FLAGS.COMPONENT_SET,
+      CORE_FLAGS.COMPONENT_VARIANT,
+      0,
+    ]);
     const ids = records.map((r) =>
       view.getUint32(r.bodyOff + CORE_OFFSETS.id, true),
     );

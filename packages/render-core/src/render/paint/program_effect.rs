@@ -25,6 +25,8 @@ use skia_safe::{
 };
 
 use crate::render::effects::{content_outset_per_side, reads_node_image};
+use std::cell::Cell;
+
 use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::programs::{
     EffectBakeKey, EffectContent, EffectOccurrence, ProgramEffectUse, FALLBACK_MAX_TEXTURE_SIDE,
@@ -234,10 +236,10 @@ pub(super) fn paint_effect_content(
     density: f32,
     depth: usize,
     active: &mut ActivePath,
-) -> Result<(), PaintWalkError> {
+) -> Result<bool, PaintWalkError> {
     canvas.clear(Color::TRANSPARENT);
     let Some(to_local) = local.invert() else {
-        return Ok(());
+        return Ok(false);
     };
     // The walk reads `factor × world scale` as a node's raster density; the
     // content's real density is `density × scale relative to this node`.
@@ -247,6 +249,7 @@ pub(super) fn paint_effect_content(
     } else {
         density
     };
+    let outline_trace = Cell::new(false);
     let content_pass = PaintPass {
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
         factor,
@@ -254,6 +257,7 @@ pub(super) fn paint_effect_content(
         relevant: None,
         path_simplify_area: 0.0,
         program_content_root: Some(id),
+        component_set_outline_trace: Some(&outline_trace),
         ..*pass
     };
     canvas.save();
@@ -263,7 +267,7 @@ pub(super) fn paint_effect_content(
     let parent_world = *world * to_local;
     let result = paint_subtree(canvas, &content_pass, id, &parent_world, 1.0, depth, active);
     canvas.restore();
-    result
+    result.map(|()| outline_trace.get())
 }
 
 /// Draw node `id` (`shape`) through its program effects, if it has any that can
@@ -365,6 +369,11 @@ pub(super) fn paint_through_program_effects(
             )
         });
     if let Some(shader) = shader {
+        if content.contains_component_set_outline {
+            if let Some(trace) = pass.component_set_outline_trace {
+                trace.set(true);
+            }
+        }
         let grouped = scope.begin_group(canvas);
         let mut paint = Paint::default();
         paint.set_shader(shader);
@@ -432,8 +441,15 @@ fn effect_content(
     let transient = pass
         .scene_reveals
         .is_some_and(|plan| plan.changed_inputs.contains(&request.id));
+    let authored_bake = || {
+        pass.programs
+            .baked_effect_content(request.id)
+            .filter(|content| {
+                pass.paint_component_set_outlines || !content.contains_component_set_outline
+            })
+    };
     if !transient && pass.overrides.is_none() {
-        if let Some(content) = pass.programs.baked_effect_content(request.id) {
+        if let Some(content) = authored_bake() {
             return Ok(
                 if culled(pass, request.world, content_extent(&content), bleed) {
                     Content::Culled
@@ -449,6 +465,7 @@ fn effect_content(
         request.world,
     );
     occurrence.revealed = transient;
+    occurrence.paint_component_set_outlines = pass.paint_component_set_outlines;
     let override_wires = pass
         .overrides
         .map(|o| o.program_wire_ids())
@@ -523,7 +540,7 @@ fn effect_content(
                     return None;
                 }
                 if pass.overrides.is_none() {
-                    if let Some(content) = pass.programs.baked_effect_content(request.id) {
+                    if let Some(content) = authored_bake() {
                         return Some(content);
                     }
                 }
@@ -542,7 +559,7 @@ fn effect_content(
     else {
         return Ok(Content::Failed);
     };
-    paint_effect_content(
+    let contains_component_set_outline = paint_effect_content(
         surface.canvas(),
         pass,
         request.id,
@@ -563,6 +580,7 @@ fn effect_content(
         image: surface.image_snapshot(),
         density: size.density,
         origin: [extent.left, extent.top],
+        contains_component_set_outline,
     };
     pass.programs.remember_effect_content(key, content.clone());
     Ok(Content::Ready(content))
@@ -587,6 +605,7 @@ mod tests {
     #[derive(Default)]
     struct Recording {
         fills: RefCell<Vec<(u32, Matrix)>>,
+        prebaked: Option<EffectContent>,
     }
 
     impl ProgramProvider for Recording {
@@ -600,6 +619,9 @@ mod tests {
         }
         fn effect_shader(&self, _: &ProgramEffectUse, content: Shader) -> Option<Shader> {
             Some(content)
+        }
+        fn baked_effect_content(&self, node: u32) -> Option<EffectContent> {
+            (node == 1).then(|| self.prebaked.clone()).flatten()
         }
     }
 
@@ -697,6 +719,107 @@ mod tests {
         let a = plain.invert().unwrap().map_point(p);
         let b = in_effect.invert().unwrap().map_point(p);
         assert!((a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3);
+    }
+
+    #[test]
+    fn inline_instance_does_not_reuse_an_effect_bake_with_a_component_set_outline() {
+        let mut pool = scene(true);
+        pool.upsert(Shape {
+            id: 3,
+            parent: 1,
+            kind: Kind::Frame,
+            w: 80.0,
+            h: 60.0,
+            component_set: true,
+            ..Shape::default()
+        });
+        for (id, x) in [(4, 10.0), (5, 40.0)] {
+            pool.upsert(Shape {
+                id,
+                parent: 3,
+                kind: Kind::Frame,
+                x,
+                y: 10.0,
+                w: 20.0,
+                h: 20.0,
+                component_variant: true,
+                fills: vec![Fill {
+                    visible: true,
+                    blend_mode: BlendMode::Normal,
+                    opacity: 1.0,
+                    paint: FillPaint::Solid { rgba: 0x00FF00FF },
+                }],
+                ..Shape::default()
+            });
+        }
+        pool.upsert(Shape {
+            id: 6,
+            kind: Kind::Instance,
+            x: 12.0,
+            y: 12.0,
+            w: 100.0,
+            h: 80.0,
+            instance_variant: Some(1),
+            ..Shape::default()
+        });
+        let mut programs = Recording::default();
+        let modifiers = Modifiers::new();
+        let mut input = surfaces::raster_n32_premul((100, 80)).expect("effect input");
+        let contains_component_set_outline = crate::render::paint::bake_program_effect_content(
+            input.canvas(),
+            &pool,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            &programs,
+            1,
+            &Matrix::translate((240.0, 130.0)),
+            Rect::from_wh(100.0, 80.0),
+            1.0,
+        );
+        assert!(contains_component_set_outline);
+        programs.prebaked = Some(EffectContent {
+            image: input.image_snapshot(),
+            density: 1.0,
+            origin: [0.0, 0.0],
+            contains_component_set_outline,
+        });
+
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("tile");
+        crate::render::paint::paint_tile(
+            surface.canvas(),
+            (0, 0),
+            0,
+            &pool,
+            &modifiers,
+            &crate::render::Viewport::default(),
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            &programs,
+            crate::render::lod::lod_flags_for(1.0),
+            false,
+            None,
+        );
+        let read = |surface: &mut skia_safe::Surface, x, y, width: i32| {
+            let info = ImageInfo::new(
+                (width, 1),
+                skia_safe::ColorType::RGBA8888,
+                skia_safe::AlphaType::Unpremul,
+                None,
+            );
+            let mut pixels = vec![0; width as usize * 4];
+            assert!(surface.read_pixels(&info, &mut pixels, width as usize * 4, (x, y)));
+            pixels
+        };
+        assert!(read(&mut surface, 260, 130, 45)
+            .chunks_exact(4)
+            .any(|p| p[3] > 0));
+        assert!(read(&mut surface, 32, 12, 45)
+            .chunks_exact(4)
+            .all(|p| p[3] == 0));
+        assert_eq!(read(&mut surface, 27, 27, 1), [0, 255, 0, 255]);
     }
 
     #[test]

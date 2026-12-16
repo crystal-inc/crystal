@@ -14,6 +14,7 @@ use crate::render::programs::ProgramProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::render::transform::local_matrix;
 use crate::render::viewport::Viewport;
+use crate::scene::component_set::has_wrapper;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{BlendMode, Paint};
 use crate::scene::shape::{Kind, Shape};
@@ -112,7 +113,12 @@ impl Reusable for RegionPlanBuffers {
 }
 
 scratch_pool!(REGION_PLANS: RegionPlanBuffers);
-scratch_pool!(REGION_PENDING: Vec<(u32, Option<usize>)>);
+scratch_pool!(REGION_PENDING: Vec<RegionPlanStep>);
+
+enum RegionPlanStep {
+    Visit(u32, Option<usize>),
+    Paint(RegionPaintUnit),
+}
 
 struct RegionPaintUnit {
     ancestor: Option<usize>,
@@ -171,9 +177,16 @@ impl RegionPaintPlan {
             tree.children_of(ROOT_PARENT)
                 .iter()
                 .rev()
-                .map(|&id| (id, None)),
+                .map(|&id| RegionPlanStep::Visit(id, None)),
         );
-        while let Some((id, ancestor)) = pending.pop() {
+        while let Some(step) = pending.pop() {
+            let (id, ancestor) = match step {
+                RegionPlanStep::Visit(id, ancestor) => (id, ancestor),
+                RegionPlanStep::Paint(unit) => {
+                    units.push(unit);
+                    continue;
+                }
+            };
             let children = tree.children_of(id);
             let parent = ancestor.map(|index| &ancestors[index]);
             let native_filters = parent.is_none_or(|parent| parent.native_filters);
@@ -216,6 +229,17 @@ impl RegionPaintPlan {
                     native_filters: false,
                 });
             }
+            if has_wrapper(pool, shape) {
+                // The stack visits the children first. Keeping the wrapper in
+                // its own unit preserves both authored order and the tile's
+                // per-unit work budget for large sets.
+                pending.push(RegionPlanStep::Paint(RegionPaintUnit {
+                    ancestor,
+                    target: id,
+                    scope: RootPaintScope::ComponentSetOutline,
+                    native_filters,
+                }));
+            }
 
             let next_ancestor = ancestors.len();
             ancestors.push(RegionAncestor {
@@ -231,7 +255,7 @@ impl RegionPaintPlan {
                 children
                     .iter()
                     .rev()
-                    .map(|&child| (child, Some(next_ancestor))),
+                    .map(|&child| RegionPlanStep::Visit(child, Some(next_ancestor))),
             );
         }
         Self { buffers }
@@ -565,7 +589,9 @@ fn paint_region_root_slice_inner(
         },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
-        paint_editor_guides: true,
+        paint_slice_guides: true,
+        paint_component_set_outlines: true,
+        component_set_outline_trace: None,
         images,
         instances,
         relevant: plan.map(|plan| &plan.buffers.tree),
@@ -792,7 +818,9 @@ fn paint_viewport_impl(
         },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
-        paint_editor_guides: true,
+        paint_slice_guides: true,
+        paint_component_set_outlines: true,
+        component_set_outline_trace: None,
         images,
         instances,
         relevant: Some(&plan.tree),
@@ -884,7 +912,9 @@ pub fn snapshot_variant(
         // every variant element well above the near-dot threshold.
         show_shadows: true,
         screen_scale: 1.0,
-        paint_editor_guides: true,
+        paint_slice_guides: true,
+        paint_component_set_outlines: false,
+        component_set_outline_trace: None,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
@@ -926,7 +956,8 @@ pub fn snapshot_variant(
 /// the canvas occurrence, for the frame's program-effect pre-pass. `canvas`
 /// covers the node's box at `density` pixels per node-local unit. Full detail,
 /// like a snapshot: no LOD, no fast mode, no tile prune. Nested instances blit
-/// the frame's resolved snapshots through `instances`.
+/// the frame's resolved snapshots through `instances`. Returns whether the
+/// image includes a Component Set wrapper that an instance must not reuse.
 #[allow(clippy::too_many_arguments)]
 pub fn bake_program_effect_content(
     canvas: &Canvas,
@@ -940,10 +971,10 @@ pub fn bake_program_effect_content(
     world: &Matrix,
     extent: Rect,
     density: f32,
-) {
+) -> bool {
     let Some(shape) = pool.get(id) else {
         canvas.clear(Color::TRANSPARENT);
-        return;
+        return false;
     };
     let eff = modifiers.effective_local(shape);
     let pass = PaintPass {
@@ -955,7 +986,9 @@ pub fn bake_program_effect_content(
         blur_sigma_cap: f32::INFINITY,
         show_shadows: true,
         screen_scale: 1.0,
-        paint_editor_guides: true,
+        paint_slice_guides: true,
+        paint_component_set_outlines: true,
+        component_set_outline_trace: None,
         images,
         instances,
         relevant: None,
@@ -967,7 +1000,7 @@ pub fn bake_program_effect_content(
         program_content_root: Some(id),
     };
     let mut active = ActivePath::default();
-    let _ = super::program_effect::paint_effect_content(
+    super::program_effect::paint_effect_content(
         canvas,
         &pass,
         id,
@@ -977,7 +1010,8 @@ pub fn bake_program_effect_content(
         density,
         0,
         &mut active,
-    );
+    )
+    .unwrap_or_default()
 }
 
 /// Render node `id`'s subtree into `canvas` for an OFFSCREEN EXPORT (X2: PNG/JPG
@@ -1243,7 +1277,9 @@ fn try_paint_root_slice_scope(
         // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
         show_shadows: true,
         screen_scale: factor,
-        paint_editor_guides: false,
+        paint_slice_guides: false,
+        paint_component_set_outlines: false,
+        component_set_outline_trace: None,
         images,
         // Whatever the caller supplies. Both export callers pass an EMPTY map,
         // so every instance takes the walk's inline fallback and paints its

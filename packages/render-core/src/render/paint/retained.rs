@@ -32,7 +32,8 @@ struct PassKey {
     path_area: u32,
     shadows: bool,
     fast: bool,
-    guides: bool,
+    slice_guides: bool,
+    component_set_outlines: bool,
 }
 impl PassKey {
     fn new(pass: &PaintPass) -> Self {
@@ -42,7 +43,8 @@ impl PassKey {
             path_area: pass.path_simplify_area.to_bits(),
             shadows: pass.show_shadows,
             fast: pass.fast_mode,
-            guides: pass.paint_editor_guides,
+            slice_guides: pass.paint_slice_guides,
+            component_set_outlines: pass.paint_component_set_outlines,
         }
     }
 }
@@ -1026,7 +1028,9 @@ mod tests {
             blur_sigma_cap: f32::INFINITY,
             show_shadows: true,
             screen_scale: 1.0,
-            paint_editor_guides: false,
+            paint_slice_guides: false,
+            paint_component_set_outlines: false,
+            component_set_outline_trace: None,
             images: &crate::render::images::EmptyImageProvider,
             instances: &crate::render::instances::EmptyInstanceProvider,
             relevant: None,

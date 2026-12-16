@@ -171,25 +171,7 @@ use skia_safe::Surface;
 
 /// Rasterize tile (0,0) of `pool` into a fresh 512² surface and return it.
 fn paint_to_surface(pool: &ShapesPool, modifiers: &Modifiers, vp: &Viewport) -> Surface {
-    let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
-    paint_tile(
-        surface.canvas(),
-        (0, 0),
-        0,
-        pool,
-        modifiers,
-        vp,
-        &crate::render::images::EmptyImageProvider,
-        &crate::render::instances::EmptyInstanceProvider,
-        &crate::render::text::EmptyTextLayoutProvider,
-        &crate::render::programs::NoPrograms,
-        // Seed flags from the test viewport scale (no hysteresis) so the held
-        // flags match the old raw `scale </>= threshold` checks exactly.
-        crate::render::lod::lod_flags_for(vp.scale),
-        false, // fast_mode off: full fidelity
-        None,
-    );
-    surface
+    paint_to_surface_with_options(pool, modifiers, vp, false, None)
 }
 
 /// Rasterize tile (0,0) with an explicit `fast_mode` flag (B1). At `true` the
@@ -200,6 +182,16 @@ fn paint_to_surface_fast(
     modifiers: &Modifiers,
     vp: &Viewport,
     fast_mode: bool,
+) -> Surface {
+    paint_to_surface_with_options(pool, modifiers, vp, fast_mode, None)
+}
+
+fn paint_to_surface_with_options(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    vp: &Viewport,
+    fast_mode: bool,
+    relevant: Option<&std::collections::HashSet<u32>>,
 ) -> Surface {
     let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
     paint_tile(
@@ -215,7 +207,7 @@ fn paint_to_surface_fast(
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(vp.scale),
         fast_mode,
-        None,
+        relevant,
     );
     surface
 }
@@ -2529,21 +2521,26 @@ fn is_component_purple(px: [u8; 4]) -> bool {
 /// the set's top edge at x ∈ [100, 160).
 fn component_set_scene(variants: u32) -> ShapesPool {
     let mut pool = ShapesPool::new();
-    pool.upsert(frame(1, ROOT_PARENT, 0.0, 0.0, 300.0, 300.0, 0));
+    let mut page = frame(1, ROOT_PARENT, 0.0, 0.0, 300.0, 300.0, 0);
+    page.blend_mode = BlendMode::PassThrough;
+    pool.upsert(page);
     pool.upsert(rect(2, 1, 200.0, 30.0, 40.0, 20.0, 0x0000FFFF));
     let mut set = frame(3, 1, 40.0, 40.0, 200.0, 100.0, 0);
     set.component_set = true;
+    set.blend_mode = BlendMode::PassThrough;
     pool.upsert(set);
     for i in 0..variants {
-        pool.upsert(rect(
+        let mut variant = frame(
             10 + i,
             3,
             20.0 + 60.0 * i as f32,
-            30.0,
+            0.0,
             40.0,
             40.0,
             0x00FF00FF,
-        ));
+        );
+        variant.component_variant = true;
+        pool.upsert(variant);
     }
     pool.upsert(rect(4, 1, 100.0, 20.0, 60.0, 60.0, 0xFFFF00FF));
     pool
@@ -2556,11 +2553,18 @@ fn purple_on_top_edge(surface: &mut Surface, xs: std::ops::Range<i32>) -> usize 
 
 #[test]
 fn component_set_outline_respects_sibling_z_order() {
-    let mut surface =
-        paint_to_surface(&component_set_scene(2), &Modifiers::new(), &test_viewport());
+    let pool = component_set_scene(2);
+    let relevant = pool.ids().collect();
+    let mut surface = paint_to_surface_with_options(
+        &pool,
+        &Modifiers::new(),
+        &test_viewport(),
+        false,
+        Some(&relevant),
+    );
     assert!(
-        purple_on_top_edge(&mut surface, 50..95) > 0,
-        "an uncovered top edge shows the dashed wrapper",
+        purple_on_top_edge(&mut surface, 60..95) > 0,
+        "the dashed wrapper paints over its own variant in the same tile",
     );
     for x in 100..160 {
         assert_eq!(
@@ -2582,9 +2586,45 @@ fn component_set_outline_respects_sibling_z_order() {
 
 #[test]
 fn component_set_outline_needs_two_variants() {
-    let mut surface =
-        paint_to_surface(&component_set_scene(1), &Modifiers::new(), &test_viewport());
+    let mut pool = component_set_scene(1);
+    pool.upsert(rect(11, 3, 85.0, 30.0, 20.0, 20.0, 0xFF0000FF));
+    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
     assert_eq!(purple_on_top_edge(&mut surface, 40..240), 0);
+}
+
+#[test]
+fn nested_component_set_outline_stays_at_the_definition() {
+    let mut pool = component_set_scene(2);
+    pool.upsert(Shape {
+        id: 20,
+        kind: Kind::Instance,
+        y: 200.0,
+        w: 300.0,
+        h: 300.0,
+        instance_variant: Some(1),
+        ..Shape::default()
+    });
+    let mut inline = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    assert!(purple_on_top_edge(&mut inline, 60..95) > 0);
+    assert!((60..95).all(|x| !is_component_purple(read_px(&mut inline, x, 240))));
+    assert_eq!(read_px(&mut inline, 80, 245), [0, 255, 0, 255]);
+
+    let mut snapshot = surfaces::raster_n32_premul((300, 300)).expect("snapshot surface");
+    snapshot_variant(
+        snapshot.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &crate::render::images::EmptyImageProvider,
+        1,
+        0.0,
+        0.0,
+        1.0,
+        None,
+        &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
+    );
+    assert_eq!(purple_on_top_edge(&mut snapshot, 60..95), 0);
+    assert_eq!(read_px(&mut snapshot, 80, 45), [0, 255, 0, 255]);
 }
 
 #[test]
