@@ -4,6 +4,7 @@ import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 import {
   DocumentSurface,
   FailedPreview,
+  LoadingPreview,
   type DocumentRendererProps,
 } from '../DocumentSurface';
 import { usePreviewBytes } from '../queries/usePreviewBytes';
@@ -27,15 +28,14 @@ export default function TextDocument({
         }
       />
     );
+  if (text === null) return <LoadingPreview onClose={props.onClose} />;
   return (
     <DocumentSurface onClose={props.onClose} flow='pages'>
       <div
         className='bg-app-surface p-4 text-foreground'
         style={{ minHeight: 'inherit', fontSize: '1rem', lineHeight: 1.5 }}
       >
-        {text === null ? (
-          <p role='status'>Loading preview…</p>
-        ) : kind === 'markdown' ? (
+        {kind === 'markdown' ? (
           <MarkdownContent
             content={text}
             streaming={false}

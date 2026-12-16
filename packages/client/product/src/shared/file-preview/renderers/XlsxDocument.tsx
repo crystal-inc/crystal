@@ -7,6 +7,8 @@ import wasmUrl from '@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?url';
 import {
   DocumentSurface,
   FailedPreview,
+  LoadingPreview,
+  PreviewLoadingStatus,
   type DocumentRendererProps,
 } from '../DocumentSurface';
 import { usePreviewBytes } from '../queries/usePreviewBytes';
@@ -31,7 +33,10 @@ function ReadyWorkbook({
       onClose={props.onClose}
       contentSelector='.file-preview-workbook'
     >
-      <div className='size-full p-4'>
+      {/* Hidden while the workbook parses: its empty sheet would cover the centred status. */}
+      <div
+        className={`size-full p-4 ${controller.isLoading ? 'invisible' : ''}`}
+      >
         <XlsxViewer
           className='file-preview-workbook'
           controller={controller}
@@ -42,6 +47,7 @@ function ReadyWorkbook({
           renderTableHeaderMenu={() => null}
           height='100%'
           isDark={false}
+          loadingState={<PreviewLoadingStatus />}
           // Static slots mount eagerly; create the failure view only for an actual error.
           errorState={(error) => <FailedPreview {...props} error={error} />}
         />
@@ -56,10 +62,6 @@ export default function XlsxDocument(props: DocumentRendererProps) {
   return query.data ? (
     <ReadyWorkbook {...props} bytes={query.data} />
   ) : (
-    <DocumentSurface onClose={props.onClose}>
-      <p role='status' className='p-4'>
-        Loading preview…
-      </p>
-    </DocumentSurface>
+    <LoadingPreview onClose={props.onClose} />
   );
 }

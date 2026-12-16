@@ -9,6 +9,8 @@ import wasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url';
 import {
   DocumentSurface,
   FailedPreview,
+  LoadingPreview,
+  PreviewLoadingStatus,
   type DocumentRendererProps,
 } from '../DocumentSurface';
 import { usePreviewBytes } from '../queries/usePreviewBytes';
@@ -32,11 +34,7 @@ function ReadyDocx({
         editor={editor}
         mode='read-only'
         deferInitialPaginationPaint
-        loadingState={
-          <p role='status' className='p-4'>
-            Loading preview…
-          </p>
-        }
+        loadingState={<PreviewLoadingStatus />}
         zoom={100}
         pageBackgroundColor='#fff'
         pageGapBackgroundColor='transparent'
@@ -68,10 +66,6 @@ export default function DocxDocument(props: DocumentRendererProps) {
   return bytes.data && parsed.data ? (
     <ReadyDocx {...props} document={parsed.data.document} />
   ) : (
-    <DocumentSurface onClose={props.onClose}>
-      <p role='status' className='p-4'>
-        Loading preview…
-      </p>
-    </DocumentSurface>
+    <LoadingPreview onClose={props.onClose} />
   );
 }
