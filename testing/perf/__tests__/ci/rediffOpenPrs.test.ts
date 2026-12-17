@@ -4,15 +4,10 @@
  * only a thin argv/`gh api` wrapper around it. GitHub calls are injected, no subprocess, no
  * network; fixture comment bodies stand in for a real pull request's sticky comment.
  */
-import { gzipSync } from 'node:zlib';
-
 import { describe, expect, it } from 'vitest';
 
-import {
-  COMMENT_MARKER,
-  extractEmbeddedResults,
-  renderComment,
-} from '../../src/ci/comment';
+import { COMMENT_MARKER, renderComment } from '../../src/ci/comment';
+import { compare } from '../../src/ci/compare';
 import {
   findStickyComment,
   formatSummaryLine,
@@ -22,8 +17,6 @@ import {
   type RawComment,
   type RediffOutcome,
 } from '../../src/ci/rediff';
-import { PERF_HARNESS_VERSION } from '../../src/version';
-import type { BaselineRecord } from '../../src/ci/baselineStore';
 import type { MeasuredPerfResult } from '../../src/metrics/result';
 
 const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
@@ -40,22 +33,7 @@ const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
   ...over,
 });
 
-/** Mirrors `comment.test.ts`'s `embedRaw`: builds a raw results line from
- *  an arbitrary payload, so a fixture can carry a wrong version or shape
- *  without going through `renderComment`, which always stamps the running
- *  version against a real `PerfResult[]`. */
-function embedRaw(payload: unknown): string {
-  const b64 = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString(
-    'base64',
-  );
-  return `<!-- perf-bot-results:${b64} -->`;
-}
-
-const baseline: BaselineRecord = {
-  sha: 'baseline-sha',
-  harnessVersion: PERF_HARNESS_VERSION,
-  results: [rec({ value: 100 })],
-};
+const MAIN_SHA = 'newmain9';
 
 /** A fake `GitHubCommentsApi`: one open pull request per entry, one
  *  comment thread each, and a spy on every `updateComment` call. */
@@ -92,75 +70,52 @@ describe('findStickyComment', () => {
 });
 
 describe('rediffOpenPullRequests', () => {
-  it('re-diffs a pull request with a valid embed and updates its comment in place', async () => {
-    const headResults = [
-      rec({ value: 130 }),
-      rec({
-        script: 'drag-all',
-        scene: 'mixed-15006',
-        phase: 'cold-release',
-        metric: 'deltaRecords',
-        label: 'elements sent to the renderer',
-        value: 10_005,
-        unit: 'count',
-      }),
-    ];
+  it('notes the new main on the comment and leaves its numbers as they were', async () => {
     const original = renderComment({
-      comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
-      baseline: { kind: 'merge-base', sha: 'old-sha', distance: 0 },
+      comparison: compare([rec({ value: 100 })], [rec({ value: 130 })]),
+      baseline: { kind: 'merge-base', sha: 'mergebase1', distance: 0 },
       timing: null,
-      headResults,
+      headResults: [rec({ value: 130 })],
     });
 
     const api = fakeApi({ 42: [{ id: 555, body: original }] });
-    const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
+    const outcomes = await rediffOpenPullRequests(api, MAIN_SHA, () => {});
 
     expect(outcomes).toEqual([{ prNumber: 42, status: 'updated' }]);
     expect(api.updates).toHaveLength(1);
     expect(api.updates[0]!.commentId).toBe(555);
 
     const md = api.updates[0]!.body;
-    // Re-diffed against the NEW baseline (100), not the old sha the fixture
-    // carried: distance 0 means neither renders in the body text, so the
-    // delta itself (100 -> 130, not "no baseline") is what proves it.
-    expect(md).not.toContain('No baseline found');
-    expect(md).not.toContain('old-sha');
+    expect(md).toContain(`\`main\` has moved** to \`${MAIN_SHA}\``);
+    // Everything that was there stays, the merge-base comparison included.
+    expect(md.replace(/^> .*\n\n/m, '')).toBe(original);
     expect(md).toContain('100 → 130');
-    expect(md).toContain('**1 action got more expensive.**'); // 100 -> 130 is a regression
-    // The original head results ride forward so a LATER rediff still works.
-    expect(extractEmbeddedResults(md)).toEqual(headResults);
-    expect(md).toContain('cold-release new 10.0K');
-    expect(md).not.toContain('Release ms');
   });
 
-  it('skips a pull request whose comment has no embed at all', async () => {
-    const messages: string[] = [];
-    const api = fakeApi({
-      1: [{ id: 1, body: `${COMMENT_MARKER}\n\nno embed here` }],
+  it('replaces the note when main moves again, rather than stacking another', async () => {
+    const original = renderComment({
+      comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
+      baseline: { kind: 'merge-base', sha: 'mergebase1', distance: 0 },
+      timing: null,
+      headResults: [rec()],
     });
+    const api = fakeApi({ 1: [{ id: 1, body: original }] });
+    await rediffOpenPullRequests(api, 'first', () => {});
 
-    const outcomes = await rediffOpenPullRequests(api, baseline, (m) =>
-      messages.push(m),
-    );
+    const again = fakeApi({ 1: [{ id: 1, body: api.updates[0]!.body }] });
+    await rediffOpenPullRequests(again, 'second', () => {});
+    const md = again.updates[0]!.body;
 
-    expect(outcomes).toEqual([
-      {
-        prNumber: 1,
-        status: 'skipped',
-        reason: expect.stringContaining('no usable embedded results'),
-      },
-    ]);
-    expect(api.updates).toHaveLength(0);
-    expect(
-      messages.some((m) => m.includes('#1') && m.includes('skipped')),
-    ).toBe(true);
+    expect(md).toContain('`second`');
+    expect(md).not.toContain('`first`');
+    expect(md.match(/has moved/g)).toHaveLength(1);
   });
 
   it('skips a pull request with no sticky comment at all', async () => {
     const messages: string[] = [];
     const api = fakeApi({ 2: [{ id: 1, body: 'totally unrelated comment' }] });
 
-    const outcomes = await rediffOpenPullRequests(api, baseline, (m) =>
+    const outcomes = await rediffOpenPullRequests(api, MAIN_SHA, (m) =>
       messages.push(m),
     );
 
@@ -175,38 +130,6 @@ describe('rediffOpenPullRequests', () => {
     expect(messages.some((m) => m.includes('#2'))).toBe(true);
   });
 
-  it('skips a pull request whose embed is a stale harness version', async () => {
-    const body = `${COMMENT_MARKER}\n\n${embedRaw({ harnessVersion: PERF_HARNESS_VERSION + 1, results: [rec()] })}\n`;
-    const api = fakeApi({ 3: [{ id: 1, body }] });
-
-    const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
-
-    expect(outcomes).toEqual([
-      {
-        prNumber: 3,
-        status: 'skipped',
-        reason: expect.stringContaining('no usable embedded results'),
-      },
-    ]);
-    expect(api.updates).toHaveLength(0);
-  });
-
-  it('skips a pull request whose embed is structurally invalid', async () => {
-    const body = `${COMMENT_MARKER}\n\n${embedRaw({ harnessVersion: PERF_HARNESS_VERSION, results: [{ target: 'node-headless', value: 5 }] })}\n`;
-    const api = fakeApi({ 4: [{ id: 1, body }] });
-
-    const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
-
-    expect(outcomes).toEqual([
-      {
-        prNumber: 4,
-        status: 'skipped',
-        reason: expect.stringContaining('no usable embedded results'),
-      },
-    ]);
-    expect(api.updates).toHaveLength(0);
-  });
-
   it('handles multiple open pull requests independently', async () => {
     const goodBody = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
@@ -219,7 +142,7 @@ describe('rediffOpenPullRequests', () => {
       11: [{ id: 101, body: 'no marker here' }],
     });
 
-    const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
+    const outcomes = await rediffOpenPullRequests(api, MAIN_SHA, () => {});
 
     expect(outcomes).toEqual([
       { prNumber: 10, status: 'updated' },
@@ -253,7 +176,7 @@ describe('rediffOpenPullRequests', () => {
     };
 
     const messages: string[] = [];
-    const outcomes = await rediffOpenPullRequests(api, baseline, (m) =>
+    const outcomes = await rediffOpenPullRequests(api, MAIN_SHA, (m) =>
       messages.push(m),
     );
 
@@ -282,13 +205,13 @@ describe('rediffOpenPullRequests', () => {
     };
 
     await expect(
-      rediffOpenPullRequests(api, baseline, () => {}),
+      rediffOpenPullRequests(api, MAIN_SHA, () => {}),
     ).rejects.toThrow('gh not authenticated');
   });
 
   it('returns an empty outcome list when there are no open pull requests', async () => {
     const api = fakeApi({});
-    const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
+    const outcomes = await rediffOpenPullRequests(api, MAIN_SHA, () => {});
     expect(outcomes).toEqual([]);
   });
 });
