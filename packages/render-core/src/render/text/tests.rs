@@ -1185,6 +1185,37 @@ fn span_weight_and_style_select_the_matching_numeric_face() {
     assert_eq!(families.first(), Some(&"4-700-italic"));
 }
 
+#[test]
+fn single_line_ink_survives_the_signed_16_bit_glyph_boundary() {
+    assert_full_single_line_ink(32_768);
+}
+
+#[test]
+fn single_line_ink_survives_the_unsigned_16_bit_glyph_boundary() {
+    assert_full_single_line_ink(65_536);
+}
+
+fn assert_full_single_line_ink(glyph_count: usize) {
+    let fonts = FontStore::with_bundled();
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![span(
+            &"x".repeat(glyph_count),
+            "inter-400-normal",
+            16.0,
+            0x000000FF,
+        )])],
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 2_000_000.0, 80.0, 1, None);
+    assert!(cached.content_width > glyph_count as f32);
+    let ink = cached.paint_ink.expect("a line of x glyphs paints ink");
+    assert!(
+        (ink.right() - cached.content_width).abs() < 16.0,
+        "ink must reach the last of {glyph_count} glyphs: {ink:?} vs {}",
+        cached.content_width,
+    );
+}
+
 /// The rect the tile index, the tile cull and the export framing cover for a text
 /// node. It NEVER shrinks below the box, it grows to the laid-out block, and it
 /// grows to the ink in all FOUR directions: a text node that is indexed only for
