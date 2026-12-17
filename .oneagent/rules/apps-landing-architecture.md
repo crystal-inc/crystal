@@ -19,28 +19,6 @@ pnpm web:landing
 
 The app runs at `http://localhost:3002`.
 
-## Configure the waitlist API
-
-The API uses the Cloudflare D1 binding `WAITLIST_DB`. Create the production
-database once, put its ID in `wrangler.jsonc`, and apply its migrations:
-
-```bash
-pnpm --filter=landing exec wrangler d1 migrations apply crystal-waitlist --remote --config wrangler.jsonc
-```
-
-`pnpm web:landing` uses Vinext so the same binding is available during local
-development. Local D1 data is separate from production data.
-
-## Test the endpoint
-
-```bash
-curl -i http://localhost:3002/api/waitlist \
-  -H 'content-type: application/json' \
-  --data '{"email":"designer@example.com"}'
-```
-
-A first subscription returns `201`; a retry of the same normalized email returns `200` with the same response body.
-
 ## Verify search readiness
 
 With the dev server running (or a production bundle served locally):
@@ -62,8 +40,6 @@ both built from `landingCopy` so they cannot drift from the page:
 - `src/lib/llms-txt.ts`, served at `/llms.txt`: the site in Markdown for
   language models (llmstxt.org).
 
-In Umami, `waitlist_signup_success` counts API responses that create a new
-subscriber (201); `waitlist_signup_existing` records returning subscribers (200).
 Never send form email addresses to analytics.
 
 ## Languages
@@ -262,7 +238,7 @@ the scroll position alone and the same both ways, holding only where the
 screen is too low to settle on the way, and only while it settles. Reached
 on the way down, the page is caught there for a moment (`catchScroll` in
 `landing-motion.tsx`: at least 350ms, until the wheel is quiet, at most
-900ms), so a quick scroll does not carry past it. The copy goes, and the
+600ms), so a quick scroll does not carry past it. The copy goes, and the
 window becomes the `agent-turn` scene, with Claude Code's
 terminal (`agent-turn.html?view=terminal`) behind its lower left, and the
 section's intro comes in above with a switch: **Build in chat** or **MCP**

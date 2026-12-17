@@ -1,8 +1,8 @@
 import { Component, lazy, Suspense, type ReactNode } from 'react';
 import type { FilePreviewKind } from './filePreviewKind';
 import {
-  DocumentSurface,
   FailedPreview,
+  LoadingPreview,
   type DocumentRendererProps,
 } from './DocumentSurface';
 
@@ -41,15 +41,7 @@ export default function DocumentViewport({
   const Renderer = RENDERERS[kind];
   return (
     <PreviewBoundary {...props}>
-      <Suspense
-        fallback={
-          <DocumentSurface onClose={props.onClose}>
-            <p role='status' className='p-4 text-label text-white/70'>
-              Loading preview…
-            </p>
-          </DocumentSurface>
-        }
-      >
+      <Suspense fallback={<LoadingPreview onClose={props.onClose} />}>
         <Renderer {...props} kind={kind} />
       </Suspense>
     </PreviewBoundary>

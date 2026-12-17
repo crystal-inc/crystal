@@ -1,5 +1,5 @@
-import type { Point } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { wrapSignedDegrees, type Point } from '@repo/engine/geometry';
+import { filterToTopLevel, type SceneGraphLike } from '@repo/engine/scene';
 
 /** One copy and the layer it was made from. */
 export interface DuplicatePair {
@@ -17,6 +17,8 @@ interface DuplicateRecord {
   readonly copiesAt: readonly Point[];
   /** The offset the copies were placed by; `null` when placed automatically. */
   readonly offset: Point | null;
+  /** Each original's rotation and flip when the copies were made. */
+  readonly sourcePoses: readonly Pose[];
 }
 
 /**
@@ -29,6 +31,22 @@ interface DuplicateRecord {
  * replacing the last.
  */
 const lastDuplicate = new WeakMap<SceneGraphLike, DuplicateRecord>();
+
+/** How a layer is turned: its rotation and whether it is mirrored. */
+interface Pose {
+  readonly rotation: number;
+  readonly flipped: boolean;
+}
+
+const poseOf = (graph: SceneGraphLike, id: string): Pose | null => {
+  const transform = graph.getNode(id)?.components.transform;
+  return transform
+    ? {
+        rotation: transform.rotation,
+        flipped: transform.flipHorizontal ?? false,
+      }
+    : null;
+};
 
 const at = (graph: SceneGraphLike, id: string): Point | null => {
   const node = graph.getNode(id);
@@ -64,6 +82,9 @@ export function rememberDuplicate(
     parentId: graph.getNode(first.copyId)!.parentId,
     sourceAt,
     copiesAt: copiesAt as Point[],
+    sourcePoses: pairs.map(
+      (pair) => poseOf(graph, pair.sourceId) ?? { rotation: 0, flipped: false },
+    ),
     offset:
       offset === undefined
         ? { x: firstCopy.x - sourceAt.x, y: firstCopy.y - sourceAt.y }
@@ -93,7 +114,7 @@ export function repeatDuplicatePlacement(
 ): 'auto' | { readonly repeat: Point } | null {
   const record = lastDuplicate.get(graph);
   if (!record) return null;
-  const roots = selectionRoots(graph, selectedIds);
+  const roots = new Set(filterToTopLevel(graph, selectedIds));
   const { pairs } = record;
   if (
     pairs.length !== roots.size ||
@@ -127,20 +148,27 @@ export function repeatDuplicatePlacement(
   return record.offset ? { repeat: record.offset } : 'auto';
 }
 
-/** The selected layers none of whose ancestors is also selected. */
-function selectionRoots(
+/**
+ * The turn each copy of the last duplicate has gained over its original,
+ * keyed by the copy: duplicating the copies again turns each new copy by as
+ * much. Empty when nothing turned. Read right after `repeatDuplicatePlacement`
+ * answered a repeat, against the same selection.
+ *
+ * A copy mirrored since it was made has not been turned: a flip rewrites the
+ * stored rotation too (`flipTransform`), so the difference is not a turn and
+ * repeating it would turn the next copy rather than mirror it.
+ */
+export function repeatDuplicateTurns(
   graph: SceneGraphLike,
-  selectedIds: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const roots = new Set<string>();
-  for (const id of selectedIds) {
-    let parentId = graph.getNode(id)?.parentId ?? null;
-    let nested = false;
-    while (parentId !== null && !nested) {
-      nested = selectedIds.has(parentId);
-      parentId = graph.getNode(parentId)?.parentId ?? null;
-    }
-    if (!nested) roots.add(id);
-  }
-  return roots;
+): ReadonlyMap<string, number> {
+  const turns = new Map<string, number>();
+  const record = lastDuplicate.get(graph);
+  record?.pairs.forEach((pair, i) => {
+    const source = record.sourcePoses[i]!;
+    const copy = poseOf(graph, pair.copyId);
+    if (!copy || copy.flipped !== source.flipped) return;
+    const turn = wrapSignedDegrees(copy.rotation - source.rotation);
+    if (turn !== 0) turns.set(pair.copyId, turn);
+  });
+  return turns;
 }

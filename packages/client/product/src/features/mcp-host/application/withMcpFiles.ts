@@ -14,6 +14,7 @@ import {
   type ListFilesResult,
 } from '@repo/api-contracts/mcp-host/editor-tools';
 import {
+  buildMcpToolResult,
   isJsonObject,
   toolError,
   type JsonObject,
@@ -22,7 +23,7 @@ import {
   type McpToolResult,
 } from '@repo/api-contracts/mcp-host/relay';
 import type { BackgroundMcpFiles } from './backgroundMcpFiles';
-import { jsonResult, parseToolInput } from './editorMcpTools';
+import { parseToolInput } from './editorMcpTools';
 
 /** The user's files, as the file tools see them: metadata only. */
 export interface McpFileLibrary {
@@ -207,13 +208,13 @@ export function withMcpFiles(
       })),
       truncated: files.length > FILE_TOOL_LIMITS.maxFiles,
     };
-    return jsonResult(result);
+    return buildMcpToolResult(result);
   };
   const createFile = async (input: JsonObject): Promise<McpToolResult> => {
     const { name } = parseToolInput(CreateFileInputSchema, input);
     const created = await library.create(name || undefined);
     const result: CreateFileResult = { fileId: created.id, name: created.name };
-    return jsonResult(result);
+    return buildMcpToolResult(result);
   };
   const describe = async (context: McpCallContext): Promise<McpToolResult> => {
     if (base) {

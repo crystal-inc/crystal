@@ -118,6 +118,7 @@ export function duplicateAfterPending(
           MAIN_THREAD_WRITE_SLICES,
           request.placement,
           request.onDuplicated,
+          request.turns,
         )
       : null;
   });
@@ -133,6 +134,8 @@ export interface DuplicateRequest {
   readonly placement?: DuplicatePlacement;
   /** Told each copy and its original once the copies are written. */
   readonly onDuplicated?: (pairs: readonly DuplicatePair[]) => void;
+  /** How far to turn the copy of each original, keyed by the original. */
+  readonly turns?: ReadonlyMap<string, number>;
 }
 
 /** Duplicates on one document run in turn: none prepares mid-write of another. */
@@ -159,6 +162,7 @@ async function runDuplicate(
   slices: WriteSlices = MAIN_THREAD_WRITE_SLICES,
   placement: DuplicatePlacement = IN_PLACE,
   onDuplicated?: (pairs: readonly DuplicatePair[]) => void,
+  turns?: ReadonlyMap<string, number>,
 ): Promise<OperationResult<DuplicateNodesData>> {
   try {
     // One graph for the whole duplicate: the page may change between slices.
@@ -176,7 +180,7 @@ async function runDuplicate(
         let forest = prepared.prepared;
         let started = forest.beginMaterialize(
           graph,
-          planDuplicatePlacement(graph, forest, placement),
+          planDuplicatePlacement(graph, forest, placement, turns),
         );
         if (!started.ok && started.error.kind === 'stale-source') {
           // Edited between slices: copy the sources as they stand now.
@@ -185,7 +189,7 @@ async function runDuplicate(
           forest = fresh.prepared;
           started = forest.beginMaterialize(
             graph,
-            planDuplicatePlacement(graph, forest, placement),
+            planDuplicatePlacement(graph, forest, placement, turns),
           );
         }
         if (!started.ok) return duplicateFailure(started.error);

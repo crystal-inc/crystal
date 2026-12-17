@@ -19,7 +19,7 @@ import type {
   CollectionItem,
   SceneTarget,
 } from '@repo/engine/scene';
-import type { ProgramDefinition } from '@repo/paint';
+import type { ProgramDefinition, Stroke } from '@repo/paint';
 import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
 /**
@@ -128,6 +128,11 @@ export interface CanvasStateProvider {
 
   // Other reads
   getViewport(): ViewportState;
+  /** Session-local Pen/Pencil preferences. Only a live draft subscribes. */
+  readonly drawingStroke?: {
+    get(tool: 'pen' | 'pencil'): Stroke;
+    subscribe(tool: 'pen' | 'pencil', listener: () => void): () => void;
+  };
   getActiveTool(): { activeTool: string; activeSubTool: string };
   getCreationProperties<Type extends NodeType>(
     type: Type,

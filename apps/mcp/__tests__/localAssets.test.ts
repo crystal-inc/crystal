@@ -16,13 +16,18 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   CallToolResultSchema,
   ListRootsRequestSchema,
+  type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { JsonObject } from '@repo/api-contracts/mcp-host/relay';
 import {
   LOCAL_ASSET_LIMITS,
   LocalAssetFilesSchema,
 } from '@repo/api-contracts/mcp-host/local-assets';
-import { readLocalAssets, type LocalAssetPolicy } from '../src/localAssets.js';
+import {
+  readLocalAssets,
+  sniffAssetType,
+  type LocalAssetPolicy,
+} from '../src/localAssets.js';
 import {
   createMcpServer,
   type DesignMcpRuntime,
@@ -61,6 +66,24 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
+});
+
+describe('sniffAssetType', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  it('reads an SVG behind an XML declaration, comments and a doctype', () => {
+    expect(
+      sniffAssetType(
+        bytes('<?xml version="1.0"?>\n<!-- a - b -- c --><!DOCTYPE svg><svg>'),
+      ),
+    ).toBe('image/svg+xml');
+  });
+
+  it('refuses a file of back-to-back comments without stalling', () => {
+    // A comment ends at its first `-->`: when it could also run on through the
+    // next one, 25 of them took seconds to refuse.
+    expect(sniffAssetType(bytes(`<!--${'--><!--'.repeat(580)} x`))).toBeNull();
+  });
 });
 
 describe('readLocalAssets', () => {
@@ -121,6 +144,30 @@ describe('readLocalAssets', () => {
         signal,
       ),
     ).rejects.toThrow(message);
+  });
+
+  it('skips only the op it cannot read when the tools take that, saying why', async () => {
+    const logo = join(project, 'brand', 'logo.svg');
+    const args = await readLocalAssets(
+      'edit',
+      edit(
+        { op: 'asset', path: join(outside, 'secret.png'), parentId: null },
+        { op: 'asset', path: join(project, 'brand', 'lgoo.svg') },
+        { op: 'asset', path: logo, parentId: null },
+        { op: 'set', id: 'a', text: '<Frame id="a" />' },
+      ),
+      policy(),
+      signal,
+      { unreadOps: true },
+    );
+    const ops = args.ops as JsonObject[];
+    expect(ops[0]).not.toHaveProperty('files');
+    expect(ops[0]!.unread).toMatch(
+      /outside the folders this agent may read .*copy the file into one of them/,
+    );
+    expect(ops[1]!.unread).toMatch(/No file .*Check the path/);
+    expect(filesOf(args, 2)[0]!.name).toBe('logo.svg');
+    expect(ops[3]).toEqual({ op: 'set', id: 'a', text: '<Frame id="a" />' });
   });
 
   it('refuses a link inside the roots that leads outside them', async () => {
@@ -251,10 +298,14 @@ describe('readLocalAssets', () => {
 });
 
 describe('createMcpServer', () => {
-  async function connect(roots: readonly string[] | null, reading = true) {
+  async function connect(
+    roots: readonly string[] | null,
+    reading = true,
+    tools: Tool[] = [],
+  ) {
     const calls: JsonObject[] = [];
     const runtime: DesignMcpRuntime = {
-      describe: async () => ({ tools: [], instructions: '' }),
+      describe: async () => ({ tools, instructions: '' }),
       async call(_name, input) {
         calls.push(input);
         return { content: [{ type: 'text', text: 'ok' }] };
@@ -264,7 +315,7 @@ describe('createMcpServer', () => {
       runtime,
       'connection',
       signal,
-      { tools: [], instructions: '' },
+      { tools, instructions: '' },
       reading ? { localAssets: 'client-roots' } : {},
     );
     const client = new Client(
@@ -295,6 +346,44 @@ describe('createMcpServer', () => {
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused.content)).toContain('outside the folders');
     expect(calls).toHaveLength(1);
+  });
+
+  it('lets the rest of the edit through when its tools skip an unreadable asset op', async () => {
+    const editTool = (assetProperties: Record<string, unknown>): Tool => ({
+      name: 'edit',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ops: {
+            type: 'array',
+            items: {
+              anyOf: [
+                { type: 'object', properties: { op: { const: 'set' } } },
+                {
+                  type: 'object',
+                  properties: { op: { const: 'asset' }, ...assetProperties },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const ops = edit(
+      { op: 'asset', path: join(outside, 'secret.png') },
+      { op: 'set', id: 'a', text: '<Frame id="a" />' },
+    );
+    const current = await connect([project], true, [
+      editTool({ files: {}, unread: { type: 'string' } }),
+    ]);
+    expect((await current.call(ops)).isError).toBeFalsy();
+    expect((current.calls[0]!.ops as JsonObject[])[0]!.unread).toMatch(
+      /outside the folders/,
+    );
+    // Tools from before the field still refuse the whole call.
+    const older = await connect([project], true, [editTool({ files: {} })]);
+    expect((await older.call(ops)).isError).toBe(true);
+    expect(older.calls).toHaveLength(0);
   });
 
   it('reads nothing unless the connection opts in (a server never reads its own disk)', async () => {

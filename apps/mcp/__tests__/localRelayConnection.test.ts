@@ -3,6 +3,7 @@ import { portOf, closeServer } from './_http';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, vi } from 'vitest';
@@ -49,7 +50,7 @@ function launch(
 }
 
 test('selection and publication stay exclusive when a foreign port frees mid-probe', async () => {
-  const directory = await mkdtemp('/private/tmp/crystal-relay-selection-');
+  const directory = await mkdtemp(join(tmpdir(), 'crystal-relay-selection-'));
   let respond: ServerResponse | undefined;
   let requestSeen!: () => void;
   const seen = new Promise<void>((resolve) => {
@@ -109,7 +110,7 @@ async function freePort(): Promise<number> {
 }
 
 test('a moved relay stays at its saved address while it serves there, else goes home', async () => {
-  const directory = await mkdtemp('/private/tmp/crystal-relay-restart-');
+  const directory = await mkdtemp(join(tmpdir(), 'crystal-relay-restart-'));
   const path = join(directory, 'connection.json');
   const base = {
     apiOrigin: 'https://api.crystal.design',
@@ -151,7 +152,7 @@ test('a moved relay stays at its saved address while it serves there, else goes 
 });
 
 test('a stdio client that has to move the relay moves the agent apps with it', async () => {
-  const directory = await mkdtemp('/private/tmp/crystal-relay-follow-');
+  const directory = await mkdtemp(join(tmpdir(), 'crystal-relay-follow-'));
   const path = join(directory, 'connection.json');
   const codex = join(directory, 'codex');
   vi.stubEnv('CODEX_HOME', codex);

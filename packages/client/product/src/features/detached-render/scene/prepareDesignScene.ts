@@ -4,12 +4,18 @@ import type {
 } from '@repo/api-contracts/local-ai/helper';
 import type { UsedFontUsage } from '@repo/engine/nodes';
 import type { ProgramRegistry } from '@repo/engine/programs';
-import type { SceneGraph } from '@repo/engine/scene';
-import { rootPaintsNothing, subtreeIds } from '@repo/design-render/rasterScene';
+import { filterToTopLevel, type SceneGraph } from '@repo/engine/scene';
 import {
-  encodeNativeSceneSnapshot,
+  partitionRasterRoots,
+  subtreeIds,
+  readSceneImage,
+} from '@repo/design-render/rasterScene';
+import {
+  encodeRenderableNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   type NativeSceneSnapshotV4,
+  type OmittedSnapshotNode,
+  UnrenderableSnapshotNodeError,
 } from '@repo/engine/serialization';
 import {
   CANDIDATE_RENDER_LIMITS,
@@ -42,6 +48,7 @@ const TOO_MANY_PROGRAMS_REASON = 'too many programs in one look';
 export interface DesignSceneSource {
   readonly graph: SceneGraph;
   readonly roots: readonly string[];
+  readonly inlineImages?: ReadonlyMap<string, string>;
   readonly programs: Pick<ProgramRegistry, 'get'>;
   /** A snapshot already encoded for these roots (an open canvas's), reused when it matches. */
   readonly snapshot?: NativeSceneSnapshotV4;
@@ -64,6 +71,8 @@ export interface DesignSceneWork {
 export interface DesignSceneDeps {
   /** The faces the scene's text uses, from the editor's residency or the realm's own. */
   loadFonts(usages: readonly UsedFontUsage[]): Promise<SceneFonts>;
+  /** Restrict image reads to the selection while retaining the full layout snapshot. */
+  readonly imageScope?: 'selection';
   /** The design's image bytes by key; `undefined` when none can be had. */
   images(key: string): Promise<Uint8Array | undefined>;
   /** Present in a realm that hands resource bytes to the rasterizer without bundling them. */
@@ -94,6 +103,8 @@ export type PreparedDesignScene =
       readonly usesPrograms: boolean;
       /** Programs this render draws nothing for before any renderer runs. */
       readonly unrendered: readonly ProgramNotDrawn[];
+      /** Elements left out because the renderer cannot take them, each named. */
+      readonly notRendered: readonly OmittedSnapshotNode[];
       readonly diagnostics: Set<string>;
       /** The snapshot with its resources, bundled for the rasterizer of this realm. */
       materialize(): Promise<{
@@ -133,10 +144,10 @@ export async function prepareDesignScene(
     byteCount: fontBytes,
   });
   deps.trace('collect-fonts');
-  const unpaintedRoots = scene.roots.filter((id) =>
-    rootPaintsNothing(graph, id),
+  const { paintedRoots, unpaintedRoots } = partitionRasterRoots(
+    graph,
+    scene.roots,
   );
-  const paintedRoots = scene.roots.filter((id) => !unpaintedRoots.includes(id));
   if (paintedRoots.length === 0)
     return {
       ok: false,
@@ -145,21 +156,23 @@ export async function prepareDesignScene(
     };
   const { images, missingImages, scaled } = await collectSceneImages(
     graph,
-    deps.images,
+    async (key) => readSceneImage(scene.inlineImages, key, deps.images),
     {
       count: CANDIDATE_RENDER_LIMITS.maxResources - fonts.faces.length,
       bytes: CANDIDATE_RENDER_LIMITS.maxInputResourceBytes - fontBytes,
     },
     deps.observer,
     deps.signal,
+    deps.imageScope ? paintedRoots : undefined,
   );
   deps.signal?.throwIfAborted();
   deps.trace('collect-images');
   work.start('snapshot', 'sync', { itemCount: nodeIds.length });
-  const selectedRoots = canonicalRoots(graph, paintedRoots);
+  // A snapshot root may not nest inside another one.
+  const selectedRoots = filterToTopLevel(graph, paintedRoots);
   // Keep the page's ancestor and sibling layout until the candidate session has
   // prepared canonical geometry. Extracting roots here loses parent Flex placement.
-  const layoutRoots = canonicalRoots(graph, [
+  const layoutRoots = filterToTopLevel(graph, [
     ...new Set(
       selectedRoots.map((id) => {
         let root = id;
@@ -178,6 +191,7 @@ export async function prepareDesignScene(
   let snapshotHash: string;
   let programs: ScenePrograms;
   const unrendered: ProgramNotDrawn[] = [];
+  let notRendered: readonly OmittedSnapshotNode[] = [];
   try {
     const prepared = scene.snapshot;
     snapshot = keepTilePeriods(
@@ -185,9 +199,37 @@ export async function prepareDesignScene(
         snapshotRoots.length === prepared.rootIds.length &&
         snapshotRoots.every((id, index) => id === prepared.rootIds[index])
         ? prepared
-        : measureDevWork('agent.look.encode-snapshot', () =>
-            encodeNativeSceneSnapshot(graph, snapshotRoots),
-          ),
+        : measureDevWork('agent.look.encode-snapshot', () => {
+            // One element the renderer cannot take is left out and named,
+            // rather than failing the whole picture.
+            const encoded = encodeRenderableNativeSceneSnapshot(
+              graph,
+              snapshotRoots,
+            );
+            notRendered = encoded.omitted;
+            const reasons = new Map(
+              encoded.omitted.map(({ id, reason }) => [id, reason]),
+            );
+            // The snapshot roots are the selection's page roots: a selected
+            // root that was left out (or sits inside a node that was) is not
+            // drawable, and the render fails naming it.
+            for (const root of selectedRoots) {
+              const lost = [
+                root,
+                ...graph.getAncestors(root).map((n) => n.id),
+              ].find((id) => reasons.has(id));
+              if (lost !== undefined)
+                throw new UnrenderableSnapshotNodeError(
+                  root,
+                  lost === root
+                    ? reasons.get(lost)
+                    : `it is inside "${lost}": ${reasons.get(lost)}`,
+                );
+            }
+            for (const { id, reason } of encoded.omitted)
+              diagnostics.add(`node-not-rendered:${id}: ${reason}`);
+            return encoded.snapshot;
+          }),
       scaled,
     );
     programs = measureDevWork('agent.look.program-resources', () =>
@@ -229,6 +271,7 @@ export async function prepareDesignScene(
     usesPrograms:
       scenePrograms.programs.length > 0 || scenePrograms.omittedIds.length > 0,
     unrendered,
+    notRendered,
     diagnostics,
     async materialize() {
       work.start('snapshot', 'async', { itemCount: nodeIds.length });
@@ -285,14 +328,5 @@ function withComponentSources(
     }
   }
   // A set reached before one that encloses it is subsumed by the outer one.
-  return canonicalRoots(graph, roots);
-}
-
-/** Painted roots minus those inside another one: a snapshot root may not nest. */
-function canonicalRoots(graph: SceneGraph, roots: readonly string[]): string[] {
-  const selected = new Set(roots);
-  return roots.filter(
-    (id) =>
-      !graph.getAncestors(id).some((ancestor) => selected.has(ancestor.id)),
-  );
+  return filterToTopLevel(graph, roots);
 }

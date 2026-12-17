@@ -20,11 +20,6 @@ import { TableHeaderRow } from './table/TableHeaderRow';
 import { TokensTableView } from './table/TokensTableView';
 import { TokensManagementView } from './management/TokensManagementView';
 
-/** Parts the header's controls from the scrolling list under them. */
-const LIST_DIVIDER_STYLE = {
-  borderTop: '0.5px solid var(--panel-separator)',
-} as const;
-
 /** The main panel uses effective tokens; storage and configuration have their own view. */
 export function TokensView() {
   const editor = useTokenEditor();
@@ -46,6 +41,7 @@ export function TokensView() {
   const themeControls = (
     <ThemeGroupControls
       compact
+      tokenAction={hasTokens ? <AddTokenButton onCreate={createToken} /> : null}
       beforeThemeChange={editor.close}
       onCreateTheme={(groupId) =>
         void navigate(() => panelView.openThemeCreation(groupId))
@@ -69,7 +65,7 @@ export function TokensView() {
         />
       ) : (
         <>
-          <div className='flex shrink-0 flex-col gap-2 px-3 pb-2.5 pt-2'>
+          <div className='flex shrink-0 flex-col gap-1 pr-1.5 pl-3'>
             <div className='flex items-center justify-between gap-3'>
               {hasTokens ? (
                 <TokensViewSwitch
@@ -86,7 +82,7 @@ export function TokensView() {
               <div
                 role='group'
                 aria-label='Token tools'
-                className='flex shrink-0 items-center gap-0.5'
+                className='flex shrink-0 items-center'
               >
                 <Tooltip label='Manage sets & themes'>
                   <button
@@ -104,29 +100,27 @@ export function TokensView() {
               </div>
             </div>
             {hasTokens ? (
-              <>
-                <div className='min-w-0'>{themeControls}</div>
-                <TokenSearchRow
-                  query={query}
-                  onQueryChange={setQuery}
-                  action={<AddTokenButton onCreate={createToken} />}
-                />
-              </>
+              <TokenSearchRow
+                query={query}
+                onQueryChange={setQuery}
+                action={themeControls}
+              />
             ) : null}
             {hasTokens && table ? (
               <TableHeaderRow beforeGroupChange={editor.close} />
             ) : null}
           </div>
-          <div
-            className='flex min-h-0 flex-1 flex-col'
-            style={hasTokens ? LIST_DIVIDER_STYLE : undefined}
-          >
+          <div className='flex min-h-0 flex-1 flex-col'>
             {hasTokens && table ? (
               <TokensTableView query={query} editor={editor} />
             ) : (
               <section
                 aria-label='Tokens'
-                className='flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 pt-1'
+                className={
+                  hasTokens
+                    ? 'mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto pt-2 pr-1.5 pb-3 pl-3 [scrollbar-width:none]'
+                    : 'flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 pt-1'
+                }
               >
                 {hasTokens ? (
                   <TokenListPane

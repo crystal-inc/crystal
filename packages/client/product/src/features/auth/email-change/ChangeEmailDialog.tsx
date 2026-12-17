@@ -1,4 +1,5 @@
-import { messageForCode } from '@/shared/messageForCode';
+import { ACCOUNT_EMAIL_MAX_LENGTH } from '@repo/api-contracts';
+import { mapAuthError } from '@/features/auth/core/authErrors';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -7,23 +8,12 @@ import { AuthTextField } from '@/features/auth/components/AuthScreenFrame';
 import { useEmailChangeMutation } from '@/features/auth/mutations/useEmailChangeMutation';
 
 function errorMessage(error: unknown): string {
-  const messages: Readonly<Record<string, string>> = {
-    AUTH_REAUTH_REQUIRED: 'Check your current password and try again.',
-    AUTH_EMAIL_UNCHANGED: 'Enter a different email address.',
-    AUTH_EMAIL_INVALID: 'Enter a valid email address.',
-    AUTH_EMAIL_UNAVAILABLE:
-      'This email address is unavailable. Choose another address.',
-    AUTH_TOO_MANY_ATTEMPTS: 'Too many attempts. Please try again later.',
-    AUTH_EMAIL_CHANGE_COOLDOWN:
-      'Please wait before requesting another email change.',
-    AUTH_EMAIL_DELIVERY_FAILED:
-      'Could not send the confirmation. Please wait a minute and try again.',
-  };
-  return messageForCode(
-    messages,
+  const { kind, message } = mapAuthError(
     error instanceof Error ? error.message : undefined,
-    'Could not request the email change. Please try again.',
   );
+  return kind === 'unknown'
+    ? 'Could not request the email change. Please try again.'
+    : message;
 }
 export function ChangeEmailDialog({
   currentEmail,
@@ -80,7 +70,7 @@ export function ChangeEmailDialog({
               autoComplete='email'
               value={newEmail}
               onChange={setNewEmail}
-              maxLength={512}
+              maxLength={ACCOUNT_EMAIL_MAX_LENGTH}
               disabled={request.isPending}
             />
             <AuthTextField

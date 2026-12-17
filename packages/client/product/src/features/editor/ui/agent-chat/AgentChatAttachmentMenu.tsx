@@ -14,7 +14,7 @@ export function AgentChatAttachmentMenu({
     <ContextMenu appearance='inverted'>
       <ContextMenu.ButtonTrigger
         label='Add'
-        className='flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground'
+        className='flex size-6 items-center justify-center rounded-[6px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground'
       >
         <Plus size={16} aria-hidden='true' />
       </ContextMenu.ButtonTrigger>

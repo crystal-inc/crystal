@@ -67,7 +67,6 @@ import {
   AGENTS_LIST_WIDTH,
   AgentsChatColumn,
   AgentsList,
-  AgentsListToggle,
 } from './AgentsSidePanel';
 import { Comment, Component, SelectPoint3d } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
@@ -247,13 +246,14 @@ function PrimaryEditorBody({
 }: NavigationActions & { documentKey: string; initialSessionId?: string }) {
   const { pages, activePageId } = usePages();
   const doc = useWorkspaceDoc();
-  // Keep the entry page after the bridge consumes its prompt so the toolbar
-  // stays closed while that page is still empty.
-  const [dashboardPromptPageId] = useState(() =>
-    hasPendingEditorPrompt(doc.id)
-      ? (activePageId ?? pages[0]?.id ?? null)
-      : null,
-  );
+  // A dashboard handoff or opening Agents dismisses the automatic prompt
+  // for this page only. The toolbar can still open it explicitly.
+  const [dismissedPromptPages, setDismissedPromptPages] = useState(() => {
+    const entryPage = activePageId ?? pages[0]?.id;
+    return new Set(
+      entryPage && hasPendingEditorPrompt(doc.id) ? [entryPage] : [],
+    );
+  });
   const modelQuery = useAgentModels();
   const modelDiscovery = modelQuery.data;
   const modelCatalogStatus: AgentModelCatalogStatus = modelDiscovery
@@ -359,6 +359,16 @@ function PrimaryEditorBody({
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && !hasRootNodes;
+  const showIntroPrompt =
+    showEmptyCanvasIntro && !dismissedPromptPages.has(activePage.id);
+  const toggleAgents = () => {
+    if (!workSpace.agentsOpen && showIntroPrompt) {
+      setDismissedPromptPages((dismissed) =>
+        new Set(dismissed).add(activePage.id),
+      );
+    }
+    workSpace.toggleAgents();
+  };
   // The mark shows once the document has painted, never under the loading bar.
   const canvasLoaded = useCanvasLoadingPlaceholderLifted();
   const navigateLink = useEditorLinkNavigation();
@@ -436,7 +446,7 @@ function PrimaryEditorBody({
                           paddingRight: WORK_SURFACE_GUTTER,
                         }}
                       >
-                        <h2 className='truncate text-title font-medium text-foreground'>
+                        <h2 className='sr-only'>
                           {workSpace.leftView === 'components'
                             ? 'Components'
                             : 'Tokens'}
@@ -455,7 +465,7 @@ function PrimaryEditorBody({
                         ) : null}
                         <AppShell.PanelToggle
                           side='left'
-                          surface='raised'
+                          surface='plain'
                           expandedLabel={
                             workSpace.leftView === 'components'
                               ? 'Close Components'
@@ -564,7 +574,7 @@ function PrimaryEditorBody({
                                     TOP_BAR_TEXT_BUTTON_CLASS_NAME,
                                     'group/agents ml-1.5 gap-1.5 pl-1.5 font-[420] text-app-label-muted aria-pressed:bg-app-control aria-pressed:text-foreground',
                                   )}
-                                  onClick={workSpace.toggleAgents}
+                                  onClick={toggleAgents}
                                 >
                                   <Comment
                                     aria-hidden='true'
@@ -679,10 +689,7 @@ function PrimaryEditorBody({
                           >
                             <PrimaryToolbar
                               key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
-                              forceAiOpen={
-                                showEmptyCanvasIntro &&
-                                activePageId !== dashboardPromptPageId
-                              }
+                              forceAiOpen={showIntroPrompt}
                               availableModels={availableModels}
                               agentAvailabilityDiagnostics={
                                 agentAvailabilityDiagnostics
@@ -695,8 +702,10 @@ function PrimaryEditorBody({
                         </div>
                       </div>
                     </PageTabConnectedWorkSurfaceFrame>
-                    <AgentsList reveal={agentsListReveal} />
-                    <AgentsListToggle agentsTrigger={chatTrigger} />
+                    <AgentsList
+                      reveal={agentsListReveal}
+                      agentsTrigger={chatTrigger}
+                    />
                   </div>
                 </div>
               </PageTabWorkSurfaceBridge>

@@ -600,6 +600,114 @@ describe('NodeDragInteraction: translation via presence', () => {
   });
 });
 
+describe('NodeDragInteraction: equal-gap marks', () => {
+  const marks = (s: Setup) =>
+    s.snapGuides
+      .getEqualSpacing()
+      .map(({ targetId, distance }) => [targetId, distance]);
+
+  const writtenX = (s: Setup) =>
+    s.presence.current!.overrides.get('r1')!.transform!.x;
+
+  it.each([
+    { turned: false, right: 200, centred: 0 },
+    // 60 × 100 turned 90° about its centre (230, 60): drawn from x = 180.
+    { turned: true, right: 180, centred: -10 },
+  ])(
+    'snaps a layer near the middle to equal gaps and marks both, by drawn boxes (turned neighbour=$turned)',
+    ({ turned, right, centred }) => {
+      const s = setup({ second: true, select: ['r1'] });
+      s.graph.addNode({
+        ...createNode('rect', {
+          transform: { x: -200, y: 10, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'left',
+      });
+      if (turned)
+        s.graph.updateComponent('r2', 'transform', { width: 60, rotation: 90 });
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      try {
+        // r1 starts at x = 10; the pointer carries it by the same amount.
+        // Out of snapping reach, it stays where the pointer puts it, unmarked.
+        drag.sample(at(40 + centred + 30, 50));
+        expect(writtenX(s)).toBe(centred + 30);
+        expect(marks(s)).toEqual([]);
+        // Within reach, it lands centred, and both gaps are marked.
+        drag.sample(at(40 + centred + 3, 50));
+        expect(writtenX(s)).toBe(centred);
+        const gap = right - (centred + 100);
+        expect(marks(s)).toEqual([
+          ['left', gap],
+          ['r2', gap],
+        ]);
+        // Snapping bypassed, nothing is centred or marked.
+        drag.sample({
+          ...at(40 + centred + 3, 50),
+          modifiers: { ...MOVE_MODIFIERS, snapBypass: true },
+        });
+        expect(writtenX(s)).toBe(centred + 3);
+        expect(marks(s)).toEqual([]);
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+      expect(marks(s)).toEqual([]);
+    },
+  );
+
+  it('marks gaps a whole-pixel write leaves one pixel apart', () => {
+    const s = setup({ second: true, select: ['r1'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: -200, y: 10, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'left',
+    });
+    // Between -100 and 201, a 100-wide layer is centred at x = 0.5.
+    s.graph.updateComponent('r2', 'transform', { x: 201 });
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      drag.sample(at(42, 50));
+      const x = writtenX(s);
+      expect(Number.isInteger(x)).toBe(true);
+      expect(Math.abs(x - 0.5)).toBe(0.5);
+      expect(marks(s)).toEqual([
+        ['left', x + 100],
+        ['r2', 201 - (x + 100)],
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
+
+  it.each(['flow', 'absolute'] as const)(
+    'marks equal insets only for a freely positioned Auto Layout child (participation=%s)',
+    (participation) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      if (participation === 'absolute') {
+        s.graph.updateComponent('c1', 'layoutChild', {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          participation,
+        });
+      }
+      const drag = startSession(s, 'c1', { x: 50, y: 50 });
+      try {
+        // Centred in the 200-tall frame: 50 above, 50 below.
+        drag.sample(at(50, 100));
+        expect(marks(s)).toEqual(
+          participation === 'absolute'
+            ? [
+                ['al', 50],
+                ['al', 50],
+              ]
+            : [],
+        );
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+    },
+  );
+});
+
 describe('NodeDragInteraction: drop-aware snap guides', () => {
   it('uses the shrunken Hug frame for snap on departure and later samples', () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
@@ -649,6 +757,7 @@ describe('NodeDragInteraction: drop-aware snap guides', () => {
       s.graph.updateComponent('c2', 'transform', { width: 130 });
     });
     expect(s.graph.getNode('al')?.components.transform.width).toBe(227);
+    s.snapGuides.update();
     expect(xGuides()).toEqual([]);
     drag.cancel('pointer-cancel');
   });
@@ -718,6 +827,7 @@ describe('NodeDragInteraction: drop-aware snap guides', () => {
       drag.sample(at(540, 140));
       expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
       expect(s.snapGuides.getGuides().length > 0).toBe(showsGuides);
+      if (!showsGuides) expect(s.snapGuides.getEqualSpacing()).toEqual([]);
       expect((await drag.finish()).kind).toBe('committed');
       expect(s.graph.getNode('r1')?.parentId).toBe('f1');
     },
@@ -4397,7 +4507,7 @@ describe('CanvasNodeDragSession: Duplicate semantics and placement legality', ()
 
     // The instance's children are unchanged.
     expect(s.graph.getChildIds('inst')).toEqual(['r1', 'r2']);
-    // `findDropTargetContainer` never offers the instance, so the copy falls out
+    // The insertion target never offers the instance, so the copy falls out
     // to the page root.
     expect(s.graph.getNode(copyId)!.parentId).toBeNull();
     expect(s.graph.getRootIds()).toEqual(['inst', copyId]);
@@ -5559,8 +5669,10 @@ it('drops a projected Hug guide when another owner resizes a layout input', () =
     drag.sample(at(166, 165));
     expect(guides()).toEqual([117]);
     remote.overrideNode('c1', { appearance: { opacity: 0.9 } });
+    s.snapGuides.update();
     expect(guides()).toEqual([117]);
     remote.overrideNode('c2', { transform: { width: 130 } });
+    s.snapGuides.update();
     const immediatelyAfterResize = guides();
     drag.sample(at(196, 165));
     expect(guides()).toEqual([147]);
@@ -5692,6 +5804,7 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
       ]);
       // Without a pointer move, r2's left edge goes to 301: still in reach.
       s.graph.updateComponent('r2', 'transform', { x: 301 });
+      s.snapGuides.update();
       expect(xGuides(s)).toEqual([
         expect.objectContaining({ sourceId: 'r2', value: 301 }),
       ]);
@@ -5785,4 +5898,52 @@ describe('NodeDragInteraction: leaving an Auto Layout', () => {
       expect(dropped.components.transform.width).toBe(180);
     },
   );
+});
+
+describe('sections absorbing after a multi-layer move', () => {
+  // r1 (10,10 100×100) is the grabbed layer; two sections and a rectangle
+  // inside the first one ride along, 1000 to the right, each section landing
+  // over its own still rectangle.
+  const build = () => {
+    const s = setup({ select: ['r1', 'secA', 'secB', 'carried'] });
+    const add = (
+      type: 'section' | 'rect',
+      id: string,
+      x: number,
+      size: number,
+    ) =>
+      s.graph.addNode({
+        ...createNode(type, {
+          transform: { x, y: 0, width: size, height: size, rotation: 0 },
+        }),
+        id,
+      });
+    add('section', 'secA', 400, 200);
+    add('section', 'secB', 700, 200);
+    add('rect', 'carried', 450, 40);
+    add('rect', 'stillA', 1450, 40);
+    add('rect', 'stillB', 1750, 40);
+    return s;
+  };
+  const carried = ['r1', 'secA', 'secB', 'carried'];
+
+  it('lets every carried section absorb, whichever layer was grabbed', async () => {
+    const s = build();
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, carried);
+    session.sample(at(1050, 50));
+    const outcome = await session.finish();
+    expect(outcome.kind).toBe('committed');
+    expect(s.graph.getNode('stillA')!.parentId).toBe('secA');
+    expect(s.graph.getNode('stillB')!.parentId).toBe('secB');
+  });
+
+  it('never absorbs a layer carried with the section', async () => {
+    const s = build();
+    const session = startSession(s, 'secA', { x: 500, y: 50 }, carried);
+    session.sample(at(1500, 50));
+    await session.finish();
+    expect(s.graph.getNode('stillA')!.parentId).toBe('secA');
+    expect(s.graph.getNode('stillB')!.parentId).toBe('secB');
+    expect(s.graph.getNode('carried')!.parentId).toBeNull();
+  });
 });

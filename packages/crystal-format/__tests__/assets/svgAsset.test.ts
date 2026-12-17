@@ -120,6 +120,47 @@ describe('svgAssetNodes', () => {
     expect(Math.abs(blob.w - 261.8 * scale)).toBeLessThan(1);
   });
 
+  it('keeps the viewBox margin by default and reports where the artwork sits', async () => {
+    const asset = await svgAssetNodes(LOGO, {
+      pageId: 'p',
+      parentId: null,
+      idFor: ids('logo'),
+    });
+    expect(asset.trimmed).toBe(false);
+    expect(asset.size).toEqual({ width: 568, height: 568 });
+    const content = asset.contentBounds!;
+    expect(Math.abs(content.x - 89.3)).toBeLessThan(1);
+    expect(568 - (content.x + content.width)).toBeGreaterThan(80);
+  });
+
+  it('trims to the drawn artwork, the asked width scaling it with its own aspect', async () => {
+    const natural = await svgAssetNodes(LOGO, {
+      pageId: 'p',
+      parentId: null,
+      idFor: ids('logo'),
+    });
+    const content = natural.contentBounds!;
+    const asset = await svgAssetNodes(LOGO, {
+      pageId: 'p',
+      parentId: null,
+      idFor: ids('mark'),
+      trim: true,
+      size: { width: 30 },
+    });
+    expect(asset.trimmed).toBe(true);
+    expect(asset.size).toEqual({
+      width: 30,
+      height: Math.round((30 * content.height) / content.width),
+    });
+    const [, ...layers] = asset.nodes.map(box);
+    const left = Math.min(...layers.map((layer) => layer.x));
+    const top = Math.min(...layers.map((layer) => layer.y));
+    const right = Math.max(...layers.map((layer) => layer.x + layer.w));
+    expect(left).toBeCloseTo(0, 0);
+    expect(top).toBeCloseTo(0, 0);
+    expect(right).toBeCloseTo(30, 0);
+  });
+
   it('keeps groups, strokes and gradients and reports each colour once', async () => {
     const asset = await svgAssetNodes(
       `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="-10 -20 100 50">

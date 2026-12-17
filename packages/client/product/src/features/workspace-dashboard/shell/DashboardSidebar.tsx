@@ -5,7 +5,9 @@ import { LocalLibraryEntry } from '@/features/product-access/LocalLibraryEntry';
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
 import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
 import { useState, type ReactNode } from 'react';
+import { matchesShortcut } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import {
   Clock,
   Folder,
@@ -138,13 +140,9 @@ function SidebarHeader({
   cloud: boolean;
 }) {
   const [searching, setSearching] = useState(false);
-  const apple =
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const apple = isApplePlatform;
   useKeyDown((event) => {
-    if (event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey)
-      return;
-    if (!(apple ? event.metaKey : event.ctrlKey)) return;
+    if (!matchesShortcut(event, { key: 'k', modifiers: ['ctrl'] })) return;
     event.preventDefault();
     setSearching(true);
   });

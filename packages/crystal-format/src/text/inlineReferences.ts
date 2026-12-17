@@ -48,7 +48,10 @@ function object(
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function reference(value: CrystalAttrValue | undefined): string | null {
+/** `value` when it is an inline Token reference (`"{space.md}"`), else `null`. */
+export function inlineReference(
+  value: CrystalAttrValue | undefined,
+): string | null {
   return typeof value === 'string' &&
     value.trim().startsWith('{') &&
     asPureReference(value) !== null
@@ -58,7 +61,7 @@ function reference(value: CrystalAttrValue | undefined): string | null {
 
 function pureSource(value: CrystalAttrValue | undefined): string | null {
   return object(value) && Object.keys(value).length === 1
-    ? reference(value.source)
+    ? inlineReference(value.source)
     : null;
 }
 
@@ -95,7 +98,7 @@ export function lowerInlineReferences(
   const references: [string, string][] = [];
   for (const attr of Object.keys(attrs)) {
     if (attr === 'name') continue;
-    const source = reference(attrs[attr]);
+    const source = inlineReference(attrs[attr]);
     if (source !== null) references.push([attr, source]);
   }
   if (references.length === 0) return { attrs, errors: [] };
@@ -124,7 +127,7 @@ export function lowerInlineReferences(
     const previous = singleItem(fallbackAttrs[kind]);
     const item = { ...(current ?? previous ?? newPaintItem(kind)) };
     const literal =
-      typeof result[kind] === 'string' && reference(result[kind]) === null
+      typeof result[kind] === 'string' && inlineReference(result[kind]) === null
         ? result[kind]
         : fallbackAttrs[kind];
     if (
@@ -153,12 +156,13 @@ export function lowerInlineReferences(
 
   // Paint before width: both shorthand attributes address the same stroke item.
   for (const kind of ['fill', 'stroke'] as const) {
-    const source = reference(attrs[kind]);
+    const source = inlineReference(attrs[kind]);
     if (source === null) continue;
     const item = paintItem(kind);
     result[kind] = [item];
     if (kind === 'stroke') {
-      if (reference(attrs.strokeWidth) === null) delete result.strokeWidth;
+      if (inlineReference(attrs.strokeWidth) === null)
+        delete result.strokeWidth;
       delete result.strokeAlign;
     }
     add(kind, `${kind}:${String(item.referenceId)}:paint`, source);

@@ -21,6 +21,11 @@ import { DEFAULT_TEXT_CREATION_PROPERTIES } from './textCreationProperties';
  * the editable's line wrapping, x-extent, and per-line top offsets agree
  * with what the canvas paints, so `coordsAtPos` for caret/selection rendering
  * stays glued to the visible glyphs.
+ *
+ * Paragraph spacing is the gap ABOVE the paragraph (see `paragraphSpacing.ts`),
+ * so it is a `margin-top`. A node's DOM cannot know it is the document's first
+ * paragraph, whose spacing is never painted: the editor zeroes that one margin
+ * (`firstParagraphPos`).
  */
 function paragraphStyle(node: PMNode): string | null {
   const align = node.attrs.textAlign as string;
@@ -32,7 +37,7 @@ function paragraphStyle(node: PMNode): string | null {
   ];
   if (align && align !== 'left') parts.push(`text-align:${align}`);
   if (indent !== 0) parts.push(`text-indent:${indent}px`);
-  if (spacing !== 0) parts.push(`margin-bottom:${spacing}px`);
+  if (spacing !== 0) parts.push(`margin-top:${spacing}px`);
   const layout = paragraphLayoutCss(align, node.attrs.textWrapStrategy);
   if (layout) parts.push(layout.replace(/;$/, ''));
   return parts.join(';');
@@ -47,7 +52,9 @@ const baseNodes: Record<string, NodeSpec> = {
       // 'left' | 'center' | 'right' | 'justify': input validation lives in user-input layers.
       textAlign: { default: 'left' },
       textWrapStrategy: { default: 'wrap' },
-      // px gap below this paragraph.
+      // px gap ABOVE this paragraph: between it and the paragraph before it.
+      // The document's first paragraph has nothing above it, so its value is
+      // never painted (see `paragraphSpacing.ts`).
       paragraphSpacing: { default: 0 },
       // px first-line indent. Only meaningful when textAlign is 'left' (or in
       // LTR contexts more generally): runtime layers may ignore it elsewhere.
@@ -202,12 +209,16 @@ export function buildMarkStyle(name: string, value: unknown): string | null {
 /**
  * Quote a font-family string for CSS. Single-word identifiers don't need
  * quotes; anything with whitespace or non-ident chars gets wrapped in
- * single quotes (and any internal single quote is escaped). Matches the
+ * single quotes. A quote or backslash inside is escaped and a newline is
+ * written as its code point, so the family cannot end the string. Matches the
  * CSS spec's `<family-name>` production: identifier or string.
  */
 function cssFontFamily(family: string): string {
   if (/^[a-zA-Z_-][a-zA-Z0-9_-]*$/.test(family)) return family;
-  return `'${family.replace(/'/g, "\\'")}'`;
+  const escaped = family
+    .replace(/['\\]/g, '\\$&')
+    .replace(/[\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
+  return `'${escaped}'`;
 }
 
 const styledSpan =

@@ -388,6 +388,10 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   `ClientHost.localAgent.handleEditorRequests` while a local document is
   mirrored). Geometry is measured with the main canvas's text metrics over the
   editor's own font residency (`@repo/design-render`'s `measureSceneGeometry`).
+  A file no canvas shows (one an MCP agent works on in the background) is
+  measured by the host's `measureAgentGeometry` with no canvas metrics: the
+  macOS geometry worker registers the scene's own resident faces, as a look's
+  detached render does, so `read` and lint see the laid-out boxes a look draws.
   A look is a detached render (see "Rendering away from the canvas") of a scene
   that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
@@ -395,7 +399,7 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   drawn as an export draws them (time 0, no pointer); a definition the session
   refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
   so a look that uses programs is never taken from it. When the editor cannot
-  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  answer (no canvas and no host geometry, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the
@@ -575,17 +579,17 @@ The questions are the shared contract's steps (`getOnboardingSteps`: role, then 
 found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device
 agents, a **Connect agents** step follows, built on the same preparation and connection hooks as
 Settings → Agents → Integrated agents. Answers stay in the local draft until one completion write at the end of the
-flow. **Skip questions** leaves the questions with what was answered and goes on to the steps after
-them (Connect agents, the device's setup), or finishes when there are none; past the questions the same
-control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP),
-finishing on the last. The devtools Onboarding tab replays it on an account that already
-finished it.
+flow. The tools row skips a whole run of steps at once: **Skip questions**, then **Skip agents**,
+then **Skip**. The devtools Onboarding tab replays it on an account that already finished it.
+
+**Usage data**, a new account's last step, asks for the same consent as Settings → Privacy
+(`answerShareUsage`); nothing optional is collected before it is answered.
 
 **The device setup** comes after the questions, once per device rather than per account
 (`features/onboarding/device`): **Connect agents**, then **Connect MCP**. It needs the host's
 `ClientHost.mcp.clientSetup` (the macOS app); its choice is the device's, so a second account on
 the same Mac never sees it, and a device that has not chosen yet (an existing user's, a new Mac)
-gets the same two steps on their own after sign-in, on the same surface (**Set up later** in the
+gets the same two steps on their own after sign-in, on the same surface (**Skip agents** in the
 tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
 Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
 while a highlight sweeps their rows, ticks every app Crystal can add

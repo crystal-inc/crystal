@@ -37,11 +37,11 @@ permissions:
 # development (dev.crystal.design). Production (crystal.design) deploys only
 # from a manual run on main, so what reaches it is a commit already seen on
 # development. A manual run can also target development, to redeploy it
-# without a landing change. Pull request runs remain paused to conserve
-# Actions minutes.
+# without a landing change. A pull request that touches the landing runs only
+# the validation.
 jobs:
   validate:
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     name: Validate landing
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -86,7 +86,7 @@ jobs:
         run: pnpm --filter=landing verify:cloudflare:built
 
       - name: Validate generated Worker bundle
-        run: pnpm --filter=landing exec wrangler deploy --dry-run --config dist/server/wrangler.json
+        run: pnpm --filter=landing exec cf deploy --prebuilt --dry-run
 
   deploy-development:
     name: Deploy landing to development
@@ -100,11 +100,6 @@ jobs:
     concurrency:
       group: landing-development
       cancel-in-progress: true
-    env:
-      # Selects wrangler.jsonc's env.development for the migrations, the
-      # build (the Cloudflare Vite plugin flattens it into the bundle) and
-      # the check of the built configuration.
-      CLOUDFLARE_ENV: development
     steps:
       - name: Checkout crystal
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,26 +121,20 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Apply D1 migrations
-        working-directory: apps/landing
-        run: pnpm exec wrangler d1 migrations apply crystal-waitlist-dev --remote --config wrangler.jsonc --env development
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-
+      # The dev mode selects the development Worker in cloudflare.config.ts;
+      # the Build Output records it, so the deploy needs no mode of its own.
       - name: Build landing for Workers
-        run: pnpm --filter=landing build:vinext
+        run: pnpm --filter=landing build:vinext --mode dev
 
       - name: Verify generated Worker configuration
-        run: pnpm --filter=landing verify:cloudflare:built
+        run: pnpm --filter=landing verify:cloudflare:built --mode dev
 
       - name: Deploy Worker
-        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: apps/landing
-          command: deploy --config dist/server/wrangler.json
+        working-directory: apps/landing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec cf deploy --prebuilt
 
   deploy:
     name: Deploy landing to production
@@ -180,20 +169,12 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Apply D1 migrations
-        working-directory: apps/landing
-        run: pnpm exec wrangler d1 migrations apply crystal-waitlist --remote --config wrangler.jsonc
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-
       - name: Build landing for Workers
         run: pnpm --filter=landing build:vinext
 
       - name: Deploy Worker
-        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: apps/landing
-          command: deploy --config dist/server/wrangler.json
+        working-directory: apps/landing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec cf deploy --prebuilt

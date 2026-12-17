@@ -30,15 +30,14 @@ env:
   ENSURE_LINKS_ALLOW_UNINITIALIZED: .private/crystal-server
   EMSDK_VERSION: 6.0.1
 
-# Paused until the repository is public. To enable, remove `false &&` from each
-# job's condition below.
 jobs:
   scope:
-    if: false && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       packages: ${{ steps.affected.outputs.packages }}
+      groups: ${{ steps.groups.outputs.groups }}
       product: ${{ steps.affected.outputs.product }}
       native: ${{ steps.scope.outputs.native }}
       render_core: ${{ steps.scope.outputs.render_core }}
@@ -109,11 +108,51 @@ jobs:
           echo "product=$product" >> "$GITHUB_OUTPUT"
           echo "Affected: $names"
 
+      # The affected packages' tests as parallel jobs: the slowest packages get
+      # their own (renderer split in two), the rest share one. Product, native
+      # and render-core are tested by their own jobs; the e2e harness runs only
+      # locally.
+      - name: Group the affected packages' tests
+        id: groups
+        env:
+          NAMES: ${{ steps.affected.outputs.packages }}
+        run: |
+          groups=$(jq -c '
+            . as $affected
+            | ["@repo/product", "native", "@repo/render-core", "e2e"] as $elsewhere
+            | [
+                {name: "renderer", package: "@repo/renderer", shards: 2},
+                {name: "engine", package: "@repo/engine", shards: 1},
+                {name: "workspace", package: "@repo/workspace", shards: 1},
+                {name: "crystal-format", package: "@repo/crystal-format", shards: 1},
+                {name: "perf", package: "@repo/perf", shards: 1},
+                {name: "mcp", package: "@crystal/mcp", shards: 1},
+                {name: "web-capture", package: "@repo/web-capture", shards: 1, browsers: "chromium webkit"}
+              ] as $own
+            | [$affected[] | select(. as $p | ($elsewhere + [$own[].package]) | index($p) | not)] as $rest
+            | [ $own[] | select(.package as $p | $affected | index($p))
+                | . as $g | range(1; $g.shards + 1)
+                | {
+                    name: (if $g.shards > 1 then "\($g.name) (\(.)/\($g.shards))" else $g.name end),
+                    filters: "--filter=\($g.package)",
+                    shard: (if $g.shards > 1 then "--shard=\(.)/\($g.shards)" else "" end),
+                    browsers: ($g.browsers // "")
+                  } ]
+              + (if ($rest | length) > 0 then [{
+                  name: "other packages",
+                  filters: ($rest | map("--filter=" + .) | join(" ")),
+                  shard: "",
+                  browsers: "chromium"
+                }] else [] end)
+          ' <<< "$NAMES")
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          echo "Test groups: $groups"
+
   # The product, web and native tests load render-core's WASM build. It is built
   # once per source state and cached, since emscripten Skia takes minutes.
   wasm:
     needs: scope
-    if: false && needs.scope.outputs.packages != '[]'
+    if: needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -128,11 +167,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/render-core/dist
-          key: &wasm-key render-core-wasm-${{ runner.os }}-${{ hashFiles('packages/render-core/src/**', 'packages/render-core/vendor/**', 'packages/render-core/Cargo.toml', 'packages/render-core/Cargo.lock', 'packages/render-core/rust-toolchain.toml', 'packages/render-core/scripts/*.sh') }}
+          key: render-core-wasm-${{ runner.os }}-${{ hashFiles('packages/render-core/src/**', 'packages/render-core/vendor/**', 'packages/render-core/Cargo.toml', 'packages/render-core/Cargo.lock', 'packages/render-core/rust-toolchain.toml', 'packages/render-core/scripts/*.sh') }}
 
       - name: Install emsdk
         if: steps.cache.outputs.cache-hit != 'true'
-        run: &install-emsdk |
+        run: |
           git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
           "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
@@ -142,7 +181,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         # build-wasm.sh rebuilds std for emscripten, which needs rust-src.
         working-directory: packages/render-core
-        run: &build-wasm |
+        run: |
           rustup target add wasm32-unknown-emscripten
           rustup component add rust-src
           bash scripts/ensure-wasm.sh
@@ -156,9 +195,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  typescript:
+  static:
+    name: types and lint
     needs: [scope, wasm]
-    if: false && needs.scope.outputs.packages != '[]'
+    if: needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -191,19 +231,10 @@ jobs:
           PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
           mapfile -t filters < <(jq -r '.[] | select(. != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
+          # --only: a package's check-types and lint need no task of its
+          # dependencies, and render-core's are cargo, run by its own job.
           if [ "${#filters[@]}" -gt 0 ]; then
-            pnpm turbo run check-types lint "${filters[@]}" --continue
-          fi
-
-      # Product is tested sharded in its own job, native on macOS, render-core's
-      # Rust in the render-core job.
-      - name: Test affected packages
-        env:
-          PACKAGES: ${{ needs.scope.outputs.packages }}
-        run: |
-          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native" and . != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
-          if [ "${#filters[@]}" -gt 0 ]; then
-            pnpm turbo run test "${filters[@]}" --continue --concurrency=2
+            pnpm turbo run check-types lint "${filters[@]}" --continue --only
           fi
 
       - name: Check the generated position protocol schema
@@ -212,9 +243,62 @@ jobs:
           pnpm gen:delta
           git diff --exit-code -- packages/renderer/src/render-core/generated/deltaLayoutV2.ts packages/render-core/src/delta/generated_layout_v2.rs
 
+  packages:
+    name: ${{ matrix.name }}
+    needs: [scope, wasm]
+    if: needs.scope.outputs.groups != '[]' && needs.scope.outputs.groups != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.groups) }}
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Download the WASM build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: render-core-wasm
+          path: packages/render-core/dist
+
+      - name: Install browsers for browser tests
+        if: matrix.browsers != ''
+        env:
+          BROWSERS: ${{ matrix.browsers }}
+        run: pnpm --filter @repo/web-capture exec playwright install --with-deps $BROWSERS
+
+      - name: Test ${{ matrix.name }}
+        env:
+          FILTERS: ${{ matrix.filters }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          read -ra filters <<< "$FILTERS"
+          if [ -n "$SHARD" ]; then
+            pnpm turbo run test "${filters[@]}" --continue -- "$SHARD"
+          else
+            pnpm turbo run test "${filters[@]}" --continue --concurrency=2
+          fi
+
   product:
     needs: [scope, wasm]
-    if: false && needs.scope.outputs.product == 'true'
+    if: needs.scope.outputs.product == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -256,8 +340,9 @@ jobs:
 
   render-core:
     needs: scope
-    if: false && needs.scope.outputs.render_core == 'true'
-    runs-on: ubuntu-latest
+    if: needs.scope.outputs.render_core == 'true'
+    # macOS, the platform render-core ships natively on.
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - name: Checkout crystal
@@ -266,25 +351,26 @@ jobs:
           persist-credentials: false
           submodules: false
 
-      - name: Install native Skia link dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfreetype-dev libfontconfig1-dev
-
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/render-core
+          # Saved from main only: pull requests read it, and their own copies
+          # would evict main's from the repository's 10 GB cache.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # From the package directory, so rustup picks its rust-toolchain.toml.
       - name: Lint render-core
-        run: cargo clippy --manifest-path packages/render-core/Cargo.toml --locked -- -D warnings
+        working-directory: packages/render-core
+        run: cargo clippy --locked -- -D warnings
 
       - name: Test render-core
-        run: cargo test --manifest-path packages/render-core/Cargo.toml --locked --no-fail-fast
+        working-directory: packages/render-core
+        run: cargo test --locked --no-fail-fast
 
   plugin-runtime:
     needs: scope
-    if: false && needs.scope.outputs.plugin_runtime == 'true'
+    if: needs.scope.outputs.plugin_runtime == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -298,13 +384,16 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/plugins/plugin-runtime-native
+          # Saved from main only: pull requests read it, and their own copies
+          # would evict main's from the repository's 10 GB cache.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test the native plugin runtime
         run: cargo test --manifest-path packages/plugins/plugin-runtime-native/Cargo.toml --locked
 
   native:
-    needs: scope
-    if: false && (needs.scope.outputs.native == 'true' || contains(fromJSON(needs.scope.outputs.packages), 'native'))
+    needs: [scope, wasm]
+    if: needs.scope.outputs.native == 'true' || contains(fromJSON(needs.scope.outputs.packages), 'native')
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -329,30 +418,55 @@ jobs:
       - name: Install WebKit for worker tests
         run: pnpm --filter native exec playwright install webkit
 
-      # The WASM fingerprint names the host, so macOS needs its own build.
-      - name: Restore the WASM build
-        id: wasm-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The WASM build is the same file on every host: the Linux job's.
+      - name: Download the WASM build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: render-core-wasm
           path: packages/render-core/dist
-          key: *wasm-key
-
-      - name: Install emsdk
-        if: steps.wasm-cache.outputs.cache-hit != 'true'
-        run: *install-emsdk
-
-      - name: Build the WASM renderer
-        if: steps.wasm-cache.outputs.cache-hit != 'true'
-        working-directory: packages/render-core
-        run: *build-wasm
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/native/src-tauri
+          # Saved from main only: pull requests read it, and their own copies
+          # would evict main's from the repository's 10 GB cache.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The bundle maps these generated resources, so tauri-build requires them
+      # to exist; checking and testing never read them.
+      - name: Stand in for the generated bundle resources
+        working-directory: apps/native/src-tauri
+        run: mkdir -p resources/local-ai && touch resources/THIRD_PARTY_LICENSES
 
       - name: Check the native app
         run: cargo check --manifest-path apps/native/src-tauri/Cargo.toml --locked --lib --tests
 
+      - name: Test the dev-profile plugin
+        run: cargo test --manifest-path apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/Cargo.toml --locked
+
+      # vitest directly: the WASM build is downloaded above, and the package's
+      # pretest would fingerprint it with emcc, which this job never installs.
       - name: Test the native app
-        run: pnpm turbo run test --filter=native
+        run: pnpm --filter native exec vitest run
+
+  # The one check a pull request needs: every job above passed or had nothing
+  # to test.
+  test:
+    needs: [scope, wasm, static, packages, product, render-core, plugin-runtime, native]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # By name: a job that never got a runner can be missing from `needs`.
+      - name: Require every test job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed=0
+          for job in scope wasm static packages product render-core plugin-runtime native; do
+            result=$(jq -r --arg job "$job" '.[$job].result // "missing"' <<< "$RESULTS")
+            echo "$result $job"
+            case "$result" in success | skipped) ;; *) failed=1 ;; esac
+          done
+          exit "$failed"

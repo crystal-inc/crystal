@@ -8,6 +8,8 @@ import {
   resolveFlexLayout,
   type FlexLayout,
 } from '../../src/layout';
+import { createDefaultStroke } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
 import { createTestNode } from '../../src/testing';
 
 const PROVENANCE = {
@@ -198,5 +200,51 @@ describe('scene-node Flex decoding', () => {
     );
     expect(strict?.container.sizing.vertical).toBe('hug');
     expect(strict?.items[0]?.sizing.vertical).toBe('fill');
+  });
+
+  it('gives a Fill card with an Inside stroke the same outer size as its unstroked sibling', () => {
+    const row = parent(
+      layout({
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        distribution: { mode: 'packed', gap: 8 },
+      }),
+    );
+    row.components.transform.width = 308;
+    const card = (stroked: boolean) =>
+      createTestNode('frame', {
+        transform: { width: 50, height: 94 },
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { ...DEFAULT_FLEX_ITEM_LAYOUT.sizing, horizontal: 'fill' },
+        },
+        children: {
+          clipContent: false,
+          flexLayout: layout({
+            direction: 'vertical',
+            padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          }),
+        },
+        ...(stroked
+          ? {
+              strokes: {
+                strokes: [
+                  {
+                    ...createDefaultStroke(),
+                    position: 'inside' as const,
+                    weight: uniformValue(1),
+                  },
+                ],
+              },
+            }
+          : {}),
+      });
+    const cards = [card(true), card(false), card(true)];
+
+    const authored = createAuthoredFlexState(row, cards, PROVENANCE)!;
+    const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
+
+    const widths = cards.map(({ id }) => result.items.get(id)?.width);
+    expect(widths[1]).toBeDefined();
+    expect(widths).toEqual([widths[1], widths[1], widths[1]]);
   });
 });

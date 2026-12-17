@@ -43,6 +43,7 @@ e2e-runtime = [
     "dep:tauri-plugin-wdio",
     "dep:tauri-plugin-wdio-webdriver",
     "dep:tauri-plugin-crystal-e2e-runtime",
+    "tauri-plugin-crystal-credentials/e2e-memory-store",
 ]
 
 [build-dependencies]
@@ -90,10 +91,10 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["
 liblzma = { version = "0.4.9", features = ["static"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-minidumper-child = "=0.7.1"
-minidumper = "=0.10.1"
-crash-handler = "=0.7.0"
-sentry = { version = "=0.49.6", default-features = false, features = ["minidump", "panic", "backtrace", "debug-images"] }
+minidumper = "=0.11.0"
+crash-handler = "=0.8.1"
+crash-context = "=0.8.1"
+sentry = { version = "=0.49.6", default-features = false, features = ["panic", "backtrace", "debug-images"] }
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "AVAsset", "AVAssetImageGenerator", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
 objc2-core-media = { version = "0.3.2", default-features = false, features = ["CMTime"] }
 uuid = { version = "1", features = ["v4"] }

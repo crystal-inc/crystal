@@ -288,7 +288,8 @@ it.each(['free', 'pro'] as const)(
       ).toBeGreaterThan(0),
     );
     const editor = screen.getByRole('textbox');
-    await user.click(editor);
+    // Picking leaves the caret after the PNG, so the pasted file lands after
+    // it. A click here would move the caret wherever the DOM puts it.
     editor.addEventListener(
       'paste',
       (event) => {

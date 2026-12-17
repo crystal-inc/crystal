@@ -1452,7 +1452,7 @@ it('keeps the current runtime-only font when authored user paste navigates to an
     {
       subsetTag: 'latin',
       unicodeRange: 'U+0020-00FF',
-      axes: { wght: 650 },
+      axes: { opsz: 20 },
       bundled: true,
     },
   );
@@ -1482,7 +1482,7 @@ it('keeps the current runtime-only font when authored user paste navigates to an
   expect(active.hash).toBe(currentHash);
   expect(active === current).toBe(true);
   expect(active.unicodeRanges).toEqual([[32, 255]]);
-  expect(active.defaultAxes).toEqual({ wght: 650 });
+  expect(active.defaultAxes).toEqual({ opsz: 20 });
   const activeBytes = new Uint8Array(active.buffer);
   expect(
     activeBytes.length === currentBody.length &&

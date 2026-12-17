@@ -1,8 +1,5 @@
 use super::consts::{
-    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
-    COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
-    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA,
-    SNAP_GUIDE_RED, SNAP_RED,
+    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, HANDLE_PX, HOVER_STROKE_PX, SNAP_GUIDE_RED, SNAP_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::project::world_to_device;
@@ -82,11 +79,6 @@ fn chrome_constants_match_canonical_targets() {
 
     // Drop target: a 2× solid stroke, never dashed.
     assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
-
-    assert_eq!(COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, 8.0);
-    assert_eq!(COMPONENT_SET_OUTLINE_DASH_WORLD, 8.0);
-    assert_eq!(COMPONENT_SET_OUTLINE_GAP_WORLD, 4.0);
-    assert_eq!(COMPONENT_SET_OUTLINE_STROKE_WORLD, 1.0);
 }
 
 /// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
@@ -284,253 +276,6 @@ fn hover_outline_is_one_and_a_half_css_pixels_wide_without_thickening_selection(
 }
 
 #[test]
-fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
-    use crate::scene::chrome_state::ChromeSelection;
-    use skia_safe::surfaces;
-
-    let mut surface = surfaces::raster_n32_premul((96, 80)).expect("raster surface");
-    surface.canvas().clear(Color::WHITE);
-
-    let chrome = ChromeState {
-        selection: vec![ChromeSelection {
-            contour: Vec::new(),
-            bbox: ChromeBox {
-                x: 40.0,
-                y: 16.0,
-                w: 12.0,
-                h: 12.0,
-                rotation: 0.0,
-                skew: 0.0,
-            },
-            uses_component_accent: false,
-            is_primary: true,
-            show_handles: false,
-            is_drop_target: false,
-            handle_mask: 0,
-        }],
-        component_set_outlines: vec![ChromeBox {
-            x: 16.0,
-            y: 16.0,
-            w: 64.0,
-            h: 48.0,
-            rotation: 0.0,
-            skew: 0.0,
-        }],
-        selection_color: 0xFF0000FF,
-        component_selection_color: 0x9747FFFF,
-        ..ChromeState::default()
-    };
-
-    paint_chrome(
-        surface.canvas(),
-        &chrome,
-        &vp(1.0, 1.0),
-        &FontStore::default(),
-        false,
-    );
-
-    let image = surface.image_snapshot();
-    let info = skia_safe::ImageInfo::new(
-        (1, 1),
-        skia_safe::ColorType::RGBA8888,
-        skia_safe::AlphaType::Unpremul,
-        None,
-    );
-    let read = |x: i32, y: i32| -> [u8; 4] {
-        let mut pixel = [0u8; 4];
-        assert!(image.read_pixels(
-            &info,
-            &mut pixel,
-            4,
-            (x, y),
-            skia_safe::image::CachingHint::Allow,
-        ));
-        pixel
-    };
-
-    assert_eq!(
-        read(16, 16),
-        [255, 255, 255, 255],
-        "rounded corner must be cut away"
-    );
-    assert_eq!(
-        read(48, 40),
-        [255, 255, 255, 255],
-        "wrapper must not fill its interior"
-    );
-
-    let top_edge: Vec<_> = (24..73).map(|x| read(x, 16)).collect();
-    assert!(
-        top_edge.iter().any(|pixel| pixel[2] > pixel[0]),
-        "a dash on the top edge must use the purple component accent",
-    );
-    assert!(
-        top_edge.contains(&[255, 255, 255, 255]),
-        "the top edge must contain a real gap between dashes",
-    );
-
-    let overlap = read(46, 16);
-    assert!(
-        overlap[0] > overlap[2],
-        "ordinary red selection must paint above the purple persistent wrapper: {overlap:?}",
-    );
-}
-
-#[test]
-fn component_set_outline_style_scales_with_canvas_zoom() {
-    use skia_safe::surfaces;
-
-    #[derive(Debug)]
-    struct Metrics {
-        dash: usize,
-        gap: usize,
-        stroke_coverage: usize,
-        corner_distance_squared: usize,
-    }
-
-    let measure = |scale: f32| -> Metrics {
-        let mut surface = surfaces::raster_n32_premul((384, 256)).expect("raster surface");
-        surface.canvas().clear(Color::WHITE);
-
-        let chrome = ChromeState {
-            component_set_outlines: vec![ChromeBox {
-                x: 32.0,
-                y: 32.0,
-                w: 128.0,
-                h: 64.0,
-                rotation: 0.0,
-                skew: 0.0,
-            }],
-            component_selection_color: 0x9747FFFF,
-            ..ChromeState::default()
-        };
-
-        paint_chrome(
-            surface.canvas(),
-            &chrome,
-            &vp(scale, 1.0),
-            &FontStore::default(),
-            false,
-        );
-
-        let image = surface.image_snapshot();
-        let info = skia_safe::ImageInfo::new(
-            (1, 1),
-            skia_safe::ColorType::RGBA8888,
-            skia_safe::AlphaType::Unpremul,
-            None,
-        );
-        let read = |x: i32, y: i32| -> [u8; 4] {
-            let mut pixel = [0u8; 4];
-            assert!(image.read_pixels(
-                &info,
-                &mut pixel,
-                4,
-                (x, y),
-                skia_safe::image::CachingHint::Allow,
-            ));
-            pixel
-        };
-        let is_accent = |x: i32, y: i32| {
-            let pixel = read(x, y);
-            pixel[2] > pixel[0]
-        };
-
-        let top = (32.0 * scale) as i32;
-        let scan_start = (64.0 * scale) as i32;
-        let scan_end = (128.0 * scale) as i32;
-        let mut longest_dash = 0;
-        let mut longest_gap = 0;
-        let mut current = 0;
-        let mut current_is_dash = is_accent(scan_start, top);
-        let mut run_start = scan_start;
-        let mut dash_sample_x = None;
-
-        for x in scan_start..=scan_end {
-            let accent = is_accent(x, top);
-            if accent == current_is_dash {
-                current += 1;
-            } else {
-                if current_is_dash {
-                    if current > longest_dash {
-                        longest_dash = current;
-                        dash_sample_x = Some(run_start + current as i32 / 2);
-                    }
-                } else {
-                    longest_gap = longest_gap.max(current);
-                }
-                current = 1;
-                current_is_dash = accent;
-                run_start = x;
-            }
-        }
-        if current_is_dash {
-            if current > longest_dash {
-                longest_dash = current;
-                dash_sample_x = Some(run_start + current as i32 / 2);
-            }
-        } else {
-            longest_gap = longest_gap.max(current);
-        }
-
-        let dash_sample_x = dash_sample_x.expect("top edge must contain a dash");
-        let stroke_coverage = ((top - 8)..=(top + 8))
-            .map(|y| {
-                let pixel = read(dash_sample_x, y);
-                pixel[2].saturating_sub(pixel[0]) as usize
-            })
-            .sum();
-
-        let corner = (32.0 * scale) as i32;
-        let corner_limit = (24.0 * scale) as i32;
-        let mut corner_distance_squared = None;
-        for x in corner..=corner + corner_limit {
-            for y in corner..=corner + corner_limit {
-                if is_accent(x, y) {
-                    let dx = (x - corner) as usize;
-                    let dy = (y - corner) as usize;
-                    let distance_squared = dx * dx + dy * dy;
-                    corner_distance_squared = Some(
-                        corner_distance_squared.map_or(distance_squared, |current: usize| {
-                            current.min(distance_squared)
-                        }),
-                    );
-                }
-            }
-        }
-        let corner_distance_squared =
-            corner_distance_squared.expect("rounded corner must contain outline pixels");
-
-        Metrics {
-            dash: longest_dash,
-            gap: longest_gap,
-            stroke_coverage,
-            corner_distance_squared,
-        }
-    };
-
-    let at_1x = measure(1.0);
-    let at_2x = measure(2.0);
-
-    assert!(
-        at_2x.dash >= at_1x.dash * 2 - 2,
-        "dash must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
-    );
-    assert!(
-        at_2x.gap >= at_1x.gap * 2 - 2,
-        "gap must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
-    );
-    assert!(
-        at_2x.stroke_coverage >= at_1x.stroke_coverage * 2 - 4,
-        "stroke must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
-    );
-    assert!(
-        at_2x.corner_distance_squared >= at_1x.corner_distance_squared * 3,
-        "corner radius must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
-    );
-}
-
-#[test]
 fn rgba_color_unpacks_straight_alpha() {
     // 0xRRGGBBAA → skia ARGB. 0x0D99FFFF → opaque chrome blue.
     let c = rgba_color(0x0D99FFFF);
@@ -540,23 +285,51 @@ fn rgba_color_unpacks_straight_alpha() {
     assert_eq!(c.b(), 0xFF);
 }
 
+/// An equal-spacing segment is part of the snap that found it, so it paints in
+/// the snap line's colour; an Option-hover measure keeps its own red. GPU-free:
+/// rasterize one of each as a crisp 1px row and read a pixel on each away from
+/// the `=` mark and the end ticks.
 #[test]
-fn equal_mark_lines_draw_magenta_others_red() {
-    // The per-line measurement color: equal-spacing markers are magenta, plain
-    // distance measures are red. Locks the B4 fidelity choice without needing a
-    // GPU (the golden covers the pixels).
-    let pick = |equal_mark: bool| {
-        if equal_mark {
-            MEASURE_MAGENTA
-        } else {
-            SNAP_RED
-        }
+fn equal_mark_lines_draw_in_the_snap_colour_and_measures_in_red() {
+    use crate::scene::chrome_state::ChromeMeasureLine;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+    let line = |y: f32, equal_mark: bool| ChromeMeasureLine {
+        x1: 4.0,
+        y1: y,
+        x2: 60.0,
+        y2: y,
+        start_tick: true,
+        end_tick: true,
+        equal_mark,
     };
-    assert_eq!(pick(true), 0xFFFF00FF, "equal mark → magenta");
-    assert_eq!(pick(false), 0xFFFF0000, "plain measure → red");
-    // Magenta is full red + full blue, no green: distinct from SNAP_RED.
-    let c = Color::from(MEASURE_MAGENTA);
-    assert_eq!((c.r(), c.g(), c.b(), c.a()), (0xFF, 0x00, 0xFF, 0xFF));
+    // Centred on a pixel row, so a 1px hairline covers that row fully.
+    let lines = [line(16.5, true), line(48.5, false)];
+    draw_measure_lines(surface.canvas(), &lines, &vp(1.0, 1.0), 1.0);
+
+    let image = surface.image_snapshot();
+    let pixel = |x: i32, y: i32| {
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::BGRA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
+        u32::from_le_bytes(px)
+    };
+    assert_eq!(pixel(14, 16), SNAP_GUIDE_RED, "equal mark → snap colour");
+    assert_eq!(pixel(14, 48), SNAP_RED, "Option measure → its own red");
+    assert_ne!(SNAP_GUIDE_RED, SNAP_RED);
 }
 
 /// The pen-creation rubber-band segment paints a selection-color line at the
@@ -1264,17 +1037,26 @@ struct LabelTextMetrics {
     ink: skia_safe::Rect,
 }
 
+/// The pass draws with the font's default (hinted) settings, so the advance and
+/// metrics are those. The ink box is the union of the hinted glyphs and their
+/// unhinted outlines: a scaler that hints (FreeType: Linux and the browser)
+/// hints an axis-aligned label but draws a TURNED one from the outline, whose
+/// edges can lie a fraction of a pixel outside the hinted box. On a scaler that
+/// does not hint (CoreText) the two boxes are the same.
 fn measure_label_text(text: &str, font_px: f32) -> LabelTextMetrics {
     let fonts = FontStore::with_bundled();
     let typeface = fonts.inter_typeface().expect("bundled Inter").clone();
     let font = skia_safe::Font::from_typeface(typeface, font_px);
     let (_, metrics) = font.metrics();
-    let (advance, ink) = font.measure_str(text, None);
+    let (advance, hinted) = font.measure_str(text, None);
+    let mut outline_font = font.clone();
+    outline_font.set_hinting(skia_safe::FontHinting::None);
+    let (_, outline) = outline_font.measure_str(text, None);
     LabelTextMetrics {
         advance,
         ascent: metrics.ascent,
         descent: metrics.descent,
-        ink,
+        ink: skia_safe::Rect::join2(hinted, outline),
     }
 }
 

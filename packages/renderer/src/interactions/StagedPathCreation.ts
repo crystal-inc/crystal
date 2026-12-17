@@ -15,6 +15,7 @@ export interface StagedPathCreationOptions {
   readonly state: CanvasStateProvider;
   readonly presence?: PresenceProvider;
   readonly owner?: OverlayOwner;
+  readonly tool?: 'pen' | 'pencil';
 }
 
 /**
@@ -34,10 +35,13 @@ export class StagedPathCreation {
     readonly parentId: string | null;
   } | null = null;
   private terminal = false;
+  private readonly tool: 'pen' | 'pencil';
+  private unsubscribeStroke?: () => void;
   private readonly previewId = generateId();
   private readonly presence: PresenceProvider | undefined;
 
   constructor(options: StagedPathCreationOptions) {
+    this.tool = options.tool ?? 'pen';
     this.localScene = options.localScene;
     this.presence = options.presence;
     this.state = options.state;
@@ -66,13 +70,29 @@ export class StagedPathCreation {
     }
     if (this.terminal)
       throw new Error('StagedPathCreation is already terminal');
-    const snapshot = cloneNode(node, 'variant');
+    const stroke = this.state.drawingStroke?.get(this.tool);
+    const snapshot = cloneNode(
+      stroke
+        ? {
+            ...node,
+            components: { ...node.components, strokes: { strokes: [stroke] } },
+          }
+        : node,
+      'variant',
+    );
     const previous = this.staged;
     if (previous && previous.node.id !== snapshot.id) {
       throw new Error('StagedPathCreation cannot change node identity');
     }
     if (!previous) {
       this.overlay.addGhost(snapshot, parentId);
+      this.unsubscribeStroke = this.state.drawingStroke?.subscribe(
+        this.tool,
+        () => {
+          if (this.staged && !this.terminal)
+            this.preview(this.staged.node, this.staged.parentId);
+        },
+      );
     } else {
       this.overlay.batch(() => {
         this.overlay.overrideNode(snapshot.id, snapshot.components);
@@ -120,6 +140,8 @@ export class StagedPathCreation {
   }
 
   private release(): void {
+    this.unsubscribeStroke?.();
+    this.unsubscribeStroke = undefined;
     this.staged = null;
     this.overlay.clear();
     this.localScene.releaseOwner(this.owner);

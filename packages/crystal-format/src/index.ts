@@ -1,5 +1,9 @@
 export type * from './model/types';
 export {
+  visitCrystalImageSources,
+  remapCrystalImageSources,
+} from './model/imageSources';
+export {
   parentKey,
   nodeParentKey,
   childrenOf,
@@ -50,6 +54,7 @@ export {
   type ParseOptions,
   type ParseResult,
   type ParseDiagnostic,
+  type ParseIgnored,
 } from './text/parse';
 export {
   print,
@@ -58,6 +63,10 @@ export {
   type PrintOptions,
 } from './text/print';
 export { bindKeyAttribute } from './text/inlineReferences';
+export {
+  overrideTypographyFields,
+  type ParseDetached,
+} from './text/typographyOverrides';
 export { createTextTokenContext } from './text/tokenContext';
 export {
   printRichText,

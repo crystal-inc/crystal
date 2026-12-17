@@ -161,6 +161,18 @@ export function canonicalizeFlexState(
               `items[${index}].nonContentInsets.vertical`,
             ),
           },
+          layoutStrokeInsets: {
+            horizontal: finite(
+              item.layoutStrokeInsets?.horizontal ?? 0,
+              `items[${index}].layoutStrokeInsets.horizontal`,
+              true,
+            ),
+            vertical: finite(
+              item.layoutStrokeInsets?.vertical ?? 0,
+              `items[${index}].layoutStrokeInsets.vertical`,
+              true,
+            ),
+          },
           ...(item.baselineOffset === undefined
             ? {}
             : {

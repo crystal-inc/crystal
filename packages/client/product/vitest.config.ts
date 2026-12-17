@@ -2,6 +2,8 @@ import {
   documentPreviewAssets,
   documentPreviewDependencies,
   documentPreviewPrebundle,
+  documentPreviewRuntimes,
+  documentPreviewSharedData,
 } from './scripts/document-preview-assets.ts';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
@@ -28,7 +30,8 @@ export default defineConfig({
       '@engine-test': resolve(__dirname, '../../engine/__tests__'),
     },
   },
-  plugins: [react()],
+  // Tests parse with the installed parsers, never the CDN copies the apps fetch.
+  plugins: [react(), documentPreviewRuntimes({ source: 'local' })],
   test: {
     // The same budget for every project. DOM tests render React and drive
     // user-event, so they are the slower ones, and a busy machine running the
@@ -89,6 +92,7 @@ export default defineConfig({
             './__tests__/_setup/resizeObserver.ts',
             './__tests__/_setup/elementBox.ts',
             './__tests__/_setup/rangeGeometry.ts',
+            './__tests__/_setup/selectionModify.ts',
             './__tests__/_setup/pointerEvents.ts',
             './__tests__/_setup/scrubPixels.ts',
             // jsdom ships no canvas, so the in-thread caret/selection layout
@@ -99,7 +103,7 @@ export default defineConfig({
         },
       },
       {
-        plugins: [documentPreviewAssets()],
+        plugins: [documentPreviewAssets(), documentPreviewSharedData()],
         worker: { format: 'es' },
         test: {
           name: 'accessibility-browser',

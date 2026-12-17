@@ -113,6 +113,41 @@ describe('penpot façade: VARIANT axes map, typed component properties throw Una
     expect(String(op.ref)).toBe('inst');
   });
 
+  it('setVariantProperty for an axis the component lacks never throws and never reads back as set', async () => {
+    const { backend, committed } = richBackend({
+      nodes: [variantInstance],
+      selection: ['inst'],
+    });
+
+    const variants = await runPenpotPluginRich(backend, (penpot) => {
+      const shape = penpot.selection[0]!;
+      shape.setVariantProperty('Color', 'Red');
+      shape.setVariantProperty('Size', 'Small');
+      shape.name = 'Renamed';
+      return shape.variantProps;
+    });
+
+    // The valid axis reads back; the one the instance lacks does not.
+    expect(variants).toEqual({ Size: 'Small', State: 'Hover' });
+    // Both are staged: the backend skips Color with a degrade warning, and the
+    // rest of the run commits.
+    const ops = committed[0]!.ops;
+    expect(
+      ops.flatMap((o) =>
+        o.kind === 'set-component-property' ? [[o.defId, o.value]] : [],
+      ),
+    ).toEqual([
+      ['Color', 'Red'],
+      ['Size', 'Small'],
+    ]);
+    expect(
+      ops.some(
+        (o) =>
+          o.kind === 'set-scalar' && o.prop === 'name' && o.value === 'Renamed',
+      ),
+    ).toBe(true);
+  });
+
   it('reading TYPED componentProperties throws Unavailable (penpot#7518: never-silent)', async () => {
     const { backend } = richBackend({
       nodes: [variantInstance],

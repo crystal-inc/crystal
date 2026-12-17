@@ -29,9 +29,9 @@ export const SHARING_UNAVAILABLE_NOTICE =
 
 /**
  * The Components work-space region: the file's components as a folder tree,
- * the Tokens panel's sibling in the same left aside. Click goes to a
- * component; its + or a drag onto the canvas places an instance; a drag onto
- * a folder files it there.
+ * the Tokens panel's sibling in the same left aside. Click previews a
+ * component. Insert places the chosen variant. Dragging places an instance
+ * on the canvas or files the component in a folder.
  */
 export function WorkSpaceComponents({
   rootName,
@@ -82,9 +82,12 @@ export function WorkSpaceComponents({
           if (!revealComponent(doc, entry.componentSetId))
             notify('This component no longer exists');
         }}
-        onInsert={(entry) =>
+        onInsert={(entry, variantId) =>
           report(
-            placeComponentInstance(entry.componentSetId, { kind: 'center' }),
+            placeComponentInstance(entry.componentSetId, {
+              kind: 'center',
+              variantId,
+            }),
             'Could not insert the component',
           )
         }

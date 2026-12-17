@@ -522,6 +522,22 @@ describe('DeltaSerializerV2', () => {
     expect(flags & CORE_FLAGS.VISIBLE).toBe(CORE_FLAGS.VISIBLE);
   });
 
+  it('marks only a Component Set with the componentSet CORE flag', () => {
+    const flagsOf = (init: Parameters<typeof createTestNode>[1]) => {
+      const g = createStandaloneSceneGraph();
+      g.addNode(createTestNode('frame', init), null);
+      const view = new DataView(
+        new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk(),
+      );
+      return view.getUint8(FIRST_BODY_OFF + CORE_OFFSETS.flags);
+    };
+    const set = flagsOf({
+      componentSet: { defaultVariantId: 'v', variantAxes: [] },
+    });
+    expect(set & CORE_FLAGS.COMPONENT_SET).toBe(CORE_FLAGS.COMPONENT_SET);
+    expect(flagsOf({}) & CORE_FLAGS.COMPONENT_SET).toBe(0);
+  });
+
   it('text node serializes as kind=text with a text section (phase 5)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(createTestNode('rect'), null);
@@ -1210,6 +1226,16 @@ describe('DeltaSerializerV2', () => {
       view.getUint8(r.bodyOff + CORE_OFFSETS.kind),
     );
     expect(kinds).toEqual([KINDS_V2.frame, KINDS_V2.frame, KINDS_V2.rect]);
+    const componentRoles = records.map(
+      (r) =>
+        view.getUint8(r.bodyOff + CORE_OFFSETS.flags) &
+        (CORE_FLAGS.COMPONENT_SET | CORE_FLAGS.COMPONENT_VARIANT),
+    );
+    expect(componentRoles).toEqual([
+      CORE_FLAGS.COMPONENT_SET,
+      CORE_FLAGS.COMPONENT_VARIANT,
+      0,
+    ]);
     const ids = records.map((r) =>
       view.getUint32(r.bodyOff + CORE_OFFSETS.id, true),
     );

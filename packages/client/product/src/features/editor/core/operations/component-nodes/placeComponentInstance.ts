@@ -11,7 +11,7 @@ import { createInstance } from './createInstance';
 
 /** Where a new instance goes: the middle of the visible canvas, or under a pointer. */
 export type InstancePlacement =
-  | { readonly kind: 'center' }
+  | { readonly kind: 'center'; readonly variantId?: string }
   | {
       readonly kind: 'pointer';
       readonly clientX: number;
@@ -20,7 +20,7 @@ export type InstancePlacement =
 
 /**
  * Place an instance of a component set, centred on the placement point, on
- * the canvas's current page: the Components panel's double-click and drop.
+ * the canvas's current page: from the preview, context menu or a drop.
  *
  * Returns null when a pointer placement is not over the visible canvas (the
  * drop missed it), so the caller can treat it as a cancelled drag.
@@ -48,16 +48,20 @@ export async function placeComponentInstance(
   )
     return null;
   const world = screenToWorld(screen.x, screen.y, ports.viewport.getState());
-  const { width, height } = defaultVariantSize(componentSetId, ports);
+  const variantId =
+    placement.kind === 'center' ? placement.variantId : undefined;
+  const { width, height } = variantSize(componentSetId, ports, variantId);
   return createInstance({
     componentSetId: componentSetId as NodeId,
+    variantId: variantId as NodeId | undefined,
     position: { x: world.x - width / 2, y: world.y - height / 2 },
   });
 }
 
-function defaultVariantSize(
+function variantSize(
   componentSetId: string,
   ports: CanvasViewStatePorts,
+  variantId?: string,
 ): { width: number; height: number } {
   const doc = getCurrentDoc();
   const pageId = ports.page.getState().activePageId;
@@ -70,7 +74,7 @@ function defaultVariantSize(
       : undefined;
   const set = resolved?.node.components.componentSet;
   const variant = set
-    ? resolved.scene.getNode(set.defaultVariantId)
+    ? resolved.scene.getNode(variantId ?? set.defaultVariantId)
     : undefined;
   return variant
     ? {

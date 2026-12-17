@@ -1,12 +1,22 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import { hasMod, isInputOwnedEvent } from '@repo/shared';
+import {
+  isInputOwnedEvent,
+  matchesShortcut,
+  type KeyCombo,
+} from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { useCallback, useRef } from 'react';
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 
+const UNDO: KeyCombo = { key: 'z', modifiers: ['ctrl'] };
+const REDO: readonly KeyCombo[] = [
+  { key: 'z', modifiers: ['ctrl', 'shift'] },
+  { key: 'y', modifiers: ['ctrl'] },
+];
+
 /**
- * Installs Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z / Ctrl+Y global listeners that call
+ * Installs Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z / Cmd/Ctrl+Y global listeners that call
  * `doc.undo.undo()` / `doc.undo.redo()`. Mount ONCE at the editor root.
  *
  * Skips every editable surface via the shared `isInputOwnedEvent` rule:
@@ -54,13 +64,12 @@ export function useUndoKeyboard(
     useCallback(
       (e: KeyboardEvent) => {
         if (isInputOwnedEvent(e)) return;
-        if (!hasMod(e)) return;
-        if (e.key === 'z' && !e.shiftKey) {
+        if (matchesShortcut(e, UNDO)) {
           e.preventDefault();
           runAfterInteractionSettlement(() =>
             history ? history.undo() : doc.undo.undoAsync(),
           );
-        } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
+        } else if (REDO.some((combo) => matchesShortcut(e, combo))) {
           e.preventDefault();
           runAfterInteractionSettlement(() =>
             history ? history.redo() : doc.undo.redoAsync(),

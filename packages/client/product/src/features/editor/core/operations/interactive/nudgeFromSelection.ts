@@ -15,10 +15,8 @@ import {
   type NudgeDirection,
   type NudgeStep,
 } from '@/features/editor/core/operations/nudgeTargets';
-import {
-  flowContainerOf,
-  reorderInFlow,
-} from '@/features/editor/core/operations/reorderInFlow';
+import { flowContainerOf } from '@repo/engine/layout';
+import { reorderInFlow } from '@/features/editor/core/operations/reorderInFlow';
 
 /**
  * Interactive arrow-key behavior: what one press does to the current selection.

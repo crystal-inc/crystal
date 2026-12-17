@@ -563,12 +563,15 @@ export function normalizeFigmaAutoLayout(
       );
       if (fill.length > 1) {
         const horizontal = layout.direction === 'horizontal';
+        // Fill shares space by equal content area inside padding only; an
+        // Inside stroke never changes an item's outer share, so it cannot
+        // break the legacy equal-outer sizes.
         const insets = fill.map((child) => {
           const box = resolveCurrentLayoutBox(child);
           if (!box) return 0;
           return horizontal
-            ? box.contentInsets.left + box.contentInsets.right
-            : box.contentInsets.top + box.contentInsets.bottom;
+            ? box.padding.left + box.padding.right
+            : box.padding.top + box.padding.bottom;
         });
         if (insets.some((value) => value !== insets[0])) {
           for (const child of fill) {
@@ -580,7 +583,7 @@ export function normalizeFigmaAutoLayout(
           }
           push?.(
             'Auto Layout Fill',
-            'legacy equal-outer Fill children had unequal content insets; their snapshot outer sizes were materialized as Fixed',
+            'legacy equal-outer Fill children had unequal padding; their snapshot outer sizes were materialized as Fixed',
           );
         }
       }

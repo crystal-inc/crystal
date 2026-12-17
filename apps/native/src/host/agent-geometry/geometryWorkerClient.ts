@@ -67,6 +67,8 @@ export function createGeometryWorkerClient(
   start: () => GeometryWorkerPort,
   capture: typeof captureNativeGeometryFonts,
   idleMs = UNLEASED_IDLE_MS,
+  /** Called once a worker is retired, with the font state it replayed. */
+  onRetire?: () => void,
 ): GeometryWorkerClient {
   let replica: Replica | undefined;
   let active: Job | undefined;
@@ -78,8 +80,10 @@ export function createGeometryWorkerClient(
 
   function retire() {
     clearTimeout(idle);
-    replica?.port.terminate();
+    if (!replica) return;
+    replica.port.terminate();
     replica = undefined;
+    onRetire?.();
   }
   function post(target: Replica, command: GeometryWorkerCommand) {
     try {

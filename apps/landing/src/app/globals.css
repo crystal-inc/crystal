@@ -245,9 +245,13 @@ html {
     grid-area: title;
   }
 
+  /* Its lines break where the copy does, and the block sits at the right
+     edge, flush with the news under it. */
   .hero-description {
     grid-area: description;
     align-self: end;
+    justify-self: end;
+    white-space: pre-line;
   }
 
   .hero-actions {

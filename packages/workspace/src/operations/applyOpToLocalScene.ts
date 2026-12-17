@@ -15,8 +15,6 @@ import {
   deepCloneSubtree,
   indexBetween,
   indicesBetween,
-  isValidInstanceParent,
-  resolveDropPoint,
   type LocalSceneComponentPatch,
   type OwnedLocalScene,
   type SceneGraphLike,
@@ -26,6 +24,7 @@ import {
   distributeNodes,
   planEditIntent,
   prepareDuplicateForest,
+  resolveWorldPointPlacement,
   type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 import {
@@ -189,34 +188,20 @@ export function applyOpToLocalScene(
         return;
       }
       const { width, height } = activeVariant.components.transform;
-      // Real createInstance treats `position` as a WORLD point: it routes
-      // through insertAtWorldPoint, which finds the frame at the world point,
-      // skips component-system parents, and subtracts the parent's world
-      // offset before writing the local transform. Share the same engine
-      // helper so the preview lands at the same on-screen spot as the
-      // committed op.
-      const { parentId, localX, localY } = resolveDropPoint(
-        mainScene,
-        op.input.position.x,
-        op.input.position.y,
-        (parent) =>
-          isValidInstanceParent(
-            parent,
-            (id) => getEffectiveNode(localScene, mainScene, id),
-            (id) => localScene.getEffectiveParent(id),
-          ),
-      );
+      // Real createInstance treats `position` as a WORLD point placed by
+      // insertAtWorldPoint. Share its placement so the preview lands where
+      // the committed op will.
       const base = createInstanceNode({
-        transform: {
-          x: localX,
-          y: localY,
-          width,
-          height,
-          rotation: 0,
-        },
+        transform: { ...op.input.position, width, height, rotation: 0 },
         componentSetId: op.input.componentSetId,
         variantId,
       });
+      const { parentId, position } = resolveWorldPointPlacement(
+        mainScene,
+        base,
+        op.input.position,
+      );
+      base.components.transform = { ...base.components.transform, ...position };
       const ghost = patchOpacity(base, 0.5);
       localScene.addGhost(ghost, parentId);
       return;
@@ -467,19 +452,21 @@ export function applyOpToLocalScene(
       const geometry = parseNodeTransformGeometry(op.input, 'insert-at-point');
       if (!geometry.ok) return;
       const { node: raw, componentOverrides, transform } = geometry.value;
-      // Same world-point → (parent, localXY) resolution the real
-      // insertNodeAtPoint uses, so the ghost lands where the committed op
-      // would. No componentSet/component skipping: bare insert finds the
-      // deepest containing frame.
-      const { parentId, localX, localY } = resolveDropPoint(
-        mainScene,
-        point.value.x,
-        point.value.y,
-      );
+      // The real insertNodeAtPoint's placement, so the ghost lands where the
+      // committed op would.
       const created = createNode(raw.type, {
         ...componentOverrides,
-        transform: { x: localX, y: localY, ...transform },
+        transform: { ...point.value, ...transform },
       });
+      const { parentId, position } = resolveWorldPointPlacement(
+        mainScene,
+        created,
+        point.value,
+      );
+      created.components.transform = {
+        ...created.components.transform,
+        ...position,
+      };
       const base: BaseNode = {
         ...created,
         parentId,
@@ -574,6 +561,7 @@ export function applyOpToLocalScene(
         op.input.nodeIds,
         op.input.axis,
         op.input.anchor,
+        op.input.target,
       );
       for (const [id, delta] of deltas) {
         localScene.overrideNode(id, { transform: delta });

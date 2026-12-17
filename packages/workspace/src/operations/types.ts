@@ -20,7 +20,11 @@ import type {
   InsertPointTransformGeometry,
 } from '@repo/engine/nodes';
 import type { FlexLayout } from '@repo/engine/layout';
-import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
+import type {
+  AlignAxis,
+  AlignAnchor,
+  AlignTarget,
+} from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
 import type {
   BindingTarget,
@@ -245,6 +249,7 @@ export interface AlignSelectionInput {
   nodeIds: readonly NodeId[];
   axis: AlignAxis;
   anchor: AlignAnchor;
+  target?: AlignTarget;
 }
 
 export interface DistributeSelectionInput {

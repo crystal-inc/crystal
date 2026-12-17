@@ -22,7 +22,6 @@ The dashboard is where Crystal opens. Its sidebar has:
 - **Home**, with **Start something** shortcuts and the files you opened recently.
 - **Recents**, every file you opened, newest first.
 - **Drafts**, your own files that are not in a project, with a count beside it.
-- **Shared with me**, files other people shared with you, when your account works with cloud files.
 - **Projects**, your projects, followed by **New project**.
 
 ## Create a file
@@ -54,17 +53,15 @@ You can also start a file from something you already have: a Figma `.fig` file, 
 
 Right-click a file's card on the dashboard. The menu offers what you are allowed to do with that file:
 
-| Item                    | What it does                                                         |
-| ----------------------- | -------------------------------------------------------------------- |
-| **Rename**              | Changes the file's name.                                             |
-| **Move…**               | Opens **Move file**, where you pick a project to move it to.         |
-| **Share…**              | Shares a cloud file with other people.                               |
-| **Duplicate to Drafts** | Makes your own copy of a file someone shared with you.               |
-| **Show in project**     | Opens the project the file belongs to.                               |
-| **Export .crystal**     | Saves the whole file as a `.crystal` file.                           |
-| **Move to trash**       | Moves the file to the trash, after you confirm. Its content is kept. |
+| Item                | What it does                                                         |
+| ------------------- | -------------------------------------------------------------------- |
+| **Rename**          | Changes the file's name.                                             |
+| **Move…**           | Opens **Move file**, where you pick a project to move it to.         |
+| **Show in project** | Opens the project the file belongs to.                               |
+| **Export .crystal** | Saves the whole file as a `.crystal` file.                           |
+| **Move to trash**   | Moves the file to the trash, after you confirm. Its content is kept. |
 
-Not every item appears for every file. **Share…** and **Duplicate to Drafts**, for example, show only where they apply.
+Not every item appears for every file. **Show in project**, for example, shows only for a file in a project.
 
 ### Find a file
 
@@ -168,17 +165,9 @@ Click a group's name to collapse or expand it. Right-click it to **Rename** it, 
 
 ## Troubleshooting
 
-### The New page button is greyed out
-
-You can't edit the file yet. A cloud file opens read only until Crystal has confirmed you may edit it. While it waits, the editor says "Connecting to verify this file. Editing will be available when sync is ready." Editing turns on by itself once the check finishes.
-
 ### Delete page is unavailable
 
 The page is the only one in the file. Add another page first, then delete this one.
-
-### A file shows "Can't reach the server"
-
-A cloud file needs a connection to open. Crystal keeps trying; click **Retry connection** to try again straight away. Files in your local library on the Mac open without a connection; see [The Mac app](/docs/files/mac-app).
 
 <Callout kind='tip' title='Keep a copy you control'>
   A `.crystal` export holds every page, component, token and image in the file.

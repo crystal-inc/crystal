@@ -8,10 +8,10 @@ import {
 } from '@repo/api-contracts/mcp-host/authority';
 import {
   isJsonObject,
-  McpToolError,
   parseHostCommand,
   MCP_HOST_MAX_BODY_BYTES,
   toolError,
+  toolFailure,
   type McpExecutionPort,
 } from '@repo/api-contracts/mcp-host/relay';
 import type { BrowserAuthSession } from '../../auth/authSession';
@@ -202,11 +202,7 @@ export function startHostSession(options: {
             })
           : toolError('Crystal MCP account changed.');
       } catch (error) {
-        result = toolError(
-          error instanceof McpToolError
-            ? error.message
-            : 'The tool could not complete. Inspect the document before repeating a write.',
-        );
+        result = toolFailure(error);
       }
       if (closed) return;
       let body = JSON.stringify({ callId: command.callId, result });

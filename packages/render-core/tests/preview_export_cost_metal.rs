@@ -24,14 +24,10 @@
 
 use std::time::{Duration, Instant};
 
-use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT,
-    SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
-};
+use render_core::delta::generated_layout_v2::{IMAGE_FIT_FILL, KIND_IMAGE, SECTION_BIT_IMAGE};
 use render_core::render::engine::{ExportOutcome, RegionExportRequest, RenderState};
 use render_core::render::{FrameType, InstantClock, Viewport};
+use render_core::testing::delta::{core_bytes, delta, image_section, upsert_record};
 use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
 
 const CARD_W: f32 = 960.0;
@@ -115,40 +111,18 @@ fn load_committed_scene(name: &str) -> Option<Vec<u8>> {
 }
 
 fn image_scene() -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_IMAGE;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    for (offset, value) in [
-        (OFFSET_X, -1920.0f32),
-        (OFFSET_Y, -1200.0f32),
-        (OFFSET_W, 3840.0f32),
-        (OFFSET_H, 2400.0f32),
-        (OFFSET_OPACITY, 1.0f32),
-    ] {
-        core[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-    }
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-
-    let mut image = Vec::with_capacity(8);
-    image.extend_from_slice(&IMAGE_ASSET_ID.to_le_bytes());
-    image.push(IMAGE_FIT_FILL);
-    image.extend_from_slice(&[0; 3]);
-
-    let mut delta = Vec::new();
-    delta.extend_from_slice(&DELTA_MAGIC_BYTES);
-    delta.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    delta.extend_from_slice(&1u32.to_le_bytes());
-    delta.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    delta.push(OP_UPSERT);
-    delta.extend_from_slice(&[0; 3]);
-    delta.extend_from_slice(&((core.len() + image.len()) as u32).to_le_bytes());
-    delta.extend_from_slice(&core);
-    delta.extend_from_slice(&image);
-    delta
+    let core = core_bytes(
+        1,
+        0,
+        KIND_IMAGE,
+        -1920.0,
+        -1200.0,
+        3840.0,
+        2400.0,
+        SECTION_BIT_IMAGE,
+    );
+    let image = image_section(IMAGE_ASSET_ID, IMAGE_FIT_FILL);
+    delta(true, &[upsert_record(&core, &image)])
 }
 
 fn scene_bytes(scene: SceneFixture) -> Option<Vec<u8>> {

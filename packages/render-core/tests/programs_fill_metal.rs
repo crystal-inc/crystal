@@ -7,14 +7,14 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_REMOVE, OP_UPSERT, PAINT_PROGRAM,
-    PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, KIND_RECT, PAINT_PROGRAM, SECTION_BIT_FILLS,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::{REGISTER_PROGRAM_OK, REGISTER_PROGRAM_REFUSED};
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+use render_core::testing::delta::{
+    core_bytes, delta, fill_solid_bytes, fills_section, upsert_record, write_remove,
+};
 
 /// Four 512-px tiles in a square.
 const SIZE: i32 = 1024;
@@ -53,56 +53,26 @@ enum Fill<'a> {
 
 /// A visible rect at (`x`, `y`) of `w`×`h` with `fills`, bottom to top.
 fn rect(id: u32, (x, y, w, h): (f32, f32, f32, f32), fills: &[Fill]) -> Vec<u8> {
-    let mut sections = Vec::new();
-    sections.extend_from_slice(&(fills.len() as u16).to_le_bytes());
-    for fill in fills {
-        sections.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
-        sections.extend_from_slice(&1.0f32.to_le_bytes());
-        match fill {
-            Fill::Solid(rgba) => {
-                sections.push(PAINT_SOLID);
-                sections.extend_from_slice(&rgba.to_le_bytes());
-            }
+    let items: Vec<Vec<u8>> = fills
+        .iter()
+        .map(|fill| match fill {
+            Fill::Solid(rgba) => fill_solid_bytes(true, BLEND_NORMAL, 1.0, *rgba),
             Fill::Program(wire_id, knobs) => {
-                sections.push(PAINT_PROGRAM);
-                sections.extend_from_slice(&wire_id.to_le_bytes());
-                sections.extend_from_slice(&(knobs.len() as u16).to_le_bytes());
-                sections.extend_from_slice(&0u16.to_le_bytes());
+                let mut item = vec![1, BLEND_NORMAL, 0, 0];
+                item.extend_from_slice(&1.0f32.to_le_bytes());
+                item.push(PAINT_PROGRAM);
+                item.extend_from_slice(&wire_id.to_le_bytes());
+                item.extend_from_slice(&(knobs.len() as u16).to_le_bytes());
+                item.extend_from_slice(&0u16.to_le_bytes());
                 for knob in *knobs {
-                    sections.extend_from_slice(&knob.to_le_bytes());
+                    item.extend_from_slice(&knob.to_le_bytes());
                 }
+                item
             }
-        }
-    }
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-    let mut record = vec![OP_UPSERT, 0, 0, 0];
-    record.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
-    record.extend_from_slice(&core);
-    record.extend_from_slice(&sections);
-    record
-}
-
-fn delta(bulk: bool, records: &[Vec<u8>]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
-    for record in records {
-        bytes.extend_from_slice(record);
-    }
-    bytes
+        })
+        .collect();
+    let core = core_bytes(id, 0, KIND_RECT, x, y, w, h, SECTION_BIT_FILLS);
+    upsert_record(&core, &fills_section(&items))
 }
 
 /// A registration payload (the shared contract's layout) for a fill.
@@ -340,9 +310,8 @@ fn register_generation(state: &mut RenderState) {
 }
 
 fn remove(id: u32) -> Vec<u8> {
-    let mut record = vec![OP_REMOVE, 0, 0, 0];
-    record.extend_from_slice(&4u32.to_le_bytes());
-    record.extend_from_slice(&id.to_le_bytes());
+    let mut record = Vec::new();
+    write_remove(&mut record, id);
     record
 }
 

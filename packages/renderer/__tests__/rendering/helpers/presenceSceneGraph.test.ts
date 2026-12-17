@@ -164,6 +164,58 @@ describe('presenceSceneGraph', () => {
     expect(live.getAllNodes().has('ghost')).toBe(true);
     expect(graph.getNode('ghost')).toBeUndefined();
   });
+
+  // Regression: an Auto Layout parent placed by private derived geometry put
+  // the selection frame of a resized child off by the parent's offset.
+  it('decodes a resize against the committed parent offset the gesture encoded', () => {
+    const graph = frameWithChild();
+    const local = new LocalScene(graph);
+    local
+      .forOwner('geometry', { role: 'derived-background' })
+      .overrideNode('f', { transform: { x: 72, y: 18 } });
+    // Resize transport: target local x/y plus the committed parent offset (0, 0).
+    const presence: GesturePresence = {
+      gestureId: 'resize-child',
+      kind: 'resize',
+      nodeIds: ['c'],
+      overrides: new Map([
+        [
+          'c',
+          {
+            transform: {
+              ...graph.getNode('c')!.components.transform,
+              width: 140,
+            },
+          },
+        ],
+      ]),
+    };
+    const wtc = new WorldTransformCache();
+    const live = presenceSceneGraph(
+      effectiveSceneGraph(graph, local),
+      wtc,
+      presence,
+      graph,
+    );
+
+    // The selection frame decodes the same Presence again over the drawn graph.
+    const outline = resolveEffectiveWorldAffine(
+      live,
+      wtc,
+      'c',
+      createEffectiveTransformFrame(presence),
+    );
+    expect(outline.tx).toBeCloseTo(122, 9);
+    expect(outline.ty).toBeCloseTo(68, 9);
+    expect(live.getNode('c')!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+      width: 140,
+    });
+    const world = nodeWorldAffine(live, 'c');
+    expect(world.tx).toBeCloseTo(122, 9);
+    expect(world.ty).toBeCloseTo(68, 9);
+  });
 });
 
 describe('drawnScene', () => {

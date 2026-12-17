@@ -1,5 +1,6 @@
 import { parseRichText } from '../../src/text/richText';
 import { textFragmentToPmJson } from '@repo/engine/nodes';
+import { clearValueSourceEntry } from '@repo/engine/tokens';
 import { afterEach, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -110,6 +111,85 @@ it('reads composite typography in authoring syntax and writes it back without ch
   );
 });
 
+// The inspector makes a selection inside a styled Text bold by unbinding the style's weight and
+// writing the selection's own weight; the other runs keep the style's value as their own.
+async function boldInInspector(from: number, to: number) {
+  const graph = workspace.getPage('p')!.sceneGraph;
+  await workspace.atomic('Bold', () => {
+    clearValueSourceEntry(graph, 'copy', 'text:fontWeight');
+    graph.editTextBody('copy', (body) =>
+      body.applyMark('fontWeight', 700, {
+        tokenRef: null,
+        range: { from, to },
+      }),
+    );
+  });
+}
+
+it('reads a selection the inspector made bold in a styled Text, and writes it back as no change', async () => {
+  await create(false, 'Hello world');
+  await boldInInspector(7, 12);
+  const before = fromWorkspace(workspace);
+  const text = readWindow(before, {
+    pageId: 'p',
+    focusIds: ['copy'],
+    maxChars: 2000,
+  }).text;
+  expect(text).toContain('typography="{forge.type.body}"');
+  expect(text).toMatch(/<Text[^>]+>Hello <b>world<\/b><\/Text>/);
+  const parsed = parse(text, { mode: 'strict', sourceDocuments: [before] });
+  expect(parsed.diagnostics).toEqual([]);
+  expect(parsed.doc.nodes.get('copy')).toEqual(before.nodes.get('copy'));
+  expect(diff(before, parsed.doc)).toEqual([]);
+});
+
+it('stores a bold run an agent writes in a styled Text as the inspector does', async () => {
+  await create(false, 'Hello world');
+  await boldInInspector(7, 12);
+  const inspector = fromWorkspace(workspace).nodes.get('copy')!;
+  await workspace.destroy();
+  // A fresh styled Text, then the agent writes the same bold run into it.
+  await create(false, 'Hello world');
+  const before = fromWorkspace(workspace);
+  const written = parse(
+    `<Text id="copy" w={300} h={40} typography="{forge.type.body}" fill="{forge.color.ink}">Hello <b>world</b></Text>`,
+    {
+      mode: 'strict',
+      fragment: { pageId: 'p', parentId: 'root' },
+      sourceDocuments: [before],
+    },
+  );
+  expect(written.diagnostics).toEqual([]);
+  expect(written.detached).toMatchObject([
+    {
+      nodeId: 'copy',
+      attr: 'weight',
+      field: 'fontWeight',
+      value: 700,
+      source: '{forge.type.body}',
+      scope: 'run',
+    },
+  ]);
+  const node = written.doc.nodes.get('copy')!;
+  const result = await applyPatch(
+    workspace,
+    diff(
+      before,
+      withNode(before, {
+        ...before.nodes.get('copy')!,
+        ...node,
+        attrs: { ...before.nodes.get('copy')!.attrs, bind: node.attrs.bind! },
+      }),
+    ),
+    { label: 'Agent bold' },
+  );
+  expect(result.rejected).toEqual([]);
+  // Applied, the run keeps its weight: the style no longer drives the field it overrides.
+  const after = fromWorkspace(workspace).nodes.get('copy')!;
+  expect(after.attrs.bind).toEqual(inspector.attrs.bind);
+  expect(after.text).toEqual(inspector.text);
+});
+
 it('uses inherited local theme values without losing the short style or node state', async () => {
   await create(true);
   const before = fromWorkspace(workspace);
@@ -128,7 +208,7 @@ it('uses inherited local theme values without losing the short style or node sta
   expect(parsed.doc.nodes.get('root')).toEqual(before.nodes.get('root'));
 });
 
-it('keeps a separately overridden typography field instead of rebuilding the original composite', async () => {
+it('prints a field bound to its own Token beside the style it overrides', async () => {
   await create();
   const initial = fromWorkspace(workspace).nodes.get('copy')!.attrs.bind;
   if (!initial || typeof initial !== 'object' || Array.isArray(initial))
@@ -160,7 +240,7 @@ it('keeps a separately overridden typography field instead of rebuilding the ori
     focusIds: ['copy'],
     maxChars: 2000,
   }).text;
-  expect(text).not.toContain('typography="{forge.type.body}"');
+  expect(text).toContain('typography="{forge.type.body}"');
   expect(text).toContain('weight="{forge.weight.strong}"');
   const parsed = parse(text, { mode: 'strict', sourceDocuments: [before] });
   expect(parsed.diagnostics).toEqual([]);

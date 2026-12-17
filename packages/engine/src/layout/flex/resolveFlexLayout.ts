@@ -240,8 +240,8 @@ function axisBounds(
 ): { readonly min: number; readonly max: number } {
   const bounds = horizontal ? item.bounds.horizontal : item.bounds.vertical;
   const inset = horizontal
-    ? item.nonContentInsets.horizontal
-    : item.nonContentInsets.vertical;
+    ? item.nonContentInsets.horizontal + item.layoutStrokeInsets.horizontal
+    : item.nonContentInsets.vertical + item.layoutStrokeInsets.vertical;
   const min = Math.max(0, inset, bounds.min ?? 0);
   return { min, max: Math.max(min, bounds.max ?? Number.POSITIVE_INFINITY) };
 }

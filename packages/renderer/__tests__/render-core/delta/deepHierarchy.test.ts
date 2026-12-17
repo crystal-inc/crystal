@@ -15,7 +15,6 @@ import {
   collectGeometryInvalidation,
   graphGeometryRead,
 } from '../../../src/systems/sceneGeometry/readPlan';
-import { updateComponentSetOutlines } from '../../../src/render-core/chrome/collectComponentSetOutlinesChrome';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { findCanvasInsertionTarget } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
@@ -94,25 +93,6 @@ it('projects the world transform of the deepest node', () => {
     createEffectiveTransformFrame(null),
   );
   expect(affine.tx).toBe(depth);
-});
-
-it('refreshes Component Set chrome when a distant ancestor or descendant changes', () => {
-  const inputs = {
-    graph,
-    presence: { getLocalPresence: () => null },
-    worldTransformCache: new WorldTransformCache(),
-  };
-  const stale = { x: 1, y: 2, w: 3, h: 4 };
-  const previous = new Map([
-    ['0', stale],
-    ['3072', stale],
-  ]);
-  expect(
-    updateComponentSetOutlines(previous, new Set([last]), inputs)?.get('0'),
-  ).toBeNull();
-  expect(
-    updateComponentSetOutlines(previous, new Set(['0']), inputs)?.get('3072'),
-  ).toBeNull();
 });
 
 it('selects the visible root on first streaming past ten thousand levels and terminates cycles', () => {

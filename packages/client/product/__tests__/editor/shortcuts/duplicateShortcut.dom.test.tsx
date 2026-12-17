@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../_test-utils';
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
   attachSceneGraph,
@@ -25,13 +26,12 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-/** Both keys set so `matchesShortcut` matches whichever one its platform reads. */
+/** The platform primary modifier: Cmd on Apple, Ctrl elsewhere. */
 function pressDuplicate(): KeyboardEvent {
   const event = new KeyboardEvent('keydown', {
     key: 'd',
     code: 'KeyD',
-    ctrlKey: true,
-    metaKey: true,
+    ...(isApplePlatform ? { metaKey: true } : { ctrlKey: true }),
     bubbles: true,
     cancelable: true,
   });

@@ -6,6 +6,16 @@
   overflow-y: auto;
 }
 
+/* The chat field grows from 45px while keeping the shared scroll limit. */
+.ai-chat-input-chat .ai-chat-input-text {
+  min-height: 45px;
+}
+
+.ai-chat-input-chat .ai-prompt-editor .ProseMirror::before,
+.ai-chat-input-chat textarea::placeholder {
+  color: var(--app-label-muted);
+}
+
 .ai-chat-input-field {
   display: flex;
   align-items: flex-start;

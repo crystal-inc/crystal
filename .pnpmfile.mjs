@@ -24,6 +24,38 @@ export const hooks = {
         `This would drop ${SERVER} from pnpm-lock.yaml. Change dependencies with \`pnpm add\`.`,
       )
     }
+    requireCatalogReferences(lockfile)
     return lockfile
   },
+}
+
+/**
+ * A dependency a catalog lists is written as `catalog:` in every package, so no package drifts
+ * to its own version. The private server keeps its own literals. pnpm runs this hook in its own
+ * process, so the catalogs come from the lockfile, which lists only the entries in use.
+ */
+function requireCatalogReferences(lockfile) {
+  const cataloged = new Set(Object.values(lockfile.catalogs ?? {}).flatMap(Object.keys))
+  const drifted = dependencies(lockfile).filter(
+    ({ path, name, specifier }) =>
+      path !== SERVER && cataloged.has(name) && !specifier.startsWith('catalog:'),
+  )
+  if (drifted.length === 0) return
+  throw new Error(
+    drifted
+      .map(
+        ({ path, name, specifier }) =>
+          `${path}: ${name} is in a pnpm catalog, so write it as "catalog:", not "${specifier}".`,
+      )
+      .join('\n'),
+  )
+}
+
+function dependencies(lockfile) {
+  return Object.entries(lockfile.importers ?? {}).flatMap(([path, importer]) =>
+    [importer.dependencies, importer.devDependencies, importer.optionalDependencies].flatMap(
+      (group) =>
+        Object.entries(group ?? {}).map(([name, { specifier }]) => ({ path, name, specifier })),
+    ),
+  )
 }

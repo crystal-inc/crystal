@@ -81,6 +81,9 @@ export function TokenListPane({
       <TokenSections
         sections={sections}
         searching={trimmed !== ''}
+        editingTokenId={
+          editor.target?.mode === 'edit' ? editor.target.tokenId : null
+        }
         hasSelection={targets.length > 0}
         appliedPaths={appliedPaths}
         applyMenuFor={applyMenuFor}

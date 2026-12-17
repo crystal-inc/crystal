@@ -5,11 +5,10 @@ import type { WorkspaceDocumentService } from '@/features/workspace-runtime/type
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import type { SaveResult } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
+import { safeFileName } from '@/shared/utils/safeFileName';
 
 export function crystalFileName(workspaceName: string): string {
-  const base =
-    workspaceName.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'Untitled';
-  return `${base}.crystal`;
+  return safeFileName(workspaceName, '.crystal', 'Untitled');
 }
 
 async function packOpenDocument(doc: WorkspaceDoc): Promise<Uint8Array> {

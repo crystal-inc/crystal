@@ -1265,7 +1265,7 @@ function Composer() {
             />
           </div>
         }
-        surface='work-surface'
+        surface='chat'
         placeholder='What do you want to create?'
         autoFocus
       />

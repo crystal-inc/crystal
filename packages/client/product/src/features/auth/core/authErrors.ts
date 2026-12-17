@@ -37,6 +37,11 @@ export type AuthErrorKind =
   | 'link-invalid'
   | 'request-forbidden'
   | 'provider-abandoned'
+  | 'reauth-required'
+  | 'email-unchanged'
+  | 'email-unavailable'
+  | 'email-change-cooldown'
+  | 'email-delivery-failed'
   | 'unknown';
 
 export interface AuthErrorView {
@@ -96,6 +101,27 @@ const VIEWS: Readonly<Record<string, AuthErrorView>> = Object.freeze({
   AUTH_REQUEST_FORBIDDEN: view(
     'request-forbidden',
     'This page is not allowed to sign in here. Open Crystal from its usual address.',
+  ),
+  // The email change path (`/account/email-change/request`).
+  AUTH_REAUTH_REQUIRED: view(
+    'reauth-required',
+    'Check your current password and try again.',
+  ),
+  AUTH_EMAIL_UNCHANGED: view(
+    'email-unchanged',
+    'Enter a different email address.',
+  ),
+  AUTH_EMAIL_UNAVAILABLE: view(
+    'email-unavailable',
+    'This email address is unavailable. Choose another address.',
+  ),
+  AUTH_EMAIL_CHANGE_COOLDOWN: view(
+    'email-change-cooldown',
+    'Please wait before requesting another email change.',
+  ),
+  AUTH_EMAIL_DELIVERY_FAILED: view(
+    'email-delivery-failed',
+    'Could not send the confirmation. Please wait a minute and try again.',
   ),
 });
 

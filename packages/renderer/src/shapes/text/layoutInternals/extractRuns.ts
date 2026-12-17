@@ -1,8 +1,7 @@
 import {
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_STYLE,
-  DEFAULT_FONT_WEIGHT,
-  resolveTextRunFills,
+  applyLeafFontMark,
+  createDefaultLeafFontTuple,
+  resolveTextFillMark,
 } from '@repo/engine/nodes';
 import { rgbaToCss } from '@repo/paint';
 import { resolveLetterSpacing, resolveLineHeight } from '../measure';
@@ -33,26 +32,32 @@ export function extractRuns(
       pmCursor += 1;
       continue;
     }
-    const marks = Object.fromEntries(
-      (child.marks ?? []).map((m) => [m.type, m.attrs?.value]),
-    ) as Record<string, unknown>;
+    const font = createDefaultLeafFontTuple();
+    const marks: Record<string, unknown> = Object.create(null);
+    let fillsMark: NonNullable<Block['marks']>[number] | undefined;
+    for (const mark of child.marks ?? []) {
+      if (mark.type === 'fills') {
+        fillsMark ??= mark;
+        continue;
+      }
+      const value = mark.attrs?.value;
+      if (!applyLeafFontMark(font, mark.type, value)) marks[mark.type] = value;
+    }
     const fontSize = (marks.fontSize as number) ?? 16;
-    const fontFamily = (marks.fontFamily as string) ?? DEFAULT_FONT_FAMILY;
-    const fontWeight = (marks.fontWeight as number) ?? DEFAULT_FONT_WEIGHT;
-    const fontStyle =
-      (marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ??
-      DEFAULT_FONT_STYLE;
+    const fontFamily = font.family;
+    const fontWeight = font.weight;
+    const fontStyle: UnwrappedRun['fontStyle'] = font.italic
+      ? 'italic'
+      : 'normal';
     // This read-only sample is for caret chrome; render-core paints full Fill.
-    const fill = [...resolveTextRunFills(child.marks, [])]
-      .reverse()
-      .find((fill) => fill.visible && fill.paint.type === 'solid');
-    const color =
-      fill?.paint.type === 'solid'
-        ? rgbaToCss({
-            ...fill.paint.color,
-            a: fill.paint.color.a * fill.opacity,
-          })
-        : 'transparent';
+    const fills = resolveTextFillMark(fillsMark, []);
+    let color = 'transparent';
+    for (let index = fills.length - 1; index >= 0; index -= 1) {
+      const { visible, paint, opacity } = fills[index]!;
+      if (!visible || paint.type !== 'solid') continue;
+      color = rgbaToCss({ ...paint.color, a: paint.color.a * opacity });
+      break;
+    }
     const lineHeightPx = resolveLineHeight(
       marks.lineHeight as LineHeightValue | undefined,
       fontSize,

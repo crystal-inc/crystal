@@ -176,7 +176,7 @@ describe('web host render-core loader ownership', () => {
       'scripts/ensure-links.sh',
     );
     for (const hook of ['predev', 'prebuild', 'prebuild:e2e']) {
-      expect(webPackage.scripts[hook]).toBe('pnpm prepare:web');
+      expect(webPackage.scripts[hook]).toMatch(/^pnpm prepare:web( |$)/);
     }
     expect(nativePackage.scripts['prepare:wasm']).toContain(
       '@repo/render-core ensure:wasm',

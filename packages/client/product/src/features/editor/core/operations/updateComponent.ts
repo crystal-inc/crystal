@@ -37,7 +37,7 @@ export async function updateComponent(
     await commitEditIntents(
       'Update component',
       projected.intents,
-      requireGraph(),
+      context?.graph ?? requireGraph(),
       context,
     );
     return { ok: true };

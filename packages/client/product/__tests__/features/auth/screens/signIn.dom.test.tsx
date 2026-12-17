@@ -40,6 +40,17 @@ describe('SignInScreen', () => {
     expect(server.isSignedIn()).toBe(true);
   });
 
+  it('links the Terms and the Privacy Policy it asks the reader to agree to', () => {
+    renderAuthScreen(<SignInScreen />, createFakeAuthServer());
+
+    expect(
+      screen.getByRole('link', { name: 'Terms' }).getAttribute('href'),
+    ).toBe('https://crystal.design/terms');
+    expect(
+      screen.getByRole('link', { name: 'Privacy Policy' }).getAttribute('href'),
+    ).toBe('https://crystal.design/privacy');
+  });
+
   it('says the same thing for a wrong password and for an unknown address', async () => {
     const server = createFakeAuthServer();
     server.addAccount('ada@crystal.test', 'correct horse battery');

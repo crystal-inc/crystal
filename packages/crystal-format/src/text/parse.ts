@@ -13,7 +13,7 @@ import {
   fillsFromAttrValue,
   type AttrDiagnostic,
 } from '../model/attrs';
-import { nodeParentKey } from '../model/document';
+import { nodeParentKey, parentKey } from '../model/document';
 import { sameCanonical } from '../model/canonical';
 import { canonicalNumber, canonicalizeValue } from '../model/numbers';
 import { programsById } from '../model/programs';
@@ -32,9 +32,29 @@ import type {
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
 import type { TextDialect } from './values';
-import { readAgentAttrs } from './agentDialect/agentAttrs';
+import { isAgentOnlyAttr, readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
+import {
+  splitTextTypography,
+  textLiteralsWithoutRuns,
+} from './agentDialect/typography';
+import {
+  paragraphSpacingBoundByStyle,
+  splitTextParagraphSpacing,
+  TEXT_PARAGRAPH_SPACING_ATTR,
+} from './agentDialect/paragraphSpacing';
+import {
+  carryLaidOutGeometry,
+  wrappedCrossAxis,
+} from './agentDialect/geometry';
+import {
+  deriveDefaultVariant,
+  lowerInstanceAttrs,
+  type ComponentLookup,
+  type InstanceAttr,
+} from './agentDialect/components';
+import type { AgentAttrError } from './agentDialect/diagnostics';
 import {
   PROGRAM_ATTRS,
   parseProgramBody,
@@ -45,6 +65,15 @@ import { parseTokenBody } from './tokensSection';
 import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
 import { LIBRARY_PAGE_NAME } from '@repo/workspace';
 import { lowerCompositeReferences } from './compositeReferences';
+import {
+  isTextLiteral,
+  keepRunTypography,
+  overriddenFields,
+  overrideTypographyFields,
+  styleFields,
+  textBound,
+  type ParseDetached,
+} from './typographyOverrides';
 import { createTextTokenContext } from './tokenContext';
 
 // The tokenizer already sorted object keys and normalized braced numbers. Node
@@ -120,10 +149,33 @@ export interface ParseOptions {
   };
 }
 
+/**
+ * A value the agent dialect read, but not exactly as written: it does not refuse the text or
+ * count against `ok`, and a writer is told what was stored instead (plan: `ignored`).
+ */
+export interface ParseIgnored {
+  readonly code: 'converted';
+  readonly message: string;
+  readonly nodeId: string;
+  readonly attr: string;
+  /** Which part of the value, e.g. `layer 2, stop 1`. */
+  readonly detail?: string;
+  readonly line: number;
+  readonly column: number;
+}
+
 export interface ParseResult {
   readonly doc: CrystalDocument;
   readonly diagnostics: readonly ParseDiagnostic[];
   readonly ok: boolean;
+  /** Agent dialect only, and only when non-empty: values stored other than as written. */
+  readonly ignored?: readonly ParseIgnored[];
+  /**
+   * Only when non-empty: each property of a Text style a plain value written beside it took
+   * over (`size={14}` on a Text with `typography="{type.body}"`), the other properties still
+   * following the Typography Token; `source: null` for a value the style defines no part for.
+   */
+  readonly detached?: readonly ParseDetached[];
 }
 
 type Frame =
@@ -159,6 +211,15 @@ const STATUSES: readonly TokenSetStatus[] = [
   'disabled',
 ];
 
+/** Whether `doc` holds any text run (a Text's literal typography needs one to land on). */
+function hasTextRun(doc: CrystalTextDoc): boolean {
+  const visit = (node: { type?: string; content?: unknown }): boolean =>
+    node.type === 'text' ||
+    (Array.isArray(node.content) &&
+      node.content.some((child) => visit(child as never)));
+  return visit(doc as never);
+}
+
 export function parse(text: string, options: ParseOptions): ParseResult {
   const lenient = options.mode === 'lenient';
   const dialect: TextDialect = options.dialect ?? 'v1';
@@ -170,7 +231,21 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
     return undefined;
   };
+  /**
+   * Whether the writer read `source` laid out by its parent's flow, under `parentId`: the
+   * agent view showed it with no position.
+   */
+  const readInFlow = (
+    source: CrystalNode | undefined,
+    parentId: string | null,
+  ): boolean =>
+    source !== undefined &&
+    source.parentId !== null &&
+    source.parentId === parentId &&
+    source.attrs.absolute !== true &&
+    sourceNode(source.parentId)?.attrs.layout !== undefined;
   const diagnostics: ParseDiagnostic[] = [];
+  const ignored: ParseIgnored[] = [];
   // Built in place and assembled once at the end: folding through `withNode` copied both
   // Maps per node, which made a parse quadratic in the node count.
   const nodes = new Map<string, CrystalNode>();
@@ -183,10 +258,28 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const pages: CrystalPage[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
+  const detached: ParseDetached[] = [];
+  /** Plain typography a Text states beside its Text style, applied once the style is lowered. */
+  const textOverrides = new Map<string, Record<string, CrystalAttrValue>>();
+  /** Agent dialect: Texts that state `paragraphSpacing`, checked once their style is lowered. */
+  const textSpacingIds = new Set<string>();
   const compositeNodes = new Map<
     string,
-    { attrs: CrystalAttrs; position: number }
+    {
+      attrs: CrystalAttrs;
+      position: number;
+      /** Agent dialect: what runs on the lowered node before it is reconciled with source. */
+      afterLowering?: (attrs: CrystalAttrs) => CrystalAttrs;
+      spelled?: ReadonlySet<string>;
+    }
   >();
+  /** Agent-dialect components resolved once the whole text is read (sets before instances). */
+  const agentComponents: {
+    id: string;
+    tag: 'ComponentSet' | 'Instance';
+    extra: InstanceAttr[];
+    position: number;
+  }[] = [];
   let produced = 0;
   const inFragment = options.fragment !== undefined;
   // A fragment's anchor occupies stack[0] but was never opened by any text in `text`: no
@@ -284,12 +377,44 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       id = `${id}-${generateId()}`;
     }
     let attrs: Record<string, CrystalAttrValue> = {};
+    const reportAgentError = (error: AgentAttrError, pos: number): void =>
+      report(error.code ?? 'invalid-attr', error.message, pos, {
+        nodeId: id,
+        attr: error.attr,
+        ...(error.expected === undefined ? {} : { expected: error.expected }),
+        ...(error.got === undefined ? {} : { got: error.got }),
+        ...(error.detail === undefined ? {} : { detail: error.detail }),
+      });
+    // Whether the parent lays this node out: a page root has no parent layout, and a
+    // fragment's anchor may be known only to the source documents.
+    const parent =
+      at.parentId === null
+        ? undefined
+        : (nodes.get(at.parentId) ?? sourceNode(at.parentId));
+    const parentLayout =
+      at.parentId === null
+        ? false
+        : parent && parent.attrs.layout !== undefined;
+    const instanceAttrs: InstanceAttr[] = [];
+    const overrides: Record<string, CrystalAttrValue> = {};
     for (const [key, value] of Object.entries(tag.attrs)) {
       if (key === 'id') continue;
       if (SUMMARY_ATTRS.has(key)) continue; // a collapsed line's summary: accepted, never stored
+      // An instance's properties and text layers resolve once the whole text is read.
+      if (
+        dialect === 'agent' &&
+        tag.name === 'Instance' &&
+        key !== 'name' &&
+        !ATTR_BY_NAME.has(key) &&
+        !isAgentOnlyAttr(type, key)
+      ) {
+        instanceAttrs.push([key, finalizeNodeValue(value)]);
+        continue;
+      }
       if (
         key !== 'name' &&
         !ATTR_BY_NAME.has(key) &&
+        !(dialect === 'agent' && isAgentOnlyAttr(type, key)) &&
         !(
           type === 'text' &&
           (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography')
@@ -301,9 +426,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         });
         continue;
       }
+      // A plain value on a Text goes on every run; beside a Text style it takes over that one
+      // property of the style, and beside a reference to another field it is that field's own.
+      if (type === 'text' && isTextLiteral(key, value)) {
+        overrides[key] = finalizeNodeValue(value);
+        continue;
+      }
       if (
         type === 'text' &&
-        (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography') &&
+        key === 'typography' &&
         !(
           typeof value === 'string' &&
           value.trim().startsWith('{') &&
@@ -312,7 +443,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       ) {
         report(
           'syntax',
-          `${key}: expected a Token reference, e.g. "{type.body}"; write literal typography on a span`,
+          `${key}: expected a Token reference, e.g. "{type.body}"; write a plain value as its own attribute, e.g. size={16}`,
           tag.start,
           { nodeId: id, attr: key },
         );
@@ -320,7 +451,30 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       }
       attrs[key] = finalizeNodeValue(value);
     }
-    if (dialect === 'agent') attrs = { ...readAgentAttrs(type, attrs) };
+    const fallback = sourceNode(id);
+    let agentRead: ReturnType<typeof readAgentAttrs> | undefined;
+    if (dialect === 'agent') {
+      const parentCrossAxis = wrappedCrossAxis(parent?.attrs);
+      agentRead = readAgentAttrs(type, attrs, {
+        id,
+        ...(fallback ? { source: fallback.attrs } : {}),
+        tag: tag.name,
+        parentLayout,
+        ...(parentCrossAxis ? { parentCrossAxis } : {}),
+      });
+      attrs = { ...agentRead.attrs };
+      for (const error of agentRead.diagnostics)
+        reportAgentError(error, tag.start);
+      for (const note of agentRead.notes)
+        ignored.push({
+          code: 'converted',
+          message: note.message,
+          nodeId: id,
+          attr: note.attr,
+          ...(note.detail === undefined ? {} : { detail: note.detail }),
+          ...lineColumn(text, tag.start),
+        });
+    }
     if (Object.keys(textBindings).length > 0) {
       const explicit = attrs.bind;
       if (
@@ -348,7 +502,6 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         ...textBindings,
       };
     }
-    const fallback = sourceNode(id);
     const deferred: Record<string, CrystalAttrValue> = {};
     for (const attr of ['typography', 'effects', 'stroke']) {
       const value = attrs[attr];
@@ -362,18 +515,67 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       if (attr === 'stroke') attrs.stroke = '#000000';
       else delete attrs[attr];
     }
+    const afterLowering = agentRead?.afterLowering;
     if (Object.keys(deferred).length > 0)
-      compositeNodes.set(id, { attrs: deferred, position: tag.start });
+      compositeNodes.set(id, {
+        attrs: deferred,
+        position: tag.start,
+        ...(afterLowering && 'stroke' in deferred ? { afterLowering } : {}),
+        ...(agentRead ? { spelled: agentRead.spelled } : {}),
+      });
     const lowered = lowerInlineReferences(attrs, fallback?.attrs);
     for (const error of lowered.errors)
       report('syntax', error.message, tag.start, {
         nodeId: id,
         attr: error.attr,
       });
-    attrs =
-      dialect === 'agent'
-        ? { ...reconcileWithSource(type, lowered.attrs, fallback) }
-        : lowered.attrs;
+    attrs = lowered.attrs;
+    let nodeText = textDoc;
+    if (Object.keys(overrides).length > 0) {
+      // A `typography` reference lowers once the whole text is read; a stated style now.
+      if ('typography' in deferred) textOverrides.set(id, overrides);
+      else {
+        const taken = overrideTypographyFields(
+          { id, attrs, text: textDoc },
+          overrides,
+          dialect,
+        );
+        // A run's own value (`<span weight={600}>`) stays that run's.
+        const kept = keepRunTypography(
+          { id, attrs: taken.attrs, text: taken.text },
+          textDoc,
+          overriddenFields(overrides),
+        );
+        attrs = kept.attrs;
+        nodeText = kept.text;
+        // A Text with no Token bound and text to carry them simply holds the values on its runs.
+        if (
+          textBound(attrs, taken.detached) ||
+          !textDoc ||
+          !hasTextRun(textDoc)
+        )
+          detached.push(...taken.detached);
+        for (const problem of taken.problems)
+          report('syntax', problem.message, tag.start, { nodeId: id });
+      }
+    }
+    if (afterLowering && !('stroke' in deferred))
+      attrs = { ...afterLowering(attrs) };
+    if (agentRead)
+      attrs = {
+        ...carryLaidOutGeometry(
+          reconcileWithSource(
+            type,
+            attrs,
+            fallback,
+            undefined,
+            agentRead.spelled,
+          ),
+          fallback?.attrs,
+          parentLayout,
+          readInFlow(fallback, at.parentId),
+        ),
+      };
     if (tag.name === 'Instance' && typeof attrs.of !== 'string')
       report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, {
         nodeId: id,
@@ -462,7 +664,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       pageId: at.pageId,
       parentId: at.parentId,
       attrs: attrs as CrystalAttrs,
-      text: type === 'text' ? (textDoc ?? emptyTextDoc()) : null,
+      text: type === 'text' ? (nodeText ?? emptyTextDoc()) : null,
     };
     nodes.set(id, node);
     const key = nodeParentKey(node);
@@ -470,6 +672,16 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     if (siblings) siblings.push(id);
     else childOrder.set(key, [id]);
     seenIds.add(id);
+    if (
+      dialect === 'agent' &&
+      (tag.name === 'ComponentSet' || tag.name === 'Instance')
+    )
+      agentComponents.push({
+        id,
+        tag: tag.name,
+        extra: instanceAttrs,
+        position: tag.start,
+      });
     produced += 1;
     return id;
   };
@@ -622,7 +834,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           if (close === -1)
             report('truncated', 'input ends inside <Tokens>', tag.start);
           const body = text.slice(pos, end);
-          const parsedTokens = parseTokenBody(body);
+          const parsedTokens = parseTokenBody(body, dialect);
           tokens.push(...parsedTokens.tokens);
           for (const error of parsedTokens.errors)
             report('token', error.message, pos + error.offset);
@@ -829,6 +1041,47 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         let textDoc: CrystalTextDoc | null = null;
         let consumedClose = false;
         let textBindings: Record<string, CrystalAttrValue> = {};
+        let nodeTag = tag;
+        let textLiterals: Record<string, CrystalAttrValue> = {};
+        let textRefused = false;
+        if (type === 'text' && dialect === 'agent') {
+          const split = splitTextTypography(tag.attrs);
+          nodeTag = { ...tag, attrs: split.attrs };
+          textLiterals = split.literals;
+          for (const error of split.errors)
+            report('invalid-attr', error.error, tag.start, {
+              nodeId: str(tag, 'id'),
+              attr: error.attr,
+              expected: error.expected,
+              got: error.got,
+            });
+        }
+        // The Text's paragraph spacing, given to every paragraph that states none.
+        let textSpacing: number | undefined;
+        if (type === 'text' && dialect === 'agent') {
+          const spacing = splitTextParagraphSpacing(nodeTag.attrs);
+          nodeTag = { ...nodeTag, attrs: spacing.attrs };
+          textSpacing = spacing.value;
+          if (spacing.error)
+            report('invalid-attr', spacing.error.error, tag.start, {
+              nodeId: str(tag, 'id'),
+              attr: TEXT_PARAGRAPH_SPACING_ATTR,
+              expected: spacing.error.expected,
+              got: spacing.error.got,
+            });
+          else if (textSpacing !== undefined && tag.kind !== 'open')
+            report(
+              'invalid-attr',
+              `${TEXT_PARAGRAPH_SPACING_ATTR}: a Text's paragraph spacing goes to its paragraphs, and this Text has none; write the text inside <Text>…</Text>`,
+              tag.start,
+              {
+                nodeId: str(tag, 'id'),
+                attr: TEXT_PARAGRAPH_SPACING_ATTR,
+                expected: '<Text …>text</Text>',
+                got: TEXT_PARAGRAPH_SPACING_ATTR,
+              },
+            );
+        }
         if (type === 'text' && tag.kind === 'open') {
           const close = text.indexOf('</Text>', pos);
           if (close === -1)
@@ -849,17 +1102,38 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             fallbackText ?? undefined,
             fallbackFill,
             dialect,
+            textLiterals,
+            textSpacing,
           );
           textBindings = rich.bindings ?? {};
-          for (const error of rich.errors)
-            report('syntax', `text content: ${error}`, tag.start, {
+          for (const problem of rich.problems)
+            report('syntax', `text content: ${problem.message}`, tag.start, {
               nodeId: str(tag, 'id'),
+              ...(problem.expected === undefined
+                ? {}
+                : { expected: problem.expected }),
+              ...(problem.got === undefined ? {} : { got: problem.got }),
             });
           textDoc = rich.doc;
+          textRefused = rich.problems.length > 0;
           pos = close === -1 ? text.length : close + '</Text>'.length;
           consumedClose = true;
         }
-        const id = addNode(tag, type, textDoc, textBindings);
+        if (
+          Object.keys(textLiterals).length > 0 &&
+          !textRefused &&
+          (textDoc === null || !hasTextRun(textDoc))
+        ) {
+          const refusal = textLiteralsWithoutRuns(textLiterals);
+          report('invalid-attr', refusal.error, tag.start, {
+            nodeId: str(tag, 'id'),
+            attr: refusal.attr,
+            expected: refusal.expected,
+            got: refusal.got,
+          });
+        }
+        const id = addNode(nodeTag, type, textDoc, textBindings);
+        if (id !== null && textSpacing !== undefined) textSpacingIds.add(id);
         if (tag.kind === 'open' && !consumedClose) {
           if (id !== null) {
             const node = nodes.get(id)!;
@@ -894,6 +1168,52 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     programs: options.fragment ? new Map() : programsById(programs),
     pages: options.fragment ? [] : pages,
   };
+  if (agentComponents.length > 0) {
+    // Parsed nodes first, then the documents the writer read.
+    const lookup: ComponentLookup = {
+      node: (id) => nodes.get(id) ?? sourceNode(id),
+      children: (node) => {
+        const key = parentKey(node.pageId, node.id);
+        const parsed =
+          nodes.get(node.id) === node ? childOrder.get(key) : undefined;
+        if (parsed)
+          return parsed.flatMap((id) => {
+            const child = nodes.get(id);
+            return child ? [child] : [];
+          });
+        for (const source of options.sourceDocuments ?? []) {
+          if (source.nodes.get(node.id) !== node) continue;
+          return (source.childOrder.get(key) ?? []).flatMap((id) => {
+            const child = source.nodes.get(id);
+            return child ? [child] : [];
+          });
+        }
+        return [];
+      },
+    };
+    const ordered = [
+      ...agentComponents.filter((entry) => entry.tag === 'ComponentSet'),
+      ...agentComponents.filter((entry) => entry.tag === 'Instance'),
+    ];
+    for (const entry of ordered) {
+      const node = nodes.get(entry.id);
+      if (!node) continue;
+      if (entry.tag === 'ComponentSet') {
+        const attrs = deriveDefaultVariant(node, lookup);
+        if (attrs !== node.attrs) nodes.set(entry.id, { ...node, attrs });
+        continue;
+      }
+      const lowered = lowerInstanceAttrs(node.attrs, entry.extra, lookup);
+      for (const error of lowered.errors)
+        report(error.code ?? 'invalid-attr', error.message, entry.position, {
+          nodeId: entry.id,
+          attr: error.attr,
+          ...(error.expected === undefined ? {} : { expected: error.expected }),
+          ...(error.got === undefined ? {} : { got: error.got }),
+        });
+      nodes.set(entry.id, { ...node, attrs: lowered.attrs });
+    }
+  }
   if (compositeNodes.size > 0) {
     let context: ReturnType<typeof createTextTokenContext> | undefined;
     try {
@@ -923,7 +1243,58 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             nodeId: id,
             attr: error.attr,
           });
-        const node = { ...composite.node, attrs: lowered.attrs };
+        // Agent dialect: stroke attributes written beside a stroke Token apply to the stroke
+        // it lowered to, and the lowered values are reconciled with source only now.
+        let loweredAttrs = deferred.afterLowering
+          ? deferred.afterLowering(lowered.attrs)
+          : lowered.attrs;
+        if (deferred.spelled)
+          loweredAttrs = reconcileWithSource(
+            current.type,
+            loweredAttrs,
+            fallback,
+            undefined,
+            deferred.spelled,
+          );
+        let node = { ...composite.node, attrs: loweredAttrs };
+        const spacingRefusal = textSpacingIds.has(id)
+          ? paragraphSpacingBoundByStyle(node.attrs, deferred.attrs.typography)
+          : null;
+        if (spacingRefusal)
+          report('invalid-attr', spacingRefusal.error, deferred.position, {
+            nodeId: id,
+            attr: TEXT_PARAGRAPH_SPACING_ATTR,
+            expected: spacingRefusal.expected,
+            got: spacingRefusal.got,
+          });
+        // The style's fields as lowered, before a plain value takes one over.
+        const fields = styleFields(node.attrs);
+        const overrides = textOverrides.get(id);
+        if (overrides) {
+          const taken = overrideTypographyFields(node, overrides, dialect);
+          node = {
+            ...node,
+            attrs: taken.attrs as CrystalAttrs,
+            text: taken.text,
+          };
+          detached.push(...taken.detached);
+          for (const problem of taken.problems)
+            report('syntax', problem.message, deferred.position, {
+              nodeId: id,
+            });
+          for (const field of overriddenFields(overrides)) fields.add(field);
+        }
+        // Lowering put the style on every run; a run's own value (`<span weight={600}>`, `<b>`)
+        // stays that run's, and the field it overrides no longer follows the style.
+        if ('typography' in deferred.attrs) {
+          const kept = keepRunTypography(node, current.text, fields);
+          node = {
+            ...node,
+            attrs: kept.attrs as CrystalAttrs,
+            text: kept.text,
+          };
+          detached.push(...kept.detached);
+        }
         for (const error of componentsFromAttrs(
           node.type,
           node.attrs,
@@ -946,5 +1317,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
   }
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
-  return { doc, diagnostics, ok };
+  return {
+    doc,
+    diagnostics,
+    ok,
+    ...(ignored.length > 0 ? { ignored } : {}),
+    ...(detached.length > 0 ? { detached } : {}),
+  };
 }

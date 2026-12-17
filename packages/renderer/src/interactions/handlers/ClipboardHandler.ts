@@ -1,5 +1,9 @@
 import { resolveSelectionEditDecision } from '../../selection/projectSceneSelection';
-import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
+import {
+  screenToWorld,
+  screenDistanceToWorld,
+  type Bounds,
+} from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { ImagePaint } from '@repo/paint';
@@ -34,6 +38,7 @@ import {
   type InternalClipboardSnapshot,
 } from '../../shortcuts/actions';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
+import { revealPastedSelection } from '../helpers/revealPastedSelection';
 import type { PasteContext, PasteViewport } from '../helpers/pastePlacement';
 import { selectedNodeIdsEligibility } from '../../selection/projectSceneSelection';
 import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
@@ -314,6 +319,8 @@ export class ClipboardHandler extends BaseInputHandler {
       const imagePasteRevision = this.imagePasteRevision;
       const internalPayload = this.internalPayload();
       const world = this.worldAt(null, state);
+      // What the user was looking at when they pasted.
+      const view = this.visibleWorld(state);
       // OS items expire after dispatch; start capture before command admission waits.
       const items = e.clipboardData?.items;
       const detected = (
@@ -335,6 +342,7 @@ export class ClipboardHandler extends BaseInputHandler {
               await this.placePayload(
                 payload,
                 world,
+                view,
                 generation,
                 state,
                 imagePasteRevision,
@@ -538,6 +546,7 @@ export class ClipboardHandler extends BaseInputHandler {
   private async placePayload(
     payload: Payload,
     world: { x: number; y: number },
+    view: PasteViewport | undefined,
     generation: number,
     state: CanvasStateProvider,
     imagePasteRevision: number,
@@ -546,7 +555,7 @@ export class ClipboardHandler extends BaseInputHandler {
       const selection = selectedNodeIdsEligibility(state.getSelection());
       const paste: PasteContext = {
         selectedIds: selection.eligible ? selection.values : [],
-        viewport: this.visibleWorld(state),
+        viewport: view,
       };
       const prepared =
         payload.snapshot.transfer === undefined
@@ -572,22 +581,24 @@ export class ClipboardHandler extends BaseInputHandler {
               label: PASTE_LANDING_LABEL,
             })
           : undefined;
+      let pasted: string[] = [];
       try {
         await state.commit(COMMIT_LABEL.internal, () => {
           prepared.stageResources();
-          const newIds = pasteInternalClipboard(
+          pasted = pasteInternalClipboard(
             { ...this.context, state },
             prepared.items,
             paste,
             (rootIds) => landing?.claim(rootIds),
           );
-          if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
+          if (pasted.length > 0) state.select(nodeSceneTargets(pasted));
         });
         landing?.end();
       } catch (error) {
         landing?.cancel();
         throw error;
       }
+      this.revealPasted(state, pasted, view, generation);
       return;
     }
     const isImagePasteCurrent = () =>
@@ -611,6 +622,31 @@ export class ClipboardHandler extends BaseInputHandler {
       [{ node, world }],
       state,
     );
+    this.revealPasted(state, [node.id], view, generation);
+  }
+
+  /**
+   * Bring what a paste wrote into view, once it is written. Not when the user
+   * moved or zoomed the view since pasting (the paste may have waited on the
+   * clipboard or on a transfer meanwhile): their view wins.
+   */
+  private revealPasted(
+    state: CanvasStateProvider,
+    ids: readonly string[],
+    view: PasteViewport | undefined,
+    generation: number,
+  ): void {
+    if (!ids.length || !view) return;
+    if (!this.context.interactionTasks.isCurrent(generation)) return;
+    const current = this.visibleWorld(state);
+    if (!current || !sameBounds(current.bounds, view.bounds)) return;
+    const next = revealPastedSelection(
+      state.getGraph(),
+      ids,
+      current,
+      state.getViewport(),
+    );
+    if (next) state.setViewport(next);
   }
 
   private async pasteImageAsSelectedFill(
@@ -663,4 +699,10 @@ export class ClipboardHandler extends BaseInputHandler {
     this.context.canvas.removeEventListener('drop', this.onDrop);
     this.context.canvas.removeEventListener('dragover', this.onDragOver);
   }
+}
+
+function sameBounds(a: Bounds, b: Bounds): boolean {
+  return (
+    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+  );
 }

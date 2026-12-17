@@ -273,7 +273,6 @@ impl RenderState {
             || !chrome.measure_lines.is_empty()
             || !chrome.remote_selections.is_empty()
             || !chrome.pen_guides.is_empty()
-            || !chrome.component_set_outlines.is_empty()
             || !chrome.auto_layout_marks.is_empty()
             || self.animation_player.painted_fixed_pixels;
         (self.viewport, background, fixed_chrome)

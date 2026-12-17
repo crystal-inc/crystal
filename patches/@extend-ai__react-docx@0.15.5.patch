@@ -1,0 +1,141 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 9525f33695ec3877732fe0763b90145cf63ad179..f79b3fe26a6414503bf299e3655e43f0ff61391b 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -2065,7 +2065,7 @@ async function importDocxBuffer(buffer, options = {}) {
+   }
+   let worker;
+   try {
+-    worker = createDocxImportWorker();
++    worker = options.createWorker ? options.createWorker() : createDocxImportWorker();
+   } catch (error) {
+     if (options.useWorker === "required") {
+       throw new Error("Unable to start the DOCX import worker", { cause: error });
+@@ -21260,7 +21260,12 @@ function resolveEffectiveZoomScale(element) {
+   let current = element;
+   let scale = 1;
+   while (current) {
+-    const zoomRaw = window.getComputedStyle(current).zoom;
++    const computed = window.getComputedStyle(current);
++    if (computed.transform && computed.transform !== "none") {
++      const matrix = new DOMMatrixReadOnly(computed.transform);
++      scale *= Math.hypot(matrix.a, matrix.b);
++    }
++    const zoomRaw = computed.zoom;
+     if (zoomRaw && zoomRaw !== "normal") {
+       const zoom = Number.parseFloat(zoomRaw);
+       if (Number.isFinite(zoom) && zoom > 0) {
+@@ -48607,9 +48612,19 @@ function DocxEditorViewer({
+     };
+     const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(bumpZoomProbe) : void 0;
+     resizeObserver?.observe(rootElement);
++    const scroller = nearestScrollableAncestor2(rootElement);
++    let previousScale = resolveEffectiveZoomScale(rootElement);
++    const probeScrollScale = () => {
++      const nextScale = resolveEffectiveZoomScale(rootElement);
++      if (Math.abs(nextScale - previousScale) < 0.001) return;
++      previousScale = nextScale;
++      bumpZoomProbe();
++    };
++    if (scroller) scroller.addEventListener("scroll", probeScrollScale, { passive: true });
+     window.addEventListener("resize", bumpZoomProbe);
+     return () => {
+       resizeObserver?.disconnect();
++      if (scroller) scroller.removeEventListener("scroll", probeScrollScale);
+       window.removeEventListener("resize", bumpZoomProbe);
+     };
+   }, [editor.documentLoadNonce]);
+@@ -68941,7 +68956,8 @@ async function parseDocxForViewer(source, options = {}) {
+     signal: options.signal,
+     transferBuffer: options.transferBuffer ?? !(source instanceof ArrayBuffer),
+     useWorker: options.useWorker,
+-    include3dModels: options.include3dModels
++    include3dModels: options.include3dModels,
++    createWorker: options.createWorker
+   });
+   const importFinishedAt = now();
+   let faces7 = [];
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 9e24cbb1ae7d3fe7b3a4605bb7f1934c3aa7fe71..d603f341f6d0f0308b5c06ff2fbc2d09ef566842 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -1264,6 +1264,8 @@ interface DocxImportResult {
+     timings?: DocxImportWorkerTimings;
+ }
+ interface DocxImportOptions extends DocxParseOptions {
++    /** Override worker creation for hosts with custom document origins. */
++    createWorker?: () => Worker;
+     signal?: AbortSignal;
+     transferBuffer?: boolean;
+     useWorker?: boolean | "required";
+diff --git a/dist/index.js b/dist/index.js
+index 4e0ab7ca788fa905dc3e4e017bd0af10bf3aa328..182b9fb2968b9e14eff16bb5db30ed30422f7b6c 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -664,7 +664,7 @@ async function importDocxBuffer(buffer, options = {}) {
+   }
+   let worker;
+   try {
+-    worker = createDocxImportWorker();
++    worker = options.createWorker ? options.createWorker() : createDocxImportWorker();
+   } catch (error) {
+     if (options.useWorker === "required") {
+       throw new Error("Unable to start the DOCX import worker", { cause: error });
+@@ -19732,7 +19732,12 @@ function resolveEffectiveZoomScale(element) {
+   let current = element;
+   let scale = 1;
+   while (current) {
+-    const zoomRaw = window.getComputedStyle(current).zoom;
++    const computed = window.getComputedStyle(current);
++    if (computed.transform && computed.transform !== "none") {
++      const matrix = new DOMMatrixReadOnly(computed.transform);
++      scale *= Math.hypot(matrix.a, matrix.b);
++    }
++    const zoomRaw = computed.zoom;
+     if (zoomRaw && zoomRaw !== "normal") {
+       const zoom = Number.parseFloat(zoomRaw);
+       if (Number.isFinite(zoom) && zoom > 0) {
+@@ -47079,9 +47084,19 @@ function DocxEditorViewer({
+     };
+     const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(bumpZoomProbe) : void 0;
+     resizeObserver?.observe(rootElement);
++    const scroller = nearestScrollableAncestor2(rootElement);
++    let previousScale = resolveEffectiveZoomScale(rootElement);
++    const probeScrollScale = () => {
++      const nextScale = resolveEffectiveZoomScale(rootElement);
++      if (Math.abs(nextScale - previousScale) < 0.001) return;
++      previousScale = nextScale;
++      bumpZoomProbe();
++    };
++    if (scroller) scroller.addEventListener("scroll", probeScrollScale, { passive: true });
+     window.addEventListener("resize", bumpZoomProbe);
+     return () => {
+       resizeObserver?.disconnect();
++      if (scroller) scroller.removeEventListener("scroll", probeScrollScale);
+       window.removeEventListener("resize", bumpZoomProbe);
+     };
+   }, [editor.documentLoadNonce]);
+@@ -67412,7 +67427,8 @@ async function parseDocxForViewer(source, options = {}) {
+     signal: options.signal,
+     transferBuffer: options.transferBuffer ?? !(source instanceof ArrayBuffer),
+     useWorker: options.useWorker,
+-    include3dModels: options.include3dModels
++    include3dModels: options.include3dModels,
++    createWorker: options.createWorker
+   });
+   const importFinishedAt = now();
+   let faces = [];
+diff --git a/package.json b/package.json
+index c70af7bbd244a0a16a5d928f8382d102320d2dce..0bac1969da052b9d4c8bb14c8f13d1054e752e26 100644
+--- a/package.json
++++ b/package.json
+@@ -40,7 +40,8 @@
+       "require": "./dist/internal.cjs"
+     },
+     "./docx_wasm_bg.wasm": "./dist/docx_wasm_bg.wasm",
+-    "./package.json": "./package.json"
++    "./package.json": "./package.json",
++    "./import-worker": "./dist/docx-import-worker.js"
+   },
+   "files": [
+     "dist"

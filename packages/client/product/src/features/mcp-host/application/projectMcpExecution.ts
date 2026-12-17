@@ -1,8 +1,10 @@
 import { CODE_PROJECT_TOOL, CodeProjectInputSchema } from '@repo/api-contracts';
-import type { McpExecutionPort } from '@repo/api-contracts/mcp-host/relay';
+import {
+  buildMcpToolResult,
+  type McpExecutionPort,
+} from '@repo/api-contracts/mcp-host/relay';
 import type { LocalAiHost } from '@/platform';
 import {
-  jsonResult,
   parseToolInput,
   withEditorMcpTools,
   type EditorMcpTool,
@@ -25,7 +27,7 @@ export function createProjectMcpTool(
         crypto.randomUUID(),
         context.signal,
       );
-      return jsonResult(result);
+      return buildMcpToolResult(result);
     },
   };
 }

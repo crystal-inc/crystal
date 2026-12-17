@@ -16,119 +16,11 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo, Surface,
-};
-
-use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
-};
-use render_core::render::{Clock, RenderState, Viewport};
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
-/// Make a Metal context + an offscreen surface of `(w, h)`. Returns the device's
-/// context too so a later `resize_screen` factory can wrap a fresh target on it.
-fn make_metal(w: i32, h: i32) -> Option<(gpu::DirectContext, Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let surface = offscreen(&mut ctx, w, h)?;
-    Some((ctx, surface))
-}
-
-/// A fresh offscreen RGBA8 surface of `(w, h)` over `ctx`: the native stand-in
-/// for the web's GL-framebuffer re-wrap that `resize_screen` performs.
-fn offscreen(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
-    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
-    gpu::surfaces::render_target(
-        ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn core_bytes(
-    id: u32,
-    parent: u32,
-    kind: u8,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    mask: u16,
-) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core
-}
-
-fn fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(1); // visible
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]); // pad
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-fn bulk_header(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    buf
-}
+use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+use render_core::platform::metal::{offscreen_pair, offscreen_surface};
+use render_core::render::InstantClock;
+use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{bulk_header, core_bytes, solid_fills, write_upsert};
 
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
@@ -140,21 +32,19 @@ fn two_rect_scene() -> Vec<u8> {
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, 40.0, 40.0, 120.0, 120.0, mask),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     write_upsert(
         &mut buf,
         &core_bytes(2, 0, KIND_RECT, 40.0, 700.0, 120.0, 120.0, mask),
-        &fills_section(BLUE),
+        &solid_fills(BLUE),
     );
     buf
 }
 
 fn render_at(state: &mut RenderState, w: i32, h: i32) {
     state.set_viewport(0.0, 0.0, 1.0, w as f32, h as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock); // generous budget → a Full frame
 }
 
@@ -167,7 +57,7 @@ fn is_blue(px: [u8; 4]) -> bool {
 
 #[test]
 fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
-    let Some((ctx, screen)) = make_metal(512, 512) else {
+    let Some((ctx, screen)) = offscreen_pair(512, 512) else {
         eprintln!("resize_surface: no system-default Metal device, skipping");
         return;
     };
@@ -199,7 +89,7 @@ fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
     // The canvas grew taller (the web shell resized `canvas.height`; here we hand a
     // fresh, taller offscreen surface through the SAME factory shape). Caches (the
     // red tile) are untouched: only the screen target is swapped.
-    let resized = state.resize_screen(512.0, 900.0, |ctx| offscreen(ctx, 512, 900));
+    let resized = state.resize_screen(512.0, 900.0, |ctx| offscreen_surface(ctx, 512, 900));
     assert!(resized, "resize_screen wrapped the new surface");
 
     // ── AFTER: the next render recomposites onto the new surface. The red rect is
@@ -226,7 +116,6 @@ fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
 fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     use objc2_core_foundation::CGSize;
     use objc2_quartz_core::CAMetalLayer;
-    use render_core::native_api::FrameTarget;
     use render_core::platform::metal::{
         layer_screen_surface, layer_surface_resize, make_context, LayerTarget, SendLayer,
     };
@@ -281,18 +170,16 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
         unsafe { SendLayer::new_unchecked(layer.clone()) },
         metal.queue,
     );
-    assert!(target.begin_frame(&mut metal.skia, &mut state));
-    let acquired = target.acquire_presentation(&mut metal.skia, &mut state);
+    let presented = present(&mut target, &mut metal.skia, &mut state);
     assert_eq!(
         layer.drawableSize(),
         CGSize::new(64.0, 48.0),
         "frame acquisition must restore committed size after bounds drift"
     );
     assert!(
-        acquired,
+        presented,
         "old output must acquire a drawable after failed resize and bounds drift"
     );
-    target.end_frame(&mut metal.skia);
 
     fail.set(false);
     assert!(
@@ -301,12 +188,38 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     );
     assert_eq!(state.screen_size(), (80, 60));
     assert_eq!(layer.drawableSize(), CGSize::new(80.0, 60.0));
-    assert!(target.begin_frame(&mut metal.skia, &mut state));
-    let acquired = target.acquire_presentation(&mut metal.skia, &mut state);
+    let presented = present(&mut target, &mut metal.skia, &mut state);
     assert_eq!(state.screen_size(), (80, 60));
     assert!(
-        acquired,
+        presented,
         "successful retry must acquire the new-size drawable"
     );
-    target.end_frame(&mut metal.skia);
+}
+
+/// Run frames the way the host loop does until one reaches the display.
+///
+/// On macOS a `LayerTarget` hands frames to its camera presenter, which
+/// allocates the snapshot texture for a screen size on its own worker thread.
+/// Until that slot exists a frame reports a missed drawable, and the host
+/// keeps its work armed and tries again on a later frame
+/// (`native_api::loop`), so the first attempts at a new size can miss.
+/// Gives up after two seconds.
+fn present(
+    target: &mut render_core::platform::metal::LayerTarget,
+    ctx: &mut skia_safe::gpu::DirectContext,
+    state: &mut RenderState,
+) -> bool {
+    use render_core::native_api::FrameTarget;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        assert!(target.begin_frame(ctx, state));
+        if target.acquire_presentation(ctx, state) {
+            target.end_frame(ctx);
+            return true;
+        }
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }

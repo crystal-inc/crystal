@@ -6,20 +6,6 @@ import { renderPlugin } from '@embedpdf/react/render';
 import type { Viewer } from '@embedpdf/react/runtime';
 import { selectionPlugin } from '@embedpdf/react/selection';
 import { stagePlugin } from '@embedpdf/react/stage';
-import {
-  DocumentSurface,
-  type DocumentRendererProps,
-} from '../../DocumentSurface';
-
-export function LoadingPdf({ onClose }: DocumentRendererProps) {
-  return (
-    <DocumentSurface onClose={onClose}>
-      <p role='status' className='p-4'>
-        Loading preview…
-      </p>
-    </DocumentSurface>
-  );
-}
 
 /**
  * PDFium in a worker, with the Hebrew and Arabic fallback fonts the engine ships in the build.

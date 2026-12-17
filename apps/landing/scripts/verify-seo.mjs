@@ -17,7 +17,6 @@ for (const path of [
   '/',
   '/pricing',
   '/contact',
-  '/waitlist',
   '/privacy',
   '/terms',
   '/blog',
@@ -109,13 +108,7 @@ await check('sitemap', async () => {
     const page = await fetch(base + new URL(loc).pathname);
     assert.equal(page.status, 200, `${loc} is in the sitemap but not served`);
   }
-  const translatedPages = [
-    '/pricing',
-    '/contact',
-    '/waitlist',
-    '/blog',
-    '/docs',
-  ];
+  const translatedPages = ['/pricing', '/contact', '/blog', '/docs'];
   assert.deepEqual(
     locs.filter((x) => !contentPages.includes(x)).sort(),
     [

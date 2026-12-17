@@ -3,6 +3,7 @@
 //! unit tests (crate::testing::…) can use it.
 use skia_safe::{Data, Image};
 
+pub mod delta;
 pub mod export_fixture;
 
 /// Whether the test run asked to (re)generate golden baselines. Only a truthy
@@ -218,53 +219,24 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// only assert the buffer applies cleanly and sample the background, so the fill
 /// is inert to them.
 pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
-    use crate::delta::generated_layout_v2::{
-        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
-    };
+    use crate::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+    use delta::{bulk_header, core_bytes, solid_fills, write_upsert};
 
     const RECT_ID: u32 = 1;
     const AMBER: u32 = 0xF5A623FF; // 0xRRGGBBAA
 
-    // 12-byte header: magic, version, record count = 1, BULK flag.
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-
-    // One solid-fill item: 8-byte item header + 5-byte solid paint.
-    let mut fills = Vec::new();
-    fills.extend_from_slice(&1u16.to_le_bytes()); // count
-    fills.push(1); // visible
-    fills.push(BLEND_NORMAL);
-    fills.extend_from_slice(&[0u8; 2]); // pad
-    fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    fills.push(PAINT_SOLID);
-    fills.extend_from_slice(&AMBER.to_le_bytes());
-
-    // Schema-generated CORE block with the FILLS section bit set.
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&RECT_ID.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-
-    // UPSERT record: op + 3 pad + bodyLen, then core, then the fills section.
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(&core);
-    buf.extend_from_slice(&fills);
+    let mut buf = bulk_header(1);
+    let core = core_bytes(
+        RECT_ID,
+        0,
+        KIND_RECT,
+        10.0,
+        10.0,
+        80.0,
+        60.0,
+        SECTION_BIT_FILLS,
+    );
+    write_upsert(&mut buf, &core, &solid_fills(AMBER));
     (buf, RECT_ID)
 }
 
@@ -277,19 +249,10 @@ pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
 /// alternating fill, so the painted area scales with the grid and the caller
 /// picks how expensive the frame should be.
 pub fn grid_scene_delta_v2(cols: u32, rows: u32) -> Vec<u8> {
-    use crate::delta::generated_layout_v2::{
-        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
-    };
+    use crate::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+    use delta::{bulk_header, core_bytes, solid_fills, write_upsert};
 
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&(cols * rows).to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-
+    let mut buf = bulk_header(cols * rows);
     for row in 0..rows {
         for col in 0..cols {
             // A fill-less rect draws nothing, so every cell carries one.
@@ -298,34 +261,10 @@ pub fn grid_scene_delta_v2(cols: u32, rows: u32) -> Vec<u8> {
             } else {
                 0xCC66_33FF
             };
-            let mut fills = Vec::new();
-            fills.extend_from_slice(&1u16.to_le_bytes()); // count
-            fills.push(1); // visible
-            fills.push(BLEND_NORMAL);
-            fills.extend_from_slice(&[0u8; 2]); // pad
-            fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-            fills.push(PAINT_SOLID);
-            fills.extend_from_slice(&rgba.to_le_bytes());
-
-            let mut core = vec![0u8; UPSERT_CORE_SIZE];
             let id = 1 + row * cols + col;
-            core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-            core[OFFSET_KIND] = KIND_RECT;
-            core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-            core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-            core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&(col as f32 * 50.0 + 4.0).to_le_bytes());
-            core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&(row as f32 * 50.0 + 4.0).to_le_bytes());
-            core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&40.0f32.to_le_bytes());
-            core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&40.0f32.to_le_bytes());
-            core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-            core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-                .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-
-            buf.push(OP_UPSERT);
-            buf.extend_from_slice(&[0u8; 3]);
-            buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
-            buf.extend_from_slice(&core);
-            buf.extend_from_slice(&fills);
+            let (x, y) = (col as f32 * 50.0 + 4.0, row as f32 * 50.0 + 4.0);
+            let core = core_bytes(id, 0, KIND_RECT, x, y, 40.0, 40.0, SECTION_BIT_FILLS);
+            write_upsert(&mut buf, &core, &solid_fills(rgba));
         }
     }
     buf
@@ -1437,6 +1376,53 @@ fn top_edge_label(
     edge_label((x, y), (1.0, 0.0), (0.0, -1.0), color, text)
 }
 
+/// A distance NUMBER as the measurement producer sends it: white digits on a
+/// plate of its line's colour, `gap` CSS px off its line. Above a horizontal
+/// line it is centred on the midpoint; beside a vertical one it starts `gap`
+/// to the right and is centred on the midpoint by the plate's height (fixtures
+/// run at scale 1, so CSS px and world units agree).
+fn measure_number(
+    line: (f32, f32, f32, f32),
+    accent: u32,
+    gap: f32,
+    text: &str,
+) -> crate::scene::chrome_state::ChromeLabel {
+    use crate::scene::chrome_state::{ChromeLabel, ChromeLabelAlign, ChromeLabelPill};
+    const PAD_Y: f32 = 1.0;
+    let (x1, y1, x2, y2) = line;
+    let (mx, my) = ((x1 + x2) * 0.5, (y1 + y2) * 0.5);
+    let pill = Some(ChromeLabelPill {
+        background: accent,
+        border: accent,
+        pad_x: 4.0,
+        pad_y: PAD_Y,
+        radius: 3.0,
+    });
+    let base = ChromeLabel {
+        color: 0xFFFFFFFF,
+        fit_based_visibility: true,
+        pill,
+        ..edge_label((mx, my), (1.0, 0.0), (0.0, -1.0), accent, text)
+    };
+    if x1 == x2 && y1 != y2 {
+        let half_plate = 11.0 * 2478.0 / 2048.0 / 2.0 + PAD_Y;
+        ChromeLabel {
+            anchor_x: mx + gap,
+            anchor_y: my - half_plate,
+            normal_y: 1.0,
+            gap_px: 0.0,
+            align: ChromeLabelAlign::Start,
+            ..base
+        }
+    } else {
+        ChromeLabel {
+            gap_px: gap,
+            align: ChromeLabelAlign::Center,
+            ..base
+        }
+    }
+}
+
 /// The selection SIZE BADGE on an edge: the same placement, with the badge's own
 /// gap, font size and centred alignment, in the chrome blue every fixture here
 /// uses as the selection accent. That colour is the pill's BACKGROUND: the
@@ -2335,10 +2321,11 @@ pub fn draw_chrome_size_badge_diagonal(canvas: &skia_safe::Canvas, _w: f32, _h: 
 /// dragged box to its nearest neighbors + parent edges, each with a red distance
 /// NUMBER at the segment midpoint and short perpendicular end-ticks. Builds a
 /// `ChromeState` with three `measure_lines` (gap to a left sibling, a top sibling,
-/// and a right parent edge) plus their red number labels, and paints via the
-/// production `paint_chrome` at dpr 2. The COMPUTE lives in the engine
+/// and a right parent edge) plus their numbers (white on a red plate, above a
+/// horizontal line and beside a vertical one), and paints via the production
+/// `paint_chrome` at dpr 2. The COMPUTE lives in the engine
 /// (`computeMeasurements`, TS-unit-tested); this golden proves the engine draws
-/// red 1px segments + constant-px ticks + the red numbers. GPU-agnostic.
+/// red 1px segments + constant-px ticks + the plated numbers. GPU-agnostic.
 pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
@@ -2371,7 +2358,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     // The distance NUMBER: the segment's midpoint IS its anchor, so the number
     // sits just above its own line. Measure red, straight alpha.
-    let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF0000FF, text);
+    let number = |line, text: &str| measure_number(line, 0xFF0000FF, 4.0, text);
 
     let chrome = ChromeState {
         animations: vec![],
@@ -2417,9 +2404,9 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             },
         ],
         labels: vec![
-            number(29.0, 70.0, "30"),  // left gap midpoint
-            number(69.0, 32.0, "36"),  // top gap midpoint
-            number(102.0, 70.0, "16"), // right gap midpoint
+            number((14.0, 70.0, 44.0, 70.0), "30"),  // left gap
+            number((69.0, 14.0, 69.0, 50.0), "36"),  // top gap
+            number((94.0, 70.0, 110.0, 70.0), "16"), // right gap
         ],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -2431,9 +2418,10 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// Render the equal-spacing affordance (7c.3) for a golden: a dragged box centered
-/// between two neighbors so its two X gaps equalize. The matched gaps draw as red
-/// `equal_mark` measure lines (segment + end-ticks + the small `=` at midpoint),
-/// each with its red distance number. Mirrors `draw_chrome_measure`'s setup. COMPUTE
+/// between two neighbors so its two X gaps equalize. The matched gaps draw as
+/// snap-coloured `equal_mark` measure lines (segment + end-ticks + the small `=`
+/// at midpoint), each with its number white on a snap-coloured plate, clear of
+/// the `=`. Mirrors `draw_chrome_measure`'s setup. COMPUTE
 /// is the engine's `computeEqualSpacing` (TS-unit-tested); this is render-only.
 pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
@@ -2463,9 +2451,10 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         skew: 0.0,
     };
     // Left neighbor right edge = 40 → left gap 30. Right neighbor left edge = 140 →
-    // right gap 30. Gaps equal → both matched. Equal-spacing numbers are MAGENTA
-    // (0xRRGGBBAA = 0xFF00FFFF) so the markers read as one set vs plain red measures.
-    let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF00FFFF, text);
+    // right gap 30. Gaps equal → both matched. An equal gap is part of the snap
+    // that found it, so its line and number plate take the snap colour
+    // (0xRRGGBBAA = 0xFF3366FF), and the plate sits further out to clear the `=`.
+    let number = |line, text: &str| measure_number(line, 0xFF3366FF, 8.0, text);
 
     let chrome = ChromeState {
         animations: vec![],
@@ -2501,8 +2490,8 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             },
         ],
         labels: vec![
-            number(55.0, 70.0, "30"),  // left gap midpoint
-            number(125.0, 70.0, "30"), // right gap midpoint
+            number((40.0, 70.0, 70.0, 70.0), "30"),   // left gap
+            number((110.0, 70.0, 140.0, 70.0), "30"), // right gap
         ],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -2556,7 +2545,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // H gap = 100 - 60 = 40 at selected center-y = 40. V gap = 110 - 60 = 50 at
     // selected center-x = 40.
 
-    let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF0000FF, text);
+    let number = |line, text: &str| measure_number(line, 0xFF0000FF, 4.0, text);
 
     let outline = |bbox: ChromeBox, primary: bool| crate::scene::chrome_state::ChromeSelection {
         contour: Vec::new(),
@@ -2597,8 +2586,8 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             },
         ],
         labels: vec![
-            number(80.0, 40.0, "40"), // H gap midpoint
-            number(40.0, 85.0, "50"), // V gap midpoint
+            number((60.0, 40.0, 100.0, 40.0), "40"), // H gap
+            number((40.0, 60.0, 40.0, 110.0), "50"), // V gap
         ],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -2946,6 +2935,17 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
         1.0,
         skia_safe::Color::TRANSPARENT,
     );
+}
+
+/// A `RenderState` over a fresh `width x height` offscreen Metal target with
+/// the test background, or `None` on a box without a Metal device.
+#[cfg(all(feature = "metal", any(target_os = "macos", target_os = "ios")))]
+pub fn offscreen_state(width: i32, height: i32) -> Option<crate::render::RenderState> {
+    let (ctx, screen) = crate::platform::metal::offscreen_pair(width, height)?;
+    let mut state =
+        crate::render::RenderState::new(ctx, screen, crate::render::Viewport::default());
+    configure_test_background(&mut state);
+    Some(state)
 }
 
 /// Configure an explicit neutral background for tests that drive `RenderState`

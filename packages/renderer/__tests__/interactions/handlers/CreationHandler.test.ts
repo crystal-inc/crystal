@@ -28,6 +28,7 @@ import {
   type NodeType,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
+import { prepareDuplicateForest } from '@repo/engine/operations';
 import { uniformValue, markInputDismissal } from '@repo/shared';
 import { InteractionLayer } from '../../../src/interactions/InteractionLayer';
 import { PenCreationHandler } from '../../../src/interactions/handlers/PenCreationHandler';
@@ -172,6 +173,10 @@ function makeHarness(options: HarnessOptions = {}) {
   const keyups = new Set<(event: KeyboardEvent) => void>();
   const keyboard = {
     onKeydown: (fn: (event: KeyboardEvent) => void) => {
+      keydowns.add(fn);
+      return () => keydowns.delete(fn);
+    },
+    claimKeydown: (fn: (event: KeyboardEvent) => void) => {
       keydowns.add(fn);
       return () => keydowns.delete(fn);
     },
@@ -1157,6 +1162,33 @@ describe('CreationHandler: authored viewport-box creation', () => {
     },
   );
 
+  it('nests a Section clicked or dragged inside a frame in a section the same way', async () => {
+    for (const drag of [false, true]) {
+      const section = createNode('section', {
+        transform: { x: 0, y: 0, width: 600, height: 600, rotation: 0 },
+      });
+      h.graph.addNode(section);
+      const frame = createNode('frame', {
+        transform: { x: 20, y: 20, width: 400, height: 400, rotation: 0 },
+      });
+      h.graph.addNode(frame, section.id);
+      h.setTool('frame', 'section');
+      h.handler.onPointerDown(down(100, 100), canvas);
+      if (drag) await h.handler.onPointerMove(move(200, 200), canvas);
+      await h.handler.onPointerUp(
+        up(drag ? 200 : 100, drag ? 200 : 100),
+        canvas,
+      );
+      const created = [...h.graph.getAllNodes().values()].find(
+        (node) => node.id !== section.id && node.id !== frame.id,
+      )!;
+      expect(created.type).toBe('section');
+      expect(created.parentId).toBe(section.id);
+      clearSettledCreation(h, created.id);
+      h.graph.removeNode(section.id);
+    }
+  });
+
   it('withholds insertion chrome and children for both a locked frame and an instance', async () => {
     for (const restriction of ['lock', 'instance'] as const) {
       const parent = createNode('frame', {
@@ -1179,6 +1211,33 @@ describe('CreationHandler: authored viewport-box creation', () => {
       clearSettledCreation(h, ...outside);
       h.graph.removeNode(parent.id);
     }
+  });
+
+  it('creates at the page root while a duplicate frame at the click awaits commit', async () => {
+    const source = createNode('frame', {
+      transform: { x: 400, y: 10, width: 300, height: 200 },
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    h.graph.addNode(source);
+    const duplicate = prepareDuplicateForest(h.graph, [source.id]);
+    if (!duplicate.ok) throw new Error('Failed to prepare frame duplicate');
+    const { resultId } = duplicate.prepared.roots[0]!;
+    const projected = duplicate.prepared.project(
+      h.localScene.forOwner('node-drag-duplicate'),
+      new Map([[resultId, { parentId: null, transform: { x: 10, y: 10 } }]]),
+    );
+    expect(projected.ok).toBe(true);
+
+    h.handler.onPointerDown(down(50, 50), canvas);
+    const preview = readAutoLayoutInsertion(h.context);
+    await h.handler.onPointerUp(up(50, 50), canvas);
+
+    expect(
+      [...h.graph.getAllNodes().values()].filter(
+        (node) => node.id !== source.id,
+      ),
+    ).toMatchObject([{ type: 'rect', parentId: null }]);
+    expect(preview).toBeNull();
   });
 
   it('prefers ordinary nested and foreground frames for both click and drag', async () => {

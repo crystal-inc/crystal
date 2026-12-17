@@ -27,6 +27,14 @@ pub(crate) trait EventSink: Send + Sync {
         event: NativeKeyEvent,
     ) -> impl Future<Output = Result<(), InputError>> + Send;
 
+    // The protocol counts pointer and physical key events separately from
+    // modifier state. WebKit also needs the transitions at a stationary cursor.
+    fn modifiers_changed(
+        &self,
+        changed: Modifier,
+        pressed: Vec<Modifier>,
+    ) -> impl Future<Output = Result<(), InputError>> + Send;
+
     fn reset_diagnostics(&self) {}
 
     fn take_diagnostics(&self) -> Vec<String> {
@@ -422,6 +430,15 @@ where
             }
             PointerAction::ModifierDown { modifier } => {
                 state.pressed_modifiers.push(*modifier);
+                self.sink
+                    .modifiers_changed(*modifier, state.pressed_modifiers.clone())
+                    .await
+                    .map_err(|error| DispatchFailure {
+                        error,
+                        tick_index,
+                        action_index: 0,
+                        phase: "modifier-down",
+                    })?;
                 self.wait_if_needed(deadline).await;
             }
             PointerAction::ModifierUp { modifier } => {
@@ -430,7 +447,18 @@ where
                     .iter()
                     .position(|held| held == modifier)
                     .expect("validated modifier up has a matching modifier down");
-                state.pressed_modifiers.remove(held_index);
+                let mut remaining = state.pressed_modifiers.clone();
+                remaining.remove(held_index);
+                self.sink
+                    .modifiers_changed(*modifier, remaining.clone())
+                    .await
+                    .map_err(|error| DispatchFailure {
+                        error,
+                        tick_index,
+                        action_index: 0,
+                        phase: "modifier-up",
+                    })?;
+                state.pressed_modifiers = remaining;
                 self.wait_if_needed(deadline).await;
             }
             PointerAction::KeyDown { key } => {
@@ -663,7 +691,20 @@ where
             state.position = None;
             state.coordinate_space = None;
         }
-        state.pressed_modifiers.clear();
+        for modifier in state.pressed_modifiers.clone().into_iter().rev() {
+            let mut remaining = state.pressed_modifiers.clone();
+            remaining.retain(|held| *held != modifier);
+            match self
+                .sink
+                .modifiers_changed(modifier, remaining.clone())
+                .await
+            {
+                Ok(()) => state.pressed_modifiers = remaining,
+                Err(error) => {
+                    first_failure.get_or_insert_with(|| error_reason(&error));
+                }
+            }
+        }
         state.active = None;
         first_failure
     }
@@ -858,6 +899,7 @@ mod tests {
 
     #[derive(Debug)]
     struct RecordingSink {
+        modifiers: SyncMutex<Vec<(Modifier, Vec<Modifier>)>>,
         clock: Arc<FakeClock>,
         attempts: SyncMutex<Vec<ObservedEvent>>,
         key_attempts: SyncMutex<Vec<ObservedKeyEvent>>,
@@ -869,6 +911,7 @@ mod tests {
     impl RecordingSink {
         fn new(clock: Arc<FakeClock>) -> Self {
             Self {
+                modifiers: SyncMutex::new(Vec::new()),
                 clock,
                 attempts: SyncMutex::new(Vec::new()),
                 key_attempts: SyncMutex::new(Vec::new()),
@@ -899,6 +942,15 @@ mod tests {
     }
 
     impl EventSink for RecordingSink {
+        async fn modifiers_changed(
+            &self,
+            changed: Modifier,
+            pressed: Vec<Modifier>,
+        ) -> Result<(), InputError> {
+            self.modifiers.lock().unwrap().push((changed, pressed));
+            Ok(())
+        }
+
         async fn emit(&self, event: NativePointerEvent) -> Result<(), InputError> {
             let attempt =
                 usize::try_from(self.attempt_count.fetch_add(1, Ordering::SeqCst)).unwrap();
@@ -1263,6 +1315,10 @@ mod tests {
 
             let result = executor.release_all().await.unwrap();
 
+            assert_eq!(
+                *sink.modifiers.lock().unwrap(),
+                vec![(Modifier::Alt, vec![])]
+            );
             assert_eq!(result.executed_event_count, 0);
             assert_eq!(result.final_pointer_state, ClearedPointerState::default());
             assert!(sink.attempts().is_empty());
@@ -1821,6 +1877,14 @@ mod tests {
     }
 
     impl EventSink for GatedSink {
+        async fn modifiers_changed(
+            &self,
+            _changed: Modifier,
+            _pressed: Vec<Modifier>,
+        ) -> Result<(), InputError> {
+            Ok(())
+        }
+
         async fn emit(&self, event: NativePointerEvent) -> Result<(), InputError> {
             self.program_order.lock().unwrap().push(
                 event

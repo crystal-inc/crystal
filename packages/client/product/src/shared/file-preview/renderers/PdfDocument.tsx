@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { DocumentGate, Viewer } from '@embedpdf/react/runtime';
-import { FailedPreview, type DocumentRendererProps } from '../DocumentSurface';
+import {
+  FailedPreview,
+  LoadingPreview,
+  type DocumentRendererProps,
+} from '../DocumentSurface';
 import { usePreviewBytes } from '../queries/usePreviewBytes';
-import { createPdfEngine, LoadingPdf, PDF_PLUGINS } from './pdf/PdfEngine';
+import { createPdfEngine, PDF_PLUGINS } from './pdf/PdfEngine';
 import { PdfViewport } from './pdf/PdfViewport';
 
 /** The viewer owns its engine: closing the preview closes the document, then ends its worker. */
@@ -22,11 +26,11 @@ function ReadyPdf({
       plugins={PDF_PLUGINS}
       initialDocuments={documents}
       page={{ background: '#fff', shadow: 'none' }}
-      fallback={<LoadingPdf {...props} />}
+      fallback={<LoadingPreview onClose={props.onClose} />}
       renderError={(error) => <FailedPreview {...props} error={error} />}
     >
       <DocumentGate
-        fallback={<LoadingPdf {...props} />}
+        fallback={<LoadingPreview onClose={props.onClose} />}
         // The preview has no password prompt: a locked PDF fails like an unreadable one.
         locked={(document) => <FailedPreview {...props} error={document} />}
         error={(document) => <FailedPreview {...props} error={document} />}
@@ -43,6 +47,6 @@ export default function PdfDocument(props: DocumentRendererProps) {
   return bytes.data ? (
     <ReadyPdf key={props.src} {...props} bytes={bytes.data} />
   ) : (
-    <LoadingPdf {...props} />
+    <LoadingPreview onClose={props.onClose} />
   );
 }

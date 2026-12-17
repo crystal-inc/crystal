@@ -91,6 +91,26 @@ describe('convertText: authored text and defaults', () => {
     }
   });
 
+  it.each([
+    ['Semi Bold', 600, 'normal'],
+    ['SemiBold', 600, 'normal'],
+    ['Extra Bold', 800, 'normal'],
+    ['Extra Light', 200, 'normal'],
+    ['Semi Bold Italic', 600, 'italic'],
+    ['Bold Oblique', 700, 'italic'],
+  ])(
+    'reads the font style %j as weight %d, %s',
+    (style, weight, fontStyle) => {
+      const marks = getRunMarks(
+        convertText(
+          makeNode({ fontName: { family: 'Inter', style, postscript: '' } }),
+        ),
+      );
+      expect(findMark(marks, 'fontWeight')?.value).toBe(weight);
+      expect(findMark(marks, 'fontStyle')?.value).toBe(fontStyle);
+    },
+  );
+
   it('keeps base text unmarked when the color belongs to the node Fill', () => {
     const node = makeNode({
       fillPaints: [
@@ -359,6 +379,20 @@ describe('convertText: line and number normalization', () => {
       convertText({ ...makeNode(), paragraphIndent: NaN }),
     );
     expect(indent.attrs?.paragraphIndent).toBe(0);
+  });
+
+  it('gives every paragraph the node spacing, so it is the gap between each pair', () => {
+    const text = convertText({
+      ...makeNode({ textData: { characters: 'One\nTwo\nThree' } }),
+      paragraphSpacing: 14,
+    });
+    const json = yXmlFragmentToProsemirrorJSON(text.doc) as {
+      content?: ParagraphJson[];
+    };
+    // The painters draw paragraph N's value above N, none above the first.
+    expect(
+      json.content?.map((paragraph) => paragraph.attrs?.paragraphSpacing),
+    ).toEqual([14, 14, 14]);
   });
 });
 

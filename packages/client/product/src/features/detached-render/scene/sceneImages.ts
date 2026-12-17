@@ -1,5 +1,8 @@
 import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
-import { sceneImageKeys } from '@repo/design-render/rasterScene';
+import {
+  sceneImageKeys,
+  paintedSceneNodes,
+} from '@repo/design-render/rasterScene';
 import type { SceneGraph } from '@repo/engine/scene';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { CANDIDATE_RENDER_LIMITS } from '@repo/renderer/render-core/candidateRenderLimits';
@@ -56,9 +59,10 @@ export async function collectSceneImages(
   budget: { count: number; bytes: number },
   observer?: LocalAgentEditorWorkObserver,
   signal?: AbortSignal,
+  roots?: readonly string[],
 ): Promise<SceneImages> {
   const missingImages: string[] = [];
-  const keys = sceneImageKeys(graph);
+  const keys = sceneImageKeys(graph, roots && paintedSceneNodes(graph, roots));
   const startedAt = performance.now();
   let slowestItemMs = 0;
   const emit = (event: Parameters<LocalAgentEditorWorkObserver>[0]) => {

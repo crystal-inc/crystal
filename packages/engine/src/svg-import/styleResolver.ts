@@ -5,6 +5,7 @@ import {
 } from '../nodes/text/textCreationProperties';
 import { parseDeclarations } from './cssDeclarations';
 import { parseFontFamily } from './parseFontFamily';
+import { parseFontWeightName } from '../nodes/text/fontStyleName';
 
 type TextAnchor = 'start' | 'middle' | 'end';
 type FontStyle = 'normal' | 'italic';
@@ -45,7 +46,6 @@ export interface ResolvedStyle {
   /** CSS-inherited font props (used by `<text>` resolution; ignored elsewhere). */
   fontFamily: string;
   fontSize: number;
-  /** Normalized to the engine's two supported weights (400 / 700). */
   fontWeight: number;
   fontStyle: FontStyle;
   textAnchor: TextAnchor;
@@ -84,10 +84,9 @@ const DEFAULTS: ResolvedStyle = {
 };
 
 /**
- * Normalize an SVG/CSS `font-weight` to the engine's two supported weights.
- * Keywords `bold`/`bolder` and numeric weights ≥ 600 collapse to 700; everything
- * else (incl. `normal`, `lighter`, sub-600 numerics) collapses to 400. An
- * unparseable value falls back to the inherited weight.
+ * Read an SVG/CSS `font-weight`: a number or a weight name. The relative
+ * keywords `bolder` / `lighter` read as bold / regular. An unparseable value
+ * falls back to the inherited weight.
  */
 function normalizeFontWeight(
   raw: string | undefined,
@@ -95,11 +94,9 @@ function normalizeFontWeight(
 ): number {
   if (raw === undefined) return fallback;
   const lower = raw.trim().toLowerCase();
-  if (lower === 'bold' || lower === 'bolder') return 700;
-  if (lower === 'normal' || lower === 'lighter') return 400;
-  const parsed = parseFloat(lower);
-  if (!Number.isFinite(parsed)) return fallback;
-  return parsed >= 600 ? 700 : 400;
+  if (lower === 'bolder') return 700;
+  if (lower === 'lighter') return 400;
+  return parseFontWeightName(lower) ?? fallback;
 }
 
 /** Normalize `font-style`: `italic`/`oblique` → italic, `normal` → normal. */

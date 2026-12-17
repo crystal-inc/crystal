@@ -65,7 +65,7 @@ describe('penpotConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)',
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
-  it('carries a canonical DOTTED stroke 1:1 via penpot strokeStyle', () => {
+  it('carries a canonical DOTTED stroke 1:1 via penpot strokeStyle, as round dots', () => {
     // [0, width*2] = [0, 4] is the canonical "dotted" preset for width 2 → no loss.
     // align:'center' is the default the converter always emits on read-back (mirrors figma).
     const s = stroke({
@@ -73,11 +73,20 @@ describe('penpotConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)',
       width: 2,
       align: 'center',
       dashPattern: [0, 4],
+      dashCap: 'round',
     });
     const out = convertStrokeToPenpot(s);
     expect(out.degrades).toEqual([]);
     expect(out.value.strokeStyle).toBe('dotted');
     expect(rt(s)).toEqual<Stroke>(s);
+    // Penpot's own dotted stroke names no caps; it still reads as round dots.
+    expect(
+      penpotConverter.strokeToNeutral({
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        strokeStyle: 'dotted',
+      }).dashCap,
+    ).toBe('round');
   });
 
   it('a solid (no-dash) stroke stays solid: no cap fields leak onto host or neutral', () => {

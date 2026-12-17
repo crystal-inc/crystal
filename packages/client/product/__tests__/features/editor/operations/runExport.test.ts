@@ -224,7 +224,7 @@ describe('runExport', () => {
       graph.addNode(slice);
       graph.addNode(unrelated);
       doc.addImage('photo-override', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
-      doc.addImage('library-logo', new Uint8Array([0x47, 0x49, 0x46]));
+      doc.addImage('library-logo', new TextEncoder().encode('GIF89a'));
       doc.addImage('fill-override', new Uint8Array([0xff, 0xd8, 0xff]));
     });
 
@@ -247,7 +247,9 @@ describe('runExport', () => {
         'href="data:image/png;base64,iVBORw=="',
       );
       expect(result.data?.svg).toContain('href="data:image/jpeg;base64,/9j/"');
-      expect(result.data?.svg).toContain('href="data:image/gif;base64,R0lG"');
+      expect(result.data?.svg).toContain(
+        'href="data:image/gif;base64,R0lGODlh"',
+      );
       if (target === 'instance')
         expect(result.data?.svg).toContain('viewBox="0 0 100 100"');
       if (target === 'parent')

@@ -13,6 +13,8 @@ import {
   resolveFlexLayout,
 } from '@repo/engine/layout';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
+import { createDefaultStroke } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
 
 function nc(overrides: Partial<FigmaNodeChange>): FigmaNodeChange {
   return {
@@ -1317,6 +1319,39 @@ describe('normalizeFigmaAutoLayout: geometry-first legacy migration', () => {
       'fixed',
     );
     expect(warnings).toEqual([expect.stringContaining('equal-outer Fill')]);
+  });
+
+  it('keeps legacy Fill children that differ only by an Inside stroke as Fill', () => {
+    const warnings: string[] = [];
+    const first = fillFrame('first', 10);
+    const second = fillFrame('second', 10);
+    second.components.children!.flexLayout = {
+      ...second.components.children!.flexLayout!,
+      strokesIncludedInLayout: true,
+    };
+    second.components.strokes = {
+      strokes: [
+        {
+          ...createDefaultStroke(),
+          position: 'inside',
+          weight: uniformValue(4),
+        },
+      ],
+    };
+    const result = normalizeFigmaAutoLayout(
+      nc({ size: { x: 100, y: 20 }, stackJustify: 'MIN' }),
+      [first, second],
+      (feature, reason) => warnings.push(`${feature}: ${reason}`),
+    );
+    expect(result?.childLayoutPatches.get(first.id)?.sizing.horizontal).not.toBe(
+      'fixed',
+    );
+    expect(
+      result?.childLayoutPatches.get(second.id)?.sizing.horizontal,
+    ).not.toBe('fixed');
+    expect(warnings).not.toContainEqual(
+      expect.stringContaining('equal-outer Fill'),
+    );
   });
 
   it('falls back to absolute snapshot geometry for an unknown future alignment', () => {

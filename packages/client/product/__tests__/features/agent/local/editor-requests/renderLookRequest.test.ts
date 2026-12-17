@@ -44,6 +44,7 @@ it.each(['default', 'override'])(
   'preserves %s component swaps and transitive sources in the isolated raster snapshot',
   async (choice) => {
     const { rasterizer, rasterize } = fakeRasterizer();
+    const images = vi.fn(async (_key: string) => TWO_BY_TWO_PNG);
     const result = await renderDetached(
       {
         ...request('', ['hero']),
@@ -58,17 +59,18 @@ it.each(['default', 'override'])(
       <ComponentSet id="set-b" axes={[]} defaultVariant="vb" propDefs={[{"id":"detail","name":"Detail","type":"instanceSwap","defaultValue":"set-c"}]}>
         <Variant id="vb" variant={{}} w={20} h={20}><Instance id="nested-b" of="base-variant" ofSet="base" w={20} h={20} propRefs={{"mainComponent":"detail"}}/></Variant>
       </ComponentSet>
-      <ComponentSet id="set-c" axes={[]} defaultVariant="vc"><Variant id="vc" variant={{}} w={20} h={20}><Rect id="painted" w={20} h={20} ${RED}/></Variant></ComponentSet>
+      <ComponentSet id="set-c" axes={[]} defaultVariant="vc"><Variant id="vc" variant={{}} w={20} h={20}><Image id="painted" w={20} h={20} src="swapped-image"/></Variant></ComponentSet>
     </Page></Crystal>`,
       },
       {
         provider: fixedGlyphProvider,
         rasterizer,
-        images: async () => undefined,
+        images,
         fonts: noFonts,
       },
     );
     if (!result.ok) throw new Error(result.detail);
+    expect(images.mock.calls).toEqual([['swapped-image']]);
     const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
     expect(sent.selection).toEqual({ rootIds: ['hero'] });
     expect(
@@ -343,6 +345,59 @@ it('retains the failed rasterizer stage and code in a timeout diagnostic', async
   });
 });
 
+it('keeps layout siblings out of a nested look’s image reads and missing list', async () => {
+  const reads: string[] = [];
+  const result = await renderDetached(
+    request(
+      `<Frame id="parent" w={200} h={100} layout="row">
+      <Image id="sibling" src="unrelated" w={100} h={100}/>
+      <Frame id="f" w={100} h={100}><Image id="img" src="selected" w={50} h={50}/></Frame>
+    </Frame>`,
+      ['f'],
+    ),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer: fakeRasterizer().rasterizer,
+      fonts: noFonts,
+      images: async (key) => {
+        reads.push(key);
+        return undefined;
+      },
+    },
+  );
+  expect(result).toMatchObject({ ok: true, missingImages: ['selected'] });
+  expect(reads).toEqual(['selected']);
+});
+
+it('renders inline data without sending its body to the image store or missing list', async () => {
+  const reads: string[] = [];
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const data = Buffer.concat([TWO_BY_TWO_PNG, Buffer.alloc(16000)]).toString(
+    'base64',
+  );
+  const result = await renderDetached(
+    request(
+      `<Image id="img" src="data:image/png;base64,${data}" w={50} h={50}/>`,
+      ['img'],
+    ),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      fonts: noFonts,
+      images: async (key) => {
+        reads.push(key);
+        return undefined;
+      },
+    },
+  );
+  expect(result).toMatchObject({ ok: true, missingImages: [] });
+  expect(reads).toEqual([]);
+  expect(
+    (rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1).materialization
+      .resources.images,
+  ).toHaveLength(1);
+});
+
 it('an image the document cannot load is listed and the render goes on', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
   const result = await renderDetached(
@@ -501,19 +556,32 @@ it('images past the resource count are listed missing, not fatal', async () => {
   }
 });
 
-it('renders the real search thumbnail grid with request-owned image bytes', async () => {
-  const { thumbnailGridDocument, THUMBNAIL_GRID_ROOT_ID } =
-    await import('../../../../../../../../apps/server/src/features/design-tools/application/assets/thumbnail-grid');
-  const { print } = await import('@repo/crystal-format');
+it('renders a frame image fill from request-owned image bytes', async () => {
   const { computeImageHash } = await import('@repo/shared');
   const thumbnailBytes = TWO_BY_TWO_PNG;
   const key = computeImageHash(thumbnailBytes);
-  const grid = thumbnailGridDocument([{ index: 1, hash: key }]);
+  // The shape the helper sends for a search-thumbnail look: a numbered cell whose
+  // frame fill is an image paint keyed by the request-owned bytes' hash.
+  const fill = JSON.stringify([
+    {
+      paint: { type: 'image', imageHash: key, scaleMode: 'fill' },
+      opacity: 1,
+      visible: true,
+    },
+  ]);
   const { rasterizer, rasterize } = fakeRasterizer();
   const result = await renderDetached(
     {
-      ...request('', [THUMBNAIL_GRID_ROOT_ID]),
-      crystal: print(grid),
+      ...request(
+        `    <Frame id="grid" x={0} y={0} w={304} h={224} fill="#FFFFFF">
+      <Frame id="cell-1" x={12} y={12} w={280} h={200} fill={${fill}}>
+        <Frame id="badge-1" x={8} y={8} w={32} h={32} radius={16} fill="#111111">
+          <Text id="label-1" x={6} y={6} w={20} h={20}><p><span size={16} weight={700} fill="#FFFFFF">1</span></p></Text>
+        </Frame>
+      </Frame>
+    </Frame>`,
+        ['grid'],
+      ),
       images: [{ key, base64: Buffer.from(thumbnailBytes).toString('base64') }],
     },
     {
@@ -524,12 +592,15 @@ it('renders the real search thumbnail grid with request-owned image bytes', asyn
     },
   );
   if (!result.ok) throw new Error(result.detail);
-  const resources = (rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1)
-    .materialization.resources.images;
-  expect(resources[0]!.id).toBe(computeImageHash(thumbnailBytes));
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(
+    sent.materialization.resources.images.map((image) => image.id),
+  ).toEqual([key]);
+  expect(sent.materialization.snapshot.nodes.map((node) => node.id)).toContain(
+    'label-1',
+  );
   expect(result.missingImages).toEqual([]);
   expect(result.width).toBeGreaterThan(0);
-  expect(print(grid)).toContain('label-1');
 });
 
 it.each(['synthetic-resolver-key', 'a'.repeat(40)])(

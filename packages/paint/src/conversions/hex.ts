@@ -24,28 +24,25 @@ export function rgbaToHex8(rgba: RGBA): string {
 }
 
 export function hexToRgba(hex: string, a?: number): RGBA {
-  const parsed = parseColorString(hex);
-  if (!parsed) return { r: 0, g: 0, b: 0, a: a ?? 1 };
-  return {
-    r: parsed.r ?? 0,
-    g: parsed.g ?? 0,
-    b: parsed.b ?? 0,
-    a: a ?? parsed.alpha ?? 1,
-  };
+  const parsed = cssToRgba(hex) ?? { r: 0, g: 0, b: 0, a: 1 };
+  return a === undefined ? parsed : { ...parsed, a };
 }
 
 /**
  * Parse any CSS color string (hex, rgb/rgba, hsl, named colors, oklch, ...)
  * into RGBA. Returns undefined when the string isn't a recognised color:
  * use this when the caller needs to distinguish "not a color" from "opaque black".
+ *
+ * A color outside sRGB (a wide-gamut `oklch(...)`, say) has its channels
+ * clamped to 0..1 one by one, so every parsed color is a valid RGBA.
  */
 export function cssToRgba(css: string): RGBA | undefined {
   const parsed = parseColorString(css);
   if (!parsed) return undefined;
   return {
-    r: parsed.r ?? 0,
-    g: parsed.g ?? 0,
-    b: parsed.b ?? 0,
-    a: parsed.alpha ?? 1,
+    r: clamp01(parsed.r ?? 0),
+    g: clamp01(parsed.g ?? 0),
+    b: clamp01(parsed.b ?? 0),
+    a: clamp01(parsed.alpha ?? 1),
   };
 }

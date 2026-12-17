@@ -288,10 +288,17 @@ selected explicitly through Layers: Shift-click on the canvas does not enter
 another closed branch. These tests use only public node names,
 published handle accessibility names, panel fields, and final document bounds.
 
+- Editing the Pen colour repaints the existing preview, carries through to the committed path, and leaves Pencil's width untouched.
+- An edge guide appears while a dragged layer snaps, disappears on release, and Control lets the layer land at the pointer position.
+- Option-hover reveals the gap to a neighbour until key release. Dragging between equally spaced neighbours reveals both matching distances.
+- Repeating a duplicate with Cmd/Ctrl+D carries forward both the last translation and the last rotation.
+- Pasting into a frame keeps the copy's local position when it fits, and centres a multi-layer copy that does not as one block, undone in one step.
+- Aligning one child by shortcut or inspector moves it to the edge or centre of its parent. Each action can be undone separately.
+- Shift-clicking an alignment button moves the selected siblings together inside each parent. One undo restores every block.
+
 These journeys run unchanged on `web-chromium` and `macos-embedded`. Embedded
 reads the same public document bounds while delivering native pointer events
-and keyboard modifiers; no native dialogs, file imports, or pixel comparisons
-are involved.
+and keyboard modifiers. The guide check also samples the rendered canvas.
 
 `option-drag-duplication` covers carrying a copy out from under the
 pointer with Option held.

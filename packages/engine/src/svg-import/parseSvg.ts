@@ -14,6 +14,7 @@ import { relocalizeFrame } from './relocalizeFrame';
 import { getParentingConfig } from '../nodes/typeConfig/accessors';
 import type { BaseNode } from '../nodes/types';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
+import { drawnBounds } from './drawnBounds';
 
 /**
  * Maximum nesting depth of SVG elements we will traverse. The recursive
@@ -80,9 +81,17 @@ export async function parseSvg(
   const override = options.size;
   const useOverride =
     override !== undefined && override.width > 0 && override.height > 0;
+  const crop =
+    options.crop !== undefined &&
+    options.crop.width > 0 &&
+    options.crop.height > 0
+      ? options.crop
+      : undefined;
   const size = useOverride
     ? { width: override.width, height: override.height }
-    : intrinsic;
+    : crop
+      ? { width: crop.width, height: crop.height }
+      : intrinsic;
   const root = buildRootFrame(size);
 
   // Map viewBox coordinates → frame coordinates. When `width`/`height` differ
@@ -94,11 +103,17 @@ export async function parseSvg(
   // Scaling to an override size, but the SVG declares no viewBox: treat its
   // intrinsic size AS the viewBox so geometry scales intrinsic→override (without
   // this, a no-viewBox SVG would paint at raw coords inside the resized frame).
-  if (useOverride && viewBox === null) {
+  if ((useOverride || crop) && viewBox === null) {
     viewBox = { x: 0, y: 0, width: intrinsic.width, height: intrinsic.height };
   }
   const par = parsePreserveAspectRatio(ast.attributes.preserveAspectRatio);
-  const initialTransform = computeViewBoxTransform(viewBox, size, par);
+  const initialTransform = crop
+    ? cropTransform(
+        crop,
+        size,
+        computeViewBoxTransform(viewBox, intrinsic, par),
+      )
+    : computeViewBoxTransform(viewBox, size, par);
 
   const report = createSkipReport();
 
@@ -160,7 +175,24 @@ export async function parseSvg(
     skipReport: report.build(),
     intrinsicSize: intrinsic,
     viewBox: declaredViewBox,
+    contentBounds: drawnBounds(children),
   };
+}
+
+/**
+ * A crop is a region of the intrinsic box: the viewBox is mapped into that box
+ * first (`intrinsicTransform`), then the region is carried onto the frame,
+ * uniformly scaled and centred as a viewBox is by default (`xMidYMid meet`).
+ */
+function cropTransform(
+  crop: { x: number; y: number; width: number; height: number },
+  size: { width: number; height: number },
+  intrinsicTransform: string,
+): string {
+  const scale = Math.min(size.width / crop.width, size.height / crop.height);
+  const offsetX = (size.width - crop.width * scale) / 2;
+  const offsetY = (size.height - crop.height * scale) / 2;
+  return `translate(${offsetX} ${offsetY}) scale(${scale}) translate(${-crop.x} ${-crop.y}) ${intrinsicTransform}`.trim();
 }
 
 function collectDefs(node: INode): Map<string, INode> {

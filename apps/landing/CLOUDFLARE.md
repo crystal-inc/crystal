@@ -7,10 +7,12 @@ pnpm verify:landing-deploy
 pnpm --filter=landing check:vinext
 pnpm --filter=landing build:vinext
 pnpm --filter=landing verify:cloudflare:built
-pnpm --filter=landing exec wrangler deploy --dry-run --config dist/server/wrangler.json
+pnpm --filter=landing exec cf deploy --prebuilt --dry-run
 ```
 
 These commands validate the production bundle locally. The dry run does not publish it.
+
+The Worker is configured in `cloudflare.config.ts`. The Cloudflare Vite plugin builds it into `.cloudflare/output/`, and the `cf` CLI deploys that output (`cf deploy --prebuilt`). Wrangler does not read this configuration and refuses to deploy the output.
 
 ## One-time production setup
 
@@ -18,29 +20,27 @@ Production is the `crystal-landing` Cloudflare Worker on the Custom Domain `crys
 
 1. Confirm that `crystal.design` is an active zone in the intended Cloudflare account.
 2. Confirm that the apex hostname has no conflicting CNAME. Do not remove any unrelated DNS record; migrate an existing apex record only when the landing is ready to become the origin.
-3. In D1, create a database named `crystal-waitlist` in Western Europe and copy its Database ID into `wrangler.jsonc`.
-4. Create a Cloudflare API token with Workers Scripts, Workers Routes, and D1 edit access, restricted to the account and the `crystal.design` zone.
-5. In GitHub, create the `production` environment and add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets.
-6. Merge the deployment configuration to `main`, then run **Landing CI and deployment** from `main` in GitHub Actions. After validation passes, the workflow applies D1 migrations and creates or updates the Worker. Cloudflare attaches `crystal.design`, provisions its DNS record, and issues TLS.
+3. Create a Cloudflare API token with Workers Scripts and Workers Routes edit access, restricted to the account and the `crystal.design` zone.
+4. In GitHub, create the `production` environment and add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets.
+5. Merge the deployment configuration to `main`, then run **Landing CI and deployment** from `main` in GitHub Actions. After validation passes, the workflow creates or updates the Worker. Cloudflare attaches `crystal.design`, provisions its DNS record, and issues TLS.
 
-The D1 Database ID is a non-secret resource identifier and belongs in `wrangler.jsonc`. Do not store the Cloudflare token or account ID in repository files. Pull requests build and validate without any production credentials and do not publish preview Workers.
+Do not store the Cloudflare token or account ID in repository files. Pull requests build and validate without any production credentials and do not publish preview Workers.
 
 ## Development environment
 
-Development is the `crystal-landing-dev` Worker on the Custom Domain `dev.crystal.design`, defined as `env.development` in `wrangler.jsonc`. It has its own D1 database (`crystal-waitlist-dev`) and talks to the development API at `https://dev-api.crystal.design`. Every push to `main` that touches the landing validates it and deploys it here. Production still deploys only from a manual run, so production gets a commit that has already run on development.
+Development is the `crystal-landing-dev` Worker on the Custom Domain `dev.crystal.design`, built in the `dev` mode of `cloudflare.config.ts`. It talks to the development API at `https://dev-api.crystal.design`. Every push to `main` that touches the landing validates it and deploys it here. Production still deploys only from a manual run, so production gets a commit that has already run on development.
 
-To build or check the development bundle locally, set `CLOUDFLARE_ENV=development`. The Cloudflare Vite plugin flattens that environment into `dist/server/wrangler.json`, and `verify:cloudflare:built` checks that the bundle matches the environment it names.
+To build or check the development bundle locally, run `pnpm --filter=landing build:vinext --mode dev` and `pnpm --filter=landing verify:cloudflare:built --mode dev`. The build output records the mode, so `cf deploy --prebuilt` deploys the Worker it was built for. Local `vinext dev` runs in Vite's `development` mode and uses production's settings.
 
 One-time setup:
 
-1. Create the database in Western Europe with `pnpm --filter=landing exec wrangler d1 create crystal-waitlist-dev --location weur` and put its Database ID in `env.development` in `wrangler.jsonc`. Until then, `verify:landing-deploy` rejects the placeholder ID and nothing deploys.
-2. In GitHub, create the `development` environment. Limit its deployment branches to `main` and do not require reviewers. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets; the production token works when its D1 access covers the account.
-3. After the first deploy, open **Workers & Pages → crystal-landing-dev → Settings → Variables and Secrets** and add `LANDING_API_KEY`. Use the development API's value, never production's. Leave the PostHog variables unset so development traffic stays out of analytics.
-4. In **Zero Trust → Access → Applications**, add a self-hosted application for `dev.crystal.design` with an Allow policy for emails ending in `@crystal.design` (One-time PIN login is enough). Access keeps crawlers and the public out, so the development pages need no separate noindex.
+1. In GitHub, create the `development` environment. Limit its deployment branches to `main` and do not require reviewers. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets; the production token works.
+2. After the first deploy, open **Workers & Pages → crystal-landing-dev → Settings → Variables and Secrets** and add `LANDING_API_KEY`. Use the development API's value, never production's. Leave the PostHog variables unset so development traffic stays out of analytics.
+3. In **Zero Trust → Access → Applications**, add a self-hosted application for `dev.crystal.design` with an Allow policy for emails ending in `@crystal.design` (One-time PIN login is enough). Access keeps crawlers and the public out, so the development pages need no separate noindex.
 
 ## Crystal download attribution
 
-The public backend address (`API_PUBLIC_ORIGIN`) is set in `wrangler.jsonc`.
+The public backend address (`API_PUBLIC_ORIGIN`) is set in `cloudflare.config.ts`.
 In Cloudflare, open **Workers & Pages → crystal-landing → Settings → Variables and Secrets**
 and add `LANDING_API_KEY` as a Secret. Use the same value as in
 `/etc/crystal/api.env` on OVH. The existing GitHub deployment credentials only

@@ -61,6 +61,7 @@ afterEach(() => vi.useRealTimers());
 
 function client(capture = vi.fn(async () => packet), idleMs?: number) {
   const ports: Port[] = [];
+  const retired = vi.fn();
   const measure = createGeometryWorkerClient(
     () => {
       const port = new Port();
@@ -69,8 +70,9 @@ function client(capture = vi.fn(async () => packet), idleMs?: number) {
     },
     capture,
     idleMs,
+    retired,
   );
-  return { measure, ports, capture };
+  return { measure, ports, capture, retired };
 }
 
 it('reuses one worker across documents and only acknowledged font state', async () => {
@@ -216,9 +218,9 @@ it('holds the worker for a lease, prewarms its fonts and retires when the last l
   expect(port.terminate).toHaveBeenCalledOnce();
 });
 
-it('releases an unleased worker after its idle period', async () => {
+it('releases an unleased worker, and the font state it replayed, after its idle period', async () => {
   vi.useFakeTimers();
-  const { measure, ports } = client(undefined, 1_000);
+  const { measure, ports, retired } = client(undefined, 1_000);
   const pending = measure(
     request,
     provider,
@@ -230,8 +232,10 @@ it('releases an unleased worker after its idle period', async () => {
   await pending;
   vi.advanceTimersByTime(999);
   expect(ports[0]!.terminate).not.toHaveBeenCalled();
+  expect(retired).not.toHaveBeenCalled();
   vi.advanceTimersByTime(1);
   expect(ports[0]!.terminate).toHaveBeenCalledOnce();
+  expect(retired).toHaveBeenCalledOnce();
 });
 
 it('gives up on a worker that never reports ready and starts a fresh one next time', async () => {

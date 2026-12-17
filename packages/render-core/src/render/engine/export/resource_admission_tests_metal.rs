@@ -5,7 +5,7 @@ use crate::delta::generated_layout_v2::SECTION_BIT_TEXT;
 use crate::render::engine::text_overrides::{
     export_override_job_touches_for_test, reset_export_override_job_touches_for_test,
 };
-use crate::render::{FrameType, InstantClock, RenderState, Viewport};
+use crate::render::{FrameType, InstantClock, RenderState};
 use crate::scene::paint_data::{
     AutoResize, BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle,
     Paint, Stroke, StrokeCap, StrokePosition, TextAlign, TextCase, TextDecoration, TextTruncation,
@@ -18,9 +18,7 @@ use crate::text::doc::{TextData, TextParagraph, TextSpan};
 const SLICE_ID: u32 = 90;
 
 fn state() -> Option<RenderState> {
-    let (ctx, screen) = crate::platform::metal::offscreen_pair(8, 8)?;
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
+    let mut state = crate::testing::offscreen_state(8, 8)?;
     state.pool.upsert(Shape {
         id: SLICE_ID,
         parent: ROOT_PARENT,
@@ -381,12 +379,10 @@ fn zero_budget_resumes_while_indexing_one_instances_override_records() {
 
 #[test]
 fn zero_budget_resumes_across_hidden_document_occurrences() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(8, 8) else {
+    let Some(mut state) = crate::testing::offscreen_state(8, 8) else {
         eprintln!("[skip] no system-default Metal device");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     const HIDDEN_ROOTS: u32 = (EXPORT_WALK_POPS_PER_CHUNK as u32) * 4 + 1;
     for offset in 0..HIDDEN_ROOTS {
         state.pool.upsert(Shape {

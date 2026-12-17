@@ -9,6 +9,20 @@ pub mod protocol;
 mod runtime;
 pub use runtime::RuntimeState;
 
+/// Only the embedded driver opts into in-process background input.
+pub fn background_input() -> bool {
+    std::env::var("CRYSTAL_E2E_BACKGROUND").as_deref() == Ok("1")
+}
+
+/// Puts a background run's window on screen behind the user's windows,
+/// without making it key, and lets the user's own clicks pass through it.
+/// The test's AppKit events are dispatched to the window directly.
+#[cfg(target_os = "macos")]
+pub fn order_in_behind<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    window.set_ignore_cursor_events(true)?;
+    macos::order_back(window)
+}
+
 use protocol::{
     parse_held_request, parse_request, InputCapabilities, InputError, PerformSuccess,
     ReleaseSuccess,
@@ -74,7 +88,11 @@ async fn release_all<R: Runtime>(
 
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("crystal-e2e-runtime")
+    let mut builder = Builder::new("crystal-e2e-runtime");
+    if background_input() {
+        builder = builder.js_init_script(include_str!("background-frames.js"));
+    }
+    builder
         .setup(|app, _api| {
             app.manage(macos::ExecutorRegistry::<R>::default());
             app.manage(runtime::RuntimeState::new());

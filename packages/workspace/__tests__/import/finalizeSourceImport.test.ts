@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createNode, type BaseNode } from '@repo/engine/nodes';
+import {
+  MAX_NODE_NAME_LENGTH,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { SOURCE_IMPORT_LIMITS, type SourceImportIR } from '@repo/engine/import';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
@@ -110,6 +114,27 @@ describe('finalizeSourceImport', () => {
     const added = doc.getPages().find((page) => page.name === 'Two')!;
     expect(added.sceneGraph.getNode('img-2')).toBeDefined();
     expect([...result.rootIdsByPage.keys()]).toEqual([untouched.id, added.id]);
+  });
+
+  it('cuts an imported layer name to the limit and counts a warning', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'finalize-long-name',
+    });
+    const page = doc.getPages()[0]!;
+    const ir = validIR(['img-1', 'img-2']);
+    const nodes = ir.pages[0]!.nodes as BaseNode[];
+    nodes[0]!.name = 'n'.repeat(MAX_NODE_NAME_LENGTH + 50);
+
+    const result = await finalizeSourceImport(doc, ir, { label: 'Import' });
+
+    expect(page.sceneGraph.getNode('img-1')?.name).toBe(
+      'n'.repeat(MAX_NODE_NAME_LENGTH),
+    );
+    expect(page.sceneGraph.getNode('img-2')?.name).toBe('Hero');
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ nodeId: 'img-1', feature: 'Layer name' }),
+    ]);
+    await doc.destroy();
   });
 
   it('skips staging an asset hash already present in the registry (dedup)', async () => {

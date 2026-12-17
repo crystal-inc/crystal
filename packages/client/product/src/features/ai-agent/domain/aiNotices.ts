@@ -529,6 +529,7 @@ function agentToolRunningLabel({
     case 'read':
       return subject ? `Reading: ${subject}` : 'Reading page';
     case 'find_context':
+    case 'grep':
       return 'Searching canvas';
     case 'inspect':
       return 'Inspecting canvas';
@@ -681,7 +682,7 @@ export const AGENT_TURN_ACTION_LABELS = {
   zoomToFrame: AGENT_ZOOM_FRAME_LABEL,
 } as const;
 
-export const AGENT_SESSION_UNTITLED = 'New conversation';
+export const AGENT_SESSION_UNTITLED = 'Untitled';
 export const AGENT_LOOK_IMAGE_ALT = 'Design preview';
 
 export const AGENT_RETRY_CONTEXT_UNAVAILABLE =

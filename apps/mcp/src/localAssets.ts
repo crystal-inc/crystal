@@ -9,6 +9,7 @@ import {
 import {
   LOCAL_ASSET_EXTENSIONS,
   LOCAL_ASSET_LIMITS,
+  LOCAL_ASSET_UNREAD_FIELD,
   type LocalAssetFile,
   type LocalAssetMediaType,
 } from '@repo/api-contracts/mcp-host/local-assets';
@@ -67,7 +68,7 @@ export function sniffAssetType(bytes: Uint8Array): LocalAssetMediaType | null {
     .decode(bytes.subarray(0, 4096))
     .replace(/^﻿/, '');
   const prolog =
-    /^\s*(?:<\?xml[^>]*\?>\s*|<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i;
+    /^\s*(?:<\?xml[^>]*\?>\s*|<!--(?:[^-]|-(?!->))*-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i;
   if (prolog.test(head)) return 'image/svg+xml';
   return null;
 }
@@ -78,6 +79,18 @@ const family = (type: LocalAssetMediaType) =>
     : type.startsWith('font/')
       ? 'font'
       : 'raster';
+
+const missing = (path: string, what: string) =>
+  `No ${what} at ${path}. Check the path (list its folder to find the name), then send this op again.`;
+
+/**
+ * The folder rule is a safety boundary, kept as it is: the message says what
+ * the agent can do within it.
+ */
+const outsideRoots = (path: string, roots: readonly string[]) =>
+  roots.length
+    ? `${path} is outside the folders this agent may read (${roots.join(', ')}). Write or copy the file into one of them and give that path, or give a url.`
+    : `${path} cannot be read: this agent's app shares no folder with Crystal. Give a url instead.`;
 
 /** Whether `path` lies in `root` (both real paths). */
 const inside = (root: string, path: string) => {
@@ -168,11 +181,9 @@ async function readNamedFile(
   budget: Budget,
 ): Promise<LocalAssetFile> {
   const real = await realpath(path).catch(() => null);
-  if (!real) throw new McpToolError(`No file at ${path}.`);
+  if (!real) throw new McpToolError(missing(path, 'file'));
   if (!roots.some((root) => inside(root, real)))
-    throw new McpToolError(
-      `${path} is outside the folders this agent may read (${roots.join(', ') || 'none'}). Move the file into the project, or use url.`,
-    );
+    throw new McpToolError(outsideRoots(path, roots));
   const declared = LOCAL_ASSET_EXTENSIONS[extname(real).toLowerCase()];
   if (!declared)
     throw new McpToolError(
@@ -226,11 +237,9 @@ async function readPath(
   const roots = await realRoots(policy, signal);
   signal.throwIfAborted();
   const real = await realpath(path).catch(() => null);
-  if (!real) throw new McpToolError(`No file or folder at ${path}.`);
+  if (!real) throw new McpToolError(missing(path, 'file or folder'));
   if (!roots.some((root) => inside(root, real)))
-    throw new McpToolError(
-      `${path} is outside the folders this agent may read (${roots.join(', ') || 'none'}). Move the file into the project, or use url.`,
-    );
+    throw new McpToolError(outsideRoots(path, roots));
   if ((await stat(real)).isDirectory()) return readFolder(real, roots, budget);
   return [await readNamedFile(path, roots, budget)];
 }
@@ -294,12 +303,18 @@ async function readUrl(
  * `files`, so the design tools (which may run on a server) get the bytes
  * rather than a location they cannot reach. Any other call, and an op that
  * already carries files, passes through as it is.
+ *
+ * An op that cannot be read (no such file, outside the roots, not an asset, a
+ * failed download, past the call's budget) refuses the whole call, unless
+ * `unreadOps` says the tools take {@link LOCAL_ASSET_UNREAD_FIELD}: the op then
+ * carries why instead of `files`, and the tools skip that op alone.
  */
 export async function readLocalAssets(
   name: string,
   input: JsonObject,
   policy: LocalAssetPolicy,
   signal: AbortSignal,
+  options: Readonly<{ unreadOps?: boolean }> = {},
 ): Promise<JsonObject> {
   if (name !== 'edit' || !Array.isArray(input.ops)) return input;
   const wanted = input.ops.some(
@@ -323,11 +338,56 @@ export async function readLocalAssets(
       continue;
     }
     signal.throwIfAborted();
-    const files =
-      typeof op.path === 'string'
-        ? await readPath(op.path, policy, budget, signal)
-        : await readUrl(op.url as string, policy, budget, signal);
-    ops.push({ ...op, files: files as unknown as JsonObject[] });
+    const charged = budget.bytes;
+    try {
+      const files =
+        typeof op.path === 'string'
+          ? await readPath(op.path, policy, budget, signal)
+          : await readUrl(op.url as string, policy, budget, signal);
+      ops.push({ ...op, files: files as unknown as JsonObject[] });
+    } catch (error) {
+      if (!options.unreadOps || !(error instanceof McpToolError)) throw error;
+      signal.throwIfAborted();
+      // A folder read part-way charged files the call no longer carries.
+      budget.bytes = charged;
+      ops.push({
+        ...op,
+        [LOCAL_ASSET_UNREAD_FIELD]: error.message.slice(0, 2000),
+      });
+    }
   }
   return { ...input, ops };
+}
+
+/**
+ * Whether a tool catalog's `edit` takes an asset op that could not be read
+ * (its schema declares {@link LOCAL_ASSET_UNREAD_FIELD} on that op), so one
+ * unreadable file skips its op rather than refusing the whole call.
+ */
+export function editTakesUnreadAssets(
+  tools: readonly { name: string; inputSchema: unknown }[],
+): boolean {
+  const edit = tools.find((tool) => tool.name === 'edit');
+  if (!edit) return false;
+  const declares = (schema: unknown, depth: number): boolean => {
+    if (typeof schema !== 'object' || schema === null || depth > 8)
+      return false;
+    const node = schema as Record<string, unknown>;
+    const properties = node.properties as Record<string, unknown> | undefined;
+    const op = properties?.op as Record<string, unknown> | undefined;
+    if (
+      op &&
+      (op.const === 'asset' ||
+        (Array.isArray(op.enum) &&
+          op.enum.length === 1 &&
+          op.enum[0] === 'asset'))
+    )
+      return properties![LOCAL_ASSET_UNREAD_FIELD] !== undefined;
+    return Object.values(node).some((value) =>
+      Array.isArray(value)
+        ? value.some((item) => declares(item, depth + 1))
+        : declares(value, depth + 1),
+    );
+  };
+  return declares(edit.inputSchema, 0);
 }

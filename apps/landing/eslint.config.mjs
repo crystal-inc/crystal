@@ -4,7 +4,7 @@ import globals from 'globals';
 
 export default defineConfig([
   ...nextJsConfig,
-  globalIgnores(['dist/**']),
+  globalIgnores(['dist/**', '.cloudflare/**']),
   {
     // Run by node, not turbo, and drive a browser page: both sets of globals.
     files: ['scripts/**', 'scenes/**/*.{mjs,jsx}'],

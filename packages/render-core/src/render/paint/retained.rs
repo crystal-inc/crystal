@@ -32,7 +32,8 @@ struct PassKey {
     path_area: u32,
     shadows: bool,
     fast: bool,
-    guides: bool,
+    slice_guides: bool,
+    component_set_outlines: bool,
 }
 impl PassKey {
     fn new(pass: &PaintPass) -> Self {
@@ -42,7 +43,8 @@ impl PassKey {
             path_area: pass.path_simplify_area.to_bits(),
             shadows: pass.show_shadows,
             fast: pass.fast_mode,
-            guides: pass.paint_slice_guides,
+            slice_guides: pass.paint_slice_guides,
+            component_set_outlines: pass.paint_component_set_outlines,
         }
     }
 }
@@ -733,6 +735,7 @@ impl Program {
                 scope.shadows_visible,
                 scope.fused_blur,
                 Matrix::new_identity(),
+                None,
             )
         });
         let picture = recorder.finish_recording_as_picture(None)?;
@@ -877,6 +880,7 @@ impl Program {
                             scope.shadows_visible,
                             scope.fused_blur,
                             world,
+                            None,
                         );
                     }
                 }
@@ -1027,6 +1031,10 @@ mod tests {
             show_shadows: true,
             screen_scale: 1.0,
             paint_slice_guides: false,
+            paint_component_set_outlines: false,
+            component_set_outline_trace: None,
+            guide_backdrop: None,
+            backdrop_capture: None,
             images: &crate::render::images::EmptyImageProvider,
             instances: &crate::render::instances::EmptyInstanceProvider,
             relevant: None,

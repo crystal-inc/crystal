@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { createNode, type BaseNode } from '@repo/engine/nodes';
+import {
+  MAX_NODE_NAME_LENGTH,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import type { SourceImportIR } from '@repo/engine/import';
 import { computeImageHash } from '@repo/shared';
@@ -136,6 +140,24 @@ describe('placeholder import', () => {
       y: 40,
     });
     expect(graph.getNode(frame!)).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('cuts a layer name past the limit as it writes', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const source = ir();
+    const nodes = source.pages[0]!.nodes as BaseNode[];
+    nodes.find((node) => node.id === 'rect-0-0')!.name = 'n'.repeat(
+      MAX_NODE_NAME_LENGTH + 1,
+    );
+
+    await job.place(source, slices());
+    await job.write(slices(), { hidden: true });
+
+    expect(graph.getNode('rect-0-0')!.name).toBe(
+      'n'.repeat(MAX_NODE_NAME_LENGTH),
+    );
     await doc.destroy();
   });
 

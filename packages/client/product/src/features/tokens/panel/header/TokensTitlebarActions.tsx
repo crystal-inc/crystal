@@ -17,7 +17,7 @@ export function TokensTitlebarActions({
       {onPinToCanvas ? (
         <Tooltip label='Pin to canvas'>
           <ToolIconButton
-            className='h-5 w-5 rounded-md hover:bg-app-control-hover'
+            className='h-5 w-5 rounded-md text-app-label-muted hover:bg-app-control-hover'
             showIndicator={false}
             icon={<Pin aria-hidden='true' size={14} strokeWidth={1.5} />}
             aria-label='Pin to canvas'

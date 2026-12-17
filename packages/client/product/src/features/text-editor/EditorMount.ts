@@ -45,6 +45,10 @@ import {
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
+import {
+  FIRST_PARAGRAPH_CSS,
+  paragraphSpacingDecorationPlugin,
+} from './paragraphSpacingDecoration';
 import type { UndoEventSource } from '@repo/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import {
@@ -280,7 +284,7 @@ function plainTextPasteSlice(state: EditorState, text: string): Slice {
 }
 
 // Inject CSS once per document for the PM contenteditable inside the editor
-// overlay. Three rules:
+// overlay. Three rules (plus the first paragraph's zero gap):
 //   1. Suppress the browser's native `::selection` paint and `caretColor`:
 //      `selectionDecorationPlugin` renders both selection band and caret as
 //      DOM overlays; the natives would double-paint with browser defaults.
@@ -302,6 +306,8 @@ function injectPMStyles(): void {
   const style = document.createElement('style');
   style.textContent =
     `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
+    // Nothing is painted above the first paragraph (`paragraphSpacingDecoration`).
+    FIRST_PARAGRAPH_CSS +
     `.crystal-text-selection{` +
     `background-color:var(--selection);` +
     `opacity:0.35;` +
@@ -391,6 +397,7 @@ export function mountTextEditor(
     ySyncPlugin(fragment),
     ...(undoManager ? [yUndoBridge(undoManager)] : []),
     selectionDecorationPlugin(selectionContext),
+    paragraphSpacingDecorationPlugin(),
     // Navigation keymap sits BEFORE `buildTextKeymap` (which trails in
     // `keymap(baseKeymap)`) so engine-driven ArrowUp/Down/Home/End win over
     // PM's DOM-driven defaults. PM tries plugins in array order; the first

@@ -1,8 +1,7 @@
 import type { KeyboardEvent } from 'react';
-import { isInputOwnedEvent } from '@repo/shared';
+import { isInputOwnedEvent, isKey } from '@repo/shared';
 import type { FlexAlignment, FlexDirection } from '@repo/engine/layout';
 import { isMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
-import { isKey } from '@/shared/utils/keyboard';
 
 type Position = 'start' | 'center' | 'end';
 const POSITIONS: Position[] = ['start', 'center', 'end'];

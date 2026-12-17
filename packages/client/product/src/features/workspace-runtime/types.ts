@@ -5,6 +5,7 @@ import type {
   WorkspaceOrigin,
 } from '@repo/workspace';
 import type { WorkspaceStorageBinding } from '@repo/workspace/persistence';
+import type { LocalAgentHost } from '@/platform';
 import type { WorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import type {
   DocumentLifecycle,
@@ -33,6 +34,12 @@ export interface WorkspaceDocumentService {
   readonly hostedLifecycle: DocumentLifecycle;
   /** Ends with the account the service was made for. */
   readonly lifetime?: AbortSignal;
+  /**
+   * The on-device agent host the documents it opens are offered to, when the shell runs one.
+   * A document made outside this service that the agent must reach registers on this same
+   * host: the host has one editor-request handler, so a second host would take it over.
+   */
+  readonly localAgent?: LocalAgentHost;
   captureHosted(ref: WorkspaceRef): HostedWorkspaceConfiguration;
 }
 

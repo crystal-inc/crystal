@@ -2,7 +2,12 @@ import { NODE_TYPES } from '../../src/nodes/typeConfig/nodeDefinitions';
 import type { NodeType } from '../../src/nodes/types';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
-import { createNode } from '../../src/nodes/factory';
+import {
+  createImageNode,
+  createInstanceNode,
+  createNode,
+} from '../../src/nodes/factory';
+import { getWorldTransform } from '../../src/geometry/worldTransform';
 import { insertAtWorldPoint } from '../../src/operations/insertAtWorldPoint';
 
 describe('insertAtWorldPoint', () => {
@@ -120,6 +125,62 @@ describe('insertAtWorldPoint', () => {
     // World (100, 200) inside frame at (50, 60) → local (50, 140).
     expect(node.components.transform.x).toBe(50);
     expect(node.components.transform.y).toBe(140);
+  });
+
+  it('inserts into a nested frame up to the exact boundary of its rotated parent clip', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 90 },
+      children: { clipContent: true },
+    });
+    const inner = createNode('frame', {
+      transform: { x: 180, y: 50, width: 50, height: 100, rotation: 0 },
+    });
+    graph.addNode(outer);
+    graph.addNode(inner, outer.id);
+
+    const boundary = createNode('rect');
+    const clipped = createNode('rect');
+    insertAtWorldPoint(graph, boundary, 225, 300);
+    insertAtWorldPoint(graph, clipped, 225, 301);
+
+    expect(graph.getParent(boundary.id)?.id).toBe(inner.id);
+    expect(graph.getParent(clipped.id)).toBeNull();
+  });
+
+  it('keeps the border of a nested rotated frame inside the insertion target', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = (rotation: number) =>
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation },
+        children: { clipContent: false },
+      });
+    const outer = frame(-170);
+    const middle = frame(-155);
+    const inner = frame(325);
+    graph.addNode(outer);
+    graph.addNode(middle, outer.id);
+    graph.addNode(inner, middle.id);
+
+    const interior = insertAtWorldPoint(
+      graph,
+      createNode('rect'),
+      99.999999,
+      50,
+    );
+    const edge = insertAtWorldPoint(graph, createNode('rect'), 100, 50);
+    const corner = insertAtWorldPoint(graph, createNode('rect'), 100, 100);
+    const exterior = insertAtWorldPoint(
+      graph,
+      createNode('rect'),
+      100.000001,
+      50,
+    );
+
+    expect(graph.getParent(interior)?.id).toBe(inner.id);
+    expect(graph.getParent(edge)?.id).toBe(inner.id);
+    expect(graph.getParent(corner)?.id).toBe(inner.id);
+    expect(graph.getParent(exterior)?.id).toBe(middle.id);
   });
 
   it('passes the candidate frame to the predicate and falls back to root when rejected', () => {
@@ -313,5 +374,66 @@ describe('insertAtWorldPoint', () => {
 
     // Rect stays at root, not absorbed.
     expect(graph.getParent(rect.id)).toBeNull();
+  });
+
+  describe('uses the canvas insertion rule', () => {
+    const image = () => createImageNode('blob:a', 40, 20, 50, 50, 40);
+
+    it('never drops an image inside a component instance', () => {
+      const graph = createStandaloneSceneGraph();
+      const instance = createInstanceNode({
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        componentSetId: 'set',
+        variantId: 'variant',
+      });
+      graph.addNode(instance);
+
+      const node = image();
+      insertAtWorldPoint(graph, node, 30, 40);
+
+      expect(graph.getParent(node.id)).toBeNull();
+    });
+
+    it('never pastes into a locked frame, as drawing there would not', () => {
+      const graph = createStandaloneSceneGraph();
+      const outer = createNode('frame', {
+        transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+      });
+      graph.addNode(outer);
+      const locked = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      locked.components.appearance = {
+        ...locked.components.appearance,
+        locked: true,
+      };
+      graph.addNode(locked, outer.id);
+
+      const node = image();
+      insertAtWorldPoint(graph, node, 30, 40);
+
+      expect(graph.getParent(node.id)?.id).toBe(outer.id);
+    });
+
+    it('lands a drop on a rotated frame under the cursor in its local space', () => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createNode('frame', {
+        transform: { x: 100, y: 100, width: 200, height: 200, rotation: 45 },
+      });
+      graph.addNode(frame);
+
+      // Off the frame's centre, where adding the parent offset goes wrong.
+      // The graph stores whole-pixel local positions, hence the 0.5 slack.
+      const cursor = { x: 240, y: 200 };
+      const node = createImageNode('blob:a', 40, 20, cursor.x, cursor.y, 40);
+      const { x, y } = node.components.transform;
+      insertAtWorldPoint(graph, node, x, y);
+
+      expect(graph.getParent(node.id)?.id).toBe(frame.id);
+      const world = getWorldTransform(graph, node.id);
+      const { width, height } = node.components.transform;
+      expect(world.x + width / 2).toBeCloseTo(cursor.x, 0);
+      expect(world.y + height / 2).toBeCloseTo(cursor.y, 0);
+    });
   });
 });
