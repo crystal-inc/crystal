@@ -200,6 +200,54 @@ describe('differential harness sanity', () => {
     }
   });
 
+  it('recognises a consumed entry when the oracle skips past it to an empty stack', async () => {
+    const { yjs, history } = await createWorlds();
+    try {
+      const steps: readonly Action[] = [
+        { kind: 'remote', edit: { kind: 'editFill', target: 'n3', color: 1 } },
+        { kind: 'local', edit: { kind: 'editFill', target: 'n3', color: 2 } },
+        { kind: 'pull' },
+        { kind: 'undo' },
+      ];
+      for (const [index, step] of steps.entries()) {
+        vi.setSystemTime(1_000_000 + (index + 1) * 10);
+        const { ruleDifference } = await runInBoth(
+          yjs,
+          history,
+          step,
+          index + 1,
+        );
+        expect(yjs.yjsDefect.current).toBeNull();
+        const context = `after action ${index}: ${step.kind}`;
+        expect(documentState(history.local), context).toEqual(
+          documentState(yjs.local),
+        );
+        if (step.kind !== 'undo') {
+          expect(ruleDifference, context).toBe(false);
+          continue;
+        }
+        // The peer's newer fill replaced the local one. History consumes that
+        // entry as its own step (redo gives it back); the oracle drops it and,
+        // with nothing older to reach, empties its stack.
+        expect(ruleDifference, context).toBe(true);
+        expect(historyState(history.local), context).toEqual({
+          undo: 0,
+          canRedo: true,
+          undoLabel: undefined,
+          redoLabel: 'editFill',
+        });
+        expect(historyState(yjs.local), context).toEqual({
+          undo: 0,
+          canRedo: false,
+          undoLabel: undefined,
+          redoLabel: undefined,
+        });
+      }
+    } finally {
+      await destroyWorlds(yjs, history);
+    }
+  });
+
   it('runs both histories on the same clock (coalescing follows it)', async () => {
     const { yjs, history } = await createWorlds();
     try {
