@@ -1037,17 +1037,26 @@ struct LabelTextMetrics {
     ink: skia_safe::Rect,
 }
 
+/// The pass draws with the font's default (hinted) settings, so the advance and
+/// metrics are those. The ink box is the union of the hinted glyphs and their
+/// unhinted outlines: a scaler that hints (FreeType: Linux and the browser)
+/// hints an axis-aligned label but draws a TURNED one from the outline, whose
+/// edges can lie a fraction of a pixel outside the hinted box. On a scaler that
+/// does not hint (CoreText) the two boxes are the same.
 fn measure_label_text(text: &str, font_px: f32) -> LabelTextMetrics {
     let fonts = FontStore::with_bundled();
     let typeface = fonts.inter_typeface().expect("bundled Inter").clone();
     let font = skia_safe::Font::from_typeface(typeface, font_px);
     let (_, metrics) = font.metrics();
-    let (advance, ink) = font.measure_str(text, None);
+    let (advance, hinted) = font.measure_str(text, None);
+    let mut outline_font = font.clone();
+    outline_font.set_hinting(skia_safe::FontHinting::None);
+    let (_, outline) = outline_font.measure_str(text, None);
     LabelTextMetrics {
         advance,
         ascent: metrics.ascent,
         descent: metrics.descent,
-        ink,
+        ink: skia_safe::Rect::join2(hinted, outline),
     }
 }
 

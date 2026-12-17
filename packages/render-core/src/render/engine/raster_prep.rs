@@ -956,8 +956,15 @@ mod tests {
         assert!(decode(&fine).is_some());
     }
 
+    /// Premultiplied RGBA8, whatever the platform's native (N32) byte order:
+    /// the assertions read `px[0]` as red.
     fn pixels(image: &Image) -> Vec<u8> {
-        let info = ImageInfo::new_n32_premul((image.width(), image.height()), None);
+        let info = ImageInfo::new(
+            (image.width(), image.height()),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Premul,
+            None,
+        );
         let mut out = vec![0u8; (image.width() * image.height() * 4) as usize];
         assert!(image.read_pixels(
             &info,
