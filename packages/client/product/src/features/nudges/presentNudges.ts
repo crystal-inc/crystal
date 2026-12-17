@@ -39,6 +39,8 @@ export function presentNudges(
 ): () => void {
   let active = true;
   let notice: ToastHandle | undefined;
+  // Undoes the open toast's show when the app takes it down before the reader answers it.
+  let withdraw: (() => void) | undefined;
   let cancelWait: (() => void) | null = null;
   const due = () => {
     const context = { usage: readUsageMilestones(), now: deps.now() };
@@ -60,17 +62,25 @@ export function presentNudges(
   const show = () => {
     const nudge = active ? due() : undefined;
     if (!nudge) return;
-    const shown = afterShown(readNudgeState(nudge.id));
+    const before = readNudgeState(nudge.id);
+    const shown = afterShown(before);
     writeNudgeState(nudge.id, shown);
     let acted = false;
+    withdraw = () => {
+      if (!acted) writeNudgeState(nudge.id, before);
+    };
     notice = notify(nudgeMessage(nudge, shown.shown), {
       durationMs: 0,
       placement: 'app',
       dismissible: true,
+      ...(nudge.title ? { title: nudge.title } : {}),
+      ...(nudge.medal ? { medal: nudge.medal } : {}),
       button: {
         text: nudge.action.text,
-        ...(nudge.action.icon ? { icon: nudge.action.icon } : {}),
-        variant: 'primary',
+        ...(nudge.action.icon
+          ? { icon: nudge.action.icon, iconWithText: true }
+          : {}),
+        variant: nudge.action.variant ?? 'primary',
         action: () => {
           acted = true;
           writeNudgeState(nudge.id, afterActed(readNudgeState(nudge.id)));
@@ -79,6 +89,7 @@ export function presentNudges(
       },
       onDismiss: () => {
         notice = undefined;
+        withdraw = undefined;
         // Signing out tears the toast down too; only the reader's close schedules a reminder.
         if (!active) return;
         if (!acted)
@@ -98,6 +109,7 @@ export function presentNudges(
     unsubscribe();
     window.clearInterval(timer);
     cancelWait?.();
+    withdraw?.();
     notice?.dismiss();
   };
 }
