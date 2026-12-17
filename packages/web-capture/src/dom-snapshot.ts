@@ -1085,17 +1085,30 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     elements.push(element);
     return layers.length - 1;
   };
+  const paintsBox = (cs: CSSStyleDeclaration) =>
+    (cs.backgroundImage !== '' && cs.backgroundImage !== 'none') ||
+    !/^(transparent|rgba\([^)]*,\s*0\))$/.test(cs.backgroundColor) ||
+    ['Top', 'Right', 'Bottom', 'Left'].some(
+      (side) =>
+        parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) >
+          0 &&
+        cs.getPropertyValue(`border-${side.toLowerCase()}-style`) !== 'none',
+    ) ||
+    (cs.boxShadow !== '' && cs.boxShadow !== 'none');
   const pseudo = (el: Element, which: 'before' | 'after') => {
     const cs = getComputedStyle(el, `::${which}`);
     if (
       !cs.content ||
-      ['none', 'normal', '""', "''"].includes(cs.content) ||
+      ['none', 'normal'].includes(cs.content) ||
       cs.display === 'none'
     )
       return false;
     // Quoted generated text is measurable after materialization. CSS escapes are decoded here.
     const quoted = cs.content.match(/^(["'])([\s\S]*)\1$/);
     if (!quoted) return false;
+    // An EMPTY generated box is captured only when it paints something of its own: a decorative layer (a photo
+    // behind a panel, a scrim, a rule) is part of the picture; an empty clearfix or spacer is not.
+    if (quoted[2] === '' && !paintsBox(cs)) return false;
     const node = document.createElement('span');
     // Keep every computed declaration, including registered custom properties,
     // while crossing the browser's style-mutation boundary only once. Design
@@ -1728,7 +1741,19 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           layer.rasterReason = `${node.tagName.toLowerCase()} imported as pixels`;
           terminal = true;
         }
-        if (
+        // A TEXT FIELD IS ITS BOX AND ITS TEXT. The browser paints a field's text itself (its value, or the
+        // placeholder while it is empty), so the page holds no text node for it; that text is read from the field
+        // and drawn as a text layer inside the field's padding, in the field's own style (the placeholder in its
+        // `::placeholder` style), a password as the dots the browser shows. A control the system draws (a
+        // checkbox, a radio button, a slider, the arrow of a select) is still imported as pixels.
+        const textField =
+          node instanceof HTMLTextAreaElement ||
+          (node instanceof HTMLInputElement &&
+            /^(text|email|password|search|tel|url|number)$/.test(node.type));
+        if (textField) {
+          layer.clipsContent = true;
+          terminal = true;
+        } else if (
           node instanceof HTMLInputElement ||
           node instanceof HTMLTextAreaElement ||
           node instanceof HTMLSelectElement
@@ -1738,6 +1763,52 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           terminal = true;
         }
         nextParent = add(layer, node);
+        if (textField) {
+          const field = node as HTMLInputElement | HTMLTextAreaElement;
+          const value = field.value;
+          const characters = value
+            ? field instanceof HTMLInputElement && field.type === 'password'
+              ? '\u2022'.repeat([...value].length)
+              : value
+            : field.placeholder;
+          if (characters) {
+            const style = value ? cs : getComputedStyle(field, '::placeholder');
+            const left = px(cs.borderLeftWidth) + px(cs.paddingLeft);
+            const top = px(cs.borderTopWidth) + px(cs.paddingTop);
+            const width =
+              layer.rect.width -
+              left -
+              px(cs.borderRightWidth) -
+              px(cs.paddingRight);
+            const height =
+              layer.rect.height -
+              top -
+              px(cs.borderBottomWidth) -
+              px(cs.paddingBottom);
+            const line = px(style.lineHeight) || px(style.fontSize) * 1.2;
+            // a single-line field centres its line in the space it has; a text area starts at the top
+            const y =
+              field instanceof HTMLInputElement
+                ? layer.rect.y + top + (height - line) / 2
+                : layer.rect.y + top;
+            addTextLayer(
+              field,
+              style,
+              nextParent,
+              {
+                x: layer.rect.x + left,
+                y,
+                width: Math.max(0, width),
+                height:
+                  field instanceof HTMLInputElement
+                    ? line
+                    : Math.max(0, height),
+              },
+              characters,
+              textSourceId(field),
+            );
+          }
+        }
         if (options.rootKey && node === captureRoot) rootLayer = nextParent;
       }
       if (!terminal) {
