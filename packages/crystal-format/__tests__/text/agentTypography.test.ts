@@ -140,6 +140,17 @@ describe('agent dialect: typography values', () => {
     ]);
   });
 
+  it('refuses a long run of digits that is not a number without stalling', () => {
+    // Each pattern reads a run of digits one way only: an ambiguous split took
+    // over a second to refuse 30,000 zeros and grows with the square.
+    const digits = `${'0'.repeat(100_000)}x`;
+    const result = read(
+      `<Text id="t" ${box}><span weight='${digits}' lineHeight='${digits}'>a</span></Text>`,
+      'lenient',
+    );
+    expect(result.diagnostics.map((d) => d.got)).toEqual([digits, digits]);
+  });
+
   it('refuses a font that conflicts with an attribute beside it', () => {
     const result = read(
       `<Text id="t" ${box}><span font='16px Inter' size={18}>a</span></Text>`,
