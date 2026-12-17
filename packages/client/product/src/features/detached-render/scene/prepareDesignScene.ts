@@ -6,7 +6,7 @@ import type { UsedFontUsage } from '@repo/engine/nodes';
 import type { ProgramRegistry } from '@repo/engine/programs';
 import { filterToTopLevel, type SceneGraph } from '@repo/engine/scene';
 import {
-  rootPaintsNothing,
+  partitionRasterRoots,
   subtreeIds,
   readSceneImage,
 } from '@repo/design-render/rasterScene';
@@ -144,10 +144,10 @@ export async function prepareDesignScene(
     byteCount: fontBytes,
   });
   deps.trace('collect-fonts');
-  const unpaintedRoots = scene.roots.filter((id) =>
-    rootPaintsNothing(graph, id),
+  const { paintedRoots, unpaintedRoots } = partitionRasterRoots(
+    graph,
+    scene.roots,
   );
-  const paintedRoots = scene.roots.filter((id) => !unpaintedRoots.includes(id));
   if (paintedRoots.length === 0)
     return {
       ok: false,

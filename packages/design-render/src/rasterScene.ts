@@ -471,6 +471,20 @@ function cropShare(
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
+/** Keep the caller's order, including explicitly selected descendants. */
+export function partitionRasterRoots(
+  graph: SceneGraph,
+  roots: readonly string[],
+) {
+  const paintedRoots: string[] = [];
+  const unpaintedRoots: string[] = [];
+  for (const id of roots) {
+    if (rootPaintsNothing(graph, id)) unpaintedRoots.push(id);
+    else paintedRoots.push(id);
+  }
+  return { paintedRoots, unpaintedRoots };
+}
+
 /**
  * True when nothing in `rootId`'s subtree can put a pixel down: every node is invisible, or has
  * no area AND no stroke reaching outside its box AND no effect reach AND no text. Such a root has

@@ -4,6 +4,7 @@ import {
   buildRasterScene,
   sceneImageKeys,
   paintedSceneNodes,
+  partitionRasterRoots,
 } from '../src/rasterScene';
 
 it('materializes only the selected frame instead of unrelated page roots and their resources', async () => {
@@ -31,6 +32,36 @@ it('materializes only the selected frame instead of unrelated page roots and the
       'photo',
     ]);
     expect(sceneImageKeys(built.scene.graph)).toEqual(['selected-image']);
+  } finally {
+    await built.scene.dispose();
+  }
+});
+
+it('partitions named roots in order without losing a selected descendant', async () => {
+  const parsed = parse(
+    `<Crystal><Page id="p"><Frame id="parent" w={100} h={50}>
+    <Rect id="empty" w={0} h={0}/><Rect id="child" w={30} h={30}/>
+  </Frame><Rect id="other" w={0} h={0}/></Page></Crystal>`,
+    { mode: 'strict' },
+  );
+  const built = await buildRasterScene(parsed.doc, {
+    pageId: 'p',
+    rootIds: ['parent', 'child', 'other', 'empty'],
+    maxNodes: 4,
+  });
+  if (!built.ok) throw new Error(built.detail);
+  try {
+    expect(
+      partitionRasterRoots(built.scene.graph, [
+        'other',
+        'parent',
+        'empty',
+        'child',
+      ]),
+    ).toEqual({
+      paintedRoots: ['parent', 'child'],
+      unpaintedRoots: ['other', 'empty'],
+    });
   } finally {
     await built.scene.dispose();
   }
