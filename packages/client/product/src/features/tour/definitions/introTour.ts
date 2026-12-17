@@ -3,7 +3,8 @@ import { useDocumentQuery } from '../core/useDocumentQuery';
 import type { TourDefinition } from '../core/tour.types';
 
 const AGENTS_BUTTON = '[data-tour-anchor="agents"]';
-const NEW_CHAT_BUTTON = '[data-tour-anchor="new-chat"]';
+// Only an enabled button: with no model to chat with, the step waits rather than dead-ends.
+const NEW_CHAT_BUTTON = '[data-tour-anchor="new-chat"]:not(:disabled)';
 const CHAT_PROMPT = '[aria-label="Chat"] section[aria-label="AI prompt"]';
 
 const agentsOpen = (): boolean =>

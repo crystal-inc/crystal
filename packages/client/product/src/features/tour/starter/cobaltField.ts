@@ -1,3 +1,5 @@
+import { knobColor, programFill } from './programKit';
+
 /**
  * The welcome canvas's background: Crystal's cobalt fog with film grain. It drifts on its own and
  * smudges under the pointer like wet paint, settling back after it passes.
@@ -8,33 +10,26 @@ export const COBALT_FIELD_ID = 'cobalt-field';
 /** Largest smudge the state buffer holds, in element units: 8 bits per axis. */
 const MAX_SMUDGE = 220;
 
-function color(hex: string): number[] {
-  const value = Number.parseInt(hex.slice(1), 16);
-  const channel = (shift: number) =>
-    Math.round((((value >> shift) & 255) / 255) * 1000) / 1000;
-  return [channel(16), channel(8), channel(0), 1];
-}
-
 const INPUTS = [
   {
     name: 'deep',
     label: 'Shadow',
     type: 'color',
-    default: color('#101B6B'),
+    default: knobColor('#101B6B'),
     group: 'Colours',
   },
   {
     name: 'cobalt',
     label: 'Cobalt',
     type: 'color',
-    default: color('#2A3BD6'),
+    default: knobColor('#2A3BD6'),
     group: 'Colours',
   },
   {
     name: 'mist',
     label: 'Light',
     type: 'color',
-    default: color('#B3BCF4'),
+    default: knobColor('#B3BCF4'),
     group: 'Colours',
   },
   {
@@ -232,13 +227,7 @@ export const COBALT_FIELD_PROGRAM = `<Program id="${COBALT_FIELD_ID}" name="Coba
     <Pass resolutionScale={0.5}>${PASS}</Pass>
   </Program>`;
 
-/** A fill item drawing the field, with some knobs tuned for this use. */
+/** A fill drawing the field, with some knobs tuned for this use. */
 export function cobaltFieldFill(inputs: Record<string, number> = {}): string {
-  return JSON.stringify([
-    {
-      paint: { type: 'program', programId: COBALT_FIELD_ID, inputs },
-      opacity: 1,
-      visible: true,
-    },
-  ]);
+  return programFill(COBALT_FIELD_ID, inputs);
 }

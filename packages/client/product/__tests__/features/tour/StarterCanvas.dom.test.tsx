@@ -1,8 +1,10 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
+import type { ReactNode } from 'react';
 import {
   StarterCanvas,
+  useAbandonStarterCanvas,
   useOpeningStarterCanvas,
 } from '@/features/tour/starter/StarterCanvas';
 import {
@@ -19,9 +21,27 @@ import {
 const welcome = vi.hoisted(() => ({
   prepare: vi.fn<() => Promise<File>>(),
   importFile: vi.fn<(file: File) => Promise<string | null>>(),
+  trash: vi.fn<(id: string) => Promise<void>>(),
+  catalog: { state: 'ready' as 'ready' | 'failed' },
+}));
+vi.mock('@/features/workspace-catalog', () => ({
+  RequireWorkspaceCatalog: ({
+    children,
+    failed,
+  }: {
+    children: ReactNode;
+    failed?: (error: unknown) => ReactNode;
+  }) =>
+    welcome.catalog.state === 'ready'
+      ? children
+      : (failed?.(new Error('no storage')) ?? null),
+  useTrashWorkspaceMutation: () => ({
+    mutateAsync: (id: string) => welcome.trash(id),
+  }),
 }));
 vi.mock('@/features/tour/starter/prepareWelcomeCanvas', () => ({
   prepareWelcomeCanvas: welcome.prepare,
+  releaseWelcomeCanvas: vi.fn(),
 }));
 vi.mock('@/features/tour/starter/warmEditor', () => ({ warmEditor: vi.fn() }));
 vi.mock('@/features/crystal-file', () => ({
@@ -60,6 +80,7 @@ const drawn: string[] = [];
 
 function Product() {
   const opening = useOpeningStarterCanvas();
+  const abandon = useAbandonStarterCanvas();
   const { route, navigate } = useNavigation();
   const screenName = opening
     ? 'opening'
@@ -80,6 +101,15 @@ function Product() {
       >
         Other file
       </button>
+      <button
+        type='button'
+        onClick={() => navigate({ screen: 'editor', workspaceId: 'welcome-file' })}
+      >
+        Welcome file
+      </button>
+      <button type='button' onClick={abandon}>
+        Back
+      </button>
     </>
   );
 }
@@ -91,10 +121,13 @@ beforeEach(() => {
   drawn.length = 0;
   welcome.prepare.mockReset();
   welcome.importFile.mockReset();
+  welcome.trash.mockReset().mockResolvedValue(undefined);
+  welcome.catalog.state = 'ready';
   useCanvasPreferencesStore.setState({
     ...DEFAULT_CANVAS_PREFERENCES,
     programAnimation: false,
     programAnimationHeld: false,
+    programAnimationPicked: false,
   });
 });
 afterEach(() => {
@@ -123,13 +156,40 @@ describe('opening the welcome canvas after the onboarding', () => {
   });
 
   it('falls back to the dashboard when the canvas cannot be built', async () => {
-    const failure = vi.spyOn(console, 'error').mockImplementation(() => {});
     welcome.prepare.mockRejectedValue(new Error('offline'));
     requestStarterCanvas('ada');
     render(<Product />, { wrapper: RouterProvider });
     await waitFor(() => expect(shownScreen()).toBe('dashboard'));
     expect(welcome.importFile).not.toHaveBeenCalled();
-    failure.mockRestore();
+  });
+
+  it('trashes the file and stays on the dashboard when Back gives the canvas up', async () => {
+    let finishImport!: (id: string) => void;
+    welcome.prepare.mockResolvedValue(new File([], 'Welcome.crystal'));
+    welcome.importFile.mockReturnValue(
+      new Promise((resolve) => (finishImport = resolve)),
+    );
+    requestStarterCanvas('ada');
+    render(<Product />, { wrapper: RouterProvider });
+    await waitFor(() => expect(welcome.importFile).toHaveBeenCalledOnce());
+    act(() => screen.getByRole('button', { name: 'Back' }).click());
+    expect(shownScreen()).toBe('dashboard');
+
+    await act(async () => finishImport('given-up-file'));
+    await waitFor(() =>
+      expect(welcome.trash).toHaveBeenCalledWith('given-up-file'),
+    );
+    expect(shownScreen()).toBe('dashboard');
+    expect(screen.getByTestId('welcome').textContent).not.toBe('given-up-file');
+  });
+
+  it('gives the canvas up when the file catalog cannot open', async () => {
+    welcome.catalog.state = 'failed';
+    welcome.prepare.mockResolvedValue(new File([], 'Welcome.crystal'));
+    requestStarterCanvas('ada');
+    render(<Product />, { wrapper: RouterProvider });
+    await waitFor(() => expect(shownScreen()).toBe('dashboard'));
+    expect(welcome.importFile).not.toHaveBeenCalled();
   });
 
   it('shows the product as it is when nothing was requested', () => {
@@ -167,6 +227,21 @@ describe('Live mode on the welcome canvas', () => {
       expect(screen.getByTestId('live').textContent).toBe('true'),
     );
     act(() => useCanvasPreferencesStore.getState().setProgramAnimation(false));
+    expect(screen.getByTestId('live').textContent).toBe('false');
+  });
+
+  it('keeps the mode the user picked when the welcome canvas opens again', async () => {
+    welcome.prepare.mockResolvedValue(new File([], 'Welcome.crystal'));
+    welcome.importFile.mockResolvedValue('welcome-file');
+    requestStarterCanvas('ada');
+    render(<Product />, { wrapper: RouterProvider });
+    await waitFor(() =>
+      expect(screen.getByTestId('live').textContent).toBe('true'),
+    );
+    act(() => useCanvasPreferencesStore.getState().setProgramAnimation(false));
+    act(() => screen.getByRole('button', { name: 'Other file' }).click());
+    act(() => screen.getByRole('button', { name: 'Welcome file' }).click());
+    expect(shownScreen()).toBe('editor:welcome-file');
     expect(screen.getByTestId('live').textContent).toBe('false');
   });
 });

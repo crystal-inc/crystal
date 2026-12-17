@@ -1,16 +1,28 @@
+import { devTrace } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { useCrystalImport } from '@/features/crystal-file';
 import { useHoldProgramAnimation } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useImportDestination } from '@/features/workspace-dashboard/dashboard/components/BarImportMenu';
 import { useNavigation } from '@/navigation/RouterProvider';
+import type { WorkspaceId } from '@repo/workspace';
 import {
+  RequireWorkspaceCatalog,
+  useTrashWorkspaceMutation,
+} from '@/features/workspace-catalog';
+import {
+  abandonStarterCanvas,
   claimStarterCanvas,
+  isStarterCanvasAbandoned,
   markWelcomeCanvas,
   settleStarterCanvas,
   useStarterCanvasRequest,
+  useStarterCanvasWanted,
   useWelcomeCanvas,
 } from './starterCanvasRequest';
-import { prepareWelcomeCanvas } from './prepareWelcomeCanvas';
+import {
+  prepareWelcomeCanvas,
+  releaseWelcomeCanvas,
+} from './prepareWelcomeCanvas';
 import { warmEditor } from './warmEditor';
 
 /**
@@ -21,7 +33,12 @@ export function StarterCanvas() {
   const userId = useStarterCanvasRequest();
   return (
     <>
-      {userId ? <OpenStarterCanvas userId={userId} /> : null}
+      {userId ? (
+        // The file goes to the catalog; one that cannot open gives the canvas up.
+        <RequireWorkspaceCatalog failed={() => <GiveUp />}>
+          <OpenStarterCanvas userId={userId} />
+        </RequireWorkspaceCatalog>
+      ) : null}
       <WelcomeCanvasLive />
     </>
   );
@@ -32,9 +49,21 @@ export function StarterCanvas() {
  * editor's loading surface, never the dashboard, until the canvas's route takes over.
  */
 export function useOpeningStarterCanvas(): boolean {
-  const userId = useStarterCanvasRequest();
+  const wanted = useStarterCanvasWanted();
   const { route } = useNavigation();
-  return userId !== null && route.screen !== 'editor';
+  return wanted && route.screen !== 'editor';
+}
+
+/**
+ * Back on the loading surface: gives the canvas up. It claims navigation, so an import that
+ * would open the file on its own (a hosted one) no longer does.
+ */
+export function useAbandonStarterCanvas(): () => void {
+  const { captureNavigation } = useNavigation();
+  return () => {
+    captureNavigation();
+    abandonStarterCanvas();
+  };
 }
 
 /**
@@ -44,11 +73,18 @@ export function useOpeningStarterCanvas(): boolean {
 export function PrepareStarterCanvas() {
   useMountEffect(() => {
     prepareWelcomeCanvas().catch((error: unknown) => {
-      console.error('Welcome canvas failed to load:', error);
+      traceFailure('prepare', error);
     });
     warmEditor();
   });
   return null;
+}
+
+/** The product falls back to the dashboard; the failure is kept for Editor Devtools. */
+function traceFailure(step: 'prepare' | 'open', error: unknown) {
+  devTrace(`workspace.welcome-canvas.${step}-failed`, () => ({
+    message: error instanceof Error ? error.message : String(error),
+  }));
 }
 
 /** The welcome canvas plays its programs whenever it is open, whatever the saved mode. */
@@ -67,11 +103,25 @@ function HoldLive() {
   return null;
 }
 
+function GiveUp() {
+  useMountEffect(() => {
+    settleStarterCanvas();
+  });
+  return null;
+}
+
 function OpenStarterCanvas({ userId }: { userId: string }) {
   const { target, openEditor } = useImportDestination();
+  const trash = useTrashWorkspaceMutation();
+  const abandoned = () => isStarterCanvasAbandoned(userId);
+  // A canvas given up (Back) is not opened: its file, once it exists, goes to the trash.
+  const discard = (workspaceId: string) =>
+    trash.mutateAsync(workspaceId as WorkspaceId);
   const importer = useCrystalImport(
     target.location,
-    openEditor,
+    (workspaceId) => {
+      if (!abandoned()) openEditor(workspaceId);
+    },
     target.origin,
     target.disabled,
   );
@@ -79,14 +129,17 @@ function OpenStarterCanvas({ userId }: { userId: string }) {
     if (!claimStarterCanvas(userId)) return;
     try {
       const opened = await importer.importFile(await prepareWelcomeCanvas());
-      if (opened) markWelcomeCanvas(opened);
+      if (!opened) return;
+      if (abandoned()) await discard(opened);
+      else markWelcomeCanvas(opened);
     } finally {
       settleStarterCanvas();
+      releaseWelcomeCanvas();
     }
   };
   useMountEffect(() => {
     open().catch((error: unknown) => {
-      console.error('Welcome canvas failed to open:', error);
+      traceFailure('open', error);
     });
   });
   return null;
