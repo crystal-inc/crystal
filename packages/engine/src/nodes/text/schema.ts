@@ -209,12 +209,13 @@ export function buildMarkStyle(name: string, value: unknown): string | null {
 /**
  * Quote a font-family string for CSS. Single-word identifiers don't need
  * quotes; anything with whitespace or non-ident chars gets wrapped in
- * single quotes (and any internal single quote is escaped). Matches the
- * CSS spec's `<family-name>` production: identifier or string.
+ * single quotes (and any internal single quote or backslash is escaped, so
+ * the family cannot end the string). Matches the CSS spec's `<family-name>`
+ * production: identifier or string.
  */
 function cssFontFamily(family: string): string {
   if (/^[a-zA-Z_-][a-zA-Z0-9_-]*$/.test(family)) return family;
-  return `'${family.replace(/'/g, "\\'")}'`;
+  return `'${family.replace(/['\\]/g, '\\$&')}'`;
 }
 
 const styledSpan =

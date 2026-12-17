@@ -146,6 +146,13 @@ it('serializes the exact editable font metrics, including quoted and escaped fon
     { style: "font-family:'O\\'Brien'" },
     0,
   ]);
+  // A trailing backslash would otherwise escape the closing quote and let the
+  // rest of the family name add CSS declarations of its own.
+  expect(editableSpan('fontFamily', "Evil\\';color:red")).toEqual([
+    'span',
+    { style: "font-family:'Evil\\\\\\';color:red'" },
+    0,
+  ]);
   expect(editableSpan('fontWeight', 400)).toEqual([
     'span',
     { style: 'font-weight:400' },
