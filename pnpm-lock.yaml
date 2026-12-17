@@ -195,9 +195,6 @@ catalogs:
     esbuild:
       specifier: 0.28.2
       version: 0.28.2
-    expr-eval-fork:
-      specifier: ^3.0.3
-      version: 3.0.3
     iconoir-react:
       specifier: ^7.12.2
       version: 7.12.2
@@ -1482,7 +1479,7 @@ importers:
         specifier: '=3.2.1'
         version: 3.2.1
       expr-eval-fork:
-        specifier: 'catalog:'
+        specifier: ^3.0.3
         version: 3.0.3
       immutable:
         specifier: 5.2.1
