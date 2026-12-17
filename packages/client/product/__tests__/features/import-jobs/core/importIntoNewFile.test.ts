@@ -133,6 +133,32 @@ describe('importIntoNewFile', () => {
     result.dispose();
   });
 
+  it('protects an empty page when only its dark canvas color changed during import', async () => {
+    let replaceablePages: readonly string[] | undefined;
+    const result = await start(
+      frameImport(async () => 'Hero', {
+        write: async (_doc, _name, _signal, { untouchedPages }) => {
+          replaceablePages = untouchedPages;
+          return [];
+        },
+      }),
+      {
+        ...fakeDocuments,
+        open: async (ref, signal) => {
+          const opened = await fakeDocuments.open(ref, signal);
+          const page = opened.doc.getUserPages()[0]!;
+          opened.doc.setPageDarkCanvasColor(page.id, '#123456');
+          return opened;
+        },
+      },
+    );
+    await vi.waitFor(() =>
+      expect(importJob(result.workspaceId)).toBeUndefined(),
+    );
+    result.dispose();
+    expect(replaceablePages).toEqual([]);
+  });
+
   it('holds the file from the start, before its own open answers', async () => {
     let opened!: () => void;
     const result = await start(

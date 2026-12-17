@@ -4,9 +4,7 @@ import { createAgentCanvasAnimations } from '@/features/agent/ui/agentCanvasAnim
 import { createAgentCanvasGeometrySource } from '@/features/agent/ui/agentCanvasGeometry';
 import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
 import { usePageCanvasBackground } from '@/features/editor/core/hooks/usePageCanvasBackground';
-import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import {
   importSkeletonCatalog,
   importSkeletonTints,
@@ -24,10 +22,7 @@ const reducedMotion = () =>
  */
 export function ImportSkeletonOverlay() {
   const { background } = usePageCanvasBackground();
-  const { theme } = useTheme();
-  const tints = importSkeletonTints(
-    resolveWorkSurfaceColor(background.color, theme),
-  );
+  const tints = importSkeletonTints(background.color);
   return <ImportSkeletonVeil key={tints.join(':')} tints={tints} />;
 }
 

@@ -90,3 +90,30 @@ it('opens the frozen released document through the in-memory snapshot path', asy
     await doc.destroy();
   }
 });
+
+it('merges an offline 1.0.0 background edit without losing a newer dark colour', async () => {
+  const offline = new Y.Doc();
+  Y.applyUpdate(offline, fixture);
+  const doc = await WorkspaceDoc.createEphemeralFromSnapshot({
+    workspaceId: provenance.workspaceId,
+    update: fixture,
+    revision: 'released-schema-5-fixture',
+  });
+  try {
+    const page = doc.getPages()[0]!;
+    expect(page.darkCanvasColor).toBeNull();
+    await doc.atomic('Dark colour', () =>
+      doc.setPageDarkCanvasColor(page.id, '#123456'),
+    );
+    // The released setter replaces the entire { color, pattern } value.
+    const background = { color: '#ffffff', pattern: 'dots' };
+    const record = offline.getMap<Y.Map<unknown>>('pages').get(page.id)!;
+    record.set('canvasBackground', background);
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(offline));
+    expect(page.canvasBackground).toEqual(background);
+    expect(page.darkCanvasColor).toBe('#123456');
+  } finally {
+    offline.destroy();
+    await doc.destroy();
+  }
+});

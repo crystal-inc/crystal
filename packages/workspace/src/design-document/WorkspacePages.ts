@@ -30,6 +30,7 @@ import { beginPageClone, clonePageInto } from './pageClone';
 import { writeInSlices, type WriteSlices } from '../operations/writeInSlices';
 import {
   PAGE_CANVAS_BACKGROUND,
+  PAGE_DARK_CANVAS_COLOR,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
   PAGE_ROLE,
 } from './pageKeys';
@@ -67,6 +68,7 @@ export interface WorkspacePageRegistry {
     id: string,
     background: PageCanvasBackground | null,
   ): void;
+  setPageDarkCanvasColor(id: string, color: string | null): void;
   renamePage(id: string, name: string): void;
   reorderPages(newOrder: readonly string[]): void;
   duplicatePage(
@@ -235,6 +237,15 @@ export class WorkspacePages implements WorkspacePageRegistry {
           color: background.color,
           pattern: background.pattern,
         });
+    });
+  }
+
+  setPageDarkCanvasColor(id: string, color: string | null): void {
+    transact(this.ydoc, this.host, () => {
+      const yPage = this.yPages.get(id);
+      if (!yPage) return;
+      if (color === null) yPage.delete(PAGE_DARK_CANVAS_COLOR);
+      else yPage.set(PAGE_DARK_CANVAS_COLOR, color);
     });
   }
 

@@ -2,8 +2,6 @@ import { useRef, useState } from 'react';
 import { rgbaToHex, hexToRgba, type Paint } from '@repo/paint';
 import { ColorSwatch } from '@repo/ui-kit/color';
 import { usePageCanvasBackground } from '@/features/editor/core/hooks/usePageCanvasBackground';
-import { useTheme } from '@/features/editor/core/hooks/useTheme';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import { useOwnedCanvasBackgroundLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import {
   CANVAS_COLOR_PICKER,
@@ -12,19 +10,18 @@ import {
 
 /** Edits the active page's canvas color, retaining its background pattern. */
 export function CanvasColorControl({ className }: { className?: string }) {
-  const { background: canvasBg, setBackground } = usePageCanvasBackground();
-  const { theme } = useTheme();
+  const { background: canvasBg, setColor } = usePageCanvasBackground();
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   // A color-picker DRAG fires onChange every frame; route it through the
   // batch-on-release gesture so the whole drag previews live on the canvas
   // while the page itself stays untouched until release: one undo step.
   const { begin, preview, commit, cancel } =
-    useOwnedCanvasBackgroundLiveEditSession(setBackground);
+    useOwnedCanvasBackgroundLiveEditSession(({ color }) => setColor(color));
   const draggingRef = useRef(false);
 
   const paint: Paint = {
     type: 'solid',
-    color: hexToRgba(resolveWorkSurfaceColor(canvasBg.color, theme)),
+    color: hexToRgba(canvasBg.color),
   };
   const hex = rgbaToHex(paint.color).toUpperCase();
 
@@ -36,7 +33,7 @@ export function CanvasColorControl({ className }: { className?: string }) {
       preview({ ...canvasBg, color });
     } else {
       // Discrete change writes the page immediately.
-      setBackground({ color });
+      setColor(color);
     }
   };
 

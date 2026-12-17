@@ -22,12 +22,14 @@ import {
 } from '@repo/engine/scene';
 import {
   PAGE_CANVAS_BACKGROUND,
+  PAGE_DARK_CANVAS_COLOR,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
   PAGE_ROLE,
 } from './pageKeys';
 import { parsePageRole, type PageRole } from './pageRole';
 import {
   parsePageCanvasBackground,
+  parsePageCanvasColor,
   type PageCanvasBackground,
 } from './pageCanvasBackground';
 
@@ -194,9 +196,14 @@ export class WorkspacePage {
     return this.record.groupId;
   }
 
-  /** The page's own canvas background, or `null` to use the reader's default. */
+  /** The page's light colour and shared pattern, or `null` for the reader's defaults. */
   get canvasBackground(): PageCanvasBackground | null {
     return parsePageCanvasBackground(this.record.read(PAGE_CANVAS_BACKGROUND));
+  }
+
+  /** The page's explicit dark-theme colour, independent of the shared pattern. */
+  get darkCanvasColor(): string | null {
+    return parsePageCanvasColor(this.record.read(PAGE_DARK_CANVAS_COLOR));
   }
 
   /** What the page is for, or `null` for an ordinary page. */
