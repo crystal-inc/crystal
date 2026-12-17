@@ -1,6 +1,7 @@
 import { getClientHost } from '@/platform';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { loadPagePreviewWasm } from '@/features/editor/core/page-previews/pagePreviewWasm';
+import { preloadRenderCoreModule } from '@/features/editor/core/render-core/loadPreviewRenderCore';
 
 /**
  * Fetches what the editor's first open waits for, while an onboarding is still open: the bundled
@@ -10,8 +11,7 @@ import { loadPagePreviewWasm } from '@/features/editor/core/page-previews/pagePr
 export function warmEditor(): void {
   bootstrapBundledFonts().catch(() => undefined);
   if (getClientHost().renderer?.kind !== 'wasm') return;
-  Promise.all([
-    import('@repo/render-core/dist/render_core.js'),
-    loadPagePreviewWasm(),
-  ]).catch(() => undefined);
+  Promise.all([preloadRenderCoreModule(), loadPagePreviewWasm()]).catch(
+    () => undefined,
+  );
 }
