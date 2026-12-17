@@ -39,7 +39,11 @@ describe.skipIf(process.platform !== 'darwin')(
         '-o',
         executable,
       ]);
-    }, 30_000);
+      // On a fresh machine swiftc first builds the Clang module cache for
+      // AppKit and Foundation: about 11 s single-threaded on an idle Apple
+      // Silicon Mac (under 2 s once warm), several times that on a CI runner
+      // shared with the other test workers.
+    }, 120_000);
 
     afterAll(() => {
       if (directory) rmSync(directory, { recursive: true, force: true });
