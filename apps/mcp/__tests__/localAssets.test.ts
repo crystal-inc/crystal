@@ -23,7 +23,11 @@ import {
   LOCAL_ASSET_LIMITS,
   LocalAssetFilesSchema,
 } from '@repo/api-contracts/mcp-host/local-assets';
-import { readLocalAssets, type LocalAssetPolicy } from '../src/localAssets.js';
+import {
+  readLocalAssets,
+  sniffAssetType,
+  type LocalAssetPolicy,
+} from '../src/localAssets.js';
 import {
   createMcpServer,
   type DesignMcpRuntime,
@@ -62,6 +66,24 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
+});
+
+describe('sniffAssetType', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  it('reads an SVG behind an XML declaration, comments and a doctype', () => {
+    expect(
+      sniffAssetType(
+        bytes('<?xml version="1.0"?>\n<!-- a - b -- c --><!DOCTYPE svg><svg>'),
+      ),
+    ).toBe('image/svg+xml');
+  });
+
+  it('refuses a file of back-to-back comments without stalling', () => {
+    // A comment ends at its first `-->`: when it could also run on through the
+    // next one, 25 of them took seconds to refuse.
+    expect(sniffAssetType(bytes(`<!--${'--><!--'.repeat(580)} x`))).toBeNull();
+  });
 });
 
 describe('readLocalAssets', () => {
