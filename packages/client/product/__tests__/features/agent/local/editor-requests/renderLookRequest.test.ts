@@ -44,6 +44,7 @@ it.each(['default', 'override'])(
   'preserves %s component swaps and transitive sources in the isolated raster snapshot',
   async (choice) => {
     const { rasterizer, rasterize } = fakeRasterizer();
+    const images = vi.fn(async (_key: string) => TWO_BY_TWO_PNG);
     const result = await renderDetached(
       {
         ...request('', ['hero']),
@@ -58,17 +59,18 @@ it.each(['default', 'override'])(
       <ComponentSet id="set-b" axes={[]} defaultVariant="vb" propDefs={[{"id":"detail","name":"Detail","type":"instanceSwap","defaultValue":"set-c"}]}>
         <Variant id="vb" variant={{}} w={20} h={20}><Instance id="nested-b" of="base-variant" ofSet="base" w={20} h={20} propRefs={{"mainComponent":"detail"}}/></Variant>
       </ComponentSet>
-      <ComponentSet id="set-c" axes={[]} defaultVariant="vc"><Variant id="vc" variant={{}} w={20} h={20}><Rect id="painted" w={20} h={20} ${RED}/></Variant></ComponentSet>
+      <ComponentSet id="set-c" axes={[]} defaultVariant="vc"><Variant id="vc" variant={{}} w={20} h={20}><Image id="painted" w={20} h={20} src="swapped-image"/></Variant></ComponentSet>
     </Page></Crystal>`,
       },
       {
         provider: fixedGlyphProvider,
         rasterizer,
-        images: async () => undefined,
+        images,
         fonts: noFonts,
       },
     );
     if (!result.ok) throw new Error(result.detail);
+    expect(images.mock.calls).toEqual([['swapped-image']]);
     const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
     expect(sent.selection).toEqual({ rootIds: ['hero'] });
     expect(

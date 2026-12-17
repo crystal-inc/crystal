@@ -12,6 +12,7 @@ import {
   type CrystalNode,
 } from '@repo/crystal-format';
 import {
+  createSceneComponentCollector,
   isInComponentDefinitionByLookup,
   type SceneGraph,
 } from '@repo/engine/scene';
@@ -301,6 +302,18 @@ export function paintedSceneNodes(
   const nodes: BaseNode[] = [];
   const seen = new Set<string>();
   const queue = [...roots];
+  // The raster graph contains one page, with cross-page definitions already materialized.
+  const pageId = graph.getComponentSources()?.pageId ?? '';
+  const collect = createSceneComponentCollector({
+    readNode: (_, id) => graph.getNode(id),
+    resolveSet: (address) =>
+      graph.getNode(address.nodeId)?.components.componentSet
+        ? address
+        : undefined,
+    visit: (_, id) => {
+      if (!seen.has(id)) queue.push(id);
+    },
+  });
   while (queue.length) {
     const id = queue.pop()!;
     if (seen.has(id)) continue;
@@ -308,8 +321,8 @@ export function paintedSceneNodes(
     const node = graph.getNode(id);
     if (!node) continue;
     nodes.push(node);
-    const setId = node.components.instance?.componentSetId;
-    if (setId) queue.push(setId);
+    if (node.components.instance || node.components.componentPropertyDefs)
+      collect(node, pageId);
     for (const child of graph.getChildIds(id)) queue.push(child);
   }
   return nodes;
