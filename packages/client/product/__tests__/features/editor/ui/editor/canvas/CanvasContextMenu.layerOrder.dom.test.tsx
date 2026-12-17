@@ -17,6 +17,7 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+import { useToolStore } from '@/features/editor/core/stores/tools';
 
 function Menu() {
   return (
@@ -33,6 +34,7 @@ function Menu() {
 
 afterEach(() => {
   cleanup();
+  useToolStore.getState().setPresenting(false);
   useSelectionStore.setState({ selection: createSceneSelection() });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
@@ -84,4 +86,31 @@ it('reorders unlocked layers through the menu with undo and declines a locked se
   expect(
     within(lockedMenu).queryByRole('menuitem', { name: /^Bring to front/ }),
   ).toBeNull();
+});
+
+it('opens no menu on a presented canvas', async () => {
+  await renderWithDoc(<Menu />, {
+    setup(d) {
+      const graph = d.getPages()[0]!.sceneGraph;
+      attachSceneGraph(graph);
+      for (const id of ['a', 'b']) graph.addNode({ ...createNode('rect'), id });
+    },
+  });
+  act(() => useToolStore.getState().setPresenting(true));
+  // Presenting clears the selection; a selection made while playing must
+  // still open nothing.
+  act(() =>
+    useSelectionStore.setState({
+      selection: createSceneSelection(nodeSceneTargets(['b'])),
+    }),
+  );
+  fireEvent.contextMenu(screen.getByText('canvas surface'));
+  expect(
+    screen.queryByRole('menuitem', { name: /^Bring to front/ }),
+  ).toBeNull();
+  act(() => useToolStore.getState().setPresenting(false));
+  fireEvent.contextMenu(screen.getByText('canvas surface'));
+  expect(
+    screen.getByRole('menuitem', { name: /^Bring to front/ }),
+  ).toBeTruthy();
 });

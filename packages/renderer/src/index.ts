@@ -287,6 +287,10 @@ export {
   ProgramInteractionHandler,
   PROGRAM_INTERACTION_KEY,
 } from './interactions/handlers/ProgramInteractionHandler';
+export {
+  PlayInteractionHandler,
+  type CanvasPlaySession,
+} from './interactions/handlers/PlayInteractionHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export {

@@ -82,15 +82,16 @@ it('chains compact captures through the registered steps without discarding pend
   expect(result.appliedMigrationIds).toEqual([
     'capture-to-5',
     'compact-006-programs',
+    'compact-007-prototype',
   ]);
-  expect(readVersion(result.bytes)).toBe(6);
+  expect(readVersion(result.bytes)).toBe(7);
   const upgraded = decodeCompactWorkspaceCapture(result.bytes);
   expect(upgraded.pending).toEqual(pending);
   expect(upgraded.resources).toEqual(capture.resources);
   expect(readVersion(source)).toBe(4);
 });
 
-it('upgrades a schema-5 capture with exactly the programs step and leaves a current one alone', async () => {
+it('upgrades a schema-5 capture with the programs and prototype steps and leaves a current one alone', async () => {
   const source = encodeCompactWorkspaceCapture({
     ...(await captureAt(5)),
     pending,
@@ -98,8 +99,11 @@ it('upgrades a schema-5 capture with exactly the programs step and leaves a curr
   const result = migrateDocument(source, WORKSPACE_COMPACT_MIGRATIONS, {
     readVersion,
   });
-  expect(result.appliedMigrationIds).toEqual(['compact-006-programs']);
-  expect(readVersion(result.bytes)).toBe(6);
+  expect(result.appliedMigrationIds).toEqual([
+    'compact-006-programs',
+    'compact-007-prototype',
+  ]);
+  expect(readVersion(result.bytes)).toBe(7);
   expect(decodeCompactWorkspaceCapture(result.bytes).pending).toEqual(pending);
   const again = migrateDocument(result.bytes, WORKSPACE_COMPACT_MIGRATIONS, {
     readVersion,

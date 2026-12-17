@@ -20,3 +20,6 @@ export { SizeInputs } from './SizeInputs';
 export { AlignDistributeSection } from './AlignDistributeSection';
 export { ExportSection } from './ExportSection';
 export { BehaviorSection } from './BehaviorSection';
+export { PrototypeSection } from './PrototypeSection';
+export { PrototypePageSection } from './PrototypePageSection';
+export { PropertiesModeSwitch } from './PropertiesModeSwitch';

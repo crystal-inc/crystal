@@ -4443,3 +4443,51 @@ it('publishes source-leaf reflow to the variant and matches instance body, selec
     graph.destroy();
   }
 });
+
+describe('ChromeProducer — a presented canvas', () => {
+  it('draws no editor chrome while the canvas is presented, and all of it again after', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 120, rotation: 0 },
+    });
+    graph.addNode(frame);
+    const base = makeContext(
+      {
+        snapGuides: [
+          {
+            axis: 'x',
+            value: 10,
+            sourceId: frame.id,
+            from: 0,
+            to: 100,
+            contacts: [],
+          },
+        ],
+      },
+      { graph, selectedIds: new Set([frame.id]), hoveredId: frame.id },
+    );
+    let presenting = false;
+    const context = {
+      ...base,
+      state: { ...base.state, isPresenting: () => presenting },
+    } as SharedEngineContext;
+    const producer = new ChromeProducer(context);
+
+    const editing = producer.build();
+    expect(editing.selection.length).toBeGreaterThan(0);
+    expect(editing.labels.length).toBeGreaterThan(0);
+    expect(editing.snapLines.length).toBeGreaterThan(0);
+
+    presenting = true;
+    const presented = producer.build();
+    expect(presented.selection).toEqual([]);
+    expect(presented.hover).toBeNull();
+    expect(presented.labels).toEqual([]);
+    expect(presented.snapLines).toEqual([]);
+    expect(producer.hitTestLabel(10, -10)).toBeNull();
+
+    presenting = false;
+    expect(producer.build().selection.length).toBeGreaterThan(0);
+    producer.dispose();
+  });
+});

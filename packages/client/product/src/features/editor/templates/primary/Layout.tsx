@@ -21,6 +21,7 @@ import {
 import { SidebarHomeView } from './SidebarHomeView';
 import { PrimaryToolbar } from './Toolbar';
 import { InspectorContent } from './Inspector';
+import { HiddenWhilePlaying } from './HiddenWhilePlaying';
 import { EditorZoomControl } from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import {
@@ -637,9 +638,11 @@ function PrimaryEditorBody({
                         {showEmptyCanvasIntro && canvasLoaded ? (
                           <EmptyCanvasIntro />
                         ) : null}
-                        <div className='pointer-events-none absolute inset-0'>
-                          <SidebarHomeView />
-                        </div>
+                        <HiddenWhilePlaying>
+                          <div className='pointer-events-none absolute inset-0'>
+                            <SidebarHomeView />
+                          </div>
+                        </HiddenWhilePlaying>
                         {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
                             cluster inside takes the pointer back over its own
@@ -734,20 +737,22 @@ function PrimaryEditorBody({
                   pointer, so the canvas below a short inspector stays
                   clickable. The card and its resize edge share one box that
                   hugs the card, so the edge is exactly as tall as the panel. */}
-              <AppShell.RightPanel.Overlay
-                aria-label='Inspector'
-                className='pointer-events-none'
-              >
-                <div
-                  data-inspector-card
-                  className='relative flex max-h-full min-h-0 flex-col'
+              <HiddenWhilePlaying>
+                <AppShell.RightPanel.Overlay
+                  aria-label='Inspector'
+                  className='pointer-events-none'
                 >
-                  <AppShell.RightPanel.Surface height='content'>
-                    <InspectorContent />
-                  </AppShell.RightPanel.Surface>
-                  <Panel.ResizeHandle />
-                </div>
-              </AppShell.RightPanel.Overlay>
+                  <div
+                    data-inspector-card
+                    className='relative flex max-h-full min-h-0 flex-col'
+                  >
+                    <AppShell.RightPanel.Surface height='content'>
+                      <InspectorContent />
+                    </AppShell.RightPanel.Surface>
+                    <Panel.ResizeHandle />
+                  </div>
+                </AppShell.RightPanel.Overlay>
+              </HiddenWhilePlaying>
             </Panel.Provider>
 
             <AppShell.RightPanel.Controls

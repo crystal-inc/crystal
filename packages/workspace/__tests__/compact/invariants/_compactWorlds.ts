@@ -73,6 +73,8 @@ export type Edit =
   | { kind: 'visible'; target: Ref; value: boolean }
   | { kind: 'rename'; target: Ref; name: string }
   | { kind: 'cornerRadius'; target: Ref; value: number }
+  | { kind: 'prototype'; target: Ref; frame: Ref; flow: string | null }
+  | { kind: 'removePrototype'; target: Ref }
   | { kind: 'removeCornerRadius'; target: Ref }
   | { kind: 'addFill'; target: Ref; color: number; index: number | null }
   | { kind: 'updateFill'; target: Ref; opacity: number }
@@ -638,6 +640,36 @@ export function applyEdit(
     case 'removeCornerRadius': {
       const id = target(edit.target);
       if (id) graph.removeComponent(id, 'cornerRadius');
+      return;
+    }
+    case 'prototype': {
+      // One stored value: a write replaces the whole component.
+      const id = target(edit.target);
+      const frameId = target(edit.frame);
+      if (!id || !frameId) return;
+      graph.updateComponent(id, 'prototype', {
+        interactions: [
+          {
+            id: 'go',
+            trigger: { kind: 'click' },
+            action: {
+              kind: 'navigate',
+              frameId,
+              transition: {
+                kind: 'dissolve',
+                durationMs: 200,
+                easing: 'ease-out',
+              },
+            },
+          },
+        ],
+        flowStart: edit.flow === null ? undefined : { name: edit.flow },
+      });
+      return;
+    }
+    case 'removePrototype': {
+      const id = target(edit.target);
+      if (id) graph.removeComponent(id, 'prototype');
       return;
     }
     case 'addFill': {

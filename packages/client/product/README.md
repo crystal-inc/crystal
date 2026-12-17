@@ -1076,6 +1076,203 @@ main component, so its row shows the lock without a button
 (`toggleLayerAppearance`, the one owner of the padlock and eye toggles, also
 behind the selection's).
 
+## Prototype player
+
+**▶ Play** — a labelled action in a bar of its own after the tools, apart from
+the Live switch — or **⌘↵** (Ctrl+Enter elsewhere) plays the document's prototype
+(`NodeComponents.prototype`, see the engine's `nodes/prototype.ts`) on the main
+canvas itself — no HTML, no second renderer, and live programs keep running and
+keep reading the pointer. It starts from the flow start the selection sits on,
+else the page's first flow start, else the selected top-level frame
+(`core/prototype/prototypeFlow`); with none of those it says so and does nothing.
+The shortcut (`usePrototypePlayShortcut`) is the chord only: plain Enter stays
+the canvas's (enter the selection), and nothing fires while a field, a text
+editor or a control owns the key. `usePrototypePlay().play(flowStartId?)` plays
+a given flow start (or any screen as a flow of its own); while a play runs it
+SWITCHES to it, keeping the play and what Exit restores.
+
+- **The player** (`core/prototype/prototypePlayer`) is a pure state machine over
+  node values: the current screen, the screens `back` returns to, the overlay
+  stack, the transition in flight and the armed after-delay interactions. A
+  click is answered by the nearest ancestor-or-self carrying a click
+  interaction, with its first one in list order: navigate (pushes history and
+  closes overlays), back (closes the top overlay first), open overlay, close
+  overlay. Outside the top overlay a click closes it when it says
+  `closeOnOutsideClick` and is otherwise swallowed; the screen beneath answers
+  nothing. A missing or non-screen target makes its interaction do nothing.
+  After-delay interactions are armed whenever their screen or overlay is shown
+  and dropped when it goes; each waits at least one frame
+  (`MIN_AFTER_DELAY_MS`), so a cycle of zero delays advances a frame at a time
+  instead of spinning in one instant, and `back` history keeps the newest
+  `MAX_PROTOTYPE_HISTORY` (50) screens. Clicks and the clock are its only
+  inputs, so `__tests__/editor/core/prototype/invariants` drives it at random.
+- **The stage** (`prototypeStage`, `prototypeStagePresenter`) is the flow start's
+  place on the page, sized to the screen on it. One owned LocalScene layer
+  (`prototype-player`) hides every other root, reparents the played screens
+  into a clipping ghost frame at the stage, places each with a transform
+  override and dims overlays (centre / top / bottom) with a ghost scrim. A
+  transition — dissolve, slide-in, push, with its direction and CSS easing — is
+  progress over time, applied as opacity and position overrides. `back`
+  replays, reversed, the transition that brought in the screen it leaves
+  (history entries remember how each screen arrived): a slide or dissolve
+  leaves over the screen returned to, a push runs the other way; an instant
+  arrival goes back instantly, and closing an overlay is instant. The document
+  is never written.
+- **The session** (`prototypePlaySession`, `prototypePlayback`) frames the flow
+  start once, schedules itself only while something is pending (an animation
+  frame per transition frame, one timer for the next after-delay) and on exit
+  releases the layer, animates the camera back and restores the selection
+  presenting cleared. It ends on Exit, Esc, or when its flow start leaves the
+  page; a page, page-graph, LocalScene or canvas change underneath ends it
+  too, without touching the camera or the selection, which belong to whatever
+  replaced it. A start that throws never leaves the canvas presented.
+- **Play mode.** The canvas engine's `PlayInteractionHandler` (`@repo/renderer`)
+  takes every primary press while playing and reports the DRAWN node it landed
+  on, read through the effective scene, so a screen moved onto the stage is hit
+  where it is painted; the cursor is a pointer over a node a click would act on.
+  `useToolStore.presenting` is the editing switch: the tool is held at Move,
+  selection and hover are cleared, tool and canvas shortcuts and paste do
+  nothing, and `isPresenting` turns off every editor chrome. The layers and
+  properties panels are hidden (`HiddenWhilePlaying`: still mounted, inert)
+  and come back as they were.
+- **The HUD** (`ui/prototype/PrototypePlayerHud`, bound by
+  `templates/primary/PrototypePlayerBar`) replaces the tools row: the flow (a
+  switcher when the page has several), Back (← / Backspace; the top overlay
+  first), the screen on show and how many screens deep it is, Restart (R),
+  Show hotspots (H, persistent), **Show in editor** (leaves the player with the
+  screen on show selected and the camera on it) and Exit (Esc, which puts the
+  camera and the selection back as they were before Play, across flow
+  switches). An open menu keeps its own keys.
+- **Hotspots** (`prototypeHotspots`, `ui/prototype/PrototypeHotspotLayer`) are
+  where a click does something: the visible click targets of the top overlay,
+  else of the screen, measured as DRAWN through the effective scene (on the
+  stage, turned and skewed with their nodes) and projected over the main
+  canvas like the comment pins. H outlines them for good; a click nothing
+  answered flashes them for 600 ms (a click that closes an overlay from
+  outside is an answer). None are reported while a transition moves the
+  layers.
+
+Known limits: instance layers answer as their instance (an interaction on a
+component's inner layer does not fire), a screen taller than the stage is cut
+at the stage rather than scrolled, and rotation of the flow start is ignored.
+
+## Prototype editing
+
+Prototype is a MODE of the view (`usePrototypeMode`; `usePropertiesPanelMode`
+reads the same state as the panel's tab), session state of the tab and never
+the document. It is entered and left from the `Design | Prototype` tabs heading
+the properties panel, with **Shift+E** (`PROTOTYPE_MODE_SHORTCUT`, toggled by
+`useToolShortcuts` ahead of the tool table and ignored while playing), or from
+the **Prototype** chip in the top-left corner of the visible canvas
+(`PrototypeModeChip`, with ✕ to leave). Esc and clearing the selection keep
+it. The tab edits a layer's `NodeComponents.prototype` (the engine contract in
+`@repo/engine/nodes`); playing a flow is the player's.
+
+- **Nothing selected: the page's flows.** In Prototype mode the inspector stays
+  open with no selection (`useInspectorContent` → `prototype-page`) and lists
+  the page's flow starts in page order (`usePrototypeFlows`,
+  `PrototypePageSection`): a row frames and selects its start screen, ▶ plays
+  it (the screen is selected, then the player starts from it), ⋯ renames it or
+  removes the start. `+` starts a flow on a screen that starts none. Empty
+  states say how to begin; with two screens or more, **Connect screens with
+  AI** opens a new agent chat with the request waiting in its composer.
+- **Flow names.** A new flow — `+`, the Flow toggle, or the first connection
+  on a page — is named `Flow N` with the smallest N no flow start on the page
+  uses (`nextPrototypeFlowName`), read in the same commit that writes it
+  (`startPrototypeFlow`).
+- **One layer at a time.** The tab opens with the layer's name and the screen
+  it sits on. A multi-selection reads "Interactions are edited one layer at a
+  time." and offers **Select first layer**. An instance is edited like any
+  layer: its interactions are its own, stored as an instance override at its
+  root, and `prototypeOf` (`core/prototype/prototypeTypes`) is the one reader
+  that resolves them for the tab, the canvas overlay and the player. A layer
+  INSIDE an instance offers nothing: a click lands on the instance, so it would
+  never run. A component's own interactions are not listed on its instances,
+  because the player does not run them there.
+- **A screen is a top-level frame** (`isPrototypeScreen` in
+  `core/prototype/prototypeTypes`). Only a screen can start a flow: its
+  **Flow** row is a "Start a flow here" toggle with the flow's name beside it.
+  Destinations list the page's screens in page order.
+- **Interactions** are strips like Effects layers, each one sentence
+  (`prototypeInteractionSentence`): trigger → target, then how it arrives —
+  `On click → Detail  Push ←`, `After 2 s → Overlay · Sheet`, `On click →
+Back` — red with "Missing frame" when the destination is gone (`frameId` is
+  a soft reference). The open row is the view's FOCUSED interaction
+  (`usePrototypeFocus`): opening a row focuses it, focus set from the canvas
+  opens its row, and a newly added interaction opens at once. Opened, a strip
+  edits the trigger (on click / after a delay in ms), the action as a
+  segmented Navigate | Overlay | Back | Close, the destination, an overlay's
+  position (segmented Top | Center | Bottom) and outside-click close, and,
+  behind an **Animation** disclosure that starts closed and summarises the
+  transition, its type, direction (for slide and push, entering from the
+  right by default), duration and easing. Durations and delays are clamped to
+  the contract and scrub through the live-edit overlay as one undo step. A
+  layer with none reads "Drag the handle on the layer's edge onto a screen, or
+  click +."; a page with no screen says to add a frame.
+- **Every edit** (`core/operations/prototype/`) is one labelled workspace
+  action — `Add interaction`, `Edit interaction`, `Remove interaction`,
+  `Set flow start`, `Remove flow start`, `Connect to frame` — committed through
+  property intents on `prototype.interactions` / `prototype.flowStart`, so the
+  engine's property decision (slice, instance layer) is the only editability
+  rule for the tab, so a locked layer is still edited there. The canvas connect
+  handle and the flow a connection starts on its own ask the same decision plus
+  the canvas lock rule (`canEditPrototypeOnCanvas`, `isLockedOnCanvas`). A
+  refused write shows in the tab.
+
+**Connections on the canvas.** While the Prototype tab is on,
+`PrototypeConnectionLayer` (mounted in `EditorCanvas`, over the same
+`useCanvasSurface` projection the comment pins use) draws, in the
+`--prototype` theme colour (black on the light canvas, white on the dark), a
+noodle from each interaction's element to the screen it leads to
+(`connectionRoute`: out of the facing edge, into the edge facing back; stacked
+screens are reached vertically). Several noodles entering one edge of a screen
+fan out 12 px apart in the order of their sources (`layoutConnectionRoutes`).
+
+- **States.** At rest a noodle is 1.5 px at 40 % opacity; tied to the
+  selection — leaving the selected layer or its screen, or entering a selected
+  screen — or hovered it is full at 2 px with its chips (`Overlay · bottom`
+  over an overlay's hollow arrowhead, `⏱ 2 s` by an after-delay's start);
+  the focused one is 2.5 px with a halo. A noodle whose screen is gone is a
+  dashed `--danger` stub with a `Missing frame` chip. Chips hide on an element
+  under 12 px on screen. `Back` / `Close overlay` are labels beside the
+  element.
+- **Focus.** Clicking a noodle (a 10 px band along it) or a Back / Close
+  overlay label focuses that interaction through the shared `usePrototypeFocus`
+  (the Prototype tab opens its row) and selects its layer
+  (`usePrototypeNoodleFocus`). While that canvas focus stands — nothing
+  refocused it and the selection is still exactly that layer — Delete /
+  Backspace removes the interaction instead of the layer; otherwise Delete is
+  the layer's.
+- **Connecting.** A ● handle sits on the right edge of the selected layer AND
+  of the hovered one (kept while the pointer moves from the layer onto the
+  handle). Dragging it draws a live noodle and outlines the screen under the
+  pointer with its name. Releasing over a screen runs `connectPrototype`, one
+  `Connect to frame` step: click → navigate, or — when the screen is lower than
+  70 % of the source's screen and no wider — an overlay closing on an outside
+  click, at the bottom when it is as wide (±4) as the source screen, centred
+  otherwise (Alt forces a centred overlay). The page's first connection to a
+  screen also makes the source's screen the start of `Flow N`
+  (`nextPrototypeFlowName`, the smallest free N) in the same step. The new
+  interaction is focused. A drop on empty canvas opens a menu
+  (`ConnectDropMenu`, `ContextMenu.OpenAt`): Back, Close overlay, Cancel.
+- **Flags.** A Start flag `⚑ Name ▶` sits over each flow-start screen's left
+  corner, above its name label: the name selects the screen, ▶ selects it and
+  plays (the player starts the selected screen's flow).
+- **Density.** Below 25 % zoom connections merge into one 3 px link per pair of
+  screens with a count (`mergeScreenConnections`); above 150 connections on a
+  page only the selection's are drawn, with a note saying so.
+
+Only handles, flags, labels and noodle bands take the pointer. Nothing is
+drawn while the canvas is presented, and neither comment pins nor the canvas
+context menu appear then (`usePresenting`).
+
+It stays cheap on large pages: `prototypeConnectionIndex` scans the page once
+when the layer first listens, then reads only the nodes each batch names and
+redraws only when a prototype-bearing node, a destination screen or an
+ancestor of one changed. Known gap: live gesture previews move elements in
+`LocalScene`/presence, not the graph, so connections follow a dragged element
+when the drag lands rather than while it is held.
+
 ## The three layers, and the rule that keeps them apart
 
 ```

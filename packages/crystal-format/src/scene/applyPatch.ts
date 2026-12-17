@@ -666,6 +666,14 @@ class Writer {
         graph.updateComponent(op.id, 'text', container);
       } else if (next === undefined) {
         graph.removeComponent(op.id, key as OptionalComponentKey);
+      } else if (key === 'prototype') {
+        // `updateComponent` merges fields over the stored component, and this
+        // is the WHOLE new component: an optional field it lacks must be
+        // stated absent, or the stored one would survive the write.
+        graph.updateComponent(op.id, 'prototype', {
+          flowStart: undefined,
+          ...(next as NonNullable<NodeComponents['prototype']>),
+        });
       } else {
         graph.updateComponent(op.id, key, next as never);
       }

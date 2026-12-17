@@ -296,7 +296,8 @@ export class ClipboardHandler extends BaseInputHandler {
     this.onPaste = (e: ClipboardEvent): Promise<void> => {
       if (
         !context.interactionTasks.canStart() ||
-        context.state.acceptsCommands?.() === false
+        context.state.acceptsCommands?.() === false ||
+        context.state.isPresenting?.() === true
       )
         return Promise.resolve();
       if (isInputOwnedEvent(e)) {
@@ -393,6 +394,7 @@ export class ClipboardHandler extends BaseInputHandler {
       (typeof files !== 'function' && !files.length) ||
       !context.interactionTasks.canStart() ||
       context.state.acceptsCommands?.() === false ||
+      context.state.isPresenting?.() === true ||
       !context.state.isEditable()
     )
       return;

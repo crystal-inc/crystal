@@ -393,7 +393,8 @@ export class InteractionLayer extends EngineLayer {
           (this.context?.state.isEditable() ||
             handler.name === 'selection' ||
             handler.name === 'navigation' ||
-            handler.name === 'program-interaction') &&
+            handler.name === 'program-interaction' ||
+            handler.name === 'play-interaction') &&
           handler.isActiveInMode(this.mode) &&
           handler.canHandle(event, canvas)
         ) {

@@ -1,12 +1,22 @@
 import { fc } from '@fast-check/vitest';
 import {
   BEHAVIOR_KINDS,
+  MAX_PROTOTYPE_DELAY_MS,
+  MAX_PROTOTYPE_DURATION_MS,
+  MAX_PROTOTYPE_FLOW_NAME_LENGTH,
+  PROTOTYPE_DIRECTIONS,
+  PROTOTYPE_EASINGS,
+  PROTOTYPE_OVERLAY_POSITIONS,
   createNode,
   normalizeTransformForWrite,
   type BehaviorEntry,
   type BehaviorParam,
   type BehaviorParamUnit,
   type NodeComponents,
+  type PrototypeAction,
+  type PrototypeComponent,
+  type PrototypeTransition,
+  type PrototypeTrigger,
   type NodeType,
 } from '@repo/engine/nodes';
 import {
@@ -400,6 +410,76 @@ const behaviorArb: fc.Arbitrary<readonly BehaviorEntry[]> = fc
       ),
   );
 
+const prototypeTransitionArb: fc.Arbitrary<PrototypeTransition> = fc.oneof(
+  fc.record({
+    kind: fc.constantFrom('instant' as const, 'dissolve' as const),
+    durationMs: fc.integer({ min: 0, max: MAX_PROTOTYPE_DURATION_MS }),
+    easing: fc.constantFrom(...PROTOTYPE_EASINGS),
+  }),
+  fc.record(
+    {
+      kind: fc.constantFrom('slide-in' as const, 'push' as const),
+      direction: fc.constantFrom(...PROTOTYPE_DIRECTIONS),
+      durationMs: fc.integer({ min: 0, max: MAX_PROTOTYPE_DURATION_MS }),
+      easing: fc.constantFrom(...PROTOTYPE_EASINGS),
+    },
+    { requiredKeys: ['kind', 'durationMs', 'easing'] },
+  ),
+);
+const prototypeTriggerArb: fc.Arbitrary<PrototypeTrigger> = fc.oneof(
+  fc.constant({ kind: 'click' as const }),
+  fc.record({
+    kind: fc.constant('after-delay' as const),
+    delayMs: fc.integer({ min: 0, max: MAX_PROTOTYPE_DELAY_MS }),
+  }),
+);
+const prototypeActionArb: fc.Arbitrary<PrototypeAction> = fc.oneof(
+  fc.record({
+    kind: fc.constant('navigate' as const),
+    frameId: idArb,
+    transition: prototypeTransitionArb,
+  }),
+  fc.record({
+    kind: fc.constantFrom('back' as const, 'close-overlay' as const),
+  }),
+  fc.record({
+    kind: fc.constant('open-overlay' as const),
+    frameId: idArb,
+    position: fc.constantFrom(...PROTOTYPE_OVERLAY_POSITIONS),
+    closeOnOutsideClick: fc.boolean(),
+    transition: prototypeTransitionArb,
+  }),
+);
+/** A non-empty component: an empty one prints nothing and reads back as no component. */
+const prototypeArb: fc.Arbitrary<PrototypeComponent> = fc
+  .record({
+    ids: fc.uniqueArray(idArb, { maxLength: 3 }),
+    flowName: fc.option(
+      codeArb.filter(
+        (name) =>
+          name.length > 0 &&
+          name.length <= MAX_PROTOTYPE_FLOW_NAME_LENGTH &&
+          name.trim() === name,
+      ),
+      { nil: undefined },
+    ),
+  })
+  .filter(({ ids, flowName }) => ids.length > 0 || flowName !== undefined)
+  .chain(({ ids, flowName }) =>
+    fc
+      .tuple(
+        ...ids.map(() => fc.tuple(prototypeTriggerArb, prototypeActionArb)),
+      )
+      .map((pairs) => ({
+        interactions: pairs.map(([trigger, action], index) => ({
+          id: ids[index]!,
+          trigger,
+          action,
+        })),
+        ...(flowName === undefined ? {} : { flowStart: { name: flowName } }),
+      })),
+  );
+
 /** Attributes are derived from a real engine node so every generated value is one the engine accepts. */
 const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
   const type = KIND_TYPE[kind];
@@ -440,6 +520,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
       // Rarer than the other options (1 in 5): behavior entries carry the longest
       // strings in a node, and the diff / merge3 / applyPatch properties pay for them per run.
       behavior: fc.option(behaviorArb, { nil: undefined, freq: 4 }),
+      prototype: fc.option(prototypeArb, { nil: undefined, freq: 4 }),
     })
     .map(
       ({
@@ -460,6 +541,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
         fillRule,
         ref,
         behavior,
+        prototype,
       }) => {
         const extra: Partial<NodeComponents> = {};
         if (fills !== undefined) extra.fills = { fills };
@@ -528,6 +610,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
           };
         }
         if (behavior !== undefined) extra.behavior = { entries: behavior };
+        if (prototype !== undefined) extra.prototype = prototype;
         if (kind === 'image')
           extra.image = { src: `https://img.test/${ref}.png`, fit };
         if (kind === 'path') extra.path = { subPaths, fillRule };
@@ -993,7 +1076,7 @@ function editAttrs(node: CrystalNode, edit: Edit): CrystalAttrs {
     -readonly [K in keyof NodeComponents]: NodeComponents[K];
   };
   const transform = draft.transform;
-  switch (edit.pick2 % 5) {
+  switch (edit.pick2 % 6) {
     case 0:
       draft.transform = normalizeTransformForWrite(node.type, {
         ...transform,
@@ -1018,6 +1101,22 @@ function editAttrs(node: CrystalNode, edit: Edit): CrystalAttrs {
         visible: edit.shift % 2 === 0,
       };
       break;
+    case 4: {
+      // Replace the whole prototype component: it is one value.
+      draft.prototype = {
+        interactions: [
+          {
+            id: `p${Math.abs(edit.shift) % 7}`,
+            trigger: { kind: 'click' },
+            action:
+              edit.shift % 2 === 0
+                ? { kind: 'back' }
+                : { kind: 'close-overlay' },
+          },
+        ],
+      };
+      break;
+    }
     default: {
       // Append a behavior entry, or replace the one with the same id in place.
       const entry: BehaviorEntry = {

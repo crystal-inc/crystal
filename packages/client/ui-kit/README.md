@@ -134,6 +134,8 @@ Generic controller for text inputs that need to validate before committing. Mirr
 
 `ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus on Floating UI's nested-menu pattern (`FloatingTree` + per-level `FloatingNode`): submenus portal to the body and flip/shift to stay in the viewport, open on `safePolygon`-aware hover or `→`, close on `←` / `Esc`, with `useListNavigation` roving-tabindex keyboard nav. One submenu branch is open at a time (the tree collapses siblings). The public compound API is unchanged; the old hand-rolled `useContextMenu` state hook is gone.
 
+`ContextMenu.OpenAt x y` opens the root menu at a client point as it mounts (first item focused), for a menu a gesture asks for rather than a click, such as a connection dropped on empty canvas; the root's `onDismiss` reports Escape or an outside press, a chosen item its own `onSelect`.
+
 `<ContextMenu appearance>` picks the surface: `glass` (the default translucent menu), `toolbar` (the light chrome card) or `inverted` (the dark card the editor's floating menus use: the zoom menu, a floating `Select`). Rows, shortcuts and submenus follow it.
 
 ### Dialogs & popovers

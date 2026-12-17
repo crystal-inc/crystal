@@ -61,6 +61,9 @@
   --color-danger: var(--danger);
   --color-warning: var(--warning);
 
+  --color-prototype: var(--prototype);
+  --color-prototype-foreground: var(--prototype-foreground);
+
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
 
@@ -418,6 +421,12 @@
   --canvas-dot: #d3d3d3;
   --selection: #0d99ff;
 
+  /* Prototype connections (noodles, flow flags, the connect handle): the
+     foreground's own contrast — black on the light canvas — so they never
+     read as the selection's blue or the component purple. */
+  --prototype: #111318;
+  --prototype-foreground: #ffffff;
+
   /* Static */
   --white: #ffffff;
 
@@ -696,6 +705,10 @@
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
+
+  /* Prototype connections: white on the dark canvas. */
+  --prototype: #ffffff;
+  --prototype-foreground: #111111;
 
   /* Shadows */
   --shadow-glow: rgba(99, 165, 255, 0.08);
@@ -1058,4 +1071,25 @@
   --dashboard-text-tertiary: #9a9a9a;
   --dashboard-shadow:
     0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+/* The prototype player's hotspot flash: what a click could have done, shown
+   for a moment after a click that did nothing. An opacity fade only, so it
+   runs (and ends) under reduced motion too. */
+.prototype-hotspot-flash {
+  animation: prototype-hotspot-flash 600ms ease-out forwards;
+}
+
+@keyframes prototype-hotspot-flash {
+  from {
+    opacity: 1;
+  }
+
+  70% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
 }

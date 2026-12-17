@@ -174,6 +174,10 @@ export const behaviorRowKey = (entryId: string): string =>
 export const behaviorOrderKey = (entryId: string): string =>
   `${BEHAVIOR_ORDER_PREFIX}${encodeURIComponent(entryId)}`;
 
+// --- Prototype (one value: the whole component) ---
+
+export const PROTOTYPE = 'prototype';
+
 // --- Collections ---
 
 export const FILLS = 'fills';
@@ -211,6 +215,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'radialShape',
   'exportSettings',
   'behavior',
+  'prototype',
   'componentSet',
   'componentVariant',
   'componentLayer',
@@ -238,6 +243,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === EFFECTS) return 'effects';
   if (key === POINTS) return 'points';
   if (key === PATH) return 'path';
+  if (key === PROTOTYPE) return 'prototype';
   if (key === EXPORT_SETTINGS_PRESENT) return 'exportSettings';
   if (key === COMPONENT_PROPERTY_DEFS_PRESENT) return 'componentPropertyDefs';
   if (key === COMPONENT_PROPERTIES) return 'componentProperties';

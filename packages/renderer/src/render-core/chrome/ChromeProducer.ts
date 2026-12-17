@@ -428,6 +428,20 @@ export class ChromeProducer {
    */
   build(dirty?: DirtyFlags): FlatChromeState {
     const ctx = this.context;
+    // A presented canvas (a prototype being played) is the design alone: no
+    // selection, hover, labels, guides or collaborators drawn over it.
+    if (ctx.state.isPresenting?.() === true) {
+      const { theme, selectionColor } = ctx.state.getTheme();
+      return buildChromeState({
+        selection: null,
+        hover: null,
+        marquee: null,
+        snapLines: [],
+        theme,
+        selectionColor,
+        componentSelectionColor: COMPONENT_SELECTION_COLOR,
+      });
+    }
     const sceneSelection = ctx.state.getSelection();
     const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
@@ -972,6 +986,7 @@ export class ChromeProducer {
    * Returns the node id under the point, or null.
    */
   private labelHitQuads(): readonly LabelHitInfo[] {
+    if (this.context.state.isPresenting?.() === true) return [];
     const source = this.labelPreparation.read();
     const viewport = this.context.state.getViewport();
     const presence = this.context.presence.getLocalPresence();

@@ -16,3 +16,12 @@ export function usePendingDrop() {
   const finishImagePlacement = useToolStore((s) => s.finishImagePlacement);
   return { pendingDrop, setPendingDrop, finishImagePlacement };
 }
+
+/**
+ * Whether the canvas is being PRESENTED (a prototype played) rather than
+ * edited. Editing chrome drawn over the canvas in the DOM — connections,
+ * comment pins, the context menu — hides while it is.
+ */
+export function usePresenting(): boolean {
+  return useToolStore((s) => s.presenting);
+}

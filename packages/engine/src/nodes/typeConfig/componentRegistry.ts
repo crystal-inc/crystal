@@ -77,6 +77,7 @@ const ALLOWED_NODE_TYPES: Partial<Record<keyof NodeComponents, NodeType[]>> = {
   componentPropertyDefs: COMPONENT_HOST_TYPES,
   componentProperties: COMPONENT_HOST_TYPES,
   behavior: LAID_OUT_TYPES,
+  prototype: LAID_OUT_TYPES,
 };
 
 /** Data carrier whose only non-default field is its node-type support. */
@@ -104,6 +105,7 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
   radialShape: carrier('radialShape'),
   exportSettings: DEFAULT,
   behavior: carrier('behavior'),
+  prototype: carrier('prototype'),
   layoutChild: carrier('layoutChild'),
   constraints: carrier('constraints'),
   layoutGrids: carrier('layoutGrids'),

@@ -5,10 +5,15 @@ import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useCallback, useRef } from 'react';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
-import { SHORTCUTS } from '@/features/editor/core/constants';
+import {
+  PROTOTYPE_MODE_SHORTCUT,
+  SHORTCUTS,
+} from '@/features/editor/core/constants';
 import { isApplePlatform } from '@/shared/utils/keyboard';
 import { startSelectedFillSampling } from '../eyedropper/startSelectedFillSampling';
 import { hasColorSamplingShortcutScope } from '../eyedropper/colorSamplingShortcutScope';
+import { useToolStore } from '../stores/tools';
+import { usePropertiesPanelModeStore } from '../stores/propertiesPanelMode';
 import { useActiveTool } from './useTool';
 import { useSampledTokenEditor } from './useSampledTokenEditor';
 
@@ -63,9 +68,17 @@ export function useToolShortcuts() {
     useCallback(
       (e: KeyboardEvent) => {
         if (isInputOwnedEvent(e) || e.repeat || e.isComposing) return;
+        // A played prototype is not being edited: no tool or action keys.
+        if (useToolStore.getState().presenting) return;
         if (matchesShortcut(e, { key: 'i' })) {
           e.preventDefault();
           if (!hasColorSamplingShortcutScope()) sample();
+          return;
+        }
+
+        if (matchesShortcut(e, PROTOTYPE_MODE_SHORTCUT)) {
+          e.preventDefault();
+          usePropertiesPanelModeStore.getState().toggle();
           return;
         }
 

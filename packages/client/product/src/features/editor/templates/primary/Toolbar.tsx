@@ -7,10 +7,12 @@ import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   useAiMode,
+  usePrototypePlay,
   useToolShortcuts,
   useActiveTool,
   usePendingDrop,
 } from '@/features/editor/core/hooks';
+import { usePrototypePlayShortcut } from '@/features/editor/core/hooks/usePrototypePlayShortcut';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import {
@@ -25,6 +27,7 @@ import {
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { EditorToolBars } from './EditorToolBars';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
+import { PrototypePlayerBar } from './PrototypePlayerBar';
 
 function ToolbarAiChatInput({
   autoFocus,
@@ -111,9 +114,11 @@ export function PrimaryToolbar({
   onSubmitAiPrompt,
 }: PrimaryToolbarProps) {
   const samplingEditor = useToolShortcuts();
+  usePrototypePlayShortcut();
   const { activeTool } = useActiveTool();
   const { pendingDrop } = usePendingDrop();
   const { aiActive, toggleAi, available: aiAvailable } = useAiMode();
+  const { playing } = usePrototypePlay();
   const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
   const [introDismissed, setIntroDismissed] = useState(false);
   const [chosenModelId, setChosenModelId] = useState<string | null>(null);
@@ -172,7 +177,7 @@ export function PrimaryToolbar({
               Click where you want to place · Escape to cancel
             </div>
           ) : null}
-          {aiOpen ? (
+          {playing ? null : aiOpen ? (
             <ToolbarAiChatInput
               autoFocus={shouldFocusAiInput}
               availableModels={availableModels}
@@ -184,11 +189,15 @@ export function PrimaryToolbar({
               onSubmit={submitAiPrompt}
             />
           ) : null}
-          <EditorToolBars
-            aiOpen={aiOpen}
-            aiAvailable={aiAvailable}
-            onToggleAi={toggleAiOpen}
-          />
+          {playing ? (
+            <PrototypePlayerBar />
+          ) : (
+            <EditorToolBars
+              aiOpen={aiOpen}
+              aiAvailable={aiAvailable}
+              onToggleAi={toggleAiOpen}
+            />
+          )}
         </div>
       </Toolbar.Provider>
     </ReactProfilerBoundary>

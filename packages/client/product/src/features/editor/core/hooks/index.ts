@@ -1,4 +1,4 @@
-export { useActiveTool, usePendingDrop } from './useTool';
+export { useActiveTool, usePendingDrop, usePresenting } from './useTool';
 export { useToolShortcuts } from './useToolShortcuts';
 export { useSelectionShortcuts } from './useSelectionShortcuts';
 export {
@@ -30,6 +30,12 @@ export {
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
 export { useAiMode } from './useAiMode';
+export {
+  usePrototypePlay,
+  usePrototypePlayView,
+  usePrototypePlayFlows,
+  usePrototypeHotspotDisplay,
+} from './usePrototypePlay';
 export { useCanvasAccessibility } from './useCanvasAccessibility';
 export {
   useInstanceOverrideRows,
@@ -55,3 +61,13 @@ export {
 } from './useBehaviorEntries';
 export { useAggregatedBehavior } from './useAggregatedBehavior';
 export { useBehaviorRewrite } from './useBehaviorRewrite';
+export { usePropertiesPanelMode } from './usePropertiesPanelMode';
+export { usePrototypeMode } from './usePrototypeMode';
+export { usePrototypeFlows, type PrototypeFlows } from './usePrototypeFlows';
+export {
+  usePrototypeInteractions,
+  type PrototypeInteractions,
+} from './usePrototypeInteractions';
+export { usePrototypeCanvasMarks } from './usePrototypeCanvasMarks';
+export { useCanvasSurface, type CanvasSurface } from './useCanvasSurface';
+export { usePrototypeConnect } from './usePrototypeConnect';

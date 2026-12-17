@@ -36,6 +36,8 @@ export class KeyboardHandler extends BaseInputHandler {
       // Native inputs and rich text editors own their keys. Controls may also
       // have consumed the event before it reaches the global canvas handler.
       if (isInputOwnedEvent(e)) return;
+      // A presented canvas (a prototype being played) is not being edited.
+      if (context.state.isPresenting?.() === true) return;
 
       // Canvas-side text editing: defer the keystroke to PM (Enter splits
       // paragraphs, Backspace deletes chars, Mod+C/V handle text clipboard,

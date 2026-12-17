@@ -65,10 +65,11 @@ it('prepares a complete chained causal delta without mutating the source', () =>
     'test-to-4',
     'test-to-5',
     'yjs-006-programs',
+    'yjs-007-prototype',
   ]);
   expect(Y.encodeStateAsUpdate(source)).toEqual(before);
   Y.applyUpdate(source, prepared.update);
-  expect(source.getMap('meta').get('storeVersion')).toBe(6);
+  expect(source.getMap('meta').get('storeVersion')).toBe(7);
   expect(source.getMap('meta').get('retained-extension')).toEqual({
     value: true,
   });
@@ -76,16 +77,19 @@ it('prepares a complete chained causal delta without mutating the source', () =>
   expect(prepareYjsWorkspaceUpgrade(source)).toBeNull();
   source.destroy();
 });
-it('prepares the released schema-5 document with only the programs step', () => {
+it('prepares the released schema-5 document with the programs and prototype steps', () => {
   const source = new Y.Doc();
   Y.applyUpdate(source, fixture);
   const before = Y.encodeStateAsUpdate(source);
   const prepared = prepareYjsWorkspaceUpgrade(source)!;
-  expect(prepared).toMatchObject({ fromVersion: 5, toVersion: 6 });
-  expect(prepared.appliedMigrationIds).toEqual(['yjs-006-programs']);
+  expect(prepared).toMatchObject({ fromVersion: 5, toVersion: 7 });
+  expect(prepared.appliedMigrationIds).toEqual([
+    'yjs-006-programs',
+    'yjs-007-prototype',
+  ]);
   expect(Y.encodeStateAsUpdate(source)).toEqual(before);
   Y.applyUpdate(source, prepared.update);
-  expect(source.getMap('meta').get('storeVersion')).toBe(6);
+  expect(source.getMap('meta').get('storeVersion')).toBe(7);
   expect(source.getMap('programs').size).toBe(0);
   expect(source.getMap('fontBodies').size).toBeGreaterThan(0);
   expect(prepareYjsWorkspaceUpgrade(source)).toBeNull();

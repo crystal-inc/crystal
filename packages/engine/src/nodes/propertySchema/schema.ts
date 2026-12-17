@@ -33,6 +33,7 @@ import type {
   EndpointComponent,
 } from '../types';
 import type { BehaviorComponent } from '../behavior';
+import type { PrototypeComponent } from '../prototype';
 import type { InstanceOverridesComponent } from '../../scene/componentIdentity';
 import type { RadialShapeComponent } from '../radialShape';
 import type {
@@ -242,6 +243,12 @@ export const NODE_PROPERTY_SCHEMA = {
   }),
   behavior: fields<BehaviorComponent>({ create: () => ({ entries: [] }) })({
     entries: property(['behavior']),
+  }),
+  prototype: fields<PrototypeComponent>({
+    create: () => ({ interactions: [] }),
+  })({
+    interactions: property(['prototype']),
+    flowStart: property(['prototype']),
   }),
   componentSet: fields<ComponentSetComponent>()({
     defaultVariantId: internal(),
