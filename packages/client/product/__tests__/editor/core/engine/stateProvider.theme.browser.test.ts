@@ -23,15 +23,18 @@ describe('CanvasStateProvider theme', () => {
     expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
   });
 
-  it('feeds the lighter dark canvas color to the native renderer', () => {
-    useCanvasPreferencesStore
-      .getState()
-      .setBackground({ color: DEFAULT_WORK_SURFACE_COLOR });
-    useAppThemeStore.getState().setTheme('dark');
-
-    expect(createStateProvider().getTheme()).toMatchObject({
+  it('updates the live renderer when the saved canvas default changes theme', () => {
+    const provider = createStateProvider();
+    useCanvasPreferencesStore.getState().setBackground({ color: '#f8f8f8' });
+    const { setTheme } = useAppThemeStore.getState();
+    setTheme('light');
+    expect(provider.getTheme().background).toBe(0xf8f8f8);
+    setTheme('dark');
+    expect(provider.getTheme()).toMatchObject({
       canvasColor: '#242424',
       background: 0x242424,
     });
+    setTheme('light');
+    expect(provider.getTheme().background).toBe(0xf8f8f8);
   });
 });

@@ -1,15 +1,22 @@
-import type { PageCanvasBackground } from '@repo/workspace';
+import type { WorkspacePage } from '@repo/workspace';
+import type { Theme } from '@/shared/types/theme';
+import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import type { CanvasBackgroundPreferences } from '../stores/canvasPreferences';
 
 /**
- * The background a page's canvas is drawn with: the page's own, when it has
- * one, document state every collaborator shares, else the reader's default.
- * One rule for the renderer, the shell around the canvas and the panel that
- * edits it, so the three cannot show different colours for one page.
+ * The page owns one colour per theme and a shared pattern. Resolve these
+ * together for the renderer, the shell and the colour picker. An explicit
+ * choice counts even if it matches the other theme's default.
  */
 export function effectivePageCanvasBackground(
-  page: { readonly canvasBackground: PageCanvasBackground | null } | undefined,
+  page: Pick<WorkspacePage, 'canvasBackground' | 'darkCanvasColor'> | undefined,
   readerDefault: CanvasBackgroundPreferences,
+  theme: Theme,
 ): CanvasBackgroundPreferences {
-  return page?.canvasBackground ?? readerDefault;
+  const background = page?.canvasBackground;
+  const color = theme === 'dark' ? page?.darkCanvasColor : background?.color;
+  return {
+    color: color ?? resolveWorkSurfaceColor(readerDefault.color, theme),
+    pattern: background?.pattern ?? readerDefault.pattern,
+  };
 }

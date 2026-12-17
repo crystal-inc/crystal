@@ -28,7 +28,6 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import {
   tryReleaseFrameLock,
   tryReleaseFrameLocks,
@@ -354,6 +353,7 @@ export function createStateProvider(
       const canvasBg = effectivePageCanvasBackground(
         currentPage(),
         useCanvasPreferencesStore.getState().background,
+        theme,
       );
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme.current === cacheKey && cachedThemeResult.current)
@@ -364,7 +364,7 @@ export function createStateProvider(
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
       const selectionRaw = readCanvasSelectionToken(style);
-      const canvasColor = resolveWorkSurfaceColor(canvasBg.color, theme);
+      const canvasColor = canvasBg.color;
       const background = cssToRgb24(canvasColor);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
       // straight, so they carry alpha (a translucent `--selection` is honored);

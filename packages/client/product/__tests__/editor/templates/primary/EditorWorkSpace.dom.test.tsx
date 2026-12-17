@@ -72,8 +72,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
   // The canvas shows the reader's default background in these tests.
   usePageCanvasBackground: () => ({
     background: { pattern: 'plain', color: '#ffffff' },
-    own: false,
-    setBackground: vi.fn(),
+    setColor: vi.fn(),
   }),
   useSceneHasRootNodes: () => sceneHasRootNodes.current,
   useSelectedIds: () => [],
