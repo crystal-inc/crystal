@@ -359,7 +359,7 @@ overrides:
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
 
-pnpmfileChecksum: sha256-vurshS0lv/GUQkwYUcB6AFOmGvfv27zSCqXuKNl4nYY=
+pnpmfileChecksum: sha256-iyot+kBKAvbNa0v/dM6cWL0tsKCi/gDtjl9sCJW0t10=
 
 patchedDependencies:
   '@extend-ai/react-docx@0.15.5': 3720b495ab46506225f99cf75a1568a57e431fdb415c46e7e8eced834fddc2be
@@ -466,7 +466,7 @@ importers:
         specifier: catalog:testing
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@testing-library/user-event':
-        specifier: ^14.6.14
+        specifier: catalog:testing
         version: 14.6.14(@testing-library/dom@10.4.2)
       '@types/jsdom':
         specifier: catalog:testing
