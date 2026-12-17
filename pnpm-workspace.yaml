@@ -128,6 +128,8 @@ publicHoistPattern:
   - tslib
 
 overrides:
+  "fflate@>=0.7.0 <0.7.5": 0.7.5
+  "typed-rest-client>qs": ^6.16.1
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
 
