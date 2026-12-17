@@ -7,9 +7,11 @@ import { describe, expect, it } from 'vitest';
 import { isFileLoadingAllowed, resolveConfig } from 'vite';
 import { browserPreviewEnv } from '../../vite.config';
 import {
+  currentDevStack,
   DEV_STACK_ENV,
   devStack,
   devStackEnv,
+  nativeDevAuthScheme,
 } from '../../../../scripts/dev-stack.ts';
 
 describe('native Vite runtime dependency boundary', () => {
@@ -169,8 +171,11 @@ describe('native Vite runtime dependency boundary', () => {
       expect(hosted.env.VITE_PUBLIC_APP_URL).toBe(
         'https://design.example.test',
       );
+      // A dev app always registers its slot's own scheme, even against a
+      // hosted API: the release `crystal-auth` would let macOS hand the
+      // sign-in callback to another installed Crystal.
       expect(hosted.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
-        '"crystal-auth"',
+        JSON.stringify(nativeDevAuthScheme(currentDevStack())),
       );
       for (const key of keys) delete process.env[key];
       const build = (await load('build', 'production')).env;
