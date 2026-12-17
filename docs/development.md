@@ -84,7 +84,7 @@ Editing a file under this path writes into the private repository, so it is a tw
 2. Leave the pointer alone. `.githooks/pre-commit` silently unstages any staged submodule pointer bump and prints what it dropped; if the pointer was the only staged change it aborts with `nothing else was staged, aborting`, so a lone `git add .private/crystal-server && git commit` cannot succeed. That is the guard working, not your submodule commit being lost. Registering a NEW submodule is the exception: a gitlink for a path with no committed pointer is KEPT (with a notice), because a commit whose `.gitmodules` names a submodule git has no pointer for leaves every teammate with a stub that can never be initialized.
 3. The pointer bump arrives on its own. Pushing the private repo's `main` dispatches to `.github/workflows/bump-server-submodule.yml`, which advances the pointer on a `submodule-bump/…` branch and opens a PR for you to merge.
 
-`BUMP_SUBMODULE=1 git commit …` is the deliberate override when a pointer must be committed by hand.
+`BUMP_SUBMODULE=1 git commit …` is the deliberate override when a pointer must be committed by hand. A merge concluded by hand after a conflict keeps the merged branch's own pointer without it.
 
 Run git inside a submodule through the `sub_git` helper, which strips git's exported `GIT_DIR` and friends so a hook context cannot make git operate on the superproject by mistake:
 

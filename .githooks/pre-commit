@@ -12,6 +12,7 @@
 # the ONLY staged change, abort instead: git decides "is there anything to
 # commit?" BEFORE this hook runs, so without the abort it would create an empty
 # commit. Intentional bump: `BUMP_SUBMODULE=1 git commit …` keeps it staged.
+# A conflicted merge staging the merged branch's own pointer keeps it (below).
 #
 # ONE EXCEPTION: REGISTERING a submodule (a staged gitlink at a path HEAD does
 # not carry one for) is KEPT. That commit must land the `.gitmodules` entry and
@@ -34,16 +35,30 @@ staged="$(git diff --cached --name-only -- "${SUBMODULES[@]}" 2>/dev/null || tru
 # Split the staged pointers: HEAD already carries a gitlink → BUMP (drop it);
 # HEAD carries none → ADD, i.e. this commit registers the submodule (keep it).
 # No HEAD at all (root commit) also counts as an add.
+# A merge concluded by hand (after a conflict) that stages exactly the merged
+# branch's pointer is FOLLOWING it, not sweeping a local bump: keep it.
+merge_head="$(git rev-parse --verify --quiet MERGE_HEAD 2>/dev/null || true)"
 bumps=()
 adds=()
+follows=()
 while IFS= read -r sub; do
   [ -n "$sub" ] || continue
-  if git rev-parse --verify --quiet "HEAD:$sub" >/dev/null 2>&1; then
-    bumps+=("$sub")
-  else
+  if ! git rev-parse --verify --quiet "HEAD:$sub" >/dev/null 2>&1; then
     adds+=("$sub")
+  elif [ -n "$merge_head" ] \
+    && [ "$(git rev-parse --verify --quiet ":$sub")" = "$(git rev-parse --verify --quiet "$merge_head:$sub")" ]; then
+    follows+=("$sub")
+  else
+    bumps+=("$sub")
   fi
 done <<< "$staged"
+
+if [ "${#follows[@]}" -gt 0 ]; then
+  {
+    echo "ℹ Keeping the merged branch's submodule pointer in this merge:"
+    printf '     %s\n' "${follows[@]}"
+  } >&2
+fi
 
 if [ "${#adds[@]}" -gt 0 ]; then
   {
@@ -62,6 +77,7 @@ git restore --staged -- "${bumps[@]}" 2>/dev/null \
   echo "ℹ Dropped a submodule pointer bump from this commit:"
   printf '     %s\n' "${bumps[@]}"
   echo "  (pointer bumps are CI's job; BUMP_SUBMODULE=1 git commit … to include it)"
+  echo "  Bringing in main? Commit main's pointer in its own commit (BUMP_SUBMODULE=1)."
 } >&2
 
 # Pointer was the only staged change → nothing left; abort so git doesn't create

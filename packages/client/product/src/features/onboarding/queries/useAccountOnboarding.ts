@@ -44,8 +44,10 @@ export function useAccountOnboarding(
     refetchOnReconnect: false,
   });
 
+  /** `beforeOpen` runs once the server has it, in the same turn as the product opening. */
   async function complete(
     command: CompleteOnboarding,
+    beforeOpen?: () => void,
   ): Promise<OnboardingState> {
     let next: OnboardingState;
     try {
@@ -68,6 +70,7 @@ export function useAccountOnboarding(
     if (next.status !== 'completed')
       throw new Error('onboarding is not complete');
     draftStore.clear();
+    beforeOpen?.();
     client.setQueryData(queryKey, next);
     return next;
   }

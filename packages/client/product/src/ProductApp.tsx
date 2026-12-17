@@ -135,6 +135,11 @@ import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { AuthenticatedTour } from '@/features/tour/AuthenticatedTour';
+import {
+  StarterCanvas,
+  useAbandonStarterCanvas,
+  useOpeningStarterCanvas,
+} from '@/features/tour/starter/StarterCanvas';
 import { useOnboardingSession } from '@/features/onboarding/core/OnboardingSession';
 import { OnboardingSurface } from '@/features/editor/templates/primary/OnboardingSurface';
 import { AppUpdateNotice } from '@/features/app-updates/AppUpdateNotice';
@@ -199,6 +204,8 @@ function AppRoutes({
   const authenticated = auth.session.getSnapshot();
   const identity = useProductRuntimeContext();
   const onboarding = useOnboardingSession();
+  const openingStarterCanvas = useOpeningStarterCanvas();
+  const abandonStarterCanvas = useAbandonStarterCanvas();
   if (identity.kind === 'online' && authenticated.status !== 'authenticated')
     return null;
   // A pending onboarding comes before any screen: the route is kept and shown once it finishes.
@@ -209,12 +216,19 @@ function AppRoutes({
       <AppUpdateNotice />
       <AppNudges />
       <AuthenticatedTour />
-      <ProductScreen
-        screens={screens}
-        documents={documents}
-        identity={identity}
-        authenticated={authenticated}
-      />
+      <StarterCanvas />
+      {/* Finishing the onboarding goes straight to the welcome canvas, never via the dashboard;
+          back gives the canvas up. */}
+      {openingStarterCanvas ? (
+        <EditorLoadingSurface onBack={abandonStarterCanvas} />
+      ) : (
+        <ProductScreen
+          screens={screens}
+          documents={documents}
+          identity={identity}
+          authenticated={authenticated}
+        />
+      )}
     </>
   );
 }

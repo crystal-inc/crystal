@@ -67,7 +67,15 @@ export interface UseOverlayOptions {
   applySize?: SizeOptions['apply'];
   /** Defaults: escapeKey true, outsidePress true. */
   dismiss?: OverlayDismissOptions;
+  /**
+   * Re-place the overlay every frame, for an anchor that moves by animation (a panel
+   * sliding in) where resize and scroll observers see nothing. Costs a layout read per frame.
+   */
+  followEveryFrame?: boolean;
 }
+
+const followFrames: typeof autoUpdate = (reference, floating, update) =>
+  autoUpdate(reference, floating, update, { animationFrame: true });
 
 /**
  * Composition of Floating UI hooks (NOT a reimplementation): positioning via
@@ -87,6 +95,7 @@ export function useOverlay({
   viewportPadding,
   applySize,
   dismiss,
+  followEveryFrame = false,
 }: UseOverlayOptions): UseOverlayReturn {
   const nodeId = useFloatingNodeId();
   const middleware = useMemo(
@@ -100,7 +109,7 @@ export function useOverlay({
     onOpenChange,
     placement,
     middleware,
-    whileElementsMounted: autoUpdate,
+    whileElementsMounted: followEveryFrame ? followFrames : autoUpdate,
   });
 
   const { refs } = floating;
