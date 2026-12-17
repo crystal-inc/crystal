@@ -163,6 +163,7 @@ export function createNativeBrowserHost(
     requestUrl: string,
     requestViewport: BrowserCaptureRequest['viewport'],
     signal: AbortSignal | undefined,
+    pageScript?: string,
   ): Promise<
     | {
         ok: true;
@@ -202,7 +203,11 @@ export function createNativeBrowserHost(
     };
     let sessionId: unknown;
     try {
-      sessionId = await invoke('capture_session_open', { url, ...viewport });
+      sessionId = await invoke('capture_session_open', {
+        url,
+        ...viewport,
+        ...(pageScript === undefined ? {} : { pageScript }),
+      });
     } catch (cause) {
       free();
       return captureFailure(
@@ -244,6 +249,33 @@ export function createNativeBrowserHost(
       return answer === 'resolves' || answer === 'unresolvable'
         ? answer
         : 'unknown';
+    },
+    maxCaptureSessions: MAX_CAPTURE_SESSIONS,
+    async openFrameSession({ url, viewport, pageScript, signal }) {
+      const opened = await openSession(url, viewport, signal, pageScript);
+      if (!opened.ok) return opened;
+      const { sessionId, release } = opened;
+      return {
+        ok: true,
+        session: {
+          async evaluate<T>(
+            source: string,
+            arg: unknown,
+            timeoutMs = CAPTURE_LIMITS.maxEvaluateMs,
+          ) {
+            const json = await invoke('capture_session_evaluate', {
+              sessionId,
+              source,
+              argJson: JSON.stringify(arg) ?? 'null',
+              timeoutMs,
+            });
+            if (typeof json !== 'string')
+              throw new Error('evaluate-failed: the result is not JSON');
+            return JSON.parse(json) as T;
+          },
+          close: release,
+        },
+      };
     },
     async captureScreenshot({ url, viewport, signal }) {
       const opened = await openSession(url, viewport, signal);

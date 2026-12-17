@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-code-link-architecture.md

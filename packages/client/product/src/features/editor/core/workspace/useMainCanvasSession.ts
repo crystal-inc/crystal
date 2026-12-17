@@ -16,6 +16,7 @@ import { useEditorSpace } from './EditorSpaceContext';
 import { followPageCameras } from './mainPageCameras';
 import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
 import { revealAgentFirstContent } from './revealAgentFirstContent';
+import { observeSourcePageCamera } from '@/features/code-link/application/sourcePageCamera';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
@@ -36,8 +37,10 @@ export function useMainCanvasSession() {
   useMountEffect(() => {
     const release = registerMainCanvasSession(space, session);
     const releaseReveal = revealAgentFirstContent(doc, session.binding.state);
+    const releaseSourceCamera = observeSourcePageCamera(session.binding);
     if (!editor?.persistenceEnabled)
       return () => {
+        releaseSourceCamera();
         releaseReveal();
         release();
       };
@@ -103,6 +106,7 @@ export function useMainCanvasSession() {
       releasePage();
       tracked.release();
       cameras.release();
+      releaseSourceCamera();
       releaseReveal();
       release();
     };

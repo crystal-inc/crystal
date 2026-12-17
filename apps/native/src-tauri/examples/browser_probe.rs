@@ -211,6 +211,7 @@ fn main() {
                         width: 1440,
                         height: 900,
                         pixel_ratio: 2.,
+                        page_script: None,
                     },
                     done,
                 )
@@ -232,7 +233,8 @@ fn main() {
                     url: "tauri://localhost/".into(),
                     width: 1440,
                     height: 900,
-                    pixel_ratio: 1.
+                    pixel_ratio: 1.,
+                    page_script: None,
                 },
                 done,
             ))

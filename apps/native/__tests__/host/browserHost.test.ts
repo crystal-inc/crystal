@@ -466,3 +466,59 @@ it('closes its hidden capture on cancellation while native snapshot is pending',
   });
   expect(native.closed()).toEqual(['hidden']);
 });
+
+describe('native frame session (code link)', () => {
+  it('loads the page with the page script, answers closures as JSON and frees its slot on close', async () => {
+    const native = captureTransport();
+    native.invoke.mockImplementation(async (command) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate')
+        return JSON.stringify({ nodes: 3 });
+      return undefined;
+    });
+    const opened = await native.host.openFrameSession!({
+      ...REQUEST,
+      url: 'http://localhost:5173',
+      pageScript: 'globalThis.__crystalLit = {};',
+    });
+    if (!opened.ok) throw new Error(opened.error);
+    await expect(
+      opened.session.evaluate('(arg) => arg', { a: 1 }, 1000),
+    ).resolves.toEqual({ nodes: 3 });
+    await opened.session.close();
+    expect(native.invoke.mock.calls).toEqual([
+      [
+        'capture_session_open',
+        {
+          url: 'http://localhost:5173/',
+          ...REQUEST.viewport,
+          pageScript: 'globalThis.__crystalLit = {};',
+        },
+      ],
+      [
+        'capture_session_evaluate',
+        {
+          sessionId: 's1',
+          source: '(arg) => arg',
+          argJson: '{"a":1}',
+          timeoutMs: 1000,
+        },
+      ],
+      ['capture_session_close', { sessionId: 's1' }],
+    ]);
+  });
+
+  it('shares the capture-session budget: a third session is busy until one closes', async () => {
+    const native = captureTransport();
+    const a = await native.host.openFrameSession!(REQUEST);
+    const b = await native.host.openFrameSession!(REQUEST);
+    expect(a.ok && b.ok).toBe(true);
+    await expect(native.host.openFrameSession!(REQUEST)).resolves.toMatchObject(
+      { ok: false, error: 'busy' },
+    );
+    if (a.ok) await a.session.close();
+    await expect(native.host.openFrameSession!(REQUEST)).resolves.toMatchObject(
+      { ok: true },
+    );
+  });
+});

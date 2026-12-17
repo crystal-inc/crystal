@@ -1,10 +1,18 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 import { save } from '../../../_setup/clientHost';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
+import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 import { renderTopBar } from './_topBarPagesHarness';
 
 const primaryNav = vi.hoisted(() => ({
@@ -383,5 +391,21 @@ describe('primary editor top-bar chrome', () => {
     );
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('offers Code as the one resource chip, toggling the Code view and back to File', async () => {
+    const user = userEvent.setup();
+    primaryNav.view = 'file';
+    const { rerender } = render(<TopBarResources />);
+    expect(screen.queryByRole('button', { name: 'Plugins' })).toBeNull();
+    const code = screen.getByRole('button', { name: 'Code' });
+    expect(code.getAttribute('aria-pressed')).toBe('false');
+    await user.click(code);
+    expect(primaryNav.setView).toHaveBeenLastCalledWith('code');
+
+    primaryNav.view = 'code';
+    rerender(<TopBarResources />);
+    await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(primaryNav.setView).toHaveBeenLastCalledWith('file');
   });
 });

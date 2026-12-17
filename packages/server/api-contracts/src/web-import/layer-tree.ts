@@ -276,6 +276,8 @@ const BaseNode = z.object({
       scrollContainer: ScrollContainerSchema.optional(),
       scrollScene: ScrollSceneSchema.optional(),
       domId: z.string().min(1).max(1024).optional(),
+      /** Where the element is written in the project's code (`file:offset`), when the page declares it. */
+      codeRef: z.string().min(1).max(1024).optional(),
       /** Browser-resolved URL, including the document's <base> policy. */
       href: z.string().max(8192).optional(),
       documentUrl: z.string().max(8192).optional(),
@@ -383,25 +385,25 @@ export type WebImportLayerNode =
 
 export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, unknown> =
   z.lazy(() =>
-  z.discriminatedUnion('kind', [
-    BaseNode.extend({
-      kind: z.literal('frame'),
-      children: z.array(WebImportLayerNodeSchema).default([]),
-    }),
-    BaseNode.extend({ kind: z.literal('rect') }),
-    BaseNode.extend({ kind: z.literal('ellipse') }),
-    BaseNode.extend({
-      kind: z.literal('image'),
-      assetId: z.string(),
-      imageFit: z.enum(['fill', 'contain', 'cover']).optional(),
-    }),
-    BaseNode.extend({ kind: z.literal('svg'), svg: z.string() }),
-    BaseNode.extend({
-      kind: z.literal('text'),
-      text: WebImportTextSchema,
-    }),
-  ]),
-);
+    z.discriminatedUnion('kind', [
+      BaseNode.extend({
+        kind: z.literal('frame'),
+        children: z.array(WebImportLayerNodeSchema).default([]),
+      }),
+      BaseNode.extend({ kind: z.literal('rect') }),
+      BaseNode.extend({ kind: z.literal('ellipse') }),
+      BaseNode.extend({
+        kind: z.literal('image'),
+        assetId: z.string(),
+        imageFit: z.enum(['fill', 'contain', 'cover']).optional(),
+      }),
+      BaseNode.extend({ kind: z.literal('svg'), svg: z.string() }),
+      BaseNode.extend({
+        kind: z.literal('text'),
+        text: WebImportTextSchema,
+      }),
+    ]),
+  );
 
 export const WebImportAssetSchema = z.object({
   id: z.string(),

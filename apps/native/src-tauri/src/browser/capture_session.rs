@@ -27,7 +27,7 @@ use objc2_foundation::{
     NSUUID,
 };
 use objc2_web_kit::{
-    WKAudiovisualMediaTypes, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
+    WKAudiovisualMediaTypes, WKContentWorld, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
     WKNavigationResponsePolicy, WKOpenPanelParameters, WKPermissionDecision, WKSecurityOrigin,
     WKSnapshotConfiguration, WKUIDelegate, WKUserScript, WKUserScriptInjectionTime, WKWebView,
@@ -104,7 +104,15 @@ pub(super) struct OpenRequest {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) pixel_ratio: f64,
+    /// A script run in the PAGE world at document start, before the page's own
+    /// scripts. Code link uses it to freeze the page's clock and to hand a
+    /// program the literal overrides it reads; it is the product's own script,
+    /// never page content.
+    pub(super) page_script: Option<String>,
 }
+
+/// Bound of a page script: a clock shim plus a literal table.
+pub(super) const MAX_PAGE_SCRIPT_BYTES: usize = 1024 * 1024;
 
 thread_local! {
     static CAPTURE_SESSIONS: RefCell<HashMap<String, CaptureSession>> = RefCell::new(HashMap::new());
@@ -457,6 +465,9 @@ pub(super) fn open(
         return Err("invalid-url".into());
     }
     validate_viewport(request.width, request.height, request.pixel_ratio)?;
+    if request.page_script.as_ref().is_some_and(|source| source.len() > MAX_PAGE_SCRIPT_BYTES) {
+        return Err("invalid-page-script".into());
+    }
     if CAPTURE_SESSIONS.with(|sessions| sessions.borrow().len()) >= MAX_SESSIONS {
         return Err("capture-session-limit".into());
     }
@@ -488,6 +499,16 @@ pub(super) fn open(
             &capture::world(mtm),
         );
         config_web.userContentController().addUserScript(&script);
+        if let Some(source) = &request.page_script {
+            let page = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+                mtm.alloc(),
+                &NSString::from_str(source),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+                &WKContentWorld::pageWorld(mtm),
+            );
+            config_web.userContentController().addUserScript(&page);
+        }
     }
     // Nothing plays sound or video from a page nobody can see.
     unsafe { config_web.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::All) };

@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { formatHex, scanLiterals } from '../src/literals';
+
+const raws = (file: string, text: string, kind?: string) =>
+  scanLiterals(file, text)
+    .filter((l) => !kind || l.kind === kind)
+    .map((l) => `${l.kind}:${l.raw}${l.unit}`);
+
+describe('scanLiterals', () => {
+  it('reads numbers, colours and strings in JS and skips comments', () => {
+    expect(
+      raws(
+        'a.ts',
+        `const a = 12; // 99\n/* 7 */ const c = '#5b3df5'; const s = "Hello";`,
+      ),
+    ).toEqual(['number:12', 'color:#5b3df5', 'string:Hello']);
+  });
+
+  it('reads CSS values with their units', () => {
+    expect(
+      raws('a.css', `h1 { margin: 12px 0; color: #16141f; opacity: .5 }`),
+    ).toEqual(['number:12px', 'number:0', 'color:#16141f', 'number:.5']);
+  });
+
+  it('reads 0xRRGGBB as a colour and writes it back in the same spelling', () => {
+    const [lit] = scanLiterals('App.swift', 'Color(hex: 0x5B3DF5)');
+    expect(lit).toMatchObject({ kind: 'color', value: 0x5b3df5 });
+    expect(formatHex(0xe8590c, '0x5B3DF5')).toBe('0xE8590C');
+    expect(formatHex(0xe8590c, '#5b3df5')).toBe('#e8590c');
+  });
+
+  it('splits a string of measurements into its numbers', () => {
+    expect(raws('a.tsx', `padding: '12px 22px'`)).toEqual([
+      'number:12px',
+      'number:22px',
+    ]);
+  });
+
+  it('reads copy written between tags in markup', () => {
+    expect(
+      raws(
+        'C.svelte',
+        `<button>Choose plan</button><p>{x > 1 && y}</p>`,
+        'string',
+      ),
+    ).toEqual(['string:Choose plan']);
+  });
+
+  it('reads each token of a class list as a symbol', () => {
+    expect(
+      raws('a.tsx', `<a className='inline-flex gap-3 bg-ink'/>`, 'symbol'),
+    ).toEqual(['symbol:inline-flex', 'symbol:gap-3', 'symbol:bg-ink']);
+  });
+
+  it('knows which language a position of a mixed file is in', () => {
+    const lits = scanLiterals(
+      'C.svelte',
+      `<script>const a = 1;</script><p>Hi there</p><style>p { gap: 2px }</style>`,
+    );
+    expect(lits.map((l) => `${l.raw}@${l.region}`)).toEqual([
+      '1@js',
+      'Hi there@markup',
+      '2@css',
+    ]);
+  });
+
+  it('gives a symbol and the string it is the whole of different ids', () => {
+    const lits = scanLiterals('a.ts', `const box = 'border-box';`);
+    expect(new Set(lits.map((l) => l.id)).size).toBe(lits.length);
+  });
+});
+
+describe('Crystal state', () => {
+  it('finds no literal in Crystal’s own files next to the code', () => {
+    expect(
+      scanLiterals('.crystal/contract.json', '{"w": 320, "fill": "#5b3df5"}'),
+    ).toEqual([]);
+    expect(
+      scanLiterals('app/.crystal/design.crystal', '<Rect w="12"/>'),
+    ).toEqual([]);
+    expect(scanLiterals('src/crystal.ts', 'const w = 320;')).toHaveLength(1);
+  });
+});

@@ -1,0 +1,268 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { parse, print } from '@repo/crystal-format';
+import { designFollowsCode } from '../src/follow';
+import { probe } from '../src/probe';
+import { derive, withIdPrefix, type Derivation } from '../src/derive';
+import { emitCrystal } from '../src/emit';
+import {
+  buildContract,
+  retargetContract,
+  type Contract,
+} from '../src/contract';
+import { designState } from '../src/design';
+import { check } from '../src/check';
+import { applyEdits, planDesignToCode, reagree } from '../src/sync';
+import { render, rebuild, SOURCES } from './_program';
+import { withToken } from './_designEdits';
+
+let der: Derivation;
+let contract: Contract;
+let crystal: string;
+
+beforeAll(async () => {
+  const map = await probe(SOURCES, rebuild());
+  der = derive(map, SOURCES);
+  contract = buildContract(der, map.baseline.boundary, map.baseline.viewport);
+  crystal = emitCrystal(der, {
+    title: 'Live',
+    viewport: map.baseline.viewport,
+  });
+});
+
+const verdicts = (design: string, sources: ReadonlyMap<string, string>) =>
+  check(contract, designState(design, contract), render(sources), sources);
+const withSource = (file: string, from: string, to: string) =>
+  new Map(SOURCES).set(file, SOURCES.get(file)!.replace(from, to));
+
+describe('derived design', () => {
+  it('is a valid Crystal document', () => {
+    const { ok, diagnostics } = parse(crystal, { mode: 'strict' });
+    expect(diagnostics).toEqual([]);
+    expect(ok).toBe(true);
+  });
+
+  it('reads one component with the per-instance field as its prop', () => {
+    expect(der.components).toHaveLength(1);
+    expect(der.components[0]?.instances).toHaveLength(2);
+    expect(der.components[0]?.propDefs.map((p) => p.id)).toEqual(['name']);
+  });
+
+  it('names tokens after the constants that decide them', () => {
+    expect(der.tokens.map((t) => t.path).sort()).toEqual([
+      'color.accent',
+      'color.ink',
+      'color.surface',
+      'size.radius',
+    ]);
+  });
+
+  it('binds the row gap to the literal that moves the second card', () => {
+    const gap = der.bindings.find((b) => b.attr === 'gap');
+    expect(gap?.literal.raw).toBe('20');
+  });
+});
+
+describe('a derivation in a namespace', () => {
+  it('keeps design and contract naming the same layers', async () => {
+    const map = await probe(SOURCES, rebuild());
+    const named = withIdPrefix(derive(map, SOURCES), 'proj-');
+    const c = buildContract(
+      named,
+      map.baseline.boundary,
+      map.baseline.viewport,
+    );
+    const text = emitCrystal(named, {
+      title: 'Live',
+      viewport: map.baseline.viewport,
+      pageId: 'proj-live',
+      tokenSet: { id: 'proj-code', name: 'Pricing (code)' },
+    });
+    expect(parse(text, { mode: 'strict' }).diagnostics).toEqual([]);
+    expect(Object.keys(c.nodes).every((id) => id.startsWith('proj-'))).toBe(
+      true,
+    );
+    const report = check(c, designState(text, c), render(SOURCES), SOURCES);
+    expect(report.violations).toEqual([]);
+  });
+});
+
+describe('three-way check', () => {
+  it('agrees when neither side moved', () => {
+    expect(verdicts(crystal, SOURCES).violations).toEqual([]);
+  });
+
+  it('says the design is ahead when the designer changed a token', () => {
+    const design = withToken(crystal, 'color.accent', '#e8590c');
+    const report = verdicts(design, SOURCES);
+    expect(report.tokens.find((t) => t.path === 'color.accent')?.verdict).toBe(
+      'design-ahead',
+    );
+    expect(report.violations.map((v) => `${v.attr}:${v.verdict}`)).toEqual([
+      'fill:design-ahead',
+      'fill:design-ahead',
+    ]);
+  });
+
+  it('says the code is ahead when a developer changed a constant', () => {
+    const report = verdicts(
+      crystal,
+      withSource('src/theme.ts', 'radius: 14', 'radius: 18'),
+    );
+    expect(
+      new Set(report.violations.map((v) => `${v.attr}:${v.verdict}`)),
+    ).toEqual(new Set(['radius:code-ahead']));
+    expect(report.violations[0]?.literals[0]).toMatchObject({
+      file: 'src/theme.ts',
+      raw: '18',
+    });
+  });
+
+  it('reports a conflict when both moved the same constant differently', () => {
+    const design = withToken(crystal, 'color.accent', '#e8590c');
+    const report = verdicts(
+      design,
+      withSource('src/theme.ts', '#5b3df5', '#0a7cff'),
+    );
+    expect(report.tokens.find((t) => t.path === 'color.accent')?.verdict).toBe(
+      'conflict',
+    );
+  });
+});
+
+describe('code → design', () => {
+  const follow = (sources: Map<string, string>) => {
+    const report = verdicts(crystal, sources);
+    const next = print(
+      designFollowsCode(
+        parse(crystal, { mode: 'strict' }).doc,
+        contract,
+        report,
+      ),
+    );
+    return {
+      report,
+      next,
+      after: check(
+        reagree(contract, report, sources),
+        designState(next, contract),
+        render(sources),
+        sources,
+      ),
+    };
+  };
+
+  it('moves a token when the code moved its constant, and every bound layer with it', () => {
+    const { next, after } = follow(
+      withSource('src/theme.ts', 'radius: 14', 'radius: 18'),
+    );
+    expect(designState(next, contract).tokens.get('size.radius')).toBe('18px');
+    expect(after.violations).toEqual([]);
+  });
+
+  it('changes a component layer on the component, and an instance text on that instance', () => {
+    const sources = withSource('src/App.tsx', 'fontSize: 18', 'fontSize: 20');
+    sources.set(
+      'src/App.tsx',
+      sources.get('src/App.tsx')!.replace("'Studio'", "'Studio Pro'"),
+    );
+    const { report, next, after } = follow(sources);
+    expect(
+      report.violations.some(
+        (v) => v.attr === 'text' && v.code === 'Studio Pro',
+      ),
+    ).toBe(true);
+    expect(next).toContain('"name":"Studio Pro"');
+    expect(after.violations).toEqual([]);
+  });
+});
+
+describe('design → code', () => {
+  it('turns a token change into one constant edit that makes the code show the design', () => {
+    const design = withToken(crystal, 'color.accent', '#e8590c');
+    const plan = planDesignToCode(contract, verdicts(design, SOURCES), SOURCES);
+    expect(plan.agent).toEqual([]);
+    expect(plan.edits.map((e) => `${e.file}:${e.from}→${e.to}`)).toEqual([
+      'src/theme.ts:#5b3df5→#e8590c',
+    ]);
+    const next = new Map(SOURCES);
+    for (const [f, t] of applyEdits(SOURCES, plan.edits)) next.set(f, t);
+    const after = verdicts(design, next);
+    expect(after.violations).toEqual([]);
+  });
+
+  it('agrees again once the code shows the design, and the binding follows its literal', () => {
+    const design = withToken(crystal, 'color.accent', '#e8590c');
+    const plan = planDesignToCode(contract, verdicts(design, SOURCES), SOURCES);
+    const next = new Map(SOURCES);
+    for (const [f, t] of applyEdits(SOURCES, plan.edits)) next.set(f, t);
+    const report = check(
+      contract,
+      designState(design, contract),
+      render(next),
+      next,
+    );
+    expect(
+      report.items.filter((i) => i.verdict === 'agreed').map((i) => i.attr),
+    ).toEqual(['fill', 'fill']);
+    const after = reagree(contract, report, next);
+    expect(after.tokens.find((t) => t.path === 'color.accent')).toMatchObject({
+      value: '#e8590c',
+      literal: { raw: '#e8590c' },
+    });
+    // the new agreed state: nothing to report any more, in either direction
+    const again = check(after, designState(design, after), render(next), next);
+    expect(again.items.every((i) => i.verdict === 'ok')).toBe(true);
+    expect(again.tokens.every((t) => t.verdict === 'ok')).toBe(true);
+  });
+
+  it('hands a change the shared constant cannot express to an agent, with the reason', () => {
+    // the designer recolours the page heading; the ink constant also paints the card titles
+    const lines = crystal.split('\n');
+    const i = lines.findIndex(
+      (l) => l.includes('<Text ') && l.includes('>Pricing<'),
+    );
+    expect(i).toBeGreaterThan(-1);
+    lines[i] = lines[i]!.replace(
+      / fill=\{\[.*?\]\}/,
+      ' fill="#ff0000"',
+    ).replace(/ bind=\{\{.*?\}\}\}/, '');
+    const design = lines.join('\n');
+    const plan = planDesignToCode(contract, verdicts(design, SOURCES), SOURCES);
+    expect(plan.edits).toEqual([]);
+    expect(plan.agent).toHaveLength(1);
+    expect(plan.agent[0]?.why).toMatch(/also decides/);
+  });
+});
+
+describe('retargetContract', () => {
+  it('moves every reference to a copy of the design, keeping layers that live inside instances', async () => {
+    const map = await probe(SOURCES, rebuild());
+    const contract = buildContract(
+      derive(map, SOURCES),
+      map.baseline.boundary,
+      map.baseline.viewport,
+    );
+    // layers that exist only inside an instance: read through their instance and master
+    const inside = Object.entries(contract.nodes).filter(
+      ([id, n]) =>
+        n.instance && n.master && n.instance !== id && n.master !== id,
+    );
+    expect(inside.length).toBeGreaterThan(0);
+    const virtual = new Set(inside.map(([id]) => id));
+    const copy = (id: string) => `copy-${id}`;
+    const moved = retargetContract(contract, (id) =>
+      virtual.has(id) ? undefined : copy(id),
+    );
+    for (const [id, n] of inside)
+      expect(moved.nodes[id]).toMatchObject({
+        instance: copy(n.instance!),
+        master: copy(n.master!),
+      });
+    expect(moved.bindings).toHaveLength(contract.bindings.length);
+    for (const b of moved.bindings) expect(moved.nodes[b.node]).toBeDefined();
+    // a layer the copy lacks leaves the contract
+    const none = retargetContract(contract, () => undefined);
+    expect(Object.keys(none.nodes)).toEqual([]);
+    expect(none.bindings).toEqual([]);
+  });
+});

@@ -71,6 +71,7 @@ pub async fn capture_session_open(
     width: u32,
     height: u32,
     pixel_ratio: f64,
+    page_script: Option<String>,
 ) -> Result<String, String> {
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
@@ -85,6 +86,7 @@ pub async fn capture_session_open(
                 width,
                 height,
                 pixel_ratio,
+                page_script,
             };
             capture_session::open(&identifier, denied, Default::default(), request, done)
         })
@@ -92,7 +94,7 @@ pub async fn capture_session_open(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (url, width, height, pixel_ratio);
+        let _ = (url, width, height, pixel_ratio, page_script);
         Err("Page capture is available on macOS".into())
     }
 }

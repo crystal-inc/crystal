@@ -112,7 +112,7 @@ export interface LocalAiHost {
     input: import('@repo/api-contracts').CodeProjectLocalInput,
     operationId: string,
     signal?: AbortSignal,
-  ): Promise<import('@repo/api-contracts').CodeProjectResult>;
+  ): Promise<import('@repo/api-contracts').CodeProjectLocalResult>;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
   /** The current setup issues at once, then every change; resolves to the unsubscribe. */

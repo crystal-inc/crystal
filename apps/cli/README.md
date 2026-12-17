@@ -1,0 +1,58 @@
+# crystal (command line)
+
+The design ⇄ code contract of any project, as one command. It runs the
+project with its own command, finds which literal in the code decides which
+visible property (`@repo/code-link`), and keeps the design in `.crystal/`
+next to the code agreed with it in both directions.
+
+```bash
+crystal init   [dir] --run "<command with {port}>"   # map the program, write .crystal/
+crystal check  [dir]                                 # who is ahead; exits 1 when they differ
+crystal apply  [dir]                                 # design → code, where a constant decides
+crystal follow [dir]                                 # code → design
+crystal connect [dir] [--stack "<stack>"]            # design first (below)
+```
+
+**Design first.** When `.crystal/design.crystal` came before the code,
+`connect` runs the program and finds every design layer in what it shows (by
+text, colour and box — the code carries no ids). While anything is missing it
+prints a brief for whoever writes the code and exits `1`, so any agent can do
+the round: pipe `crystal connect --stack "React + Vite"` into a coding agent. Once the
+program shows the design, it binds the design as it is — its ids and token
+names — to the literals that now decide it, and the contract starts agreed.
+The design file is never rewritten.
+
+`--run` is the command that serves the program, with `{port}` for the port it
+listens on, e.g. `npm run dev -- --port {port} --strictPort`. It is kept in
+`.crystal/crystal.json` (`run`, optional `url` and `viewport`), so `check` in
+CI needs no arguments.
+
+What lives in `.crystal/`:
+
+| File             | What                                                                              |
+| ---------------- | --------------------------------------------------------------------------------- |
+| `crystal.json`   | how the project runs                                                              |
+| `design.crystal` | the design, in canonical `.crystal` text — the same file the app opens and saves  |
+| `contract.json`  | the last state design and code agreed on, every binding and the live-channel tier |
+
+`check` exits `0` when the design, the code and the contract agree, `1` with a
+report when either side moved (each difference names the deciding line), `2`
+on a usage or run error. `apply` exits `1` when part of the design change is
+not one constant and needs an agent (it lists those changes).
+
+## Ownership
+
+- `src/project.ts` — the project folder: sources by `@repo/code-link/projectFiles` (the rule the app's helper uses too), config and state files.
+- `src/nodeHost.ts` — the Node `LinkHost`: private copies in a temporary folder (dependencies symlinked, never copied), the project's own run command on a free port, Chromium capture. The project folder is never changed by a run.
+- `src/commands.ts` — the four commands over any `LinkHost`.
+- `src/main.ts` — arguments and exit codes.
+
+Every comparison runs the program on the live channel at the contract's
+`channelTier`, the same copy the app compares and follows live.
+
+## Testing
+
+```bash
+pnpm --filter @crystal/cli check-types
+pnpm --filter @crystal/cli lint
+```

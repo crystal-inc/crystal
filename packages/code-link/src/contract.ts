@@ -1,0 +1,166 @@
+// The contract: what design and code last AGREED on, and how every design
+// attribute is tied to the literal that decides it. Stored in the project as
+// `.crystal/contract.json`, next to the code it describes.
+
+import type { Binding, Derivation, DesignNode } from './derive';
+
+export interface Contract {
+  version: 1;
+  boundary: string;
+  viewport: { w: number; h: number };
+  /**
+   * design node → where it is in the rendered output. A layer inside an
+   * instance reads its design value from the component's layer (`master`)
+   * with the instance's properties applied.
+   */
+  nodes: Record<
+    string,
+    {
+      frameKey: string;
+      tag: DesignNode['tag'];
+      component?: string;
+      instance?: string;
+      master?: string;
+    }
+  >;
+  /** design attribute → the literal that determines it */
+  bindings: Binding[];
+  tokens: Derivation['tokens'];
+  components: Array<{
+    id: string;
+    name: string;
+    instances: string[];
+    source: string;
+    props: string[];
+  }>;
+  /** what the design asserts, checked against every capture */
+  assertions: Record<string, Record<string, string | number>>;
+  unbound: Derivation['unbound'];
+  /** where the design lives: the page of the file, and the code project it was read from */
+  link?: { pageId: string; projectId: string };
+  /** the live-channel tier (CHANNEL_TIERS) the project was mapped at; null or absent: no channel */
+  channelTier?: string | null;
+}
+
+export function buildContract(
+  der: Derivation,
+  boundary: string,
+  viewport: { w: number; h: number },
+): Contract {
+  const nodes: Contract['nodes'] = {};
+  const assertions: Contract['assertions'] = {};
+  const compBySet = new Map(der.components.map((c) => [c.setId, c]));
+  const walk = (
+    d: DesignNode,
+    ctx?: {
+      set: string;
+      instance: string;
+      master: DesignNode;
+      isRoot: boolean;
+    },
+  ) => {
+    if (d.instanceOf && !ctx) {
+      const comp = compBySet.get(d.instanceOf.set)!;
+      ctx = {
+        set: comp.setId,
+        instance: d.id,
+        master: comp.master,
+        isRoot: true,
+      };
+    }
+    nodes[d.id] = {
+      frameKey: d.frameKey,
+      tag: d.tag,
+      ...(ctx
+        ? {
+            component: ctx.set,
+            instance: ctx.instance,
+            master: ctx.isRoot
+              ? compBySet.get(ctx.set)!.variantId
+              : ctx.master.id,
+          }
+        : {}),
+    };
+    const a: Record<string, string | number> = { w: d.w, h: d.h };
+    if (d.attrs.fill !== undefined) a.fill = d.attrs.fill;
+    if (d.attrs.radius !== undefined) a.radius = d.attrs.radius;
+    if (d.text !== undefined) a.text = d.text;
+    if (d.textStyle?.size) a.fontSize = d.textStyle.size;
+    if (d.textStyle?.weight) a.fontWeight = d.textStyle.weight;
+    assertions[d.id] = a;
+    d.children.forEach((c, i) => {
+      const master = ctx?.master.children[i];
+      walk(c, ctx && master ? { ...ctx, master, isRoot: false } : undefined);
+    });
+  };
+  walk(der.root);
+  return {
+    version: 1,
+    boundary,
+    viewport,
+    nodes,
+    bindings: der.bindings,
+    tokens: der.tokens,
+    components: der.components.map((c) => ({
+      id: c.setId,
+      name: c.name,
+      instances: c.instances,
+      source: c.source,
+      props: c.propDefs.map((p) => p.id),
+    })),
+    assertions,
+    unbound: der.unbound,
+  };
+}
+
+/**
+ * The same contract over a copy of its design whose layers have other ids — a
+ * variant of a page (`idOf`: original layer id → the copy's, `undefined` when
+ * the copy has no such layer). Every reference moves with the layer; a layer
+ * the copy lacks leaves the contract, so its attributes are simply not held.
+ */
+export function retargetContract(
+  contract: Contract,
+  idOf: (id: string) => string | undefined,
+): Contract {
+  const keep = (id: string) => idOf(id) ?? id;
+  const nodes: Contract['nodes'] = {};
+  const assertions: Contract['assertions'] = {};
+  for (const [id, node] of Object.entries(contract.nodes)) {
+    // a layer inside an instance is read through its instance and master, so
+    // it needs no id of its own in the copy — only both of those
+    const inside =
+      !idOf(id) &&
+      node.instance &&
+      node.master &&
+      idOf(node.instance) &&
+      idOf(node.master);
+    const to = idOf(id) ?? (inside ? id : undefined);
+    if (!to) continue;
+    nodes[to] = {
+      ...node,
+      ...(node.component ? { component: keep(node.component) } : {}),
+      ...(node.instance ? { instance: keep(node.instance) } : {}),
+      ...(node.master ? { master: keep(node.master) } : {}),
+    };
+    if (contract.assertions[id]) assertions[to] = contract.assertions[id];
+  }
+  const moved = (id: string) =>
+    nodes[id] ? id : idOf(id) && nodes[idOf(id)!] ? idOf(id)! : undefined;
+  return {
+    ...contract,
+    nodes,
+    assertions,
+    bindings: contract.bindings.flatMap((b) =>
+      moved(b.node) ? [{ ...b, node: moved(b.node)! }] : [],
+    ),
+    unbound: contract.unbound.flatMap((u) =>
+      moved(u.node) ? [{ ...u, node: moved(u.node)! }] : [],
+    ),
+    components: contract.components.map((c) => ({
+      ...c,
+      id: keep(c.id),
+      instances: c.instances.map(keep),
+    })),
+  };
+}
