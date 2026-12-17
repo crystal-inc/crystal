@@ -343,9 +343,10 @@ export function AiPromptEditor(props: Props) {
     pendingAttachments.current = files;
     setShownPending(files);
     let transaction = view.state.tr;
-    // Files land at the caret the user left, wherever a drag was released,
-    // after any selected text rather than over it. A draft the user never
-    // entered has no caret yet: append to it.
+    // Files land at the caret the user left (a dropped file too, never at the
+    // drop point; a native paste at the caret it was pasted at), after any
+    // selected text rather than over it. A draft the user never entered has
+    // no caret yet: append to it.
     const pasteSelection = bookmark?.resolve(transaction.doc);
     if (pasteSelection) {
       transaction.setSelection(pasteSelection);

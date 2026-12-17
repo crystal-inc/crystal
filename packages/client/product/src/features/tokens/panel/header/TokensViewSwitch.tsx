@@ -1,8 +1,13 @@
-import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { List, Rows3 } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { TokensPanelViewMode } from '@/features/editor/core/tokens';
+import { HEADER_ICON_BUTTON_CLASS } from './headerButtonStyles';
 
-/** Compact List / Table switch in the Tokens panel's first header row. */
+const VIEWS = [
+  { value: 'list', label: 'List', Icon: List },
+  { value: 'table', label: 'Table', Icon: Rows3 },
+] as const;
+
 export function TokensViewSwitch({
   view,
   onViewChange,
@@ -11,34 +16,20 @@ export function TokensViewSwitch({
   readonly onViewChange: (view: TokensPanelViewMode) => void;
 }) {
   return (
-    <div role='group' aria-label='View' className='w-[60px] shrink-0'>
-      <SegmentedControl<TokensPanelViewMode>
-        className='h-7 [&>button]:!h-7'
-        value={view}
-        onChange={onViewChange}
-        options={[
-          {
-            value: 'list',
-            tooltip: 'List',
-            content: (
-              <>
-                <List aria-hidden='true' size={14} strokeWidth={1.5} />
-                <span className='sr-only'>List</span>
-              </>
-            ),
-          },
-          {
-            value: 'table',
-            tooltip: 'Table',
-            content: (
-              <>
-                <Rows3 aria-hidden='true' size={14} strokeWidth={1.5} />
-                <span className='sr-only'>Table</span>
-              </>
-            ),
-          },
-        ]}
-      />
+    <div role='group' aria-label='View' className='flex shrink-0'>
+      {VIEWS.map(({ value, label, Icon }) => (
+        <Tooltip key={value} label={label}>
+          <button
+            type='button'
+            aria-label={label}
+            aria-pressed={view === value}
+            className={HEADER_ICON_BUTTON_CLASS}
+            onClick={() => onViewChange(value)}
+          >
+            <Icon aria-hidden='true' size={14} strokeWidth={1.5} />
+          </button>
+        </Tooltip>
+      ))}
     </div>
   );
 }

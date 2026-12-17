@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
+import { notifyFailure } from '@/shared/notifyFailure';
 import {
   asPureReference,
   bindingTargetKey,
@@ -189,10 +189,9 @@ export function useUnbindToken() {
           },
         );
       } catch (error) {
-        notify(
-          describeLocalStorageFailure(error) ??
-            `Could not unbind ${token.name}. Please try again.`,
-          { severity: 'error' },
+        notifyFailure(
+          error,
+          `Could not unbind ${token.name}. Please try again.`,
         );
         return { removed: 0, total };
       }

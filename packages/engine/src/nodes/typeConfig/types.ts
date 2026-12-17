@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents, NodeType } from '../types';
 import type { EditCapability } from '../propertySchema/types';
+import type { PageComponentSources } from '../../scene/ComponentIndexReader';
 import type {
   CreationPropertyMemoryFor,
   CreationPropertiesFor,
@@ -370,8 +371,10 @@ export interface ValidatorContext<
   component: Key;
   parent: BaseNode;
   child: BaseNode;
+  hasChildNodes?: () => boolean;
   getAncestors?: () => BaseNode[];
   getDescendants?: (id: string) => BaseNode[];
+  getComponentSources?: () => PageComponentSources | null;
 }
 
 export type ValidatorFn<Key extends keyof NodeComponents> = (

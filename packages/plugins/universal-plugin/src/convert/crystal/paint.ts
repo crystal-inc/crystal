@@ -16,11 +16,21 @@ import { crystalRGBAToHex, hexToCrystalRGBA } from './color';
  *   the neutral paint-level `opacity` is NOT folded here: a crystal fill carries
  *   that on its Fill wrapper (wired at the adapter in Task 3).
  * - `linear-gradient` → `{ type: 'linear-gradient', angle, stops }`. crystal is
- *   ANGLE-BASED, so this is ~1:1: no matrix, no endpoint pair.
+ *   ANGLE-BASED: no matrix, no endpoint pair, only the angle convention differs
+ *   (see {@link CRYSTAL_ANGLE_OFFSET}).
  * - `radial-gradient` → the SAME stops, carrying `center` / `radius` only when
  *   the neutral paint has them (crystal supports radial natively: a real
  *   conversion, not a throw).
  */
+/**
+ * The neutral angle is CSS's (0° points up, 90° right); crystal's points right
+ * at 0° and down at 90° (render-core `render/paints/shaders.rs` walks
+ * `(cos θ, sin θ)` in y-down space), so crystal = neutral − 90°. Kept local:
+ * this package imports nothing from the editor (license boundary), so the
+ * cross-host test pins it against the Penpot and Figma converters instead.
+ */
+export const CRYSTAL_ANGLE_OFFSET = 90;
+
 export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
   switch (paint.type) {
     case 'solid':
@@ -28,7 +38,7 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
     case 'linear-gradient':
       return {
         type: 'linear-gradient',
-        angle: paint.angle,
+        angle: paint.angle - CRYSTAL_ANGLE_OFFSET,
         stops: paint.stops.map((s) => ({
           position: s.position,
           color: hexToCrystalRGBA(s.color),
@@ -74,7 +84,7 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
 /**
  * Inverse of {@link convertPaintToCrystal}: a {@link CrystalPaint} back to neutral.
  * Reads the four paint types the neutral SDK models: solid, linear (angle
- * straight through), radial (carrying `center` / `radius` when present), and
+ * shifted back to CSS), radial (carrying `center` / `radius` when present), and
  * image; no outbound-only asymmetry, crystal round-trips all four in both
  * directions.
  *
@@ -90,7 +100,7 @@ export function convertPaintToNeutral(gp: CrystalPaint): NeutralPaint {
       return solid(crystalRGBAToHex(gp.color));
     case 'linear-gradient':
       return linearGradient({
-        angle: gp.angle,
+        angle: gp.angle + CRYSTAL_ANGLE_OFFSET,
         stops: gp.stops.map((s) => ({
           color: crystalRGBAToHex(s.color),
           position: s.position,

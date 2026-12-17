@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import type { TokenType } from '@repo/engine/tokens';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
-import { Plus } from '@repo/ui-kit/icons';
-import { Section } from '@repo/ui-kit/layout/Section';
+import { ChevronRight } from '@repo/ui-kit/icons';
 import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
 import type { TokenSection } from '../domain/tokenSections';
-import { TokenGroupBlockView } from './TokenGroupBlockView';
+import { TokenGroupHeading } from './TokenGroupHeading';
+import { TokenPill } from './TokenPill';
 import type {
   TokenCreateRequest,
   TokenGroupActions,
@@ -18,6 +18,7 @@ export interface TokenSectionsProps {
   /** A search is active: every Section with matches is forced open. */
   readonly searching: boolean;
   readonly hasSelection: boolean;
+  readonly editingTokenId?: string | null;
   readonly appliedPaths: ReadonlySet<string>;
   readonly applyMenuFor: (type: TokenType) => readonly ApplyMenuNode[];
   readonly moveTargetsFor: (setId: string) => readonly TokenSetOption[];
@@ -27,7 +28,7 @@ export interface TokenSectionsProps {
   readonly onCreate: (request: TokenCreateRequest) => void;
 }
 
-/** One ui-kit Section per non-empty Token type (spec §4.2), then the add-type row. */
+/** A lone path shares its type heading. With several paths each needs its own label. */
 export function TokenSections(props: TokenSectionsProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<TokenType>>(
     () => new Set(),
@@ -46,64 +47,79 @@ export function TokenSections(props: TokenSectionsProps) {
   };
 
   return (
-    <div className='flex flex-col'>
-      {props.sections.map((section) => (
-        <Section
-          key={section.type}
-          label={section.label}
-          count={section.count}
-          labelSize='label'
-          bodyClassName='px-3 pb-3.5'
-          open={props.searching || !collapsed.has(section.type)}
-          onOpenChange={(open) => setOpen(section.type, open)}
-          action={
-            <SectionAddButton
-              label={`Add ${section.label} token`}
-              onClick={(event) =>
-                props.onCreate({
-                  type: section.type,
-                  prefix: null,
-                  anchor: event.currentTarget.getBoundingClientRect(),
-                  trigger: event.currentTarget,
-                })
-              }
+    <div className='flex min-w-0 flex-col gap-1 text-[12px] leading-[18px] font-normal text-[var(--editor-list-text)]'>
+      {props.sections.map((section, index) => {
+        const open = props.searching || !collapsed.has(section.type);
+        const applyMenu = open ? props.applyMenuFor(section.type) : [];
+        const single = section.groups.length === 1 ? section.groups[0] : null;
+        const heading = (
+          block: TokenSection['groups'][number],
+          inline: boolean,
+        ) =>
+          block.prefix ? (
+            <TokenGroupHeading
+              block={block}
+              type={section.type}
+              inline={inline}
+              groupActions={props.groupActions}
+              pathsInSet={props.pathsInSet}
+              onCreate={props.onCreate}
             />
-          }
-        >
-          <div className='flex flex-col gap-3'>
-            {section.groups.map((block) => (
-              <TokenGroupBlockView
-                key={block.prefix}
-                type={section.type}
-                block={block}
-                hasSelection={props.hasSelection}
-                appliedPaths={props.appliedPaths}
-                applyMenu={props.applyMenuFor(section.type)}
-                moveTargetsFor={props.moveTargetsFor}
-                pathsInSet={props.pathsInSet}
-                pillActions={props.pillActions}
-                groupActions={props.groupActions}
-                onCreate={props.onCreate}
+          ) : null;
+        return (
+          <section
+            key={section.type}
+            className={index === 0 ? undefined : 'pt-1'}
+          >
+            <div className='group/type relative flex h-[30px] items-center gap-1 rounded-[6px] pr-10'>
+              <button
+                type='button'
+                aria-label={section.label}
+                aria-expanded={open}
+                className='flex h-full min-w-0 flex-1 items-center gap-1 rounded-[6px] pl-3 font-medium hover:text-[var(--editor-list-emphasis)] focus-visible:outline-2 focus-visible:-outline-offset-2'
+                onClick={() => setOpen(section.type, !open)}
+              >
+                <span className='truncate'>{section.label}</span>
+                {!open && <ChevronRight size={12} aria-hidden='true' />}
+                <span className='absolute right-3 font-normal'>
+                  {section.count}
+                </span>
+              </button>
+              {single && open ? heading(single, true) : null}
+              <SectionAddButton
+                label={`Add ${section.label} token`}
+                className='opacity-0 group-hover/type:opacity-100 group-focus-within/type:opacity-100 focus-visible:opacity-100'
+                onClick={(event) =>
+                  props.onCreate({
+                    type: section.type,
+                    prefix: null,
+                    anchor: event.currentTarget.getBoundingClientRect(),
+                    trigger: event.currentTarget,
+                  })
+                }
               />
-            ))}
-          </div>
-        </Section>
-      ))}
-      <button
-        type='button'
-        className='mx-3 mt-2 flex h-7 self-start items-center gap-1.5 rounded-md px-2 text-label text-app-label-muted transition-colors hover:bg-surface-hover hover:text-foreground'
-        onClick={(event) =>
-          props.onCreate({
-            type: null,
-            prefix: null,
-            anchor: event.currentTarget.getBoundingClientRect(),
-            trigger: event.currentTarget,
-          })
-        }
-      >
-        <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
-        Add token type
-      </button>
+            </div>
+            {open &&
+              section.groups.map((block) => (
+                <div key={block.prefix} className='flex min-w-0 flex-col gap-1'>
+                  {single ? null : heading(block, false)}
+                  {block.entries.map((entry) => (
+                    <TokenPill
+                      key={`${entry.setId}:${entry.token.id}`}
+                      entry={entry}
+                      editing={props.editingTokenId === entry.token.id}
+                      applied={props.appliedPaths.has(entry.token.path)}
+                      hasSelection={props.hasSelection}
+                      applyMenu={applyMenu}
+                      moveTargets={props.moveTargetsFor(entry.setId)}
+                      actions={props.pillActions}
+                    />
+                  ))}
+                </div>
+              ))}
+          </section>
+        );
+      })}
     </div>
   );
 }

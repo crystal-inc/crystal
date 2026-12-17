@@ -1,6 +1,7 @@
 import type { TokenType } from '../types';
 import { parseUnitValue } from '../resolution/units';
 import { cssToRgba } from '@repo/paint';
+import { parseFontWeightName } from '../../nodes/text/fontStyleName';
 import type { RGBA } from '@repo/paint';
 
 /**
@@ -20,24 +21,6 @@ export type ParsedLiteral =
   | { type: 'string'; value: string }
   | { type: 'boolean'; value: boolean }
   | { type: 'fontWeight'; value: number };
-
-const FONT_WEIGHT_KEYWORDS: Record<string, number> = {
-  thin: 100,
-  hairline: 100,
-  extralight: 200,
-  ultralight: 200,
-  light: 300,
-  normal: 400,
-  regular: 400,
-  medium: 500,
-  semibold: 600,
-  demibold: 600,
-  bold: 700,
-  extrabold: 800,
-  ultrabold: 800,
-  black: 900,
-  heavy: 900,
-};
 
 const DIMENSION_TYPES = new Set<TokenSourceGrammar>([
   'dimension',
@@ -89,13 +72,8 @@ export function parseLiteral(
   }
 
   if (type === 'fontWeight') {
-    const lower = source.toLowerCase();
-    if (FONT_WEIGHT_KEYWORDS[lower] !== undefined) {
-      return { type: 'fontWeight', value: FONT_WEIGHT_KEYWORDS[lower]! };
-    }
-    const n = Number(source);
-    if (Number.isFinite(n)) return { type: 'fontWeight', value: n };
-    return null;
+    const value = parseFontWeightName(source);
+    return value === null ? null : { type: 'fontWeight', value };
   }
 
   // string-like parts and types (fontFamily, textCase, textDecoration, and the

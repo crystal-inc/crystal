@@ -30,26 +30,20 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    surfaces, AlphaType, Color, ColorType, EncodedImageFormat, ImageInfo,
-};
+use skia_safe::{surfaces, Color, EncodedImageFormat};
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_DROP_SHADOW,
-    HEADER_FLAG_BULK, IMAGE_FIT_FILL, KIND_IMAGE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS,
-    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
-    OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, IMAGE_FIT_FILL, KIND_IMAGE, KIND_RECT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
+    SECTION_BIT_IMAGE,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, FrameType, RenderState, Viewport};
+use render_core::platform::metal::{offscreen_pair, offscreen_surface};
+use render_core::render::InstantClock;
+use render_core::render::{FrameType, RenderState, Viewport};
+use render_core::testing::delta::{
+    bulk_header, core_bytes, effects_section_one_shadow, image_section, solid_fills, write_upsert,
+};
 
 /// Offscreen surface size (device px). A small window so only the top-left few
 /// images are visible: the rest are cold candidates.
@@ -67,15 +61,6 @@ const ASSET_PX: i32 = 512;
 /// must be shed.
 const N_IMAGES: u32 = 40;
 
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
 /// A solid `ASSET_PX`-square PNG of one RGB color: a real decodable asset.
 fn solid_png(color: Color) -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul((ASSET_PX, ASSET_PX)).expect("raster");
@@ -88,97 +73,29 @@ fn solid_png(color: Color) -> Vec<u8> {
         .to_vec()
 }
 
-/// The schema-generated CORE block for one image node (the fields the test sets).
-fn image_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_IMAGE;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-    core
-}
-
-/// The 8-byte IMAGE section (assetId u32 + fit u8 + pad×3).
-fn image_section(asset_id: u32) -> Vec<u8> {
-    let mut b = Vec::with_capacity(8);
-    b.extend_from_slice(&asset_id.to_le_bytes());
-    b.push(IMAGE_FIT_FILL);
-    b.extend_from_slice(&[0u8; 3]);
-    b
-}
-
 /// A BULK delta carrying `N_IMAGES` image nodes laid out in a column down the
 /// world: node `i` at `(0, i × 600)`, `ASSET_PX`-square (AT NATIVE, so the 8e.2
 /// footprint-downscale uploads them FULL-SIZE, preserving the eviction stress
 /// this test forces), referencing asset id `i`. Only the top few fall inside the
 /// 512² viewport at the origin; the rest are off-screen cold candidates.
 fn many_images_scene() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&N_IMAGES.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let mut buf = bulk_header(N_IMAGES);
 
     for i in 0..N_IMAGES {
         let id = i + 1; // ids number from 1
         let y = (i as f32) * 600.0;
         // ASSET_PX box at scale 1 → device footprint == native → full-size upload
         // (the footprint-downscale lever is a no-op here, so eviction still fires).
-        let core = image_core(id, 0.0, y, ASSET_PX as f32, ASSET_PX as f32);
-        let section = image_section(id);
-        // record tag: op + pad×3 + bodyLen
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&section);
+        let px = ASSET_PX as f32;
+        let core = core_bytes(id, 0, KIND_IMAGE, 0.0, y, px, px, SECTION_BIT_IMAGE);
+        write_upsert(&mut buf, &core, &image_section(id, IMAGE_FIT_FILL));
     }
     buf
 }
 
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    make_metal_sized(SURFACE)
-}
-
-/// Like `make_metal` but with an explicit surface size: the retained-layer
-/// tests need a LARGER screen (more visible tiles) so the settle's fresh-scale
-/// coverage cannot complete inside one timesliced frame (the clock is checked
-/// every `NODE_BATCH` tiles, so even a ~0 budget paints ~16).
-fn make_metal_sized(px: i32) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((px, px), ColorType::RGBA8888, AlphaType::Premul, None);
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
 #[test]
 fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("forced_cross_pool_eviction: no system-default Metal device, skipping");
         return;
     };
@@ -207,9 +124,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     let render_one = |state: &mut RenderState, ty: f32| -> f64 {
         // Pan in world units: ty is NEGATIVE to bring a node at +y on-screen.
         state.set_viewport(0.0, ty, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
         state.render(16.0, &clock);
         state.vram_report().resource_bytes as f64
     };
@@ -305,9 +220,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     // `image_decodes` this frame (no `from_encoded`).
     let cold_world_y = (cold_id as f32 - 1.0) * 600.0;
     state.set_viewport(0.0, -cold_world_y, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(16.0, &clock);
     let decodes_on_reupload = frame_metrics().image_decodes;
 
@@ -325,9 +238,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     // is unchanged, the texture stayed resident, so the pixel must read the asset
     // color (not the placeholder gray).
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(16.0, &clock);
     // Read back a pixel inside image 1's box (world 0..256, 0..256 → device same).
     let px = state.screen_pixel(40, 40);
@@ -352,77 +263,30 @@ const SNAP_CAP: usize = 24 * 1024 * 1024;
 /// bytes: well past the 19.2 MB soft target if they were all resident at once.
 const N_LEAVES: u32 = 50;
 
-/// One FILL item with a solid paint, count-prefixed.
-fn snap_fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(1); // visible
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-/// One visible drop-shadow EFFECT item (24 B), count-prefixed.
-fn snap_effects_section(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(EFFECT_DROP_SHADOW);
-    b.push(1); // visible
-    b.push(BLEND_NORMAL); // blendMode @2 (0 = PassThrough is an illegal fill/stroke/effect blend)
-    b.push(0); // _pad @3
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b.extend_from_slice(&offset.0.to_le_bytes());
-    b.extend_from_slice(&offset.1.to_le_bytes());
-    b.extend_from_slice(&radius.to_le_bytes());
-    b.extend_from_slice(&spread.to_le_bytes());
-    b
-}
-
-/// The schema-generated CORE block for one shadowed RECT leaf.
-fn leaf_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&(SECTION_BIT_FILLS | SECTION_BIT_EFFECTS).to_le_bytes());
-    core
-}
-
 /// A BULK delta of `N_LEAVES` shadowed RECT leaves down a world column: leaf `i` at
 /// `(0, i × 700)`, 320×320, each with a visible drop shadow. Only the top leaf falls
 /// inside the 512² viewport at the origin; the rest are off-screen cold candidates
 /// until panned into view.
 fn many_shadowed_leaves_scene() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&N_LEAVES.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let mut buf = bulk_header(N_LEAVES);
 
     for i in 0..N_LEAVES {
         let id = i + 1; // ids number from 1
         let y = (i as f32) * 700.0;
-        let core = leaf_core(id, 0.0, y, 320.0, 320.0);
+        let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+        let core = core_bytes(id, 0, KIND_RECT, 0.0, y, 320.0, 320.0, mask);
         // Vary the fill color a touch so the leaves aren't deduped to one snapshot.
         let fill = 0xFF0000FF ^ (i << 8);
-        let mut sections = snap_fills_section(fill);
-        sections.extend_from_slice(&snap_effects_section(0x000000A0, (10.0, 10.0), 16.0, 4.0));
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&sections);
+        let mut sections = solid_fills(fill);
+        sections.extend_from_slice(&effects_section_one_shadow(
+            0x000000A0,
+            10.0,
+            10.0,
+            16.0,
+            4.0,
+            BLEND_NORMAL,
+        ));
+        write_upsert(&mut buf, &core, &sections);
     }
     buf
 }
@@ -439,7 +303,7 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     // floor is the irreducible warm set, NOT zero (honest: app eviction holds the
     // cap down to the warm working set, then the Skia backstop is the last resort;
     // it does NOT drive the cap arbitrarily low).
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("forced_effect_snapshot_eviction: no system-default Metal device, skipping");
         return;
     };
@@ -463,9 +327,7 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     let render_at = |state: &mut RenderState, ty: f32| {
         // Hold the viewport a few frames so the bake pre-pass (which skips during a
         // continuous zoom/sweep) settles and bakes the newly-visible leaf.
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
         for _ in 0..4 {
             state.set_viewport(0.0, ty, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
             state.render(1000.0, &clock);
@@ -504,45 +366,16 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
 
 // ââ RETAINED PREVIOUS-GENERATION (zoom-settle) layer â FIX #18 ââââââââââââââââ
 
-/// The schema-generated CORE block for one plain filled RECT (fills section only â no
-/// effects, so no snapshot pool in play; the retained tests isolate the tile +
-/// retain machinery).
-fn plain_rect_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-    core
-}
-
 /// A BULK delta of a few plain rects around the origin â enough content that the
 /// visible tiles bake and the settle retains them.
 fn plain_rects_scene() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&4u32.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let mut buf = bulk_header(4);
     for i in 0..4u32 {
         let id = i + 1;
         let x = ((i % 2) as f32) * 300.0;
         let y = ((i / 2) as f32) * 300.0;
-        let core = plain_rect_core(id, x, y, 200.0, 200.0);
-        let fills = snap_fills_section(0xFF3366FF ^ (i << 8));
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&fills);
+        let core = core_bytes(id, 0, KIND_RECT, x, y, 200.0, 200.0, SECTION_BIT_FILLS);
+        write_upsert(&mut buf, &core, &solid_fills(0xFF3366FF ^ (i << 8)));
     }
     buf
 }
@@ -552,7 +385,8 @@ fn plain_rects_scene() -> Vec<u8> {
 /// This is a safety regression; both sync-first and purge-first can satisfy it.
 #[test]
 fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
-    let (mut ctx, screen) = make_metal().expect("this regression requires a Metal device");
+    let (mut ctx, screen) =
+        offscreen_pair(SURFACE, SURFACE).expect("this regression requires a Metal device");
     let budget = VramBudget::with_cap_bytes(64 * 1024 * 1024);
     let soft_target = budget.soft_target_bytes();
     let viewport = Viewport {
@@ -567,12 +401,7 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     assert!(state.apply_deltas(&plain_rects_scene()) >= 0);
     let mut warm = FrameType::Partial;
     for _ in 0..16 {
-        warm = state.render(
-            16.0,
-            &InstantClock {
-                start: Instant::now(),
-            },
-        );
+        warm = state.render(16.0, &InstantClock::new());
         if warm == FrameType::Full {
             break;
         }
@@ -592,28 +421,12 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     // Hold distinct real budgeted surfaces so Skia cannot reuse the same scratch
     // texture for every allocation. Stay below its unchanged cache backstop.
     let scratch_target = soft_target + 3 * 1024 * 1024;
-    let info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
     let mut scratch = Vec::new();
     for _ in 0..64 {
         if ctx.resource_cache_usage().resource_bytes >= scratch_target {
             break;
         }
-        let mut surface = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )
-        .expect("scratch surface");
+        let mut surface = offscreen_surface(&mut ctx, SURFACE, SURFACE).expect("scratch surface");
         surface.canvas().clear(Color::MAGENTA);
         scratch.push(surface);
         // Ganesh allocates these deferred targets when their work is flushed.
@@ -644,12 +457,7 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
 
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     assert_eq!(
-        state.render(
-            16.0,
-            &InstantClock {
-                start: Instant::now()
-            }
-        ),
+        state.render(16.0, &InstantClock::new()),
         FrameType::Full,
         "reclaiming scratch must not create deferred visible work",
     );
@@ -676,7 +484,7 @@ const RETAIN_SURFACE: i32 = 2048;
 fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     use render_core::tiles::pool::TILE_BYTES;
 
-    let Some((ctx, screen)) = make_metal_sized(RETAIN_SURFACE) else {
+    let Some((ctx, screen)) = offscreen_pair(RETAIN_SURFACE, RETAIN_SURFACE) else {
         eprintln!("retained_attribution: no system-default Metal device â skipping");
         return;
     };
@@ -690,9 +498,7 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     let mut state = RenderState::new(ctx, screen, viewport);
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&plain_rects_scene());
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
 
     // Bake + settle at scale 1 (full budget â Full frames, tiles cached).
     for _ in 0..4 {
@@ -809,7 +615,7 @@ const RETAIN_CAP: usize = 24 * 1024 * 1024;
 /// survives untouched â the zoom-settle-blank fix is not regressed).
 #[test]
 fn retained_prev_is_shed_first_under_vram_pressure() {
-    let Some((ctx, screen)) = make_metal_sized(RETAIN_SURFACE) else {
+    let Some((ctx, screen)) = offscreen_pair(RETAIN_SURFACE, RETAIN_SURFACE) else {
         eprintln!("retained_eviction: no system-default Metal device â skipping");
         return;
     };
@@ -829,9 +635,7 @@ fn retained_prev_is_shed_first_under_vram_pressure() {
         state.register_asset(id, solid_png(c));
     }
     state.apply_deltas(&many_images_scene());
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
 
     // Pan through the first images at scale 1 â sustained over-target pressure
     // (resident textures + tiles exceed the 19.2 MiB soft target every frame).

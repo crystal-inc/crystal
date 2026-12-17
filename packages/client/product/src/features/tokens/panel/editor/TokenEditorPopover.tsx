@@ -2,7 +2,12 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
+import {
+  EDITOR_PREVIEW_CLASS,
+  EDITOR_PREVIEW_GAP,
+  PREVIEW_ACTION_CLASS,
+} from '@/shared/app-shell/sidebar/EditorPreview';
+import { TokenValuePreview } from './TokenValuePreview';
 import { SelectPoint3d, X } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
@@ -36,11 +41,9 @@ import { DraftValidationContext } from '@repo/ui-kit/hooks';
 import { TokenEditScope } from './TokenEditScope';
 import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
 
-/** Editor width (px): spec §4.5's ~272px anchored card. */
-export const TOKEN_EDITOR_WIDTH = 272;
-const FIELD_LABEL = 'text-property-label text-app-label-muted';
+const FIELD_LABEL = 'text-[12px] leading-[18px] text-[var(--editor-list-text)]';
 const INPUT =
-  'h-7 w-full rounded-md bg-[var(--panel-input-bg)] px-2 text-label text-foreground outline-none';
+  'h-[30px] w-full rounded-[6px] bg-[var(--panel-input-bg)] px-2 text-[12px] text-foreground outline-none';
 /** Where the editor opens when its trigger had no rect to hang it on. */
 const FALLBACK_ANCHOR = { x: 72, y: 72 };
 /** Above the editor's own layer, so the Set menu is never drawn under it. */
@@ -184,6 +187,7 @@ export function TokenEditorPopover({
       anchor: target.anchor ?? FALLBACK_ANCHOR,
       trigger: target.trigger,
       placement: 'right-start',
+      gap: EDITOR_PREVIEW_GAP,
       role: 'dialog',
     });
 
@@ -228,20 +232,18 @@ export function TokenEditorPopover({
       >
         <div
           ref={setFloating}
-          style={{
-            ...PANEL_SURFACE_STYLE,
-            ...floatingStyles,
-            zIndex: 50,
-            width: TOKEN_EDITOR_WIDTH,
-          }}
+          style={floatingStyles}
           {...getFloatingProps()}
           aria-label={target.mode === 'create' ? 'New Token' : 'Edit Token'}
-          className='rounded-[12px]'
+          className={EDITOR_PREVIEW_CLASS}
           onKeyDown={onKeyDown}
         >
+          {typeChosen && (
+            <TokenValuePreview type={draft.type} value={draft.value} />
+          )}
           {/* The header names the TYPE; the Token's name lives once, in the
               Name field below. */}
-          <div className='flex items-center gap-2 px-3 pt-2.5 pb-2'>
+          <div className='flex items-center gap-2 pl-2.5 pr-1 pt-3 pb-2'>
             <SelectPoint3d
               aria-hidden='true'
               size={14}
@@ -261,7 +263,7 @@ export function TokenEditorPopover({
             </button>
           </div>
 
-          <div className='flex flex-col gap-2 px-3 pb-3'>
+          <div className='flex flex-col gap-2 px-2.5 pb-3'>
             {draft.resolutionError ? (
               <InlineNotice appearance='surface' severity='error'>
                 {draft.resolutionError}
@@ -412,20 +414,21 @@ export function TokenEditorPopover({
           </div>
 
           {target.mode === 'create' ? (
-            <div className='flex items-center justify-end gap-2 border-t-[0.5px] border-[var(--panel-separator)] px-3 py-2'>
+            <div className='flex items-center gap-2'>
               <Button variant='ghost' onClick={onClose}>
                 Cancel
               </Button>
-              <Button
-                variant='primary'
+              <button
+                type='button'
+                className={PREVIEW_ACTION_CLASS}
                 disabled={!typeChosen || !draft.canSave}
                 onClick={() => void create()}
               >
                 Create
-              </Button>
+              </button>
             </div>
           ) : (
-            <div className='flex items-center gap-1.5 border-t-[0.5px] border-[var(--panel-separator)] px-3 py-2 text-caption text-app-label-muted'>
+            <div className='flex h-[30px] items-center gap-1.5 px-2.5 text-[12px]'>
               <span className='truncate'>{`${setName} · ${countNoun(usageTotal, 'usage')}`}</span>
               <span className='flex-1' />
               <Tooltip

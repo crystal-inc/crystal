@@ -34,6 +34,15 @@ export interface ParseSvgOptions {
    * the override instead of rendering at raw coords in a resized frame.
    */
   size?: { width: number; height: number };
+  /**
+   * Draw only this region of the SVG into the root frame, in the units of its
+   * intrinsic box (where `contentBounds` is measured): the region's top-left
+   * fills the frame: at its own size, or scaled into `size` when given
+   * (uniformly and centred, as a viewBox is by default). Used to trim the empty
+   * margin a viewBox leaves around the artwork. Ignored unless positive on both
+   * axes.
+   */
+  crop?: { x: number; y: number; width: number; height: number };
 }
 
 export interface ParseSvgResult {
@@ -49,4 +58,10 @@ export interface ParseSvgResult {
   intrinsicSize: { width: number; height: number };
   /** The root's parsed `viewBox`, or `null` when it states none (or an unusable one). */
   viewBox: { x: number; y: number; width: number; height: number } | null;
+  /**
+   * What the layers paint, in the root frame's coordinates: the union of every
+   * drawn layer's box (turned layers by their turned corners) widened by its
+   * stroke reach. `null` when nothing is drawn. Effects are not part of it.
+   */
+  contentBounds: { x: number; y: number; width: number; height: number } | null;
 }

@@ -18,7 +18,7 @@ const io = vi.hoisted(() => ({
   finalize: vi.fn(),
   upload: vi.fn(),
 }));
-vi.mock('@/features/profile/avatar/pickAvatarImage', () => ({
+vi.mock('@/shared/images/pickAvatarImage', () => ({
   pickAvatarImage: io.pick,
 }));
 vi.mock('@/features/uploads/uploadStagedBytes', () => ({
@@ -80,6 +80,10 @@ function setup() {
   });
   return {
     ...hook,
+    /** The snapshot moves before the session has told its listeners. */
+    replaceSnapshotUnannounced(value: BrowserAuthSnapshot) {
+      snapshot = value;
+    },
     switchAccount(value: BrowserAuthSnapshot) {
       snapshot = value;
       for (const listener of listeners) listener();
@@ -186,6 +190,17 @@ it('closes a confirmed absent operation after failed preparation and permits a n
   expect(h.result.current.state.stage).toBe('idle');
   await act(() => h.result.current.changePhoto());
   expect(h.result.current.state.stage).toBe('cropping');
+});
+it('settles a failed save quietly when the account changed before the failure is shown', async () => {
+  const h = setup();
+  io.prepare.mockImplementation(async () => {
+    h.replaceSnapshotUnannounced({ status: 'unauthenticated' });
+    throw new Error('request failed');
+  });
+  await act(() => h.result.current.changePhoto());
+  await act(() =>
+    expect(h.result.current.confirm(crop)).resolves.toBe(undefined),
+  );
 });
 it('retries an incomplete source using the same operation and ticket', async () => {
   io.finalize.mockRejectedValueOnce(

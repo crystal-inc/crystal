@@ -26,7 +26,7 @@ export function TokensMoreMenu() {
       <ContextMenu>
         <ContextMenu.ButtonTrigger
           label='More token options'
-          className='flex h-5 w-5 items-center justify-center rounded-md text-foreground/70 transition-colors hover:bg-app-control-hover hover:text-foreground'
+          className='flex h-5 w-5 items-center justify-center rounded-md text-app-label-muted transition-colors hover:bg-app-control-hover hover:text-foreground'
         >
           <MoreHorizontal aria-hidden size={14} />
         </ContextMenu.ButtonTrigger>

@@ -6,15 +6,13 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_BLUR,
-    HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS,
-    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK,
-    OFFSET_SKEW, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, PAINT_PROGRAM,
-    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, EFFECT_BLUR, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_SKEW, PAINT_PROGRAM,
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::REGISTER_PROGRAM_OK;
 use render_core::render::{Clock, FrameType, InstantClock, RenderState, Viewport};
+use render_core::testing::delta::{delta, upsert_record, CoreSpec};
 
 const SIZE: i32 = 1024;
 const LIVE: u32 = 1;
@@ -115,37 +113,17 @@ fn record(n: &Node) -> Vec<u8> {
         }
     }
     let (x, y, w, h) = n.rect;
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&n.id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&n.parent.to_le_bytes());
-    core[OFFSET_KIND] = n.kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    let mut core = CoreSpec {
+        reserved: n.variant,
+        ..CoreSpec::boxed(n.id, n.parent, n.kind, x, y, w, h, mask)
+    }
+    .bytes();
     core[OFFSET_SKEW..OFFSET_SKEW + 4].copy_from_slice(&n.skew.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&n.variant.to_le_bytes());
-    let mut record = vec![OP_UPSERT, 0, 0, 0];
-    record.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
-    record.extend_from_slice(&core);
-    record.extend_from_slice(&sections);
-    record
+    upsert_record(&core, &sections)
 }
 
 fn bulk(nodes: &[Node]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(nodes.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    for n in nodes {
-        bytes.extend_from_slice(&record(n));
-    }
-    bytes
+    delta(true, &nodes.iter().map(record).collect::<Vec<_>>())
 }
 
 fn definition(wire_id: u32, source: &str, pass: Option<&str>) -> Vec<u8> {

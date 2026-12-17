@@ -66,9 +66,12 @@ import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
 import { LIBRARY_PAGE_NAME } from '@repo/workspace';
 import { lowerCompositeReferences } from './compositeReferences';
 import {
-  hasTypographyStyle,
   isTextLiteral,
+  keepRunTypography,
+  overriddenFields,
   overrideTypographyFields,
+  styleFields,
+  textBound,
   type ParseDetached,
 } from './typographyOverrides';
 import { createTextTokenContext } from './tokenContext';
@@ -423,18 +426,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         });
         continue;
       }
-      // Beside a Text style, a plain value takes over that one property of the style.
-      if (
-        type === 'text' &&
-        isTextLiteral(key, value) &&
-        hasTypographyStyle(tag.attrs)
-      ) {
+      // A plain value on a Text goes on every run; beside a Text style it takes over that one
+      // property of the style, and beside a reference to another field it is that field's own.
+      if (type === 'text' && isTextLiteral(key, value)) {
         overrides[key] = finalizeNodeValue(value);
         continue;
       }
       if (
         type === 'text' &&
-        (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography') &&
+        key === 'typography' &&
         !(
           typeof value === 'string' &&
           value.trim().startsWith('{') &&
@@ -443,7 +443,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       ) {
         report(
           'syntax',
-          `${key}: expected a Token reference, e.g. "{type.body}"; write literal typography on a span`,
+          `${key}: expected a Token reference, e.g. "{type.body}"; write a plain value as its own attribute, e.g. size={16}`,
           tag.start,
           { nodeId: id, attr: key },
         );
@@ -540,9 +540,21 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           overrides,
           dialect,
         );
-        attrs = taken.attrs;
-        nodeText = taken.text;
-        detached.push(...taken.detached);
+        // A run's own value (`<span weight={600}>`) stays that run's.
+        const kept = keepRunTypography(
+          { id, attrs: taken.attrs, text: taken.text },
+          textDoc,
+          overriddenFields(overrides),
+        );
+        attrs = kept.attrs;
+        nodeText = kept.text;
+        // A Text with no Token bound and text to carry them simply holds the values on its runs.
+        if (
+          textBound(attrs, taken.detached) ||
+          !textDoc ||
+          !hasTextRun(textDoc)
+        )
+          detached.push(...taken.detached);
         for (const problem of taken.problems)
           report('syntax', problem.message, tag.start, { nodeId: id });
       }
@@ -1255,6 +1267,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             expected: spacingRefusal.expected,
             got: spacingRefusal.got,
           });
+        // The style's fields as lowered, before a plain value takes one over.
+        const fields = styleFields(node.attrs);
         const overrides = textOverrides.get(id);
         if (overrides) {
           const taken = overrideTypographyFields(node, overrides, dialect);
@@ -1268,6 +1282,18 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             report('syntax', problem.message, deferred.position, {
               nodeId: id,
             });
+          for (const field of overriddenFields(overrides)) fields.add(field);
+        }
+        // Lowering put the style on every run; a run's own value (`<span weight={600}>`, `<b>`)
+        // stays that run's, and the field it overrides no longer follows the style.
+        if ('typography' in deferred.attrs) {
+          const kept = keepRunTypography(node, current.text, fields);
+          node = {
+            ...node,
+            attrs: kept.attrs as CrystalAttrs,
+            text: kept.text,
+          };
+          detached.push(...kept.detached);
         }
         for (const error of componentsFromAttrs(
           node.type,

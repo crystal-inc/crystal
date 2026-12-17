@@ -3,6 +3,7 @@ import {
   canAcceptChildInGraph,
   hasComponent,
   createStandaloneTextFragment,
+  nodeNameProblem,
   type BaseNode,
   type NodeComponents,
   type OptionalComponentKey,
@@ -259,6 +260,13 @@ class Writer {
     );
   }
 
+  /** Yjs can restore a name already present in an exported document. */
+  private authoredNameProblem(name: string): string | null {
+    return this.authority.kind === 'user' && this.workspace.backend === 'yjs'
+      ? null
+      : nodeNameProblem(name);
+  }
+
   /** A page a patch names, through the alias an added library page took. */
   pageOf(pageId: string) {
     return this.workspace.getPage(this.pageAliases.get(pageId) ?? pageId);
@@ -459,11 +467,10 @@ class Writer {
         `parent "${node.parentId}" is missing`,
       );
     const built = baseNodeFromCrystalNode(node);
-    if (built.diagnostics.length)
-      return rejectAdd(
-        'invalid-attrs',
-        built.diagnostics.map((d) => d.message).join('; '),
-      );
+    const problems = built.diagnostics.map((d) => d.message);
+    const nameProblem = this.authoredNameProblem(built.node.name);
+    if (nameProblem) problems.push(nameProblem);
+    if (problems.length) return rejectAdd('invalid-attrs', problems.join('; '));
     if (parent && !canAcceptChildInGraph(graph, parent, built.node))
       return rejectAdd(
         'cannot-accept-child',
@@ -563,13 +570,12 @@ class Writer {
     const merged: Record<string, unknown> = { ...before.attrs, ...op.attrs };
     for (const key of op.unset) delete merged[key];
     const built = componentsFromAttrs(node.type, merged as CrystalAttrs, null);
-    if (built.diagnostics.length)
-      return this.reject(
-        op,
-        'invalid-attrs',
-        built.diagnostics.map((d) => d.message).join('; '),
-        op.id,
-      );
+    const problems = built.diagnostics.map((d) => d.message);
+    const nameProblem =
+      built.name !== node.name ? this.authoredNameProblem(built.name) : null;
+    if (nameProblem) problems.push(nameProblem);
+    if (problems.length)
+      return this.reject(op, 'invalid-attrs', problems.join('; '), op.id);
     const after = attrsFromComponents(node.type, built.name, built.components);
     const dirty = new Set<keyof NodeComponents>();
     for (const spec of ATTR_SPECS) {

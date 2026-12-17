@@ -160,7 +160,7 @@ export {
   type LocalBox,
   type NodeHitContour,
 } from './shapeHit';
-export { getVisibleContentBounds } from './contentBounds';
+export { getFramingBounds, getVisibleContentBounds } from './contentBounds';
 export { getPrimaryContent, type PrimaryContent } from './primaryContent';
 export { isRootSelectionContainer } from './selectionScope';
 export {
@@ -169,9 +169,8 @@ export {
   type ClickTarget,
 } from './findClickTarget';
 export {
-  findFrameAtPoint,
-  findDropTargetContainer,
-  resolveDropPoint,
+  findInsertionTarget,
+  type InsertionTargetQuery,
   filterToTopLevel,
   filterSceneTargetsToTopLevel,
   filterMappedSceneTargetsToTopLevel,
@@ -191,7 +190,6 @@ export {
   isInsideComponent,
   isInsideComponentByLookup,
   isInComponentDefinitionByLookup,
-  isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
   deepCloneForest,

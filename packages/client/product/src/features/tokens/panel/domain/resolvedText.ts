@@ -3,12 +3,13 @@
  * Table's Resolved column read, so the two can never describe one value two
  * ways.
  */
-import { isRGBA, rgbaToHex } from '@repo/paint';
+import { isRGBA, rgbaToHex, rgbaToHex8 } from '@repo/paint';
 import type { ResolutionResult, ResolvedValue } from '@repo/engine/tokens';
 import { formatResolved } from '@/features/editor/core/values/resolve/format';
 
 export function formatResolvedValue(value: ResolvedValue): string {
-  if (isRGBA(value)) return rgbaToHex(value);
+  if (isRGBA(value))
+    return value.a === 1 ? rgbaToHex(value) : rgbaToHex8(value);
   if (Array.isArray(value)) {
     return value
       .map((part) =>
@@ -24,7 +25,7 @@ export function formatResolvedValue(value: ResolvedValue): string {
       return `${family} ${value.fontSize}/${value.lineHeight} ${value.fontWeight}`;
     }
     if ('width' in value) {
-      return `${value.width} ${value.style} ${rgbaToHex(value.color)}`;
+      return `${value.width} ${value.style} ${formatResolvedValue(value.color)}`;
     }
   }
   return formatResolved(value);

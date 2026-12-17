@@ -5,6 +5,7 @@ import {
   distributeNodes,
 } from '../../src/operations/distributeNodes';
 import { createNode } from '../../src/nodes/factory';
+import { getNodeWorldBounds } from '../../src/geometry';
 
 describe('distributeNodes', () => {
   it('moves a layer selected with its ancestor only once, with that ancestor', () => {
@@ -88,5 +89,41 @@ describe('distributeNodes', () => {
       });
     }
     expect(distributeNodes(graph, ['a', 'b', 'c'], 'horizontal').size).toBe(0);
+  });
+
+  it('distributes nodes inside a frame at (100,100) in world space', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 100, y: 100, width: 400, height: 400, rotation: 0 },
+      }),
+      id: 'f',
+    });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
+      id: 'a',
+    });
+    for (const [id, x] of [
+      ['b', 30],
+      ['c', 100],
+    ] as const) {
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
+          id,
+        },
+        'f',
+      );
+    }
+    // World starts: a = 0, b = 130, c = 200. Span 210, sizes 30, gap 90.
+    const r = distributeNodes(graph, ['a', 'b', 'c'], 'horizontal');
+    expect(r.get('b')).toEqual({ x: 0 });
+    for (const [id, partial] of r)
+      graph.updateComponent(id, 'transform', partial);
+    expect(getNodeWorldBounds(graph, 'b').x).toBe(100);
   });
 });

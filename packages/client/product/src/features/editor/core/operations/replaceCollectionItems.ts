@@ -15,9 +15,10 @@ function assertNeverReplaceInput(input: never): never {
 
 function _replaceCollectionItems(
   input: ReplaceCollectionItemsInput,
+  context?: WorkspaceOperationContext,
 ): OperationResult {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     if (!graph.getNode(input.nodeId)) {
       return {
         ok: false,
@@ -68,7 +69,7 @@ export async function replaceCollectionItems(
   input: ReplaceCollectionItemsInput,
   context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -77,7 +78,7 @@ export async function replaceCollectionItems(
   return executeOperationAction(
     doc,
     `Replace ${input.collection}`,
-    () => _replaceCollectionItems(input),
+    () => _replaceCollectionItems(input, context),
     context,
   );
 }

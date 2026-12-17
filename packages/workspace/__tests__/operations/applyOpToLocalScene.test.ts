@@ -581,7 +581,7 @@ describe('applyOpToLocalScene', () => {
       expect(ghost.components.transform.y).toBe(50);
     });
 
-    it('createInstance nested-component drop matches commit by choosing root world coordinates', () => {
+    it('createInstance drop on a frame inside another component lands in that frame, as the commit does', () => {
       const graph = createStandaloneSceneGraph();
       const componentBase = createNode('frame', {
         transform: { x: 50, y: 50, width: 200, height: 200 },
@@ -632,18 +632,16 @@ describe('applyOpToLocalScene', () => {
       );
 
       const ghost = localScene.getNode([...localScene.ghostIds()][0]!)!;
-      expect(ghost.parentId).toBe(null);
-      expect(ghost.components.transform.x).toBe(100);
-      expect(ghost.components.transform.y).toBe(100);
+      expect(ghost.parentId).toBe(nestedFrame.id);
+      expect(ghost.components.transform.x).toBe(30);
+      expect(ghost.components.transform.y).toBe(30);
     });
 
-    it('createInstance rejects a drop frame reparented under a staged component', () => {
+    it('createInstance drop inside its own component lands above it, as the commit does', () => {
       const graph = createStandaloneSceneGraph();
-      const target = createNode('frame', {
-        transform: { x: 50, y: 50, width: 200, height: 200 },
+      const variantBase = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
       });
-      graph.addNode(target);
-      const variantBase = createNode('frame');
       const variant = {
         ...variantBase,
         components: {
@@ -664,39 +662,25 @@ describe('applyOpToLocalScene', () => {
       };
       graph.addNode(set);
       graph.moveNode(variant.id, set.id);
+      const slot = createNode('frame', {
+        transform: { x: 10, y: 10, width: 50, height: 50 },
+      });
+      graph.addNode(slot, variant.id);
 
       const localScene = new LocalScene(graph);
-      const owner = localScene.forOwner('test');
-      const stagedBase = createNode('frame', {
-        transform: { x: 0, y: 0, width: 10, height: 10 },
-      });
-      owner.addGhost(
-        {
-          ...stagedBase,
-          components: {
-            ...stagedBase.components,
-            componentVariant: { coordinates: {} },
-          },
-        },
-        null,
-      );
-      owner.reparent(target.id, stagedBase.id);
-
       applyOpToLocalScene(
         {
           kind: 'createInstance',
-          input: { componentSetId: set.id, position: { x: 100, y: 100 } },
+          input: { componentSetId: set.id, position: { x: 520, y: 520 } },
         },
-        owner,
+        localScene.forOwner('test'),
         graph,
       );
 
-      const instanceGhost = [...localScene.ghostIds()]
-        .map((id) => localScene.getNode(id)!)
-        .find((node) => node.components.instance);
-      expect(instanceGhost?.parentId).toBe(null);
-      expect(instanceGhost?.components.transform.x).toBe(100);
-      expect(instanceGhost?.components.transform.y).toBe(100);
+      const ghost = localScene.getNode([...localScene.ghostIds()][0]!)!;
+      expect(ghost.parentId).toBe(null);
+      expect(ghost.components.transform.x).toBe(520);
+      expect(ghost.components.transform.y).toBe(520);
     });
   });
 

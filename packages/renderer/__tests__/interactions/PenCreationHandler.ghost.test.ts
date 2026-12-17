@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isInputOwnedEvent } from '@repo/shared';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
@@ -9,6 +10,7 @@ import {
 } from '@repo/engine/geometry';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import { KeyboardEmitter } from '../../src/core/KeyboardEmitter';
 import type { EscapeContext } from '../../src/interactions/InteractionLayer';
 import type { CanvasStateProvider } from '../../src/types';
 
@@ -21,7 +23,8 @@ function makeHarness() {
     async (_label: string, action: (scene: typeof graph) => void) =>
       action(graph),
   );
-  let keydown: ((event: KeyboardEvent) => void) | undefined;
+  const keyboard = new KeyboardEmitter();
+  keyboard.start();
   const state = {
     getActiveTool: vi.fn(
       () => ({ activeTool: 'pen', activeSubTool: 'pen' }) satisfies ActiveTool,
@@ -38,14 +41,7 @@ function makeHarness() {
     localScene,
     worldTransformCache: new WorldTransformCache(),
     presence: { getLocalPresence: () => null },
-    keyboard: {
-      onKeydown: vi.fn((listener: (event: KeyboardEvent) => void) => {
-        keydown = listener;
-        return () => {
-          keydown = undefined;
-        };
-      }),
-    },
+    keyboard,
     getPlugin: vi.fn(() => undefined),
     interactionTasks: new InteractionTaskScope(),
   };
@@ -54,7 +50,16 @@ function makeHarness() {
     graph,
     localScene,
     state,
-    press: (key: string) => keydown?.(new KeyboardEvent('keydown', { key })),
+    keyboard,
+    press: (key: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        cancelable: true,
+        ...init,
+      });
+      window.dispatchEvent(event);
+      return event;
+    },
   };
 }
 
@@ -107,6 +112,8 @@ describe('PenCreationHandler: staged path creation', () => {
     handler.init(harness.ctx as any);
     canvas = canvasWithRect();
   });
+
+  afterEach(() => harness.keyboard.destroy());
 
   it('keeps a dragged bezier handle under the world pointer inside a transformed parent', async () => {
     const frame = createNode('frame', {
@@ -345,6 +352,38 @@ describe('PenCreationHandler: staged path creation', () => {
     await vi.waitFor(() =>
       expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'),
     );
+  });
+
+  it('Cmd+Z takes back the last point and nothing else while a path is drawn', async () => {
+    // The editor's undo shortcut listens on window, registered before the canvas.
+    const documentUndo = vi.fn();
+    const shortcut = (event: KeyboardEvent) => {
+      if (!isInputOwnedEvent(event) && event.key === 'z') documentUndo();
+    };
+    harness.keyboard.destroy();
+    window.addEventListener('keydown', shortcut);
+    harness.keyboard.start();
+    try {
+      click(handler, canvas, 10, 10);
+      click(handler, canvas, 80, 30);
+      click(handler, canvas, 50, 70);
+
+      // jsdom is not Apple: the primary modifier is Ctrl.
+      harness.press('z', { ctrlKey: true });
+      expect(documentUndo).not.toHaveBeenCalled();
+      // Cmd+Shift+Z is redo, not the pen's: it leaves the draft alone.
+      harness.press('z', { ctrlKey: true, shiftKey: true });
+      expect(documentUndo).toHaveBeenCalledTimes(1);
+
+      harness.press('Enter');
+      await vi.waitFor(() =>
+        expect(harness.graph.getAllNodes().size).toBe(1),
+      );
+      const node = [...harness.graph.getAllNodes().values()][0]!;
+      expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(2);
+    } finally {
+      window.removeEventListener('keydown', shortcut);
+    }
   });
 
   it('cancels the live draft and later destroys a second live draft without committing', () => {

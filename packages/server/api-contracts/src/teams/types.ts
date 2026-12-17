@@ -1,3 +1,4 @@
+import { accountEmailSchema } from '../account-email';
 import { z } from 'zod';
 import {
   pageSchema,
@@ -38,7 +39,7 @@ export const teamMemberSchema = z
     userId: resourceIdSchema,
     displayName: z.string().nullable(),
     avatar: avatarReferenceSchema.nullable(),
-    email: z.string().email().nullable(),
+    email: accountEmailSchema.nullable(),
     role: teamRoleSchema,
     contentAccess: accessLevelSchema,
     joinedAt: resourceTimestampSchema,

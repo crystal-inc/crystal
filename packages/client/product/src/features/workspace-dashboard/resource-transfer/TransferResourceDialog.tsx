@@ -6,6 +6,7 @@ import {
 import { useResourceTransferMutation } from './mutations/useResourceTransferMutation';
 import {
   type ResourceOrigin,
+  parseResourceLink,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 
@@ -85,9 +86,10 @@ function TransferDialog({
         const url = new URL(value, window.location.origin);
         if (!['http:', 'https:'].includes(url.protocol))
           throw new Error('Invalid URL');
-        const match = /^\/project\/([^/]+)$/.exec(url.pathname);
-        if (!match) throw new Error('Invalid project URL');
-        id = decodeURIComponent(match[1]!);
+        const link = parseResourceLink(url);
+        if (link?.resource.kind !== 'project')
+          throw new Error('Invalid project URL');
+        id = link.resource.id;
         hosted.links.remember(url.href);
       }
       resourceIdSchema.parse(id);

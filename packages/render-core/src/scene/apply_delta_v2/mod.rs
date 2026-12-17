@@ -41,6 +41,7 @@ use crate::delta::generated_layout_v2::{
     OP_REORDER, OP_UPSERT, POSITION_OFFSET_ID, POSITION_OFFSET_X, POSITION_OFFSET_Y,
     POSITION_RECORD_SIZE, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
 };
+use crate::scene::component_set::VariantMembershipChanges;
 use crate::scene::shape::NodeChange;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use std::collections::HashMap;
@@ -80,6 +81,9 @@ pub struct AppliedDelta {
     /// them down: whatever renders a subtree as one unit (a program effect's
     /// node image) changes when a node under it goes.
     pub removed_ancestors: Vec<u32>,
+    /// Live Component Sets whose direct variant membership crossed the wrapper
+    /// threshold between the start and end of this buffer.
+    pub rewrapped_component_sets: Vec<u32>,
     /// What each touched id's records changed, merged across the buffer:
     /// classified where the old and new shape are both in hand. A removed id
     /// (cascade included) is `HIERARCHY`, a reordered one `ORDER`. Empty for
@@ -154,6 +158,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
         bulk,
         ..AppliedDelta::default()
     };
+    let mut membership = VariantMembershipChanges::default();
 
     let mut cursor = HEADER_SIZE;
     for _ in 0..count {
@@ -191,6 +196,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 );
                 if pool.get(shape.id) != Some(&shape) {
                     if !applied.bulk {
+                        membership.record(pool, pool.get(shape.id), Some(&shape));
                         if let Some(old) =
                             pool.get(shape.id).filter(|old| old.parent != shape.parent)
                         {
@@ -248,6 +254,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     return Err(DeltaError::BodyLenMismatch);
                 }
                 let id = u32_at(buf, body_off);
+                if !applied.bulk {
+                    membership.record(pool, pool.get(id), None);
+                }
                 // #3: capture the owning variant root(s) BEFORE the subtree's parent
                 // links are torn down by `remove`; a post-removal walk-up can't reach
                 // them. The engine invalidates these snapshots + repaints instances.
@@ -294,6 +303,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
         cursor = body_end;
     }
 
+    applied.rewrapped_component_sets = membership.changed_wrappers(pool);
     Ok(applied)
 }
 

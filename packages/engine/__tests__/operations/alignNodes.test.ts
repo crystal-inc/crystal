@@ -6,11 +6,39 @@ import {
   canAlignNodes,
 } from '../../src/operations/alignNodes';
 import { createNode } from '../../src/nodes/factory';
+import { getNodeWorldBounds } from '../../src/geometry';
+import type { SceneGraphLike } from '../../src/scene/SceneGraphLike';
 import { nodeVisualWorldBounds } from '../../src/operations/shiftAlongAxis';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
 } from '../../src/layout';
+
+function rect(id: string, x: number, y: number, width = 50, height = 20) {
+  return {
+    ...createNode('rect', {
+      transform: { x, y, width, height, rotation: 0 },
+    }),
+    id,
+  };
+}
+
+function frame(id: string, x: number, y: number, rotation = 0) {
+  return {
+    ...createNode('frame', {
+      transform: { x, y, width: 400, height: 400, rotation },
+    }),
+    id,
+  };
+}
+
+function apply(
+  graph: SceneGraphLike,
+  moves: Map<string, { x?: number; y?: number }>,
+) {
+  for (const [id, partial] of moves)
+    graph.updateComponent(id, 'transform', partial);
+}
 
 function setup() {
   const graph = createStandaloneSceneGraph();
@@ -342,5 +370,57 @@ describe('alignNodes', () => {
   it('returns empty map for empty selection', () => {
     const graph = createStandaloneSceneGraph();
     expect(alignNodes(graph, [], 'horizontal', 'start').size).toBe(0);
+  });
+
+  it('aligns children of a frame at (100,100) in world space, written parent-relative', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(frame('f', 100, 100));
+    graph.addNode(rect('a', 10, 10), 'f');
+    graph.addNode(rect('b', 60, 80), 'f');
+    const r = alignNodes(graph, ['a', 'b'], 'horizontal', 'start');
+    expect(r.get('b')).toEqual({ x: 10 });
+    apply(graph, r);
+    expect(getNodeWorldBounds(graph, 'a').x).toBe(110);
+    expect(getNodeWorldBounds(graph, 'b').x).toBe(110);
+  });
+
+  it('aligns a selection spanning two frames on screen', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(frame('f1', 0, 0));
+    graph.addNode(frame('f2', 500, 200));
+    graph.addNode(rect('a', 50, 30), 'f1');
+    graph.addNode(rect('b', 20, 10), 'f2');
+    // World tops: a = 30, b = 210. Align top → both at world y = 30.
+    const r = alignNodes(graph, ['a', 'b'], 'vertical', 'start');
+    apply(graph, r);
+    expect(graph.getNode('b')!.components.transform.y).toBe(-170);
+    expect(getNodeWorldBounds(graph, 'a').y).toBe(30);
+    expect(getNodeWorldBounds(graph, 'b').y).toBe(30);
+  });
+
+  it('skips a selected child whose parent is also selected', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(frame('f', 100, 100));
+    graph.addNode(rect('child', 10, 10), 'f');
+    graph.addNode(rect('other', 0, 600));
+    const r = alignNodes(graph, ['f', 'child', 'other'], 'horizontal', 'start');
+    expect(r.has('child')).toBe(false);
+    apply(graph, r);
+    // The frame carries its child: world offset inside the frame is unchanged.
+    expect(getNodeWorldBounds(graph, 'f').x).toBe(0);
+    expect(getNodeWorldBounds(graph, 'child').x).toBe(10);
+  });
+
+  it('moves a child of a rotated frame along the world axis', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(frame('f', 0, 0, 90));
+    graph.addNode(rect('a', 100, 100, 20, 20), 'f');
+    graph.addNode(rect('b', 0, 0, 20, 20));
+    const before = getNodeWorldBounds(graph, 'a');
+    const r = alignNodes(graph, ['a', 'b'], 'horizontal', 'start');
+    apply(graph, r);
+    const after = getNodeWorldBounds(graph, 'a');
+    expect(after.x).toBeCloseTo(Math.min(before.x, 0), 9);
+    expect(after.y).toBeCloseTo(before.y, 9);
   });
 });

@@ -1,5 +1,5 @@
-/** What a plain or ⌘/Ctrl click on a pill does. Double-click is always 'edit'. */
-export type PillGesture = 'apply' | 'edit' | 'none';
+/** A click edits. ⌘/Ctrl + click applies an available token to the selection. */
+export type PillGesture = 'apply' | 'edit';
 
 export interface PillPressInput {
   readonly hasSelection: boolean;
@@ -9,6 +9,7 @@ export interface PillPressInput {
 }
 
 export function resolvePillPress(input: PillPressInput): PillGesture {
-  if (input.modifier || !input.hasSelection) return 'edit';
-  return input.applicable ? 'apply' : 'none';
+  return input.modifier && input.hasSelection && input.applicable
+    ? 'apply'
+    : 'edit';
 }

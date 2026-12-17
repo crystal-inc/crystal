@@ -144,18 +144,16 @@ describe('Tokens panel: no Team affordance', () => {
     expect(screen.queryByText('Team')).toBeNull();
   });
 
-  it('opens on Theme Groups as its top level', async () => {
+  it('shows the ordered Theme Groups below the token search', async () => {
     await renderTokensPanel({ setup: seedTokenThemes });
 
-    // The first Theme row is the first Theme Group, and the Theme rows sit
-    // above the search that narrows what they resolve.
     const appearance = screen.getByRole('group', {
       name: 'Appearance',
     });
     const density = screen.getByRole('group', { name: 'Density' });
     const search = screen.getByRole('searchbox', { name: 'Search tokens' });
     expect(isBefore(appearance, density)).toBe(true);
-    expect(isBefore(appearance, search)).toBe(true);
+    expect(isBefore(search, appearance)).toBe(true);
   });
 });
 

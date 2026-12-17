@@ -247,19 +247,12 @@
   content: '';
   position: absolute;
   inset: 0;
+  z-index: 70;
   pointer-events: none;
   border: 1px solid color-mix(in srgb, var(--selection) 32%, transparent);
   border-radius: inherit;
   background-color: color-mix(in srgb, var(--selection) 6%, transparent);
 }
-
-[data-chat-file-drop-active]::after {
-  /* The adjacent canvas already contributes the gap on the left. */
-  inset: var(--chat-drop-inset) var(--chat-drop-inset) var(--chat-drop-inset) 0;
-  z-index: 70;
-  border-radius: var(--chat-drop-radius);
-}
-
 
 /* The editor chrome's entrance, played once when an opening file becomes the
    editor (`useEditorChromeEntrance`). The shell carries the phase; each piece
@@ -519,6 +512,11 @@
   --app-menu-fg: #626262;
   --app-menu-selected-bg: #e3e3e3;
   --app-row-hover-bg: #f0f0f0;
+  --editor-list-text: #616161;
+  --editor-list-emphasis: #171717;
+  --editor-list-control: #e8e8e8;
+  --editor-list-hover: #ebebeb;
+  --editor-preview-bg: #f8f8f8;
   --app-inverted-bg: #1f1f1f;
   --app-inverted-foreground: #ffffff;
   --app-ink: #1f1f1f;
@@ -768,6 +766,11 @@
   --app-menu-fg: #bdbdbd;
   --app-menu-selected-bg: #303030;
   --app-row-hover-bg: #242424;
+  --editor-list-text: var(--app-label-muted);
+  --editor-list-emphasis: var(--app-ink);
+  --editor-list-control: var(--app-control-bg);
+  --editor-list-hover: rgb(255 255 255 / 0.06);
+  --editor-preview-bg: var(--app-subtle-bg);
   --app-inverted-bg: #303030;
   --app-inverted-foreground: #ffffff;
   --app-ink: #e8e8e8;

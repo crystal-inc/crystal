@@ -45,7 +45,7 @@ index a3b0f4bff8be492c895e229ac2f2379fb0887b07..8104b8b715dcd4019d0392f512ed3831
  //# sourceMappingURL=updates.d.ts.map
 \ No newline at end of file
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index d50f7262ce53030e935954a20ee7104fba9c8ea0..6516a499b9dc9bb1a3b9191dc104324937793cb4 100644
+index a29f8ef1834d884d6650fde67c5541643f8a9d55..52ddc7619838ced9e32a0407ebfa4cc46486c629 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -372,7 +372,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6516a499b9dc9bb1a3b9191dc1043249
    });
  };
  
-@@ -4319,6 +4487,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -4322,6 +4490,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
  
@@ -461,7 +461,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6516a499b9dc9bb1a3b9191dc1043249
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9279,9 +9529,11 @@ class ContentAny {
+@@ -9282,9 +9532,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -475,7 +475,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6516a499b9dc9bb1a3b9191dc1043249
    }
    return new ContentAny(cs)
  };
-@@ -10389,6 +10641,8 @@ exports.decodeStateVector = decodeStateVector;
+@@ -10396,6 +10648,8 @@ exports.decodeStateVector = decodeStateVector;
  exports.decodeUpdate = decodeUpdate;
  exports.decodeUpdateV2 = decodeUpdateV2;
  exports.diffUpdate = diffUpdate;
@@ -484,14 +484,14 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6516a499b9dc9bb1a3b9191dc1043249
  exports.diffUpdateV2 = diffUpdateV2;
  exports.emptySnapshot = emptySnapshot;
  exports.encodeRelativePosition = encodeRelativePosition;
-@@ -10431,4 +10685,4 @@ exports.tryGc = tryGc;
+@@ -10438,4 +10692,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index 192cbd07886886b31a9ff797d806cddcf01b578a..aaaa85d36754eb5d0f299e58cfe54c6022c7c7dc 100644
+index bd77560daff905e0c1785080a1b2ca4c52425e2b..5c5a052a454ddf0d8093a0723bdcc2da5f3c7eb0 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -815,7 +815,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..aaaa85d36754eb5d0f299e58cfe54c60
    });
  };
  
-@@ -4282,6 +4450,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -4285,6 +4453,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
  
@@ -904,7 +904,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..aaaa85d36754eb5d0f299e58cfe54c60
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9242,9 +9492,11 @@ class ContentAny {
+@@ -9245,9 +9495,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -918,7 +918,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..aaaa85d36754eb5d0f299e58cfe54c60
    }
    return new ContentAny(cs)
  };
-@@ -10291,5 +10543,5 @@ if (glo[importIdentifier] === true) {
+@@ -10298,5 +10550,5 @@ if (glo[importIdentifier] === true) {
  }
  glo[importIdentifier] = true;
  
@@ -1071,7 +1071,7 @@ index 692743d7b456228ca0542f25d5922633da903cee..1e3d019fddb7e19830ddfd1666c58826
 +  if (cursor != null) cursor.index = index - 1
  }
 diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
-index 44771b05e22d191d9eb708cf7163092486781d33..d9c7d6336eaff598d2ec8b808e92954daa3d8adb 100644
+index d7c6ff12f06e1184667fe493d09c78fc1f52a65d..8552599ce1f2e1cedeee92f5de17f57accb5ea4d 100644
 --- a/src/utils/Transaction.js
 +++ b/src/utils/Transaction.js
 @@ -16,6 +16,7 @@ import {

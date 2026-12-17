@@ -35,7 +35,11 @@ import {
 import { LayersRowOrderContext } from '../context/LayersRowOrderContext';
 import { layerRowRange } from '../layerRowRange';
 import { useImportPlaceholder } from '@/features/editor/core/hooks/useImportPlaceholder';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import {
+  MAX_NODE_NAME_LENGTH,
+  hasComponent,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import {
   sceneTargetKey,
   type SceneTarget,
@@ -454,6 +458,7 @@ function RenameInput({
     <input
       autoFocus
       aria-label='Layer name'
+      maxLength={MAX_NODE_NAME_LENGTH}
       onFocus={(e) => e.currentTarget.select()}
       // Don't propagate the click; otherwise it would re-fire `handleClick` and
       // re-set selection from inside the row.

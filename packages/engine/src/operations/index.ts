@@ -15,9 +15,11 @@ export {
 } from './combineNodesAsPath';
 export { pruneEmptyAncestors } from './pruneEmptyAncestors';
 export {
+  absorbAfterPlacing,
   absorbOverlappingNodes,
   maybeAbsorbAfterPlace,
   prepareSiblingAbsorption,
+  prepareSiblingAbsorptions,
 } from './absorbOverlappingNodes';
 export {
   prepareContainedSiblingCapture,
@@ -55,6 +57,7 @@ export {
 } from './insertionPointAfter';
 export {
   insertAtWorldPoint,
+  resolveWorldPointPlacement,
   type InsertAtWorldPointOptions,
 } from './insertAtWorldPoint';
 export {

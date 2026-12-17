@@ -13,7 +13,7 @@ import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
-import { isKey } from '../../shortcuts/matching';
+import { isKey } from '@repo/shared';
 import { SceneGeometryProjection } from '../../systems/SceneGeometryProjection';
 
 const HIT_RADIUS_PX = 8;

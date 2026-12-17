@@ -1,6 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { hasComponent } from '../../src/nodes/guards';
-import { canAcceptChild } from '../../src/nodes/typeConfig';
+import {
+  canAcceptChild,
+  canAcceptChildInGraph,
+} from '../../src/nodes/typeConfig';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import type { BaseNode } from '../../src/nodes/types';
 
 function makeNode(
@@ -108,6 +112,35 @@ describe('canAcceptChild', () => {
     expect(canAcceptChild(instance, makeNode())).toBe(false);
   });
 
+  it('does not walk a moving subtree when its destination is outside any component', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = makeFrame('source');
+    const moved = makeFrame('moved');
+    const destination = makeFrame('destination');
+    graph.addNode(source);
+    graph.addNode(moved, source.id);
+    graph.addNode(makeInstance('nested-instance', 'unrelated-set'), moved.id);
+    graph.addNode(destination, source.id);
+    const descendants = vi.spyOn(graph, 'getDescendants');
+
+    expect(canAcceptChildInGraph(graph, destination, moved)).toBe(true);
+    expect(descendants).not.toHaveBeenCalled();
+  });
+
+  it('does not walk the destination or incoming subtree for a new ordinary leaf', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = makeSet('set');
+    const variant = makeVariant('v1', set.id);
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    const ancestors = vi.spyOn(graph, 'getAncestors');
+    const descendants = vi.spyOn(graph, 'getDescendants');
+
+    expect(canAcceptChildInGraph(graph, variant, makeNode())).toBe(true);
+    expect(ancestors).not.toHaveBeenCalled();
+    expect(descendants).not.toHaveBeenCalled();
+  });
+
   it('rejects an instance under an ancestor that is its source set', () => {
     const inner = makeFrame('inner-frame');
     const set = makeSet('set-1');
@@ -135,5 +168,37 @@ describe('canAcceptChild', () => {
         id === variant.id ? [descendant] : [],
       ),
     ).toBe(false);
+  });
+
+  it('rejects an instance under a set that its own set already renders, at any depth', () => {
+    // Card holds an instance of Badge; Badge holds an instance of Button.
+    // Button's "Icon slot" may take neither Card nor Badge, but takes Tag.
+    const descendants: Record<string, BaseNode[]> = {
+      card: [makeInstance('badge-in-card', 'badge')],
+      badge: [makeInstance('button-in-badge', 'button')],
+    };
+    const getDescendants = (id: string) => descendants[id] ?? [];
+    const button = makeSet('button');
+    const slot = makeFrame('icon-slot');
+    const ancestors = () => [makeVariant('button-variant', button.id), button];
+
+    for (const setId of ['card', 'badge'])
+      expect(
+        canAcceptChild(
+          slot,
+          makeInstance(`${setId}-1`, setId),
+          ancestors,
+          getDescendants,
+        ),
+        setId,
+      ).toBe(false);
+    expect(
+      canAcceptChild(
+        slot,
+        makeInstance('tag-1', 'tag'),
+        ancestors,
+        getDescendants,
+      ),
+    ).toBe(true);
   });
 });

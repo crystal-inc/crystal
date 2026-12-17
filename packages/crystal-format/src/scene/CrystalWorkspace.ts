@@ -31,6 +31,7 @@ export interface CrystalWorkspace
 
 export type WritableCrystalWorkspace = CrystalWorkspace &
   ValueSourceWorkspace<CrystalWorkspacePage> &
+  Partial<Pick<WorkspaceDoc, 'backend'>> &
   Pick<
     WorkspaceDoc,
     'atomic' | 'addPage' | 'removePage' | 'reorderPages' | 'renamePage'

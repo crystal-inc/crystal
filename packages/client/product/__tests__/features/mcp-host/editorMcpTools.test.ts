@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { mcpToolDescriptor } from '@repo/api-contracts/mcp-host/tool-descriptor';
-import type { McpExecutionPort } from '@repo/api-contracts/mcp-host/relay';
 import {
-  jsonResult,
+  buildMcpToolResult,
+  type McpExecutionPort,
+} from '@repo/api-contracts/mcp-host/relay';
+import {
   parseToolInput,
   withEditorMcpTools,
   type EditorMcpTool,
@@ -18,7 +20,7 @@ function tool(
   return {
     descriptor: mcpToolDescriptor(name, `${name} tool`, Input, true),
     execute: async (input) =>
-      jsonResult({ echoed: parseToolInput(Input, input).value }),
+      buildMcpToolResult({ echoed: parseToolInput(Input, input).value }),
     ...overrides,
   };
 }

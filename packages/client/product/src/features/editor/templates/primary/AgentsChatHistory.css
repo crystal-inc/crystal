@@ -1,0 +1,64 @@
+.agent-history-action,
+.agent-history-label {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  color: var(--editor-list-text);
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: -0.07px;
+}
+
+.agent-history-options {
+  color: var(--editor-list-text);
+}
+
+.agent-history-list :is(.agent-history-action, .agent-history-label) {
+  padding-inline: 12px;
+}
+
+.agent-history-row + .agent-history-row,
+.agent-history-list > .agent-history-action {
+  margin-top: 4px;
+}
+
+.agent-history-action:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+.agent-history-action:enabled:hover,
+.agent-history-row:is(:hover, :focus-within, :has([aria-expanded='true']))
+  .agent-history-action {
+  background: var(--editor-list-hover);
+  color: var(--editor-list-emphasis);
+}
+
+.agent-history-row .agent-history-action[aria-current='page'] {
+  background: var(--editor-list-control);
+}
+
+/* The title can use the whole row until the options replace its status. */
+.agent-history-options {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.agent-history-row:is(:hover, :focus-within, :has([aria-expanded='true'])) {
+  .agent-history-action {
+    padding-right: 34px;
+  }
+
+  [data-ai-flow-task-status] {
+    display: none;
+  }
+
+  .agent-history-options {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

@@ -83,7 +83,7 @@ src/
 │   ├── shadow.ts              # POJO rebuild from Y.Map with structural sharing
 │   ├── keys.ts                # Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    # resolveChildrenIds, deepCloneSubtree, …
-│   ├── hierarchy.ts           # findFrameAtPoint, findDropTargetContainer, resolveDropPoint
+│   ├── hierarchy.ts           # findInsertionTarget (where a new node goes), top-level filters
 │   ├── shapeHit.ts            # nodeHitContour: THE contour a node draws, or null;
 │   │                              nodeShapeDistance: how far a world point is from
 │   │                              the shape a node DRAWS, not from its box;
@@ -94,7 +94,8 @@ src/
 │   │                              distanceToPlacedBox: the bare measurement used by
 │   │                              nodeBoxDistance
 │   ├── traversal.ts           # hitTest, nodeHitDistance, EffectiveNodeBox
-│   ├── contentBounds.ts       # getVisibleContentBounds: everything a page paints
+│   ├── contentBounds.ts       # getVisibleContentBounds: everything a page paints;
+│   │                              getFramingBounds: named layers in full (hidden, clipped)
 │   └── primaryContent.ts      # getPrimaryContent: the page's main content cluster
 ├── tokens/                # the whole Token domain: registry + store
 │   ├── TokenDomain.ts         # public create / prepare / types / forProperty facade
@@ -146,7 +147,7 @@ src/
 │   │                            all-or-nothing forest of copies, prepared once and
 │   │                            then previewed or written (variant → instance,
 │   │                            else deep clone)
-│   ├── insertAtWorldPoint.ts  # insertAtWorldPoint (uses resolveDropPoint internally)
+│   ├── insertAtWorldPoint.ts  # insertAtWorldPoint, resolveWorldPointPlacement (shared with previews)
 │   ├── insertionPointAfter.ts # insertionPointsAfter / insertionPointAfter: the
 │   │                            (parent, index) that puts each new node directly
 │   │                            after its anchor (z-order above, next in a flow)
@@ -729,7 +730,7 @@ the remaining static behavior groups:
 | `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null`: child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']`: sections may only be nested inside other sections or at root.                                                                                                                                                                                                            |
 | `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                                                                                                               |
 | `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption (paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent), the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
-| `parenting`       | `holdsFreeStandingChildren`                    | Its children stand free, side by side, as page roots do. Cmd/Ctrl+D puts a copy of a container placed in it beside the original, clear of its siblings, and grows it to hold the copy. Section: true. |
+| `parenting`       | `holdsFreeStandingChildren`                    | Its children stand free, side by side, as page roots do. Cmd/Ctrl+D puts a copy of a container placed in it beside the original, clear of its siblings, and grows it to hold the copy. Section: true.                                                                                                                                                                                                                                         |
 | `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                                                                                                  |
 | `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'`: drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                                                                                                |
 | `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                                                                                                            |
@@ -872,7 +873,7 @@ Current callers, i.e. the pattern to follow:
 
 | Caller                                                                               | Where                          |
 | ------------------------------------------------------------------------------------ | ------------------------------ |
-| `findDropTargetContainer` (canvas drag-and-drop drop target)                         | `scene/hierarchy.ts`           |
+| `findInsertionTarget` callers (canvas tools, drop, paste, `insertAtWorldPoint`)      | `scene/hierarchy.ts`           |
 | `wrapInContainer`, `unwrapContainer`, `absorbOverlappingNodes`, `canConvertNodeType` | `operations/`                  |
 | `validateSourceIr` (import IR: every parent→child edge)                              | `import/source-ir/validate.ts` |
 | `CreationHandler` (parent resolution while drawing)                                  | `@repo/renderer`               |
@@ -1421,19 +1422,21 @@ instanceLayersLockedOnCanvas(layers)         // the layers of a resolved instanc
 nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?, maxDistance?, effectiveBox?)
   // the smallest grabTolerance at which hitTest would take the point for this
   // node; 0 when the pointer is on it, Infinity when no tolerance ever will.
-findFrameAtPoint(graph, worldX, worldY)
-findDropTargetContainer(graph, bounds, excludeIds, threshold)  // any acceptsChildren node (frame or section)
+findInsertionTarget(graph, point, query?)
+  // THE rule for which container a new node at a world point goes into:
+  // front-most visible, unlocked, non-instance container whose shape holds
+  // the point, entered only through its clip, that `accepts` the child; a
+  // refusing container yields to its nearest accepting ancestor. Canvas tools
+  // (renderer `findCanvasInsertionTarget`) narrow candidates with their index
+  // and pass the live projection; `insertAtWorldPoint` uses it directly.
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
-resolveDropPoint(graph, worldX, worldY, parentPredicate?)
-  // Pure helper used by both `insertAtWorldPoint` (mutating) and the
-  // LocalScene preview interpreter (read-only) to share the same
-  // world-point → (parentId, localX, localY) resolution logic. Picks the
-  // deepest frame containing the point that passes `parentPredicate`
-  // (e.g. skip ComponentSets), then subtracts the parent's world offset.
 ```
 
-`getVisibleContentBounds(graph)` is the union of everything a page paints, and
-`getPrimaryContent(graph)` is the part a viewer would call the work: each
+`getVisibleContentBounds(graph)` is the union of everything a page paints
+("fit everything"); `getFramingBounds(graph, ids)` frames the layers `ids`
+name in full, as their selection boxes show them ("zoom to selection"): a
+hidden layer's own box, a layer past an ancestor that clips it, and what its
+subtree paints within the layer's own clip. `getPrimaryContent(graph)` is the part a viewer would call the work: each
 visible root is one unit (an inert component set measured by its painted
 variants), units within `1.5 × √area` of the larger one cluster transitively,
 and the cluster with the largest summed area wins (its `bounds` and its

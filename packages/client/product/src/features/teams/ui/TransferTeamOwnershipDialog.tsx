@@ -1,3 +1,4 @@
+import { TEAM_MEMBER_SEARCH_MAX_LENGTH } from '@repo/api-contracts';
 import { useState } from 'react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -47,7 +48,7 @@ export function TransferTeamOwnershipDialog({
           Find a successor
           <input
             className='h-9 rounded-lg bg-app-control px-3'
-            maxLength={256}
+            maxLength={TEAM_MEMBER_SEARCH_MAX_LENGTH}
             value={members.search}
             onChange={(event) => members.setSearch(event.target.value)}
           />

@@ -4,6 +4,7 @@ import {
   type QueryClient,
   type Query,
 } from '@tanstack/react-query';
+import { sha256Async } from '@repo/shared';
 import { MAX_FILE_PREVIEW_BYTES } from '../filePreviewKind';
 
 export const PREVIEW_CACHE_RETENTION_MS = 30_000;
@@ -41,11 +42,8 @@ export function previewBytesQueryOptions(src: string) {
       signal.throwIfAborted();
       if (bytes.byteLength > MAX_FILE_PREVIEW_BYTES)
         throw new Error('File too large');
-      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const contentKey = await sha256Async(bytes);
       signal.throwIfAborted();
-      const contentKey = Array.from(new Uint8Array(digest), (byte) =>
-        byte.toString(16).padStart(2, '0'),
-      ).join('');
       return { bytes, contentKey, retainedBytes: bytes.byteLength };
     },
     retry: false,

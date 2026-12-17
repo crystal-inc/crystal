@@ -351,26 +351,33 @@ pub(super) fn bake_program_effects(
             let (iw, ih) = plan.size;
             let mut baked = false;
             let image = snapshot_pool
-                .get_or_bake(key, plan.density, plan.version, frame, || {
+                .get_or_bake_program_effect(plan.id, plan.density, plan.version, frame, || {
                     baked = true;
                     let mut surface = alloc_render_target(ctx, iw, ih)?;
-                    crate::render::paint::bake_program_effect_content(
-                        surface.canvas(),
-                        pool,
-                        modifiers,
-                        &images,
-                        &instances,
-                        &text,
-                        &programs,
-                        plan.id,
-                        &plan.world,
-                        plan.extent,
-                        plan.density,
-                    );
+                    let contains_component_set_outline =
+                        crate::render::paint::bake_program_effect_content(
+                            surface.canvas(),
+                            pool,
+                            modifiers,
+                            &images,
+                            &instances,
+                            &text,
+                            &programs,
+                            plan.id,
+                            &plan.world,
+                            plan.extent,
+                            plan.density,
+                        );
                     crate::metrics::bump_program_effect_bakes();
-                    Some((surface.image_snapshot(), (iw as usize) * (ih as usize) * 4))
+                    Some((
+                        surface.image_snapshot(),
+                        (iw as usize) * (ih as usize) * 4,
+                        contains_component_set_outline,
+                    ))
                 })
-                .cloned();
+                .map(|(image, contains_component_set_outline)| {
+                    (image.clone(), contains_component_set_outline)
+                });
             // An effect occurrence inside this content that could not be baked
             // within the budget makes the bake incomplete: it is drawn this
             // frame but not kept for its content stamp, and its tiles repaint.
@@ -383,13 +390,14 @@ pub(super) fn bake_program_effects(
                 reduced.push(plan.id);
             }
             match image {
-                Some(image) => {
+                Some((image, contains_component_set_outline)) => {
                     out.insert(
                         plan.id,
                         EffectContent {
                             image,
                             density: plan.density,
                             origin: [plan.extent.left, plan.extent.top],
+                            contains_component_set_outline,
                         },
                     );
                 }

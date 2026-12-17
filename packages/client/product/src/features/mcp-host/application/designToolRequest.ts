@@ -37,10 +37,11 @@ export async function sendDesignToolRequest(
   });
   if (!response.ok) {
     const failure: unknown = await response.json();
-    const detail =
-      isJsonObject(failure) && typeof failure.message === 'string'
-        ? failure.message
-        : `Crystal tool request failed (${response.status}).`;
+    const detail = `Crystal tool request failed (${
+      isJsonObject(failure) && typeof failure.error === 'string'
+        ? failure.error
+        : response.status
+    }).`;
     throw new McpToolError(
       response.status >= 500
         ? detail + ' Inspect the document before repeating a write.'

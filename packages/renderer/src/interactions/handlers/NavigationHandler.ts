@@ -8,8 +8,7 @@ import {
 } from '../InteractionLayer';
 import { reserveGestureInput } from '../helpers/gestureInputLatency';
 import { wheelToViewport } from '../helpers/wheelToViewport';
-import { hasMod } from '@repo/shared';
-import { isKey } from '../../shortcuts/matching';
+import { hasMod, isKey } from '@repo/shared';
 
 interface CursorManager {
   setTemporary(cursor: string): void;

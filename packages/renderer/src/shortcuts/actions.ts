@@ -234,7 +234,7 @@ export function getInternalClipboardSnapshot(): InternalClipboardSnapshot {
   return internalClipboard;
 }
 
-/** Arrow keys, by the name `matchShortcutKey` reports them under. */
+/** Arrow keys, by the name `matchKey` reports them under. */
 export const NUDGE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'];
 
 const NUDGE_DIRECTIONS = {

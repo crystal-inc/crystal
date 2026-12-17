@@ -14,7 +14,9 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type { ProjectId, TeamId, UserId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
+import { matchesShortcut } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import { ActionTile } from '../shared/ActionTile';
 
 /**
@@ -332,12 +334,10 @@ function NewFileRow({
   onClick?: () => void;
   label: string;
 }) {
-  const apple = isApplePlatform();
+  const apple = isApplePlatform;
   useKeyDown((event) => {
     if (disabled || !onClick) return;
-    if (event.key.toLowerCase() !== 'n' || event.shiftKey || event.altKey)
-      return;
-    if (!(apple ? event.metaKey : event.ctrlKey)) return;
+    if (!matchesShortcut(event, { key: 'n', modifiers: ['ctrl'] })) return;
     if (isTypingTarget(event.target)) return;
     event.preventDefault();
     onClick();
@@ -361,13 +361,6 @@ function NewFileRow({
         {apple ? '⌘N' : 'Ctrl N'}
       </kbd>
     </button>
-  );
-}
-
-function isApplePlatform(): boolean {
-  return (
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
   );
 }
 

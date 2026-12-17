@@ -8,6 +8,7 @@ import {
   nodeWorldAffine,
 } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
+import { createDefaultStroke } from '@repo/paint';
 import { PencilCreationHandler } from '../../src/interactions/handlers/PencilCreationHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import type { EscapeContext } from '../../src/interactions/InteractionLayer';
@@ -15,7 +16,7 @@ import type { CanvasStateProvider } from '../../src/types';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 
-function makeHarness() {
+function makeHarness(drawingStroke?: CanvasStateProvider['drawingStroke']) {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
 
@@ -24,6 +25,7 @@ function makeHarness() {
       action(graph),
   );
   const state = {
+    drawingStroke,
     getActiveTool: vi.fn(
       () =>
         ({ activeTool: 'pen', activeSubTool: 'pencil' }) satisfies ActiveTool,
@@ -81,6 +83,51 @@ describe('PencilCreationHandler: LocalScene ghost preview', () => {
     handler = new PencilCreationHandler();
     handler.init(harness.ctx as any);
     canvas = canvasWithRect();
+  });
+
+  it('uses the Pencil stroke for the live preview and the committed path', async () => {
+    const stroke = (value: number) => ({
+      ...createDefaultStroke(),
+      weight: { kind: 'uniform' as const, value },
+    });
+    const pen = stroke(3);
+    let pencil = stroke(7);
+    let refreshPencil: (() => void) | undefined;
+    harness = makeHarness({
+      get: (tool) => (tool === 'pencil' ? pencil : pen),
+      subscribe: (tool, listener) => {
+        if (tool === 'pencil') refreshPencil = listener;
+        return () => {
+          refreshPencil = undefined;
+        };
+      },
+    });
+    handler.init(harness.ctx as any);
+    handler.onPointerDown(
+      new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      new PointerEvent('pointermove', { clientX: 20, clientY: 30 }),
+      canvas,
+    );
+    const [id] = harness.localScene.ghostIds();
+    expect(
+      harness.localScene.getEffectiveNode(id!)?.components.strokes?.strokes[0],
+    ).toMatchObject(pencil);
+
+    pencil = stroke(11);
+    refreshPencil?.();
+    expect(
+      harness.localScene.getEffectiveNode(id!)?.components.strokes?.strokes[0],
+    ).toMatchObject(pencil);
+
+    await handler.onPointerUp(new PointerEvent('pointerup'), canvas);
+    expect(
+      harness.graph.getNode(id!)?.components.strokes?.strokes[0],
+    ).toMatchObject(pencil);
+    expect(harness.state.commit).toHaveBeenCalledTimes(1);
+    expect(refreshPencil).toBeUndefined();
   });
 
   it('preserves each world sample after leaving the parent at both authored rotations', async () => {

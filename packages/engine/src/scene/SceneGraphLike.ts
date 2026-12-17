@@ -1,4 +1,5 @@
 import type { CausalAllListener } from './SceneGraph';
+import type { PageComponentSources } from './ComponentIndexReader';
 import type { RecentNodeChange } from './RecentChanges';
 import type { NodePlacement } from './nodePlacement';
 import type { SceneChangeReader } from './SceneChangeReader';
@@ -104,6 +105,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getNodeLive(id: string): BaseNode | undefined;
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
+  /** Page-qualified component lookup supplied by the owning document. */
+  getComponentSources?(): PageComponentSources | null;
   /** Immutable authored sibling order. Unavailable for transaction-local or projected hierarchies. */
   captureSettledChildOrder?():
     ReadonlyMap<string | null, readonly string[]> | undefined;

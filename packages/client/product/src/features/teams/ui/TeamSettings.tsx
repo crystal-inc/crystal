@@ -4,7 +4,12 @@ import { useState } from 'react';
 
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { type AvatarReference, type TeamSummary } from '@repo/api-contracts';
+import {
+  type AvatarReference,
+  type TeamSummary,
+  RESOURCE_NAME_MAX_LENGTH,
+  RESOURCE_DESCRIPTION_MAX_LENGTH,
+} from '@repo/api-contracts';
 import { type TeamId } from '@repo/workspace';
 
 import { ImageCropDialog } from '@/shared/images/ImageCropDialog';
@@ -291,7 +296,7 @@ function GeneralSettings({
         Team name
         <input
           required
-          maxLength={256}
+          maxLength={RESOURCE_NAME_MAX_LENGTH}
           disabled={!canManage || actions.isPending}
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -301,7 +306,7 @@ function GeneralSettings({
       <label className='flex max-w-xl flex-col gap-1 text-label'>
         Description
         <textarea
-          maxLength={2000}
+          maxLength={RESOURCE_DESCRIPTION_MAX_LENGTH}
           rows={3}
           disabled={!canManage || actions.isPending}
           value={description}
@@ -366,14 +371,25 @@ function TeamPhotoEditor({
     />
   ) : null;
 }
-function TeamPhoto({ avatar }: { avatar: AvatarReference }) {
-  const query = useTeamAvatar(avatar);
-  return query.data ? (
+function TeamPhotoImage({ src }: { src: string }) {
+  return (
     <img
-      src={query.data}
+      src={src}
       alt='Team photo'
       className='h-12 w-12 rounded-lg object-cover'
     />
+  );
+}
+function TeamPhotoBlob({ blob }: { blob: Blob }) {
+  const url = useImageSource(blob);
+  return url ? <TeamPhotoImage src={url} /> : null;
+}
+function TeamPhoto({ avatar }: { avatar: AvatarReference }) {
+  const query = useTeamAvatar(avatar);
+  return typeof query.data === 'string' ? (
+    <TeamPhotoImage src={query.data} />
+  ) : query.data ? (
+    <TeamPhotoBlob key={query.dataUpdatedAt} blob={query.data} />
   ) : (
     <span className='text-caption text-foreground-muted'>
       {query.isError ? 'Photo unavailable' : 'Loading photo…'}

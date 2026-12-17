@@ -2,27 +2,16 @@ import { useId, useState } from 'react';
 import type { TokenType } from '@repo/engine/tokens';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
 import { FolderRenameInput } from '../../shared/components/FolderRenameInput';
 import { validateGroupRename } from '../domain/groupRename';
 import type { TokenGroupBlock } from '../domain/tokenSections';
-import { TokenPill } from './TokenPill';
-import type {
-  TokenCreateRequest,
-  TokenGroupActions,
-  TokenPillActions,
-  TokenSetOption,
-} from './types';
+import type { TokenCreateRequest, TokenGroupActions } from './types';
 
-interface TokenGroupBlockViewProps {
+interface TokenGroupHeadingProps {
   readonly type: TokenType;
   readonly block: TokenGroupBlock;
-  readonly hasSelection: boolean;
-  readonly appliedPaths: ReadonlySet<string>;
-  readonly applyMenu: readonly ApplyMenuNode[];
-  readonly moveTargetsFor: (setId: string) => readonly TokenSetOption[];
+  readonly inline: boolean;
   readonly pathsInSet: (setId: string) => readonly string[];
-  readonly pillActions: TokenPillActions;
   readonly groupActions: TokenGroupActions;
   readonly onCreate: (request: TokenCreateRequest) => void;
 }
@@ -31,37 +20,21 @@ interface TokenGroupBlockViewProps {
 const MULTI_SET_REASON =
   'This group spans several sets. Open a set in Manage Sets & Themes to edit it';
 
-/**
- * One dot-path block of a type Section: an 11px muted sub-heading (with a
- * hover- or focus-revealed `+` and a right-click group menu) over its wrapping pills. The root
- * block (`prefix === ''`) has no heading. Group edits need exactly one Set.
- */
-export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
-  const { type, block, pillActions, groupActions } = props;
+/** An inline prefix keeps the same group actions as a standalone heading. */
+export function TokenGroupHeading(props: TokenGroupHeadingProps) {
+  const { type, block, inline, groupActions } = props;
   const [renaming, setRenaming] = useState(false);
   const reasonId = useId();
   const soleSetId = block.setIds.length === 1 ? block.setIds[0]! : null;
 
-  const pills = (
-    <div className='flex flex-wrap gap-1'>
-      {block.entries.map((entry) => (
-        <TokenPill
-          key={`${entry.setId}:${entry.token.id}`}
-          entry={entry}
-          applied={props.appliedPaths.has(entry.token.path)}
-          hasSelection={props.hasSelection}
-          applyMenu={props.applyMenu}
-          moveTargets={props.moveTargetsFor(entry.setId)}
-          actions={pillActions}
-        />
-      ))}
-    </div>
-  );
-
-  if (block.prefix === '') return pills;
-
   return (
-    <div className='flex flex-col gap-1.5'>
+    <div
+      className={
+        inline
+          ? 'min-w-0 max-w-[48%] opacity-0 group-hover/type:opacity-100 group-focus-within/type:opacity-100 focus-within:opacity-100'
+          : 'px-3 py-1'
+      }
+    >
       {renaming && soleSetId !== null ? (
         <FolderRenameInput
           currentPath={block.prefix}
@@ -83,7 +56,7 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
         />
       ) : (
         <ContextMenu>
-          <ContextMenu.Trigger className='group relative flex h-5 items-center'>
+          <ContextMenu.Trigger className='group relative flex h-5 items-center gap-1'>
             <span
               className='truncate text-caption font-medium text-app-label-muted'
               aria-describedby={soleSetId === null ? reasonId : undefined}
@@ -140,7 +113,6 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
           {MULTI_SET_REASON}
         </span>
       ) : null}
-      {pills}
     </div>
   );
 }

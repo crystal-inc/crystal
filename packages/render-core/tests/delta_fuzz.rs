@@ -24,9 +24,6 @@
 // every platform (`cargo test --test delta_fuzz`, no `--features metal`
 // needed).
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -34,280 +31,25 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_MULTIPLY, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
-    EFFECT_DROP_SHADOW, EFFECT_PROGRAM, FILL_RULE_EVENODD, HANDLE_FLAG_OUT, HEADER_FLAG_BULK,
-    HEADER_SIZE, IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_LINE, KIND_PATH,
-    KIND_RECT, KIND_TEXT, OFFSET_BLENDMODE, OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING,
-    OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION,
-    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_REMOVE, OP_REORDER, OP_UPSERT,
-    PAINT_PROGRAM, PAINT_SOLID, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS,
-    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
-    SECTION_BIT_STROKES, SECTION_BIT_TEXT, STROKE_POSITION_INSIDE, UPSERT_CORE_SIZE,
-    VERTEX_MIRRORED, VERTEX_STRAIGHT,
+    BLEND_NORMAL, EFFECT_PROGRAM, FILL_RULE_EVENODD, HANDLE_FLAG_OUT, HEADER_SIZE, IMAGE_FIT_COVER,
+    KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, PAINT_PROGRAM, RECORD_TAG_V2_SIZE,
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH,
+    SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT, VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
 use render_core::scene::{apply_delta_v2, AppliedDelta, DeltaError, Kind, Shape, ShapesPool};
+use render_core::testing::delta::*;
 
 // ============================================================================
 // Section 1: v2 buffer builders.
 //
-// `write_header` through `buffer_frame_three_children` below are copied
-// (not re-derived) from `src/scene/apply_delta_v2.rs`'s `#[cfg(test)] mod
-// tests` block (as of commit history around a4cdcb02). Those helpers are
-// private to that module, so an external `tests/*.rs` integration test can't
-// import them directly. This crate has no "test-support" subcrate to share
-// them from, so duplication is the least-bad option. Keep this section in
-// sync by hand if the wire format (schema/delta-v2.json) changes; a mismatch
-// will surface immediately as spurious `Err`s below since both sides are
-// exercised against the SAME `generated_layout_v2` constants.
+// The wire builders are `render_core::testing::delta`, shared with the
+// reader's own unit tests, so both drive the same bytes.
 //
 // `text_section_one_span` at the end of this section has NO upstream
 // equivalent (the inline tests never build a TEXT section): written fresh
 // from the `TEXT_*` offsets in `generated_layout_v2.rs` for the #12
 // regression case.
 // ============================================================================
-
-/// Write a 12-byte v2 header. `bulk` sets the BULK flag.
-fn write_header(buf: &mut Vec<u8>, count: u32, bulk: bool) {
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    let flags: u16 = if bulk { HEADER_FLAG_BULK } else { 0 };
-    buf.extend_from_slice(&flags.to_le_bytes());
-    debug_assert_eq!(buf.len(), HEADER_SIZE);
-}
-
-/// Append one 8-byte record tag (op u8 + pad u8x3 + bodyLen u32).
-fn write_tag(buf: &mut Vec<u8>, op: u8, body_len: u32) {
-    buf.push(op);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&body_len.to_le_bytes());
-}
-
-/// Spec for one UPSERT CORE block. Geometry left settable; pads zero.
-struct CoreSpec {
-    id: u32,
-    parent: u32,
-    kind: u8,
-    flags: u8,
-    blend: u8,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    rotation: f32,
-    opacity: f32,
-    corner_radius: [f32; 4],
-    corner_smoothing: f32,
-    section_mask: u16,
-}
-
-impl CoreSpec {
-    fn new(id: u32, parent: u32, kind: u8) -> Self {
-        Self {
-            id,
-            parent,
-            kind,
-            flags: CORE_FLAG_VISIBLE,
-            blend: BLEND_NORMAL,
-            x: 0.0,
-            y: 0.0,
-            w: 0.0,
-            h: 0.0,
-            rotation: 0.0,
-            opacity: 1.0,
-            corner_radius: [0.0; 4],
-            corner_smoothing: 0.0,
-            section_mask: 0,
-        }
-    }
-}
-
-/// Build the fixed schema-generated CORE block via generated offsets.
-fn core_bytes(spec: &CoreSpec) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&spec.id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&spec.parent.to_le_bytes());
-    core[OFFSET_KIND] = spec.kind;
-    core[OFFSET_FLAGS] = spec.flags;
-    core[OFFSET_BLENDMODE] = spec.blend;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&spec.x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&spec.y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&spec.w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&spec.h.to_le_bytes());
-    core[OFFSET_ROTATION..OFFSET_ROTATION + 4].copy_from_slice(&spec.rotation.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&spec.opacity.to_le_bytes());
-    for (i, r) in spec.corner_radius.iter().enumerate() {
-        let off = OFFSET_CORNERRADIUS + i * 4;
-        core[off..off + 4].copy_from_slice(&r.to_le_bytes());
-    }
-    core[OFFSET_CORNERSMOOTHING..OFFSET_CORNERSMOOTHING + 4]
-        .copy_from_slice(&spec.corner_smoothing.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&spec.section_mask.to_le_bytes());
-    core
-}
-
-/// Append a full UPSERT record (tag + CORE + raw section bytes).
-fn write_upsert(buf: &mut Vec<u8>, spec: &CoreSpec, sections: &[u8]) {
-    write_tag(buf, OP_UPSERT, (UPSERT_CORE_SIZE + sections.len()) as u32);
-    buf.extend_from_slice(&core_bytes(spec));
-    buf.extend_from_slice(sections);
-}
-
-fn write_remove(buf: &mut Vec<u8>, id: u32) {
-    write_tag(buf, OP_REMOVE, REMOVE_SIZE as u32);
-    buf.extend_from_slice(&id.to_le_bytes());
-}
-
-fn write_reorder(buf: &mut Vec<u8>, parent: u32, ids: &[u32]) {
-    write_tag(buf, OP_REORDER, (8 + ids.len() * 4) as u32);
-    buf.extend_from_slice(&parent.to_le_bytes());
-    buf.extend_from_slice(&(ids.len() as u32).to_le_bytes());
-    for id in ids {
-        buf.extend_from_slice(&id.to_le_bytes());
-    }
-}
-
-/// One FILL item with a solid paint (8 B header + 5 B paint).
-fn fill_solid_bytes(visible: bool, blend: u8, opacity: f32, rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.push(u8::from(visible));
-    b.push(blend);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&opacity.to_le_bytes());
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-/// A whole FILLS section: count u16 + items.
-fn fills_section(items: &[Vec<u8>]) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&(items.len() as u16).to_le_bytes());
-    for item in items {
-        b.extend_from_slice(item);
-    }
-    b
-}
-
-/// A whole STROKES section with one inside-aligned solid stroke (v2 20-byte
-/// header: … + cap u8 + phase f32 + dashCount u16 + pad u16 + intervals).
-fn strokes_section_one_solid(width: f32, opacity: f32, rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.push(1); // visible
-    b.push(BLEND_MULTIPLY);
-    b.push(STROKE_POSITION_INSIDE);
-    b.push(0); // cap (butt)
-    b.extend_from_slice(&opacity.to_le_bytes());
-    b.extend_from_slice(&width.to_le_bytes());
-    b.extend_from_slice(&0f32.to_le_bytes()); // dash phase
-    b.extend_from_slice(&0u16.to_le_bytes()); // dashCount 0 → solid
-    b.extend_from_slice(&0u16.to_le_bytes()); // pad
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-/// A whole EFFECTS section with one drop shadow.
-fn effects_section_one_shadow(rgba: u32, ox: f32, oy: f32, radius: f32, spread: f32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.push(EFFECT_DROP_SHADOW);
-    b.push(1); // visible
-    b.push(BLEND_NORMAL); // blendMode @2
-    b.push(0); // pad @3
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b.extend_from_slice(&ox.to_le_bytes());
-    b.extend_from_slice(&oy.to_le_bytes());
-    b.extend_from_slice(&radius.to_le_bytes());
-    b.extend_from_slice(&spread.to_le_bytes());
-    b
-}
-
-/// A whole POINTS section.
-fn points_section(points: &[(f32, f32)], start: u8, end: u8) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&(points.len() as u16).to_le_bytes());
-    b.push(start);
-    b.push(end);
-    for (x, y) in points {
-        b.extend_from_slice(&x.to_le_bytes());
-        b.extend_from_slice(&y.to_le_bytes());
-    }
-    b
-}
-
-/// One 28-byte PATH vertex.
-fn vertex_bytes(
-    x: f32,
-    y: f32,
-    h_in: (f32, f32),
-    h_out: (f32, f32),
-    vertex_type: u8,
-    handle_flags: u8,
-) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&x.to_le_bytes());
-    b.extend_from_slice(&y.to_le_bytes());
-    b.extend_from_slice(&h_in.0.to_le_bytes());
-    b.extend_from_slice(&h_in.1.to_le_bytes());
-    b.extend_from_slice(&h_out.0.to_le_bytes());
-    b.extend_from_slice(&h_out.1.to_le_bytes());
-    b.push(vertex_type);
-    b.push(handle_flags);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b
-}
-
-/// A whole PATH section with one sub-path.
-fn path_section(fill_rule: u8, closed: bool, vertices: &[Vec<u8>]) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.push(fill_rule);
-    b.push(0); // pad
-    b.extend_from_slice(&1u16.to_le_bytes()); // subPathCount
-    b.push(u8::from(closed));
-    b.push(0); // pad
-    b.extend_from_slice(&(vertices.len() as u16).to_le_bytes());
-    for v in vertices {
-        b.extend_from_slice(v);
-    }
-    b
-}
-
-/// A whole IMAGE section (8 B).
-fn image_section(asset_id: u32, fit: u8) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&asset_id.to_le_bytes());
-    b.push(fit);
-    b.extend_from_slice(&[0u8; 3]); // pad
-    b
-}
-
-/// BULK buffer: ellipse id=1 at root with TWO solid fills.
-fn buffer_ellipse_two_fills() -> Vec<u8> {
-    let mut buf = Vec::new();
-    write_header(&mut buf, 1, true);
-    let mut spec = CoreSpec::new(1, 0, KIND_ELLIPSE);
-    spec.section_mask = SECTION_BIT_FILLS;
-    let sections = fills_section(&[
-        fill_solid_bytes(true, BLEND_NORMAL, 0.5, 0xFF000080),
-        fill_solid_bytes(true, BLEND_MULTIPLY, 1.0, 0x00FF00FF),
-    ]);
-    write_upsert(&mut buf, &spec, &sections);
-    buf
-}
-
-/// BULK buffer: frame id=1 with three rect children 2, 3, 4 (in order).
-fn buffer_frame_three_children() -> Vec<u8> {
-    let mut buf = Vec::new();
-    write_header(&mut buf, 4, true);
-    write_upsert(&mut buf, &CoreSpec::new(1, 0, KIND_FRAME), &[]);
-    for id in 2..=4 {
-        write_upsert(&mut buf, &CoreSpec::new(id, 1, KIND_RECT), &[]);
-    }
-    buf
-}
 
 /// A single UPSERT with every non-TEXT variable section populated: mirrors
 /// `full_section_record_round_trips_all_fields` in the source test module,
@@ -335,7 +77,14 @@ fn buffer_line_all_paint_sections() -> Vec<u8> {
         0x336699FF,
     )]));
     sections.extend_from_slice(&strokes_section_one_solid(2.5, 0.8, 0x000000FF));
-    sections.extend_from_slice(&effects_section_one_shadow(0x00000080, 3.0, 4.0, 8.0, 1.0));
+    sections.extend_from_slice(&effects_section_one_shadow(
+        0x00000080,
+        3.0,
+        4.0,
+        8.0,
+        1.0,
+        BLEND_NORMAL,
+    ));
     sections.extend_from_slice(&points_section(&[(0.0, 0.0), (100.0, 50.0)], 0, 0));
     write_upsert(&mut buf, &spec, &sections);
     buf
@@ -423,7 +172,7 @@ fn text_section_one_span(declared_len: u32, blob: &[u8]) -> Vec<u8> {
     use render_core::delta::generated_layout_v2::{
         TEXT_CONTAINER_HEADER_SIZE, TEXT_PARAGRAPH_HEADER_SIZE, TEXT_SPAN_OFFSET_BYTELEN,
     };
-    let mut section = text_fixture::solid_text_section(blob, 1, 16.0, 0x000000ff, 1);
+    let mut section = render_core::testing::delta::solid_text_section(blob, 1, 16.0, 0x000000ff, 1);
     let byte_len =
         TEXT_CONTAINER_HEADER_SIZE + TEXT_PARAGRAPH_HEADER_SIZE + TEXT_SPAN_OFFSET_BYTELEN;
     // Preserve the adversarial length independently of the actual blob bytes.
@@ -880,12 +629,7 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
         Ok(AppliedDelta {
             bulk: true,
             upserted: vec![1],
-            removed: Vec::new(),
-            reordered_moved: Vec::new(),
-            dirty_variants: Vec::new(),
-            previous_ancestors: Vec::new(),
-            removed_ancestors: Vec::new(),
-            changes: Default::default(),
+            ..AppliedDelta::default()
         })
     );
     assert_eq!(pool.get(1).map(|s| s.parent), Some(2));

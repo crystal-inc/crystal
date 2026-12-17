@@ -7,6 +7,18 @@ import {
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
+/** Each projected view's source graph, kept exactly as long as the view. */
+const sources = new WeakMap<SceneGraphLike, SceneGraphLike>();
+
+/** The committed graph under a chain of projected views (LocalScene, Presence,
+ * previews): what a gesture encoded its transport against. */
+export function committedSceneGraph(graph: SceneGraphLike): SceneGraphLike {
+  let current = graph;
+  for (let next = sources.get(current); next; next = sources.get(current))
+    current = next;
+  return current;
+}
+
 /**
  * A read-only `SceneGraphLike` whose nodes come back CHANGED, built from the
  * one thing that actually differs between such views: how a single node is
@@ -67,7 +79,7 @@ export function projectedSceneGraph(
     return descendants;
   };
 
-  return Object.assign(Object.create(graph) as SceneGraphLike, {
+  const view = Object.assign(Object.create(graph) as SceneGraphLike, {
     // A projection may hide nodes. Its backing graph's count is only valid
     // when the projection explicitly preserves membership.
     getNodeCount: () => undefined,
@@ -93,4 +105,6 @@ export function projectedSceneGraph(
           }),
         )),
   });
+  sources.set(view, graph);
+  return view;
 }

@@ -181,7 +181,8 @@ function resolveNeutralCap(
  * Inverse of {@link convertStrokeToPenpot}: a native penpot `Stroke` back to neutral.
  * The penpot color + `strokeOpacity` fold into a `#rrggbb(aa)` hex; `strokeAlignment`
  * maps 1:1; the canonical `dashed`/`dotted` preset reconstructs the neutral interval
- * array (`[width*2, width]` / `[0, width*2]`).
+ * array (`[width*2, width]` / `[0, width*2]`), and `dotted` always reads as round
+ * dots, as the `.penpot` importer reads it.
  *
  * Loud degrades (never-silent: the neutral SOLID-color `Stroke` can't hold this):
  * - a gradient-painted stroke (`strokeColorGradient`);
@@ -233,6 +234,12 @@ export function convertStrokeToNeutral(hs: PenpotHostStroke): Stroke {
     width,
     align: penpotAlignToNeutral(hs.strokeAlignment ?? 'center'),
     ...(dashPattern ? { dashPattern } : {}),
-    ...(dashPattern && cap !== undefined ? { dashCap: cap } : {}),
+    // Penpot draws `dotted` as round dots whatever its caps say, and a
+    // zero-length dash without a round cap draws nothing.
+    ...(style === 'dotted'
+      ? { dashCap: 'round' as const }
+      : dashPattern && cap !== undefined
+        ? { dashCap: cap }
+        : {}),
   });
 }

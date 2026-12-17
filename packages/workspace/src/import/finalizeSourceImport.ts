@@ -49,8 +49,8 @@
  * bytes a second time as a data URL.
  */
 import {
-  bindImageNodeAssets,
   describeSourceIRProblem,
+  importedPageNodes,
   validateSourceIR,
   validateSourceIRSteps,
   type ImportWarning,
@@ -165,6 +165,7 @@ export async function finalizeSourceImport(
   }
 
   const rootIdsByPage = new Map<string, readonly string[]>();
+  const cutNameWarnings: ImportWarning[] = [];
 
   // One labeled action through the sanctioned runner → one undo step, also
   // when the node writes are sliced across turns of the thread.
@@ -184,7 +185,13 @@ export async function finalizeSourceImport(
     for (let i = 0; i < ir.pages.length; i += 1) {
       const irPage = ir.pages[i]!;
       const pageId = pageIds[i]!;
-      const nodes = bindImageNodeAssets(irPage);
+      const { nodes, cutNameIds } = importedPageNodes(irPage);
+      for (const nodeId of cutNameIds)
+        cutNameWarnings.push({
+          nodeId,
+          feature: 'Layer name',
+          reason: 'Layer name was cut to the longest a document holds',
+        });
       if (options.slices)
         await insertNodeForestInSlices(
           mutation.scene(pageId),
@@ -206,5 +213,10 @@ export async function finalizeSourceImport(
     );
   }
 
-  return { warnings: ir.warnings, rootIdsByPage };
+  return {
+    warnings: cutNameWarnings.length
+      ? [...ir.warnings, ...cutNameWarnings]
+      : ir.warnings,
+    rootIdsByPage,
+  };
 }

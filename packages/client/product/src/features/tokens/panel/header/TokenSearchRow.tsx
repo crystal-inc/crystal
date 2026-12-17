@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
-import { TokenSearchInput } from './TokenSearchInput';
+import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
 
-/** Search across Sections, with an optional action at the end. */
 export function TokenSearchRow({
   query,
   onQueryChange,
@@ -9,11 +8,17 @@ export function TokenSearchRow({
 }: {
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
-  readonly action?: ReactNode;
+  readonly action: ReactNode;
 }) {
   return (
-    <div className='flex items-center gap-1.5'>
-      <TokenSearchInput query={query} onQueryChange={onQueryChange} />
+    <div className='flex flex-col gap-1'>
+      <div className='flex'>
+        <EditorListSearch
+          label='Search tokens'
+          query={query}
+          onQueryChange={onQueryChange}
+        />
+      </div>
       {action}
     </div>
   );

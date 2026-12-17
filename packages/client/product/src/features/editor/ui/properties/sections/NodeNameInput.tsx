@@ -6,6 +6,7 @@ import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
 import {
+  MAX_NODE_NAME_LENGTH,
   getNodeDefaultsDefinition,
   hasComponent,
   type NodeId,
@@ -212,6 +213,7 @@ function NameInput({
       ref={inputRef}
       type='text'
       aria-label='Node name'
+      maxLength={MAX_NODE_NAME_LENGTH}
       {...bindings}
       className='w-full min-w-0 bg-transparent border-none text-section-label font-medium leading-tight text-foreground focus:outline-none'
     />

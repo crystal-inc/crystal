@@ -5,6 +5,7 @@ import wasmUrl from '@extend-ai/react-pptx/pptx_wasm_bg.wasm?url';
 import {
   DocumentSurface,
   FailedPreview,
+  LoadingPreview,
   type DocumentRendererProps,
 } from '../DocumentSurface';
 import { usePreviewBytes } from '../queries/usePreviewBytes';
@@ -46,10 +47,6 @@ export default function PptxDocument(props: DocumentRendererProps) {
   return query.data ? (
     <ReadySlides {...props} bytes={query.data} />
   ) : (
-    <DocumentSurface onClose={props.onClose}>
-      <p role='status' className='p-4'>
-        Loading preview…
-      </p>
-    </DocumentSurface>
+    <LoadingPreview onClose={props.onClose} />
   );
 }

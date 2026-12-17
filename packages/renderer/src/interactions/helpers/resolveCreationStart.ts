@@ -13,6 +13,34 @@ import type { SharedEngineContext } from '../../core/EnginePlugin';
 import { findCanvasInsertionTarget } from '../../render-core/chrome/AutoLayoutInsertionPreview';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 
+/**
+ * The container a tool creates `child` in at `point`: the one containing the
+ * point that accepts this child, else its nearest accepting ancestor, else the
+ * page root (`null`). A lazy child is built only when a candidate is tested.
+ */
+export function resolveCreationParent(
+  context: SharedEngineContext,
+  point: Point,
+  child: BaseNode | (() => BaseNode),
+  pointTolerance = 0,
+): string | null {
+  let built = typeof child === 'function' ? null : child;
+  return findCanvasInsertionTarget(
+    context,
+    effectiveSceneGraph(context.state.getGraph(), context.localScene),
+    point,
+    {
+      pointTolerance,
+      accepts: (parent, graph) =>
+        canAcceptChildInGraph(
+          graph,
+          parent,
+          (built ??= (child as () => BaseNode)()),
+        ),
+    },
+  );
+}
+
 /** Resolve insertion and alignment together, after the raw press activates a drag. */
 export function resolveCreationStart(
   context: SharedEngineContext,
@@ -21,25 +49,14 @@ export function resolveCreationStart(
   bypass: boolean,
 ): { anchor: Point; parentId: string | null; guides: SnapLine[] } {
   const graph = context.state.getGraph();
-  const insertionGraph = effectiveSceneGraph(graph, context.localScene);
   const threshold = getObjectSnapThreshold(context.state.getViewport());
-  const accepts = (parent: BaseNode, effectiveGraph: typeof insertionGraph) =>
-    canAcceptChildInGraph(effectiveGraph, parent, child);
-  const containingParentId = findCanvasInsertionTarget(
-    context,
-    insertionGraph,
-    rawStart,
-    {
-      accepts,
-    },
-  );
+  const containingParentId = resolveCreationParent(context, rawStart, child);
+  if (bypass)
+    return { anchor: rawStart, parentId: containingParentId, guides: [] };
+  // Within snap distance outside a frame's edge, the frame adopts the child.
   const parentId =
     containingParentId ??
-    findCanvasInsertionTarget(context, insertionGraph, rawStart, {
-      pointTolerance: bypass ? 0 : threshold,
-      accepts,
-    });
-  if (bypass) return { anchor: rawStart, parentId, guides: [] };
+    resolveCreationParent(context, rawStart, child, threshold);
   const targets = getSnapTargetsForParent(
     graph,
     parentId,
