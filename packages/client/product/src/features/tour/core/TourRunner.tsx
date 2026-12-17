@@ -5,6 +5,9 @@ import { TourCoachMark } from '../ui/TourCoachMark';
 import { useTourBusy } from './conditions/useTourBusy';
 import type { TourRun, TourStep } from './tour.types';
 
+/** The pause between one step's card going and the next one's coming. */
+export const TOUR_STEP_PAUSE_MS = 500;
+
 /**
  * Runs one tour, step by step. Its steps are fixed as it starts, so an account change midway
  * does not shift them. Finishing and skipping both end it: a skipped tour counts as seen.
@@ -18,12 +21,15 @@ export function TourRunner({
 }) {
   const [steps] = useState(run.steps);
   const [index, setIndex] = useState(0);
+  const [pausing, setPausing] = useState(false);
   const step = steps[index];
   if (!step) return null;
   const next = () => {
-    if (index + 1 < steps.length) setIndex(index + 1);
-    else onFinish();
+    if (index + 1 >= steps.length) return onFinish();
+    setIndex(index + 1);
+    setPausing(true);
   };
+  if (pausing) return <Pause key={index} onDone={() => setPausing(false)} />;
   const position = { index, total: steps.length };
   return step.useDone ? (
     <ActionStep
@@ -58,6 +64,14 @@ function ActionStep({
 }: StepProps & { useDone: () => boolean; onDone: () => void }) {
   // Already done as it comes up, or done now: it moves on without being shown.
   return useDone() ? <Advance onAdvance={onDone} /> : <ShownStep {...props} />;
+}
+
+function Pause({ onDone }: { onDone: () => void }) {
+  useMountEffect(() => {
+    const timer = setTimeout(onDone, TOUR_STEP_PAUSE_MS);
+    return () => clearTimeout(timer);
+  });
+  return null;
 }
 
 function Advance({ onAdvance }: { onAdvance: () => void }) {

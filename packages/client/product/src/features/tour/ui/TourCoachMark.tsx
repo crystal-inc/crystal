@@ -53,55 +53,56 @@ export function TourCoachMark({
       role: 'dialog',
       gap: 10,
       dismiss: { outsidePress: false, escapeKey: false },
+      // The element can still be sliding in (a panel opening): the card moves with it.
+      followEveryFrame: true,
     });
   const last = position.index + 1 === position.total;
   return (
     <OverlayPortal nodeId={nodeId}>
       <TourRing anchor={anchor} />
-      <div
-        ref={setFloating}
+      {/* The card is the floating element itself: the overlay's size cap scrolls
+          (clips) the floating element, which would cut a wrapper's shadow off. */}
+      <FloatingContainer
+        elementRef={setFloating}
         {...{ [TOUR_COACH_MARK_ATTRIBUTE]: '' }}
-        className='max-w-[calc(100vw-2rem)]'
-        style={{ ...floatingStyles, zIndex: 60 }}
         {...getFloatingProps()}
         aria-label={title}
+        radius={CARD_RADIUS}
+        style={{
+          ...floatingStyles,
+          zIndex: 60,
+          borderRadius: cardRadius(pointingCorner(context.placement)),
+          boxShadow: 'var(--app-raised-shadow)',
+        }}
+        className='flex w-70 max-w-[calc(100vw-2rem)] flex-col gap-1 p-3 text-[13px] leading-5'
       >
-        {/* Drawn as the editor's floating cards: the toolbar, its menus, Layers. */}
-        <FloatingContainer
-          radius={CARD_RADIUS}
-          style={{
-            borderRadius: cardRadius(pointingCorner(context.placement)),
-          }}
-          className='flex w-70 flex-col gap-1 p-3 text-[13px] leading-5'
-        >
-          <header className='flex items-start gap-2'>
-            <h2 className='flex-1 pt-0.5 font-medium'>{title}</h2>
-            <IconButton
-              icon={X}
-              ariaLabel='Skip tour'
-              size={14}
-              variant='compact'
-              className='-mt-0.5 -mr-1 h-6 w-6 shrink-0 rounded'
-              onClick={onSkip}
-            />
-          </header>
-          <p className='text-foreground-muted'>{body}</p>
-          {position.total > 1 || onNext ? (
-            <footer className='mt-2 flex min-h-7 items-center justify-between gap-2'>
-              <span className='text-foreground-muted tabular-nums'>
-                {position.total > 1
-                  ? `${position.index + 1} of ${position.total}`
-                  : null}
-              </span>
-              {onNext ? (
-                <Button variant='primary' onClick={onNext}>
-                  {last ? 'Done' : 'Next'}
-                </Button>
-              ) : null}
-            </footer>
-          ) : null}
-        </FloatingContainer>
-      </div>
+        <header className='flex items-start gap-2'>
+          <h2 className='flex-1 pt-0.5 font-medium'>{title}</h2>
+          <IconButton
+            icon={X}
+            ariaLabel='Skip tour'
+            size={14}
+            variant='compact'
+            className='-mt-0.5 -mr-1 h-6 w-6 shrink-0 rounded'
+            onClick={onSkip}
+          />
+        </header>
+        <p className='text-foreground-muted'>{body}</p>
+        {position.total > 1 || onNext ? (
+          <footer className='mt-2 flex min-h-7 items-center justify-between gap-2'>
+            <span className='text-foreground-muted tabular-nums'>
+              {position.total > 1
+                ? `${position.index + 1} of ${position.total}`
+                : null}
+            </span>
+            {onNext ? (
+              <Button variant='primary' onClick={onNext}>
+                {last ? 'Done' : 'Next'}
+              </Button>
+            ) : null}
+          </footer>
+        ) : null}
+      </FloatingContainer>
     </OverlayPortal>
   );
 }
@@ -119,7 +120,7 @@ function TourRing({ anchor }: { anchor: HTMLElement }) {
       const radius = Number.parseFloat(getComputedStyle(anchor).borderRadius);
       ring.style.borderRadius = `${(Number.isNaN(radius) ? 8 : radius) + RING_INSET}px`;
     };
-    return autoUpdate(anchor, ring, place);
+    return autoUpdate(anchor, ring, place, { animationFrame: true });
   };
   return (
     <div

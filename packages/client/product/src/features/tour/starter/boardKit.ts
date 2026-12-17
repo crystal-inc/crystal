@@ -1,6 +1,6 @@
 import { polygons, run, text } from './markup';
 
-/** The board's shared pieces: paper cards, notes, cursors, editor chrome and icons. */
+/** The board's shared pieces: editor chrome, raised panels and icons. */
 
 export const MEDIUM = '{brand.weight.medium}';
 export const REGULAR = '{brand.weight.regular}';
@@ -87,14 +87,38 @@ export const ICON = {
     [2.25, 5],
     [7.75, 5],
     [5, 7.75],
-  ].map(
-    ([x, y]): Points => [
-      [x, y - 1.75],
-      [x + 1.75, y],
-      [x, y + 1.75],
-      [x - 1.75, y],
+  ].map(([x, y]): Points => [
+    [x, y - 1.75],
+    [x + 1.75, y],
+    [x, y + 1.75],
+    [x - 1.75, y],
+  ]),
+  up: [
+    [
+      [5, 10.5],
+      [5, 1],
     ],
-  ),
+    [
+      [1, 5],
+      [5, 1],
+      [9, 5],
+    ],
+  ],
+  download: [
+    [
+      [5, 1],
+      [5, 8.5],
+    ],
+    [
+      [1.5, 5.5],
+      [5, 9],
+      [8.5, 5.5],
+    ],
+    [
+      [1, 11.2],
+      [9, 11.2],
+    ],
+  ],
   arrow: [
     [
       [1, 7],
@@ -118,14 +142,6 @@ export const ICON = {
     ],
   ],
   /** The collaborator cursor the editor draws (render-core `draw_cursor_arrow`, 14 px). */
-  presence: [
-    [
-      [0, 0],
-      [0, 14],
-      [4.2, 10.08],
-      [10.08, 10.08],
-    ],
-  ],
 } satisfies Record<string, readonly Points[]>;
 
 export function imageFill(key: string, scaleMode = 'fill'): string {
@@ -174,136 +190,6 @@ export function frameName(
 
 /** A white raised panel's look: hairline, soft shadow. */
 export const RAISED = `fill="{board.color.card}" stroke="{board.color.line}" strokeWidth={1} strokeAlign="inside" effects="{board.effect.raised}"`;
-
-interface CardOptions {
-  id: string;
-  title: string;
-  number?: string;
-  w: number;
-  h: number;
-  body: string;
-  x?: number;
-  y?: number;
-  rotation?: number;
-}
-
-/** One learning card: a plain sheet of paper with its legend and number on top. */
-export function paperCard({
-  id,
-  title,
-  number,
-  w,
-  h,
-  body,
-  x = 0,
-  y = 0,
-  rotation = 0,
-}: CardOptions): string {
-  const turn = rotation ? ` rotation={${rotation}}` : '';
-  const numberText = number
-    ? text(
-        `${id}-number`,
-        'Number',
-        {
-          size: '{board.size.ui}',
-          weight: REGULAR,
-          fill: '{board.color.faint}',
-        },
-        run(number),
-      )
-    : '';
-  return `<Frame id="${id}" name="${title}" x={${x}} y={${y}} w={${w}} h={${h}}${turn} fill="{board.color.card}" radius="{board.radius.card}" stroke="{board.color.hairline}" strokeWidth={1} strokeAlign="outside" effects="{board.effect.card}" layout="column" gap={14} padding={[16, 20, 20, 20]} wSizing="fixed" hSizing="fixed" clip={false}>
-      <Frame id="${id}-head" name="Header" x={0} y={0} w={${w - 40}} h={16} sizeW="fill" wSizing="fixed" fill={[]} layout="row" distribute="between" align="center" gap={0} padding={0} clip={false}>
-        ${text(`${id}-legend`, 'Legend', { size: '{board.size.legend}', weight: MEDIUM, fill: '{board.color.ink}' }, run(title, -1))}
-        ${numberText}
-      </Frame>
-      ${body}
-    </Frame>`;
-}
-
-export type NoteTone = 'butter' | 'mist' | 'peach' | 'paper';
-
-const toneLook = (tone: NoteTone) =>
-  `fill="{note.color.${tone}}"${tone === 'paper' ? ' stroke="{board.color.line}" strokeWidth={1} strokeAlign="inside"' : ''}`;
-
-interface NoteOptions {
-  id: string;
-  tone: NoteTone;
-  number: string;
-  title: string;
-  body: string;
-  x: number;
-  y: number;
-  rotation: number;
-}
-
-/** A sticky note stuck over a card's corner: its number, a title and one short paragraph. */
-export function stickyNote({
-  id,
-  tone,
-  number,
-  title,
-  body,
-  x,
-  y,
-  rotation,
-}: NoteOptions) {
-  return `<Frame id="${id}" name="Note" x={${x}} y={${y}} w={256} h={156} rotation={${rotation}} ${toneLook(tone)} radius="{board.radius.note}" effects="{board.effect.note}" layout="column" gap={12} padding={[18, 20, 22, 20]} wSizing="fixed" hSizing="hug" clip={false}>
-      ${text(`${id}-number`, 'Number', { size: '{board.size.ui}', weight: MEDIUM, fill: '{note.color.number}' }, run(number))}
-      <Frame id="${id}-copy" name="Copy" x={0} y={0} w={216} h={90} sizeW="fill" wSizing="fixed" fill={[]} layout="column" gap={8} padding={0} clip={false}>
-        ${text(`${id}-title`, 'Title', { size: '{board.size.noteTitle}', weight: MEDIUM, fill: '{board.color.ink}' }, run(title, -2, 120))}
-        ${text(`${id}-body`, 'Body', { size: '{board.size.note}', weight: REGULAR, fill: '{note.color.text}', width: 216 }, `<p>${run(body, -1, 145)}</p>`, ' autoResize="auto-height" sizeW="fill"')}
-      </Frame>
-    </Frame>`;
-}
-
-interface MiniOptions {
-  id: string;
-  tone: NoteTone;
-  label: string;
-  kind: string;
-  x: number;
-  y: number;
-  rotation: number;
-  lifted?: boolean;
-}
-
-/** A small format note: the format, and what it is for. */
-export function miniNote({
-  id,
-  tone,
-  label,
-  kind,
-  x,
-  y,
-  rotation,
-  lifted = false,
-}: MiniOptions) {
-  const effect = lifted ? '{board.effect.lift}' : '{board.effect.note}';
-  // A single word stays on one line ("Document" is a hair over 48 px); phrases wrap.
-  const kindSizing = kind.includes(' ')
-    ? ' autoResize="auto-height" sizeW="fill"'
-    : '';
-  return `<Frame id="${id}" name="${label}" x={${x}} y={${y}} w={68} h={64} rotation={${rotation}} ${toneLook(tone)} radius="{board.radius.note}" effects="${effect}" layout="column" gap={6} padding={[10, 10, 0, 10]} wSizing="fixed" hSizing="fixed" clip={false}>
-      ${text(`${id}-label`, 'Format', { size: '{board.size.mini}', weight: MEDIUM, fill: '{board.color.ink}' }, run(label, -2, 110))}
-      ${text(`${id}-kind`, 'Kind', { size: '{board.size.tiny}', weight: REGULAR, fill: '{board.color.subtle}', width: 48 }, `<p>${run(kind, -0.5, 120)}</p>`, kindSizing)}
-    </Frame>`;
-}
-
-/** A collaborator's cursor with its name tag. */
-export function cursor(
-  id: string,
-  name: string,
-  colour: string,
-  x: number,
-  y: number,
-) {
-  // As the editor paints a peer: a white-edged arrow, the name in Inter 11 below-right of the tip.
-  return `<Frame id="${id}" name="Cursor ${name}" x={${x}} y={${y}} w={48} h={22} fill={[]} clip={false}>
-      ${icon(`${id}-arrow`, 'Arrow', [11, 14], ICON.presence, true, { fill: colour, stroke: '{board.color.card}', strokeWidth: 1 })}
-      ${text(`${id}-name`, 'Name', { size: '{board.size.small}', weight: REGULAR, fill: colour, at: [14, 7] }, run(name))}
-    </Frame>`;
-}
 
 /** A selection handle: a small white square with a blue edge. */
 export function handle(id: string, x: number, y: number, size = 7) {

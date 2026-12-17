@@ -118,15 +118,13 @@ export function polygons(
   return JSON.stringify(
     shapes.map((points) => ({
       closed,
-      vertices: points.map(
-        ([x, y]): Vertex => ({
-          x,
-          y,
-          handleIn: null,
-          handleOut: null,
-          vertexType: 'straight',
-        }),
-      ),
+      vertices: points.map(([x, y]): Vertex => ({
+        x,
+        y,
+        handleIn: null,
+        handleOut: null,
+        vertexType: 'straight',
+      })),
     })),
   );
 }

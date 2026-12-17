@@ -1,11 +1,9 @@
 import { computeImageHash } from '@repo/shared';
-import artCobaltUrl from '@/assets/img/welcome/art-cobalt.webp?url';
 import artSmokeUrl from '@/assets/img/welcome/art-smoke.webp?url';
 import lumenPricingUrl from '@/assets/img/welcome/lumen-pricing.webp?url';
 
 /** The real images the welcome canvas shows, packed into its `.crystal` bundle. */
 export const WELCOME_IMAGE_URLS = {
-  artCobalt: artCobaltUrl,
   artSmoke: artSmokeUrl,
   lumenPricing: lumenPricingUrl,
 } as const;

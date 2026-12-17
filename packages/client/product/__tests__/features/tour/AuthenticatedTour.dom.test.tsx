@@ -135,6 +135,9 @@ describe('the tour', () => {
     act(() => {
       anchor('second');
     });
+    // A pause between one card going and the next coming.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(screen.queryByRole('dialog')).toBeNull();
     await screen.findByRole('dialog', { name: 'Title second' });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
@@ -145,6 +148,31 @@ describe('the tour', () => {
       }),
     );
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('points past an inert copy of an element', async () => {
+    const tour: TourDefinitions = {
+      intro: { track: 'main', release: 1, steps: [step('first')] },
+      announcements: [],
+    };
+    show(tour, { seen: {} });
+    await waitFor(() => expect(transport.get).toHaveBeenCalled());
+
+    // The loading surface's tools row, drawn inert while the file opens.
+    const loading = document.createElement('div');
+    loading.setAttribute('inert', '');
+    document.body.append(loading);
+    act(() => {
+      loading.append(anchor('first'));
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => loading.remove());
+    act(() => {
+      anchor('first');
+    });
+    await screen.findByRole('dialog', { name: 'Title first' });
   });
 
   it('counts a skipped tour as seen', async () => {

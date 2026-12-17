@@ -17,6 +17,8 @@ import {
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COBALT_FIELD_ID } from '@/features/tour/starter/cobaltField';
+import { KEY_TEXTURE_ID } from '@/features/tour/starter/keyTexture';
+import { LAUNCH_FILM_ID } from '@/features/tour/starter/launchFilm';
 import {
   HALFTONE_FLOW_ID,
   LIGHT_FIELD_ID,
@@ -41,7 +43,6 @@ const asset = (file: string) =>
   new Uint8Array(readFileSync(resolve(ASSETS, file)));
 
 const IMAGES: WelcomeImages = {
-  artCobalt: asset('art-cobalt.webp'),
   artSmoke: asset('art-smoke.webp'),
   lumenPricing: asset('lumen-pricing.webp'),
 };
@@ -65,51 +66,64 @@ describe('welcome canvas', () => {
     expect(result.ok).toBe(true);
   });
 
-  it('holds the cover and the board side by side, each under its headline', () => {
+  it('sets the cover and two numbered steps side by side, nothing written above them', () => {
     const doc = parsed();
-    expect(childNames(doc, null)).toEqual([
-      'Headline',
-      'Lede',
-      'Cover',
-      'Headline',
-      'Lede',
-      'Board',
-    ]);
+    const steps = ['step-1', 'step-2'];
+    // Layers lists the last child first, so this reads Cover, 1, 2 there.
+    expect(childNames(doc, null)).toEqual(['2', '1', 'Cover']);
     const box = (id: string) => {
-      const { x, y, w } = doc.nodes.get(id)?.attrs ?? {};
-      return { x, y, w };
+      const { x, y, w, h } = doc.nodes.get(id)?.attrs ?? {};
+      return { x: Number(x), y: Number(y), w: Number(w), h: Number(h) };
     };
-    const cover = box('cover');
-    const board = box('board');
-    expect(board.y).toBe(cover.y);
-    expect(board.x).toBeGreaterThan(Number(cover.x) + Number(cover.w));
-    for (const [frame, at] of [
-      ['cover', cover],
-      ['board', board],
-    ] as const) {
-      const title = box(`${frame}-headline-title`);
-      expect(title.x).toBe(at.x);
-      expect(Number(title.y)).toBeLessThan(Number(at.y));
+    const frames = ['cover', ...steps].map(box);
+    expect(new Set(frames.map((frame) => frame.y))).toEqual(new Set([0]));
+    const gaps = frames
+      .slice(1)
+      .map((frame, i) => frame.x - frames[i]!.x - frames[i]!.w);
+    expect(new Set(gaps).size).toBe(1);
+    expect(gaps[0]).toBeGreaterThan(0);
+    // Each step opens with its own title and lead, inside the frame.
+    for (const step of steps) {
+      expect(childNames(doc, step)[0]).toBe('Header');
+      expect(childNames(doc, `${step}-header`)).toEqual(['Title', 'Lead']);
     }
-    expect(childNames(doc, 'board')).toEqual(['Intro', 'Lessons']);
-    const cards = [
-      'card-components',
-      'card-tokens',
-      'card-layout',
-      'card-effects',
-      'card-import',
-      'card-export',
-      'card-mcp',
-    ].map((id) => doc.nodes.get(id)?.attrs.name);
-    expect(cards).toEqual([
-      'Components',
+    // Inside each step its items stack in one column: a badge, the illustration, a caption.
+    expect(steps.map((step) => doc.nodes.get(step)?.attrs.layout)).toEqual([
+      'column',
+      'column',
+    ]);
+    expect(childNames(doc, 'step-1')).toEqual([
+      'Header',
+      'Components and variants',
       'Tokens and themes',
       'Auto layout',
-      'GPU effects',
-      'Import',
-      'Export',
+      'Import and export',
+    ]);
+    expect(childNames(doc, 'step-2')).toEqual([
+      'Header',
+      'More than shaders',
+      'Agent',
       'MCP',
     ]);
+    for (const id of [
+      'components',
+      'tokens',
+      'layout',
+      'transfer',
+      'effects',
+      'agent',
+      'mcp',
+    ])
+      expect(childNames(doc, `item-${id}`).slice(1)).toEqual([
+        'Illustration',
+        'Caption',
+      ]);
+    // Each item carries its place in the step on a badge: 1–4, then 1–3.
+    expect(childNames(doc, 'item-components')[0]).toBe('1');
+    expect(childNames(doc, 'item-transfer')[0]).toBe('4');
+    expect(childNames(doc, 'item-mcp')[0]).toBe('3');
+    // Captions, not sticky notes.
+    expect(welcomeCanvasText(KEYS)).not.toContain('name="Note"');
     expect(doc.tokenSets.map((set) => set.id)).toEqual([
       'brand',
       'light',
@@ -117,13 +131,33 @@ describe('welcome canvas', () => {
     ]);
   });
 
-  it('defines every program it uses: the cover and the three GPU tiles', () => {
+  it('offers only the formats Crystal exports', () => {
+    const text = welcomeCanvasText(KEYS);
+    expect(text).not.toMatch(/HTML/);
+    for (const format of ['PNG', 'JPG', 'SVG', 'PDF', 'MP4'])
+      expect(text).toMatch(new RegExp(`>${format}<`));
+  });
+
+  it('gives the in-app agent and MCP the same prompt', () => {
+    const text = welcomeCanvasText(KEYS);
+    expect(
+      text.match(
+        /Design a pricing page for Lumen.{0,12}, with three plans and a yearly toggle\./g,
+      ),
+    ).toHaveLength(2);
+    expect(text).toContain('Describe a screen and the agent builds it');
+    expect(text).not.toContain('Six things worth knowing');
+  });
+
+  it('defines every program it uses: the cover, the key texture and the GPU tiles', () => {
     const doc = parsed();
     const ids = [
       COBALT_FIELD_ID,
+      KEY_TEXTURE_ID,
       LIGHT_FIELD_ID,
       HALFTONE_FLOW_ID,
       POINTER_LENS_ID,
+      LAUNCH_FILM_ID,
     ];
     expect([...(doc.programs?.keys() ?? [])].sort()).toEqual(ids.sort());
     const used = new Set(
@@ -131,15 +165,16 @@ describe('welcome canvas', () => {
         /"programId":"[^"]+"/g,
       ),
     );
-    expect(used.size).toBe(4);
+    expect(used.size).toBe(6);
   });
 
-  it('shows the button as one component with five variants', () => {
+  it('shows the button as one component with six variants', () => {
     expect(childNames(parsed(), 'btn-set')).toEqual([
       'Pill',
       'Ghost',
       'Cobalt',
-      'Shader',
+      'Halftone',
+      'Mist',
       'Arrow',
     ]);
   });
@@ -221,8 +256,8 @@ describe('prepareWelcomeCanvas', () => {
     expect(prepareWelcomeCanvas()).toBe(first);
     const file = await first;
     expect(file.name).toBe('Welcome to Crystal.crystal');
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(2);
     const unpacked = unpack(new Uint8Array(await file.arrayBuffer()));
-    expect(unpacked.ok && unpacked.bundle.images.size).toBe(3);
+    expect(unpacked.ok && unpacked.bundle.images.size).toBe(2);
   });
 });
