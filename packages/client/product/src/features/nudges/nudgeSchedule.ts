@@ -16,7 +16,7 @@ export function nudgeDue(
   return state.nextAt !== null && context.now >= state.nextAt;
 }
 
-/** Shown counts at once: leaving without closing it never brings it back by itself. */
+/** Shown counts at once: quitting the app with it open never brings it back by itself. */
 export function afterShown(state: NudgeState): NudgeState {
   return { ...state, shown: state.shown + 1, nextAt: null };
 }

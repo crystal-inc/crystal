@@ -48,12 +48,17 @@ export function presentAppUpdates(updates: AppUpdatesHost): () => void {
     if (!active || version === shownVersion) return;
     shownVersion = version;
     notice?.dismiss();
-    notice = notify('Update ready. Restart the app to use the new version.', {
-      durationMs: 0,
-      placement: 'app',
-      dismissible: true,
-      button: { text: 'Restart now', variant: 'primary', action: restart },
-    });
+    notice = notify(
+      'A new version of Crystal is downloaded. Restart to start using it.',
+      {
+        durationMs: 0,
+        placement: 'app',
+        title: 'Update ready',
+        dismissible: true,
+        dismissText: 'Later',
+        button: { text: 'Restart now', variant: 'primary', action: restart },
+      },
+    );
   };
   const show = (version: string): void => {
     cancelWait?.();

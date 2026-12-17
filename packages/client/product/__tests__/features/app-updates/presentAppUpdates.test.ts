@@ -33,11 +33,13 @@ it('shows one notice per version and replaces it for a newer one', async () => {
   report('0.1.2');
   report('0.1.2');
   expect(toast.notify).toHaveBeenCalledExactlyOnceWith(
-    'Update ready. Restart the app to use the new version.',
+    'A new version of Crystal is downloaded. Restart to start using it.',
     {
       durationMs: 0,
       placement: 'app',
+      title: 'Update ready',
       dismissible: true,
+      dismissText: 'Later',
       button: {
         text: 'Restart now',
         variant: 'primary',

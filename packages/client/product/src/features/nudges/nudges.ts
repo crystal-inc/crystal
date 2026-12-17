@@ -1,4 +1,4 @@
-import { Star } from '@repo/ui-kit/icons';
+import { Star, StarSolid } from '@repo/ui-kit/icons';
 import { getClientHost } from '@/platform';
 import type { NudgeDefinition } from './nudge.types';
 
@@ -27,14 +27,13 @@ export const NUDGES: readonly NudgeDefinition[] = [
     id: 'github-star',
     ready: ({ usage }) => usage.activeMs >= HOUR && usage.agentGenerations >= 1,
     reminders: [2 * DAY, 30 * DAY],
-    messages: [
-      'Enjoying Crystal? It’s open source. If it helped today, a GitHub star helps other designers find it.',
-      'Still enjoying Crystal? A GitHub star takes a second and helps other designers find it.',
-      'Last nudge, promise. If Crystal earned it, a GitHub star helps it grow.',
-    ],
+    title: 'Enjoying Crystal?',
+    messages: ['We build it open-source, and every star counts for us'],
+    medal: StarSolid,
     action: {
       text: 'Star on GitHub',
       icon: Star,
+      variant: 'highlight',
       run: () => openExternal(GITHUB_REPOSITORY_URL),
     },
   },
