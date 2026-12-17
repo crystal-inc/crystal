@@ -358,14 +358,18 @@ function printPathD(subPaths: readonly SubPath[]): string {
  * The `d` the agent view prints for `subPaths`, or `undefined` when `d` would not read back
  * to them: an empty subpath, anything `sameDrawnPath` tells apart. What `d` cannot say
  * (`sameDrawnPath`), `subPathsReconciler` takes back from the node the writer read.
+ * Printed as `readPathD` reads it, a closing duplicate folded (`M0 0L0 0Z` reads back as
+ * `M0 0Z`), and only when it prints the same again, so the view is a fixed point.
  */
 export function pathDOf(value: CrystalAttrValue): string | undefined {
   const subPaths = storedSubPaths(value);
   if (!subPaths || subPaths.length === 0) return undefined;
-  const d = printPathD(subPaths);
+  const d = printPathD(subPaths.map(withoutClosingDuplicate));
   if (d === '') return undefined;
   const read = readPathD(d, '');
-  return read && sameDrawnPath(read, subPaths) ? d : undefined;
+  return read && sameDrawnPath(read, subPaths) && printPathD(read) === d
+    ? d
+    : undefined;
 }
 
 /** The paint groups a `Path` written as `d` reads with SVG's defaults rather than its type's. */

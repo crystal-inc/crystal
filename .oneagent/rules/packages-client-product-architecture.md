@@ -988,57 +988,6 @@ collaborator sees the hand-off; this client updates its status when it sees the
 turn end. The compact document store does not carry comments yet: there the
 tool is disabled.
 
-The **Behavior** section (after Appearance) edits a layer's
-`NodeComponents.behavior` entries. A single concrete layer lists its own
-entries, editable, followed by everything its descendants carry, aggregated
-like Selection colors (siblings with the same kind and title collapse to ×n;
-a dangling navigate target or a twin diagnostic marks a warning row; a row
-selects its owners). A multi-selection lists only the aggregate. An instance's
-entries come from its component and are read-only: "Behavior is edited on the
-component." The aggregate re-collects only when a change lands inside the
-selected subtrees or a component source they render.
-
-- An entry is one strip like an Effects layer: trigger icon, title, eye,
-  minus. Clicking it opens it (one at a time) to its description and its
-  params; title, kind and the CSS / JS / HTML sit behind a quiet **Code**
-  disclosure inside it. Aggregate rows use the same strip, read-only.
-- Params are ordinary property fields: a number scrubs with its unit and is
-  clamped to its range, a colour opens the colour picker, a select offers its
-  options, a toggle is a checkbox. A scrub previews through the live-edit
-  overlay and commits once on release; every other edit commits at once.
-- Editing the description never writes it. Enter (Shift+Enter for a new line)
-  or **Apply** starts a NEW agent task on the layer
-  (`core/operations/behavior/rewriteBehaviorEntry`, through
-  `AgentSessionService`) asking it to rewrite only that entry (same id and
-  enabled flag, the new description, matching code, params and title) on the
-  document's last-used model, else the first available one. Blur or Escape put
-  the stored text back. While the turn runs the entry shows a spinner and the
-  description is read-only (`useBehaviorRewrite`, state in the
-  `behaviorRewrite` store so it survives reselection); a failed turn's notice
-  shows on the entry for a few seconds.
-- Code fields commit on blur and are measured in the engine's own bytes; a
-  draft over the 16 384-byte limit stays on screen, marked, and is never
-  written. Adding stops at 32 entries.
-- Every add, update and remove (`core/operations/behavior/`) commits the whole
-  list as one `Edit behavior` action through a property intent, so the
-  engine's property decision (slice, instance layer, read-only document) is the only
-  editability rule.
-- **Open in browser** exports the selection as a standalone document whose
-  extra pages are `collectNavigateClosure` of it, so navigate entries work
-  there too. `browserPreviewDocument` presents that document in a sandboxed
-  iframe with view-local 100%, Fit width (default) and Fit viewport modes.
-  The player snapshots the app's chrome theme roles when opened, keeping its
-  compact controls and typography consistent with the surrounding Browser.
-  The export's normalized initial viewport supplies W/H; resizing the Browser
-  pane scales the preview without changing its logical width or reloading its
-  behaviors. W explicitly changes the layout viewport (including Auto Layout
-  and Fill); H is editable in Fit viewport, automatic in the other modes.
-  The wrapped document is charged against the same preview byte budget.
-  A browser cannot run a program, so each visible program fill is drawn
-  ahead as a still of its first frame (`rasterizeProgramFills`, through the
-  detached renderer `look` uses) and emitted as a picture over the box; a
-  program effect is still omitted, with a `program-unsupported` warning.
-
 ## Program knobs
 
 A fill or effect that runs a program shows as one row in the Fill and Effects
