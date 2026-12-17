@@ -81,6 +81,10 @@ export const PROPERTY_TARGET = {
   },
   exportSettings: componentFieldTarget('exportSettings', ['settings']),
   behavior: componentFieldTarget('behavior', ['entries']),
+  prototype: {
+    interactions: componentFieldTarget('prototype', ['interactions']),
+    flowStart: componentFieldTarget('prototype', ['flowStart']),
+  },
   instance: {
     componentSetId: componentFieldTarget('instance', ['componentSetId']),
     variantId: componentFieldTarget('instance', ['variantId']),

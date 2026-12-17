@@ -32,19 +32,20 @@ it.prop([documentArb], { numRuns: 100 })(
 );
 
 it.prop([documentArb], { numRuns: 100 })(
-  'a printed behavior value never carries a raw <',
+  'a printed behavior or prototype value never carries a raw <',
   (doc) => {
     const printed = print(doc);
-    const marker = ' behavior=';
-    for (
-      let at = printed.indexOf(marker);
-      at >= 0;
-      at = printed.indexOf(marker, at + 1)
-    ) {
-      const start = at + marker.length;
-      const read = readAttrValue(printed, start, false);
-      expect('error' in read).toBe(false);
-      expect(printed.slice(start, read.end)).not.toContain('<');
+    for (const marker of [' behavior=', ' prototype=']) {
+      for (
+        let at = printed.indexOf(marker);
+        at >= 0;
+        at = printed.indexOf(marker, at + 1)
+      ) {
+        const start = at + marker.length;
+        const read = readAttrValue(printed, start, false);
+        expect('error' in read).toBe(false);
+        expect(printed.slice(start, read.end)).not.toContain('<');
+      }
     }
   },
   PROPERTY_TIMEOUT_MS,

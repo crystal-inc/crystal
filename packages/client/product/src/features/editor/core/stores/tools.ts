@@ -23,6 +23,13 @@ interface ToolState {
   activeTool: ToolId;
   activeSubTools: Record<string, string>;
   pendingDrop: PendingDrop | null;
+  /**
+   * The canvas is being PRESENTED (a prototype played) rather than edited:
+   * the move tool is held, nothing is selected or hovered, and the renderer
+   * draws no editor chrome.
+   */
+  presenting: boolean;
+  setPresenting: (presenting: boolean) => void;
   setTool: (tool: ToolId) => void;
   setSubTool: (tool: ToolId, subTool: string) => void;
   setPendingDrop: (drop: PendingDrop | null) => void;
@@ -48,9 +55,30 @@ export const useToolStore = create<ToolState>((set, get) => ({
     pen: 'pen',
   },
   pendingDrop: null,
+  presenting: false,
+
+  setPresenting: (presenting) => {
+    if (get().presenting === presenting) return;
+    if (presenting) {
+      exitActiveTextEditing();
+      const selection = useSelectionStore.getState();
+      selection.setHovered(null);
+      selection.clearSelection();
+      set({
+        presenting,
+        activeTool: 'move',
+        activeSubTools: { ...get().activeSubTools, move: 'move' },
+        pendingDrop: null,
+      });
+      return;
+    }
+    set({ presenting });
+  },
 
   setTool: (tool) => {
     const state = get();
+    // While presenting, the tool is held at move: no tool edits a played canvas.
+    if (state.presenting) return;
     const toolChanged = state.activeTool !== tool;
     if (!toolChanged && state.pendingDrop === null) return;
     if (toolChanged) {
@@ -65,6 +93,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
 
   setSubTool: (tool, subTool) => {
     const state = get();
+    if (state.presenting) return;
     const toolChanged =
       state.activeTool !== tool || state.activeSubTools[tool] !== subTool;
     if (!toolChanged && state.pendingDrop === null) return;
@@ -83,9 +112,13 @@ export const useToolStore = create<ToolState>((set, get) => ({
   },
 
   setPendingDrop: (drop) =>
-    set(
-      drop ? { pendingDrop: drop, activeTool: 'image' } : { pendingDrop: null },
-    ),
+    get().presenting
+      ? undefined
+      : set(
+          drop
+            ? { pendingDrop: drop, activeTool: 'image' }
+            : { pendingDrop: null },
+        ),
 
   finishImagePlacement: () => {
     const state = get();

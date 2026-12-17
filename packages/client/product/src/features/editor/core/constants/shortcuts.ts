@@ -1,7 +1,8 @@
 import type { CanvasSession } from '../workspace/canvasSession';
 import { reorderLayersFromSelection } from '../operations/interactive/reorderLayersFromSelection';
 import type { ToolId } from '@/features/editor/core/types/tools';
-import type { ModifierKey } from '@repo/shared';
+import type { KeyCombo, ModifierKey } from '@repo/shared';
+import { formatShortcutKeys } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
@@ -241,3 +242,19 @@ export const SHORTCUT_KEYS: Record<string, string[]> = Object.fromEntries(
     return [id, keys];
   }),
 );
+
+/**
+ * Design ↔ Prototype mode (⇧E, Figma's muscle memory). A mode rather than a
+ * tool: a tool ends after one use, a mode lasts until it is left, so it is not
+ * in `SHORTCUTS` and `useToolShortcuts` toggles it before matching a tool.
+ */
+export const PROTOTYPE_MODE_SHORTCUT: KeyCombo = {
+  key: 'e',
+  modifiers: ['shift'],
+};
+
+/** The mode shortcut as a person reads it (`⇧E`), for tooltips. */
+export const PROTOTYPE_MODE_SHORTCUT_LABEL = formatShortcutKeys([
+  ...(PROTOTYPE_MODE_SHORTCUT.modifiers ?? []),
+  PROTOTYPE_MODE_SHORTCUT.key,
+]);

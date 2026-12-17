@@ -33,7 +33,7 @@ const readVersion = (bytes: Uint8Array): number => {
   }
 };
 
-it('upgrades the frozen released document to schema 6 without changing anything else', () => {
+it('upgrades the frozen released document to schema 7 without changing anything else', () => {
   expect(createHash('sha256').update(fixture).digest('hex')).toBe(
     provenance.sha256,
   );
@@ -41,8 +41,11 @@ it('upgrades the frozen released document to schema 6 without changing anything 
   const result = migrateDocument(fixture, WORKSPACE_YJS_MIGRATIONS, {
     readVersion,
   });
-  expect(result).toMatchObject({ fromVersion: 5, toVersion: 6 });
-  expect(result.appliedMigrationIds).toEqual(['yjs-006-programs']);
+  expect(result).toMatchObject({ fromVersion: 5, toVersion: 7 });
+  expect(result.appliedMigrationIds).toEqual([
+    'yjs-006-programs',
+    'yjs-007-prototype',
+  ]);
   expect(fixture).toEqual(before);
   const source = new Y.Doc();
   const upgraded = new Y.Doc();
@@ -55,7 +58,7 @@ it('upgrades the frozen released document to schema 6 without changing anything 
       const original = source.getMap(root).toJSON();
       const migrated = upgraded.getMap(root).toJSON();
       if (root === 'meta')
-        expect(migrated).toEqual({ ...original, storeVersion: 6 });
+        expect(migrated).toEqual({ ...original, storeVersion: 7 });
       else expect(migrated).toEqual(original);
     }
     expect(upgraded.getMap('programs').size).toBe(0);
@@ -82,7 +85,7 @@ it('opens the frozen released document through the in-memory snapshot path', asy
     revision: 'released-schema-5-fixture',
   });
   try {
-    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(7);
     expect(doc.getPages()[0]!.name).toBe('Retained page');
     expect(doc.getFonts()[0]!.id).toBe('synthetic-font');
     expect(doc.ydoc.getMap('programs').size).toBe(0);

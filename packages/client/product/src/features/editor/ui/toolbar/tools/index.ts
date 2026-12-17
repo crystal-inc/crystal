@@ -16,3 +16,4 @@ export { TextTool } from './TextTool';
 export { CommentTool } from './CommentTool';
 export { AiTool } from './AiTool';
 export { LiveModeTool } from './LiveModeTool';
+export { PlayTool } from './PlayTool';

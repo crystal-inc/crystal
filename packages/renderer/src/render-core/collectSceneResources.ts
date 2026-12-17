@@ -86,6 +86,7 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   path: 'none',
   exportSettings: 'none',
   behavior: 'none',
+  prototype: 'none',
   componentSet: 'component-reference',
   componentVariant: 'component-reference',
   componentLayer: 'component-reference',

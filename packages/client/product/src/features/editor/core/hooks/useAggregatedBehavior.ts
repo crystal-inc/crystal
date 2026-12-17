@@ -8,7 +8,7 @@ import { removeBehaviorEntry } from '@/features/editor/core/operations/behavior/
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { isBehaviorEditable } from './useBehaviorEntries';
-import { useBehaviorCommand } from './useBehaviorCommand';
+import { useReportedCommand } from './useReportedCommand';
 import {
   collectSelectionSubtreeDependencies,
   createSceneDependencies,
@@ -40,7 +40,7 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
   const graph = useSceneGraph();
   const pageId = useScenePageId();
   const { setSelection } = useSelectionActions();
-  const command = useBehaviorCommand(selection.key);
+  const command = useReportedCommand(selection.key);
   const editable = isBehaviorEditable(selection);
   const { targets, nodeIds, key: selectionKey } = selection;
   // What the running walk reads. It starts from the selected subtrees and

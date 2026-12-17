@@ -121,7 +121,7 @@ it('opens the complete native head, publishes once before runtime, and skips the
   const doc = await rig.open();
   try {
     expect(state.calls).toEqual([3, 4]);
-    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(7);
     expect(doc.getPages()[0]!.name).toBe('Retained page');
     expect(doc.ydoc.getMap('meta').get('trailing')).toEqual({
       preserved: true,
@@ -153,7 +153,7 @@ it('resolves an acknowledged migration after the transport loses its reply', asy
   rig.setMode('unknown');
   const doc = await rig.open();
   try {
-    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(7);
     expect(rig.updates).toHaveLength(3);
   } finally {
     await doc.destroy();
@@ -186,12 +186,12 @@ it('refuses a migration source addressed to another workspace', async () => {
   expect(rig.journal.publishMigration).not.toHaveBeenCalled();
 });
 
-it('upgrades a schema-5 native journal with only the programs step and keeps it on reopen', async () => {
+it('upgrades a schema-5 native journal with the programs and prototype steps and keeps it on reopen', async () => {
   const rig = await fixture(5);
   const doc = await rig.open();
   try {
     expect(state.calls).toEqual([]);
-    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(7);
     expect(doc.ydoc.getMap('programs').size).toBe(0);
     expect(doc.getPages()[0]!.name).toBe('Retained page');
     expect(doc.ydoc.getMap('meta').get('trailing')).toEqual({
@@ -204,7 +204,7 @@ it('upgrades a schema-5 native journal with only the programs step and keeps it 
   }
   const reopened = await rig.open();
   try {
-    expect(reopened.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+    expect(reopened.ydoc.getMap('meta').get('storeVersion')).toBe(7);
     expect(rig.journal.publishMigration).toHaveBeenCalledOnce();
   } finally {
     await reopened.destroy();
@@ -220,7 +220,7 @@ it.each(['conflict', 'unknown-missing'] as const)(
     rig.setMode('ok');
     const retried = await rig.open();
     try {
-      expect(retried.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+      expect(retried.ydoc.getMap('meta').get('storeVersion')).toBe(7);
       expect(retried.getPages()[0]!.name).toBe('Retained page');
       expect(retried.ydoc.getMap('meta').get('trailing')).toEqual({
         preserved: true,
@@ -233,7 +233,7 @@ it.each(['conflict', 'unknown-missing'] as const)(
     const replay = new Y.Doc();
     try {
       for (const update of rig.updates) Y.applyUpdate(replay, update);
-      expect(replay.getMap('meta').get('storeVersion')).toBe(6);
+      expect(replay.getMap('meta').get('storeVersion')).toBe(7);
     } finally {
       replay.destroy();
     }

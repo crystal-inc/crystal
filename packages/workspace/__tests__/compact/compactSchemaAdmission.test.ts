@@ -20,7 +20,7 @@ it('rejects a future compact schema before transport and retains its persisted p
   const workspaceId = `future-admission-${crypto.randomUUID()}`;
   const seed = await WorkspaceTesting.openCompact({ workspaceId });
   const state = decodeSnapshot(encodeSnapshot(seed.compactDocument!.committed));
-  state.mergeSet(state.record('meta', 'meta'), 'storeVersion', 7, {
+  state.mergeSet(state.record('meta', 'meta'), 'storeVersion', 8, {
     seq: state.headSeq + 1,
     op: 0,
   });

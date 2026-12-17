@@ -22,7 +22,7 @@ import {
 } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
-import { useBehaviorCommand } from './useBehaviorCommand';
+import { useReportedCommand } from './useReportedCommand';
 import { useSceneGraph } from './useSelectedScene';
 import { useSceneDependencyRevision } from './sceneDependencies';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -77,7 +77,7 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
   setParam(entryId: string, key: string, value: BehaviorParamValue): void;
   remove(entryId: string): void;
 } {
-  const command = useBehaviorCommand(selection.key);
+  const command = useReportedCommand(selection.key);
   const liveEdit = useLiveEditSession();
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();

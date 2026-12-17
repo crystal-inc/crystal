@@ -155,9 +155,10 @@ it('prepares every skipped compact migration over the full committed log and ret
     'compact-4',
     'compact-5',
     'compact-006-programs',
+    'compact-007-prototype',
   ]);
   const output = decodeSnapshot(prepared!.snapshot);
-  expect(output.get('meta', 'meta', 'storeVersion')).toBe(6);
+  expect(output.get('meta', 'meta', 'storeVersion')).toBe(7);
   expect(output.get('page', 'page-one', 'sys:name')).toBe('committed log');
   expect(output.headSeq).toBe(2);
   expect(prepared!.pending).toEqual(input.pending);
@@ -173,7 +174,7 @@ it('prepares every skipped compact migration over the full committed log and ret
   expect(recovery.resources).toEqual(new Uint8Array([0, 0]));
   expect(input.snapshot).toEqual(original);
 });
-it('prepares a schema-5 source with only the programs step', () => {
+it('prepares a schema-5 source with the programs and prototype steps', () => {
   const input = source(5);
   const prepared = prepareCompactWorkspaceUpgrade(
     input,
@@ -181,10 +182,13 @@ it('prepares a schema-5 source with only the programs step', () => {
     () => new Uint8Array([0, 0]),
   )!;
   expect(changes.calls).toEqual([]);
-  expect(prepared).toMatchObject({ fromVersion: 5, toVersion: 6, headSeq: 2 });
-  expect(prepared.appliedMigrationIds).toEqual(['compact-006-programs']);
+  expect(prepared).toMatchObject({ fromVersion: 5, toVersion: 7, headSeq: 2 });
+  expect(prepared.appliedMigrationIds).toEqual([
+    'compact-006-programs',
+    'compact-007-prototype',
+  ]);
   const output = decodeSnapshot(prepared.snapshot);
-  expect(output.get('meta', 'meta', 'storeVersion')).toBe(6);
+  expect(output.get('meta', 'meta', 'storeVersion')).toBe(7);
   expect(output.get('page', 'page-one', 'sys:name')).toBe('committed log');
   expect(prepared.pending).toEqual(input.pending);
 });
@@ -193,7 +197,7 @@ it('admits a current compact source without capturing resources or encoding migr
     throw new Error('must stay lazy');
   });
   expect(
-    prepareCompactWorkspaceUpgrade(source(6), 'workspace-one', resources),
+    prepareCompactWorkspaceUpgrade(source(7), 'workspace-one', resources),
   ).toBeNull();
   expect(resources).not.toHaveBeenCalled();
   expect(changes.calls).toEqual([]);
@@ -247,7 +251,7 @@ it('refuses future schemas, foreign workspaces and missing committed log rows', 
 });
 
 it('borrows an already replayed current candidate without another decode, replay or destroy', () => {
-  const input = source(6);
+  const input = source(7);
   const candidate = CompactDocument.fromSnapshot(input.snapshot);
   candidate.replayCommitted(input.log);
   const replay = vi.spyOn(candidate, 'replayCommitted');

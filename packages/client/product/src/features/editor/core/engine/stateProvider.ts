@@ -322,6 +322,7 @@ export function createStateProvider(
       return { x, y, scale };
     },
 
+    isPresenting: () => useToolStore.getState().presenting,
     getActiveTool: () => {
       const t = useToolStore.getState();
       const activeSubTool = t.activeSubTools[t.activeTool] ?? '';

@@ -1,6 +1,6 @@
 import type { CommentThread, WorkspaceDoc } from '@repo/workspace';
 import { useStore } from 'zustand';
-import { useActiveTool } from '@/features/editor/core/hooks';
+import { useActiveTool, usePresenting } from '@/features/editor/core/hooks';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { anchorAt, anchorWorldPoint } from '../core/anchors';
@@ -9,10 +9,10 @@ import { useComments } from '../core/useComments';
 import { useCommentUi } from '../core/useCommentUi';
 import { useCloseOnPageChange } from '../core/useCloseOnPageChange';
 import {
-  useCommentAnchorsRevision,
-  useCommentCanvas,
-  type CommentCanvas,
-} from '../core/useCommentCanvas';
+  useCanvasSurface,
+  type CanvasSurface,
+} from '@/features/editor/core/hooks/useCanvasSurface';
+import { useCommentAnchorsRevision } from '../core/useCommentAnchorsRevision';
 import { CommentPin } from './CommentPin';
 import { CommentComposer } from './CommentComposer';
 import { CommentThreadPopover } from './CommentThreadPopover';
@@ -23,17 +23,19 @@ import { observeFeature } from '@/features/product-analytics/core/observe';
  * Comments over one canvas view. Open threads' pins show with every tool and
  * a pin opens its thread. With the Comment tool a click places a composer
  * (nothing is stored until it is posted), and resolved threads can be shown.
- * A page without comments costs nothing while the tool is not active.
+ * A page without comments costs nothing while the tool is not active. While
+ * the canvas is presented (a prototype played) no comment is shown.
  */
 export function CommentLayer() {
   const doc = useWorkspaceDoc();
   const { activeTool } = useActiveTool();
+  const presenting = usePresenting();
   const ui = useCommentUi();
   const session = useCanvasSession();
   const pageId = useStore(session.binding.state.page, (s) => s.activePageId);
   const threads = useComments(doc.backend === 'compact' ? null : pageId);
   // The compact store does not carry comments yet.
-  if (doc.backend === 'compact') return null;
+  if (doc.backend === 'compact' || presenting) return null;
   const active = activeTool === 'comment';
   const anyOpen = threads.some((thread) => thread.status === 'open');
   if (!active && !anyOpen && !ui.open && !ui.draft) return null;
@@ -47,7 +49,7 @@ function CommentSurface({
   doc: WorkspaceDoc;
   active: boolean;
 }) {
-  const canvas = useCommentCanvas();
+  const canvas = useCanvasSurface();
   const ui = useCommentUi();
   const author = useCommentAuthor();
   const threads = useComments(canvas.pageId);
@@ -169,7 +171,7 @@ function OpenThread({
   focusReply,
 }: {
   doc: WorkspaceDoc;
-  canvas: CommentCanvas;
+  canvas: CanvasSurface;
   thread: CommentThread;
   focusReply: boolean;
 }) {
@@ -207,7 +209,7 @@ function OpenThread({
   );
 }
 
-function pinPosition(canvas: CommentCanvas, thread: CommentThread) {
+function pinPosition(canvas: CanvasSurface, thread: CommentThread) {
   const { point, detached } = anchorWorldPoint(canvas.graph!, thread.anchor);
   const { x, y } = canvas.toSurface(point);
   // A pin off the surface is not drawn; it is never clamped onto it.

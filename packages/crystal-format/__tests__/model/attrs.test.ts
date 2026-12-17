@@ -6,11 +6,7 @@ import {
 } from '@repo/engine/layout';
 import { encodeNativeSceneSnapshot } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import {
-  createDefaultStroke,
-  solidFill,
-  type ColorStop,
-} from '@repo/paint';
+import { createDefaultStroke, solidFill, type ColorStop } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
   ATTR_BY_NAME,
@@ -827,10 +823,11 @@ describe('behavior attribute', () => {
     ).not.toHaveProperty('behavior');
   });
 
-  it('orders behavior after bind and before themes', () => {
+  it('orders behavior after bind, then prototype, then themes', () => {
     const names = ATTR_SPECS.map((s) => s.attr);
     expect(names.indexOf('behavior')).toBe(names.indexOf('bind') + 1);
-    expect(names.indexOf('themes')).toBe(names.indexOf('behavior') + 1);
+    expect(names.indexOf('prototype')).toBe(names.indexOf('behavior') + 1);
+    expect(names.indexOf('themes')).toBe(names.indexOf('prototype') + 1);
   });
 
   it.each([

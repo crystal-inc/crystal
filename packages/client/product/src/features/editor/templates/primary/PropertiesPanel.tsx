@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
 import {
   useInspectorContent,
+  usePropertiesPanelMode,
   useResolvedSceneTargetGroups,
   useSelectedScene,
 } from '@/features/editor/core/hooks';
@@ -29,6 +30,9 @@ import {
   EffectsInputs,
   AppearanceInputs,
   BehaviorSection,
+  PropertiesModeSwitch,
+  PrototypeSection,
+  PrototypePageSection,
   ImageInputs,
   PathEditSection,
   ComponentSection,
@@ -40,6 +44,7 @@ import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
+import { useConnectScreensWithAi } from './useConnectScreensWithAi';
 
 export function PrimaryPropertiesPanel() {
   return (
@@ -81,9 +86,30 @@ function PropertiesPanelContent() {
           <FramePresetsPanel />
         </div>
       );
+    case 'prototype-page':
+      return <PrototypePageInspector />;
     case 'default':
       return null;
   }
+}
+
+/**
+ * Prototype mode with nothing selected: the page's flows, under the same
+ * Design | Prototype tabs, so the mode stays on screen after the selection
+ * is cleared.
+ */
+function PrototypePageInspector() {
+  const panelMode = usePropertiesPanelMode();
+  const connectScreensWithAi = useConnectScreensWithAi();
+  return (
+    <Properties.Stack gap='0'>
+      <PropertiesModeSwitch
+        mode={panelMode.mode}
+        onChange={panelMode.setMode}
+      />
+      <PrototypePageSection onConnectWithAi={connectScreensWithAi} />
+    </Properties.Stack>
+  );
 }
 
 /**
@@ -96,6 +122,7 @@ function SelectionInspector({
 }: {
   showPathEdit?: boolean;
 }) {
+  const panelMode = usePropertiesPanelMode();
   const { targets, addresses, ids, graph } =
     useSelectedScene('except-position');
   const selection = usePropertyPanelSelection(targets);
@@ -154,8 +181,21 @@ function SelectionInspector({
 
   if (targets.length === 0) return showPathEdit ? <PathEditSection /> : null;
 
+  const modeSwitch = (
+    <PropertiesModeSwitch mode={panelMode.mode} onChange={panelMode.setMode} />
+  );
+  if (panelMode.mode === 'prototype') {
+    return (
+      <Properties.Stack gap='0'>
+        {modeSwitch}
+        <PrototypeSection selection={selection} />
+      </Properties.Stack>
+    );
+  }
+
   return (
     <Properties.Stack gap='0'>
+      {modeSwitch}
       {selection.nodeIds.length === targets.length && (
         <AlignDistributeSection
           ids={selection.nodeIds}

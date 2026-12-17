@@ -63,6 +63,7 @@ src/
 │   ├── guards.ts              # hasComponent (the only generic runtime guard)
 │   ├── radialShape.ts          # polygon/star component and authoring validation
 │   ├── behavior.ts            # BehaviorComponent/BehaviorEntry, entry validation, createBehaviorEntry, per-node limits
+│   ├── prototype.ts           # PrototypeComponent (interactions + flow start), total repair, createPrototypeInteraction, target remap
 │   └── typeConfig/            # declarative per-type + per-component behavior
 │       ├── types.ts               # NodeTypeDefinition behavior groups + ComponentConfig
 │       ├── baseDefinition.ts      # inherited behavior and component-config baselines
@@ -236,6 +237,7 @@ interface NodeComponents {
 
   // behavior
   behavior?: BehaviorComponent; // per-node HTML behavior entries (css/js/html/navigate), inert data carrier
+  prototype?: PrototypeComponent; // what the node does when the design is PLAYED, inert data carrier
 }
 ```
 
@@ -325,6 +327,60 @@ their ids. The property target is `componentFieldTarget('behavior', ['entries'])
 behind the `'behavior'` edit capability, which is read-only on instance layers.
 `navigate.frameId` is a SOFT reference: nothing removes or rewrites it when the
 target frame goes away, so a reader must tolerate a missing frame.
+
+### Prototype
+
+`prototype` (`nodes/prototype.ts`) is what a node does when the design is
+PLAYED: an ordered list of `PrototypeInteraction { id, trigger, action }` —
+trigger `click` or `after-delay` (`delayMs`), action `navigate` / `open-overlay`
+(to `frameId`, with a `PrototypeTransition` and, for an overlay, a position and
+`closeOnOutsideClick`), `back` or `close-overlay` — plus an optional
+`flowStart { name }` naming an entry point. Pure data: the editor never runs
+it, the prototype player in `@repo/product` reads it. Every node type but
+`slice` may carry it; `COMPONENT_CONFIG.prototype` is a plain data carrier.
+Whether a flow start sits on a top-level frame is the caller's rule, not the
+component's.
+
+`repairPrototypeComponent(value)` is total and never throws: it returns a fresh
+canonical copy (or `null` when nothing valid is left — an empty component is no
+component) plus every `PrototypeRepair` it made. An invalid interaction (an
+unknown key, a bad trigger, action or transition, an id or `frameId` outside
+1..256 characters) is dropped on its own, as is a repeated id or one past
+`MAX_PROTOTYPE_INTERACTIONS_PER_NODE` (16); a duration outside
+0..`MAX_PROTOTYPE_DURATION_MS` and a delay outside 0..`MAX_PROTOTYPE_DELAY_MS`
+are clamped; a `direction` on a transition that reads none (`instant`,
+`dissolve`) is dropped; the flow name is trimmed and dropped when empty or
+longer than 80. `validatePrototypeComponent` is its component alone and
+`diagnosePrototypeInteraction` judges one interaction. `createPrototypeInteraction`
+mints a fresh id; `remapPrototypeTargets` rewrites targets and keeps identity
+when nothing moved.
+
+It is stored as ONE value under the node key `prototype` (not keyed rows:
+concurrent edits to one node's prototype are rare, and last writer wins the
+whole component). The writer refuses anything `repairPrototypeComponent` would
+change before its first Yjs write and stores an empty component as absent;
+`updateComponent('prototype', p)` merges `p`'s fields over the stored component,
+and `flowStart: undefined` removes the flow start. Because an edit re-validates
+the whole value before writing it, any key this client does not know — on the
+component, an interaction, a trigger, an action or a transition — is DROPPED by
+that edit rather than carried through. A new key therefore needs a document
+schema bump (a `workspace` migration step), so a client that would drop it
+refuses the document instead. The reader repairs untrusted
+stored data and reads nothing valid as absent. The compact store carries the
+same value under the same key. The property targets are
+`componentFieldTarget('prototype', ['interactions' | 'flowStart'])` behind the
+`'prototype'` edit capability, which is read-only on instance layers. The
+native snapshot validator accepts only a canonical, non-empty component.
+
+A target `frameId` is a SOFT reference, like `behavior`'s `navigate`: nothing
+removes it when the frame goes away. `cloneNode` gives every copied interaction
+a fresh id; a forest copy (`deepCloneForest`, duplicate, clipboard) points a
+target copied with it at the copy and keeps one outside it — on the node's own
+component and on an instance's own prototype, which is a root
+`instanceOverrides` entry (`remapPrototypeInteractionsValue`). A page copy
+(`@repo/workspace`) applies the same remaps, plus `remapBehaviorNodeRefs`.
+A `slide-in` or `push` with no `direction` enters from
+`DEFAULT_PROTOTYPE_DIRECTION` (`'right'`), the one default every reader uses.
 
 `deepCloneForest` shares one identity and reference map across disjoint copied
 subtrees; `deepCloneSubtree` is the one-root case. Each returned root is detached.

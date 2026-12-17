@@ -23,6 +23,7 @@ export type EditCapability =
   | 'lock'
   | 'export'
   | 'behavior'
+  | 'prototype'
   | 'theme'
   | 'vector-geometry'
   | 'structure';

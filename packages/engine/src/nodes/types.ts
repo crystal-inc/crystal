@@ -13,6 +13,7 @@ import type { ColorModifier } from '../tokens/types';
 import type { CornerValue } from '@repo/shared';
 import type { RadialShapeComponent } from './radialShape';
 import type { BehaviorComponent } from './behavior';
+import type { PrototypeComponent } from './prototype';
 import type {
   ComponentLayerId,
   InstanceOverridesComponent,
@@ -450,6 +451,7 @@ export interface NodeComponents {
 
   // ── Behavior ──────────────────────────
   behavior?: BehaviorComponent;
+  prototype?: PrototypeComponent;
 
   // ── Component system ──────────────────
   componentSet?: ComponentSetComponent;

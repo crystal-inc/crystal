@@ -9,6 +9,7 @@ import {
 import * as Y from 'yjs';
 import { copyTextDocFragmentInto } from './text/textDocFragment';
 import { cloneBehaviorParam } from './behavior';
+import { clonePrototypeComponent } from './prototype';
 import {
   createCloneIdentityContext,
   type CloneIdentityContext,
@@ -249,6 +250,19 @@ function cloneNodeWithIdentity(
         ...(e.navigate ? { navigate: { ...e.navigate } } : {}),
         ...(e.params ? { params: e.params.map(cloneBehaviorParam) } : {}),
         ...(e.nodeRefs ? { nodeRefs: { ...e.nodeRefs } } : {}),
+      })),
+    };
+  }
+  if (c.prototype) {
+    // Like behavior: a duplicate owns its interactions, so each gets a fresh
+    // id. A target `frameId` is a soft reference and is kept; a forest copy
+    // remaps the targets copied with it (`rewriteDuplicateNodeReferences`).
+    const copy = clonePrototypeComponent(c.prototype);
+    components.prototype = {
+      ...copy,
+      interactions: copy.interactions.map((interaction) => ({
+        ...interaction,
+        id: generateId(),
       })),
     };
   }

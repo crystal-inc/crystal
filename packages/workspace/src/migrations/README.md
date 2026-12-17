@@ -1,8 +1,9 @@
 # Adding a document migration
 
 Read this file before changing a persisted workspace schema or adding a step in
-this folder. The current shipped baseline is schema 5 and the current schema is 6
-(`yjs/006_programs.ts`, `compact/006_programs.ts`). This folder owns executable
+this folder. The current shipped baseline is schema 5 and the current schema is 7
+(`yjs/006_programs.ts`, `compact/006_programs.ts`, then `yjs/007_prototype.ts`,
+`compact/007_prototype.ts`). This folder owns executable
 document transformations; SQLite, server SQL and transport protocols have separate
 owners listed in [the compatibility guide](../../../../docs/compatibility/README.md).
 
@@ -14,7 +15,7 @@ owners listed in [the compatibility guide](../../../../docs/compatibility/README
    when the new field itself looks additive. Complete the compatibility strategy
    before enabling a hosted upgrade.
 2. Add an immutable step under its format owner, for example
-   `yjs/007_add_canvas_unit.ts` or `compact/007_add_canvas_unit.ts`. Name the
+   `yjs/008_add_canvas_unit.ts` or `compact/008_add_canvas_unit.ts`. Name the
    file after the **target** version;
    use a stable, descriptive ID. Keep historical types and literal defaults in
    that step, independent of current model factories.
@@ -32,32 +33,32 @@ owners listed in [the compatibility guide](../../../../docs/compatibility/README
 
 ## Worked Yjs example
 
-This hypothetical 6→7 change makes a previously implicit pixel unit explicit.
+This hypothetical 7→8 change makes a previously implicit pixel unit explicit.
 It is an authoring example, **not an active migration**. Do not register it or
 increase a production version unless the product actually needs this change.
 
 ```ts
-// yjs/007_add_canvas_unit.ts
+// yjs/008_add_canvas_unit.ts
 import * as Y from 'yjs';
 import type { DocumentMigration } from '../types';
 
-export const addCanvasUnitV7: DocumentMigration = {
-  id: 'yjs-007-add-canvas-unit',
-  fromVersion: 6,
-  toVersion: 7,
+export const addCanvasUnitV8: DocumentMigration = {
+  id: 'yjs-008-add-canvas-unit',
+  fromVersion: 7,
+  toVersion: 8,
   migrate(source) {
     const doc = new Y.Doc();
     try {
       Y.applyUpdate(doc, source);
       const meta = doc.getMap<unknown>('meta');
-      if (meta.get('storeVersion') !== 6)
-        throw new Error('Expected workspace schema 6');
+      if (meta.get('storeVersion') !== 7)
+        throw new Error('Expected workspace schema 7');
       const existingUnit = meta.get('canvasUnit');
       if (existingUnit !== undefined && existingUnit !== 'px')
         throw new Error('Unrecognized pre-existing canvas unit');
       doc.transact(() => {
         meta.set('canvasUnit', 'px'); // Literal default of this historical format.
-        meta.set('storeVersion', 7);
+        meta.set('storeVersion', 8);
       });
       return Y.encodeStateAsUpdate(doc);
     } finally {

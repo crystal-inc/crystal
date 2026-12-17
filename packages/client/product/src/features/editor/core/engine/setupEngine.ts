@@ -6,6 +6,7 @@ import {
   SnapGuideStore,
   NavigationHandler,
   ProgramInteractionHandler,
+  PlayInteractionHandler,
   CreationHandler,
   ClipboardHandler,
   SelectionHandler,
@@ -75,6 +76,7 @@ export function createRenderCoreEngine(
   engine.systems.register(new SnapGuideStore());
 
   // Interaction handlers: the eyedropper reads the Skia surface.
+  engine.interactions.register(new PlayInteractionHandler());
   engine.interactions.register(new ProgramInteractionHandler());
   engine.interactions.register(new NavigationHandler());
   engine.interactions.register(new CreationHandler());

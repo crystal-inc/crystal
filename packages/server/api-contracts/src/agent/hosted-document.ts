@@ -57,7 +57,7 @@ const hostedProgramEntry = z
  * `programs` (`[id, definition][]`, each checked by `validateProgramDefinition`)
  * is emitted ONLY when the document has at least one program, so the projection
  * of a document without programs is byte-identical to what shipped clients
- * produce. A document with programs is schema 6 and already requires the new
+ * produce. A document with programs is schema 6 or later and already requires the new
  * client (forced-update decision), so `version` stays 1.
  */
 export const HostedAgentDocumentProjectionSchema = z

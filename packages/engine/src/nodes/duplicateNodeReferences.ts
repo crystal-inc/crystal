@@ -19,7 +19,11 @@ import type {
   InstanceComponent,
   NodeComponents,
 } from './types';
-import type { BehaviorComponent } from './behavior';
+import { remapBehaviorNodeRefs, type BehaviorComponent } from './behavior';
+import {
+  remapPrototypeInteractionsValue,
+  remapPrototypeTargets,
+} from './prototype';
 
 /**
  * One source node and its structural copy. A variant that becomes an instance
@@ -139,7 +143,7 @@ export function collectDuplicateIdentityMaps(
 
 /**
  * Point one clone's component references (parent, set, variant, overrides,
- * swap defs and values, declared behavior refs) at the copies; outside references stay put. Returns
+ * swap defs and values, declared behavior refs, prototype targets) at the copies; outside references stay put. Returns
  * `node` itself when nothing changed; never deep-copies.
  */
 export function rewriteDuplicateNodeReferences(
@@ -154,6 +158,12 @@ export function rewriteDuplicateNodeReferences(
       : (maps.structuralNodeIds.get(node.parentId) ?? node.parentId);
   const componentSet = rewriteComponentSet(source.componentSet, maps);
   const behavior = rewriteBehavior(source.behavior, maps);
+  const prototype =
+    source.prototype === undefined
+      ? undefined
+      : remapPrototypeTargets(source.prototype, (frameId) =>
+          maps.structuralNodeIds.get(frameId),
+        );
   const instance = rewriteInstance(source.instance, maps);
   const instanceOverrides = rewriteInstanceOverrides(
     source.instanceOverrides,
@@ -173,6 +183,7 @@ export function rewriteDuplicateNodeReferences(
   if (
     parentId === node.parentId &&
     behavior === source.behavior &&
+    prototype === source.prototype &&
     componentSet === source.componentSet &&
     instance === source.instance &&
     instanceOverrides === source.instanceOverrides &&
@@ -187,6 +198,7 @@ export function rewriteDuplicateNodeReferences(
   // as an explicit `undefined` key.
   const components: NodeComponents = { ...source };
   if (behavior !== source.behavior) components.behavior = behavior;
+  if (prototype !== source.prototype) components.prototype = prototype;
   if (componentSet !== source.componentSet) {
     components.componentSet = componentSet;
   }
@@ -211,14 +223,10 @@ function rewriteBehavior(
   let changed = false;
   const entries = behavior.entries.map((entry) => {
     if (entry.nodeRefs === undefined) return entry;
-    let entryChanged = false;
-    const nodeRefs: Record<string, string> = {};
-    for (const [alias, sourceId] of Object.entries(entry.nodeRefs)) {
-      const targetId = maps.structuralNodeIds.get(sourceId) ?? sourceId;
-      nodeRefs[alias] = targetId;
-      if (targetId !== sourceId) entryChanged = true;
-    }
-    if (!entryChanged) return entry;
+    const nodeRefs = remapBehaviorNodeRefs(entry.nodeRefs, (id) =>
+      maps.structuralNodeIds.get(id),
+    );
+    if (nodeRefs === entry.nodeRefs) return entry;
     changed = true;
     return { ...entry, nodeRefs };
   });
@@ -313,6 +321,23 @@ function rewriteOverrideValue(
 ): InstancePropertyOverride['value'] {
   const value = override.value;
   if (value.kind !== 'value') return value;
+  // An instance's own prototype is a root override; its targets follow the
+  // copy exactly as a concrete node's do.
+  if (
+    override.property.kind === 'component-field' &&
+    override.property.component === 'prototype' &&
+    override.property.path[0] === 'interactions'
+  ) {
+    const interactions = remapPrototypeInteractionsValue(value.value, (id) =>
+      maps.structuralNodeIds.get(id),
+    );
+    return interactions === value.value
+      ? value
+      : ({
+          ...value,
+          value: interactions,
+        } as InstancePropertyOverride['value']);
+  }
   // Only a root-path override's def owner is known; nested ones are left alone.
   const propertyOwnerSetId =
     override.layerPath.length === 0 ? rootScope : undefined;

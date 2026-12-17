@@ -37,6 +37,7 @@ import {
   SYS_VERSION,
   type SceneGraph,
 } from '@repo/engine/scene';
+import { remapPageCopyReference } from '../design-document/pageCopyReferences';
 import { createCacheScope } from '@repo/shared';
 import type { WriteSlices } from '../operations/writeInSlices';
 import {
@@ -353,6 +354,12 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
           const target = props[key];
           if (typeof target === 'string')
             props[key] = idMap.get(target) ?? target;
+        }
+        for (const [key, value] of Object.entries(props)) {
+          const remapped = remapPageCopyReference(key, value, (nodeId) =>
+            idMap.get(nodeId),
+          );
+          if (remapped !== undefined) props[key] = remapped as JsonValue;
         }
         const newId = idMap.get(oldId)!;
         doc.create('node', newId, props);

@@ -7,6 +7,7 @@ import type {
   EyedropperSession,
   ClipboardHandler,
 } from '@repo/renderer';
+import type { CanvasPlayPort } from '../prototype/canvasPlayPort';
 
 export interface CanvasEyedropperPort {
   start(session: EyedropperSession): () => void;
@@ -14,6 +15,8 @@ export interface CanvasEyedropperPort {
 }
 
 export interface CanvasEngineResetPort {
+  /** Hands the canvas's pointer to a play session (the prototype player). */
+  readonly play?: CanvasPlayPort;
   readonly id: string;
   readonly sceneReveal?: SceneRevealPort;
   /** Large arrivals prepared off the canvas and revealed at once. */

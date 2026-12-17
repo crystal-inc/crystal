@@ -1584,6 +1584,7 @@ describe('collectSceneResources', () => {
       path: 'none',
       exportSettings: 'none',
       behavior: 'none',
+      prototype: 'none',
       componentSet: 'component-reference',
       componentVariant: 'component-reference',
       componentLayer: 'component-reference',

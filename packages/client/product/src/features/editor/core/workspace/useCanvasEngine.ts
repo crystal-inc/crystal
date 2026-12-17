@@ -73,6 +73,7 @@ import { mainCanvasViewState } from '../engine/canvasStateBinding';
 import { createCanvasGeometryPublisher } from './canvasGeometry';
 import { isMainCanvasSession, type CanvasSession } from './canvasSession';
 import { createCanvasEyedropperPort } from '@/features/editor/core/eyedropper/createCanvasEyedropperPort';
+import { createCanvasPlayPort } from '@/features/editor/core/prototype/canvasPlayPort';
 import { isInputOwnedEvent } from '@repo/shared';
 import { recordSceneMirror } from '@repo/renderer/render-core/mirror';
 import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
@@ -483,6 +484,9 @@ export function useCanvasEngine(
           live.interactions && glCanvas
             ? createCanvasEyedropperPort(live.interactions, glCanvas)
             : undefined,
+        play: live.interactions
+          ? createCanvasPlayPort(live.interactions)
+          : undefined,
         beginReset: () => {
           port.eyedropper?.cancel();
           return live.beginReset();

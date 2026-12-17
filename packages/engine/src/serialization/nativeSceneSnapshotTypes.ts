@@ -29,6 +29,7 @@ import type {
 import type { InstanceOverridesComponent } from '../scene/componentIdentity';
 import type { RadialShapeComponent } from '../nodes/radialShape';
 import type { BehaviorComponent } from '../nodes/behavior';
+import type { PrototypeComponent } from '../nodes/prototype';
 import type { TextDocJson } from '../nodes/text/textDocFragment';
 
 const MAX_SNAPSHOT_NODES = 10_000;
@@ -113,6 +114,7 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly path?: NativeSceneReadonly<PathComponent>;
   readonly exportSettings?: NativeSceneReadonly<ExportSettingsComponent>;
   readonly behavior?: NativeSceneReadonly<BehaviorComponent>;
+  readonly prototype?: NativeSceneReadonly<PrototypeComponent>;
   readonly componentSet?: NativeSceneReadonly<ComponentSetComponent>;
   readonly componentVariant?: NativeSceneReadonly<ComponentVariantComponent>;
   readonly componentLayer?: NativeSceneReadonly<ComponentLayerComponent>;

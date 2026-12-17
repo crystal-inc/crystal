@@ -1,4 +1,4 @@
-export const CURRENT_WORKSPACE_SCHEMA_VERSION = 6 as const;
+export const CURRENT_WORKSPACE_SCHEMA_VERSION = 7 as const;
 
 export class WorkspaceSchemaVersionError extends Error {
   readonly code = 'UnsupportedWorkspaceSchemaVersion' as const;

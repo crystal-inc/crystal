@@ -21,6 +21,7 @@ import {
   CommentTool,
   AiTool,
   LiveModeTool,
+  PlayTool,
 } from '@/features/editor/ui/toolbar/tools';
 import {
   FrameMenuTrigger,
@@ -123,6 +124,10 @@ export function EditorToolBars({
           <LiveModeTool />
         </Toolbar.Bar>
       </ReactProfilerBoundary>
+      {/* Play is an action, not a tool: a bar of its own, apart from Live. */}
+      <Toolbar.Bar className='!p-1'>
+        <PlayTool />
+      </Toolbar.Bar>
       {aiAvailable ? (
         <ReactProfilerBoundary id='toolbar-actions'>
           <Toolbar.Bar className='!p-1'>
