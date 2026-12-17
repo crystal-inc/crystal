@@ -75,6 +75,8 @@ use compose_reserve::ComposeReserve;
 use frame_admission::FrameAdmission;
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod animation_follow_tests_metal;
+#[cfg(all(test, feature = "metal"))]
+mod component_set_tests_metal;
 mod moving_paint_regions;
 mod program_effects;
 mod region_scratch;

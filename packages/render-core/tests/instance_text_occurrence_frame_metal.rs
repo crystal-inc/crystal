@@ -5,23 +5,19 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, KIND_FRAME,
-    KIND_INSTANCE, KIND_TEXT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_STROKES,
-    SECTION_BIT_TEXT, STROKE_CAP_BUTT, STROKE_POSITION_CENTER, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+    KIND_FRAME, KIND_INSTANCE, KIND_TEXT, PAINT_SOLID, SECTION_BIT_INSTANCE_OVERRIDES,
+    SECTION_BIT_STROKES, SECTION_BIT_TEXT, STROKE_CAP_BUTT, STROKE_POSITION_CENTER,
 };
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+use render_core::testing::delta::{bulk_header, delta, solid_text_section, write_upsert, CoreSpec};
 
 const SURFACE_W: i32 = 300;
 const SURFACE_H: i32 = 240;
 const SOURCE_TEXT: u32 = 11;
 
+/// A visible CORE block; `instance_variant` is the component an instance shows.
 #[allow(clippy::too_many_arguments)]
 fn core(
     id: u32,
@@ -34,32 +30,15 @@ fn core(
     sections: u16,
     instance_variant: u32,
 ) -> Vec<u8> {
-    let mut out = vec![0; UPSERT_CORE_SIZE];
-    out[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    out[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    out[OFFSET_KIND] = kind;
-    out[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    out[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    out[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    out[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    out[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    out[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    out[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    out[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&sections.to_le_bytes());
-    out[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&instance_variant.to_le_bytes());
-    out
-}
-
-fn push(out: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    out.push(OP_UPSERT);
-    out.extend_from_slice(&[0; 3]);
-    out.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    out.extend_from_slice(core);
-    out.extend_from_slice(sections);
+    CoreSpec {
+        reserved: instance_variant,
+        ..CoreSpec::boxed(id, parent, kind, x, y, w, h, sections)
+    }
+    .bytes()
 }
 
 fn text_section(text: &str) -> Vec<u8> {
-    text_fixture::solid_text_section(text, 1, 18.0, 0x101010ff, 1)
+    solid_text_section(text, 1, 18.0, 0x101010ff, 1)
 }
 
 fn stroke_section(width: f32, rgba: u32) -> Vec<u8> {
@@ -111,17 +90,13 @@ fn text_occurrence_override(
 }
 
 fn scene() -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&DELTA_MAGIC_BYTES);
-    out.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    out.extend_from_slice(&4u32.to_le_bytes());
-    out.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    push(
+    let mut out = bulk_header(4);
+    write_upsert(
         &mut out,
         &core(10, 0, KIND_FRAME, 0.0, 0.0, 130.0, 160.0, 0, 0),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             SOURCE_TEXT,
@@ -136,7 +111,7 @@ fn scene() -> Vec<u8> {
         ),
         &text_section("I"),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             20,
@@ -151,7 +126,7 @@ fn scene() -> Vec<u8> {
         ),
         &text_occurrence_override(0x1111, "OVERRIDE", 120.0, 2.0, 0xe02020ff),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             21,
@@ -260,18 +235,6 @@ fn frame_render_uses_one_occurrence_key_for_override_text_box_and_stroke() {
     );
 }
 
-fn delta_records(bulk: bool, records: &[Vec<u8>]) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&DELTA_MAGIC_BYTES);
-    out.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    out.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    out.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
-    for record in records {
-        out.extend_from_slice(record);
-    }
-    out
-}
-
 #[allow(clippy::too_many_arguments)]
 fn nested_record(
     id: u32,
@@ -283,7 +246,7 @@ fn nested_record(
     text: Option<&str>,
 ) -> Vec<u8> {
     let mut out = Vec::new();
-    push(
+    write_upsert(
         &mut out,
         &core(
             id,
@@ -302,7 +265,7 @@ fn nested_record(
 }
 
 fn nested_scene() -> Vec<u8> {
-    delta_records(
+    delta(
         true,
         &[
             nested_record(10, 0, KIND_FRAME, 6000.0, 6000.0, 0, None),
@@ -355,7 +318,7 @@ fn adding_text_to_a_nested_variant_updates_visible_outer_instances() {
         "the original nested caption must be visible"
     );
     assert_eq!(
-        state.apply_deltas(&delta_records(
+        state.apply_deltas(&delta(
             false,
             &[nested_record(
                 22,
@@ -383,7 +346,7 @@ fn reparenting_nested_text_updates_both_old_and_new_instances() {
         return;
     };
     assert_eq!(
-        state.apply_deltas(&delta_records(
+        state.apply_deltas(&delta(
             false,
             &[
                 nested_record(40, 0, KIND_FRAME, 8000.0, 8000.0, 0, None),
@@ -452,10 +415,10 @@ fn a_dormant_outer_variant_picks_up_nested_edits_when_instances_return() {
         .iter()
         .map(|&(id, x, y)| nested_record(id, 0, KIND_FRAME, x, y, 0, None))
         .collect();
-    assert_eq!(state.apply_deltas(&delta_records(false, &detached)), 0);
+    assert_eq!(state.apply_deltas(&delta(false, &detached)), 0);
     settle_nested(&mut state);
     assert_eq!(
-        state.apply_deltas(&delta_records(
+        state.apply_deltas(&delta(
             false,
             &[nested_record(
                 22,
@@ -474,7 +437,7 @@ fn a_dormant_outer_variant_picks_up_nested_edits_when_instances_return() {
         .iter()
         .map(|&(id, x, y)| nested_record(id, 0, KIND_INSTANCE, x, y, 10, None))
         .collect();
-    assert_eq!(state.apply_deltas(&delta_records(false, &attached)), 0);
+    assert_eq!(state.apply_deltas(&delta(false, &attached)), 0);
     settle_nested(&mut state);
     let pixels = state.read_screen_rgba_for_test();
     assert!(
@@ -489,7 +452,7 @@ fn retargeting_a_nested_instance_replaces_its_outer_caption() {
         return;
     };
     assert_eq!(
-        state.apply_deltas(&delta_records(
+        state.apply_deltas(&delta(
             false,
             &[
                 nested_record(40, 0, KIND_FRAME, 8000.0, 8000.0, 0, None),
@@ -520,10 +483,10 @@ fn deleting_then_reusing_nested_text_id_never_restores_the_old_caption() {
     let mut remove = vec![render_core::delta::generated_layout_v2::OP_REMOVE, 0, 0, 0];
     remove.extend_from_slice(&4u32.to_le_bytes());
     remove.extend_from_slice(&21u32.to_le_bytes());
-    assert_eq!(state.apply_deltas(&delta_records(false, &[remove])), 0);
+    assert_eq!(state.apply_deltas(&delta(false, &[remove])), 0);
     settle_nested(&mut state);
     assert_eq!(
-        state.apply_deltas(&delta_records(
+        state.apply_deltas(&delta(
             false,
             &[nested_record(
                 21,
@@ -565,7 +528,7 @@ fn font_replacement_updates_dormant_snapshots_before_instances_return() {
         .iter()
         .map(|&(id, x, y)| nested_record(id, 0, KIND_FRAME, x, y, 0, None))
         .collect();
-    assert_eq!(state.apply_deltas(&delta_records(false, &detached)), 0);
+    assert_eq!(state.apply_deltas(&delta(false, &detached)), 0);
     // No render between detach, font replacement and reattachment: snapshot
     // pruning must not be required for resource invalidation to be correct.
     state.register_font(
@@ -580,7 +543,7 @@ fn font_replacement_updates_dormant_snapshots_before_instances_return() {
         .iter()
         .map(|&(id, x, y)| nested_record(id, 0, KIND_INSTANCE, x, y, 10, None))
         .collect();
-    assert_eq!(state.apply_deltas(&delta_records(false, &attached)), 0);
+    assert_eq!(state.apply_deltas(&delta(false, &attached)), 0);
     settle_nested(&mut state);
     let warm = state.read_screen_rgba_for_test();
     assert_eq!(state.apply_deltas(&nested_scene()), 0);
@@ -623,7 +586,7 @@ fn repeated_nested_variants_prepare_every_caption_across_partial_frames() {
             Some(&format!("Caption {id}")),
         ));
     }
-    assert_eq!(state.apply_deltas(&delta_records(true, &records)), 0);
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
     assert_eq!(
         state.render(1000.0, &InstantClock::default()),
         FrameType::Partial
@@ -664,7 +627,7 @@ fn repeated_nested_variants_prepare_every_caption_across_partial_frames() {
             Some(&format!("Caption {id}")),
         ));
     }
-    assert_eq!(state.apply_deltas(&delta_records(true, &direct)), 0);
+    assert_eq!(state.apply_deltas(&delta(true, &direct)), 0);
     settle_nested(&mut state);
     for (&id, expected) in ids.iter().zip(nested) {
         assert_eq!(
@@ -698,7 +661,7 @@ fn font_arrival_and_resize_finish_caption_preparation_after_viewport_reentry() {
             Some(&format!("Caption {id}")),
         ));
     }
-    assert_eq!(state.apply_deltas(&delta_records(false, &records)), 0);
+    assert_eq!(state.apply_deltas(&delta(false, &records)), 0);
     settle_nested(&mut state);
     let before_font = state.text_layout_snapshot(2);
     assert!(!before_font.is_empty());
@@ -766,7 +729,7 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
         // Reuse the real normalized text/stroke occurrence fixture, extending
         // its instances across multiple live tiles without another wire encoder.
         for col in 0..6u32 {
-            push(
+            write_upsert(
                 &mut bytes,
                 &core(
                     40 + col,

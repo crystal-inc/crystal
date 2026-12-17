@@ -4,7 +4,6 @@ import { createTestNode } from '@repo/engine/testing';
 import {
   emptyDocument,
   MAX_CONTAINER_BYTES,
-  MAX_ENTRY_BYTES,
   pack,
   print,
 } from '@repo/crystal-format';
@@ -22,7 +21,7 @@ import {
 import { importJob } from '@/features/import-jobs/core/importJobs';
 import { fakeDocuments } from '../import-jobs/_fakeDocuments';
 import {
-  claimZipEntrySize,
+  oversizedCrystalArchive,
   fileOf,
   removeZipEntry,
   seededBundleBytes,
@@ -639,11 +638,7 @@ describe('importCrystalFile', () => {
   it('reports a container entry over the size limit as too large', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     tracked.length = 0;
-    const bytes = claimZipEntrySize(
-      await seededBundleBytes(),
-      'design.crystal',
-      MAX_ENTRY_BYTES + 1,
-    );
+    const bytes = await oversizedCrystalArchive();
     const result = await importCrystalFile(fileOf(bytes, 'big.crystal'), {
       ...deps(),
       generateId: () => 'job-big',

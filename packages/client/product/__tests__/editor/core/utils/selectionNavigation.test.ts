@@ -97,4 +97,17 @@ describe('selectionNavigation', () => {
     expect(parentsOfSelection(graph, new Set(['root-r', 'f1']))).toEqual([]);
     expect(parentsOfSelection(graph, new Set())).toEqual([]);
   });
+
+  it('skips hidden and locked siblings exactly like the Cmd+A scope', () => {
+    const graph = setup();
+    graph.updateComponent('b', 'appearance', { visible: false });
+    expect(nextSibling(graph, 'a')).toEqual(['c']);
+    expect(prevSibling(graph, 'c')).toEqual(['a']);
+
+    graph.updateComponent('c', 'appearance', { locked: true });
+    expect(nextSibling(graph, 'a')).toEqual([]);
+    expect(prevSibling(graph, 'a')).toEqual([]);
+    // A hidden layer selected from the layers panel still steps to a navigable one.
+    expect(nextSibling(graph, 'b')).toEqual(['a']);
+  });
 });

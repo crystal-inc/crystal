@@ -1,4 +1,4 @@
-import { isInputOwnedEvent } from '@repo/shared';
+import { isInputOwnedEvent, matchesModifiers, matchKey } from '@repo/shared';
 import { submitCanvasCommand } from '../interactions/submitCanvasCommand';
 import { resolveSelectionEditDecision } from '../selection/projectSceneSelection';
 /**
@@ -11,7 +11,6 @@ import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { InteractionMode } from '../types';
 import { BaseInputHandler } from '../interactions/InteractionLayer';
 import { KEYBOARD_SHORTCUTS } from './shortcuts';
-import { matchesModifiers, matchShortcutKey } from './matching';
 import { isTextEditingActive } from '@repo/engine/scene';
 
 export class KeyboardHandler extends BaseInputHandler {
@@ -48,7 +47,7 @@ export class KeyboardHandler extends BaseInputHandler {
         const keys = Array.isArray(shortcut.key)
           ? shortcut.key
           : [shortcut.key];
-        const matchedKey = matchShortcutKey(e, keys);
+        const matchedKey = matchKey(e, keys);
         if (matchedKey !== null && matchesModifiers(e, shortcut.modifiers)) {
           if (shortcut.preventDefault !== false) {
             e.preventDefault();

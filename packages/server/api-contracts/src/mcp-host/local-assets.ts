@@ -79,3 +79,15 @@ export type LocalAssetFile = z.infer<typeof LocalAssetFileSchema>;
 
 /** The files one asset op carries (one, or a folder's); the call's size bounds how many. */
 export const LocalAssetFilesSchema = z.array(LocalAssetFileSchema).min(1);
+
+/**
+ * Why the connection could not bring an asset op's `path` or `url` in (no such
+ * file, outside the folders the agent may read, not an image, a failed
+ * download, …). The op then travels with this field instead of `files`, and
+ * the design tools skip that op, with the ops that build on it, and report
+ * the reason, while the rest of the edit lands. A connection sends it only to
+ * tools whose `edit` schema declares it on the asset op; to tools before it,
+ * the failure still refuses the whole call.
+ */
+export const LOCAL_ASSET_UNREAD_FIELD = 'unread';
+export const LocalAssetUnreadSchema = z.string().min(1).max(2000);

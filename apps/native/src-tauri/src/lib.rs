@@ -34,6 +34,8 @@ pub mod local_close;
 #[cfg(target_os = "macos")]
 pub mod local_library;
 #[cfg(target_os = "macos")]
+mod preview_runtimes;
+#[cfg(target_os = "macos")]
 mod local_mcp;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
@@ -489,6 +491,11 @@ pub fn run() {
                     provider_cache,
                 );
                 app.manage(provider_tools.clone());
+                // The document previews' parsers, downloaded when a preview first needs one.
+                app.manage(preview_runtimes::PreviewRuntimes::new(
+                    preview_runtimes::root(app.path().data_dir()?),
+                    provider_tools.admission(),
+                ));
                 // The helpers' Node runtime is installed on demand, not shipped in the bundle.
                 // It shares disk admission with the provider CLIs it downloads beside.
                 let (node_data, node_cache) = local_ai::node_runtime::roots(
@@ -723,6 +730,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            preview_runtimes::preview_runtime_load,
             #[cfg(target_os = "macos")]
             local_close::local_close_arm,
             #[cfg(target_os = "macos")]

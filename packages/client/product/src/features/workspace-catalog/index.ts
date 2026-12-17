@@ -26,6 +26,7 @@ export { useCreateWorkspaceMutation } from './mutations/useCreateWorkspaceMutati
 export { useMoveWorkspaceMutation } from './mutations/useMoveWorkspaceMutation';
 export { useRenameWorkspaceMutation } from './mutations/useRenameWorkspaceMutation';
 export { useTrashWorkspaceMutation } from './mutations/useTrashWorkspaceMutation';
+export { useHostedCatalogCommands } from './mutations/useHostedCatalogCommands';
 export {
   createProject,
   type CreateProjectOptions,
@@ -43,6 +44,7 @@ export {
   createResourceLinkContext,
   createResourceOriginTransport,
   hostedWorkspaceCacheKey,
+  parseResourceLink,
 } from './resourceLinkContext';
 export {
   type HostedCatalogRuntime,
@@ -62,6 +64,7 @@ export {
 export { useWorkspaceCatalogResourceQuery } from './queries/useWorkspaceCatalogResourceQuery';
 export { useWorkspaceCatalogResourceCache } from './queries/useWorkspaceCatalogResourceCache';
 export { collectResourcePages } from './application/collectResourcePages';
+export { collectCatalogWorkspaces } from './application/collectCatalogWorkspaces';
 
 export { useWorkspaceImport } from './mutations/useWorkspaceImport';
 

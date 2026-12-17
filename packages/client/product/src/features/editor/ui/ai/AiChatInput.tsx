@@ -30,7 +30,10 @@ import { AiAttachmentChip } from './AiAttachmentChip';
 import { AiAttachmentPreview } from './AiAttachmentPreview';
 import { caretLineEdges } from './composer/caretLineEdges';
 import { TOOLBAR_SURFACE_RADIUS } from '../toolbar/metrics';
-import { WORK_SURFACE_TRAY_RADIUS } from '@/shared/app-shell/metrics';
+import {
+  WORK_SURFACE_CARD_STYLE,
+  WORK_SURFACE_TRAY_STYLE,
+} from '@/shared/app-shell/workSurfaceCard';
 
 const EMPTY_ATTACHMENTS: readonly AiAttachmentRef[] = [];
 const DOUBLE_ESCAPE_WINDOW_MS = 700;
@@ -41,25 +44,9 @@ const ACTION_LABELS = {
 };
 const PROMPT_GUIDANCE_CLASS = 'leading-6 text-foreground/64';
 
-/** Where the prompt sits: over the canvas as floating chrome, or on the shell
- *  as a card that reads like the canvas's own work surface. */
-export type AiChatInputSurface = 'floating' | 'work-surface' | 'request-answer';
-
-/** The flat tray the card rests on; it shows only beneath the card, where
- *  the secondary controls live, and casts no shadow of its own. */
-const WORK_SURFACE_TRAY_STYLE = {
-  background: 'var(--app-prompt-tray-bg)',
-  borderRadius: WORK_SURFACE_TRAY_RADIUS,
-} as const;
-
-/** The white card carries the edge the canvas container has, so the prompt
- *  reads as one more of the editor's surfaces. */
-const WORK_SURFACE_CARD_STYLE = {
-  background: 'var(--app-surface-bg)',
-  // A host can lift the card further where it sits on white (the chat).
-  boxShadow: 'var(--app-prompt-card-shadow, var(--app-contour-shadow))',
-  borderRadius: WORK_SURFACE_TRAY_RADIUS,
-} as const;
+/** Surface hosting the composer in the editor. */
+export type AiChatInputSurface =
+  'floating' | 'work-surface' | 'chat' | 'request-answer';
 
 export interface AiChatInputProps {
   id: string;
@@ -169,6 +156,7 @@ export function AiChatInput({
   );
   const lastEscapeAtRef = useRef<number | null>(null);
   const inputPlaceholder = attachments.length ? '' : placeholder;
+  const inChat = surface === 'chat';
   const hasContent = Boolean(value.trim()) || attachments.length > 0;
   const primaryAction = hasContent ? 'send' : action;
   const actionLabel = ACTION_LABELS[primaryAction];
@@ -341,7 +329,7 @@ export function AiChatInput({
     </div>
   );
   const attachControls =
-    surface === 'work-surface' ? (
+    surface !== 'floating' ? (
       <div className='flex shrink-0 items-center gap-1'>
         {onAddAttachments ? (
           <Tooltip label='Add images or files'>
@@ -377,6 +365,9 @@ export function AiChatInput({
         {attachmentActions}
       </div>
     );
+  const disabledSend = inChat
+    ? 'disabled:bg-app-tile disabled:text-app-label-faint'
+    : 'disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35';
   const actionGroup = (
     <div
       role='group'
@@ -390,11 +381,13 @@ export function AiChatInput({
           aria-label={actionLabel}
           disabled={actionDisabled}
           onClick={primaryAction === 'send' ? submit : onGenerationAction}
-          className={`flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed ${
+          className={cn(
+            'flex size-[30px] shrink-0 cursor-pointer items-center justify-center bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed',
+            inChat ? 'rounded-[6px]' : 'rounded-[12px]',
             primaryAction === 'send'
-              ? 'disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35 disabled:opacity-100'
-              : 'disabled:opacity-50'
-          }`}
+              ? [disabledSend, 'disabled:opacity-100']
+              : 'disabled:opacity-50',
+          )}
         >
           {primaryAction === 'stop' ? (
             <span
@@ -410,23 +403,29 @@ export function AiChatInput({
   );
   const fieldHeight = attachments.length > 0 ? 'min-h-[192px]' : 'min-h-24';
 
-  if (surface === 'work-surface') {
+  if (surface !== 'floating') {
     return (
       <section
         ref={bindComposer}
         id={id}
         aria-label='AI prompt'
-        className='relative z-30 flex w-full flex-col'
-        style={WORK_SURFACE_TRAY_STYLE}
+        className={cn(
+          'relative z-30 flex w-full flex-col',
+          inChat && 'ai-chat-input-chat rounded-[16px] bg-app-tile',
+        )}
+        style={inChat ? undefined : WORK_SURFACE_TRAY_STYLE}
       >
         <div
           className={cn(
-            'flex min-h-24 flex-col gap-2 p-3',
+            'flex flex-col',
+            inChat
+              ? 'rounded-[inherit] bg-app-surface px-4 pt-4 pb-3 [box-shadow:var(--app-split-pane-shadow)]'
+              : 'min-h-24 gap-2 p-3',
             cardMinHeight !== undefined && 'justify-between',
           )}
           style={
-            cardMinHeight === undefined
-              ? WORK_SURFACE_CARD_STYLE
+            inChat
+              ? undefined
               : { ...WORK_SURFACE_CARD_STYLE, minHeight: cardMinHeight }
           }
         >

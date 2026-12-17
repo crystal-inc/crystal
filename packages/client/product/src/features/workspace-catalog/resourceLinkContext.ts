@@ -10,6 +10,30 @@ export type ResourceOrigin = Readonly<{
   resource: ContentResource;
   linkId?: string;
 }>;
+/**
+ * The file or project a Crystal address (`/workspace/<id>`, `/project/<id>`) points at, with the
+ * share link it carries. `null` for any other path; throws for a malformed id or link.
+ */
+export function parseResourceLink(
+  url: URL,
+): { resource: ContentResource; linkId?: string } | null {
+  const match = /^\/(workspace|project)\/([^/]+)$/.exec(url.pathname);
+  if (!match) return null;
+  const resource = {
+    kind: match[1] as ContentResource['kind'],
+    id: resourceIdSchema.parse(decodeURIComponent(match[2]!)),
+  };
+  const values = url.searchParams.getAll('linkId');
+  if (!values.length) return { resource };
+  if (
+    values.length !== 1 ||
+    !values[0] ||
+    values[0].length > 512 ||
+    /[\r\n]/.test(values[0])
+  )
+    throw new Error('Invalid resource link URL.');
+  return { resource, linkId: values[0] };
+}
 const scopeMemory = new WeakMap<HostedCatalogScope, Map<string, string>>();
 type LinkStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -45,23 +69,11 @@ export function createResourceLinkContext(input: {
   };
   const remember = (url: string) => {
     scope.assertActive();
-    const current = new URL(url);
-    const match = /^\/(workspace|project)\/([^/]+)$/.exec(current.pathname);
-    if (!match) return;
-    const id = resourceIdSchema.parse(decodeURIComponent(match[2]!));
-    const values = current.searchParams.getAll('linkId');
-    if (!values.length) return;
-    if (
-      values.length !== 1 ||
-      !values[0] ||
-      values[0].length > 512 ||
-      /[\r\n]/.test(values[0])
-    )
-      throw new Error('Invalid resource link URL.');
-    const resource = { kind: match[1] as ContentResource['kind'], id };
-    memory.set(key(resource), values[0]);
+    const link = parseResourceLink(new URL(url));
+    if (!link?.linkId) return;
+    memory.set(key(link.resource), link.linkId);
     try {
-      storage?.setItem(key(resource), values[0]);
+      storage?.setItem(key(link.resource), link.linkId);
     } catch {
       /* Memory still carries this navigation. */
     }

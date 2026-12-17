@@ -22,6 +22,7 @@ export type LocalLookScene = Pick<
   RasterScene,
   'graph' | 'roots' | 'diagnostics'
 > & {
+  inlineImages?: RasterScene['inlineImages'];
   snapshot?: NativeSceneSnapshotV4;
   programs: Pick<ProgramRegistry, 'get'>;
   dispose(): void | Promise<void>;

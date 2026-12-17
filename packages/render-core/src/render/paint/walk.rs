@@ -20,9 +20,11 @@ use crate::render::text::{
     paint_text, paint_text_shadows, text_paint_extent, text_vertical_offset,
 };
 use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
+use crate::scene::component_set::has_wrapper;
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 
+use super::component_set::draw_component_set_outline;
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
 use super::group::{effective_drawables, WithSubstitutedShape};
@@ -40,9 +42,18 @@ const LINEAR_CYCLE_GUARD_DEPTH: usize = 32;
 pub(super) struct ActivePath {
     stack: Vec<u32>,
     deep: HashSet<u32>,
+    layers: Vec<usize>,
 }
 
 impl ActivePath {
+    pub(super) fn ids(&self) -> &[u32] {
+        &self.stack
+    }
+
+    pub(super) fn layer_depth(&self) -> usize {
+        self.layers.last().copied().unwrap_or_default()
+    }
+
     pub(super) fn enter(&mut self, id: u32) -> bool {
         if self.stack.len() < LINEAR_CYCLE_GUARD_DEPTH {
             if self.stack.contains(&id) {
@@ -63,6 +74,9 @@ impl ActivePath {
 
     pub(super) fn leave(&mut self, id: u32) {
         debug_assert_eq!(self.stack.last(), Some(&id));
+        if self.layers.last() == Some(&self.stack.len()) {
+            self.layers.pop();
+        }
         self.stack.pop();
         if self.stack.len() >= LINEAR_CYCLE_GUARD_DEPTH {
             self.deep.remove(&id);
@@ -90,6 +104,8 @@ pub(super) enum RootPaintScope {
     Complete,
     /// Paint only the static body of a sliceable pass-through container.
     BodyOnly,
+    /// Paint the wrapper of a sliceable Component Set after its children.
+    ComponentSetOutline,
     /// Capture the input to the root's layer blur. The caller composes its
     /// group opacity/blend around the filtered result. Per-drawable opacity
     /// remains governed by the ordinary group-isolation calculation below.
@@ -99,7 +115,7 @@ pub(super) enum RootPaintScope {
 impl RootPaintScope {
     fn captures_source(self) -> bool {
         match self {
-            Self::Complete | Self::BodyOnly => false,
+            Self::Complete | Self::BodyOnly | Self::ComponentSetOutline => false,
             Self::LayerBlurSource => true,
         }
     }
@@ -167,14 +183,14 @@ pub(super) fn paint_subtree_scope(
         if let Some(node) = next.take() {
             match enter_node(canvas, pass, node, depth + open.len(), active) {
                 Ok(Some(frame)) if frame.children.len() == 0 && frame.variant.is_none() => {
-                    let composition = frame.finish(canvas, active);
+                    let composition = frame.finish(canvas, pass, active);
                     if open.is_empty() {
                         return Ok(composition);
                     }
                 }
                 Ok(Some(frame)) => {
                     if open.try_reserve(1).is_err() {
-                        frame.finish(canvas, active);
+                        frame.finish(canvas, pass, active);
                         error = Some(PaintWalkError::ResourceLimit);
                     } else {
                         open.push(frame);
@@ -191,7 +207,7 @@ pub(super) fn paint_subtree_scope(
             canvas.restore();
             frame.in_variant = false;
         }
-        if error.is_none() {
+        if error.is_none() && !pass.backdrop_capture.is_some_and(|capture| capture.done()) {
             if let Some((node, source_base)) = frame.variant.take() {
                 canvas.save();
                 canvas.concat(&source_base);
@@ -230,7 +246,7 @@ pub(super) fn paint_subtree_scope(
             }
         }
         let frame = open.pop().expect("current node");
-        let composition = frame.finish(canvas, active);
+        let composition = frame.finish(canvas, pass, active);
         if open.is_empty() {
             return error.map_or(Ok(composition), Err);
         }
@@ -265,16 +281,28 @@ struct OpenNode<'a> {
 }
 
 impl OpenNode<'_> {
-    fn finish(self, canvas: &Canvas, active: &mut ActivePath) -> Option<Paint> {
+    fn finish(self, canvas: &Canvas, pass: &PaintPass, active: &mut ActivePath) -> Option<Paint> {
         let shape = self.effective.as_deref().unwrap_or(self.source);
-        let composition = self.scope.finish_layers(
-            canvas,
-            &shape.kind,
-            || Some(shape),
-            &self.eff,
-            self.intersects,
-            self.layers,
-        );
+        if let Some(trace) = pass.component_set_outline_trace {
+            if self.intersects && self.scope.component_set_outline {
+                trace.set(true);
+            }
+        }
+        let finishing = pass
+            .backdrop_capture
+            .is_none_or(|capture| !capture.done() && capture.inside_layer(active.ids().len()));
+        let composition = if finishing {
+            self.scope.finish_layers(
+                canvas,
+                &shape.kind,
+                || Some(shape),
+                &self.eff,
+                self.intersects,
+                self.layers,
+            )
+        } else {
+            None
+        };
         canvas.restore_to_count(self.restore_count);
         active.leave(self.node.id);
         composition
@@ -289,6 +317,12 @@ fn enter_node<'a>(
     active: &mut ActivePath,
 ) -> Result<Option<OpenNode<'a>>, PaintWalkError> {
     let id = node.id;
+    if base
+        .backdrop_capture
+        .is_some_and(|capture| !capture.visits(active.ids(), id))
+    {
+        return Ok(None);
+    }
     let Some(source) = base.pool.get(id) else {
         return Ok(None);
     };
@@ -300,9 +334,19 @@ fn enter_node<'a>(
     let pass = &PaintPass {
         overrides: node.overrides.as_deref(),
         relevant,
+        paint_component_set_outlines: base.paint_component_set_outlines
+            && !node.inline_variant
+            && !matches!(node.scope, RootPaintScope::BodyOnly),
         ..*base
     };
     let captures_source = node.scope.captures_source();
+    let depth_in_path = active.ids().len() + 1;
+    let paint_here = pass
+        .backdrop_capture
+        .is_none_or(|capture| capture.inside_layer(depth_in_path));
+    let open_layer = pass
+        .backdrop_capture
+        .is_none_or(|capture| capture.opens_layer(depth_in_path));
     let overridden = pass
         .overrides
         .and_then(|ov| ov.apply_shape(id, source).map(Box::new));
@@ -485,13 +529,13 @@ fn enter_node<'a>(
     // Fade the complete output, including a procedural effect's replacement
     // draw. A bake of this node is the input to that draw, before its opacity.
     let restore_count = canvas.save_count();
-    if let Some(reveal) = reveal.filter(|r| r.opacity < 1. && pass.program_content_root != Some(id))
-    {
+    let reveal_opacity = reveal.filter(|r| r.opacity < 1. && pass.program_content_root != Some(id));
+    if let Some(reveal) = reveal_opacity.filter(|_| open_layer) {
         begin_reveal_opacity(canvas, reveal.opacity);
     }
     // PROGRAM EFFECTS: drawn from a node-local image of the subtree, in place
     // of painting it (see `program_effect`).
-    if !captures_source {
+    if !captures_source && paint_here {
         if let Some(result) = super::program_effect::paint_through_program_effects(
             canvas,
             pass,
@@ -547,20 +591,39 @@ fn enter_node<'a>(
     // case skips the save_layer entirely; the σ rides the fill paint as a
     // mask or image filter (exact coverage-color relation for solid fills).
     let fused_blur = node_scope.fused_blur;
-    let layers = node_scope.begin_layers(canvas, pass, || Some(s), &eff);
+    let layers = if open_layer {
+        node_scope.begin_layers(canvas, pass, || Some(s), &eff)
+    } else {
+        ScopeLayers { blur_layers: 0 }
+    };
+    if pass.guide_backdrop.is_some()
+        && (reveal_opacity.is_some()
+            || layers.blur_layers > 0
+            || (!captures_source && node_scope.group_paint.is_some()))
+    {
+        active.layers.push(depth_in_path);
+    }
 
     let mut variant = None;
-    if intersects {
-        paint_body(
-            canvas,
-            pass,
-            s,
-            eff,
-            body_opacity,
-            shadows_visible,
-            fused_blur,
-            world_matrix,
-        );
+    if intersects && !matches!(node.scope, RootPaintScope::ComponentSetOutline) {
+        if paint_here {
+            paint_body(
+                canvas,
+                pass,
+                s,
+                eff,
+                body_opacity,
+                shadows_visible,
+                fused_blur,
+                world_matrix,
+                Some(active),
+            );
+            if pass.backdrop_capture.is_some_and(|capture| capture.done()) {
+                canvas.restore_to_count(restore_count);
+                active.leave(id);
+                return Ok(None);
+            }
+        }
         if matches!(s.kind, Kind::Instance) {
             let swapped = source
                 .component_prop_refs
@@ -604,11 +667,16 @@ fn enter_node<'a>(
             }
         }
     }
-    let children = if matches!(node.scope, RootPaintScope::BodyOnly) {
-        &[]
-    } else {
-        node_scope.clip_children(canvas);
-        relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id))
+    let children = match node.scope {
+        RootPaintScope::BodyOnly => &[],
+        RootPaintScope::ComponentSetOutline => {
+            node_scope.clip_children(canvas);
+            &[]
+        }
+        RootPaintScope::Complete | RootPaintScope::LayerBlurSource => {
+            node_scope.clip_children(canvas);
+            relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id))
+        }
     };
     Ok(Some(OpenNode {
         node,
@@ -644,6 +712,8 @@ pub(super) struct NodeScope {
     pub fused_blur: Option<f32>,
     blur_bounds: Option<Rect>,
     captures_source: bool,
+    component_set_outline: bool,
+    anti_alias: bool,
 }
 
 /// Only this owner interprets group/effect/clip lifetime. Traversals own their
@@ -736,6 +806,10 @@ impl NodeScope {
                 );
             }
         }
+        // Last of the set's own paint, so later siblings cover it.
+        if intersects && self.component_set_outline {
+            draw_component_set_outline(canvas, eff, self.body_opacity, self.anti_alias);
+        }
         for _ in 0..layers.blur_layers {
             canvas.restore();
         }
@@ -827,6 +901,8 @@ pub(super) fn prepare_node_scope(
         fused_blur,
         blur_bounds,
         captures_source,
+        component_set_outline: pass.paint_component_set_outlines && has_wrapper(pass.pool, s),
+        anti_alias: pass.edges().for_thickness(0.0),
     }
 }
 
@@ -843,6 +919,7 @@ pub(super) fn paint_body(
     shadows_visible: bool,
     fused_blur: Option<f32>,
     world_matrix: Matrix,
+    active: Option<&ActivePath>,
 ) {
     // PAINT BREAKDOWN: this node paints its body into this tile; tally its kind.
     bump_paint_kind(&s.kind);
@@ -876,6 +953,11 @@ pub(super) fn paint_body(
         if shadows_visible {
             draw_effects_at(canvas, s, &eff, EffectScope::UnderBody, body_opacity);
         }
+        if let Some((capture, path)) = pass.backdrop_capture.zip(active) {
+            if capture.stop_at(path.ids()) {
+                return;
+            }
+        }
         // BACKGROUND BLUR: frost what is ALREADY on this surface beneath the
         // node, then paint the body into that layer. The walk reaches this
         // node only after everything behind it is painted, so the blur input
@@ -886,20 +968,31 @@ pub(super) fn paint_body(
         // children (they sit sharp on top of the frost, not blurred by it).
         // σ shares the layer-blur cap so it can never sample past the bleed
         // margin this tile actually baked.
-        let frost_layers = push_effect_layers_at(
-            canvas,
-            s,
-            &eff,
-            EffectScope::BehindBody,
-            pass.blur_sigma_cap,
-            None,
-        );
-        // ONE layer, whatever the restore depth. `push_background_blur`
-        // returns 2 because the caller must restore a clip as well, but the
-        // budget this feeds measures heavy GPU filter passes: charging the
-        // clip as a second one would halve how many tiles a frame bakes for
-        // every frosted node.
-        bump_save_layer_count(u32::from(frost_layers > 0));
+        let input = active
+            .and_then(|path| super::guide_backdrop::input(pass, s, &eff, &world_matrix, path));
+        let replaced_backdrop = input.is_some();
+        let frost_layers = match input {
+            Some(input) => crate::render::effects::push_background_blur_with_input(
+                canvas,
+                s,
+                &eff,
+                pass.blur_sigma_cap,
+                Some(input),
+            ),
+            None => push_effect_layers_at(
+                canvas,
+                s,
+                &eff,
+                EffectScope::BehindBody,
+                pass.blur_sigma_cap,
+                None,
+            ),
+        };
+        // Charge the filter and, if used, the transient replacement layer.
+        // The extra restore for a clip does not count toward the GPU budget.
+        if frost_layers > 0 {
+            bump_save_layer_count(1 + u32::from(replaced_backdrop));
+        }
         // IMAGE (C.5): an image node paints its decoded asset (or the gray
         // placeholder when unregistered) UNDER its fills/strokes; TS
         // parity: ImageLoader adds the sprite, then `drawFillsAndStrokes`

@@ -34,6 +34,8 @@ export type {
   PickedFile,
   PickFilesRequest,
   PickFilesResult,
+  PreviewRuntime,
+  PreviewRuntimeHost,
   ProfileRecordingHost,
   ProfileRecordingSession,
   ProfileRecordingStart,

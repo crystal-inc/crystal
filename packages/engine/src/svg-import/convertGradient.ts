@@ -1,6 +1,7 @@
 import type { INode } from 'svgson';
-import { createColorStop, cssToRgba } from '@repo/paint';
+import { cssToRgba, normalizeColorStops } from '@repo/paint';
 import type {
+  CreateColorStopOptions,
   LinearGradientPaint,
   RadialGradientPaint,
   ColorStop,
@@ -44,36 +45,32 @@ function readStopAttr(stop: INode, key: string, fallback: string): string {
   return inline[key] ?? stop.attributes[key] ?? fallback;
 }
 
+/**
+ * SVG stops: an offset is clamped to 0..1 and raised to the largest offset
+ * before it, and `stop-opacity` is clamped to 0..1 (SVG 1.1, 13.2.4).
+ */
 function parseStops(node: INode, elementOpacity: number): ColorStop[] {
-  const stops: ColorStop[] = [];
+  const stops: CreateColorStopOptions[] = [];
+  let previous = 0;
   for (const child of node.children ?? []) {
     if (child.name !== 'stop') continue;
+    const rgba = cssToRgba(readStopAttr(child, 'stop-color', 'black'));
+    if (!rgba) continue;
     const offsetRaw = readStopAttr(child, 'offset', '0');
-    const offsetParsed = offsetRaw.endsWith('%')
+    const offset = offsetRaw.endsWith('%')
       ? parseFloat(offsetRaw) / 100
       : parseFloat(offsetRaw);
-    // `parseFloat("abc")` is NaN: Math.min/max of NaN is NaN, so without
-    // this guard `ColorStop.position` would silently escape its 0-1 contract
-    // and break renderers downstream (CanvasGradient.addColorStop throws).
-    const offset = Number.isFinite(offsetParsed) ? offsetParsed : 0;
-    const colorStr = readStopAttr(child, 'stop-color', 'black');
+    previous = Math.max(previous, Number.isFinite(offset) ? offset : 0);
     const stopOpacity = parseFloat(readStopAttr(child, 'stop-opacity', '1'));
-    const rgba = cssToRgba(colorStr);
-    if (!rgba) continue;
-    stops.push(
-      createColorStop({
-        position: Math.max(0, Math.min(1, offset)),
-        color: {
-          ...rgba,
-          a:
-            rgba.a *
-            (Number.isFinite(stopOpacity) ? stopOpacity : 1) *
-            elementOpacity,
-        },
-      }),
-    );
+    const opacity = Number.isFinite(stopOpacity)
+      ? Math.max(0, Math.min(1, stopOpacity))
+      : 1;
+    stops.push({
+      position: previous,
+      color: { ...rgba, a: rgba.a * opacity * elementOpacity },
+    });
   }
-  return stops;
+  return normalizeColorStops(stops);
 }
 
 /** Divide guarding against a degenerate (zero-size) element bbox. */

@@ -200,12 +200,10 @@ fn assert_blank_export(bytes: &[u8], format: u32, label: &str) {
 
 #[test]
 fn public_raster_export_prunes_hidden_physical_subtree_before_its_virtual_cycle() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("public_raster_export_prunes_hidden_physical_subtree_before_its_virtual_cycle: no Metal device; skipping");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state.pool.upsert(Shape {
         id: 30,
         parent: ROOT_PARENT,
@@ -235,12 +233,10 @@ fn public_raster_export_prunes_hidden_physical_subtree_before_its_virtual_cycle(
 #[test]
 fn public_raster_export_prunes_effectively_hidden_variant_before_its_cycle() {
     const VISIBLE_DEF: u32 = 7;
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("public_raster_export_prunes_effectively_hidden_variant_before_its_cycle: no Metal device; skipping");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state.pool.upsert(Shape {
         id: 10,
         parent: ROOT_PARENT,
@@ -393,14 +389,12 @@ fn export_paints_glyphs_for_a_viewport_culled_text_node() {
 
 #[test]
 fn completed_node_export_geometry_matches_encoded_text_bounds() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!(
             "node_export_geometry_before_render_matches_encoded_text_bounds: no Metal device"
         );
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state.pool.upsert(lobster_overhang_text_shape(0.0, 0.0));
     register_lobster(&mut state);
     // Detached capture asks for geometry immediately after applying the snapshot,
@@ -438,11 +432,9 @@ fn completed_node_export_geometry_matches_encoded_text_bounds() {
 #[test]
 fn completed_export_framing_preserves_fractional_negative_and_culled_text() {
     for (x, y, scale) in [(-0.3, -0.7, 1.25), (4000.25, -4000.5, 0.75)] {
-        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+        let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
             return;
         };
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
         state.pool.upsert(lobster_overhang_text_shape(x, y));
         register_lobster(&mut state);
         state.set_viewport(8000.0, 8000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
@@ -484,9 +476,7 @@ fn completed_export_framing_preserves_fractional_negative_and_culled_text() {
 #[test]
 fn node_raster_export_frames_culled_lobster_text_from_its_export_layout() {
     let build = |x: f32, y: f32| {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
+        let mut state = crate::testing::offscreen_state(SIZE, SIZE)?;
         state.pool.upsert(lobster_overhang_text_shape(x, y));
         register_lobster(&mut state);
         Some(state)
@@ -546,9 +536,7 @@ fn node_raster_export_frames_culled_lobster_text_from_its_export_layout() {
 #[test]
 fn node_raster_export_ignores_a_stale_frame_text_layout() {
     let make_state = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
+        let state = crate::testing::offscreen_state(SIZE, SIZE)?;
         Some(state)
     };
 
@@ -885,15 +873,13 @@ fn export_paints_glyphs_for_nested_instance_variant_text() {
 /// RenderState wrapper the hosts actually call.
 #[test]
 fn export_node_pdf_emits_a_real_pdf_for_a_scene() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!(
             "export_node_pdf_emits_a_real_pdf_for_a_scene: no system-default Metal device \
                  available; skipping (needs a GUI/GPU session)"
         );
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state
         .pool
         .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
@@ -915,11 +901,9 @@ fn export_node_pdf_emits_a_real_pdf_for_a_scene() {
 
 #[test]
 fn pdf_export_is_a_persistent_job_with_a_scheduling_boundary() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state
         .pool
         .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
@@ -955,11 +939,9 @@ fn pdf_export_is_a_persistent_job_with_a_scheduling_boundary() {
 
 #[test]
 fn queued_pdf_finishes_from_the_accepted_scene_revision() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state
         .pool
         .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
@@ -992,12 +974,10 @@ fn queued_pdf_finishes_from_the_accepted_scene_revision() {
 
 #[test]
 fn public_slice_pdf_uses_the_slice_page_and_composes_independent_roots() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("public_slice_pdf_uses_the_slice_page_and_composes_independent_roots: no Metal device; skipping");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state
         .pool
         .upsert(solid_rect_shape(1, 15.0, 5.0, 10.0, 20.0, 0xFF0000FF));
@@ -1038,11 +1018,9 @@ fn public_slice_pdf_uses_the_slice_page_and_composes_independent_roots() {
 
 #[test]
 fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     // CPU source only: no render/pre-pass has uploaded a viewport texture.
     state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
     state.pool.upsert(Shape {
@@ -1072,12 +1050,10 @@ fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
 
 #[test]
 fn public_slice_png_and_jpg_export_compose_the_scene_into_the_transformed_crop_region() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("public_slice_png_and_jpg_export_compose_the_scene_into_the_transformed_crop_region: no Metal device; skipping");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state
         .pool
         .upsert(solid_rect_shape(1, 15.0, 5.0, 10.0, 20.0, 0xFF0000FF));
@@ -1145,7 +1121,7 @@ fn public_slice_png_and_jpg_export_compose_the_scene_into_the_transformed_crop_r
 
 #[test]
 fn fixed_slice_and_region_crops_allocate_exactly_one_export_surface_each() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!(
             "fixed_slice_and_region_crops_allocate_exactly_one_export_surface_each: no \
                  system-default \
@@ -1153,8 +1129,6 @@ fn fixed_slice_and_region_crops_allocate_exactly_one_export_surface_each() {
         );
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state.pool.upsert(Shape {
         id: 8,
         parent: ROOT_PARENT,
@@ -1211,12 +1185,10 @@ fn fixed_slice_and_region_crops_allocate_exactly_one_export_surface_each() {
 
 #[test]
 fn public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels: no Metal device; skipping");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state.pool.upsert(Shape {
         id: 8,
         parent: ROOT_PARENT,
@@ -1263,9 +1235,7 @@ fn a_modifier_moved_between_two_steps_does_not_reach_the_job() {
     const MOVED: (f32, f32) = (200.0, 200.0);
 
     let build = || -> Option<RenderState> {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
+        let mut state = crate::testing::offscreen_state(SIZE, SIZE)?;
         let mut frame = solid_rect_shape(1, 0.0, 0.0, 300.0, 300.0, 0xFFFFFFFF);
         frame.kind = Kind::Frame;
         state.pool.upsert(frame);
@@ -1366,12 +1336,10 @@ fn tiny_png(rgba: u32) -> Vec<u8> {
 /// zero while decodes remain.
 #[test]
 fn no_step_decodes_more_than_one_asset_past_a_spent_deadline() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("[skip] no system-default Metal device");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
 
     // Enough distinct images that the bound is crossed many times over, each
     // registered ENCODED (the decode-on-demand path the web host uses) and
@@ -1475,12 +1443,10 @@ fn no_step_decodes_more_than_one_asset_past_a_spent_deadline() {
 
 #[test]
 fn no_spent_deadline_step_rescans_the_complete_export_asset_set() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("[skip] no system-default Metal device");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
 
     const ASSETS: u32 = EXPORT_WALK_POPS_PER_CHUNK as u32 + 32;
     const TEXTS: u32 = 32;
@@ -1572,12 +1538,10 @@ fn an_export_converges_past_an_asset_that_cannot_decode() {
     const MALFORMED: u32 = 0;
     const VALID: u32 = 1;
 
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("[skip] no system-default Metal device");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
 
     // Valid header metadata (so admission reserves its decoded footprint),
     // but no IDAT/IEND payload, so only the actual decoder rejects it.
@@ -1956,9 +1920,7 @@ fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
 /// unmistakably different bytes: the oracle every queue test below compares
 /// against.
 fn two_rect_state() -> Option<RenderState> {
-    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
+    let mut state = crate::testing::offscreen_state(SIZE, SIZE)?;
     state
         .pool
         .upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
@@ -2309,15 +2271,13 @@ fn definitely_over_cap_node_framing_rejects_its_turn_and_preserves_the_queue() {
 
 #[test]
 fn certainly_invalid_node_geometry_rejects_before_any_export_surface_allocation() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!(
             "certainly_invalid_node_geometry_rejects_before_any_export_surface_allocation: \
                  no system-default Metal device available; skipping"
         );
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
 
     for (id, w, h, scale) in [
         (10, 0.0, 20.0, 1.0),
@@ -2357,9 +2317,7 @@ fn certainly_invalid_node_geometry_rejects_before_any_export_surface_allocation(
 #[test]
 fn an_asset_replacement_after_acceptance_does_not_change_exported_bytes() {
     let build = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
+        let mut state = crate::testing::offscreen_state(SIZE, SIZE)?;
         state.pool.upsert(Shape {
             id: 1,
             parent: ROOT_PARENT,
@@ -2403,9 +2361,7 @@ fn an_asset_replacement_after_acceptance_does_not_change_exported_bytes() {
 #[test]
 fn a_queued_text_export_uses_accepted_font_registration() {
     let build = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
+        let mut state = crate::testing::offscreen_state(SIZE, SIZE)?;
         state
             .pool
             .upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
@@ -2617,9 +2573,7 @@ fn terminal_export_paths_release_retained_resource_payloads() {
 #[test]
 fn a_region_export_keeps_root_paint_order_from_acceptance() {
     let build = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
+        let mut state = crate::testing::offscreen_state(SIZE, SIZE)?;
         state
             .pool
             .upsert(solid_rect_shape(1, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
@@ -2673,9 +2627,7 @@ fn a_region_export_keeps_root_paint_order_from_acceptance() {
 #[test]
 fn a_region_export_keeps_nested_sibling_paint_order_from_acceptance() {
     let build = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
+        let mut state = crate::testing::offscreen_state(SIZE, SIZE)?;
         state.pool.upsert(Shape {
             id: 1,
             parent: ROOT_PARENT,
@@ -2813,12 +2765,10 @@ fn bounded_interleaved_shape_edits_match_the_acceptance_time_reference() {
 
 #[test]
 fn fractional_slice_crop_does_not_leak_the_ceil_pixel_outside_its_boundary() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    let Some(mut state) = crate::testing::offscreen_state(SIZE, SIZE) else {
         eprintln!("[skip] no system-default Metal device");
         return;
     };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
     state
         .pool
         .upsert(solid_rect_shape(1, 0.0, 0.0, 10.1, 4.1, 0xFF0000FF));

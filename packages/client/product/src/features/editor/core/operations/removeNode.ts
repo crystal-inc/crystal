@@ -23,7 +23,7 @@ export async function removeNode(
   input: RemoveNodeInput,
   context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -31,8 +31,7 @@ export async function removeNode(
     };
   }
   try {
-    const graph = requireGraph();
-    const page = findScenePage(doc, graph);
+    const page = context?.page ?? findScenePage(doc, requireGraph());
     if (!page) {
       return {
         ok: false,

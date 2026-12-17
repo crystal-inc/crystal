@@ -1,18 +1,26 @@
 // @vitest-environment jsdom
-import { nodeSceneTargets } from '@repo/engine/scene';
+import {
+  nodeSceneTargets,
+  resolveSceneTarget,
+  variantAxisId,
+} from '@repo/engine/scene';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { WorkspaceSurface } from '@repo/workspace/surface';
+import type {
+  SelectionChangedEvent,
+  WorkspaceSurface,
+} from '@repo/workspace/surface';
 import { createTestNode } from '@repo/engine/testing';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { createSceneReads } from '@/features/workspace-surface/reads/scene';
-import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
+import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
+import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import {
   baseNodeToCrystalRich,
   createPluginBackend,
@@ -22,15 +30,22 @@ import {
   openPluginSession,
   type FigmaSessionLike,
   type OpenPluginSessionOptions,
+  type PenpotSessionLike,
   type PluginModule,
 } from '@crystal/universal-plugin/session';
 import {
   colorVariable,
+  linearGradient,
   nodeId,
   variableRef,
   variableSetRef,
+  type DegradeWarning,
   type HostId,
+  Unavailable,
 } from '@crystal/universal-plugin';
+import { createCrystalRpcBackend } from '@crystal/universal-plugin/crystal';
+import type { InstalledPluginArtifact } from '@crystal/plugin-runtime';
+import { createPluginRpcDispatcher } from '@/features/plugin-host/core/rpcDispatcher';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
@@ -225,7 +240,7 @@ describe('normalizeCrystalInsertNode', () => {
 
 describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTesting doc', () => {
   let doc: WorkspaceDoc;
-  let selectionStream: ReturnType<typeof pushable>;
+  let selectionStream: ReturnType<typeof pushable<SelectionChangedEvent>>;
   let surface: WorkspaceSurface;
 
   beforeEach(async () => {
@@ -238,7 +253,7 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
     useSceneStore.setState({ graph: doc.getPage(pageId)!.sceneGraph });
     useSelectionStore.setState(selectionState());
 
-    selectionStream = pushable();
+    selectionStream = pushable<SelectionChangedEvent>();
     const empty = pushable<never>();
     const events = {
       selectionChanged: (opts?: { signal?: AbortSignal }) =>
@@ -253,16 +268,150 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
         empty.iterable(opts?.signal),
     };
 
-    surface = {
-      // Only the scene + selection reads are needed by the plugin backend; the
-      // full `createWorkspaceReads` also pulls theme reads that touch `document`
-      // (unavailable in the node test env).
-      reads: { ...createSceneReads(doc), ...createSelectionReads() },
-      events,
-      transact: <T>(label: string, fn: (a: typeof actions) => Promise<T>) =>
-        doc.atomic(label, () => fn(actions)),
-    } as unknown as WorkspaceSurface;
+    const actual = createWorkspaceSurface(
+      doc,
+      presenceProvider,
+      new AbortController().signal,
+    );
+    surface = { ...actual, events: { ...actual.events, ...events } };
   });
+
+  it.each(['before hydration', 'during flush'] as const)(
+    'keeps plugin reads and writes on the acquired page when the active page changes %s',
+    async (when) => {
+      const { id: pageId, sceneGraph: graph } = doc.getPages()[0]!;
+      const frame = createTestNode('frame');
+      const rect = createTestNode('rect');
+      const text = createTestNode('text');
+      const removed = createTestNode('ellipse');
+      rect.components.fills = {
+        fills: [
+          {
+            paint: { type: 'program', programId: 'p', inputs: {} },
+            opacity: 1,
+            visible: true,
+            referenceId: 'program-fill',
+          },
+        ],
+      };
+      graph.addNode(frame);
+      graph.addNode(rect);
+      graph.addNode(text);
+      graph.addNode(removed);
+      const { setId } = (await createComponent({ nodeIds: [frame.id] })).data!;
+      const { defId } = (
+        await actions.addComponentProperty({
+          setId,
+          name: 'Title',
+          type: 'text',
+          defaultValue: 'Old',
+        })
+      ).data!;
+      const { instanceId } = (
+        await createInstance({
+          componentSetId: setId,
+          position: { x: 900, y: 0 },
+        })
+      ).data!;
+      const otherPageId = await doc.atomic('Add page', () =>
+        doc.addPage('Other'),
+      );
+      const otherGraph = doc.getPage(otherPageId)!.sceneGraph;
+      const switchPage = () => {
+        useActivePageStore.setState({ activePageId: otherPageId });
+        useSceneStore.setState({ graph: otherGraph });
+      };
+      const actual = createWorkspaceSurface(
+        doc,
+        presenceProvider,
+        new AbortController().signal,
+      );
+      const snapshot = vi.spyOn(actual.reads, 'snapshot');
+      const backend = createPluginBackend(
+        {
+          ...actual,
+          transact: (label, run) =>
+            actual.transact(label, (bound, reads) => {
+              if (when === 'before hydration') switchPage();
+              return run(
+                {
+                  ...bound,
+                  async insertNode(input) {
+                    const result = await bound.insertNode(input);
+                    if (when === 'during flush') switchPage();
+                    return result;
+                  },
+                },
+                reads,
+              );
+            }),
+        },
+        { doc },
+      );
+      const instance = nodeId(instanceId);
+      const container = nodeId('temporary-frame');
+      const child = nodeId(rect.id);
+      const undoCount = doc.undo.undoStackLength;
+      await expect(
+        backend.commit('Edit the acquired page', [
+          {
+            kind: 'create',
+            ref: container,
+            nodeKind: 'frame',
+            config: { name: 'Earlier edit' },
+          },
+          {
+            kind: 'set-component-property',
+            ref: instance,
+            defId,
+            value: 'New',
+          },
+          { kind: 'place-node', ref: child, parent: container },
+          {
+            kind: 'set-fills',
+            ref: child,
+            value: [{ type: 'solid', color: '#0000ff' }],
+          },
+          { kind: 'set-scalar', ref: child, prop: 'opacity', value: 0.5 },
+          { kind: 'set-text', ref: nodeId(text.id), characters: 'Updated' },
+          { kind: 'remove', ref: nodeId(removed.id) },
+        ]),
+      ).resolves.toEqual([
+        expect.objectContaining({ field: 'textStructure', ref: text.id }),
+      ]);
+      expect(snapshot).not.toHaveBeenCalled();
+      const edited = graph.getNode(rect.id);
+      expect(graph.getNode(edited!.parentId!)?.name).toBe('Earlier edit');
+      expect(edited?.components.fills?.fills).toEqual([
+        rect.components.fills.fills[0],
+        expect.objectContaining({
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+        }),
+      ]);
+      expect(edited?.components.appearance.opacity).toBe(0.5);
+      expect(graph.readTextBody(text.id)?.content).toEqual([
+        expect.objectContaining({
+          content: [{ type: 'text', text: 'Updated' }],
+        }),
+      ]);
+      expect(graph.getNode(removed.id)).toBeUndefined();
+      expect(await backend.hydrate([instance])).toEqual(new Map());
+      expect(otherGraph.getRootIds()).toHaveLength(0);
+      expect(doc.undo.undoStackLength).toBe(undoCount + 1);
+      expect(doc.undo.peekUndoLabel()).toBe('Edit the acquired page');
+
+      useActivePageStore.setState({ activePageId: pageId });
+      useSceneStore.setState({ graph });
+      const readTitle = async () =>
+        (await backend.getNodeRich(instance))?.componentProperties?.[defId]
+          ?.value;
+      expect(await readTitle()).toBe('New');
+      doc.undo.undo();
+      expect(await readTitle()).toBe('Old');
+      expect(graph.getNode(rect.id)?.parentId).toBeNull();
+      expect(graph.getNode(removed.id)).toBeDefined();
+    },
+  );
 
   it('the shipped real surface commits actual neutral plugin nodes and tokens under one batch origin', async () => {
     const lifetime = new AbortController();
@@ -478,6 +627,406 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
     });
   });
 
+  it('skips a property the instance lacks with a warning, and commits the rest of the action', async () => {
+    const pageId = doc.getPages()[0]!.id;
+    const graph = doc.getPage(pageId)!.sceneGraph;
+    const sizeAxis = variantAxisId('axis-size');
+    const frame = createTestNode('frame');
+    graph.addNode(frame);
+    const component = await createComponent({ nodeIds: [frame.id] });
+    const setId = component.data!.setId;
+    const smallId = component.data!.variantIds[0]!;
+    const largeId = (await addVariant({ setId })).data!.variantId;
+    await doc.atomic('size axis', () => {
+      graph.updateComponent(setId, 'componentSet', {
+        defaultVariantId: smallId,
+        variantAxes: [
+          {
+            id: sizeAxis,
+            name: 'Size',
+            values: ['Small', 'Large'],
+            defaultValue: 'Small',
+          },
+        ],
+      });
+      graph.updateComponent(smallId, 'componentVariant', {
+        coordinates: { [sizeAxis]: 'Small' },
+      });
+      graph.updateComponent(largeId, 'componentVariant', {
+        coordinates: { [sizeAxis]: 'Large' },
+      });
+    });
+    const instanceId = (
+      await createInstance({
+        componentSetId: setId,
+        position: { x: 900, y: 0 },
+      })
+    ).data!.instanceId;
+    useSelectionStore.setState(selectionState([instanceId]));
+    const baseUndo = doc.undo.undoStackLength;
+
+    let seen: Record<string, string> | undefined;
+    let shown: Record<string, string> | undefined;
+    const warnings: DegradeWarning[] = [];
+    await openPlugin(
+      {
+        main(api) {
+          const figma = api as FigmaSessionLike;
+          const node = figma.currentPage.selection[0] as unknown as {
+            name: string;
+            opacity: number;
+            variantProperties: Record<string, string>;
+            setProperties(values: Record<string, string>): void;
+          };
+          seen = node.variantProperties;
+          // One call mixing a property the component lacks with a valid one:
+          // nothing throws, the valid entry lands, the other is skipped.
+          node.setProperties({ Color: 'Red', [sizeAxis]: 'Large' });
+          shown = node.variantProperties;
+          node.name = 'Big button';
+          node.opacity = 0.5;
+          figma.createRectangle().name = 'Note';
+        },
+      },
+      'figma',
+      surface,
+      { doc, onDegrade: (warning) => warnings.push(warning) },
+    );
+
+    expect(seen).toEqual({ [sizeAxis]: 'Small' });
+    expect(shown).toEqual({ [sizeAxis]: 'Large' });
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        field: 'componentProperty',
+        reason: 'the component has no property "Color"',
+        host: 'crystal',
+      }),
+    ]);
+    // An instance's own edits are overrides: read the instance as it shows.
+    const instance = resolveSceneTarget({
+      pageId,
+      graph,
+      components: doc.componentIndex,
+      target: { kind: 'node', nodeId: instanceId },
+    })!.node;
+    expect(instance.components.instance!.variantId).toBe(largeId);
+    expect(instance.name).toBe('Big button');
+    expect(instance.components.appearance.opacity).toBe(0.5);
+    expect(
+      [...graph.getAllNodes().values()].some((n) => n.name === 'Note'),
+    ).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
+  });
+
+  it('keeps a valid staged property after a later invalid value and commits one undo entry', async () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const frame = createTestNode('frame');
+    const rect = createTestNode('rect');
+    graph.addNode(frame);
+    graph.addNode(rect);
+    const setId = (await createComponent({ nodeIds: [frame.id] })).data!.setId;
+    const title = (
+      await actions.addComponentProperty({
+        setId,
+        name: 'Title',
+        type: 'text',
+        defaultValue: 'Old',
+      })
+    ).data!.defId;
+    const instanceId = (
+      await createInstance({
+        componentSetId: setId,
+        position: { x: 900, y: 0 },
+      })
+    ).data!.instanceId;
+    const actual = createWorkspaceSurface(
+      doc,
+      presenceProvider,
+      new AbortController().signal,
+    );
+    const snapshot = vi.spyOn(actual.reads, 'snapshot');
+    useSelectionStore.setState(selectionState([instanceId, rect.id]));
+    const baseUndo = doc.undo.undoStackLength;
+    const warnings: DegradeWarning[] = [];
+
+    await openPlugin(
+      {
+        main(api) {
+          const figma = api as FigmaSessionLike;
+          const instance = figma.getNodeById(instanceId)!;
+          instance.setProperties({ [title]: 'New' });
+          instance.setProperties({ [title]: false, Unknown: 'Ignored' });
+          expect(instance.componentProperties[title]?.value).toBe('New');
+          figma.getNodeById(rect.id)!.setProperties({ [title]: 'Ignored' });
+          figma.createRectangle().name = 'Note';
+        },
+      },
+      'figma',
+      actual,
+      { doc, onDegrade: (warning) => warnings.push(warning) },
+    );
+
+    const backend = createPluginBackend(actual, { doc });
+    const readTitle = async () =>
+      (await backend.getNodeRich(nodeId(instanceId)))?.componentProperties?.[
+        title
+      ]?.value;
+    expect(warnings.map(({ from }) => from)).toEqual([
+      { defId: title, value: false },
+      { defId: 'Unknown', value: 'Ignored' },
+      { defId: title, value: 'Ignored' },
+    ]);
+    expect(snapshot).toHaveBeenCalledOnce();
+    expect(await readTitle()).toBe('New');
+    expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
+    doc.undo.undo();
+    expect(await readTitle()).toBe('Old');
+    expect(
+      [...graph.getAllNodes().values()].some(({ name }) => name === 'Note'),
+    ).toBe(false);
+    await expect(
+      createPluginBackend(actual).commit('Unbound property write', [
+        {
+          kind: 'set-component-property',
+          ref: nodeId(instanceId),
+          defId: title,
+          value: 'Unbound',
+        },
+      ]),
+    ).rejects.toThrow('Instance scene does not belong to the plugin workspace');
+    expect(await readTitle()).toBe('Old');
+  });
+
+  it('resolves existing RPC targets without taking a rich action snapshot', async () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const rect = createTestNode('rect');
+    rect.components.appearance.blendMode = 'linear-dodge';
+    graph.addNode(rect);
+    const actual = createWorkspaceSurface(
+      doc,
+      presenceProvider,
+      new AbortController().signal,
+    );
+    const snapshot = vi.spyOn(actual.reads, 'snapshot');
+    const artifact = {
+      pluginId: 'plugin.existing-node',
+    } as InstalledPluginArtifact;
+    const backend = createCrystalRpcBackend(
+      createPluginRpcDispatcher({
+        backend: createPluginBackend(actual, {
+          pluginId: artifact.pluginId,
+          doc,
+        }),
+        artifact,
+      }),
+    );
+    const ref = nodeId(rect.id);
+    expect((await backend.hydrate([ref])).get(ref)?.name).toBe(rect.name);
+
+    await expect(
+      backend.commit('Installed plugin action', [
+        { kind: 'set-scalar', ref, prop: 'name', value: 'Edited' },
+        { kind: 'set-scalar', ref, prop: 'blendMode', value: 'multiply' },
+        {
+          kind: 'set-component-property',
+          ref,
+          defId: 'Title',
+          value: 'Ignored',
+        },
+      ]),
+    ).resolves.toEqual([
+      expect.objectContaining({ field: 'componentProperty', ref }),
+    ]);
+
+    expect(graph.getNode(rect.id)?.name).toBe('Edited');
+    expect(graph.getNode(rect.id)?.components.appearance.blendMode).toBe(
+      'multiply',
+    );
+    expect(snapshot).not.toHaveBeenCalled();
+  });
+
+  it('keeps Crystal 1.0.0 RPC paint angles and applies CSS angles for the current SDK', async () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const legacy = createTestNode('rect');
+    const current = createTestNode('rect');
+    graph.addNode(legacy);
+    graph.addNode(current);
+    const artifact = {
+      pluginId: 'plugin.gradients',
+    } as InstalledPluginArtifact;
+    const dispatch = vi.fn(
+      createPluginRpcDispatcher({
+        backend: createPluginBackend(surface, {
+          pluginId: artifact.pluginId,
+          doc,
+        }),
+        artifact,
+      }),
+    );
+    const stops = [
+      { color: '#000000', position: 0 },
+      { color: '#ffffff', position: 1 },
+    ];
+    const nativeAngle = (id: string) => {
+      const paint = graph.getNode(id)?.components.fills?.fills[0]?.paint;
+      return paint?.type === 'linear-gradient' ? paint.angle : undefined;
+    };
+
+    // The guest at fb96bb468f sends neutral operations unchanged.
+    const legacyPaint = { type: 'linear-gradient', angle: 0, stops };
+    await expect(
+      dispatch('workspace.applyOperations', {
+        label: 'Legacy gradients',
+        operations: [
+          { kind: 'set-fills', ref: legacy.id, value: [legacyPaint] },
+          {
+            kind: 'create',
+            ref: 'legacy-gradient',
+            nodeKind: 'rect',
+            config: { name: 'Legacy gradient', fills: [legacyPaint] },
+          },
+        ],
+      }),
+    ).resolves.toEqual({ warnings: [] });
+    const created = [...graph.getAllNodes().values()].find(
+      (node) => node.name === 'Legacy gradient',
+    );
+    expect(created).toBeDefined();
+    expect(nativeAngle(created!.id)).toBe(0);
+    expect(nativeAngle(legacy.id)).toBe(0);
+
+    await expect(
+      createCrystalRpcBackend(dispatch).commit('CSS gradient', [
+        {
+          kind: 'set-fills',
+          ref: nodeId(current.id),
+          value: [linearGradient({ angle: 0, stops })],
+        },
+      ]),
+    ).resolves.toEqual([]);
+    expect(dispatch).toHaveBeenLastCalledWith('workspace.applyOperations', {
+      label: 'CSS gradient',
+      operations: [
+        {
+          kind: 'set-fills',
+          ref: current.id,
+          value: [{ type: 'linear-gradient', angle: -90, stops }],
+        },
+      ],
+    });
+    expect(nativeAngle(current.id)).toBe(-90);
+  });
+
+  it('rolls back earlier writes when an applicable component property action fails', async () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const frame = createTestNode('frame');
+    graph.addNode(frame);
+    const setId = (await createComponent({ nodeIds: [frame.id] })).data!.setId;
+    const { defId } = (
+      await actions.addComponentProperty({
+        setId,
+        name: 'Title',
+        type: 'text',
+        defaultValue: 'Old',
+      })
+    ).data!;
+    const { instanceId } = (
+      await createInstance({
+        componentSetId: setId,
+        position: { x: 900, y: 0 },
+      })
+    ).data!;
+    const actual = createWorkspaceSurface(
+      doc,
+      presenceProvider,
+      new AbortController().signal,
+    );
+    const newNodeName = 'Created in the failed action';
+    const hasNewNode = () =>
+      [...graph.getAllNodes().values()].some(
+        ({ name }) => name === newNodeName,
+      );
+    const setInstanceProperty = vi.fn<
+      WorkspaceSurface['actions']['setInstanceProperty']
+    >(async () => {
+      expect(hasNewNode()).toBe(true);
+      return {
+        ok: false,
+        error: { code: 'storage-failed', message: 'storage is offline' },
+      };
+    });
+    const backend = createPluginBackend(
+      {
+        ...actual,
+        transact: (label, run) =>
+          actual.transact(label, (bound, reads) =>
+            run({ ...bound, setInstanceProperty }, reads),
+          ),
+      },
+      { doc },
+    );
+    const undoCount = doc.undo.undoStackLength;
+    const ref = nodeId(instanceId);
+
+    await expect(
+      backend.commit('Installed plugin action', [
+        {
+          kind: 'create',
+          ref: nodeId('temporary-rectangle'),
+          nodeKind: 'rect',
+          config: { name: newNodeName },
+        },
+        { kind: 'set-component-property', ref, defId, value: 'New' },
+      ]),
+    ).rejects.toMatchObject({
+      rolledBack: true,
+      cause: expect.objectContaining({
+        message: expect.stringContaining('storage is offline'),
+      }),
+    });
+    expect(setInstanceProperty).toHaveBeenCalledWith({
+      instanceId,
+      defId,
+      value: 'New',
+    });
+    expect(hasNewNode()).toBe(false);
+    expect(doc.undo.undoStackLength).toBe(undoCount);
+  });
+
+  it.each(['linear-dodge', 'linear-burn'] as const)(
+    'starts a rich action alongside %s and refuses only its blend mode read',
+    async (blendMode) => {
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const ordinary = createTestNode('rect');
+      const native = createTestNode('rect');
+      native.components.appearance.blendMode = blendMode;
+      graph.addNode(ordinary);
+      graph.addNode(native);
+      useSelectionStore.setState(selectionState([ordinary.id]));
+
+      await openPlugin(
+        {
+          main(api) {
+            const penpot = api as PenpotSessionLike;
+            const selected = penpot.selection[0]!;
+            expect(selected.blendMode).toBe('normal');
+            const unsupported = penpot.currentPage!.getShapeById(native.id)!;
+            expect(() => unsupported.blendMode).toThrow(Unavailable);
+            selected.name = 'Edited';
+          },
+        },
+        'penpot',
+        surface,
+        { doc },
+      );
+
+      expect(graph.getNode(ordinary.id)?.name).toBe('Edited');
+      expect(graph.getNode(native.id)?.components.appearance.blendMode).toBe(
+        blendMode,
+      );
+    },
+  );
+
   it('keeps program fills it never showed the plugin when the plugin replaces fills', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
     const rect = createTestNode('rect');
@@ -641,16 +1190,19 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
         label: string,
         fn: Parameters<WorkspaceSurface['transact']>[1],
       ): Promise<T> =>
-        surface.transact(label, (workspaceActions) =>
-          fn({
-            ...workspaceActions,
-            insertNode: async (input) => {
-              const result = await workspaceActions.insertNode(input);
-              markStarted(); // mutation is staged inside WorkspaceDoc.atomic
-              await gate;
-              return result;
+        surface.transact(label, (workspaceActions, reads) =>
+          fn(
+            {
+              ...workspaceActions,
+              insertNode: async (input) => {
+                const result = await workspaceActions.insertNode(input);
+                markStarted(); // mutation is staged inside WorkspaceDoc.atomic
+                await gate;
+                return result;
+              },
             },
-          }),
+            reads,
+          ),
         ) as Promise<T>,
     } as WorkspaceSurface;
 
@@ -692,15 +1244,18 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
         label: string,
         fn: Parameters<WorkspaceSurface['transact']>[1],
       ): Promise<T> =>
-        surface.transact(label, (workspaceActions) =>
-          fn({
-            ...workspaceActions,
-            insertNode: async () => {
-              markStarted();
-              await gate;
-              throw hostFailure;
+        surface.transact(label, (workspaceActions, reads) =>
+          fn(
+            {
+              ...workspaceActions,
+              insertNode: async () => {
+                markStarted();
+                await gate;
+                throw hostFailure;
+              },
             },
-          }),
+            reads,
+          ),
         ) as Promise<T>,
     } as WorkspaceSurface;
 

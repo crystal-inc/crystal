@@ -5,8 +5,17 @@ export const resourceIdSchema = z
   .min(1)
   .max(256)
   .regex(/^[A-Za-z0-9_.:-]+$/);
-export const resourceNameSchema = z.string().trim().min(1).max(256);
-export const resourceDescriptionSchema = z.string().max(2000).nullable();
+export const RESOURCE_NAME_MAX_LENGTH = 256;
+export const RESOURCE_DESCRIPTION_MAX_LENGTH = 2000;
+export const resourceNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(RESOURCE_NAME_MAX_LENGTH);
+export const resourceDescriptionSchema = z
+  .string()
+  .max(RESOURCE_DESCRIPTION_MAX_LENGTH)
+  .nullable();
 export const resourceTimestampSchema = z
   .number()
   .int()

@@ -14,9 +14,12 @@ import {
  * Use `setTextContent` (without underscore) from external callers.
  * Exported for sibling ops to compose without re-entering an atomic.
  */
-export function _setTextContent(input: SetTextContentInput): OperationResult {
+export function _setTextContent(
+  input: SetTextContentInput,
+  context?: WorkspaceOperationContext,
+): OperationResult {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     if (
       !graph.getNode(input.nodeId)?.components.text ||
       !graph.editTextBody(input.nodeId, (body) => body.setPlainText(input.text))
@@ -52,7 +55,7 @@ export async function setTextContent(
   input: SetTextContentInput,
   context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -61,7 +64,7 @@ export async function setTextContent(
   return executeOperationAction(
     doc,
     'Set text',
-    () => _setTextContent(input),
+    () => _setTextContent(input, context),
     context,
   );
 }

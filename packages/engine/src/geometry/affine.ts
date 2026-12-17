@@ -315,7 +315,10 @@ export function nodeLocalAffine(node: BaseNode): Affine2D {
   return transformAffine(node.components.transform);
 }
 
-export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
+export function nodeWorldAffine(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  id: string,
+): Affine2D {
   let current = graph.getNode(id);
   if (!current) return IDENTITY_AFFINE;
 
@@ -332,6 +335,52 @@ export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
     current = current.parentId ? graph.getNode(current.parentId) : undefined;
   }
   return world;
+}
+
+/** Compose a stable read view root-to-leaf, as the renderer does, and reuse
+ * each resolved parent matrix for its children. The caller owns one query. */
+export function createNodeWorldAffineReader(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+): (id: string) => Affine2D {
+  const resolved = new Map<string, Affine2D>();
+  const place = (node: BaseNode, parent: Affine2D): Affine2D => {
+    const world = concatAffine(parent, nodeLocalAffine(node));
+    resolved.set(node.id, world);
+    return world;
+  };
+  return (id) => {
+    const cached = resolved.get(id);
+    if (cached) return cached;
+    const node = graph.getNode(id);
+    if (!node) return IDENTITY_AFFINE;
+    let parentId = node.parentId;
+    let world = parentId ? resolved.get(parentId) : IDENTITY_AFFINE;
+    if (world) return place(node, world);
+
+    // A named layer can be the first visit to its tree. Resolve its missing
+    // ancestors iteratively so deep scenes do not consume the call stack.
+    const trail = [node];
+    const visited = new Set([id]);
+    while (parentId) {
+      world = resolved.get(parentId);
+      if (world) break;
+      const parent = graph.getNode(parentId);
+      if (!parent) break;
+      if (visited.has(parent.id)) {
+        throw new Error(
+          `nodeWorldAffine('${id}'): cycle detected at node '${parent.id}'`,
+        );
+      }
+      visited.add(parent.id);
+      trail.push(parent);
+      parentId = parent.parentId;
+    }
+    world ??= IDENTITY_AFFINE;
+    for (let index = trail.length - 1; index >= 0; index--) {
+      world = place(trail[index]!, world);
+    }
+    return world;
+  };
 }
 
 export function mapAffinePoint(matrix: Affine2D, point: Point): Point {

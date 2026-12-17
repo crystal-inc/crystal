@@ -187,7 +187,10 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
       .poll(() => firstPage.element().getBoundingClientRect().width)
       .toBeCloseTo(fittedWidth / 1.25, 0);
     expect(centreOnPage()).toBeCloseTo(centreBeforeZoom, 1);
-    expect(pageGap()).toBeCloseTo((16 * fittedWidth) / 1.25 / 300, 0);
+    // The viewer places pages on whole pixels, so the gap is within 1 px.
+    expect(Math.abs(pageGap() - (16 * fittedWidth) / 1.25 / 300)).toBeLessThan(
+      1,
+    );
     await page
       .getByRole('button', { name: 'Fit document', exact: true })
       .click();

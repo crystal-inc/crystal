@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import { parse } from '@repo/crystal-format';
-import { buildRasterScene, sceneImageKeys } from '../src/rasterScene';
+import {
+  buildRasterScene,
+  sceneImageKeys,
+  paintedSceneNodes,
+  partitionRasterRoots,
+} from '../src/rasterScene';
 
 it('materializes only the selected frame instead of unrelated page roots and their resources', async () => {
   const parsed = parse(
@@ -32,6 +37,36 @@ it('materializes only the selected frame instead of unrelated page roots and the
   }
 });
 
+it('partitions named roots in order without losing a selected descendant', async () => {
+  const parsed = parse(
+    `<Crystal><Page id="p"><Frame id="parent" w={100} h={50}>
+    <Rect id="empty" w={0} h={0}/><Rect id="child" w={30} h={30}/>
+  </Frame><Rect id="other" w={0} h={0}/></Page></Crystal>`,
+    { mode: 'strict' },
+  );
+  const built = await buildRasterScene(parsed.doc, {
+    pageId: 'p',
+    rootIds: ['parent', 'child', 'other', 'empty'],
+    maxNodes: 4,
+  });
+  if (!built.ok) throw new Error(built.detail);
+  try {
+    expect(
+      partitionRasterRoots(built.scene.graph, [
+        'other',
+        'parent',
+        'empty',
+        'child',
+      ]),
+    ).toEqual({
+      paintedRoots: ['parent', 'child'],
+      unpaintedRoots: ['other', 'empty'],
+    });
+  } finally {
+    await built.scene.dispose();
+  }
+});
+
 it('lists an active override image for agent rendering and skips the removed layer', async () => {
   const overrides = ['photo', 'removed'].map((layer) => ({
     layerPath: [layer],
@@ -51,10 +86,12 @@ it('lists an active override image for agent rendering and skips the removed lay
   });
   if (!built.ok) throw new Error(built.detail);
   try {
-    expect(sceneImageKeys(built.scene.graph)).toEqual([
-      'image',
-      'photo-override',
-    ]);
+    expect(
+      sceneImageKeys(
+        built.scene.graph,
+        paintedSceneNodes(built.scene.graph, built.scene.roots),
+      ),
+    ).toEqual(['image', 'photo-override']);
   } finally {
     await built.scene.dispose();
   }

@@ -260,6 +260,56 @@ describe('agent dialect: printing d', () => {
     expect(print(fresh.doc, { agentSyntax: 'css' })).toBe(text);
   });
 
+  it("takes a fill / hug path's size from the source, not from its d bounds", () => {
+    const page = { ...emptyDocument(), pages: [{ id: 'p', name: 'Page' }] };
+    const doc = withNode(
+      withNode(page, {
+        id: 'row',
+        type: 'frame',
+        pageId: 'p',
+        parentId: null,
+        attrs: {
+          name: 'Row',
+          x: 0,
+          y: 0,
+          w: 40,
+          h: 30,
+          layout: 'row',
+          padding: 0,
+          gap: 0,
+        },
+        text: null,
+      }),
+      {
+        id: 'm',
+        type: 'path',
+        pageId: 'p',
+        parentId: 'row',
+        // The bounds of `M0 0L1 1` are 1 x 1: the layout, not the data, sizes this path.
+        attrs: {
+          name: 'Path',
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 30,
+          sizeH: 'fill',
+          subPaths: [{ closed: false, vertices: [v(0, 0), v(1, 1)] }],
+        },
+        text: null,
+      },
+    );
+    const text = print(doc, { agentSyntax: 'css' });
+    expect(agentLine(doc)).toContain(`h='fill'`);
+    const back = parse(text, {
+      mode: 'strict',
+      dialect: 'agent',
+      sourceDocuments: [doc],
+    });
+    expect(back.diagnostics).toEqual([]);
+    expect(back.doc.nodes.get('m')!.attrs).toMatchObject({ w: 12, h: 30 });
+    expect(documentEquals(back.doc, doc)).toBe(true);
+  });
+
   it('gives a changed geometry derived vertex types', () => {
     const doc = pathDoc({ subPaths: curved, stroke: [], fill: '#0A1F7A' });
     const moved = agentLine(doc).replace('M4 20L20 20', 'M4 20L20 21');

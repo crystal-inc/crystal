@@ -4,10 +4,7 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_PROGRAM, SECTION_BIT_FILLS,
-    UPSERT_CORE_SIZE,
+    BLEND_NORMAL, KIND_RECT, PAINT_PROGRAM, SECTION_BIT_FILLS,
 };
 use render_core::native_api::{
     BuiltTarget, HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost,
@@ -15,6 +12,7 @@ use render_core::native_api::{
 use render_core::platform::metal;
 use render_core::render::programs::REGISTER_PROGRAM_OK;
 use render_core::render::{ExportOutcome, NodeExportRequest, Viewport};
+use render_core::testing::delta::{core_bytes, delta, fills_section, upsert_record};
 
 const SIZE: i32 = 256;
 const PROGRAM: u32 = 9;
@@ -62,36 +60,15 @@ fn definition(wire_id: u32, source: &str) -> Vec<u8> {
 
 /// A bulk delta of one visible 40×40 rect (id 1) filled by program `PROGRAM`.
 fn program_rect_scene() -> Vec<u8> {
-    let mut fills = Vec::new();
-    fills.extend_from_slice(&1u16.to_le_bytes());
-    fills.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
-    fills.extend_from_slice(&1.0f32.to_le_bytes());
-    fills.push(PAINT_PROGRAM);
-    fills.extend_from_slice(&PROGRAM.to_le_bytes());
-    fills.extend_from_slice(&0u16.to_le_bytes());
-    fills.extend_from_slice(&0u16.to_le_bytes());
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&40.0f32.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&40.0f32.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&1u32.to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    bytes.extend_from_slice(&[OP_UPSERT, 0, 0, 0]);
-    bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
-    bytes.extend_from_slice(&core);
-    bytes.extend_from_slice(&fills);
-    bytes
+    // One program FILL item: the shared builders have no program paint.
+    let mut item = vec![1, BLEND_NORMAL, 0, 0];
+    item.extend_from_slice(&1.0f32.to_le_bytes());
+    item.push(PAINT_PROGRAM);
+    item.extend_from_slice(&PROGRAM.to_le_bytes());
+    item.extend_from_slice(&0u16.to_le_bytes());
+    item.extend_from_slice(&0u16.to_le_bytes());
+    let core = core_bytes(1, 0, KIND_RECT, 10.0, 10.0, 40.0, 40.0, SECTION_BIT_FILLS);
+    delta(true, &[upsert_record(&core, &fills_section(&[item]))])
 }
 
 /// Raw RGBA of node 1 at `time_s`, through the host: `(bytes, width, height)`.

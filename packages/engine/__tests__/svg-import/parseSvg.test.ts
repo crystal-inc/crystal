@@ -422,3 +422,53 @@ describe('parseSvg: the imported artwork scales with its frame', () => {
       });
   });
 });
+
+describe('parseSvg: drawn content and cropping to it', () => {
+  // A 10×20 rectangle with a 4-wide centred stroke, 30 units inside a padded box.
+  const PADDED = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -30 100 100">
+    <rect x="0" y="0" width="10" height="20" fill="#000" stroke="#000" stroke-width="4"/>
+    <g transform="translate(20 0)"><circle cx="5" cy="5" r="5" fill="#000"/></g>
+  </svg>`;
+  const layerBox = (layer: BaseNode | undefined) => {
+    const { x, y, width, height } = layer!.components.transform;
+    return { x, y, width, height };
+  };
+  const childrenOf = (node: BaseNode) =>
+    (node as { _children?: BaseNode[] })._children ?? [];
+
+  it('reports where the layers paint in the frame, strokes included', async () => {
+    const { contentBounds } = await parseSvg(PADDED);
+    // Stroke reach 2 around the rectangle (28..42 × 28..52); the circle ends at x 60.
+    expect(contentBounds!.x).toBeCloseTo(28, 3);
+    expect(contentBounds!.y).toBeCloseTo(28, 3);
+    expect(contentBounds!.width).toBeCloseTo(32, 3);
+    expect(contentBounds!.height).toBeCloseTo(24, 3);
+  });
+
+  it('reports no content for an SVG that draws nothing', async () => {
+    const { contentBounds } = await parseSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>`,
+    );
+    expect(contentBounds).toBeNull();
+  });
+
+  it('crops to a region of the intrinsic box at its own size, or scaled into the asked size', async () => {
+    const crop = (await parseSvg(PADDED)).contentBounds!;
+    const own = await parseSvg(PADDED, { crop });
+    expect(own.tree.components.transform.width).toBeCloseTo(32, 3);
+    expect(own.tree.components.transform.height).toBeCloseTo(24, 3);
+    expect(own.contentBounds!.x).toBeCloseTo(0, 3);
+    expect(own.contentBounds!.y).toBeCloseTo(0, 3);
+    expect(own.contentBounds!.width).toBeCloseTo(32, 3);
+
+    const doubled = await parseSvg(PADDED, {
+      crop,
+      size: { width: 64, height: 48 },
+    });
+    const rect = layerBox(childrenOf(doubled.tree)[0]);
+    expect(rect.x).toBeCloseTo(4, 3);
+    expect(rect.y).toBeCloseTo(4, 3);
+    expect(rect.width).toBeCloseTo(20, 3);
+    expect(rect.height).toBeCloseTo(40, 3);
+  });
+});

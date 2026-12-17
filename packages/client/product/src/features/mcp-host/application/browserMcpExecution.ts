@@ -3,7 +3,11 @@ import {
   BrowserInputSchema,
   type BrowserExecute,
 } from '@repo/api-contracts';
-import type { McpExecutionPort } from '@repo/api-contracts/mcp-host/relay';
+import {
+  buildMcpToolResult,
+  mcpImageContent,
+  type McpExecutionPort,
+} from '@repo/api-contracts/mcp-host/relay';
 import {
   parseToolInput,
   withEditorMcpTools,
@@ -21,21 +25,7 @@ export function createBrowserMcpTool(execute: BrowserExecute): EditorMcpTool {
         crypto.randomUUID(),
         context.signal,
       );
-      return {
-        structuredContent: result,
-        content: [
-          { type: 'text' as const, text: JSON.stringify(result) },
-          ...(image
-            ? [
-                {
-                  type: 'image' as const,
-                  mimeType: image.mediaType,
-                  data: image.base64,
-                },
-              ]
-            : []),
-        ],
-      };
+      return buildMcpToolResult(result, mcpImageContent(image ? [image] : []));
     },
   };
 }

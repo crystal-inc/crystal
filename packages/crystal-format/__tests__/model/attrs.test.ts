@@ -4,7 +4,13 @@ import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
 } from '@repo/engine/layout';
-import { createDefaultStroke, solidFill } from '@repo/paint';
+import { encodeNativeSceneSnapshot } from '@repo/engine/serialization';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createDefaultStroke,
+  solidFill,
+  type ColorStop,
+} from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
   ATTR_BY_NAME,
@@ -319,6 +325,50 @@ describe('attrsFromComponents', () => {
 });
 
 describe('componentsFromAttrs', () => {
+  it('normalises gradient stops so the parsed node passes the scene snapshot', () => {
+    const red = { r: 1, g: 0, b: 0, a: 1 };
+    const blue = { r: 0, g: 0, b: 1, a: 1 };
+    const gradient = {
+      type: 'linear-gradient',
+      angle: 0,
+      stops: [
+        { position: 1.5, color: blue },
+        { position: 0, color: red },
+      ],
+    };
+    const { components, diagnostics } = componentsFromAttrs(
+      'rect',
+      {
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        fill: [{ paint: gradient, opacity: 1, visible: true }],
+        stroke: [
+          {
+            ...createDefaultStroke(),
+            paint: gradient,
+          },
+        ],
+      } as never,
+      null,
+    );
+    expect(diagnostics).toEqual([]);
+    const fill = components.fills!.fills[0]!.paint;
+    const stroke = components.strokes!.strokes[0]!.paint;
+    for (const paint of [fill, stroke]) {
+      expect(paint.type).toBe('linear-gradient');
+      const stops = (paint as { stops: ColorStop[] }).stops;
+      expect(stops.map((stop) => stop.position)).toEqual([0, 1]);
+      expect(stops.map((stop) => stop.color)).toEqual([red, blue]);
+      expect(stops.every((stop) => stop.id.length > 0)).toBe(true);
+    }
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect', components);
+    graph.addNode(node);
+    expect(() => encodeNativeSceneSnapshot(graph, [node.id])).not.toThrow();
+  });
+
   it('round-trips through attrsFromComponents for a decorated rect', () => {
     // g: 0.5 does not survive the 8-bit hex shorthand exactly (0.5 * 255 =
     // 127.5), so this also exercises the JSON-array fallback: comparing

@@ -1,6 +1,7 @@
 import { withStagedRoots } from '../../core/arrivalStaging/snapExclusions';
 import { withoutStaged } from '../../core/arrivalStaging/withoutStaged';
 import { holdsStaged } from '../../core/arrivalStaging/holdsStaged';
+import { transportParentOffset } from '../../core/effectiveTransform';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { LinearSegmentEndpointInteraction } from './LinearSegmentEndpointInteraction';
 import type { CursorManager } from '../../systems/CursorManager';
@@ -11,7 +12,6 @@ import {
   rotationControlScreenPoint,
 } from '../helpers/chromeHitTest';
 import {
-  getParentWorldOffset,
   boundsFromPoints,
   resizeNodeGeometry,
   type NodeGeometryResize,
@@ -96,8 +96,11 @@ import {
 } from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
-import { measureDevWork, normalizeCanvasModifiers } from '@repo/shared';
-import { isModifierKeyEvent } from '../../shortcuts/matching';
+import {
+  isModifierKeyEvent,
+  measureDevWork,
+  normalizeCanvasModifiers,
+} from '@repo/shared';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
 import { rotateSelectionScopes } from './rotateSelectionScopes';
@@ -1444,10 +1447,7 @@ export class TransformInteraction implements CanvasInteraction {
 
       const canonicalGraph = this.context.state.getGraph();
       const canonicalNode = canonicalGraph.getNode(id) ?? node;
-      const offset = getParentWorldOffset(
-        canonicalGraph,
-        canonicalNode.parentId,
-      );
+      const offset = transportParentOffset(canonicalGraph, id);
 
       // Base: committed LOCAL fields, with x/y lifted only into their reversible
       // transport slots and rotation lifted into its world-delta slot.

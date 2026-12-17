@@ -10,11 +10,6 @@ import { useWindowEvent } from '@repo/shared/react';
 import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  moveNodePreservingWorldPosition,
-  maybeAbsorbAfterPlace,
-  pruneEmptyAncestors,
-} from '@repo/engine/operations';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
@@ -25,6 +20,7 @@ import {
   setEscapeLock,
   setEnterLock,
 } from '@/features/editor/core/operations/locks';
+import { _moveNode } from '@/features/editor/core/operations/moveNode';
 import { _moveSelection } from '@/features/editor/core/operations/moveSelection';
 import {
   LayerDragController,
@@ -35,10 +31,7 @@ import {
   layerDropIndex,
 } from '@/features/editor/core/utils/layerDropIndex';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import {
-  materializeSceneGeometry,
-  type SceneGeometryProjection,
-} from '@repo/renderer';
+import type { SceneGeometryProjection } from '@repo/renderer';
 
 type SetCollapsedKeys = (
   fn: (prev: Set<SceneTargetKey>) => Set<SceneTargetKey>,
@@ -61,111 +54,75 @@ function resolveMultiSelectionIds(
   return [sourceId];
 }
 
-function applySingleIntent(
+/**
+ * Single-row drop: resolve the Layers intent to a parent and slot, then run
+ * the canonical `_moveNode` (guard, position-preserving reparent, follow-ups)
+ * inside the caller's `Move layer` action. Only panel state stays here: the
+ * expanded row and the per-user frame locks.
+ */
+async function applySingleIntent(
   sourceId: string,
   intent: NonNullable<DropIntent>,
   setCollapsedKeys: SetCollapsedKeys,
   graph: SceneGraph,
   ports: CanvasViewStatePorts,
   projection?: SceneGeometryProjection,
-): void {
+): Promise<void> {
   const oldParentId = graph.getNode(sourceId)?.parentId ?? null;
-  const affectedIds = new Set<string>([sourceId]);
-  for (const start of [
-    oldParentId,
-    intent.type === 'into' ? intent.frameId : intent.newParentId,
-  ]) {
-    let currentId = start;
-    while (currentId !== null) {
-      affectedIds.add(currentId);
-      currentId = graph.getNode(currentId)?.parentId ?? null;
-    }
+  let newParentId: string | null;
+  let index: number;
+  if (intent.type === 'into') {
+    newParentId = intent.frameId;
+    index = graph.getChildIds(intent.frameId).length;
+  } else {
+    newParentId = intent.newParentId;
+    const siblings = graph.getChildIds(intent.newParentId ?? null);
+    const insertIdx = layerDropIndex(siblings, intent.type, intent.targetId);
+    if (insertIdx === null) return;
+    if (isLayerDropNoOp(siblings, sourceId, insertIdx)) return;
+    index = insertIdx;
   }
 
-  switch (intent.type) {
-    case 'into': {
-      const frame = graph.getNode(intent.frameId);
-      if (!frame) return;
-      const source = graph.getNode(sourceId);
-      if (!source) return;
-      if (!canAcceptChildInGraph(graph, frame, source)) return;
-      const childrenIds = graph.getChildIds(intent.frameId);
-      moveNodePreservingWorldPosition(
-        graph,
-        sourceId,
-        intent.frameId,
-        childrenIds.length,
-      );
-      maybeAbsorbAfterPlace(graph, sourceId);
-      setCollapsedKeys((prev) => {
-        const n = new Set(prev);
-        n.delete(sceneTargetKey(nodeSceneTarget(intent.frameId)));
-        return n;
-      });
-      break;
-    }
-    case 'before':
-    case 'after': {
-      const newParent =
-        intent.newParentId != null ? graph.getNode(intent.newParentId) : null;
-      const source = graph.getNode(sourceId);
-      if (!source) return;
-      if (newParent != null && !canAcceptChildInGraph(graph, newParent, source))
-        return;
-
-      const siblings = graph.getChildIds(intent.newParentId ?? null);
-      const insertIdx = layerDropIndex(siblings, intent.type, intent.targetId);
-      if (insertIdx === null) return;
-      if (isLayerDropNoOp(siblings, sourceId, insertIdx)) return;
-
-      moveNodePreservingWorldPosition(
-        graph,
-        sourceId,
-        intent.newParentId,
-        insertIdx,
-      );
-      maybeAbsorbAfterPlace(graph, sourceId);
-      break;
-    }
-  }
-
-  const newParentId =
-    intent.type === 'into' ? intent.frameId : intent.newParentId;
-
-  // Reparented OUT of its old container: prune it if it can't exist empty
-  // (a group), cascading up. Runs inside the caller's `runWorkspaceAction('Move
-  // layer')` so the move + prune are one undo step.
-  if (newParentId !== oldParentId) {
-    pruneEmptyAncestors(graph, oldParentId);
-  }
-  materializeSceneGeometry(
+  const result = await _moveNode(
+    { nodeId: sourceId as NodeId, newParentId, index },
     graph,
-    [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
     projection,
   );
+  if (!result.ok) return;
 
-  if (
-    oldParentId &&
-    graph.getNode(oldParentId)?.type === 'frame' &&
-    newParentId !== oldParentId
-  ) {
-    // Frame locks are per-user SESSION state (not the document), so setEscapeLock
-    // opens no workspace action. It writes the lock store directly and is safe
-    // to fire-and-forget from inside this move action.
+  if (intent.type === 'into') {
+    setCollapsedKeys((prev) => {
+      const n = new Set(prev);
+      n.delete(sceneTargetKey(nodeSceneTarget(intent.frameId)));
+      return n;
+    });
+  }
+  applyFrameLocks(sourceId, oldParentId, newParentId, graph, ports);
+}
+
+/**
+ * Frame locks are per-user SESSION state (not the document), so they open no
+ * workspace action: they write the lock store directly and are safe to fire
+ * from inside the move action.
+ */
+function applyFrameLocks(
+  nodeId: string,
+  oldParentId: string | null,
+  newParentId: string | null,
+  graph: SceneGraph,
+  ports: CanvasViewStatePorts,
+): void {
+  if (newParentId === oldParentId) return;
+  if (oldParentId && graph.getNode(oldParentId)?.type === 'frame') {
     setEscapeLock(
-      { nodeId: sourceId, parentId: oldParentId },
+      { nodeId, parentId: oldParentId },
       graph,
       ports.locks.getState(),
     );
   }
-
-  if (
-    newParentId &&
-    graph.getNode(newParentId)?.type === 'frame' &&
-    newParentId !== oldParentId
-  ) {
+  if (newParentId && graph.getNode(newParentId)?.type === 'frame') {
     setEnterLock(
-      { nodeId: sourceId, parentId: newParentId },
+      { nodeId, parentId: newParentId },
       graph,
       ports.locks.getState(),
     );
@@ -246,28 +203,7 @@ async function applyMultiIntent(
 
   // Frame escape/enter locks: apply for every moved node (mirrors single-drag).
   for (const [id, oldParentId] of oldParents) {
-    if (
-      oldParentId &&
-      graph.getNode(oldParentId)?.type === 'frame' &&
-      targetParentId !== oldParentId
-    ) {
-      setEscapeLock(
-        { nodeId: id, parentId: oldParentId },
-        graph,
-        ports.locks.getState(),
-      );
-    }
-    if (
-      targetParentId &&
-      graph.getNode(targetParentId)?.type === 'frame' &&
-      targetParentId !== oldParentId
-    ) {
-      setEnterLock(
-        { nodeId: id, parentId: targetParentId },
-        graph,
-        ports.locks.getState(),
-      );
-    }
+    applyFrameLocks(id, oldParentId, targetParentId, graph, ports);
   }
 }
 
@@ -303,7 +239,7 @@ function applyIntent(
     submitWorkspaceAction(
       doc,
       'Move layer',
-      () => {
+      () =>
         applySingleIntent(
           sourceId,
           intent,
@@ -311,8 +247,7 @@ function applyIntent(
           graph,
           ports,
           projection,
-        );
-      },
+        ),
       () => selection,
     ).catch((err) => console.error('Failed to move layer', err));
   }

@@ -56,8 +56,6 @@ export function convertEffects(
 
     // Per-effect blend mode (Figma's DropShadowEffect/InnerShadowEffect.blendMode).
     // Only set a non-default: omitted means the renderer's 'normal' (SrcOver).
-    // convertBlendMode surfaces a warning for anything with no engine equivalent
-    // (e.g. LINEAR_BURN) instead of dropping it silently.
     const blendMode = convertBlendMode(e.blendMode, push);
     if (blendMode !== 'normal') effect.blendMode = blendMode;
 

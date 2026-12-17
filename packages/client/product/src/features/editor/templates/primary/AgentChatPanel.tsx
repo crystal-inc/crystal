@@ -24,7 +24,6 @@ import {
   useAgentLocalFile,
   type AgentFileReference,
 } from '@/features/agent/queries/useAgentLocalFile';
-import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import {
   WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_PANE_INSET,
@@ -32,11 +31,12 @@ import {
 import { AGENTS_CHAT_ATTRIBUTE } from './useChatComposerShortcut';
 
 const CHAT_COLUMN_STYLE = {
-  background: PANE_TRAY_FILL,
-  '--chat-drop-radius': `${WORK_SURFACE_CORNER_RADIUS}px`,
-  '--chat-drop-inset': `${WORK_SURFACE_PANE_INSET}px`,
+  // The canvas already leaves one pane inset between itself and the chat.
+  marginBlock: WORK_SURFACE_PANE_INSET,
+  marginRight: WORK_SURFACE_PANE_INSET,
+  borderRadius: WORK_SURFACE_CORNER_RADIUS,
+  boxShadow: 'var(--app-split-pane-shadow)',
   '--app-prompt-tray-bg': 'var(--app-shell-bg)',
-  '--app-prompt-card-shadow': 'var(--app-raised-shadow)',
 } as CSSProperties;
 
 function LookImage({
@@ -182,7 +182,7 @@ export function AgentChatPanel({
       aria-label='AI conversation'
       {...{ [AGENTS_CHAT_ATTRIBUTE]: '' }}
       data-chat-file-drop-active={drop.active ? '' : undefined}
-      className='relative flex min-h-0 min-w-0 flex-1 flex-col'
+      className='relative flex min-h-0 min-w-0 flex-1 flex-col bg-app-surface dark:bg-app-control'
       style={CHAT_COLUMN_STYLE}
       {...drop.handlers}
     >

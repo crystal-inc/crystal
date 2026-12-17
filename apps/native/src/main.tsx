@@ -60,6 +60,7 @@ async function startNativeApp(): Promise<void> {
     enableMixedFilePicker: platform === 'macos',
     enableFileClipboard: platform === 'macos',
     enableColorSampling: platform === 'macos',
+    enablePreviewRuntimes: platform === 'macos',
     enableNativeDiagnostics: platform === 'macos',
     enableCameraPresentation: platform === 'macos',
     // A packaged macOS release installs its own updates; the product tells

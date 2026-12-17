@@ -117,10 +117,7 @@ describe('TokenSections', () => {
     expect(onCreate).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: 'spacing', prefix: null }),
     );
-    await user.click(screen.getByRole('button', { name: 'Add token type' }));
-    expect(onCreate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: null, prefix: null }),
-    );
+    expect(screen.queryByRole('button', { name: 'Add token type' })).toBeNull();
 
     expect(screen.getByText('brand', { selector: 'span' })).toBeTruthy();
     const add = screen.getByRole('button', { name: 'Add token in brand' });

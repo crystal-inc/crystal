@@ -5,17 +5,18 @@ import {
   useDocxEditor,
   type ParsedDocxDocument,
 } from '@extend-ai/react-docx';
-import wasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url';
+import parser from '@extend-ai/react-docx/docx_wasm_bg.wasm?preview-runtime';
 import {
   DocumentSurface,
   FailedPreview,
+  LoadingPreview,
+  PreviewLoadingStatus,
   type DocumentRendererProps,
 } from '../DocumentSurface';
 import { usePreviewBytes } from '../queries/usePreviewBytes';
 import { usePreviewDocument } from '../queries/filePreviewCache';
 import { docxImportOptions } from './docx/docxImportOptions';
-
-setWasmSource(wasmUrl);
+import { preparePreviewRuntime } from './office/preparePreviewRuntime';
 
 function ReadyDocx({
   document,
@@ -32,11 +33,7 @@ function ReadyDocx({
         editor={editor}
         mode='read-only'
         deferInitialPaginationPaint
-        loadingState={
-          <p role='status' className='p-4'>
-            Loading preview…
-          </p>
-        }
+        loadingState={<PreviewLoadingStatus />}
         zoom={100}
         pageBackgroundColor='#fff'
         pageGapBackgroundColor='transparent'
@@ -55,23 +52,21 @@ export default function DocxDocument(props: DocumentRendererProps) {
   const parsed = usePreviewDocument(
     props.src,
     bytes.snapshot,
-    (buffer, signal) =>
-      parseDocxForViewer(buffer, {
+    async (buffer, signal) => {
+      await preparePreviewRuntime(parser, setWasmSource);
+      return parseDocxForViewer(buffer, {
         ...docxImportOptions,
         signal,
         // The mounted editor owns font resources and releases them on close.
         loadEmbeddedFonts: false,
-      }),
+      });
+    },
   );
   if (bytes.isError || parsed.isError)
     return <FailedPreview {...props} error={bytes.error ?? parsed.error} />;
   return bytes.data && parsed.data ? (
     <ReadyDocx {...props} document={parsed.data.document} />
   ) : (
-    <DocumentSurface onClose={props.onClose}>
-      <p role='status' className='p-4'>
-        Loading preview…
-      </p>
-    </DocumentSurface>
+    <LoadingPreview onClose={props.onClose} />
   );
 }

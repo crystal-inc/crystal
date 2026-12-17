@@ -14,102 +14,13 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo, Surface,
-};
-
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-    RECORD_TAG_V2_SIZE, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    HEADER_FLAG_BULK, KIND_RECT, RECORD_TAG_V2_SIZE, SECTION_BIT_FILLS,
 };
-use render_core::render::{Clock, RenderState, Viewport};
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
-fn make_metal(w: i32, h: i32) -> Option<(gpu::DirectContext, Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn core_bytes(
-    id: u32,
-    parent: u32,
-    kind: u8,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    mask: u16,
-) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core
-}
-
-fn fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(1); // visible
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]); // pad
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
+use render_core::platform::metal::offscreen_pair;
+use render_core::render::InstantClock;
+use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
 
 /// A bogus record tag: op byte 99 (not UPSERT/REMOVE/REORDER), zero-length body.
 fn write_bogus_op(buf: &mut Vec<u8>) {
@@ -119,26 +30,16 @@ fn write_bogus_op(buf: &mut Vec<u8>) {
     debug_assert_eq!(RECORD_TAG_V2_SIZE, 8);
 }
 
-fn header(count: u32, bulk: bool) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    let flags: u16 = if bulk { HEADER_FLAG_BULK } else { 0 };
-    buf.extend_from_slice(&flags.to_le_bytes());
-    buf
-}
-
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
 
 /// A single RED rect at (40,40)-(160,160), id=1, as a BULK buffer.
 fn red_rect_bulk() -> Vec<u8> {
-    let mut buf = header(1, true);
+    let mut buf = header(1, HEADER_FLAG_BULK);
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, 40.0, 40.0, 120.0, 120.0, SECTION_BIT_FILLS),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     buf
 }
@@ -146,11 +47,11 @@ fn red_rect_bulk() -> Vec<u8> {
 /// The SAME red rect (id=1) PLUS a BLUE rect (id=2) at (300,40)-(420,160): a
 /// complete, well-formed BULK buffer (the eventual recovery step).
 fn red_and_blue_bulk() -> Vec<u8> {
-    let mut buf = header(2, true);
+    let mut buf = header(2, HEADER_FLAG_BULK);
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, 40.0, 40.0, 120.0, 120.0, SECTION_BIT_FILLS),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     write_upsert(
         &mut buf,
@@ -164,7 +65,7 @@ fn red_and_blue_bulk() -> Vec<u8> {
             120.0,
             SECTION_BIT_FILLS,
         ),
-        &fills_section(BLUE),
+        &solid_fills(BLUE),
     );
     buf
 }
@@ -176,7 +77,7 @@ fn red_and_blue_bulk() -> Vec<u8> {
 /// for it (the early `?` in `apply_scene_edit` short-circuits before the
 /// grid-touching code even sees `applied.upserted`).
 fn malformed_incremental_upserts_blue_then_bogus_op() -> Vec<u8> {
-    let mut buf = header(2, false);
+    let mut buf = header(2, 0);
     write_upsert(
         &mut buf,
         &core_bytes(
@@ -189,7 +90,7 @@ fn malformed_incremental_upserts_blue_then_bogus_op() -> Vec<u8> {
             120.0,
             SECTION_BIT_FILLS,
         ),
-        &fills_section(BLUE),
+        &solid_fills(BLUE),
     );
     write_bogus_op(&mut buf);
     buf
@@ -208,9 +109,7 @@ fn bad_version_bulk() -> Vec<u8> {
 }
 
 fn render_once(state: &mut RenderState) {
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock); // generous budget → a Full frame
 }
 
@@ -224,7 +123,7 @@ fn is_blue(px: [u8; 4]) -> bool {
 const SURFACE: i32 = 512;
 
 fn make_state() -> Option<RenderState> {
-    let (ctx, screen) = make_metal(SURFACE, SURFACE)?;
+    let (ctx, screen) = offscreen_pair(SURFACE, SURFACE)?;
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,

@@ -26,8 +26,43 @@ export const DEFAULT_FONT_STYLE = 'normal' as const;
  */
 export const DEFAULT_ITALIC = DEFAULT_FONT_STYLE === ('italic' as string);
 
+interface LeafFontTuple {
+  family: string;
+  weight: number;
+  italic: boolean;
+}
+
+export function createDefaultLeafFontTuple(): LeafFontTuple {
+  return {
+    family: DEFAULT_FONT_FAMILY,
+    weight: DEFAULT_FONT_WEIGHT,
+    italic: DEFAULT_ITALIC,
+  };
+}
+
 /** A PM mark as it appears in the scanner's parsed doc JSON. */
 type FontMark = { type: string; attrs?: Record<string, unknown> };
+
+/** Apply a font mark while its caller walks all the marks on a text run. */
+export function applyLeafFontMark(
+  font: LeafFontTuple,
+  type: unknown,
+  value: unknown,
+): boolean {
+  switch (type) {
+    case 'fontFamily':
+      if (typeof value === 'string' && value.length > 0) font.family = value;
+      return true;
+    case 'fontWeight':
+      if (typeof value === 'number') font.weight = value;
+      return true;
+    case 'fontStyle':
+      if (typeof value === 'string') font.italic = value === 'italic';
+      return true;
+    default:
+      return false;
+  }
+}
 
 /**
  * Resolve a text leaf's `(family, weight, italic)` from its PM marks, falling
@@ -39,23 +74,13 @@ export function resolveLeafFontTuple(
   inheritedFamily: string,
   inheritedWeight: number,
   inheritedItalic: boolean,
-): { family: string; weight: number; italic: boolean } {
-  let family = inheritedFamily;
-  let weight = inheritedWeight;
-  let italic = inheritedItalic;
-  for (const mark of marks ?? []) {
-    const value = mark.attrs?.value;
-    if (
-      mark.type === 'fontFamily' &&
-      typeof value === 'string' &&
-      value.length > 0
-    ) {
-      family = value;
-    } else if (mark.type === 'fontWeight' && typeof value === 'number') {
-      weight = value;
-    } else if (mark.type === 'fontStyle' && typeof value === 'string') {
-      italic = value === 'italic';
-    }
-  }
-  return { family, weight, italic };
+): LeafFontTuple {
+  const font = {
+    family: inheritedFamily,
+    weight: inheritedWeight,
+    italic: inheritedItalic,
+  };
+  for (const mark of marks ?? [])
+    applyLeafFontMark(font, mark.type, mark.attrs?.value);
+  return font;
 }

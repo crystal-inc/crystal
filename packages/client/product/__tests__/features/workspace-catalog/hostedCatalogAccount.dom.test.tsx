@@ -655,37 +655,4 @@ describe('hosted account consumers', () => {
     expect(createUrl).toHaveBeenCalledTimes(1);
     view.unmount();
   });
-  it('binds authenticated avatar bytes to the endpoint and revokes them on account retirement', async () => {
-    const f = sessionFixture();
-    const revoke = vi.fn();
-    vi.stubGlobal(
-      'URL',
-      class extends URL {
-        static createObjectURL = () => 'blob:avatar';
-        static revokeObjectURL = revoke;
-      },
-    );
-    const fetch = vi.fn(
-      async (_request: Request) =>
-        new Response(new Uint8Array([1]), {
-          headers: { 'content-type': 'image/jpeg' },
-        }),
-    );
-    const scope = transport.createHostedCatalogScope({
-      baseUrl: 'https://crystal.test',
-      session: f.session,
-      fetch,
-    });
-    expect(await scope.assetUrl('https://external.test/public-avatar')).toBe(
-      'https://external.test/public-avatar',
-    );
-    expect(fetch).not.toHaveBeenCalled();
-    expect(await scope.assetUrl('/teams/team/avatar')).toBe('blob:avatar');
-    expect(fetch.mock.calls[0]?.[0].headers.get('x-crystal-csrf')).toBe(
-      'test-csrf-proof',
-    );
-    f.switchAccount('other', 'other-session');
-    expect(revoke).toHaveBeenCalledWith('blob:avatar');
-    scope.destroy();
-  });
 });

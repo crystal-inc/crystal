@@ -149,15 +149,11 @@ function createdItems(transaction: Y.Transaction): Y.Item[] {
 }
 
 /**
- * Watch the Yjs world for the two `Y.UndoManager` defects the history
- * manager deliberately does not share:
- *
- * 1. A peer wrote into an entity this document had removed, and undo later
- *    restored that entity: Yjs refuses to restore every key the peer touched,
- *    leaving the entity without them (a node without `transform:x`).
- * 2. Undo restored a key of an entity removed in the same entry, anchoring the
- *    restored value to the old incarnation: the update does not converge;
- *    every peer, this one included after the next sync, loses the value.
+ * Watch the Yjs world for the `Y.UndoManager` defect the history manager
+ * deliberately does not share: a peer wrote into an entity this document had
+ * removed, and undo later restored that entity: Yjs refuses to restore every
+ * key the peer touched, leaving the entity without them (a node without
+ * `transform:x`).
  */
 function watchYjsDefects(world: World): void {
   const tainted = new Set<Y.Item>();
@@ -172,14 +168,6 @@ function watchYjsDefects(world: World): void {
         !Y.isDeleted(transaction.deleteSet, parent.id)
       )
         tainted.add(parent);
-      if (
-        fromUndo &&
-        item.parentSub !== null &&
-        item.left !== null &&
-        item.left.parent !== item.parent
-      )
-        world.yjsDefect.current ??=
-          'undo anchored a value to a removed incarnation';
     }
     if (fromUndo)
       for (const item of tainted)
@@ -571,7 +559,9 @@ export async function runInBoth(
       oracle.lastAction.top !== null &&
       oracle.lastAction.popped === oracle.lastAction.top;
     ruleDifference = differs(predictions, undone, oracle.target);
-    oracleSkipped = !undone && oracle.lastAction?.popped != null;
+    // Skipped: it dropped its top item, whether it reached an older one or,
+    // with none left that changes anything, emptied its stack.
+    oracleSkipped = !undone && oracle.lastAction?.top != null;
   }
   await deterministic(seed, () => runAction(history, action));
   // A dead entry a write outside history replaced is consumed as its own step

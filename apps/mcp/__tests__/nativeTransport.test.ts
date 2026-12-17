@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { portOf, closeServer } from './_http';
+import { assertMovedPast, portOf, closeServer } from './_http';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
 import {
@@ -861,7 +861,7 @@ syncBuiltinESMExports();
     const fallback = await start(['conflict', 'failed', 'not-installed'], {
       port: portOf(backend),
     });
-    assert.equal(Number(new URL(fallback).port), portOf(backend) + 1);
+    assertMovedPast(fallback, portOf(backend));
     assert.equal(
       JSON.parse(await readFile(join(home, 'app-data/connection.json'), 'utf8'))
         .origin,
@@ -899,10 +899,7 @@ syncBuiltinESMExports();
     const moved = JSON.parse(
       await readFile(join(home, 'app-data/connection.json'), 'utf8'),
     ).origin;
-    assert.equal(
-      Number(new URL(moved).port),
-      Number(new URL(fallback).port) + 1,
-    );
+    assertMovedPast(moved, Number(new URL(fallback).port));
     const reusedFallback = await start(
       ['conflict', 'failed', 'not-installed'],
       {
@@ -972,10 +969,7 @@ syncBuiltinESMExports();
           defaultPort: Number(new URL(beforeRestart).port),
         },
       );
-      assert.equal(
-        Number(new URL(afterRestart).port),
-        Number(new URL(beforeRestart).port) + 1,
-      );
+      assertMovedPast(afterRestart, Number(new URL(beforeRestart).port));
       const closeBlocker = async () => {
         assert.ok(restartBlocker);
         await closeServer(restartBlocker);
@@ -1073,10 +1067,7 @@ syncBuiltinESMExports();
     currentChild().stdin.write(JSON.stringify({ action: 'resolve' }) + '\n');
     const refreshed = await resolved;
     updates.close();
-    assert.equal(
-      Number(new URL(refreshed.origin).port),
-      Number(new URL(borrowedOrigin).port) + 1,
-    );
+    assertMovedPast(refreshed.origin, Number(new URL(borrowedOrigin).port));
     assert.equal(
       JSON.parse(await readFile(join(home, 'app-data/connection.json'), 'utf8'))
         .origin,

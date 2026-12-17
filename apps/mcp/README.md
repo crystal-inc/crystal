@@ -267,6 +267,15 @@ What may be read:
 An op that already carries `files`, and every other call, passes through
 unchanged.
 
+An op this connection cannot read (no such file, outside the roots, not an
+asset, a failed download, past the call's budget) does not sink the edit when
+the tools take it: the op travels with `unread` (why, in a sentence that says
+what to do) instead of `files`, and the tools skip that op and the ops built on
+it, listing it in the result, while the rest lands. Whether they take it is read
+from the `edit` schema the agent was last shown (`unread` declared on the asset
+op); tools from before it get the old answer, the whole call refused with the
+same reason. The folder rule itself is unchanged.
+
 ## Private agent-turn shim
 
 The built-in AI panel uses a separate private stdio shim bundled with the Local

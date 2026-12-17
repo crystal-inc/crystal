@@ -29,21 +29,24 @@
 //! `first_frame_ms` / `first_frames_max_ms` line reports the spike.
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use std::time::Instant;
 
 use objc2::rc::Retained;
 use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
 use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
+    gpu::{self, mtl},
     surfaces, AlphaType, ColorType, EncodedImageFormat, ImageInfo,
 };
 
 use render_core::delta::generated_layout_v2::*;
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, FrameType, RenderState, Viewport};
+use render_core::platform::metal::layer_screen_surface;
+use render_core::render::InstantClock;
+use render_core::render::{FrameType, RenderState, Viewport};
+use render_core::testing::delta::{
+    fill_image_bytes, fills_section, header, image_section, solid_fills, solid_text_section,
+    write_upsert, CoreSpec,
+};
 
 const SURFACE_W: i32 = 2880;
 const SURFACE_H: i32 = 1800;
@@ -54,15 +57,7 @@ const ASSET_W: u32 = 960;
 const ASSET_H: u32 = 640;
 const BUDGET_MS: f64 = 16.0;
 
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
+/// A CORE block carrying `flags` (visibility, clip content).
 #[allow(clippy::too_many_arguments)]
 fn core(
     id: u32,
@@ -74,34 +69,14 @@ fn core(
     h: f32,
     mask: u16,
     flags: u8,
-) -> Vec<u8> {
-    let mut c = vec![0u8; UPSERT_CORE_SIZE];
-    c[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    c[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    c[OFFSET_KIND] = kind;
-    c[OFFSET_FLAGS] = flags;
-    c[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    c[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    c[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    c[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    c[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    c[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    c[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    c
+) -> CoreSpec {
+    CoreSpec {
+        flags,
+        ..CoreSpec::boxed(id, parent, kind, x, y, w, h, mask)
+    }
 }
 
-fn fills(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.push(1);
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]);
-    b.extend_from_slice(&1.0f32.to_le_bytes());
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
+/// One `kind` effect (drop shadow, layer or background blur), spread 0.
 fn effect(kind: u8, rgba: u32, offset: (f32, f32), radius: f32) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&1u16.to_le_bytes());
@@ -117,38 +92,9 @@ fn effect(kind: u8, rgba: u32, offset: (f32, f32), radius: f32) -> Vec<u8> {
     b
 }
 
-fn image_section(asset: u32) -> Vec<u8> {
-    let mut b = asset.to_le_bytes().to_vec();
-    b.push(IMAGE_FIT_COVER);
-    b.extend_from_slice(&[0u8; 3]);
-    b
-}
-
 /// A FILLS section holding one image paint of `asset`.
 fn image_fill(asset: u32) -> Vec<u8> {
-    let mut fill = 1u16.to_le_bytes().to_vec();
-    fill.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
-    fill.extend_from_slice(&1f32.to_le_bytes());
-    fill.push(PAINT_IMAGE);
-    fill.extend(image_section(asset));
-    fill
-}
-
-fn upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-fn header(count: u32, flags: u16) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&DELTA_MAGIC_BYTES);
-    b.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    b.extend_from_slice(&count.to_le_bytes());
-    b.extend_from_slice(&flags.to_le_bytes());
-    b
+    fills_section(&[fill_image_bytes(asset, IMAGE_FIT_COVER)])
 }
 
 const COLS: u32 = 3;
@@ -171,7 +117,7 @@ fn page_h() -> f32 {
     120. + rows() as f32 * (CARD_H + GAP)
 }
 
-fn root(visible: bool) -> (Vec<u8>, Vec<u8>) {
+fn root(visible: bool) -> (CoreSpec, Vec<u8>) {
     let flags = CORE_FLAG_CLIP_CONTENT | if visible { CORE_FLAG_VISIBLE } else { 0 };
     (
         core(
@@ -190,7 +136,7 @@ fn root(visible: bool) -> (Vec<u8>, Vec<u8>) {
             // owns every node.
             image_fill(1000)
         } else {
-            fills(0xf4f4f6ff)
+            solid_fills(0xf4f4f6ff)
         },
     )
 }
@@ -239,7 +185,7 @@ fn card(
 ) -> u32 {
     let mut count = 0;
     for _ in 0..card_depth() {
-        upsert(
+        write_upsert(
             buf,
             &core(
                 *id,
@@ -259,9 +205,9 @@ fn card(
         *id += 1;
         count += 1;
     }
-    let mut s = fills(0xffffffff);
+    let mut s = solid_fills(0xffffffff);
     s.extend(effect(EFFECT_DROP_SHADOW, 0x00000040, (0., 12.), 32.));
-    upsert(
+    write_upsert(
         buf,
         &core(
             *id,
@@ -277,7 +223,7 @@ fn card(
         &s,
     );
     *id += 1;
-    upsert(
+    write_upsert(
         buf,
         &core(
             *id,
@@ -290,7 +236,7 @@ fn card(
             SECTION_BIT_IMAGE,
             shown("image"),
         ),
-        &image_section(asset),
+        &image_section(asset, IMAGE_FIT_COVER),
     );
     *id += 1;
     count += 2;
@@ -301,7 +247,7 @@ fn card(
             (14., "Hand-picked stays along the coast, with tide tables, ferry times and a short walk to every trailhead from the harbour.")
         };
         let ty = y + 290. + t as f32 * 4.;
-        upsert(
+        write_upsert(
             buf,
             &core(
                 *id,
@@ -314,7 +260,7 @@ fn card(
                 SECTION_BIT_TEXT,
                 shown("text"),
             ),
-            &text_fixture::solid_text_section(copy, 1, size, 0x202024ff, 1),
+            &solid_text_section(copy, 1, size, 0x202024ff, 1),
         );
         *id += 1;
         count += 1;
@@ -326,7 +272,7 @@ fn scene() -> Vec<u8> {
     let mut buf = Vec::new();
     let mut count = 0;
     let (c, s) = root(false);
-    upsert(&mut buf, &c, &s);
+    write_upsert(&mut buf, &c, &s);
     count += 1;
     let mut id = 100;
     let web = std::env::var("REVEAL_WEB").is_ok();
@@ -343,7 +289,7 @@ fn scene() -> Vec<u8> {
                 band = id;
                 band_y = y - 10.;
                 let fill = image_fill(1000 + (IMAGES - 1 - row));
-                upsert(
+                write_upsert(
                     &mut buf,
                     &core(
                         id,
@@ -366,28 +312,30 @@ fn scene() -> Vec<u8> {
         let instanced = instance_every().is_some_and(|n| i % n == 0);
         if instanced {
             // A component instance standing where the card would be.
-            let mut c = core(
-                id,
-                band,
-                KIND_INSTANCE,
-                x,
-                y,
-                CARD_W,
-                CARD_H,
-                0,
-                shown("card"),
-            );
-            c[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&VARIANT.to_le_bytes());
-            upsert(&mut buf, &c, &[]);
+            let c = CoreSpec {
+                reserved: VARIANT,
+                ..core(
+                    id,
+                    band,
+                    KIND_INSTANCE,
+                    x,
+                    y,
+                    CARD_W,
+                    CARD_H,
+                    0,
+                    shown("card"),
+                )
+            };
+            write_upsert(&mut buf, &c, &[]);
             id += 1;
             count += 1;
         } else {
             count += card(&mut buf, &mut id, band, x, y, 1000 + i);
         }
         if i % 9 == 4 {
-            let mut s = fills(0x7c5bf5aa);
+            let mut s = solid_fills(0x7c5bf5aa);
             s.extend(effect(EFFECT_BLUR, 0, (0., 0.), 90.));
-            upsert(
+            write_upsert(
                 &mut buf,
                 &core(
                     id,
@@ -409,7 +357,7 @@ fn scene() -> Vec<u8> {
     if instance_every().is_some() {
         // The component the instances draw, beside the page as a web import
         // places its component sets.
-        upsert(
+        write_upsert(
             &mut buf,
             &core(
                 VARIANT,
@@ -427,9 +375,9 @@ fn scene() -> Vec<u8> {
         let mut variant_id = VARIANT + 1;
         count += 1 + card(&mut buf, &mut variant_id, VARIANT, 0., 0., 1000);
     }
-    let mut s = fills(0xffffff99);
+    let mut s = solid_fills(0xffffff99);
     s.extend(effect(EFFECT_BACKGROUND_BLUR, 0, (0., 0.), 40.));
-    upsert(
+    write_upsert(
         &mut buf,
         &core(
             id,
@@ -453,7 +401,7 @@ fn scene() -> Vec<u8> {
 fn reveal() -> Vec<u8> {
     let mut out = header(1, 0);
     let (c, s) = root(true);
-    upsert(&mut out, &c, &s);
+    write_upsert(&mut out, &c, &s);
     out
 }
 
@@ -512,22 +460,7 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
     let mut options = gpu::ContextOptions::new();
     options.reduced_shader_variations = std::env::var("REVEAL_REDUCED").is_ok();
     let mut ctx = gpu::direct_contexts::make_metal(&backend, &options)?;
-    let info = ImageInfo::new(
-        (SURFACE_W, SURFACE_H),
-        ColorType::BGRA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
+    let surface = layer_screen_surface(&mut ctx, SURFACE_W, SURFACE_H)?;
     Some((ctx, surface))
 }
 
@@ -687,9 +620,7 @@ fn measure(k: f32) {
     };
     let mut state = RenderState::new(ctx, screen, vp);
     render_core::testing::configure_test_background(&mut state);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let register_start = Instant::now();
     for i in 0..IMAGES {
         let rgba = asset_rgba(i);

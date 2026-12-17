@@ -4,11 +4,17 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import { nodeSelection } from '../_sceneSelection';
+import { isApplePlatformUA } from '@repo/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { KeyboardHandler } from '../../src/shortcuts/KeyboardHandler';
 import { KEYBOARD_SHORTCUTS } from '../../src/shortcuts/shortcuts';
+
+/** The platform primary modifier the matcher reads `ctrl` as. */
+const PRIMARY = isApplePlatformUA(navigator.userAgent)
+  ? { metaKey: true }
+  : { ctrlKey: true };
 
 function editableSelection() {
   const graph = createStandaloneSceneGraph();
@@ -64,7 +70,7 @@ function componentShortcutHarness() {
       const event = new KeyboardEvent('keydown', {
         key: 'k',
         code: 'KeyK',
-        metaKey: true,
+        ...PRIMARY,
         altKey: true,
         cancelable: true,
         ...init,
@@ -265,7 +271,7 @@ describe('rich text keyboard ownership', () => {
       Object.defineProperty(editor, 'isContentEditable', { value: true });
       try {
         const event = t.press(
-          { key, code: key, metaKey: false, altKey: false },
+          { key, code: key, metaKey: false, ctrlKey: false, altKey: false },
           editor,
         );
         await t.interactionTasks.awaitCurrentTasks();

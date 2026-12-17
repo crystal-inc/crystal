@@ -7,10 +7,12 @@ pnpm verify:landing-deploy
 pnpm --filter=landing check:vinext
 pnpm --filter=landing build:vinext
 pnpm --filter=landing verify:cloudflare:built
-pnpm --filter=landing exec wrangler deploy --dry-run --config dist/server/wrangler.json
+pnpm --filter=landing exec cf deploy --prebuilt --dry-run
 ```
 
 These commands validate the production bundle locally. The dry run does not publish it.
+
+The Worker is configured in `cloudflare.config.ts`. The Cloudflare Vite plugin builds it into `.cloudflare/output/`, and the `cf` CLI deploys that output (`cf deploy --prebuilt`). Wrangler does not read this configuration and refuses to deploy the output.
 
 ## One-time production setup
 
@@ -26,9 +28,9 @@ Do not store the Cloudflare token or account ID in repository files. Pull reques
 
 ## Development environment
 
-Development is the `crystal-landing-dev` Worker on the Custom Domain `dev.crystal.design`, defined as `env.development` in `wrangler.jsonc`. It talks to the development API at `https://dev-api.crystal.design`. Every push to `main` that touches the landing validates it and deploys it here. Production still deploys only from a manual run, so production gets a commit that has already run on development.
+Development is the `crystal-landing-dev` Worker on the Custom Domain `dev.crystal.design`, built in the `dev` mode of `cloudflare.config.ts`. It talks to the development API at `https://dev-api.crystal.design`. Every push to `main` that touches the landing validates it and deploys it here. Production still deploys only from a manual run, so production gets a commit that has already run on development.
 
-To build or check the development bundle locally, set `CLOUDFLARE_ENV=development`. The Cloudflare Vite plugin flattens that environment into `dist/server/wrangler.json`, and `verify:cloudflare:built` checks that the bundle matches the environment it names.
+To build or check the development bundle locally, run `pnpm --filter=landing build:vinext --mode dev` and `pnpm --filter=landing verify:cloudflare:built --mode dev`. The build output records the mode, so `cf deploy --prebuilt` deploys the Worker it was built for. Local `vinext dev` runs in Vite's `development` mode and uses production's settings.
 
 One-time setup:
 
@@ -38,7 +40,7 @@ One-time setup:
 
 ## Crystal download attribution
 
-The public backend address (`API_PUBLIC_ORIGIN`) is set in `wrangler.jsonc`.
+The public backend address (`API_PUBLIC_ORIGIN`) is set in `cloudflare.config.ts`.
 In Cloudflare, open **Workers & Pages → crystal-landing → Settings → Variables and Secrets**
 and add `LANDING_API_KEY` as a Secret. Use the same value as in
 `/etc/crystal/api.env` on OVH. The existing GitHub deployment credentials only

@@ -1,6 +1,6 @@
 import { unionBounds, type Bounds } from '../geometry';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { visibleVisualBoxes } from './visibleVisualBoxes';
+import { framingVisualBoxes, visibleVisualBoxes } from './visibleVisualBoxes';
 
 /**
  * World-space bounding box enclosing everything a page actually paints, or
@@ -18,4 +18,23 @@ import { visibleVisualBoxes } from './visibleVisualBoxes';
  */
 export function getVisibleContentBounds(graph: SceneGraphLike): Bounds | null {
   return unionBounds(visibleVisualBoxes(graph, graph.getRootIds()));
+}
+
+/**
+ * The world rectangle the camera frames to show the layers `ids` name: each
+ * one in FULL, as its selection box shows it. A layer's own visual box counts
+ * even while it is hidden, and so does what it paints outside an ancestor that
+ * clips it; what its subtree paints counts as far as the layer's own clipping
+ * lets it show (rotation, strokes and effect reach included). Pass the drawn
+ * graph (instances and auto layout resolved) to frame what the canvas shows
+ * rather than the stored boxes.
+ *
+ * "Fit everything" is a different question, what a page PAINTS: that is
+ * {@link getVisibleContentBounds}. `null` when no id resolves to a layer.
+ */
+export function getFramingBounds(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+): Bounds | null {
+  return unionBounds(framingVisualBoxes(graph, ids));
 }

@@ -37,7 +37,6 @@ import type {
   FlatChromeState,
   FlatSceneReveal,
   FlatChromeLabel,
-  FlatChromeRect,
 } from './encodeChrome';
 import type { CanvasAnimationSnapshotInstance } from '../animations/types';
 import { serializeChrome } from './encodeChrome';
@@ -54,12 +53,6 @@ import {
   collectLayoutGridsChrome,
   type LayoutGridsChromeCollection,
 } from './collectLayoutGridsChrome';
-import {
-  collectComponentSetOutlines,
-  outlineRects,
-  updateComponentSetOutlines,
-  type ComponentSetOutlines,
-} from './collectComponentSetOutlinesChrome';
 import { collectPathEditChrome } from './collectPathEditChrome';
 import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
@@ -190,9 +183,6 @@ const GRID_SOURCE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  * `layoutGrids` (the grid config / visibility). Grids carry NO scale-dependent
  * layout, so, unlike the labels, a scale change is NOT a grid input.
  */
-const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
-  new Set(['transform', 'componentVariant', 'componentSet']);
-
 /**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
  * it for the render-core chrome channel (`set_chrome`). `RenderCoreCanvasEngine`
@@ -212,12 +202,11 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  *     through `collectPenCreationChrome`.
  *
  * PERFORMANCE (#6). Every collector here is bounded by its gesture / selection
- * EXCEPT the THREE O(scene) collectors: `collectContainerLabelsChrome`
+ * EXCEPT the TWO O(scene) collectors: `collectContainerLabelsChrome`
  * (`getAllNodes()` + per-label `measureText`) and `collectLayoutGridsChrome`
- * plus `collectComponentSetOutlinesChrome` (both are a `getAllNodes()` walk plus
- * a per-node component check). Re-running them on every awake
- * frame, including every Partial-settle drain frame, is a fixed O(scene) tax
- * so all three follow the same dirty-flag invalidation boundary as the scene delta.
+ * (a `getAllNodes()` walk plus a per-node component check). Re-running them on
+ * every awake frame, including every Partial-settle drain frame, is a fixed
+ * O(scene) tax so both follow the same dirty-flag invalidation boundary as the scene delta.
  * Their results are CACHED and recomputed only on a relevant `DirtyFlags` change:
  * labels on a label-relevant change (transform / appearance / structure / scale /
  * selection), grids on a grid-relevant change (transform / layoutGrids / structure:
@@ -237,10 +226,6 @@ function createSelectionWorldSummaryReader(
     return preparation.readWorldSummary();
   };
 }
-
-/** Ids as either a set or the keys of a map: what an id lookup needs. */
-type IdLookup = ReadonlySet<string> | ReadonlyMap<string, unknown>;
-const NO_PREVIEW_IDS: IdLookup = new Set<string>();
 
 /** Only direct selection of a non-working label can change collision order. */
 function labelPriorityChanged(
@@ -304,9 +289,6 @@ export class ChromeProducer {
    * reference otherwise, so a drain / pure-pan frame pays O(1) for it instead of a
    * full `getAllNodes()` walk + per-label `measureText`.
    */
-  /** The ids the last outline pass saw previewed, so their sets settle back. */
-  private readonly outlinePreviewIds =
-    this.cacheScope.slot<IdLookup>(NO_PREVIEW_IDS);
   /** The camera pan the cached label layout's window is centred on. */
   private readonly labelsLaidAt =
     this.cacheScope.slot<LabelWindowOrigin | null>(null);
@@ -366,16 +348,6 @@ export class ChromeProducer {
    * geometry-independent. The existing cacheScope.own reset clears it on disposal.
    */
   private cachedGrids: LayoutGridsChromeCollection | null = null;
-  /** Cached output of the Component Set scene-wide chrome collector. */
-  private cachedComponentSetOutlines: readonly FlatChromeRect[] | null = null;
-  /**
-   * Every Component Set's outline by id, behind `cachedComponentSetOutlines`.
-   * Owner: this producer; capacity: one entry per Component Set on the page.
-   * Validity: a node edit refreshes only the sets at, above or below it; a
-   * structural, presence or whole-scene change rebuilds it. Cleared with the
-   * cache scope.
-   */
-  private componentSetOutlineMap: ComponentSetOutlines | null = null;
   /** Tear-down for the DOM font-load listener (FOUT invalidation); null off-DOM. */
   private disposeFontListener: (() => void) | null = null;
 
@@ -410,8 +382,6 @@ export class ChromeProducer {
       this.cachedLabelSource = null;
       this.lastScale = Number.NaN;
       this.cachedGrids = null;
-      this.cachedComponentSetOutlines = null;
-      this.componentSetOutlineMap = null;
     });
     // The base measurer: an injected one (tests), else canvas-backed when a DOM is
     // available (production), else a font-size box (headless) so collision AABBs
@@ -699,71 +669,6 @@ export class ChromeProducer {
     }
     const layoutGrids = this.cachedGrids?.bands ?? [];
 
-    const cachedComponentSetOutlines = this.cachedComponentSetOutlines;
-    let rebuildComponentSetOutlines =
-      cachedComponentSetOutlines === null || dirty === undefined;
-    if (
-      !rebuildComponentSetOutlines &&
-      cachedComponentSetOutlines !== null &&
-      dirty !== undefined
-    ) {
-      rebuildComponentSetOutlines =
-        (cachedComponentSetOutlines.length > 0 && dirty.presence) ||
-        nodeChangeTouches(dirty, COMPONENT_SET_OUTLINE_RELEVANT_KEYS);
-    }
-    if (rebuildComponentSetOutlines) {
-      const inputs = {
-        graph: resolvedGraph,
-        presence,
-        transformFrame: createEffectiveTransformFrame(null),
-        worldTransformCache: chromeTransformCache,
-      };
-      // A node edit moves only the sets at, above or below it, and so does a
-      // gesture preview: the sets its carried nodes touch now, plus the ones
-      // the previous frame's preview touched (they return to rest when the
-      // gesture ends). Walking the page for every frame of a gesture cost each
-      // of those frames the size of the document. A structural change refreshes
-      // the known sets; only a whole-scene frame walks the page.
-      const previous = this.componentSetOutlineMap;
-      const classified = dirty !== undefined && !dirty.nodes.has(ALL_SENTINEL);
-      // The override map itself answers "is this node previewed"; copying its
-      // keys would cost the size of the gesture on every frame.
-      const previewIds: IdLookup =
-        presence.getLocalPresence()?.overrides ?? NO_PREVIEW_IDS;
-      let incremental: ComponentSetOutlines | null = null;
-      if (previous !== null && dirty !== undefined && classified) {
-        const structuralIds = new Set<string>();
-        for (const id of dirty.nodes)
-          if ((dirty.nodeTouches.get(id)?.size ?? 0) === 0)
-            structuralIds.add(id);
-        incremental = updateComponentSetOutlines(
-          previous,
-          dirty.nodes,
-          inputs,
-          {
-            structuralIds,
-          },
-        );
-        if (incremental !== null && dirty.presence) {
-          for (const ids of new Set([
-            previewIds,
-            this.outlinePreviewIds.current,
-          ])) {
-            if (incremental === null || ids.size === 0) continue;
-            incremental = updateComponentSetOutlines(incremental, ids, inputs, {
-              previewOnly: true,
-            });
-          }
-        }
-      }
-      this.outlinePreviewIds.current = previewIds;
-      const next = incremental ?? collectComponentSetOutlines(inputs);
-      if (next !== previous || this.cachedComponentSetOutlines === null)
-        this.cachedComponentSetOutlines = outlineRects(next);
-      this.componentSetOutlineMap = next;
-    }
-    const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
-
     // ── Gesture-transient chrome (9b.13) ──────────────────────────────────────
     // Sourced from the shared backend-neutral plugins (see class doc). Each is
     // absent (null / empty) when its gesture isn't in flight.
@@ -944,7 +849,6 @@ export class ChromeProducer {
       pathVertices,
       penGuides: penChrome.penGuides,
       layoutGrids,
-      componentSetOutlines,
       containerLabels: this.cachedLabels ?? [],
       marquee,
       snapLines,

@@ -1,5 +1,5 @@
 import type { JsonValue, PluginOperationKind } from '@crystal/plugin-runtime';
-import type { DegradeWarning } from '../../degrade';
+import { DEGRADE_FIELDS, type DegradeWarning } from '../../degrade';
 import {
   nodeId,
   type NodeId,
@@ -9,6 +9,7 @@ import {
 } from '../../ir/operation';
 import type { HostBackend } from '../HostBackend';
 import { createCrystalCapabilities } from './capabilities';
+import { encodeCrystalRpcOperations } from './compatibility/index';
 
 export type CrystalRpc = (
   method: string,
@@ -38,12 +39,7 @@ const NODE_KINDS = new Set<ReadableNodeKind>([
   'slice',
   'section',
 ]);
-const DEGRADE_FIELDS = new Set<DegradeWarning['field']>([
-  'gradientShear',
-  'strokeDash',
-  'imageScaleMode',
-  'textStructure',
-]);
+const DEGRADE_FIELD_SET = new Set<string>(DEGRADE_FIELDS);
 
 function record(
   value: JsonValue,
@@ -98,7 +94,7 @@ function warning(value: JsonValue): DegradeWarning | undefined {
     candidate.host !== 'crystal' ||
     typeof candidate.ref !== 'string' ||
     typeof candidate.field !== 'string' ||
-    !DEGRADE_FIELDS.has(candidate.field as DegradeWarning['field']) ||
+    !DEGRADE_FIELD_SET.has(candidate.field) ||
     typeof candidate.reason !== 'string' ||
     !Object.hasOwn(candidate, 'from') ||
     !Object.hasOwn(candidate, 'to')
@@ -149,12 +145,20 @@ export function createCrystalRpcBackend(rpc: CrystalRpc): HostBackend {
       const response = record(
         await rpc('workspace.applyOperations', {
           label,
-          operations,
+          operations: encodeCrystalRpcOperations(operations),
         } as unknown as JsonValue),
       );
-      if (!response || !Array.isArray(response.warnings))
+      if (
+        !response ||
+        !Array.isArray(response.warnings) ||
+        (response.additionalWarnings !== undefined &&
+          !Array.isArray(response.additionalWarnings))
+      )
         throw invalid('workspace.applyOperations');
-      const warnings = response.warnings.map(warning);
+      const warnings = [
+        ...response.warnings,
+        ...(response.additionalWarnings ?? []),
+      ].map(warning);
       if (warnings.some((item) => item === undefined))
         throw invalid('workspace.applyOperations');
       return warnings as DegradeWarning[];

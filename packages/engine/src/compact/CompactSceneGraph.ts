@@ -23,6 +23,7 @@
  * placement write: the subtree leaves this graph and enters the other.
  */
 import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
+import type { PageComponentSources } from '../scene/ComponentIndexReader';
 import * as Y from 'yjs';
 import {
   SYS_PLACEMENT as COMPACT_PLACEMENT,
@@ -322,6 +323,17 @@ export class CompactSceneGraph
     classifier: SceneChangeSourceClassifier | null,
   ): void {
     this.classifySource = classifier ?? this.classifyOwnWrites;
+  }
+
+  private componentSources: PageComponentSources | null = null;
+
+  /** See `SceneGraph.setComponentSources`. */
+  setComponentSources(lookup: PageComponentSources | null): void {
+    this.componentSources = lookup;
+  }
+
+  getComponentSources(): PageComponentSources | null {
+    return this.componentSources;
   }
 
   setHooks(hooks: NodeLifecycleHooks): void {

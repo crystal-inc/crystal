@@ -153,34 +153,14 @@ fn grid_cell(index: u32) -> (u32, u32) {
 }
 
 fn image_scene(count: u32) -> Vec<u8> {
-    use render_core::delta::generated_layout_v2::*;
-    let mut out = DELTA_MAGIC_BYTES.to_vec();
-    out.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    use render_core::delta::generated_layout_v2::{IMAGE_FIT_FILL, KIND_IMAGE, SECTION_BIT_IMAGE};
+    use render_core::testing::delta::{bulk_header, core_bytes, image_section, write_upsert};
+    let mut out = bulk_header(count);
     for id in 1..=count {
-        let mut core = vec![0; UPSERT_CORE_SIZE];
-        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-        core[OFFSET_KIND] = KIND_IMAGE;
-        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
         let (column, row) = grid_cell(id - 1);
-        for (at, value) in [
-            (OFFSET_X, 16.0 + column as f32 * 96.0),
-            (OFFSET_Y, 20.0 + row as f32 * 96.0),
-            (OFFSET_W, 64.0),
-            (OFFSET_H, 64.0),
-            (OFFSET_OPACITY, 1.0),
-        ] {
-            core[at..at + 4].copy_from_slice(&value.to_le_bytes());
-        }
-        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-            .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-        out.extend_from_slice(&[OP_UPSERT, 0, 0, 0]);
-        out.extend_from_slice(&((UPSERT_CORE_SIZE + 8) as u32).to_le_bytes());
-        out.extend_from_slice(&core);
-        out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_slice(&[IMAGE_FIT_FILL, 0, 0, 0]);
+        let (x, y) = (16.0 + column as f32 * 96.0, 20.0 + row as f32 * 96.0);
+        let core = core_bytes(id, 0, KIND_IMAGE, x, y, 64.0, 64.0, SECTION_BIT_IMAGE);
+        write_upsert(&mut out, &core, &image_section(id, IMAGE_FIT_FILL));
     }
     out
 }

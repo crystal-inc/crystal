@@ -21,7 +21,17 @@ export function resolveTextRunFills(
     readonly { type: string; attrs?: Record<string, unknown> }[] | undefined,
   defaultFills: readonly Fill[],
 ): readonly Fill[] {
-  const mark = marks?.find((mark) => mark.type === 'fills');
+  return resolveTextFillMark(
+    marks?.find((mark) => mark.type === 'fills'),
+    defaultFills,
+  );
+}
+
+/** Use the first fills mark a caller has already found while reading a run. */
+export function resolveTextFillMark(
+  mark: { attrs?: Record<string, unknown> } | undefined,
+  defaultFills: readonly Fill[],
+): readonly Fill[] {
   return mark === undefined
     ? defaultFills
     : (mark.attrs?.value as readonly Fill[]);

@@ -42,6 +42,7 @@ import {
   createWorkSpacePresentation,
   restoreAgentsPanels,
   restoreWorkSpaceView,
+  withChatOpen,
   type WorkSpacePresentation,
   type WorkSpaceView,
 } from '@/features/editor/core/workspace/workSpacePresentation';
@@ -50,10 +51,23 @@ export type { WorkSpaceView } from '@/features/editor/core/workspace/workSpacePr
 export interface WorkSpaceSessionItem {
   readonly id: string;
   readonly title: string;
+  readonly createdAt: string;
   readonly running: boolean;
   /** The last turn was stopped and can be resumed. */
   readonly paused: boolean;
 }
+
+/** The document's single unsent composer has no server session yet. */
+interface DraftChat {
+  readonly id: null;
+  readonly pendingSessionId?: string;
+  readonly modelId: string | null;
+  readonly title: string;
+  readonly createdAt: string;
+  readonly running: false;
+}
+
+export type ChatHistoryItem = WorkSpaceSessionItem | DraftChat;
 
 /** What the left work-space panel shows. */
 export type LeftWorkSpaceView = 'tokens' | 'components';
@@ -66,8 +80,11 @@ export interface WorkSpaceValue {
   /** The Components panel, docked on the left in the Tokens panel's place. */
   readonly componentsOpen: boolean;
   readonly leftView: LeftWorkSpaceView;
-  /** The Agents panel's chat list. */
+  /** The standalone or pinned chat list. */
   readonly listOpen: boolean;
+  readonly listPreview: boolean;
+  previewList(): void;
+  dismissListPreview(): void;
   /** The Agents panel's chat column. Either column can be open without the other. */
   readonly chatOpen: boolean;
   /** Whether any of the Agents panel is on screen. */
@@ -76,6 +93,7 @@ export interface WorkSpaceValue {
   readonly documentId: string;
   /** This document's agent sessions (server state), newest first as the server lists them. */
   readonly sessions: readonly WorkSpaceSessionItem[];
+  readonly draftChat: DraftChat | null;
   readonly canCreateChat: boolean;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
@@ -86,7 +104,8 @@ export interface WorkSpaceValue {
   toggleList(): void;
   toggleChat(): void;
   newChat(modelId?: string | null): void;
-  selectSession(sessionId: string): void;
+  selectSession(sessionId: string | null): void;
+  linkDraftSession(sessionId: string): void;
   /** Publish a newly created session only while the captured chat view is still open. */
   openSession(sessionId: string): void;
   /** Open the chat column on `sessionId`, listed yet or not (a task just started elsewhere). */
@@ -166,18 +185,20 @@ export function useWorkSpaceValue({
   const [presentationOwner, setPresentationOwner] = useState(() =>
     createWorkSpacePresentation(
       service && initialSessionId
-        ? {
-            ...restoredPresentation(documentKey, available),
-            chatOpen: true,
-            view: { kind: 'chat', sessionId: initialSessionId },
-          }
+        ? withChatOpen(restoredPresentation(documentKey, available), {
+            kind: 'chat',
+            sessionId: initialSessionId,
+          })
         : restoredPresentation(documentKey, available),
     ),
   );
-  if (presentationOwner.getSnapshot().documentKey !== documentKey)
+  const [draftChat, setDraftChat] = useState<DraftChat | null>(null);
+  if (presentationOwner.getSnapshot().documentKey !== documentKey) {
+    setDraftChat(null);
     setPresentationOwner(
       createWorkSpacePresentation(restoredPresentation(documentKey, available)),
     );
+  }
   const presentation = useSyncExternalStore(
     presentationOwner.subscribe,
     presentationOwner.getSnapshot,
@@ -192,7 +213,7 @@ export function useWorkSpaceValue({
   /** Show `view` in the chat column, opening it. */
   const setView = useCallback(
     (view: WorkSpaceView) => {
-      setPresentation((current) => ({ ...current, view, chatOpen: true }));
+      setPresentation((current) => withChatOpen(current, view));
     },
     [setPresentation],
   );
@@ -211,6 +232,11 @@ export function useWorkSpaceValue({
   const refetchModels = modelsQuery.refetch;
   const listed = service ? sessionsQuery.data : undefined;
   const [leftView, setLeftView] = useState<LeftWorkSpaceView>('tokens');
+  // Hover belongs to the current chat presentation only. Picking a chat or
+  // toggling either panel ends it without saving a hover as a preference.
+  const [previewFor, setPreviewFor] = useState<WorkSpacePresentation | null>(
+    null,
+  );
 
   return useMemo((): WorkSpaceValue => {
     const { listOpen, chatOpen } = presentation;
@@ -221,6 +247,7 @@ export function useWorkSpaceValue({
     const available = modelPickerChoices(models);
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
+      createdAt: session.createdAt,
       title: session.title
         ? agentSessionDisplayTitle(session.title) || AGENT_SESSION_UNTITLED
         : AGENT_SESSION_UNTITLED,
@@ -235,11 +262,19 @@ export function useWorkSpaceValue({
       componentsOpen: open && leftView === 'components',
       leftView,
       listOpen: listOpen && !!service,
+      listPreview: previewFor === presentation && !!service,
+      previewList() {
+        if (service && chatOpen && !listOpen) setPreviewFor(presentation);
+      },
+      dismissListPreview() {
+        setPreviewFor(null);
+      },
       chatOpen: chatOpen && !!service,
       agentsOpen: (listOpen || chatOpen) && !!service,
       view,
       documentId,
       sessions,
+      draftChat,
       canCreateChat: available.length > 0,
       modelCatalogNotice: service
         ? modelCatalogNotice({
@@ -253,7 +288,7 @@ export function useWorkSpaceValue({
       },
       openChat() {
         if (!service) return;
-        setPresentation((current) => ({ ...current, chatOpen: true }));
+        setPresentation(withChatOpen);
       },
       toggleAgents() {
         if (!service) return;
@@ -273,21 +308,48 @@ export function useWorkSpaceValue({
       },
       toggleChat() {
         if (!service) return;
-        setPresentation((current) => ({
-          ...current,
-          chatOpen: !current.chatOpen,
-        }));
+        setPresentation((current) =>
+          current.chatOpen
+            ? { ...current, chatOpen: false }
+            : withChatOpen(current),
+        );
       },
       newChat(modelId = null) {
         if (!service) return;
+        setDraftChat({
+          id: null,
+          modelId,
+          title: AGENT_SESSION_UNTITLED,
+          createdAt: new Date().toISOString(),
+          running: false,
+        });
         setView({ kind: 'new-chat', modelId });
       },
       selectSession(sessionId) {
+        if (sessionId === null) {
+          if (draftChat)
+            setView({ kind: 'new-chat', modelId: draftChat.modelId });
+          return;
+        }
         if (!sessions.some((session) => session.id === sessionId)) return;
         setView({ kind: 'chat', sessionId });
       },
+      linkDraftSession(sessionId) {
+        // The server can list the session before its first message finishes sending.
+        setDraftChat((current) =>
+          current && current === draftChat
+            ? { ...current, pendingSessionId: sessionId }
+            : current,
+        );
+      },
       openSession(sessionId) {
         if (!service) return;
+        // A late first send must not retire a newer draft.
+        setDraftChat((current) =>
+          current === draftChat || current?.pendingSessionId === sessionId
+            ? null
+            : current,
+        );
         publishView(presentation, { kind: 'chat', sessionId });
       },
       showSession(sessionId) {
@@ -322,12 +384,10 @@ export function useWorkSpaceValue({
           notify(IMAGES_NOT_VISIBLE_NOTICE);
         // Admission includes the opening requested by this command. That initial
         // false -> true transition is valid; later close/reopen changes the owner.
-        const admission: WorkSpacePresentation = {
-          listOpen,
-          chatOpen: true,
-          documentKey,
-          view: { kind: 'new-chat', modelId: model.id },
-        };
+        const admission = withChatOpen(presentation, {
+          kind: 'new-chat',
+          modelId: model.id,
+        });
         setPresentation(admission);
         const editorContext = captureEditorContext();
         void (async () => {
@@ -385,6 +445,7 @@ export function useWorkSpaceValue({
         if (!open || leftView === 'components') toggle();
       },
       reset() {
+        setDraftChat(null);
         setPresentation((current) => ({
           ...current,
           listOpen: false,
@@ -404,11 +465,13 @@ export function useWorkSpaceValue({
     settledStatus,
     refetchModels,
     listed,
+    draftChat,
     service,
     documentSync,
     queryCache,
     captureEditorContext,
     presentation,
+    previewFor,
     setView,
     publishView,
     setPresentation,

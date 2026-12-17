@@ -30,11 +30,9 @@ env:
   ENSURE_LINKS_ALLOW_UNINITIALIZED: .private/crystal-server
   EMSDK_VERSION: 6.0.1
 
-# Paused until the repository is public. To enable, remove `false &&` from each
-# job's condition below.
 jobs:
   scope:
-    if: false && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -113,7 +111,7 @@ jobs:
   # once per source state and cached, since emscripten Skia takes minutes.
   wasm:
     needs: scope
-    if: false && needs.scope.outputs.packages != '[]'
+    if: needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -158,7 +156,7 @@ jobs:
 
   typescript:
     needs: [scope, wasm]
-    if: false && needs.scope.outputs.packages != '[]'
+    if: needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -186,22 +184,27 @@ jobs:
           name: render-core-wasm
           path: packages/render-core/dist
 
+      - name: Install browsers for browser tests
+        run: pnpm --filter @repo/web-capture exec playwright install --with-deps chromium webkit
+
       - name: Typecheck and lint affected packages
         env:
           PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
           mapfile -t filters < <(jq -r '.[] | select(. != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
+          # --only: a package's check-types and lint need no task of its
+          # dependencies, and render-core's are cargo, run by its own job.
           if [ "${#filters[@]}" -gt 0 ]; then
-            pnpm turbo run check-types lint "${filters[@]}" --continue
+            pnpm turbo run check-types lint "${filters[@]}" --continue --only
           fi
 
       # Product is tested sharded in its own job, native on macOS, render-core's
-      # Rust in the render-core job.
+      # Rust in the render-core job. The e2e harness runs only locally.
       - name: Test affected packages
         env:
           PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
-          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native" and . != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
+          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native" and . != "@repo/render-core" and . != "e2e") | "--filter=" + .' <<< "$PACKAGES")
           if [ "${#filters[@]}" -gt 0 ]; then
             pnpm turbo run test "${filters[@]}" --continue --concurrency=2
           fi
@@ -214,7 +217,7 @@ jobs:
 
   product:
     needs: [scope, wasm]
-    if: false && needs.scope.outputs.product == 'true'
+    if: needs.scope.outputs.product == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -256,8 +259,9 @@ jobs:
 
   render-core:
     needs: scope
-    if: false && needs.scope.outputs.render_core == 'true'
-    runs-on: ubuntu-latest
+    if: needs.scope.outputs.render_core == 'true'
+    # macOS, the platform render-core ships natively on.
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - name: Checkout crystal
@@ -266,25 +270,23 @@ jobs:
           persist-credentials: false
           submodules: false
 
-      - name: Install native Skia link dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfreetype-dev libfontconfig1-dev
-
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/render-core
 
+      # From the package directory, so rustup picks its rust-toolchain.toml.
       - name: Lint render-core
-        run: cargo clippy --manifest-path packages/render-core/Cargo.toml --locked -- -D warnings
+        working-directory: packages/render-core
+        run: cargo clippy --locked -- -D warnings
 
       - name: Test render-core
-        run: cargo test --manifest-path packages/render-core/Cargo.toml --locked --no-fail-fast
+        working-directory: packages/render-core
+        run: cargo test --locked --no-fail-fast
 
   plugin-runtime:
     needs: scope
-    if: false && needs.scope.outputs.plugin_runtime == 'true'
+    if: needs.scope.outputs.plugin_runtime == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -304,7 +306,7 @@ jobs:
 
   native:
     needs: scope
-    if: false && (needs.scope.outputs.native == 'true' || contains(fromJSON(needs.scope.outputs.packages), 'native'))
+    if: needs.scope.outputs.native == 'true' || contains(fromJSON(needs.scope.outputs.packages), 'native')
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -351,8 +353,19 @@ jobs:
         with:
           workspaces: apps/native/src-tauri
 
+      # The bundle maps these generated resources, so tauri-build requires them
+      # to exist; checking and testing never read them.
+      - name: Stand in for the generated bundle resources
+        working-directory: apps/native/src-tauri
+        run: mkdir -p resources/local-ai && touch resources/THIRD_PARTY_LICENSES
+
       - name: Check the native app
         run: cargo check --manifest-path apps/native/src-tauri/Cargo.toml --locked --lib --tests
 
+      - name: Test the dev-profile plugin
+        run: cargo test --manifest-path apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/Cargo.toml --locked
+
+      # vitest directly: the WASM build is restored or built above, and the
+      # package's pretest would fingerprint it with emcc, absent on a cache hit.
       - name: Test the native app
-        run: pnpm turbo run test --filter=native
+        run: pnpm --filter native exec vitest run

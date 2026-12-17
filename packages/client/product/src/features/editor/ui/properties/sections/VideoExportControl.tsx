@@ -6,6 +6,7 @@ import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { useVideoExport } from '../hooks/useVideoExport';
+import { useExportMotion } from '../hooks/useExportMotion';
 import { VideoEncodeProbe } from './VideoEncodeProbe';
 
 const FPS_OPTIONS = VIDEO_FPS_OPTIONS.map((fps) => ({
@@ -111,10 +112,20 @@ export function VideoExportControl({
 }
 
 /**
- * Hosts one node's video export: owns the export state so it ends with the
- * panel and, keyed by node id, with the node.
+ * Hosts one node's video export, offered only while the node moves
+ * (`exportHasMotion`). The export state ends with the panel, the node (keyed
+ * by node id) or its motion, so a static node never keeps a video setting.
  */
 export function VideoExportForNode({
+  targets,
+}: {
+  targets: readonly ResolvedSceneTarget[];
+}) {
+  const moves = useExportMotion(targets.map(({ target }) => target));
+  return moves ? <VideoExportHost targets={targets} /> : null;
+}
+
+function VideoExportHost({
   targets,
 }: {
   targets: readonly ResolvedSceneTarget[];

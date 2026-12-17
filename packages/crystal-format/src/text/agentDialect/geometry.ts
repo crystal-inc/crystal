@@ -213,7 +213,7 @@ export function lowerSizeKeywords(
  * parent's. Where no parent layout acts on it (a `w="fill"` that has no effect), the number
  * it had still stands: the source's, not v1's default.
  */
-function laidOutAxis(axis: SizeAxis, attrs: CrystalAttrs): boolean {
+export function laidOutAxis(axis: SizeAxis, attrs: CrystalAttrs): boolean {
   const item = attrs[ITEM[axis]];
   if (item === 'hug' || item === 'fill') return true;
   if (
