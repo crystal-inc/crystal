@@ -377,6 +377,7 @@ describe('EditorImagePlacer', () => {
       skipReport: { skipped: [] },
       intrinsicSize: { width: 100, height: 100 },
       viewBox: null,
+      contentBounds: null,
     });
 
     await waitFor(() => expect(mockedParseSvg).toHaveBeenCalledTimes(1));
