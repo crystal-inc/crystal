@@ -362,12 +362,8 @@ jobs:
       - name: Check the native app
         run: cargo check --manifest-path apps/native/src-tauri/Cargo.toml --locked --lib --tests
 
-      # profileRecording.architecture.test.ts runs the dev-profile plugin's cargo
-      # tests. Their cold test-profile build compiles Tauri (about 160 CPU
-      # seconds), which `cargo check` does not produce; built here, under the
-      # cargo cache, the vitest run only executes them.
-      - name: Build the dev-profile plugin tests
-        run: cargo test --manifest-path apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/Cargo.toml --locked --no-run
+      - name: Test the dev-profile plugin
+        run: cargo test --manifest-path apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/Cargo.toml --locked
 
       # vitest directly: the WASM build is restored or built above, and the
       # package's pretest would fingerprint it with emcc, absent on a cache hit.
