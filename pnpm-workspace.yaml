@@ -77,6 +77,11 @@ catalogs:
     "@vitest/browser-playwright": 5.1.2
     "@stryker-mutator/core": ^10.1.1
     "@stryker-mutator/vitest-runner": ^10.1.1
+    # e2e and the server start the same containers: one version for all four.
+    testcontainers: 12.2.3
+    "@testcontainers/minio": 12.2.3
+    "@testcontainers/postgresql": 12.2.3
+    "@testcontainers/redis": 12.2.3
 
   tailwind-4:
     tailwindcss: ^4.3.5

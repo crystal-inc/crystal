@@ -316,6 +316,15 @@ catalogs:
     '@stryker-mutator/vitest-runner':
       specifier: ^10.1.1
       version: 10.1.1
+    '@testcontainers/minio':
+      specifier: 12.2.3
+      version: 12.2.3
+    '@testcontainers/postgresql':
+      specifier: 12.2.3
+      version: 12.2.3
+    '@testcontainers/redis':
+      specifier: 12.2.3
+      version: 12.2.3
     '@testing-library/dom':
       specifier: ^10.4.2
       version: 10.4.2
@@ -340,6 +349,9 @@ catalogs:
     jsdom:
       specifier: ^31.0.0
       version: 31.0.1
+    testcontainers:
+      specifier: 12.2.3
+      version: 12.2.3
     vitest:
       specifier: 5.1.2
       version: 5.1.2
@@ -2050,13 +2062,13 @@ importers:
         specifier: workspace:^
         version: link:../../packages/shared
       '@testcontainers/minio':
-        specifier: 12.2.3
+        specifier: catalog:testing
         version: 12.2.3(supports-color@8.1.1)
       '@testcontainers/postgresql':
-        specifier: 12.2.3
+        specifier: catalog:testing
         version: 12.2.3(supports-color@8.1.1)
       '@testcontainers/redis':
-        specifier: 12.2.3
+        specifier: catalog:testing
         version: 12.2.3(supports-color@8.1.1)
       '@types/mocha':
         specifier: 10.0.10
@@ -2107,7 +2119,7 @@ importers:
         specifier: 8.0.0
         version: 8.0.0
       testcontainers:
-        specifier: 12.2.3
+        specifier: catalog:testing
         version: 12.2.3(supports-color@8.1.1)
       tsx:
         specifier: 'catalog:'
