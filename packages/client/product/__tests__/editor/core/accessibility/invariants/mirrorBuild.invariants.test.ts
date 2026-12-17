@@ -268,6 +268,30 @@ it.prop(
   },
 );
 
+it('rebuilds the branch of a node moved under a parent a non-reset build already expanded', () => {
+  // Seed 525193199 of the property above, shrunk.
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('n0', 'frame', true));
+  graph.addNode(node('n1', 'frame', true));
+  graph.addNode(node('n2', 'frame', true), 'n0');
+  graph.addNode(node('n3', 'frame', true), 'n1');
+  graph.addNode(node('n4', 'rect', true), 'n3');
+  const live = mount(graph, ['n3']);
+  flushFrame(); // the first build finishes
+  graph.addNode(node('added', 'rect', true), 'n0');
+  // A non-reset rebuild keeps n0's element and expands the selected n1 first.
+  rebind();
+  // n0 leaves its root listing for n1, whose children the build already listed.
+  graph.moveNode('n0', 'n1', 0);
+  flushAll();
+  const fresh = mount(graph, ['n3']);
+  flushAll();
+  expect(live.host.querySelector('[data-node-id="added"]')).not.toBeNull();
+  expect(scene(live.host)).toEqual(scene(fresh.host));
+  live.controller.destroy();
+  fresh.controller.destroy();
+});
+
 it('writes nothing to the scene for an edit the mirror does not describe', async () => {
   const graph = createStandaloneSceneGraph();
   graph.addNode(node('frame', 'frame', true));
