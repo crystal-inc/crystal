@@ -1,5 +1,9 @@
 export type * from './model/types';
 export {
+  visitCrystalImageSources,
+  remapCrystalImageSources,
+} from './model/imageSources';
+export {
   parentKey,
   nodeParentKey,
   childrenOf,

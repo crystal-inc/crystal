@@ -64,6 +64,7 @@ export {
 export { useWorkspaceCatalogResourceQuery } from './queries/useWorkspaceCatalogResourceQuery';
 export { useWorkspaceCatalogResourceCache } from './queries/useWorkspaceCatalogResourceCache';
 export { collectResourcePages } from './application/collectResourcePages';
+export { collectCatalogWorkspaces } from './application/collectCatalogWorkspaces';
 
 export { useWorkspaceImport } from './mutations/useWorkspaceImport';
 

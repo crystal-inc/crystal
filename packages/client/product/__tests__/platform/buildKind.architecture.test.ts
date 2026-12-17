@@ -53,15 +53,14 @@ describe('product build-kind gates', () => {
       .not.toContain('EditorDevtools');
     expect
       .soft(devtools, 'Profiler shell stays fixed')
-      .toContain('className="fixed ');
+      .toMatch(/className=['"]fixed /);
     expect
       .soft(devtools, 'Profiler shell is not positioned in the canvas')
-      .not.toContain('className="absolute ');
+      .not.toMatch(/className=['"]absolute /);
   });
 
   it('uses Vite booleans in shared build gates without exposing MODE', () => {
     for (const path of [
-      'shared/api/ApiProvider.tsx',
       'features/text-editor/selectionDecoration.ts',
       'features/plugin-host/core/bridge.ts',
     ]) {

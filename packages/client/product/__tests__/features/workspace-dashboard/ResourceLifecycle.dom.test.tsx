@@ -450,10 +450,20 @@ it('project settings submit description, policy and generated position with meta
     })),
   );
   f.handlers.set('catalog/projects/update', () => ({ ...record, revision: 2 }));
-  await f.user.type(
-    await screen.findByRole('textbox', { name: 'Description' }),
-    'A product project',
+  const description = await screen.findByRole('textbox', {
+    name: 'Description',
+  });
+  // The dialog moves its initial focus a frame after opening
+  // (`FloatingFocusManager`). Typing before that frame lands has the
+  // keystrokes pulled onto Close mid-way, so wait for the focus to settle.
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole('dialog', { name: 'Project settings' })
+        .contains(document.activeElement),
+    ).toBe(true),
   );
+  await f.user.type(description, 'A product project');
   await f.user.selectOptions(
     await screen.findByRole('combobox', { name: 'Project position' }),
     'after:before',

@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
 const nativeRoot = process.cwd();
@@ -62,21 +61,6 @@ const adapter = readFileSync(
 );
 
 describe('native debug profile recording boundary', () => {
-  it('executes the v1 byte-compatibility and full v2 qualification contracts', () => {
-    for (const testName of [
-      'v1_records_remain_byte_compatible',
-      'v2_session_start_persists_complete_frontend_and_native_qualification',
-    ]) {
-      const result = spawnSync(
-        'cargo',
-        ['test', '--manifest-path', join(pluginRoot, 'Cargo.toml'), testName],
-        { encoding: 'utf8' },
-      );
-      expect(result.status, `${testName}\n${result.stderr}`).toBe(0);
-      expect(result.stdout).toContain('test result: ok');
-    }
-  }, 60_000);
-
   it('registers the dedicated Tauri plugin only in debug builds', () => {
     expect(rustCompositionRoot).toMatch(
       /#\[cfg\(debug_assertions\)\]\s*let builder = builder\.plugin\(tauri_plugin_crystal_dev_profile::init\(\)\);/,

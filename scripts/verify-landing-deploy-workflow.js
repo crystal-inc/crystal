@@ -70,11 +70,11 @@ assert.match(validateBlock, /cf deploy --prebuilt --dry-run/);
 assert.doesNotMatch(validateBlock, /secrets\./);
 assert.doesNotMatch(source, /wrangler/);
 
-// Validation runs on a push to main (for development) and on a manual run
-// from main (for production); never on pull requests, which stay paused.
+// Validation runs on every landing pull request, on a push to main (for
+// development) and on a manual run from main (for production).
 assert.match(
   validateBlock,
-  /if: \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'push'\) && github\.ref == 'refs\/heads\/main'/,
+  /if: github\.event_name == 'pull_request' \|\| github\.ref == 'refs\/heads\/main'/,
 );
 
 // Development: every push to main, or a manual run that chooses it, after
