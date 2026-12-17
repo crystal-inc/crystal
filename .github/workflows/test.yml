@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       packages: ${{ steps.affected.outputs.packages }}
-      groups: ${{ steps.affected.outputs.groups }}
+      groups: ${{ steps.groups.outputs.groups }}
       product: ${{ steps.affected.outputs.product }}
       native: ${{ steps.scope.outputs.native }}
       render_core: ${{ steps.scope.outputs.render_core }}
@@ -113,6 +113,7 @@ jobs:
       # and render-core are tested by their own jobs; the e2e harness runs only
       # locally.
       - name: Group the affected packages' tests
+        id: groups
         env:
           NAMES: ${{ steps.affected.outputs.packages }}
         run: |
@@ -448,11 +449,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # By name: a job that never got a runner can be missing from `needs`.
       - name: Require every test job to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<< "$RESULTS"
-          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<< "$RESULTS" > /dev/null; then
-            exit 1
-          fi
+          failed=0
+          for job in scope wasm static packages product render-core plugin-runtime native; do
+            result=$(jq -r --arg job "$job" '.[$job].result // "missing"' <<< "$RESULTS")
+            echo "$result $job"
+            case "$result" in success | skipped) ;; *) failed=1 ;; esac
+          done
+          exit "$failed"
