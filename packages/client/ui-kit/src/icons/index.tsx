@@ -135,6 +135,7 @@ import {
 import {
   Pause as IconoirPauseSolid,
   Play as IconoirPlaySolid,
+  Star as IconoirStarSolid,
 } from 'iconoir-react/solid';
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, 'strokeWidth'> & {
@@ -453,6 +454,7 @@ export const SquareDashedBottom = createIcon(
 );
 export const Sparks = createIcon(IconoirSparks, 'Sparks');
 export const Star = createIcon(IconoirStar, 'Star');
+export const StarSolid = createIcon(IconoirStarSolid, 'StarSolid');
 export const Store = createIcon(IconoirShop, 'Store');
 export const Strikethrough = createIcon(IconoirStrikethrough, 'Strikethrough');
 export const Sun = createIcon(IconoirSunLight, 'Sun');

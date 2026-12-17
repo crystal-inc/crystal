@@ -61,15 +61,27 @@ it('shows when ready, as the sticky app toast with the action button', () => {
   );
 });
 
-it('counts a show at once: reopening without closing never brings it back', () => {
+it('counts a show at once: quitting the app with it open never brings it back', () => {
   noteAgentGeneration();
   const n = nudge();
-  start([n]);
-  stop!(); // the app closes; teardown is not the reader closing it
-  stop = undefined;
+  // Quitting runs no teardown: the next launch starts over the stored state.
+  const quit = presentNudges([n], { now: () => now });
   now += 400 * DAY;
   start([n]);
   expect(toast.notify).toHaveBeenCalledOnce();
+  quit();
+});
+
+it('shows again when the app took it down before the reader answered it', () => {
+  noteAgentGeneration();
+  const n = nudge();
+  start([n]);
+  // Signing out, or React mounting the app again (StrictMode), tears it down unanswered.
+  stop!();
+  stop = undefined;
+  start([n]);
+  expect(toast.notify).toHaveBeenCalledTimes(2);
+  expect(toast.notify.mock.lastCall![0]).toBe('first');
 });
 
 it('after each close, follows its reminders, then stops', () => {
@@ -133,13 +145,16 @@ it('the GitHub star asks after an hour of use and one agent generation, three ti
   expect(ready(HOUR - 1, 5)).toBe(false);
   expect(ready(10 * HOUR, 0)).toBe(false);
   expect(star.reminders).toEqual([2 * DAY, 30 * DAY]);
-  expect(star.messages).toHaveLength(3);
+  expect(star.title).toBe('Enjoying Crystal?');
+  expect(star.messages).toEqual([
+    'We build it open-source, and every star counts for us',
+  ]);
   expect(star.action.text).toBe('Star on GitHub');
   addActiveTime(HOUR);
   noteAgentGeneration();
   start(NUDGES);
   expect(toast.notify).toHaveBeenCalledExactlyOnceWith(
     star.messages[0],
-    expect.anything(),
+    expect.objectContaining({ title: star.title, medal: star.medal }),
   );
 });

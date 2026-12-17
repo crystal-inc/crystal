@@ -415,6 +415,11 @@
   --warning: #d97706;
   /* Full access, the same in both themes (owner decision 2026-12-12) */
   --agent-full-access: #fbbf24;
+  /* Highlight (a warm, filled invitation such as the GitHub star) */
+  --highlight: #fde68a;
+  --highlight-hover: #fcd34d;
+  --highlight-foreground: #0a0a0d;
+  --highlight-glow: rgb(202 138 4 / 0.3);
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
@@ -695,6 +700,11 @@
   --success: #4ade80;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #fbbf24;
+  /* Highlight (a warm, filled invitation such as the GitHub star) */
+  --highlight: #fde68a;
+  --highlight-hover: #fef3c7;
+  --highlight-foreground: #0a0a0d;
+  --highlight-glow: rgb(0 0 0 / 0.4);
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
@@ -1015,6 +1025,7 @@
 :root {
   --toast-bg: #ffffff;
   --toast-text: #111111;
+  --toast-text-muted: #626262;
   --toast-shadow:
     0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
     0 6px 16px -2px rgb(0 0 0 / 0.06);
@@ -1023,6 +1034,7 @@
 .dark {
   --toast-bg: #303030;
   --toast-text: #e8e8e8;
+  --toast-text-muted: #a8a8a8;
   --toast-shadow:
     0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
     0 6px 16px -2px rgb(0 0 0 / 0.4);

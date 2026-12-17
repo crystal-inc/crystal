@@ -1,16 +1,14 @@
 /**
- * Re-renders every OPEN pull request's sticky perf comment against a freshly recorded
- * baseline: the free re-diff `perf-baseline.yml` runs right after `recordBaseline.ts`. Plain
- * node process, no jsdom: everything deciding WHAT changes lives in `../src/ci/rediff.ts`;
- * this file is argv parsing, the baseline file read, the real `gh api`-backed
- * `GitHubCommentsApi`, and exit-code bookkeeping.
+ * Notes on every OPEN pull request's sticky perf comment that `main` moved: `perf-baseline.yml`
+ * runs it right after `recordBaseline.ts`. Plain node process, no jsdom: everything deciding
+ * WHAT changes lives in `../src/ci/rediff.ts`; this file is argv parsing, the real
+ * `gh api`-backed `GitHubCommentsApi`, and exit-code bookkeeping.
  *
  * `--sha`, not `git rev-parse HEAD`: the caller (the workflow) already knows `github.sha`, so
  * this stays a pure function of its arguments. GitHub calls are shelled through `gh api`
  * rather than a second HTTP client, reusing `perf-pr.yml`'s authenticated-request idiom.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 
 import { CliArgsError } from '../src/cli/args';
 import {
@@ -18,11 +16,6 @@ import {
   USAGE,
   type RediffCliArgs,
 } from '../src/cli/rediffArgs';
-import {
-  baselinePath,
-  parseBaseline,
-  type BaselineRecord,
-} from '../src/ci/baselineStore';
 import type {
   GitHubCommentsApi,
   OpenPullRequest,
@@ -33,19 +26,6 @@ import {
   rediffOpenPullRequests,
   summarizeOutcomes,
 } from '../src/ci/rediff';
-
-function readBaseline(sha: string): BaselineRecord {
-  const path = baselinePath(sha);
-  let text: string;
-  try {
-    text = readFileSync(path, 'utf8');
-  } catch (err) {
-    throw new Error(
-      `could not read ${path}: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-  return parseBaseline(text);
-}
 
 /** `-f body=<markdown>` can be tens of KB, never let a failure message
  *  (which rides a `::warning::` annotation) inline the whole comment body. */
@@ -151,15 +131,6 @@ async function main(): Promise<void> {
   }
   const sha = args.sha;
 
-  let baseline: BaselineRecord;
-  try {
-    baseline = readBaseline(sha);
-  } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exitCode = 1;
-    return;
-  }
-
   let repo: string;
   try {
     repo = repoSlug();
@@ -173,7 +144,7 @@ async function main(): Promise<void> {
 
   let outcomes;
   try {
-    outcomes = await rediffOpenPullRequests(api, baseline);
+    outcomes = await rediffOpenPullRequests(api, sha);
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exitCode = 1;
