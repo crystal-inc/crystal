@@ -16,6 +16,7 @@ import { attrGroupDefaults, excerptValue } from '../../model/attrs';
 import { sameCanonical } from '../../model/canonical';
 import { canonicalNumber } from '../../model/numbers';
 import type { CrystalAttrValue, CrystalAttrs } from '../../model/types';
+import { laidOutAxis } from './geometry';
 import type { SourceReconciler } from './reconcile';
 
 /**
@@ -60,8 +61,10 @@ function withoutPathData(attrs: CrystalAttrs): CrystalAttrs {
 /**
  * Parse side: `subPaths` lowered from `d` (through `viewBox` into `w h`), with a missing
  * `w` / `h` taken from the viewBox, or without one from the right / bottom edge of the
- * path's bounds. The path-data attributes stay, so `AGENT_DEFAULTS` can see the path was
- * written as `d`; `stripPathData` removes them after. A refused value leaves every
+ * path's bounds, unless a layout decides that dimension (a `"fill"` / `"hug"` keyword):
+ * `carryLaidOutGeometry` takes that number from the source. The path-data attributes
+ * stay, so `AGENT_DEFAULTS` can see the path was written as `d`; `stripPathData` removes
+ * them after. A refused value leaves every
  * path-data attribute out and is reported.
  */
 export function lowerPathData(
@@ -146,18 +149,22 @@ export function lowerPathData(
     return refuse('d', 'coordinates must be finite', D_EXPECTED);
   if (subPaths.length === 0) return refuse('d', 'draws nothing', D_EXPECTED);
 
-  if (w === undefined || h === undefined) {
+  const fromBounds = {
+    w: w === undefined && !laidOutAxis('w', attrs),
+    h: h === undefined && !laidOutAxis('h', attrs),
+  };
+  if (fromBounds.w || fromBounds.h) {
     const bounds = computeSubPathsBounds(subPaths);
-    w ??= finiteCanonical(Math.max(0, bounds.maxX));
-    h ??= finiteCanonical(Math.max(0, bounds.maxY));
-    if (w === undefined || h === undefined)
+    if (fromBounds.w) w = finiteCanonical(Math.max(0, bounds.maxX));
+    if (fromBounds.h) h = finiteCanonical(Math.max(0, bounds.maxY));
+    if ((fromBounds.w && w === undefined) || (fromBounds.h && h === undefined))
       return refuse('d', 'coordinates must be finite', D_EXPECTED);
   }
   return {
     attrs: {
       ...attrs,
-      w,
-      h,
+      ...(w !== undefined ? { w } : {}),
+      ...(h !== undefined ? { h } : {}),
       subPaths: subPaths as unknown as CrystalAttrValue,
     },
     problems: [],

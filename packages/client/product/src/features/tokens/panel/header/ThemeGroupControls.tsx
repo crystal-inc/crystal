@@ -17,8 +17,10 @@ const ADD_BUTTON = HEADER_TEXT_BUTTON_CLASS;
 
 function AddThemeContent() {
   return (
-    <span className='flex items-center justify-center gap-1.5 whitespace-nowrap'>
-      <Plus aria-hidden='true' size={14} strokeWidth={1.5} />
+    <span className='flex items-center justify-center gap-2 whitespace-nowrap'>
+      <span className='grid size-4 place-items-center'>
+        <Plus aria-hidden='true' size={14} strokeWidth={1.5} />
+      </span>
       Add theme
     </span>
   );
@@ -68,7 +70,7 @@ function ThemeRow({
   readonly row: ThemeGroupRow;
   readonly label: string;
   readonly onChoose: (groupId: string, themeId: string) => void;
-  readonly onCreateTheme: (groupId?: string) => void;
+  readonly onCreateTheme?: (groupId?: string) => void;
   readonly compact: boolean;
   readonly hideLabel: boolean;
 }) {
@@ -91,11 +93,15 @@ function ThemeRow({
               title: theme.name,
               content: <span className='truncate px-2'>{theme.name}</span>,
             }))}
-            trailingAction={{
-              content: <AddThemeContent />,
-              ariaLabel: 'Add theme',
-              onClick: () => onCreateTheme(row.groupId),
-            }}
+            trailingAction={
+              onCreateTheme
+                ? {
+                    content: <AddThemeContent />,
+                    ariaLabel: `Add theme to ${row.name}`,
+                    onClick: () => onCreateTheme(row.groupId),
+                  }
+                : undefined
+            }
           />
         </div>
       ) : (
@@ -111,14 +117,16 @@ function ThemeRow({
             aria-label={label}
             className='!h-7 w-24 shrink-0 font-medium'
           />
-          <button
-            type='button'
-            aria-label='Add theme'
-            onClick={() => onCreateTheme(row.groupId)}
-            className={ADD_BUTTON}
-          >
-            <AddThemeContent />
-          </button>
+          {onCreateTheme && (
+            <button
+              type='button'
+              aria-label={`Add theme to ${row.name}`}
+              onClick={() => onCreateTheme(row.groupId)}
+              className={ADD_BUTTON}
+            >
+              <AddThemeContent />
+            </button>
+          )}
         </div>
       )}
     </ThemeRowFrame>
@@ -127,11 +135,13 @@ function ThemeRow({
 
 /** Theme creation remains visible when there are no themes or switching controls collapse. */
 export function ThemeGroupControls({
+  tokenAction,
   onCreateTheme,
   beforeThemeChange,
   compact = false,
 }: {
   readonly onCreateTheme: (groupId?: string) => void;
+  readonly tokenAction?: ReactNode;
   readonly beforeThemeChange?: () => Promise<boolean>;
   /** Fit beside the primary action, keeping a single row's label accessible. */
   readonly compact?: boolean;
@@ -145,22 +155,29 @@ export function ThemeGroupControls({
     manage.themes,
     manage.activeThemes,
   );
+  const singleGroup =
+    layout.kind === 'rows' && layout.rows.length === 1
+      ? layout.rows[0]?.groupId
+      : undefined;
+  const addTheme = (
+    <button
+      type='button'
+      onClick={() => onCreateTheme(singleGroup)}
+      className={ADD_BUTTON}
+    >
+      <AddThemeContent />
+    </button>
+  );
+  const actions = tokenAction ? (
+    <div className='grid min-w-0 grid-cols-2 gap-1'>
+      {tokenAction}
+      {addTheme}
+    </div>
+  ) : null;
   if (layout.kind === 'none')
     return (
-      <ThemeRowFrame
-        label='Themes'
-        labelId={labelId}
-        compact={compact}
-        hideLabel={compact}
-      >
-        <button
-          type='button'
-          aria-label='Add theme'
-          onClick={() => onCreateTheme()}
-          className={ADD_BUTTON}
-        >
-          <AddThemeContent />
-        </button>
+      <ThemeRowFrame label='Themes' labelId={labelId} hideLabel={compact}>
+        {actions ?? addTheme}
       </ThemeRowFrame>
     );
 
@@ -183,67 +200,70 @@ export function ThemeGroupControls({
           : row.name
       }
       onChoose={choose}
-      onCreateTheme={onCreateTheme}
+      onCreateTheme={
+        actions && singleGroup !== undefined ? undefined : onCreateTheme
+      }
       compact={compact}
       hideLabel={compact && layout.rows.length === 1}
     />
   ));
   if (layout.kind === 'rows')
     return (
-      <div className={cn('flex flex-col gap-3', compact && 'w-fit max-w-full')}>
-        {rows}
-      </div>
+      <>
+        {actions}
+        <div
+          className={cn('flex flex-col gap-3', compact && 'w-fit max-w-full')}
+        >
+          {rows}
+        </div>
+      </>
     );
 
   return (
-    <ThemeRowFrame label='Themes' labelId={labelId} compact={compact}>
-      <div className='flex min-w-0 items-center gap-3'>
-        <Tooltip text={layout.summary}>
-          <button
-            type='button'
-            aria-label={`Themes: ${layout.summary}`}
-            aria-haspopup='dialog'
-            aria-expanded={summaryAnchor !== null}
-            onClick={(event) =>
-              setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
-            }
-            className='flex h-7 w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
+    <>
+      {actions}
+      <ThemeRowFrame label='Themes' labelId={labelId} compact={compact}>
+        <div className='flex min-w-0 items-center gap-3'>
+          <Tooltip text={layout.summary}>
+            <button
+              type='button'
+              aria-label={`Themes: ${layout.summary}`}
+              aria-haspopup='dialog'
+              aria-expanded={summaryAnchor !== null}
+              onClick={(event) =>
+                setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
+              }
+              className='flex h-7 w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
+            >
+              <span className='truncate'>{layout.summary}</span>
+              <ChevronDown
+                aria-hidden='true'
+                size={10}
+                className='ml-auto shrink-0 opacity-60'
+              />
+            </button>
+          </Tooltip>
+          {!actions && addTheme}
+        </div>
+        {summaryAnchor ? (
+          <Popover
+            anchor={summaryAnchor}
+            onClose={() => setSummaryAnchor(null)}
+            placement='bottom-start'
+            gap={6}
+            surface='bare'
           >
-            <span className='truncate'>{layout.summary}</span>
-            <ChevronDown
-              aria-hidden='true'
-              size={10}
-              className='ml-auto shrink-0 opacity-60'
-            />
-          </button>
-        </Tooltip>
-        <button
-          type='button'
-          aria-label='Add theme'
-          onClick={() => onCreateTheme()}
-          className={ADD_BUTTON}
-        >
-          <AddThemeContent />
-        </button>
-      </div>
-      {summaryAnchor ? (
-        <Popover
-          anchor={summaryAnchor}
-          onClose={() => setSummaryAnchor(null)}
-          placement='bottom-start'
-          gap={6}
-          surface='bare'
-        >
-          <div
-            role='dialog'
-            aria-label='Themes'
-            style={PANEL_SURFACE_STYLE}
-            className='flex w-[280px] flex-col gap-2 rounded-[12px] p-2'
-          >
-            {rows}
-          </div>
-        </Popover>
-      ) : null}
-    </ThemeRowFrame>
+            <div
+              role='dialog'
+              aria-label='Themes'
+              style={PANEL_SURFACE_STYLE}
+              className='flex w-[280px] flex-col gap-2 rounded-[12px] p-2'
+            >
+              {rows}
+            </div>
+          </Popover>
+        ) : null}
+      </ThemeRowFrame>
+    </>
   );
 }

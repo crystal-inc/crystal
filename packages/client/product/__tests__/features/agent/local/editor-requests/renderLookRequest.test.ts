@@ -501,19 +501,32 @@ it('images past the resource count are listed missing, not fatal', async () => {
   }
 });
 
-it('renders the real search thumbnail grid with request-owned image bytes', async () => {
-  const { thumbnailGridDocument, THUMBNAIL_GRID_ROOT_ID } =
-    await import('../../../../../../../../apps/server/src/features/design-tools/application/assets/thumbnail-grid');
-  const { print } = await import('@repo/crystal-format');
+it('renders a frame image fill from request-owned image bytes', async () => {
   const { computeImageHash } = await import('@repo/shared');
   const thumbnailBytes = TWO_BY_TWO_PNG;
   const key = computeImageHash(thumbnailBytes);
-  const grid = thumbnailGridDocument([{ index: 1, hash: key }]);
+  // The shape the helper sends for a search-thumbnail look: a numbered cell whose
+  // frame fill is an image paint keyed by the request-owned bytes' hash.
+  const fill = JSON.stringify([
+    {
+      paint: { type: 'image', imageHash: key, scaleMode: 'fill' },
+      opacity: 1,
+      visible: true,
+    },
+  ]);
   const { rasterizer, rasterize } = fakeRasterizer();
   const result = await renderDetached(
     {
-      ...request('', [THUMBNAIL_GRID_ROOT_ID]),
-      crystal: print(grid),
+      ...request(
+        `    <Frame id="grid" x={0} y={0} w={304} h={224} fill="#FFFFFF">
+      <Frame id="cell-1" x={12} y={12} w={280} h={200} fill={${fill}}>
+        <Frame id="badge-1" x={8} y={8} w={32} h={32} radius={16} fill="#111111">
+          <Text id="label-1" x={6} y={6} w={20} h={20}><p><span size={16} weight={700} fill="#FFFFFF">1</span></p></Text>
+        </Frame>
+      </Frame>
+    </Frame>`,
+        ['grid'],
+      ),
       images: [{ key, base64: Buffer.from(thumbnailBytes).toString('base64') }],
     },
     {
@@ -524,12 +537,15 @@ it('renders the real search thumbnail grid with request-owned image bytes', asyn
     },
   );
   if (!result.ok) throw new Error(result.detail);
-  const resources = (rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1)
-    .materialization.resources.images;
-  expect(resources[0]!.id).toBe(computeImageHash(thumbnailBytes));
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(
+    sent.materialization.resources.images.map((image) => image.id),
+  ).toEqual([key]);
+  expect(sent.materialization.snapshot.nodes.map((node) => node.id)).toContain(
+    'label-1',
+  );
   expect(result.missingImages).toEqual([]);
   expect(result.width).toBeGreaterThan(0);
-  expect(print(grid)).toContain('label-1');
 });
 
 it.each(['synthetic-resolver-key', 'a'.repeat(40)])(

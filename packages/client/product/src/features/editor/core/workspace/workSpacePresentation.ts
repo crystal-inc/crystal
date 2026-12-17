@@ -18,6 +18,19 @@ export interface WorkSpacePresentation {
   readonly view: WorkSpaceView;
 }
 
+/** A standalone list gives way to the chat. A list already beside a chat is pinned. */
+export function withChatOpen(
+  current: WorkSpacePresentation,
+  view = current.view,
+): WorkSpacePresentation {
+  return {
+    ...current,
+    view,
+    chatOpen: true,
+    listOpen: current.chatOpen && current.listOpen,
+  };
+}
+
 const storedView = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('chat'), sessionId: z.string().min(1) }),
   z.object({ kind: z.literal('new-chat'), modelId: z.string().nullable() }),

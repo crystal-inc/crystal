@@ -11,6 +11,7 @@
  * `TokensPanelCrud.dom.test.tsx`, are gone rather than re-pointed.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { applyTokenToSelection } from './_tokensPanelHarness';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { TOKEN_DOMAIN, type TokenCompositeField } from '@repo/engine/tokens';
 import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
@@ -274,7 +275,10 @@ describe('Tokens panel: Set status propagation', () => {
 
     // `brand` is later in the cascade, so its Token is the one that binds.
     const list = within(screen.getByRole('region', { name: 'Tokens' }));
-    await user.click(await list.findByRole('button', { name: /^card/ }));
+    await applyTokenToSelection(
+      user,
+      await list.findByRole('button', { name: /^card/ }),
+    );
     await waitFor(() =>
       expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
         200,
@@ -355,7 +359,7 @@ describe('Tokens panel: line height Tokens', () => {
         name: new RegExp(`^${leaf}`),
       });
       expect(pill.textContent).toContain(preview);
-      await user.click(pill);
+      await applyTokenToSelection(user, pill);
       await waitFor(() =>
         expect(readTextMark(page.sceneGraph, text.id, 'lineHeight')).toEqual(
           expected,
@@ -519,7 +523,10 @@ describe('Tokens panel: composite value editors', () => {
     act(() => {
       useSelectionStore.getState().select({ kind: 'node', nodeId: text.id });
     });
-    await user.click(await screen.findByRole('button', { name: /^display/ }));
+    await applyTokenToSelection(
+      user,
+      await screen.findByRole('button', { name: /^display/ }),
+    );
 
     const expectedSources = Object.fromEntries(
       fields.map(({ key }) => [

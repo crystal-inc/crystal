@@ -197,8 +197,10 @@ it('fits and zooms original media, controls real video playback, and keeps the o
     expect(video.paused).toBe(true);
     expect(video.currentTime).toBe(0);
     expect(video.videoWidth / video.videoHeight).toBeCloseTo(16 / 9, 2);
+    // The duration is readable before the loadedmetadata event that fits the
+    // video to the movie runs; until then it has the poster's size.
+    await expect.poll(() => video.getBoundingClientRect().width).toBe(160);
     const videoBounds = video.getBoundingClientRect();
-    expect(videoBounds.width).toBe(160);
     expect(videoBounds.height).toBe(90);
     await expect
       .poll(() => document.activeElement?.getAttribute('aria-label'))

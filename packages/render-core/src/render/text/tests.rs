@@ -1241,13 +1241,14 @@ fn text_paint_extent_covers_the_box_the_block_and_the_ink() {
 #[test]
 fn text_paint_extent_follows_the_vertical_align_shift() {
     let fonts = FontStore::with_bundled();
+    // A 10 px line box for 20 px glyphs, so the descender hangs below the block
+    // whatever the platform's glyph scaler: at the font's own line height a
+    // hinted FreeType `g` (Linux, the browser) ends inside it.
+    let mut run = span("Ag", "inter-400-normal", 20.0, 0x000000FF);
+    run.line_height = 10.0;
+    run.line_height_unit = LineHeightUnit::Px;
     let mut text = TextData {
-        paragraphs: vec![paragraph(vec![span(
-            "Ag",
-            "inter-400-normal",
-            20.0,
-            0x000000FF,
-        )])],
+        paragraphs: vec![paragraph(vec![run])],
         auto_resize: AutoResize::Fixed,
         vertical_align: VerticalAlign::Bottom,
         ..Default::default()

@@ -217,7 +217,11 @@ it('centers the smaller focus hint on the placeholder line', async () => {
   }
 });
 
-const surfaces: readonly AiChatInputSurface[] = ['floating', 'work-surface'];
+const surfaces: readonly AiChatInputSurface[] = [
+  'floating',
+  'work-surface',
+  'chat',
+];
 it.each(
   [true, false].flatMap((rich) =>
     surfaces.map((surface) => ({ rich, surface })),
@@ -230,9 +234,20 @@ it.each(
     try {
       await expect
         .poll(() => f.scrolling.getBoundingClientRect().height)
-        .toBe(34);
+        .toBe(surface === 'chat' ? 45 : 34);
       const initial = f.scrolling.getBoundingClientRect().height;
       const card = f.host.querySelector('[aria-label="AI prompt"]')!;
+      const send = page.getByRole('button', { name: 'Send' }).element();
+      expect(getComputedStyle(send).borderRadius).toBe(
+        surface === 'chat' ? '6px' : '12px',
+      );
+      if (surface !== 'floating') {
+        const radius = surface === 'chat' ? '16px' : '18px';
+        expect(getComputedStyle(card).borderRadius).toBe(radius);
+        expect(getComputedStyle(card.firstElementChild!).borderRadius).toBe(
+          radius,
+        );
+      }
       const cardHeight = card.getBoundingClientRect().height;
       f.change('One line\nTwo lines\nThree lines');
       await expect
