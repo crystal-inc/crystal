@@ -1,17 +1,11 @@
 /**
- * The free re-diff: re-renders every open pull request's sticky comment against a freshly
- * recorded baseline WITHOUT running the benchmark again; the head run's `PerfResult[]` rides
- * embedded in the comment already. Plain node, no filesystem, no `gh` subprocess: GitHub
- * reads/writes are the one injected seam (`GitHubCommentsApi`), so this is testable with
- * fixture comment bodies and no network.
+ * After `main` moves, marks every open pull request's sticky comment with a one-line note
+ * and leaves its numbers alone: they compare against the pull request's merge base, and a
+ * new `main` tip would mix in whatever else merged since. Plain node, no filesystem, no
+ * `gh` subprocess: GitHub reads/writes are the one injected seam (`GitHubCommentsApi`), so
+ * this is testable with fixture comment bodies and no network.
  */
-import type { BaselineRecord } from './baselineStore';
-import { compare } from './compare';
-import {
-  COMMENT_MARKER,
-  extractEmbeddedResults,
-  renderComment,
-} from './comment';
+import { COMMENT_MARKER, withMainMovedNote } from './comment';
 
 export interface OpenPullRequest {
   number: number;
@@ -75,13 +69,13 @@ export function findStickyComment(
 }
 
 /**
- * Re-diffs every open pull request's sticky comment against `baseline`. A missing/stale/
- * invalid embed is a SKIP, not a failure. A per-pull-request error is a `::warning::`-annotated
- * `'failed'` outcome and the loop continues.
+ * Notes `mainSha` on every open pull request's sticky comment. A pull request without one is
+ * a SKIP, not a failure. A per-pull-request error is a `::warning::`-annotated `'failed'`
+ * outcome and the loop continues.
  */
 export async function rediffOpenPullRequests(
   api: GitHubCommentsApi,
-  baseline: BaselineRecord,
+  mainSha: string,
   log: (message: string) => void = console.error,
 ): Promise<RediffOutcome[]> {
   const outcomes: RediffOutcome[] = [];
@@ -107,29 +101,11 @@ export async function rediffOpenPullRequests(
         continue;
       }
 
-      const headResults = extractEmbeddedResults(sticky.body);
-      if (headResults === null) {
-        const reason =
-          'comment has no usable embedded results (predates this feature, a stale harness version, or malformed). It will refresh on its next push';
-        log(`[rediff] pull request #${pr.number}: skipped; ${reason}`);
-        outcomes.push({ prNumber: pr.number, status: 'skipped', reason });
-        continue;
-      }
-
-      const comparison = compare(baseline.results, headResults);
-      // `main-tip`, never `merge-base`: this baseline is a DESCENDANT of the
-      // pull request's merge base, so the delta is no longer its effect alone.
-      const markdown = renderComment({
-        comparison,
-        baseline: { kind: 'main-tip', sha: baseline.sha },
-        timing: null,
-        headResults,
-      });
-
-      await api.updateComment(sticky.id, markdown);
-      log(
-        `[rediff] pull request #${pr.number}: updated against baseline ${baseline.sha}`,
+      await api.updateComment(
+        sticky.id,
+        withMainMovedNote(sticky.body, mainSha),
       );
+      log(`[rediff] pull request #${pr.number}: noted main at ${mainSha}`);
       outcomes.push({ prNumber: pr.number, status: 'updated' });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

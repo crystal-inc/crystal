@@ -105,24 +105,11 @@ describe('renderComment', () => {
   });
 
   // Spec §6 "the baseline is named". The distance-0 case once printed no
-  // provenance line at all, which made the main-tip case below invisible.
+  // provenance line at all.
   it('names the baseline even at the exact merge base', () => {
     const md = renderComment(base);
     expect(md).toContain('abc1234');
     expect(md).toContain('exact merge base');
-  });
-
-  it('says the baseline MOVED, and to what, when re-diffed against the main tip', () => {
-    const md = renderComment({
-      ...base,
-      baseline: { kind: 'main-tip', sha: 'newmain9' },
-    });
-    expect(md).toContain('newmain9');
-    expect(md).toMatch(/baseline moved/i);
-    expect(md).toContain('not this pull request');
-    // Never asserts the merge-base basis it does not have.
-    expect(md).not.toContain('exact merge base');
-    expect(md).not.toContain('back from the merge base');
   });
 
   it('says there is nothing to compare against when no baseline exists', () => {
