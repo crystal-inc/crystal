@@ -105,6 +105,7 @@ function SignedInAccountMenu({
         <Avatar
           profile={profile ?? { email, displayName: name, avatarUrl: null }}
           size={sidebar ? 24 : compact ? 22 : 26}
+          className={compact ? '[--avatar-color-1:#c9363b]' : undefined}
           alt='Account picture'
         />
         {sidebar ? (
@@ -141,18 +142,19 @@ function SignedInAccountMenu({
         className='w-60 max-w-[calc(100vw-16px)]'
         matchTriggerWidth={sidebar}
       >
-        <div className='flex items-center gap-3 px-3 pt-2 pb-3'>
+        {/* The menu adds 4px above, the row gap and separator add 6px below. */}
+        <div className='flex items-center gap-3 px-3 pt-3 pb-2.5'>
           <Avatar
             profile={profile ?? { email, displayName: name, avatarUrl: null }}
             size={36}
             alt='Account picture'
           />
           <div className='min-w-0 flex-1' {...REPLAY_PRIVATE}>
-            <p className='text-title font-medium text-foreground'>
+            <p className='text-label leading-4 font-medium text-foreground'>
               <OverflowFadeText>{name}</OverflowFadeText>
             </p>
             <Tooltip text={email}>
-              <p className='mt-1 text-label text-foreground-muted'>
+              <p className='mt-1 text-caption leading-4 text-foreground-muted'>
                 <OverflowFadeText>{email}</OverflowFadeText>
               </p>
             </Tooltip>
