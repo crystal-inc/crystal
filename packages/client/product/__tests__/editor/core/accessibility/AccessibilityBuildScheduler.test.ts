@@ -298,4 +298,41 @@ describe('AccessibilityBuildScheduler', () => {
       expect(scheduler.running).toBe(false);
     },
   );
+
+  it('visits a node moved under a parent it already expanded once told to revisit it', () => {
+    const materialized: string[] = [];
+    const queue = chunkQueue();
+    const children: Record<string, string[]> = { frame: [], moved: ['leaf'] };
+    const roots = ['frame', 'other', 'moved'];
+    const scheduler = new AccessibilityBuildScheduler({
+      now: steppingClock(6), // two nodes per chunk
+      scheduleChunk: queue.scheduleChunk,
+    });
+    scheduler.start({
+      scene: {
+        getRootIds: () => roots,
+        getChildIds: (parentId) => children[parentId] ?? [],
+        getParentId: (id) =>
+          Object.keys(children).find((parent) =>
+            children[parent]!.includes(id),
+          ) ?? null,
+      },
+      priorityIds: new Set(),
+      materialize: (id) => {
+        materialized.push(id);
+        return true;
+      },
+      onComplete: () => {},
+    });
+    expect(materialized).toEqual(['frame', 'other']);
+
+    // `moved` leaves its root listing for `frame`, whose children were listed.
+    roots.splice(roots.indexOf('moved'), 1);
+    children.frame!.push('moved');
+    scheduler.revisit('moved', 'frame');
+    while (queue.flushNext());
+
+    expect(materialized).toEqual(['frame', 'other', 'moved', 'leaf']);
+    expect(scheduler.running).toBe(false);
+  });
 });

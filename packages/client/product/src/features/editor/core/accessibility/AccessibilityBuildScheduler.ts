@@ -103,6 +103,14 @@ export class AccessibilityBuildScheduler {
     if (this.active) this.visited.add(id);
   }
 
+  /**
+   * `id` now sits under `parentId`, which this build has already expanded (or at
+   * the root), so no pending listing reaches it there: list it again.
+   */
+  revisit(id: string, parentId: string | null): void {
+    if (this.active && !this.visited.has(id)) this.stack.push({ id, parentId });
+  }
+
   /** Another writer removed `ids`; the build may reach them again where they now are. */
   forget(ids: Iterable<string>): void {
     if (!this.active) return;
