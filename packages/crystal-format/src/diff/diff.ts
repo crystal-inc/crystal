@@ -164,6 +164,31 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // already moved) and already sits on its final page by the time the child is placed, and a
   // node escaping a subtree that step 6 is about to remove is relocated here, first.
   const bOrder = nodesInDocumentOrder(b);
+  const pushSet = (before: CrystalNode, node: CrystalNode): void => {
+    const attrs: Record<string, unknown> = {};
+    const unset: string[] = [];
+    for (const [key, value] of Object.entries(node.attrs))
+      if (!(key in before.attrs) || !same(before.attrs[key], value))
+        attrs[key] = value;
+    for (const key of Object.keys(before.attrs))
+      if (!(key in node.attrs)) unset.push(key);
+    if (Object.keys(attrs).length || unset.length)
+      ops.push({
+        op: 'set',
+        id: node.id,
+        attrs: attrs as CrystalNode['attrs'],
+        unset,
+      });
+  };
+  // An Instance holds no children of its own, so one that becomes a plain frame is
+  // rewritten before placement: the children step 5 puts under it need the frame.
+  // Every other `set` waits until after placement and removal, so a frame that
+  // becomes an Instance has already lost its children.
+  for (const node of bOrder) {
+    const before = a.nodes.get(node.id);
+    if (before && !reAdded(node.id) && shedsInstance(before, node))
+      pushSet(before, node);
+  }
   for (const node of bOrder) {
     const before = a.nodes.get(node.id);
     if (!before || reAdded(node.id)) {
@@ -240,20 +265,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   for (const node of bOrder) {
     const before = a.nodes.get(node.id);
     if (!before || reAdded(node.id)) continue;
-    const attrs: Record<string, unknown> = {};
-    const unset: string[] = [];
-    for (const [key, value] of Object.entries(node.attrs))
-      if (!(key in before.attrs) || !same(before.attrs[key], value))
-        attrs[key] = value;
-    for (const key of Object.keys(before.attrs))
-      if (!(key in node.attrs)) unset.push(key);
-    if (Object.keys(attrs).length || unset.length)
-      ops.push({
-        op: 'set',
-        id: node.id,
-        attrs: attrs as CrystalNode['attrs'],
-        unset,
-      });
+    if (!shedsInstance(before, node)) pushSet(before, node);
     if (
       node.type === 'text' &&
       node.text &&
@@ -265,4 +277,11 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     if (!bPages.has(page.id))
       ops.push({ op: 'page', action: 'remove', id: page.id });
   return ops;
+}
+
+/** Whether `node` is the Instance `before` stopped being: no `of` / `ofSet` left. */
+function shedsInstance(before: CrystalNode, node: CrystalNode): boolean {
+  const instance = (n: CrystalNode) =>
+    n.attrs.of !== undefined || n.attrs.ofSet !== undefined;
+  return instance(before) && !instance(node);
 }

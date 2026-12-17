@@ -1498,13 +1498,19 @@ function projectAttributeValue(
   return canonicalizeAttributeValue(raw, loss, geometryNeutralColors);
 }
 
+/**
+ * `components` as attributes, leaving out each value equal to its creation default. The
+ * defaults are an instance's when `components` is one; pass `asInstance` to print against
+ * the other kind's defaults, so a node and its retyped draft compare on one baseline.
+ */
 export function attrsFromComponents(
   type: NodeType,
   name: string,
   components: NodeComponents,
   policy: PrecisionPolicy = SILENT_PRECISION,
+  asInstance: boolean = components.instance !== undefined,
 ): CrystalAttrs {
-  const defaults = typeDefaults(type, components.instance !== undefined);
+  const defaults = typeDefaults(type, asInstance);
   const out: Record<string, CrystalAttrValue> = { name };
 
   // Pass 1: read every spec once (in table order) and note whether each one's
