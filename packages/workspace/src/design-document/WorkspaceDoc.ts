@@ -1803,16 +1803,19 @@ export class WorkspaceDoc {
     this._pages.renamePage(id, name);
   }
 
-  /**
-   * Gives a page its own canvas background, or clears it (`null`) so the page
-   * is drawn with the reader's default. Document state: undoable and shared.
-   */
+  /** Set or clear the light colour and shared pattern, preserving the dark colour. */
   setPageCanvasBackground(
     id: string,
     background: PageCanvasBackground | null,
   ): void {
     this.assertNotLibraryPage([id], 'restyle');
     this._pages.setPageCanvasBackground(id, background);
+  }
+
+  /** Set or clear the dark-theme colour without changing the light colour or pattern. */
+  setPageDarkCanvasColor(id: string, color: string | null): void {
+    this.assertNotLibraryPage([id], 'restyle');
+    this._pages.setPageDarkCanvasColor(id, color);
   }
 
   /**

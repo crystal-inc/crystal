@@ -128,6 +128,7 @@ export function AgentsChatHistory() {
       <button
         type='button'
         disabled={!canCreateChat}
+        data-tour-anchor='new-chat'
         onClick={() => {
           setQuery('');
           setLimit(CHAT_HISTORY_PAGE_SIZE);

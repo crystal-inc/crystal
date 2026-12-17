@@ -20,6 +20,12 @@ export interface CanvasPreferences {
 }
 
 interface CanvasPreferencesStore extends CanvasPreferences {
+  /** Programs play whatever `programAnimation` says, until the user picks a mode this session. Never saved. */
+  readonly programAnimationHeld: boolean;
+  /** The user picked a mode this session: holds no longer apply. Never saved. */
+  readonly programAnimationPicked: boolean;
+  /** Holds programs playing on the canvas now open (the welcome canvas); answers its release. */
+  holdProgramAnimation(): () => void;
   setBackground(background: Partial<CanvasBackgroundPreferences>): void;
   setProgramAnimation(enabled: boolean): void;
 }
@@ -45,9 +51,31 @@ function preferencesOf(state: CanvasPreferences): CanvasPreferences {
   };
 }
 
+/** Whether programs animate on the canvas: the saved mode, or a hold over it. */
+export function programsAnimate(state: CanvasPreferencesStore): boolean {
+  return state.programAnimation || state.programAnimationHeld;
+}
+
+/** Holds now active. */
+let holds = 0;
+
 export const useCanvasPreferencesStore = create<CanvasPreferencesStore>(
   (set, get) => ({
     ...readCanvasPreferences(),
+    programAnimationHeld: false,
+    programAnimationPicked: false,
+    holdProgramAnimation: () => {
+      if (get().programAnimationPicked) return () => {};
+      holds += 1;
+      set({ programAnimationHeld: true });
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        holds -= 1;
+        if (holds === 0) set({ programAnimationHeld: false });
+      };
+    },
     setBackground: (partial) =>
       set(
         persist({
@@ -55,8 +83,13 @@ export const useCanvasPreferencesStore = create<CanvasPreferencesStore>(
           background: { ...get().background, ...partial },
         }),
       ),
+    // The user's pick ends every hold, now and for the rest of the session.
     setProgramAnimation: (programAnimation) =>
-      set(persist({ ...preferencesOf(get()), programAnimation })),
+      set({
+        ...persist({ ...preferencesOf(get()), programAnimation }),
+        programAnimationHeld: false,
+        programAnimationPicked: true,
+      }),
   }),
 );
 

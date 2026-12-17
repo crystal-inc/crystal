@@ -141,6 +141,48 @@ describe('capturePage', () => {
       await page.evaluate(() => document.getElementById('cards')!.scrollLeft),
     ).toBe(0);
   });
+  it('keeps a label drawn in the system face as the one line the browser drew', async () => {
+    // A system face is no web font: the capture cannot read its bytes, so the
+    // editor draws the text in another face. What the browser measured — one
+    // line, at its width — is what the tree must carry.
+    const { host } = await open('system-face.html');
+    const r = await capturePage(host, { viewport: V });
+    const lines = (characters: string) =>
+      walk(r.layerTree).filter(
+        ({ node }) =>
+          node.kind === 'text' && node.text.characters === characters,
+      );
+    for (const label of ['Log in to Crystal', 'Log in', '⌘K'])
+      expect(lines(label)).toHaveLength(1);
+    expect(r.layerTree.fonts ?? []).toEqual([]);
+  });
+  it('keeps a region the page paints itself as one image of its box', async () => {
+    // A canvas (and a video, a frame) draws pixels no element describes: it is
+    // one image of its measured box, holding what it painted.
+    const { page, host } = await open('system-face.html');
+    const r = await capturePage(
+      {
+        ...host,
+        captureVisualRegion: async ({ documentRect }) =>
+          `data:image/png;base64,${(await page.screenshot({ clip: documentRect, omitBackground: true })).toString('base64')}`,
+      },
+      { viewport: V },
+    );
+    const painted = walk(r.layerTree).filter(
+      ({ node }) => node.kind === 'image' && node.name === 'paint',
+    );
+    expect(painted).toHaveLength(1);
+    const { node, x, y } = painted[0]!;
+    expect({ x, y, width: node.rect.width, height: node.rect.height }).toEqual({
+      x: 400,
+      y: 40,
+      width: 120,
+      height: 80,
+    });
+    const assetId = node.kind === 'image' ? node.assetId : '';
+    expect(assetId).not.toMatch(/^missing:/);
+    expect(r.layerTree.assets.some((asset) => asset.id === assetId)).toBe(true);
+  });
   it('embeds the page webfont and rewrites fontFamily', async () => {
     const { host } = await open('webfont.html');
     const r = await capturePage(host, { viewport: V });

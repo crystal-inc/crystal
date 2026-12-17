@@ -9,6 +9,7 @@ import { ORPCError } from '@orpc/client';
 import { apiClient } from '@/shared/api/client';
 import { createUsageQueue } from './core/usageQueue';
 import { createUsageTracker } from './core/usageTracker';
+import { addActiveTime } from '@/shared/usage-milestones/usageMilestones';
 
 /** Mount once per authenticated account, outside the onboarding gate. */
 export function AccountUsageReporter({
@@ -40,7 +41,10 @@ export function AccountUsageReporter({
       occurredAt: () => new Date().toISOString(),
       uuid: () => crypto.randomUUID(),
       readSurface: getSurface,
-      emit: emit ?? ((event) => queue.push(event)),
+      emit: (event) => {
+        addActiveTime(event.activeMsDelta);
+        return emit ? emit(event) : queue.push(event);
+      },
     });
     const foreground = () =>
       document.visibilityState === 'visible' && document.hasFocus();

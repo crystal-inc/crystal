@@ -63,6 +63,7 @@ describe.each(backends)('page role (%s)', (backend, open) => {
       () => doc.removePages([user, id]),
       () =>
         doc.setPageCanvasBackground(id, { color: '#ff0000', pattern: 'dots' }),
+      () => doc.setPageDarkCanvasColor(id, '#111111'),
       () => doc.addPageGroup('G', 'blue', [id]),
     ];
     for (const operation of refused)

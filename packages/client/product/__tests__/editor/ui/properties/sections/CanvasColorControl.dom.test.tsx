@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   act,
   cleanup,
@@ -13,7 +13,14 @@ import {
   useCanvasPreferencesStore,
 } from '@/features/editor/core/stores/canvasPreferences';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useAppThemeStore } from '@/shared/stores/theme';
 import type { WorkspaceDoc } from '@repo/workspace';
+
+beforeEach(() => {
+  const { preference, setPreference } = useAppThemeStore.getState();
+  setPreference('light');
+  return () => setPreference(preference);
+});
 
 afterEach(() => {
   cleanup();
@@ -36,6 +43,37 @@ const pageBackground = (doc: WorkspaceDoc, index = 0) =>
   doc.getPages()[index]!.canvasBackground;
 
 describe('CanvasColorControl', () => {
+  it('keeps the colours chosen on one page independent across themes', async () => {
+    const { user, doc } = await renderOnFirstPage();
+    const page = doc.getPages()[0]!;
+    const switchTheme = () =>
+      act(() => useAppThemeStore.getState().toggleTheme());
+    const swatch = () => screen.getByRole('button', { name: /^Canvas color/ });
+    const choose = async (color: string) => {
+      await user.click(swatch());
+      const hex = screen.getByRole('textbox', { name: 'Hex color' });
+      await user.clear(hex);
+      await user.type(hex, color);
+      await user.tab();
+      await user.keyboard('{Escape}');
+    };
+
+    expect(swatch().textContent).toContain('#F8F8F8');
+    await choose('#abcdef');
+    await waitFor(() => expect(page.canvasBackground?.color).toBe('#abcdef'));
+    switchTheme();
+    expect(swatch().textContent).toContain('#242424');
+    expect(page.darkCanvasColor).toBeNull();
+    await choose('#132835');
+    await waitFor(() => expect(page.darkCanvasColor).toBe('#132835'));
+    const undoLength = doc.undo.undoStackLength;
+    switchTheme();
+    expect(swatch().textContent).toContain('#ABCDEF');
+    switchTheme();
+    expect(swatch().textContent).toContain('#132835');
+    expect(doc.undo.undoStackLength).toBe(undoLength);
+  });
+
   it("commits a typed canvas color to the active page, not the reader's default", async () => {
     const { user, doc } = await renderOnFirstPage();
 

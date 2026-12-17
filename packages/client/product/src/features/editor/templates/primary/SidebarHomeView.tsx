@@ -14,7 +14,6 @@ import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { CardSectionHeading } from './CardSectionHeading';
 import { SharedLayers } from './SharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
-import { AiNotices } from '@/features/editor/ui/ai';
 import {
   CONTROL_ROW_INSET,
   CANVAS_SIDEBAR_DEFAULT_WIDTH,
@@ -299,17 +298,6 @@ function SidebarHomeViewContent() {
           gap: CONTROL_ROW_INSET,
         }}
       >
-        {workSpace.modelCatalogNotice ? (
-          <AiNotices
-            scope='workspace-actions-notice'
-            className='pointer-events-auto w-72 max-w-full shrink-0 rounded-[10px] bg-app-surface py-2 shadow-sm'
-            notices={[workSpace.modelCatalogNotice]}
-            handlers={{
-              'reload-models': workSpace.reloadModels,
-            }}
-          />
-        ) : null}
-
         {/* The one module the column may squeeze past its own content, and
             the last to be asked for height it is not using. */}
         <SidebarModuleRegion

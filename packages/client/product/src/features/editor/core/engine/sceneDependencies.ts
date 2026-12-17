@@ -93,10 +93,8 @@ export function collectSceneTargetDependencies(
 }
 
 /**
- * What an aggregate over the selected subtrees reads (Selection colors,
- * aggregated Behavior): each target's whole subtree, covered by its root, and
- * the component source an instance renders. Not the ancestors: where a
- * selection sits does not change what it contains.
+ * Selection colors reads each target's whole subtree and the component
+ * source an instance renders. Moving a selection leaves its contents intact.
  */
 export function collectSelectionSubtreeDependencies(
   graph: SceneGraphLike,

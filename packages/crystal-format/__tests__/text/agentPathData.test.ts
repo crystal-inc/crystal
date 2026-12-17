@@ -371,6 +371,31 @@ describe('agent dialect: printing d', () => {
     expect(documentEquals(back.doc, doc)).toBe(true);
   });
 
+  it('prints a straight closing duplicate folded, as d reads it back', () => {
+    // Found by the agent-view fixed-point property (seed -1483262730): `M0 0L0 0Z` read back
+    // folds the zero-length closing segment, so printing it unfolded never reprinted the same.
+    const doc = pathDoc({
+      subPaths: [
+        { closed: true, vertices: [v(0, 0), v(0, 0)] },
+        { closed: false, vertices: [v(0, 0)] },
+      ] as unknown as CrystalAttrValue,
+    });
+    const text = print(doc, { agentSyntax: 'css' });
+    expect(agentLine(doc)).toBe(
+      `<Path id='m' x={0} y={0} w={24} h={24} fill='none' stroke='#000000' d='M0 0ZM0 0' />`,
+    );
+    const withSource = parse(text, {
+      mode: 'strict',
+      dialect: 'agent',
+      sourceDocuments: [doc],
+    });
+    expect(withSource.diagnostics).toEqual([]);
+    expect(documentEquals(withSource.doc, doc)).toBe(true);
+    const fresh = parse(text, { mode: 'strict', dialect: 'agent' });
+    expect(fresh.diagnostics).toEqual([]);
+    expect(print(fresh.doc, { agentSyntax: 'css' })).toBe(text);
+  });
+
   it('prints subPaths as they are when d would not read back to them', () => {
     const empty = pathDoc({
       subPaths: [

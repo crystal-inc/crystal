@@ -39,7 +39,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const { background } = usePageCanvasBackground();
   const { theme } = useTheme();
   const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
-  const canvasColor = resolveWorkSurfaceColor(background.color, theme);
+  const canvasColor = background.color;
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts`, by the time this component mounts the
   // render-core can paint Inter and the PM contenteditable can resolve the

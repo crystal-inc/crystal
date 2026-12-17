@@ -24,8 +24,7 @@
     "./svg-export": "./src/svg-export/index.ts",
     "./svg-import": "./src/svg-import/index.ts",
     "./testing": "./src/testing.ts",
-    "./tokens": "./src/tokens/index.ts",
-    "./html-export/behavior": "./src/html-export/emitBehavior.ts"
+    "./tokens": "./src/tokens/index.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -52,7 +51,7 @@
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "css-tree": "=3.2.1",
-    "expr-eval": "^2.0.2",
+    "expr-eval-fork": "^3.0.3",
     "immutable": "5.2.1",
     "jittered-fractional-indexing": "^1.0.1",
     "polyclip-ts": "^0.16.8",

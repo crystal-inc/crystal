@@ -88,3 +88,29 @@ it('requests one restart at a time and keeps the notice when it fails', async ()
   warning.mockRestore();
   stop();
 });
+
+it('waits for the tour to release app notices, then shows the update', async () => {
+  const { holdAppNotices } = await import('@/shared/app-notices/appNoticeHold');
+  const release = holdAppNotices();
+  const { updates, report } = host();
+  const stop = presentAppUpdates(updates);
+  await flush();
+  report('0.2.0');
+  expect(toast.notify).not.toHaveBeenCalled();
+  release();
+  expect(toast.notify).toHaveBeenCalledOnce();
+  stop();
+});
+
+it('keeps a shown update when a hold starts afterwards', async () => {
+  const { holdAppNotices } = await import('@/shared/app-notices/appNoticeHold');
+  const { updates, report } = host();
+  const stop = presentAppUpdates(updates);
+  await flush();
+  report('0.2.1');
+  const release = holdAppNotices();
+  expect(toast.notify).toHaveBeenCalledOnce();
+  expect(toast.dismiss).not.toHaveBeenCalled();
+  release();
+  stop();
+});

@@ -147,6 +147,7 @@ interface CreatedPage {
   readonly id: string;
   readonly name: string;
   readonly background: string;
+  readonly darkCanvasColor: string | null;
 }
 
 function createdPages(doc: WorkspaceDoc): readonly CreatedPage[] {
@@ -154,6 +155,7 @@ function createdPages(doc: WorkspaceDoc): readonly CreatedPage[] {
     id: page.id,
     name: page.name,
     background: JSON.stringify(page.canvasBackground),
+    darkCanvasColor: page.darkCanvasColor,
   }));
 }
 
@@ -164,12 +166,13 @@ function untouchedPages(
 ): readonly string[] {
   const pages = new Map(doc.getUserPages().map((page) => [page.id, page]));
   return created
-    .filter(({ id, name, background }) => {
+    .filter(({ id, name, background, darkCanvasColor }) => {
       const page = pages.get(id);
       return (
         page !== undefined &&
         page.name === name &&
         JSON.stringify(page.canvasBackground) === background &&
+        page.darkCanvasColor === darkCanvasColor &&
         page.sceneGraph.getRootIds().length === 0
       );
     })
