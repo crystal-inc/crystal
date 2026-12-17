@@ -44,6 +44,7 @@ it.each(['default', 'override'])(
   'preserves %s component swaps and transitive sources in the isolated raster snapshot',
   async (choice) => {
     const { rasterizer, rasterize } = fakeRasterizer();
+    const images = vi.fn(async (_key: string) => TWO_BY_TWO_PNG);
     const result = await renderDetached(
       {
         ...request('', ['hero']),
@@ -58,17 +59,18 @@ it.each(['default', 'override'])(
       <ComponentSet id="set-b" axes={[]} defaultVariant="vb" propDefs={[{"id":"detail","name":"Detail","type":"instanceSwap","defaultValue":"set-c"}]}>
         <Variant id="vb" variant={{}} w={20} h={20}><Instance id="nested-b" of="base-variant" ofSet="base" w={20} h={20} propRefs={{"mainComponent":"detail"}}/></Variant>
       </ComponentSet>
-      <ComponentSet id="set-c" axes={[]} defaultVariant="vc"><Variant id="vc" variant={{}} w={20} h={20}><Rect id="painted" w={20} h={20} ${RED}/></Variant></ComponentSet>
+      <ComponentSet id="set-c" axes={[]} defaultVariant="vc"><Variant id="vc" variant={{}} w={20} h={20}><Image id="painted" w={20} h={20} src="swapped-image"/></Variant></ComponentSet>
     </Page></Crystal>`,
       },
       {
         provider: fixedGlyphProvider,
         rasterizer,
-        images: async () => undefined,
+        images,
         fonts: noFonts,
       },
     );
     if (!result.ok) throw new Error(result.detail);
+    expect(images.mock.calls).toEqual([['swapped-image']]);
     const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
     expect(sent.selection).toEqual({ rootIds: ['hero'] });
     expect(
@@ -341,6 +343,59 @@ it('retains the failed rasterizer stage and code in a timeout diagnostic', async
     detail:
       'operation-failed (settle-render/deadline-exceeded): Scene rasterizer request exceeded its wall-time budget',
   });
+});
+
+it('keeps layout siblings out of a nested look’s image reads and missing list', async () => {
+  const reads: string[] = [];
+  const result = await renderDetached(
+    request(
+      `<Frame id="parent" w={200} h={100} layout="row">
+      <Image id="sibling" src="unrelated" w={100} h={100}/>
+      <Frame id="f" w={100} h={100}><Image id="img" src="selected" w={50} h={50}/></Frame>
+    </Frame>`,
+      ['f'],
+    ),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer: fakeRasterizer().rasterizer,
+      fonts: noFonts,
+      images: async (key) => {
+        reads.push(key);
+        return undefined;
+      },
+    },
+  );
+  expect(result).toMatchObject({ ok: true, missingImages: ['selected'] });
+  expect(reads).toEqual(['selected']);
+});
+
+it('renders inline data without sending its body to the image store or missing list', async () => {
+  const reads: string[] = [];
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const data = Buffer.concat([TWO_BY_TWO_PNG, Buffer.alloc(16000)]).toString(
+    'base64',
+  );
+  const result = await renderDetached(
+    request(
+      `<Image id="img" src="data:image/png;base64,${data}" w={50} h={50}/>`,
+      ['img'],
+    ),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      fonts: noFonts,
+      images: async (key) => {
+        reads.push(key);
+        return undefined;
+      },
+    },
+  );
+  expect(result).toMatchObject({ ok: true, missingImages: [] });
+  expect(reads).toEqual([]);
+  expect(
+    (rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1).materialization
+      .resources.images,
+  ).toHaveLength(1);
 });
 
 it('an image the document cannot load is listed and the render goes on', async () => {

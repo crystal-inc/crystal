@@ -153,7 +153,7 @@ export async function renderLookRequest(
     work.end(candidate ? 'completed' : 'failed');
     const supplied =
       candidate &&
-      suppliedImages(request, new Set(sceneImageKeys(candidate.graph)));
+      suppliedImages(request, () => new Set(sceneImageKeys(candidate.graph)));
     if (candidate && supplied instanceof Map) {
       tracePhase('prepare-revision');
       return captureLookScene(
@@ -178,7 +178,9 @@ export async function renderLookRequest(
   work.end();
   tracePhase('parse');
   work.start('resources', 'sync', { itemCount: request.images?.length ?? 0 });
-  const supplied = suppliedImages(request, referencedImageKeys(parsed.doc));
+  const supplied = suppliedImages(request, () =>
+    referencedImageKeys(parsed.doc),
+  );
   if (!(supplied instanceof Map)) return supplied;
   work.end('completed', {
     byteCount: [...supplied.values()].reduce(
@@ -251,10 +253,12 @@ export async function renderLookRequest(
 /** The image bytes a request supplies, each referenced by its design and true to its key. */
 function suppliedImages(
   request: RenderRequest,
-  referenced: ReadonlySet<string>,
+  references: () => ReadonlySet<string>,
 ): Map<string, Uint8Array> | LocalAgentRenderResult {
   const supplied = new Map<string, Uint8Array>();
-  for (const resource of request.images ?? []) {
+  if (!request.images?.length) return supplied;
+  const referenced = references();
+  for (const resource of request.images) {
     if (!referenced.has(resource.key))
       return failure(
         'render-failed',
@@ -312,6 +316,7 @@ async function captureLookScene(
     const { graph } = scene;
     const prepared = await prepareDesignScene(scene, {
       loadFonts: deps.loadFonts,
+      imageScope: 'selection',
       images: async (key) => suppliedImages.get(key) ?? deps.images(key),
       ...(deps.createRasterByteSource
         ? { createRasterByteSource: deps.createRasterByteSource }

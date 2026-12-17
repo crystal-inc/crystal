@@ -1,3 +1,4 @@
+export { createSceneComponentCollector } from './sceneComponentReferences';
 export {
   ComponentSwapDependencies,
   componentOwnerLookup,
