@@ -28,7 +28,6 @@ import {
   TextInputs,
   EffectsInputs,
   AppearanceInputs,
-  BehaviorSection,
   ImageInputs,
   PathEditSection,
   ComponentSection,
@@ -253,11 +252,6 @@ function SelectionInspector({
             />
           </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
-      )}
-      {has('behavior') && (
-        <ReactProfilerBoundary id='inspector-behavior'>
-          <BehaviorSection selection={selection} />
-        </ReactProfilerBoundary>
       )}
       {has('image') && (
         <PropertyDecisionBoundary

@@ -17,7 +17,6 @@ export type ReactProfilerBoundaryId =
   | 'inspector-corners'
   | 'inspector-effects'
   | 'inspector-appearance'
-  | 'inspector-behavior'
   | 'canvas'
   | 'toolbar'
   | 'toolbar-tools'

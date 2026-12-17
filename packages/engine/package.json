@@ -24,8 +24,7 @@
     "./svg-export": "./src/svg-export/index.ts",
     "./svg-import": "./src/svg-import/index.ts",
     "./testing": "./src/testing.ts",
-    "./tokens": "./src/tokens/index.ts",
-    "./html-export/behavior": "./src/html-export/emitBehavior.ts"
+    "./tokens": "./src/tokens/index.ts"
   },
   "scripts": {
     "test": "vitest run",

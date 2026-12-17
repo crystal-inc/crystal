@@ -62,8 +62,7 @@ interface SceneDependencyStamp {
 }
 
 export interface SceneDependencyTrackerOptions {
-  /** Re-reads the dependencies; omitted when a reader `adopt`s what it collected. */
-  readonly collect?: (dependencies: SceneDependencies) => void;
+  readonly collect: (dependencies: SceneDependencies) => void;
   /** A batch that only moved nodes leaves this reader's answer unchanged. */
   readonly ignorePositionOnly?: boolean;
 }
@@ -78,7 +77,7 @@ export interface SceneDependencyTrackerOptions {
 export function createSceneDependencyTracker(
   doc: WorkspaceDoc,
   graph: SceneGraph | null,
-  options: SceneDependencyTrackerOptions = {},
+  options: SceneDependencyTrackerOptions,
 ) {
   const { collect, ignorePositionOnly = false } = options;
   const stampNow = (): SceneDependencyStamp => ({
@@ -89,11 +88,11 @@ export function createSceneDependencyTracker(
   });
   const recollect = () => {
     const next = createSceneDependencies();
-    if (graph) collect?.(next);
+    if (graph) collect(next);
     return next;
   };
   let revision = 0;
-  let dependencies = collect ? recollect() : createSceneDependencies();
+  let dependencies = recollect();
   let observed = stampNow();
   // The scene as of `observed`: an immutable snapshot, so a removal or move out
   // of a covered subtree can be read back after the batch that made it.
@@ -106,10 +105,8 @@ export function createSceneDependencyTracker(
   };
   const invalidate = () => {
     revision += 1;
-    if (collect) {
-      dependencies = recollect();
-      syncIndex();
-    }
+    dependencies = recollect();
+    syncIndex();
     emit();
   };
   let attached = false;
@@ -183,19 +180,6 @@ export function createSceneDependencyTracker(
   };
   return {
     getRevision: () => revision,
-    /** Versions an aggregation about to run will read. */
-    stamp: stampNow,
-    /** Installs what a reader read, or is still reading: a set a running walk
-     * keeps filling is judged live by every later batch. */
-    adopt(collected: SceneDependencies, stamp: SceneDependencyStamp) {
-      dependencies = collected;
-      observed = stamp;
-      if (graph) previousNodes = graph.getAllNodes();
-      syncIndex();
-      // A change between that render and its commit was judged against the
-      // previous set; re-read rather than trust it.
-      if (detach && stale(stamp)) invalidate();
-    },
     subscribe(notify: () => void) {
       listeners.add(notify);
       if (listeners.size === 1) {

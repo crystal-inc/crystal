@@ -1,14 +1,8 @@
-import { generateId } from '@repo/shared';
-
-/**
- * Behavior: per-node interaction entries (CSS / JS / HTML / navigate) an
- * agent authors and the HTML twin renders. Pure data: the canvas never
- * executes any of it.
- */
+/** Legacy interaction data retained for documents and peers that still carry it. */
 export type BehaviorKind =
   'hover' | 'press' | 'scroll' | 'load' | 'always' | 'navigate' | 'custom';
 
-/** The unit a number param is emitted with; `''` is a bare number. */
+/** The stored unit of a number param; `''` is a bare number. */
 export type BehaviorParamUnit = 'px' | 'ms' | 's' | '%' | 'deg' | '';
 
 export type BehaviorParamType = 'number' | 'color' | 'select' | 'toggle';
@@ -16,7 +10,6 @@ export type BehaviorParamType = 'number' | 'color' | 'select' | 'toggle';
 interface BehaviorParamBase {
   /** CSS custom-property safe slug: the entry's CSS reads it as `var(--<key>)`. */
   readonly key: string;
-  /** What the panel shows beside the field. */
   readonly label: string;
 }
 
@@ -46,19 +39,11 @@ export interface BehaviorToggleParam extends BehaviorParamBase {
   readonly value: boolean;
 }
 
-/**
- * One agent-authored, designer-tunable value of a behavior entry. The HTML
- * export emits it as the CSS custom property `--<key>` on the entry's node and
- * hands it to the entry's script as `crystal.params[<key>]`.
- */
 export type BehaviorParam =
   | BehaviorNumberParam
   | BehaviorColorParam
   | BehaviorSelectParam
   | BehaviorToggleParam;
-
-/** A param's typed value as the entry's script reads it. */
-export type BehaviorParamValue = BehaviorParam['value'];
 
 export interface BehaviorEntry {
   readonly id: string;
@@ -69,7 +54,7 @@ export interface BehaviorEntry {
   readonly description?: string;
   /** At most `MAX_BEHAVIOR_PARAMS`, keys unique within the entry. */
   readonly params?: readonly BehaviorParam[];
-  /** Named structural targets, remapped with a copied forest and exposed as `crystal.refs`. */
+  /** Named structural targets, remapped with a copied forest. */
   readonly nodeRefs?: Readonly<Record<string, string>>;
   readonly css?: string;
   readonly js?: string;
@@ -434,26 +419,13 @@ const PARAM_KEYS: Readonly<Record<BehaviorParamType, ReadonlySet<string>>> = {
   toggle: new Set(['key', 'label', 'type', 'value']),
 };
 
-export type BehaviorParamValidation =
+type BehaviorParamValidation =
   | {
       readonly ok: true;
       readonly param: BehaviorParam;
       readonly clamped: boolean;
     }
   | { readonly ok: false; readonly reason: string };
-
-/**
- * Closed-shape validation of one untrusted param: a fresh copy holding only
- * its present fields, with a number value clamped into `[min, max]`
- * (`clamped` says so), or the reason it must be dropped. Never throws.
- */
-export function validateBehaviorParam(value: unknown): BehaviorParamValidation {
-  try {
-    return readBehaviorParam(value);
-  } catch {
-    return { ok: false, reason: 'unreadable' };
-  }
-}
 
 function readBehaviorParam(value: unknown): BehaviorParamValidation {
   const fail = (reason: string): BehaviorParamValidation => ({
@@ -582,7 +554,7 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 /** Whether `value` may be a select option: the option pattern, parentheses balanced. */
-export function isBehaviorSelectOption(value: unknown): value is string {
+function isBehaviorSelectOption(value: unknown): value is string {
   if (
     typeof value !== 'string' ||
     !BEHAVIOR_SELECT_OPTION_PATTERN.test(value)
@@ -598,7 +570,7 @@ export function isBehaviorSelectOption(value: unknown): value is string {
 }
 
 /** `value` held to a number param's `[min, max]` (each bound optional). */
-export function clampBehaviorNumber(
+function clampBehaviorNumber(
   param: Pick<BehaviorNumberParam, 'min' | 'max'>,
   value: number,
 ): number {
@@ -608,59 +580,9 @@ export function clampBehaviorNumber(
   return out;
 }
 
-/**
- * The CSS value `--<key>` carries: number + unit (`2px`, `150ms`, `96%`), the
- * color hex, the select option verbatim, a toggle as `1` / `0`. Defined only
- * for a validated param.
- */
-export function behaviorParamCssValue(param: BehaviorParam): string {
-  switch (param.type) {
-    case 'number':
-      return `${String(param.value)}${param.unit ?? ''}`;
-    case 'color':
-    case 'select':
-      return param.value;
-    case 'toggle':
-      return param.value ? '1' : '0';
-  }
-}
-
-/** The typed `{ key: value }` record an entry's script reads as `crystal.params`. */
-export function behaviorParamValues(
-  params: readonly BehaviorParam[] | undefined,
-): Record<string, BehaviorParamValue> {
-  const out: Record<string, BehaviorParamValue> = {};
-  for (const param of params ?? []) out[param.key] = param.value;
-  return out;
-}
-
 /** A deep copy of one param: nothing nested is shared with the source. */
 export function cloneBehaviorParam(param: BehaviorParam): BehaviorParam {
   return param.type === 'select'
     ? { ...param, options: [...param.options] }
     : { ...param };
-}
-
-/** A new entry with a fresh id; enabled with an empty title unless `init` says otherwise. */
-export function createBehaviorEntry(
-  init: Partial<Omit<BehaviorEntry, 'id'>> & { kind: BehaviorKind },
-): BehaviorEntry {
-  const entry: MutableBehaviorEntry = {
-    id: generateId(),
-    kind: init.kind,
-    title: init.title ?? '',
-    enabled: init.enabled ?? true,
-  };
-  if (init.description !== undefined) entry.description = init.description;
-  for (const field of CODE_FIELDS) {
-    const code = init[field];
-    if (code !== undefined) entry[field] = code;
-  }
-  if (init.navigate !== undefined) {
-    entry.navigate = { frameId: init.navigate.frameId };
-  }
-  if (init.params !== undefined)
-    entry.params = init.params.map(cloneBehaviorParam);
-  if (init.nodeRefs !== undefined) entry.nodeRefs = { ...init.nodeRefs };
-  return entry;
 }

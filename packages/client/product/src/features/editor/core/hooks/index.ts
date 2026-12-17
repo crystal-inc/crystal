@@ -48,10 +48,3 @@ export {
   useCanvasTokensActions,
   useCanvasTokensRequested,
 } from './useCanvasTokens';
-export {
-  useBehaviorEntries,
-  isBehaviorEditable,
-  type BehaviorTargetFrame,
-} from './useBehaviorEntries';
-export { useAggregatedBehavior } from './useAggregatedBehavior';
-export { useBehaviorRewrite } from './useBehaviorRewrite';

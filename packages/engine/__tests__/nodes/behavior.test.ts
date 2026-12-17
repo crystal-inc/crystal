@@ -4,7 +4,6 @@ import {
   MAX_BEHAVIOR_CODE_BYTES,
   MAX_BEHAVIOR_TITLE_LENGTH,
   behaviorCodeByteLength,
-  createBehaviorEntry,
   diagnoseBehaviorEntry,
   isBehaviorCodeWithinCap,
   validateBehaviorEntry,
@@ -168,17 +167,6 @@ describe('behavior entries', () => {
         reason: 'unreadable',
       });
     }
-  });
-
-  it('creates an entry with a fresh id, enabled and an empty title by default', () => {
-    const a = createBehaviorEntry({ kind: 'press' });
-    const b = createBehaviorEntry({ kind: 'press' });
-    expect(a).toMatchObject({ kind: 'press', title: '', enabled: true });
-    expect(a.id).not.toBe(b.id);
-    expect(validateBehaviorEntry(a)).toEqual(a);
-    expect(
-      createBehaviorEntry({ kind: 'load', enabled: false, js: 'x' }),
-    ).toMatchObject({ enabled: false, js: 'x' });
   });
 
   it('measures code in UTF-8 bytes against the per-field cap', () => {
