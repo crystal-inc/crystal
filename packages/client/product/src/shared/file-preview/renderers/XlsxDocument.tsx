@@ -4,7 +4,6 @@ import {
   useXlsxViewerController,
 } from '@extend-ai/react-xlsx';
 import parser from '@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?preview-runtime';
-import { useQuery } from '@tanstack/react-query';
 import {
   DocumentSurface,
   FailedPreview,
@@ -13,7 +12,7 @@ import {
   type DocumentRendererProps,
 } from '../DocumentSurface';
 import { usePreviewBytes } from '../queries/usePreviewBytes';
-import { preparePreviewRuntime } from './office/preparePreviewRuntime';
+import { usePreviewRuntime } from '../queries/usePreviewRuntime';
 
 function ReadyWorkbook({
   bytes,
@@ -58,13 +57,7 @@ function ReadyWorkbook({
 
 export default function XlsxDocument(props: DocumentRendererProps) {
   const query = usePreviewBytes(props.src);
-  const runtime = useQuery({
-    queryKey: ['file-preview-runtime', parser.url],
-    queryFn: () =>
-      preparePreviewRuntime(parser, setWasmSource).then(() => true),
-    staleTime: Infinity,
-    retry: false,
-  });
+  const runtime = usePreviewRuntime(parser, setWasmSource);
   if (runtime.isError)
     return <FailedPreview {...props} error={runtime.error} />;
   if (query.isError) return <FailedPreview {...props} />;

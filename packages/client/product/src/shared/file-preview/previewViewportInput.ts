@@ -24,18 +24,23 @@ export function bindPreviewViewportInput(
     event.preventDefault();
     event.stopPropagation();
   };
+  // The pointer's offset from the centre of the area content shows in (the client box): what
+  // a viewer scales and scrolls against. A classic scrollbar or a border takes room from it.
   const anchor = (event: Event): Point => {
     const rect = element.getBoundingClientRect();
     const x: unknown = Reflect.get(event, 'clientX');
     const y: unknown = Reflect.get(event, 'clientY');
+    // Borders and scrollbars: what the border box has and the client box does not.
+    const chromeX = element.offsetWidth - element.clientWidth;
+    const chromeY = element.offsetHeight - element.clientHeight;
     return {
       x:
         typeof x === 'number' && Number.isFinite(x)
-          ? x - rect.left - rect.width / 2
+          ? x - rect.left - element.clientLeft - (rect.width - chromeX) / 2
           : 0,
       y:
         typeof y === 'number' && Number.isFinite(y)
-          ? y - rect.top - rect.height / 2
+          ? y - rect.top - element.clientTop - (rect.height - chromeY) / 2
           : 0,
     };
   };
