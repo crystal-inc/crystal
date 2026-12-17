@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createDefaultStroke } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
 import { renderWithDoc } from '../../../_test-utils';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
@@ -44,7 +46,41 @@ describe('autoLayout (canonical)', () => {
     return { doc, graph, add };
   }
 
-  it('infers per-side padding from the real insets, keeping the frame size, without converting unselected descendants', async () => {
+  it('keeps an authored screen stable when enabling layout and growing the content', async () => {
+    const { graph, add } = await creationScene();
+    const screen = add(
+      createNode('frame', {
+        transform: { width: 1440, height: 900 },
+      }),
+    );
+    const card = add(
+      createNode('rect', {
+        transform: { x: 24, y: 16, width: 96, height: 32 },
+      }),
+      screen,
+    );
+    expect((await applyAutoLayout({ nodeIds: [screen] })).ok).toBe(true);
+    graph.updateComponent(card, 'transform', { width: 180, height: 72 });
+    materializeSceneGeometry(graph, [screen]);
+    expect(graph.getNode(screen)!.components.transform).toMatchObject({
+      width: 1440,
+      height: 900,
+    });
+    expect(graph.getNode(card)!.components.transform).toMatchObject({
+      x: 24,
+      y: 16,
+      width: 180,
+      height: 72,
+    });
+    expect(
+      graph.getNode(screen)!.components.children!.flexLayout,
+    ).toMatchObject({
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      padding: { left: 24, right: 24, top: 16, bottom: 16 },
+    });
+  });
+
+  it('keeps the insets and free space of a frame without converting unselected descendants', async () => {
     const { graph, add } = await creationScene();
     const host = add(
       createNode('frame', {
@@ -69,8 +105,8 @@ describe('autoLayout (canonical)', () => {
     expect(result.data?.frameIds).toEqual([host]);
     expect(graph.getNode(host)!.components.children?.flexLayout).toMatchObject({
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
-      padding: { left: 99, right: 301, top: 126, bottom: 134 },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      padding: { left: 99, right: 99, top: 126, bottom: 126 },
       distribution: { mode: 'packed', gap: 10 },
       wrap: false,
     });
@@ -99,7 +135,67 @@ describe('autoLayout (canonical)', () => {
     });
   });
 
-  it('wraps a single primitive with Hug and no padding, paint or clipping', async () => {
+  it('counts an inside stroke only once when enabling layout on a populated frame', async () => {
+    const { graph, add } = await creationScene();
+    const host = add(
+      createNode('frame', {
+        transform: { width: 300, height: 100 },
+        strokes: {
+          strokes: [
+            {
+              ...createDefaultStroke(),
+              position: 'inside',
+              weight: uniformValue(4),
+            },
+          ],
+        },
+      }),
+    );
+    const item = add(
+      createNode('rect', {
+        transform: { x: 24, y: 12, width: 60, height: 20 },
+      }),
+      host,
+    );
+    expect((await applyAutoLayout({ nodeIds: [host] })).ok).toBe(true);
+    expect(graph.getNode(item)!.components.transform).toMatchObject({
+      x: 24,
+      y: 12,
+    });
+    expect(
+      graph.getNode(host)!.components.children!.flexLayout?.padding,
+    ).toEqual({ left: 20, right: 20, top: 8, bottom: 8 });
+  });
+
+  it('wraps a text label with one big nudge of padding without moving the label', async () => {
+    const { graph, add } = await creationScene();
+    const text = createNode('text', {
+      transform: { x: 100, y: 80, width: 64, height: 20 },
+    });
+    text.components.text!.autoResize = 'fixed';
+    const label = add(text);
+    const result = await applyAutoLayout({ nodeIds: [label] });
+    expect(result.ok).toBe(true);
+    const button = graph.getNode(result.data!.frameIds[0]!)!;
+    expect(button.components.transform).toMatchObject({
+      x: 90,
+      y: 70,
+      width: 84,
+      height: 40,
+    });
+    expect(button.components.children?.flexLayout).toMatchObject({
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+      padding: { left: 10, right: 10, top: 10, bottom: 10 },
+    });
+    expect(graph.getNode(label)!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 64,
+      height: 20,
+    });
+  });
+
+  it('wraps a single primitive with Hug and padding and no paint or clipping', async () => {
     const { graph, add } = await creationScene();
     const child = add(
       createNode('rect', {
@@ -117,20 +213,20 @@ describe('autoLayout (canonical)', () => {
         direction: 'horizontal',
         sizing: { horizontal: 'hug', vertical: 'hug' },
         distribution: { mode: 'packed', gap: 10 },
-        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        padding: { top: 10, right: 10, bottom: 10, left: 10 },
       },
     });
     expect(wrapper.components.fills?.fills ?? []).toEqual([]);
     expect(wrapper.components.transform).toMatchObject({
-      x: 10,
-      y: 20,
-      width: 30,
-      height: 40,
+      x: 0,
+      y: 10,
+      width: 50,
+      height: 60,
     });
     expect(graph.getNode(child)!.parentId).toBe(wrapperId);
     expect(graph.getNode(child)!.components.transform).toMatchObject({
-      x: 0,
-      y: 0,
+      x: 10,
+      y: 10,
       width: 30,
       height: 40,
     });
@@ -170,7 +266,10 @@ describe('autoLayout (canonical)', () => {
       const wrapper = graph.getNode(result.data!.frameIds[0]!)!;
       expect(wrapper.components.children?.flexLayout).toMatchObject({
         direction: sample.direction,
-        sizing: { horizontal: 'hug', vertical: 'hug' },
+        sizing: {
+          horizontal: sample.direction === 'vertical' ? 'fixed' : 'hug',
+          vertical: 'hug',
+        },
         distribution: { mode: 'packed', gap: 50 },
         padding: { top: 0, right: 0, bottom: 0, left: 0 },
         wrap: false,
@@ -185,9 +284,38 @@ describe('autoLayout (canonical)', () => {
     },
   );
 
-  it('expands overlapping siblings to the zero-gap minimum instead of a negative gap', async () => {
+  it('keeps opposite edges of a toolbar on resize when layout is enabled after adding both actions', async () => {
     const { graph, add } = await creationScene();
-    const ids = [0, 10].map((x) =>
+    const bar = add(
+      createNode('frame', { transform: { width: 360, height: 56 } }),
+    );
+    const right = add(
+      createNode('rect', {
+        transform: { x: 312, y: 12, width: 32, height: 32 },
+      }),
+      bar,
+    );
+    const left = add(
+      createNode('rect', {
+        transform: { x: 16, y: 12, width: 80, height: 32 },
+      }),
+      bar,
+    );
+    expect((await applyAutoLayout({ nodeIds: [bar] })).ok).toBe(true);
+    expect(graph.getNode(bar)!.components.children?.flexLayout).toMatchObject({
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
+      distribution: { mode: 'between', gap: 216 },
+    });
+    expect(graph.getChildIds(bar)).toEqual([left, right]);
+    graph.updateComponent(bar, 'transform', { width: 480 });
+    materializeSceneGeometry(graph, [bar]);
+    expect(graph.getNode(left)!.components.transform.x).toBe(16);
+    expect(graph.getNode(right)!.components.transform.x).toBe(432);
+  });
+
+  it('preserves the overlap and paint order of a reversed row of avatars', async () => {
+    const { graph, add } = await creationScene();
+    const ids = [20, 10, 0].map((x) =>
       add(
         createNode('rect', { transform: { x, y: 0, width: 20, height: 20 } }),
       ),
@@ -197,14 +325,15 @@ describe('autoLayout (canonical)', () => {
     const wrapper = graph.getNode(result.data!.frameIds[0]!)!;
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'horizontal',
-      distribution: { mode: 'packed', gap: 0 },
+      distribution: { mode: 'packed', gap: -10 },
+      stacking: 'first-on-top',
     });
     expect(wrapper.components.transform).toMatchObject({
       width: 40,
       height: 20,
     });
     expect(ids.map((id) => graph.getNode(id)!.components.transform.x)).toEqual([
-      0, 20,
+      20, 10, 0,
     ]);
   });
 
@@ -221,12 +350,12 @@ describe('autoLayout (canonical)', () => {
     );
     expect((await applyAutoLayout({ nodeIds: [host] })).ok).toBe(true);
     expect(graph.getNode(host)!.components.children?.flexLayout).toMatchObject({
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
       padding: { top: 0, right: 0, bottom: 0, left: 0 },
     });
     expect(graph.getNode(host)!.components.transform).toMatchObject({
-      width: 140,
-      height: 150,
+      width: 100,
+      height: 100,
     });
     expect(graph.getNode(child)!.components.transform).toMatchObject({
       x: 0,
@@ -235,6 +364,80 @@ describe('autoLayout (canonical)', () => {
     expect(
       graph.getNode(child)!.components.layoutChild?.participation ?? 'flow',
     ).toBe('flow');
+  });
+
+  it('keeps a full-frame background behind the content when enabling layout', async () => {
+    const { graph, add, doc } = await creationScene();
+    const host = add(
+      createNode('frame', { transform: { width: 400, height: 300 } }),
+    );
+    const backdrop = add(
+      createNode('rect', {
+        transform: { x: 0, y: 0, width: 400, height: 300 },
+      }),
+      host,
+    );
+    const items = [80, 20].map((y) =>
+      add(
+        createNode('rect', {
+          transform: { x: 24, y, width: 180, height: 40 },
+        }),
+        host,
+      ),
+    );
+    const before = encodeNativeSceneSnapshot(graph, [host]);
+    doc.undo.stopCapturing();
+    expect((await applyAutoLayout({ nodeIds: [host] })).ok).toBe(true);
+    expect(graph.getNode(backdrop)!.components.layoutChild?.participation).toBe(
+      'absolute',
+    );
+    expect(graph.getNode(backdrop)!.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 300,
+    });
+    expect(graph.getChildIds(host)).toEqual([backdrop, items[1], items[0]]);
+    expect(
+      items.map((id) => graph.getNode(id)!.components.transform.y),
+    ).toEqual([80, 20]);
+    await doc.undo.undoAsync();
+    expect(encodeNativeSceneSnapshot(graph, [host])).toEqual(before);
+  });
+
+  it('keeps complete rows of tiles in reading order with both original gaps', async () => {
+    const { graph, add } = await creationScene();
+    const host = add(
+      createNode('frame', { transform: { width: 140, height: 100 } }),
+    );
+    const tiles = [
+      [80, 60],
+      [10, 10],
+      [10, 60],
+      [80, 10],
+    ].map(([x, y]) =>
+      add(
+        createNode('rect', { transform: { x, y, width: 50, height: 30 } }),
+        host,
+      ),
+    );
+    const before = tiles.map((id) => graph.getNode(id)!.components.transform);
+    expect((await applyAutoLayout({ nodeIds: [host] })).ok).toBe(true);
+    expect(graph.getChildIds(host)).toEqual([
+      tiles[1],
+      tiles[3],
+      tiles[2],
+      tiles[0],
+    ]);
+    expect(tiles.map((id) => graph.getNode(id)!.components.transform)).toEqual(
+      before,
+    );
+    expect(graph.getNode(host)!.components.children?.flexLayout).toMatchObject({
+      direction: 'horizontal',
+      wrap: true,
+      distribution: { mode: 'packed', gap: 20 },
+      counterAxis: { gap: 20 },
+    });
   });
 
   it('keeps an ambiguous grid horizontal and never infers Wrap or Absolute', async () => {
@@ -246,7 +449,7 @@ describe('autoLayout (canonical)', () => {
       [0, 0],
       [40, 0],
       [0, 40],
-      [40, 40],
+      [49, 40],
     ].map(([x, y]) =>
       add(
         createNode('rect', {
@@ -370,7 +573,7 @@ describe('autoLayout (canonical)', () => {
     expect(
       graph.getNode(singleton)!.components.children?.flexLayout,
     ).toMatchObject({
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
       padding: { top: 10, right: 10, bottom: 10, left: 10 },
     });
     expect(graph.getNode(a)!.components.children?.flexLayout).toBeUndefined();
@@ -495,8 +698,8 @@ describe('autoLayout (canonical)', () => {
     expect(after.components.children).toEqual(before.components.children);
     expect(encodeNativeSceneSnapshot(graph, [set])).toEqual(sourceBefore);
     expect(after.components.transform).toMatchObject({
-      x: 0,
-      y: 0,
+      x: 10,
+      y: 10,
       width: 80,
       height: 40,
     });
@@ -541,7 +744,10 @@ describe('autoLayout (canonical)', () => {
       (
         await applyAutoLayout({
           nodeIds: [host],
-          config: { padding: { top: 100, right: 100, bottom: 100, left: 100 } },
+          config: {
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+            padding: { top: 100, right: 100, bottom: 100, left: 100 },
+          },
         })
       ).ok,
     ).toBe(true);
@@ -605,7 +811,14 @@ describe('autoLayout (canonical)', () => {
         }),
         host,
       );
-      expect((await applyAutoLayout({ nodeIds: [host] })).ok).toBe(true);
+      expect(
+        (
+          await applyAutoLayout({
+            nodeIds: [host],
+            config: { sizing: { horizontal: 'hug', vertical: 'hug' } },
+          })
+        ).ok,
+      ).toBe(true);
       const saved = graph.getNode(child)!;
       if (kind === 'hidden')
         graph.updateComponent(child, 'appearance', { visible: false });
@@ -638,7 +851,7 @@ describe('autoLayout (canonical)', () => {
     },
   );
 
-  it('applyAutoLayout on an empty frame keeps its size with Hug and 10px defaults', async () => {
+  it('applyAutoLayout on an empty frame keeps its size when the first child arrives', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -661,12 +874,20 @@ describe('autoLayout (canonical)', () => {
     expect(node.components.children?.flexLayout).toMatchObject({
       mode: 'flex',
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
       distribution: { mode: 'packed', gap: 10 },
       wrap: false,
       padding: { top: 10, right: 10, bottom: 10, left: 10 },
     });
-    expect(node.components.transform).toMatchObject({
+    const child = createNode('rect', { transform: { width: 60, height: 40 } });
+    page.sceneGraph.addNode(child, f.data!.nodeId);
+    materializeSceneGeometry(page.sceneGraph, [f.data!.nodeId]);
+    expect(
+      page.sceneGraph.getNode(child.id)!.components.transform,
+    ).toMatchObject({ x: 10, y: 10 });
+    expect(
+      page.sceneGraph.getNode(f.data!.nodeId)!.components.transform,
+    ).toMatchObject({
       width: 200,
       height: 200,
     });
@@ -885,7 +1106,7 @@ describe('autoLayout (canonical)', () => {
         ?.flexLayout,
     ).toMatchObject({
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
       distribution: { mode: 'packed', gap: 35 },
       padding: { top: 110, right: 0, bottom: 110, left: 10 },
     });
@@ -1144,11 +1365,11 @@ describe('autoLayout (canonical)', () => {
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'horizontal',
       sizing: { horizontal: 'hug', vertical: 'hug' },
-      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      padding: { top: 10, right: 10, bottom: 10, left: 10 },
     });
     expect(wrapper.components.transform).toMatchObject({
-      width: 50,
-      height: 50,
+      width: 70,
+      height: 70,
     });
     expect(
       page.sceneGraph.getNode(r.data!.nodeId)?.components.layoutChild
@@ -1159,7 +1380,7 @@ describe('autoLayout (canonical)', () => {
     });
     expect(
       page.sceneGraph.getNode(r.data!.nodeId)?.components.transform,
-    ).toMatchObject({ x: 0, y: 0, width: 50, height: 50 });
+    ).toMatchObject({ x: 10, y: 10, width: 50, height: 50 });
   });
 
   it('toggleAutoLayout no-ops on empty / unknown nodeIds', async () => {

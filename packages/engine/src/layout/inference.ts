@@ -5,7 +5,7 @@ import type { FlexAlignment, FlexDirection, FlexLayout } from './flex/types';
 /**
  * Inferring auto layout from boxes that are already placed ("add auto layout",
  * Shift+A). The rule the whole module serves: NOTHING VISIBLY MOVES whenever
- * a packed, Hug flow can reproduce the arrangement, and otherwise the least
+ * a packed flow can reproduce the arrangement, and otherwise the least
  * that has to.
  *
  * - DIRECTION follows the arrangement: the axis along which the boxes' extents
@@ -16,15 +16,12 @@ import type { FlexAlignment, FlexDirection, FlexLayout } from './flex/types';
  * - GAP is the mean of the non-negative spacings between neighbours. Equal
  *   spacing therefore reproduces exactly; uneven spacing keeps the first and
  *   last child and the frame's size where they are, and each interior child
- *   moves only by how far its own spacing differed from the mean. Overlapping
- *   neighbours cannot be expressed by a packed flow: they are separated by the
- *   same gap and the frame grows by exactly that.
+ *   moves only by how far its own spacing differed from the mean. A regular,
+ *   aligned overlap (such as a row of avatars) uses its signed gap.
  * - PADDING is measured per side from the content's real insets, each side
  *   clamped to ≥ 0 on its own, so a child overflowing one side never zeroes
- *   the opposite one. The end padding on each axis is what keeps the frame at
- *   its current size; it only shrinks (to 0) when the reflowed content needs
- *   the room, so the frame grows only by what overlapping or overflowing
- *   content needs.
+ *   the opposite one. Hug needs both insets. A fixed axis can use alignment
+ *   to preserve free space for future children.
  * - CROSS ALIGNMENT is whichever of start / center / end moves the children
  *   least; the largest child keeps its cross position.
  */
@@ -65,6 +62,10 @@ function inferredDirection(
   const alongY = overlapsAlong(bounds, 'vertical');
   if (alongY < alongX) return 'vertical';
   if (alongX < alongY) return 'horizontal';
+  if (alongX === 0) {
+    const extent = unionOf(bounds);
+    return extent.height > extent.width ? 'vertical' : 'horizontal';
+  }
   const row = commonAlignment(bounds, 'vertical') !== null;
   const column = commonAlignment(bounds, 'horizontal') !== null;
   return column && !row ? 'vertical' : 'horizontal';
@@ -94,22 +95,33 @@ function commonAlignment(
   return null;
 }
 
-/** Mean of the non-negative neighbour spacings along the flow, in flow order. */
+/** Preserve an exact overlap only if both edges advance, never for a stack
+ * of coincident layers, containment or an unrelated intersecting pair. */
 function inferredGap(sorted: readonly Bounds[], axis: Axis): number {
   if (sorted.length === 1) return DEFAULT_FLEX_LAYOUT.distribution.gap;
   let total = 0;
   let count = 0;
+  let overlap: number | undefined;
   for (let index = 1; index < sorted.length; index += 1) {
     const previous = sorted[index - 1]!;
-    const gap =
-      start(sorted[index]!, axis) -
-      (start(previous, axis) + size(previous, axis));
+    const current = sorted[index]!;
+    const advance = start(current, axis) - start(previous, axis);
+    const gap = advance - size(previous, axis);
     if (gap >= 0) {
       total += gap;
       count += 1;
+    } else if (
+      advance <= 0 ||
+      size(current, axis) + gap <= 0 ||
+      (overlap !== undefined && Math.abs(gap - overlap) > 1e-6)
+    ) {
+      overlap = 0;
+    } else {
+      overlap = gap;
     }
   }
-  return count === 0 ? 0 : total / count;
+  if (count) return total / count;
+  return commonAlignment(sorted, other(axis)) ? (overlap ?? 0) : 0;
 }
 
 /**
@@ -142,6 +154,34 @@ function crossPlacement(
   return { alignment: best!.alignment, padStart, extent };
 }
 
+/** On a fixed axis the unused part of a screen should still be available
+ * for Fill, resizing and insertion. Mirror the nearer inset when alignment
+ * permits it. Different cross sizes can already require a specific edge. */
+function placeAxis(
+  before: number,
+  extent: number,
+  content: number,
+  fixed: boolean,
+  required?: FlexAlignment,
+) {
+  const after = Math.max(0, extent - before - content);
+  if (!fixed) return { before, after, alignment: required ?? 'start' };
+  if (before + content > extent)
+    return {
+      before: Math.min(before, extent),
+      after: 0,
+      alignment: 'start' as const,
+    };
+  const alignment =
+    required ??
+    (before === after ? 'center' : before < after ? 'start' : 'end');
+  return {
+    before: alignment === 'end' ? Math.min(before, after) : before,
+    after: alignment === 'start' ? Math.min(before, after) : after,
+    alignment,
+  };
+}
+
 /**
  * Infer the Flex configuration for create/re-enable operations.
  *
@@ -153,12 +193,22 @@ export function inferCurrentLayoutFromBounds(
   bounds: readonly Bounds[],
   container?: Bounds,
   preferredDirection?: FlexDirection,
+  options: {
+    source?: 'frame' | 'selection';
+    sizing?: FlexLayout['sizing'];
+    distribution?: FlexLayout['distribution'];
+  } = {},
 ): FlexLayout {
+  const frame = options.source ? options.source === 'frame' : !!container;
   if (bounds.length === 0) {
     return {
       ...DEFAULT_FLEX_LAYOUT,
       direction: preferredDirection ?? 'horizontal',
-      sizing: { ...DEFAULT_FLEX_LAYOUT.sizing },
+      sizing:
+        options.sizing ??
+        (frame
+          ? { horizontal: 'fixed', vertical: 'fixed' }
+          : { ...DEFAULT_FLEX_LAYOUT.sizing }),
       alignment: { ...DEFAULT_FLEX_LAYOUT.alignment },
       distribution: { ...DEFAULT_FLEX_LAYOUT.distribution },
       counterAxis: { ...DEFAULT_FLEX_LAYOUT.counterAxis },
@@ -176,37 +226,70 @@ export function inferCurrentLayoutFromBounds(
   const mainContent =
     sorted.reduce((sum, b) => sum + size(b, main), 0) +
     gap * (sorted.length - 1);
-  const mainPadEnd = Math.max(0, size(box, main) - mainPadStart - mainContent);
-
   const crossFit = crossPlacement(bounds, cross, start(box, cross));
-  const crossPadEnd = Math.max(
-    0,
-    size(box, cross) - crossFit.padStart - crossFit.extent,
-  );
 
-  const horizontal = direction === 'horizontal';
+  // A pair aligned to opposite edges can absorb extra width as space
+  // between. Keep a close pair packed and honour explicit sizing / spacing.
+  const balanced = (axis: Axis, inset: number, content: number) =>
+    Math.abs(size(box, axis) - content - 2 * inset) < EDGE_TOLERANCE;
+  const balancedMain = balanced(main, mainPadStart, mainContent);
+  const balancedCross = balanced(cross, crossFit.padStart, crossFit.extent);
+  const between = options.distribution
+    ? options.distribution.mode !== 'packed'
+    : direction === 'horizontal' &&
+      sorted.length === 2 &&
+      options.sizing?.horizontal !== 'hug' &&
+      (!frame || balancedMain) &&
+      gap >= Math.min(sorted[0]!.width, sorted[1]!.width);
+  // A column needs a width for its content. A packed row hugs its width.
+  // Keep the authored size of a frame where a single child or unequal
+  // insets leave no evidence that the axis should grow with the children.
+  const keepSize = (axis: Axis) =>
+    frame &&
+    (bounds.length === 1 || !(axis === main ? balancedMain : balancedCross));
+  const sizing: FlexLayout['sizing'] = options.sizing ?? {
+    horizontal:
+      (direction === 'vertical' && bounds.length > 1) ||
+      (direction === 'horizontal' && between) ||
+      keepSize('horizontal')
+        ? 'fixed'
+        : 'hug',
+    vertical:
+      (direction === 'vertical' && between) || keepSize('vertical')
+        ? 'fixed'
+        : 'hug',
+  };
+  const primary = placeAxis(
+    mainPadStart,
+    size(box, main),
+    mainContent,
+    sizing[main] === 'fixed',
+  );
+  const secondary = placeAxis(
+    crossFit.padStart,
+    size(box, cross),
+    crossFit.extent,
+    sizing[cross] === 'fixed',
+    // Equal-width rows with equal insets have a shared leading edge.
+    // Centring them would move that edge as soon as the column is resized.
+    !(balancedCross && bounds.length > 1) &&
+      bounds.every((b) => size(b, cross) === crossFit.extent)
+      ? undefined
+      : crossFit.alignment,
+  );
+  const [x, y] =
+    direction === 'horizontal' ? [primary, secondary] : [secondary, primary];
   return {
     ...DEFAULT_FLEX_LAYOUT,
     direction,
-    sizing: { horizontal: 'hug', vertical: 'hug' },
-    alignment: horizontal
-      ? { horizontal: 'start', vertical: crossFit.alignment }
-      : { horizontal: crossFit.alignment, vertical: 'start' },
-    distribution: { mode: 'packed', gap },
+    sizing: { ...sizing },
+    alignment: { horizontal: x.alignment, vertical: y.alignment },
+    distribution: options.distribution ?? {
+      mode: between ? 'between' : 'packed',
+      gap,
+    },
     counterAxis: { mode: 'auto' },
-    padding: horizontal
-      ? {
-          left: mainPadStart,
-          right: mainPadEnd,
-          top: crossFit.padStart,
-          bottom: crossPadEnd,
-        }
-      : {
-          top: mainPadStart,
-          bottom: mainPadEnd,
-          left: crossFit.padStart,
-          right: crossPadEnd,
-        },
+    padding: { left: x.before, right: x.after, top: y.before, bottom: y.after },
   };
 }
 

@@ -12,7 +12,7 @@ import { createNode, type BaseNode } from '@repo/engine/nodes';
 import type { Bounds } from '@repo/engine/geometry';
 
 /**
- * Shift+A on a frame must not move anything that a packed Hug flow can keep
+ * Shift+A on a frame must not move anything that a packed flow can keep
  * in place. Every expectation is checked against the REAL solver: the plan is
  * written onto detached nodes and laid out, then compared with the boxes the
  * children had before.
@@ -156,10 +156,11 @@ describe('planAutoLayoutCreation: nothing visibly moves', () => {
 
       if (arrangement.boxes.length > 1)
         expect(plan.layout.direction).toBe(arrangement.direction);
-      expect(plan.layout.sizing).toEqual({
-        horizontal: 'hug',
-        vertical: 'hug',
-      });
+      if (
+        arrangement.direction === 'vertical' ||
+        plan.layout.distribution.mode === 'between'
+      )
+        expect(plan.layout.sizing.horizontal).toBe('fixed');
       expectBox(resolved.container, arrangement.host);
       arrangement.boxes.forEach((box, index) =>
         expectBox(resolved.items.get(`c${index}`), box),
@@ -252,7 +253,7 @@ describe('planAutoLayoutCreation: nothing visibly moves', () => {
       height: fc.integer({ min: 1, max: 400 }),
     }),
   ])(
-    'a single child: padding is clamped per side, a child inside never moves and the frame only grows by an overflow',
+    'a single child: padding is clamped per side, a child inside never moves and overflow does not grow the frame',
     (box, size) => {
       const host = { x: 0, y: 0, ...size };
       const { frame, children } = build(host, [box], [0]);
@@ -270,17 +271,7 @@ describe('planAutoLayoutCreation: nothing visibly moves', () => {
         expectBox(resolved.container, host);
         expectBox(resolved.items.get('c0'), box);
       }
-      // The frame never moves, and grows only past an end overflow.
-      expect(resolved.container.x).toBe(0);
-      expect(resolved.container.y).toBe(0);
-      expect(resolved.container.width).toBeCloseTo(
-        Math.max(size.width, Math.max(0, box.x) + box.width),
-        6,
-      );
-      expect(resolved.container.height).toBeCloseTo(
-        Math.max(size.height, Math.max(0, box.y) + box.height),
-        6,
-      );
+      expectBox(resolved.container, host);
     },
   );
 });

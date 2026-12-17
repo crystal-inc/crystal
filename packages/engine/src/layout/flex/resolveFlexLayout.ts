@@ -171,15 +171,11 @@ function addDecimalTerms(left: DecimalTerm, right: DecimalTerm): DecimalTerm {
   );
 }
 
-function compareDecimalTerms(left: DecimalTerm, right: DecimalTerm): number {
-  const scale = Math.max(left.scale, right.scale);
-  const leftCoefficient = scaleDecimalTerm(left, scale);
-  const rightCoefficient = scaleDecimalTerm(right, scale);
-  return leftCoefficient < rightCoefficient
-    ? -1
-    : leftCoefficient > rightCoefficient
-      ? 1
-      : 0;
+/** Round the complete line once, at the same precision as its frame.
+ * Three inferred gaps of 31 / 3 must fit in 31 px. Rounding each advance
+ * or comparing their decimal sum to an exact 31 would break that row. */
+function lineLength({ coefficient, scale }: DecimalTerm): number {
+  return scale === 0 ? Number(coefficient) : Number(`${coefficient}e${-scale}`);
 }
 
 function buildLines(
@@ -187,7 +183,9 @@ function buildLines(
   horizontal: boolean,
   wrap: boolean,
   gap: number,
-  available: number,
+  frameSize: number,
+  insetStart: number,
+  insetEnd: number,
   equalTracks: boolean,
 ): AxisItem[][] {
   if (!wrap || items.length === 0)
@@ -195,8 +193,11 @@ function buildLines(
   const lines: AxisItem[][] = [];
   let line: AxisItem[] = [];
   const exactGap = decimalTerm(gap);
-  const exactAvailable = decimalTerm(available);
-  let exactUsed = decimalTerm(0);
+  const insets = addDecimalTerms(
+    decimalTerm(insetStart),
+    decimalTerm(insetEnd),
+  );
+  let exactUsed = insets;
   for (const item of items) {
     // A Fill allocation is derived geometry, not a new authored wrap threshold.
     // Captured/inferred bases keep row membership stable across resize histories.
@@ -221,10 +222,10 @@ function buildLines(
         ? exactItemSize
         : addDecimalTerms(exactGap, exactItemSize);
     const exactNext = addDecimalTerms(exactUsed, exactAdvance);
-    if (line.length > 0 && compareDecimalTerms(exactNext, exactAvailable) > 0) {
+    if (line.length > 0 && lineLength(exactNext) > frameSize) {
       lines.push(line);
       line = [item];
-      exactUsed = exactItemSize;
+      exactUsed = addDecimalTerms(insets, exactItemSize);
     } else {
       line.push(item);
       exactUsed = exactNext;
@@ -498,7 +499,9 @@ export function resolveFlexLayout(
     horizontal,
     wraps,
     lineGap,
-    fixedMainAvailable,
+    resolvedFixedMainSize,
+    mainStart,
+    mainEnd,
     equalTracks,
   );
   if (

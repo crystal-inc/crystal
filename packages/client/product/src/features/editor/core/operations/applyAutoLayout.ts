@@ -21,6 +21,7 @@ import {
   type SceneGeometryProjection,
 } from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
+import { NUDGE_DISTANCE } from './nudgeTargets';
 import { eligibleAutoLayoutNodeIds } from './autoLayoutSelectionAction';
 import { groupSelectionByParent } from '@repo/engine/selection';
 
@@ -77,7 +78,12 @@ async function applyScope(
         // Shift+A adds another layout level around an existing host.
         // Continue to the shared wrap branch below.
       } else {
-        writeCreationLayout(graph, onlyId, input.config);
+        writeCreationLayout(
+          graph,
+          onlyId,
+          conversionTarget === null ? 'frame' : 'selection',
+          input.config,
+        );
         materializeSceneGeometry(graph, [onlyId], projection);
         return onlyId;
       }
@@ -91,12 +97,35 @@ async function applyScope(
     throw new Error(
       wrap.error?.message ?? 'could not wrap auto-layout targets',
     );
-  graph.updateComponent(wrap.data!.containerId, 'children', {
+  const { containerId } = wrap.data!;
+  graph.updateComponent(containerId, 'children', {
     clipContent: false,
   });
-  writeCreationLayout(graph, wrap.data!.containerId, input.config);
-  materializeSceneGeometry(graph, [wrap.data!.containerId], projection);
-  return wrap.data!.containerId;
+  let config = input.config;
+  if (ids.length === 1 && !config?.padding) {
+    // Expand around the layer so its position in the parent stays unchanged.
+    const pad = NUDGE_DISTANCE['big-nudge'];
+    const { x, y, width, height } =
+      graph.getNode(containerId)!.components.transform;
+    graph.updateComponent(
+      containerId,
+      'transform',
+      {
+        x: x - pad,
+        y: y - pad,
+        width: width + 2 * pad,
+        height: height + 2 * pad,
+      },
+      { preserveFractionalTransform: true },
+    );
+    config = {
+      ...config,
+      padding: { left: pad, top: pad, right: pad, bottom: pad },
+    };
+  }
+  writeCreationLayout(graph, containerId, 'selection', config);
+  materializeSceneGeometry(graph, [containerId], projection);
+  return containerId;
 }
 
 /**
@@ -143,6 +172,7 @@ export async function applyAutoLayout(
 function writeCreationLayout(
   graph: SceneGraphLike,
   frameId: string,
+  source: 'frame' | 'selection',
   overrides?: Partial<FlexLayout>,
 ): void {
   const frame = graph.getNode(frameId)!;
@@ -150,7 +180,7 @@ function writeCreationLayout(
     const child = graph.getNode(id);
     return child ? [child] : [];
   });
-  const plan = planAutoLayoutCreation(frame, children, overrides);
+  const plan = planAutoLayoutCreation(frame, children, overrides, source);
   if (plan.childOrder.some((id, index) => id !== children[index]?.id))
     graph.reorderChildren(frameId, plan.childOrder);
   graph.updateComponent(frameId, 'children', { flexLayout: plan.layout });

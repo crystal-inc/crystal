@@ -1,16 +1,13 @@
+import { reproducesFlowGeometry } from './reproducesFlowGeometry';
 import type { BaseNode } from '../nodes/types';
 import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from './defaults';
 import {
-  canonicalizeFlexState,
-  createAuthoredFlexState,
   isCurrentFlexFlowChild,
   MAX_FLEX_ITEMS,
-  resolveFlexLayout,
   resolveTransformedFlowReservation,
   type FlexAlignment,
   type FlexDirection,
   type FlexFlowReservation,
-  type FlexGeometry,
   type FlexItemLayout,
   type FlexLayout,
 } from './flex';
@@ -24,7 +21,6 @@ export interface SnapshotAutoLayout {
 }
 
 const EPSILON = 1e-6;
-const PROVENANCE = { surface: 'snapshot-inference', revision: '1' };
 const ALIGNMENTS = ['start', 'center', 'end'] as const;
 
 interface Entry {
@@ -56,6 +52,22 @@ function crossAnchor(
   return (
     start + (alignment === 'center' ? size / 2 : alignment === 'end' ? size : 0)
   );
+}
+
+/** A shorter row can share the left edge, centre or right edge with
+ * the other rows. The solver still checks every candidate against the boxes. */
+function rowAlignment(rows: readonly Entry[][]): FlexAlignment {
+  const spans = rows.map((row) => {
+    const first = row[0]!.box;
+    const last = row[row.length - 1]!.box;
+    return { left: first.x, right: last.x + last.width };
+  });
+  const first = spans[0]!;
+  if (spans.every(({ left }) => Math.abs(left - first.left) <= EPSILON))
+    return 'start';
+  if (spans.every(({ right }) => Math.abs(right - first.right) <= EPSILON))
+    return 'end';
+  return 'center';
 }
 
 /** Bounded number of spacing hypotheses; never average or round source gaps. */
@@ -158,17 +170,6 @@ function layoutFor(
   };
 }
 
-function sameGeometry(
-  left: Readonly<FlexGeometry>,
-  right: Readonly<FlexGeometry>,
-): boolean {
-  return (
-    (['x', 'y', 'width', 'height', 'rotation', 'skew'] as const).every(
-      (field) => Math.abs((left[field] ?? 0) - (right[field] ?? 0)) <= EPSILON,
-    ) && (left.flipHorizontal ?? false) === (right.flipHorizontal ?? false)
-  );
-}
-
 function validated(
   container: BaseNode,
   children: readonly BaseNode[],
@@ -193,40 +194,11 @@ function validated(
       },
     ]),
   );
-  const proposedContainer = {
-    ...container,
-    components: {
-      ...container.components,
-      children: { ...container.components.children!, flexLayout: layout },
-    },
-  };
   const proposedChildren = children.map((child) => ({
     ...child,
     components: { ...child.components, layoutChild: items.get(child.id)! },
   }));
-  const authored = createAuthoredFlexState(
-    proposedContainer,
-    proposedChildren,
-    PROVENANCE,
-  );
-  if (!authored) return null;
-  const canonical = canonicalizeFlexState(authored);
-  if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)
-    return null;
-  const resolved = resolveFlexLayout(canonical.state);
-  if (
-    resolved.diagnostics.length ||
-    !sameGeometry(resolved.container, container.components.transform)
-  )
-    return null;
-  for (const child of children) {
-    const geometry = resolved.items.get(child.id);
-    if (
-      flowSet.has(child.id) &&
-      (!geometry || !sameGeometry(geometry, child.components.transform))
-    )
-      return null;
-  }
+  if (!reproducesFlowGeometry(container, proposedChildren, layout)) return null;
   return {
     layout,
     items,
@@ -335,23 +307,24 @@ export function inferSnapshotAutoLayout(
           if (rows.length <= 1 || !rows.some((row) => row.length > 1)) continue;
           const first = rows[0]!,
             second = rows[1]!;
+          const horizontalAlignment = rowAlignment(rows);
           const counterGap =
             Math.min(...second.map((entry) => entry.box.y)) -
             Math.max(...first.map((entry) => entry.box.y + entry.box.height));
           for (const gap of gapCandidates(group, true, alignment)) {
-            if (gap >= 0)
-              add(
-                layoutFor(
-                  container,
-                  group,
-                  direction,
-                  alignment,
-                  gap,
-                  true,
-                  counterGap,
-                ),
+            if (gap >= 0) {
+              const layout = layoutFor(
+                container,
                 group,
+                direction,
+                alignment,
+                gap,
+                true,
+                counterGap,
               );
+              layout.alignment.horizontal = horizontalAlignment;
+              add(layout, group);
+            }
           }
         }
       }

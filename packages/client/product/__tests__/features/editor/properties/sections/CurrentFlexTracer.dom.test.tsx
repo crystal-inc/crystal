@@ -164,22 +164,22 @@ describe('current Flex basic authoring', () => {
       expect(graph.getNode('frame')?.components.children?.flexLayout).toEqual({
         mode: 'flex',
         direction: 'horizontal',
-        sizing: { horizontal: 'hug', vertical: 'hug' },
-        alignment: { horizontal: 'start', vertical: 'start' },
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        alignment: { horizontal: 'end', vertical: 'start' },
         distribution: { mode: 'packed', gap: 0 },
         wrap: false,
         counterAxis: { mode: 'auto' },
         stacking: 'last-on-top',
-        // The children overflow the bottom: they keep their insets and the
-        // frame grows by the overflow, so nothing moves.
-        padding: { top: 50, right: 20, bottom: 0, left: 50 },
+        // The row is nearer the right edge and beyond the bottom of the frame.
+        // Padding alone must not enlarge the frame.
+        padding: { top: 40, right: 20, bottom: 0, left: 20 },
         strokesIncludedInLayout: true,
       });
     });
     for (const [id, expected] of [
-      ['frame', { x: 0, y: 0, width: 100, height: 64 }],
-      ['first', { x: 50, y: 50, width: 10, height: 12 }],
-      ['second', { x: 60, y: 50, width: 20, height: 14 }],
+      ['frame', { x: 0, y: 0, width: 100, height: 40 }],
+      ['first', { x: 50, y: 40, width: 10, height: 12 }],
+      ['second', { x: 60, y: 40, width: 20, height: 14 }],
     ] as const) {
       expect(graph.getNode(id)!.components.transform).toMatchObject(expected);
     }
@@ -194,6 +194,12 @@ describe('current Flex basic authoring', () => {
       ).toBe(8);
     });
 
+    for (const axis of ['Height', 'Width']) {
+      await user.click(
+        screen.getByRole('combobox', { name: `${axis} sizing` }),
+      );
+      await user.click(screen.getByRole('option', { name: 'Hug' }));
+    }
     const widthSizing = screen.getByRole('combobox', { name: 'Width sizing' });
     expect(widthSizing.textContent).toContain('Hug');
     expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
@@ -254,7 +260,7 @@ describe('current Flex basic authoring', () => {
       ).toMatchObject({
         direction: 'vertical',
         sizing: { horizontal: 'fixed', vertical: 'hug' },
-        padding: { top: 50, right: 20, bottom: 0, left: 50 },
+        padding: { top: 40, right: 20, bottom: 0, left: 20 },
       });
       expect(
         graph.getNode('frame')?.components.children?.flexLayout?.wrap,
