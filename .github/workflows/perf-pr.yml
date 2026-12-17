@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 # The work counters run on every ready pull request that touches the code they
-# measure (paused until the repository is public: remove `false &&` to enable).
+# measure.
 # The paired timing run stays opt-in through the perf-timing label.
 jobs:
   bench:
@@ -36,7 +36,6 @@ jobs:
       pull-requests: write
     # Label events repeat the counters only when lifting the explicit opt-out.
     if: >-
-      false &&
       github.event.pull_request.draft == false &&
       !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
       (
@@ -85,6 +84,30 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # The canvas tests load render-core's WASM build: the one test.yml caches,
+      # built here only when that cache has no entry for this source state.
+      - name: Restore the WASM build
+        id: wasm-cache
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/render-core/dist
+          key: render-core-wasm-${{ runner.os }}-${{ hashFiles('packages/render-core/src/**', 'packages/render-core/vendor/**', 'packages/render-core/Cargo.toml', 'packages/render-core/Cargo.lock', 'packages/render-core/rust-toolchain.toml', 'packages/render-core/scripts/*.sh') }}
+
+      - name: Build the WASM renderer
+        if: steps.scope.outputs.run == 'true' && steps.wasm-cache.outputs.cache-hit != 'true'
+        working-directory: packages/render-core
+        env:
+          EMSDK_VERSION: 6.0.1
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+          export EMSDK="$RUNNER_TEMP/emsdk"
+          rustup target add wasm32-unknown-emscripten
+          rustup component add rust-src
+          bash scripts/ensure-wasm.sh
+
       - name: Check agent geometry, frame delivery, animation and font work during canvas edits
         if: steps.scope.outputs.run == 'true'
         run: |
@@ -110,9 +133,8 @@ jobs:
           pnpm --filter @repo/crystal-format exec vitest run __tests__/model/attrs.test.ts
           pnpm --filter @repo/renderer exec vitest run __tests__/render-core/RenderCoreCanvasEngine.test.ts -t 'reflows a ready font'
 
-      # crystal is private: an unauthenticated fetch fails every run. A 404
-      # from the refs API means "not recorded yet" (normal); any other
-      # failure is real and must not collapse into that same signal.
+      # A 404 from the refs API means "not recorded yet" (normal); any
+      # other failure is real and must not collapse into that same signal.
       - name: Fetch baseline branch
         id: baseline_fetch
         if: steps.scope.outputs.run == 'true'
@@ -227,9 +249,11 @@ jobs:
             || warn "could not read the rendered comment at testing/perf/comment.md"
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
+          # Only this workflow's own comment: anyone can comment on a public pull
+          # request, and a copied marker must not redirect the update.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
             | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+              '[.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains($marker)))][0].id // empty') \
             || warn "could not list comments on #$PR (auth, rate limit, or API error)"
           # -F, not -f: only `--field` expands `@path` to file contents. `-f` would
           # post the literal string "@testing/perf/comment.md" as the whole comment.
@@ -399,9 +423,11 @@ jobs:
           MARKER=$(head -n 1 "$TIMING_MD") || warn "could not read the rendered timing comment at $TIMING_MD"
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
+          # Only this workflow's own comment: anyone can comment on a public pull
+          # request, and a copied marker must not redirect the update.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
             | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+              '[.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains($marker)))][0].id // empty') \
             || warn "could not list comments on #$PR (auth, rate limit, or API error)"
           # -F, not -f: only `--field` expands `@path` to file contents.
           if [ -n "$ID" ]; then

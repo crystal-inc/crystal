@@ -7,6 +7,19 @@ export function portOf(server: Server): number {
   return address.port;
 }
 
+/**
+ * A relay that found `occupied` taken moved to a later port. Which one is the machine's: the
+ * relay takes the next free port, and the ports just above an ephemeral test port may be held
+ * by any other process, so a test cannot expect exactly `occupied + 1`.
+ */
+export function assertMovedPast(origin: string, occupied: number): void {
+  const port = Number(new URL(origin).port);
+  assert.ok(
+    port > occupied,
+    `expected ${origin} to move past occupied port ${occupied}`,
+  );
+}
+
 export async function closeServer(server: Server): Promise<void> {
   server.closeAllConnections();
   if (!server.listening) return;

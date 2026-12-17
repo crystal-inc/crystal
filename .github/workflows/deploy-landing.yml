@@ -37,11 +37,11 @@ permissions:
 # development (dev.crystal.design). Production (crystal.design) deploys only
 # from a manual run on main, so what reaches it is a commit already seen on
 # development. A manual run can also target development, to redeploy it
-# without a landing change. Pull request runs remain paused to conserve
-# Actions minutes.
+# without a landing change. A pull request that touches the landing runs only
+# the validation.
 jobs:
   validate:
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     name: Validate landing
     runs-on: ubuntu-latest
     timeout-minutes: 20

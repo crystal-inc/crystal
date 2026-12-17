@@ -14,7 +14,6 @@ it('returns a strict scoped authorization through native IPC without an installa
     userId: 'u',
     sessionId: 's',
     libraryId: 'l',
-    documentId: 'd',
   };
   const expiresAt = Date.now() + 60_000;
   const authorization = {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { portOf, closeServer } from './_http';
+import { assertMovedPast, portOf, closeServer } from './_http';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -59,10 +59,7 @@ test('skips a foreign HTTP listener without sending it the credential', async (t
     saveCatalog,
   );
   t.onTestFinished(() => relay.close());
-  assert.equal(
-    relay.origin,
-    `http://127.0.0.1:${Number(new URL(foreign.origin).port) + 1}`,
-  );
+  assertMovedPast(relay.origin, Number(new URL(foreign.origin).port));
   assert.equal(relay.owned, true);
   assert.equal(foreign.headers.length, 1);
   assert.equal(foreign.headers[0]?.authorization, undefined);
