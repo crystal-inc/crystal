@@ -18,7 +18,7 @@ import {
   useAppShellRightOverlayPanelController,
   useAppShellWorkSpaceController,
 } from '@/shared/app-shell';
-import { SidebarHomeView } from './SidebarHomeView';
+import { CanvasLeftColumn } from './CanvasLeftColumn';
 import { PrimaryToolbar } from './Toolbar';
 import { InspectorContent } from './Inspector';
 import { EditorZoomControl } from './InspectorControls';
@@ -638,7 +638,7 @@ function PrimaryEditorBody({
                           <EmptyCanvasIntro />
                         ) : null}
                         <div className='pointer-events-none absolute inset-0'>
-                          <SidebarHomeView />
+                          <CanvasLeftColumn />
                         </div>
                         {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the

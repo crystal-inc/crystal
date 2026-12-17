@@ -1,0 +1,124 @@
+---
+name: "@repo/code-link architecture"
+description: "Architecture and API docs for @repo/code-link"
+globs: "packages/code-link/**"
+applyTo: "packages/code-link/**"
+paths:
+  - "packages/code-link/**"
+---
+
+# @repo/code-link
+
+Crystal reads web project sources through `@repo/code-link/source-web`.
+`readWebScreens` discovers routes in HTML, React/Next, Vue/Nuxt,
+Angular and Svelte/SvelteKit projects. Each screen includes a tree of
+elements, local styles and UTF-16 source ranges. The readers use parse5,
+Babel and the framework parsers to resolve authored UI, local components
+and supported constant expressions. They report dependencies on runtime
+state. The product supplies layout and converts the result to canvas layers.
+
+The live contract engine accepts a host that can run the project and capture
+its output. It identifies the literals that control visible properties, derives
+components, tokens and bindings, and compares changes in either direction.
+
+## Model
+
+```
+sources (path → text) ── probe ──▶ ProvenanceMap ── derive ──▶ Derivation
+        ▲                   │                                 ├─ emitCrystal → .crystal text
+        │              Execution (host)                       └─ buildContract → Contract
+   applyEdits ◀── planDesignToCode ◀── check(contract, designState, frame, sources)
+```
+
+- **Frame** (`frame.ts`): what a program shows, captured at a system boundary
+  (the browser's layout tree, Core Animation layers). Boxes plus resolved paint.
+- **Literals** (`literals.ts`): one scanner for C-family languages, CSS and
+  markup. It reads numbers, colours (`#rrggbb`, `0xRRGGBB`), strings, copy
+  between tags, and **symbols**: each token of a class list. Every literal
+  carries its language region (`js`, `css` or `markup`).
+- **Probe** (`probe.ts`): nudges literals in groups through an `Execution` and
+  splits the groups that change something. Each literal is `visual` (with its
+  effects), `structural` (the output changes shape; confirmed three times) or
+  `inert`. Before probing, it measures the program's noise floor by running
+  it unmodified again; properties that move on their own are reported in
+  `unstable` and never attributed to a literal. An effect includes a property
+  that appears or disappears.
+- **Derive** (`derive.ts`): turns the evidence into design structure:
+  - a binding is a literal that equals a property or moves it linearly;
+  - a token is a NAMED constant;
+  - a component is a set of siblings driven by the same literals, and its props
+    are the literals that differ per instance, named after their field;
+  - auto layout is confirmed by a gap or padding literal.
+- **Contract** (`contract.ts`): the last state design and code agreed on, with
+  every binding and the live-channel tier it was mapped at (`channelTier`). It
+  is stored next to the code as `.crystal/contract.json`. `retargetContract`
+  holds the same contract over a copy of its design with other layer ids (a
+  variant of a page); a layer that exists only inside an instance moves with
+  its instance and master.
+- **Emit** (`emit.ts`): the derived design as canonical `.crystal` text — the
+  spelling every later write of the file produces, so a sync changes only what
+  moved.
+- **Check** (`check.ts`): three-way verdicts per attribute and token:
+  `code-ahead`, `design-ahead`, `agreed` or `conflict`. Each comes with the
+  literal that decides it, relocated in today's sources (`anchor.ts`).
+- **Sync** (`sync.ts`): carries design moves into the code. The design diff
+  decides the reach of a change: when every attribute a constant decides
+  moved, the constant changes; otherwise the change becomes an agent task
+  with the reason.
+- **Channel** (`channel.ts`): rewrites literals once into lookups with their
+  value as fallback (a JS table, CSS `var()`), so a running program takes new
+  values with no rebuild. `channelSafe` marks literals (CSS declaration
+  values) that can go on the channel without a prior probe.
+- **Design** (`design.ts`, `designTree.ts`): what a `.crystal` text claims,
+  read with Crystal's parser, with instances resolved.
+- **Web boundary** (`web.ts`): code a host runs in a page. `pageScript`
+  freezes the clock (`Date`, `performance.now`, frame timestamps) and hands
+  the program its overrides. `captureFrameInPage` pins animations and reads
+  boxes and computed paint once the document holds still.
+- **Link** (`link.ts`): maps a project through the channel behind a
+  `LinkHost`, which runs private copies of the project and captures them.
+  It measures a reference copy and its noise floor, then puts literals on the
+  channel at the widest `CHANNEL_TIERS` tier (`code` → `values` → `styles`)
+  whose instrumented copy, with no override, shows exactly the reference. A
+  tier that changes the program is narrowed, never trusted. Literals left
+  off the channel are reported as `unmapped`. `instrumentAtTier` puts a
+  project on the channel at a contract's tier again, so every later
+  comparison runs the copy a live view follows.
+- **Live** (`live.ts`): an instrumented web document carries a prelude that
+  reads the override table from the page address (`#crystal-live=…`):
+  style values apply in place, values in code reload the page.
+  `liveOverrides` turns the design as it is now into that table. Without a
+  table in the address the prelude leaves the page's own alone.
+- **Connect** (`connect.ts`): design first. `matchDesign` finds every layer
+  of an existing design in what a program shows (text, colour, box) and lists
+  what it does not show yet; `connectBrief` is that list as a brief for
+  whoever writes the code; `bindDesign` binds the design as it is — its ids and
+  token names — to the literals a probe found, so the contract starts agreed.
+  A bound attribute is held to its token's value (`designTree`), as the canvas
+  draws it.
+- **Project files** (`projectFiles.ts`): which files of a project are sources —
+  the one rule every host reads a project by. Crystal's own `.crystal/` state
+  is read but never scanned for literals (`isCrystalState`).
+
+## Hosts
+
+A host supplies the `Execution`:
+
+- by rebuilding: run the project from a copy with `nudgedSources(...)`;
+- or through the channel: start it once with `instrument(...)`, then pass
+  `pageScript(...)` per run (`mapThroughChannel` does all of this).
+
+It also supplies the capture. `apps/cli` is the reference host for the web
+(Playwright).
+
+## Testing
+
+```bash
+pnpm --filter @repo/code-link test
+pnpm --filter @repo/code-link check-types
+pnpm --filter @repo/code-link lint
+```
+
+Tests drive a small in-memory program (`__tests__/_program.ts`) whose
+renderer reads its sources by value through a theme object, records and a
+style, so the probe has to find the mapping exactly as on real code.

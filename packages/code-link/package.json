@@ -1,0 +1,56 @@
+{
+  "name": "@repo/code-link",
+  "sideEffects": false,
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./literals": "./src/literals.ts",
+    "./frame": "./src/frame.ts",
+    "./probe": "./src/probe.ts",
+    "./derive": "./src/derive.ts",
+    "./emit": "./src/emit.ts",
+    "./contract": "./src/contract.ts",
+    "./check": "./src/check.ts",
+    "./sync": "./src/sync.ts",
+    "./channel": "./src/channel.ts",
+    "./design": "./src/design.ts",
+    "./designTree": "./src/designTree.ts",
+    "./anchor": "./src/anchor.ts",
+    "./web": "./src/web.ts",
+    "./link": "./src/link.ts",
+    "./follow": "./src/follow.ts",
+    "./live": "./src/live.ts",
+    "./projectFiles": "./src/projectFiles.ts",
+    "./connect": "./src/connect.ts",
+    "./source-web": "./src/source-web/project.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "lint": "eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@angular/compiler": "~20.3.0",
+    "@babel/parser": "7.29.2",
+    "@repo/crystal-format": "workspace:*",
+    "@vue/compiler-dom": "3.5.45",
+    "css-tree": "3.2.1",
+    "entities": "6.0.1",
+    "parse5": "7.3.0",
+    "svelte": "5.58.0"
+  },
+  "devDependencies": {
+    "@babel/types": "7.29.0",
+    "@fast-check/vitest": "catalog:testing",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/css-tree": "2.3.11",
+    "@types/node": "catalog:",
+    "eslint": "catalog:eslint-9",
+    "fast-check": "catalog:testing",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  }
+}

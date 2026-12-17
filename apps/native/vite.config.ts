@@ -1,3 +1,4 @@
+import { sourceProjectPrebundle } from '../../packages/client/product/scripts/source-project-dependencies.ts';
 import {
   documentPreviewAssets,
   documentPreviewDependencies,
@@ -159,9 +160,13 @@ export default defineConfig({
   optimizeDeps: {
     // Product owns these dependencies; apps only depend on the product package.
     include: [
-      ...['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
-        (dependency) => `@repo/product > ${dependency}`,
-      ),
+      ...[
+        'kiwi-schema',
+        'pako',
+        'jszip',
+        ...documentPreviewPrebundle,
+        ...sourceProjectPrebundle,
+      ].map((dependency) => `@repo/product > ${dependency}`),
       // Found only once a capture's font worker runs; a late find reloads the page mid-import.
       '@repo/web-capture > wawoff2/decompress.js',
     ],

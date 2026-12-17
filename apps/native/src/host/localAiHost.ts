@@ -18,6 +18,7 @@ import {
   type CodeProjectResult,
   type LocalAiAssignmentFence,
   CodeProjectLocalInputSchema,
+  CodeProjectLocalResultSchema,
   CodeProjectResultSchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
@@ -438,7 +439,8 @@ export function createNativeLocalAiHost(
       const identitySignal = identityLifetime.signal;
       const entry = projectWorkspaces.get(workspaceId);
       const request = CodeProjectLocalInputSchema.parse(input);
-      const result = CodeProjectResultSchema.parse(
+      // a project request, or a code-link control (sources, a private copy)
+      const result = CodeProjectLocalResultSchema.parse(
         await invoke('local_code_project', {
           workspaceId,
           input: request,
@@ -459,7 +461,7 @@ export function createNativeLocalAiHost(
         await openProjectPreview(
           workspaceId,
           request.projectId,
-          result,
+          CodeProjectResultSchema.parse(result),
           ownerId,
           identitySignal,
           entry,

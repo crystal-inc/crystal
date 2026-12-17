@@ -16,7 +16,7 @@ import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { LocalAiAssignmentFenceSchema } from './execution';
-import { CodeProjectWireResultSchema } from './code-project-wire';
+import { CodeProjectLocalWireResultSchema } from './code-project-wire';
 import {
   CodeProjectLocalInputSchema,
   CodeProjectSchema,
@@ -785,7 +785,7 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('code-project-result'),
-          result: CodeProjectWireResultSchema,
+          result: CodeProjectLocalWireResultSchema,
         })
         .strict(),
       z

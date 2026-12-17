@@ -91,6 +91,43 @@ export interface BrowserHost {
    * `unknown`. Present where the host can ask.
    */
   resolvePageHost?(url: string): Promise<PageHostLookup>;
+  /**
+   * How many hidden capture sessions — page captures and frame sessions together — the host
+   * runs at once; one more answers `busy`. Absent: the host makes no promise beyond one.
+   */
+  readonly maxCaptureSessions?: number;
+  /**
+   * A hidden page the product drives itself (code link): loaded with `pageScript` run in the
+   * page's own world before its scripts, then queried with self-contained closures. Shares
+   * the capture-session budget. Never rejects; `busy` when every session is taken.
+   */
+  openFrameSession?(
+    request: FrameSessionRequest,
+  ): Promise<
+    | { readonly ok: true; readonly session: FrameSession }
+    | BrowserCaptureFailure
+  >;
+}
+
+export interface FrameSessionRequest {
+  readonly url: string;
+  readonly viewport: {
+    readonly width: number;
+    readonly height: number;
+    readonly pixelRatio: number;
+  };
+  /** Runs in the page world at document start: a frozen clock, a literal override table. */
+  readonly pageScript?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface FrameSession {
+  /**
+   * Runs a self-contained function expression (`(arg) => …`) in the page's isolated capture
+   * world (the DOM is shared, page globals are not) and answers its JSON result.
+   */
+  evaluate<T>(source: string, arg: unknown, timeoutMs?: number): Promise<T>;
+  close(): Promise<void>;
 }
 
 /** What a device's resolver says of a page's host name (`BrowserHost.resolvePageHost`). */

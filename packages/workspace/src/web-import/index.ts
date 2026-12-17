@@ -5,6 +5,9 @@ export {
 } from './convertWebLayers';
 export { convertWebLayersToSourceIR } from './convertToSourceIR';
 export { MAX_IMPORT_ASSET_BYTES } from './convertImage';
+export { convertFills } from './convertPaint';
+export { convertEffects } from './convertEffects';
+export { appendSvgVectorNodes } from './convertSvg';
 export {
   createCatalogFontResolver,
   firstFontFamily,

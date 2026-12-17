@@ -1,0 +1,236 @@
+// The four commands, over any `LinkHost` (the command line passes the Node
+// one; tests pass their own). Each reads and writes only the project folder
+// and its `.crystal/` state.
+
+import { parse, print } from '@repo/crystal-format';
+import { buildContract, type Contract } from '@repo/code-link/contract';
+import { check, formatReport, type Report } from '@repo/code-link/check';
+import { derive } from '@repo/code-link/derive';
+import { designState } from '@repo/code-link/design';
+import { designTree } from '@repo/code-link/designTree';
+import {
+  bindDesign,
+  connectBrief,
+  formatUnmet,
+  matchDesign,
+} from '@repo/code-link/connect';
+import { emitCrystal } from '@repo/code-link/emit';
+import { designFollowsCode } from '@repo/code-link/follow';
+import {
+  instrumentAtTier,
+  mapThroughChannel,
+  type LinkHost,
+} from '@repo/code-link/link';
+import {
+  applyEdits,
+  formatPlan,
+  planDesignToCode,
+  reagree,
+} from '@repo/code-link/sync';
+import { pageScript } from '@repo/code-link/web';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  CONTRACT_PATH,
+  DESIGN_PATH,
+  readSources,
+  readState,
+  writeState,
+} from './project';
+
+export interface Output {
+  readonly lines: readonly string[];
+  /** 0: agreed / done; 1: the design and the code differ (check) or work is left */
+  readonly exitCode: 0 | 1;
+}
+
+/** Maps the project and writes the design and the contract next to the code. */
+export async function init(
+  dir: string,
+  host: LinkHost,
+  viewport: { w: number; h: number },
+  onStep?: (s: string) => void,
+): Promise<Output> {
+  const sources = await readSources(dir);
+  const mapped = await mapThroughChannel(sources, host, { onStep });
+  const derived = derive(mapped.map, sources);
+  const contract: Contract = {
+    ...buildContract(derived, mapped.map.baseline.boundary, viewport),
+    channelTier: mapped.tier,
+  };
+  await writeState(
+    dir,
+    DESIGN_PATH,
+    emitCrystal(derived, { title: 'Live', viewport }),
+  );
+  await writeState(
+    dir,
+    CONTRACT_PATH,
+    JSON.stringify(contract, null, 2) + '\n',
+  );
+  const roles = [...mapped.map.roles.values()];
+  return {
+    exitCode: 0,
+    lines: [
+      `${roles.filter((r) => r.kind === 'visual').length} of ${mapped.map.literals.length} values decide what the program shows (${mapped.unmapped} could not be put on the live channel)`,
+      ...derived.components.map(
+        (c) =>
+          `component ${c.name} ×${c.instances.length}  props: ${c.propDefs.map((p) => p.id).join(', ') || '—'}`,
+      ),
+      ...derived.tokens.map(
+        (t) =>
+          `token ${t.path} = ${t.value}  ← ${t.literal.file}:${t.literal.line}`,
+      ),
+      `wrote ${DESIGN_PATH} and ${CONTRACT_PATH}`,
+    ],
+  };
+}
+
+interface Compared {
+  readonly contract: Contract;
+  readonly design: string;
+  readonly report: Report;
+  readonly sources: ReadonlyMap<string, string>;
+}
+
+async function compare(dir: string, host: LinkHost): Promise<Compared> {
+  const contractText = await readState(dir, CONTRACT_PATH);
+  const design = await readState(dir, DESIGN_PATH);
+  if (!contractText || !design)
+    throw new Error(
+      `No contract here yet: run \`crystal init\` in ${dir} first.`,
+    );
+  const contract = JSON.parse(contractText) as Contract;
+  const sources = await readSources(dir);
+  const inst = instrumentAtTier(sources, contract.channelTier);
+  const url = await host.start(inst.files);
+  const frame = await host.capture(url, pageScript(inst.meta, new Map()));
+  return {
+    contract,
+    design,
+    report: check(contract, designState(design, contract), frame, sources),
+    sources,
+  };
+}
+
+/** The three-way check: who is ahead, attribute by attribute, with the deciding line. */
+export async function checkProject(
+  dir: string,
+  host: LinkHost,
+): Promise<Output> {
+  const { report } = await compare(dir, host);
+  const differs =
+    report.violations.length > 0 ||
+    report.tokens.some((t) => t.verdict !== 'ok' && t.verdict !== 'agreed');
+  return { exitCode: differs ? 1 : 0, lines: [formatReport(report)] };
+}
+
+async function saveAgreement(
+  dir: string,
+  host: LinkHost,
+  previous: Contract,
+): Promise<Contract> {
+  const after = await compare(dir, host);
+  const next = reagree(previous, after.report, after.sources);
+  await writeState(dir, CONTRACT_PATH, JSON.stringify(next, null, 2) + '\n');
+  return next;
+}
+
+/** Design → code: every design change a constant decides lands in that constant. */
+export async function applyProject(
+  dir: string,
+  host: LinkHost,
+): Promise<Output> {
+  const { contract, report, sources } = await compare(dir, host);
+  const plan = planDesignToCode(contract, report, sources);
+  if (plan.conflicts.length)
+    return {
+      exitCode: 1,
+      lines: [
+        formatPlan(plan),
+        'Settle the conflicts first: edit the design or the code so they no longer both moved.',
+      ],
+    };
+  for (const [path, text] of applyEdits(sources, plan.edits))
+    await writeFile(join(dir, path), text);
+  await saveAgreement(dir, host, contract);
+  return { exitCode: plan.agent.length ? 1 : 0, lines: [formatPlan(plan)] };
+}
+
+/** Code → design: what the code changed is written into the design. */
+export async function followProject(
+  dir: string,
+  host: LinkHost,
+): Promise<Output> {
+  const { contract, design, report } = await compare(dir, host);
+  const parsed = parse(design, { mode: 'strict' });
+  if (!parsed.ok)
+    throw new Error(
+      `${DESIGN_PATH} does not parse: ${parsed.diagnostics[0]?.message ?? 'invalid'}`,
+    );
+  const followed = print(designFollowsCode(parsed.doc, contract, report));
+  const moved = followed !== design;
+  if (moved) await writeState(dir, DESIGN_PATH, followed);
+  await saveAgreement(dir, host, contract);
+  return {
+    exitCode: 0,
+    lines: [
+      moved
+        ? `${DESIGN_PATH} now shows the code's changes`
+        : 'The design already shows the code.',
+    ],
+  };
+}
+
+/**
+ * Design first: the project's `.crystal/design.crystal` is the spec. While the
+ * program does not show it, the result is the brief for whoever writes the
+ * code (exit 1); once it does, the existing design — its ids and token names —
+ * is bound to the literals that now decide it, and the contract starts agreed.
+ */
+export async function connectProject(
+  dir: string,
+  host: LinkHost,
+  viewport: { w: number; h: number },
+  stack: string,
+  onStep?: (s: string) => void,
+): Promise<Output> {
+  const design = await readState(dir, DESIGN_PATH);
+  if (!design)
+    throw new Error(
+      `No ${DESIGN_PATH} in ${dir}: connect starts from a design.`,
+    );
+  const tree = designTree(design);
+  const sources = await readSources(dir);
+  onStep?.('Running the program as it is');
+  const plain = instrumentAtTier(sources, null);
+  const match = matchDesign(
+    tree,
+    await host.capture(
+      await host.start(plain.files),
+      pageScript(plain.meta, new Map()),
+    ),
+  );
+  if (match.unmet.length)
+    return { exitCode: 1, lines: [connectBrief(tree, stack, match)] };
+  const mapped = await mapThroughChannel(sources, host, { onStep });
+  const contract = bindDesign(
+    tree,
+    derive(mapped.map, sources),
+    mapped.map.baseline,
+    viewport,
+    mapped.tier,
+  );
+  await writeState(
+    dir,
+    CONTRACT_PATH,
+    JSON.stringify(contract, null, 2) + '\n',
+  );
+  return {
+    exitCode: 0,
+    lines: [
+      formatUnmet(match),
+      `bound ${contract.bindings.length} design attributes and ${contract.tokens.length}/${tree.tokens.size} tokens to the code; wrote ${CONTRACT_PATH}`,
+    ],
+  };
+}

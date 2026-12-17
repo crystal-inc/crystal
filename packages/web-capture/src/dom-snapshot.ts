@@ -148,6 +148,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     cs: CSSStyleDeclaration,
   ): DomLayer['interaction'] => {
     const domId = el.getAttribute('id');
+    // A page drawn from a project's code says where each element is written.
+    const codeRef = el.getAttribute('data-crystal-source');
     const rawHref =
       el.tagName.toLowerCase() === 'a' ? el.getAttribute('href') : null;
     const unsupported: string[] = [];
@@ -285,6 +287,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     return {
       sourceKey: interactionKey(el),
       ...(domId && domId.length <= 1024 ? { domId } : {}),
+      ...(codeRef && codeRef.length <= 1024 ? { codeRef } : {}),
       ...(href === undefined ? {} : { href }),
       ...(rawHref !== null && location.href.length <= 8192
         ? { documentUrl: location.href }

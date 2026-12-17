@@ -347,3 +347,41 @@ export function projectRenderScope(
     childOrder,
   };
 }
+
+/**
+ * Returns `doc` with one page taken from `from`: the page `pageId` and every
+ * node on it replace whatever `doc` had under that id (or join it as the last
+ * page), and the token sets `tokenSetIds` of `from` replace those of `doc`
+ * with the same ids (or join it). Everything else in `doc` is kept as it was.
+ */
+export function withPageFrom(
+  doc: CrystalDocument,
+  from: CrystalDocument,
+  pageId: string,
+  tokenSetIds: readonly string[] = [],
+): CrystalDocument {
+  const page = from.pages.find((p) => p.id === pageId);
+  if (!page) throw new Error(`the source document has no page ${pageId}`);
+  const nodes = new Map([...doc.nodes].filter(([, n]) => n.pageId !== pageId));
+  const childOrder = new Map(doc.childOrder);
+  for (const n of doc.nodes.values())
+    if (n.pageId === pageId) childOrder.delete(`node:${n.id}`);
+  childOrder.delete(`page:${pageId}`);
+  for (const n of from.nodes.values()) {
+    if (n.pageId !== pageId) continue;
+    nodes.set(n.id, n);
+    const kids = from.childOrder.get(`node:${n.id}`);
+    if (kids) childOrder.set(`node:${n.id}`, kids);
+  }
+  const roots = from.childOrder.get(`page:${pageId}`);
+  if (roots) childOrder.set(`page:${pageId}`, roots);
+  const pages = doc.pages.some((p) => p.id === pageId)
+    ? doc.pages.map((p) => (p.id === pageId ? page : p))
+    : [...doc.pages, page];
+  const incoming = from.tokenSets.filter((s) => tokenSetIds.includes(s.id));
+  const tokenSets = [
+    ...doc.tokenSets.map((s) => incoming.find((i) => i.id === s.id) ?? s),
+    ...incoming.filter((i) => !doc.tokenSets.some((s) => s.id === i.id)),
+  ];
+  return { ...doc, pages, nodes, childOrder, tokenSets };
+}

@@ -231,6 +231,9 @@ workspace-preview     # offscreen preview baking (has its own README)
 workspace-surface     # the WorkspaceSurface implementation
 figma-import          # .fig file import
 crystal-file          # .crystal export and import
+code-link             # the design ⇄ code contract of a code project: Open in design,
+                        Connect to this page, the Code view, live app, provenance
+code-open             # "Open code project": a project folder's screens as a new file
 web-import            # the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
 import-jobs           # the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
@@ -964,6 +967,51 @@ without saving a partial video.
 The finished file is held in memory before it is saved, about 300 MB in the worst
 case (60 s). Limitation: stateful fills draw their first state at every frame, so
 motion driven by pointer or state is absent from the video.
+
+## Code link
+
+`features/code-link` opens web project sources as editable pages and can also
+connect a design to a running project.
+
+- **Open in design** reads an attached project's sources. **Import folder**
+  reads files selected on the device. The editor lays out the supported static
+  markup and CSS and stores native layers with source file, range and line.
+  Select a layer and choose **View source** to read the matching source.
+  The Code panel lists screens and reports unresolved runtime expressions.
+- **Refresh from source** updates the imported pages. Reopening preserves canvas
+  edits. Refresh asks before replacing edited pages and can be undone.
+- **Analyze running project** uses private project copies through
+  `ClientHost.localAi.codeProject` and `ClientHost.browser.openFrameSession`.
+  It derives property bindings on a separate page. This path keeps
+  `.crystal/design.crystal` and `.crystal/contract.json` in the project.
+- **Connect to this page** (design first): the active page is the spec and is
+  never rewritten. While the running project misses part of it, the Code view
+  lists what is missing and **Ask an agent to build it** hands the brief to
+  an agent of the file; once it shows the page, the page — its own layer ids
+  and token names — is bound to the literals that decide it.
+- **The Code view** (left panel): compares the live canvas with a fresh copy
+  of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
+  each row with its deciding line. **Apply to code** writes the constants;
+  **Follow code** updates the canvas as one undo step (`Follow code changes`);
+  a conflict is settled per row; changes no constant expresses become one
+  agent brief.
+- **Variants and Make live**: a duplicate of the linked page is a variant
+  (most of its layers pair with the linked page's, by name and type, then by
+  place). **Make this page live** writes the variant's changes into the
+  constants that decide them, then the linked page follows the code as one
+  undo step — the file keeps both pages, the contract stays on the linked
+  page, and design, variant and code agree. Changes no constant expresses
+  become agent work, as in Apply to code.
+- **Show live app**: opens the project's private copy in the system browser.
+  Nothing is written to the project until Apply to code.
+- **Provenance**: the properties panel's **Code** section shows, for a
+  selected linked layer, each attribute's deciding line and reach — Constant,
+  Token, Shared or Layout.
+
+State lives in `core/codeLinkStore` (per `workspaceId/projectId`, this
+session) behind `useCodeLink`, `useProjectChanges` and `useLayerSource`. The
+source importer runs in the shared editor. Live analysis requires a host with
+the local helper and frame sessions.
 
 ## Comments
 
