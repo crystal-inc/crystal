@@ -6,11 +6,21 @@ export interface CanvasReference {
   readonly source?: { readonly documentId: string; readonly pageId: string };
 }
 
+/**
+ * The longest label a reference keeps, in code points. A code point is at most
+ * two UTF-16 units and an escape is one pattern unit, so a written label always
+ * fits the 1024-unit label the pattern below reads. The bound caps the work at
+ * each `[`, so a message full of `\[` scans in linear time, not quadratic.
+ */
+const MAX_LABEL_CODE_POINTS = 512;
+const REFERENCE =
+  /\[((?:\\[\\[\]]|[^\\[\]\n]){1,1024})\]\(crystal-node:([^\s()]+)\)/g;
+
 /** Durable inline text. Preserves the label and exact IDs in drafts and chat history. */
 export function canvasReference(reference: CanvasReference): string {
-  const label = reference.label
-    .replace(/\s+/g, ' ')
-    .trim()
+  const label = Array.from(reference.label.replace(/\s+/g, ' ').trim())
+    .slice(0, MAX_LABEL_CODE_POINTS)
+    .join('')
     .replace(/[\\[\]]/g, '\\$&');
   const ids = reference.nodeIds.map((id) =>
     encodeURIComponent(id).replace(/[()]/g, (char) =>
@@ -35,9 +45,7 @@ export function splitCanvasReferences(
 ): readonly (string | CanvasReference)[] {
   const parts: (string | CanvasReference)[] = [];
   let end = 0;
-  for (const match of text.matchAll(
-    /\[((?:\\[\\[\]]|[^\\[\]\n])+)\]\(crystal-node:([^\s()]+)\)/g,
-  )) {
+  for (const match of text.matchAll(REFERENCE)) {
     const [, label, encodedReference] = match;
     if (!label || !encodedReference) continue;
     const [encodedIds, query] = encodedReference.split('?');
