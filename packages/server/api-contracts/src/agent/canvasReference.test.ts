@@ -20,22 +20,22 @@ it('preserves an explicit workspace and page through stored message text', () =>
   ]);
 });
 
-it('keeps a long label to what a reference reads back, whole code points', () => {
-  const label = `${'😀'.repeat(300)}${'['.repeat(300)}`;
-  const [reference] = splitCanvasReferences(
-    canvasReference({ label, nodeIds: ['hero'] }),
-  );
-  expect(reference).toEqual({
-    label: Array.from(label).slice(0, 512).join(''),
-    nodeIds: ['hero'],
-  });
+it('scans a million characters of escaped brackets at once', () => {
+  // A regular expression tried each `[` from the start again: 160,000
+  // characters of this took about six seconds.
+  const text = `\\[${'\\\\\\[Z'.repeat(250_000)}`;
+  expect(splitCanvasReferences(text)).toEqual([text]);
 });
 
-it('scans a message full of escaped brackets without stalling', () => {
-  // Without a bound on the label, each `[` scanned on to the end of the
-  // message: 160,000 characters took about six seconds.
-  const text = `\\[${'\\\\\\[Z'.repeat(32_000)}`;
-  expect(splitCanvasReferences(text)).toEqual([text]);
+it('finds a reference right after one that never closed', () => {
+  const reference = { label: 'Hero', nodeIds: ['hero'] };
+  expect(splitCanvasReferences('[a\\[b\n[Hero](crystal-node:hero)')).toEqual([
+    '[a\\[b\n',
+    reference,
+  ]);
+  expect(
+    splitCanvasReferences('[a](crystal-node:x[Hero](crystal-node:hero)'),
+  ).toEqual(['[a](crystal-node:x', reference]);
 });
 
 it.each([
