@@ -5,7 +5,11 @@ import type {
 import type { UsedFontUsage } from '@repo/engine/nodes';
 import type { ProgramRegistry } from '@repo/engine/programs';
 import { filterToTopLevel, type SceneGraph } from '@repo/engine/scene';
-import { rootPaintsNothing, subtreeIds } from '@repo/design-render/rasterScene';
+import {
+  rootPaintsNothing,
+  subtreeIds,
+  readSceneImage,
+} from '@repo/design-render/rasterScene';
 import {
   encodeRenderableNativeSceneSnapshot,
   hashNativeSceneSnapshot,
@@ -44,6 +48,7 @@ const TOO_MANY_PROGRAMS_REASON = 'too many programs in one look';
 export interface DesignSceneSource {
   readonly graph: SceneGraph;
   readonly roots: readonly string[];
+  readonly inlineImages?: ReadonlyMap<string, string>;
   readonly programs: Pick<ProgramRegistry, 'get'>;
   /** A snapshot already encoded for these roots (an open canvas's), reused when it matches. */
   readonly snapshot?: NativeSceneSnapshotV4;
@@ -66,6 +71,8 @@ export interface DesignSceneWork {
 export interface DesignSceneDeps {
   /** The faces the scene's text uses, from the editor's residency or the realm's own. */
   loadFonts(usages: readonly UsedFontUsage[]): Promise<SceneFonts>;
+  /** Restrict image reads to the selection while retaining the full layout snapshot. */
+  readonly imageScope?: 'selection';
   /** The design's image bytes by key; `undefined` when none can be had. */
   images(key: string): Promise<Uint8Array | undefined>;
   /** Present in a realm that hands resource bytes to the rasterizer without bundling them. */
@@ -149,13 +156,14 @@ export async function prepareDesignScene(
     };
   const { images, missingImages, scaled } = await collectSceneImages(
     graph,
-    deps.images,
+    async (key) => readSceneImage(scene.inlineImages, key, deps.images),
     {
       count: CANDIDATE_RENDER_LIMITS.maxResources - fonts.faces.length,
       bytes: CANDIDATE_RENDER_LIMITS.maxInputResourceBytes - fontBytes,
     },
     deps.observer,
     deps.signal,
+    deps.imageScope ? paintedRoots : undefined,
   );
   deps.signal?.throwIfAborted();
   deps.trace('collect-images');

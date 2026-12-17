@@ -4,6 +4,9 @@ import {
   diff,
   fromWorkspace,
   restrictToRenderScope,
+  visitCrystalImageSources,
+  remapCrystalImageSources,
+  referencedImageKeys,
   type CrystalDocument,
   type RenderScope,
   type CrystalNode,
@@ -18,7 +21,7 @@ import {
   getNodeStrokeOutset,
   getNodeWorldCorners,
 } from '@repo/engine/geometry';
-import { measureDevWork } from '@repo/shared';
+import { measureDevWork, decodeDataUrl } from '@repo/shared';
 import { textBodyStats } from '@repo/renderer/render-core/readback/export/textWorkingBytes';
 import { createSceneOverrideImageLookup, WorkspaceDoc } from '@repo/workspace';
 import type { WriteSlices } from '@repo/workspace/operations';
@@ -33,6 +36,8 @@ import type { WriteSlices } from '@repo/workspace/operations';
  */
 export interface RasterScene {
   readonly workspace: WorkspaceDoc;
+  /** A render-local alias resolves lazily, so layout-only images are never decoded. */
+  readonly inlineImages: ReadonlyMap<string, string>;
   readonly graph: SceneGraph;
   readonly pageId: string;
   /** Requested roots present on the page, in paint order (page pre-order). */
@@ -172,6 +177,7 @@ export async function materializeRasterScene(
       detail: 'no requested node is on the page',
     };
 
+  const inlineImages = aliasInlineImages(nodes, document);
   const scoped: CrystalDocument = {
     version: 1,
     baseFontSize: document.baseFontSize,
@@ -227,6 +233,7 @@ export async function materializeRasterScene(
       ok: true,
       scene: {
         workspace,
+        inlineImages,
         graph,
         pageId,
         roots: present,
@@ -241,11 +248,81 @@ export async function materializeRasterScene(
   }
 }
 
+// A data URL can exceed the scene's key length. Keep its body out of the
+// graph and diagnostics, without changing the editable document or its assets.
+function aliasInlineImages(
+  nodes: Map<string, CrystalNode>,
+  document: CrystalDocument,
+) {
+  const sources = new Map<string, string>();
+  const aliases = new Map<string, string>();
+  let reserved: ReadonlySet<string> | undefined;
+  let next = 0;
+  for (const [id, node] of nodes) {
+    let inline = false;
+    visitCrystalImageSources(node, (source) => {
+      if (!source.startsWith('data:')) return;
+      inline = true;
+      if (aliases.has(source)) return;
+      reserved ??= referencedImageKeys(document);
+      let key: string;
+      do {
+        key = `inline-raster-${++next}`;
+      } while (reserved.has(key));
+      sources.set(key, source);
+      aliases.set(source, key);
+    });
+    if (inline) nodes.set(id, remapCrystalImageSources(node, aliases));
+  }
+  return sources;
+}
+
+export function readSceneImage(
+  inline: ReadonlyMap<string, string> | undefined,
+  key: string,
+  read?: (
+    key: string,
+  ) => Uint8Array | undefined | Promise<Uint8Array | undefined>,
+) {
+  const source = inline?.get(key);
+  if (!source) return read?.(key);
+  const decoded = decodeDataUrl(source);
+  return decoded.ok ? decoded.bytes : undefined;
+}
+
+/** Layout needs siblings too. Only the selection and its transitive component sources paint. */
+export function paintedSceneNodes(
+  graph: SceneGraph,
+  roots: readonly string[],
+): BaseNode[] {
+  // A slice crops the scene behind it, including siblings outside its subtree.
+  if (roots.some((id) => graph.getNode(id)?.type === 'slice'))
+    return [...graph.getAllNodes().values()];
+  const nodes: BaseNode[] = [];
+  const seen = new Set<string>();
+  const queue = [...roots];
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = graph.getNode(id);
+    if (!node) continue;
+    nodes.push(node);
+    const setId = node.components.instance?.componentSetId;
+    if (setId) queue.push(setId);
+    for (const child of graph.getChildIds(id)) queue.push(child);
+  }
+  return nodes;
+}
+
 /** Images the rasterizer needs, including rich text and active instance overrides. */
-export function sceneImageKeys(graph: SceneGraph): readonly string[] {
+export function sceneImageKeys(
+  graph: SceneGraph,
+  nodes: Iterable<BaseNode> = graph.getAllNodes().values(),
+): readonly string[] {
   const keys = new Set<string>();
   const overrideImages = createSceneOverrideImageLookup(graph);
-  for (const node of graph.getAllNodes().values()) {
+  for (const node of nodes) {
     for (const source of nodeImageSources(node, { overrides: false }))
       keys.add(source);
     for (const [key, use] of overrideImages(node))
@@ -273,6 +350,7 @@ export interface SceneImageExtent {
 
 export function sceneImageExtents(
   graph: SceneGraph,
+  nodes: Iterable<BaseNode> = graph.getAllNodes().values(),
 ): ReadonlyMap<string, SceneImageExtent | null> {
   const extents = new Map<string, SceneImageExtent | null>();
   const insideComponent = new Map<string, boolean>();
@@ -293,7 +371,7 @@ export function sceneImageExtents(
       height: Math.max(current.height, extent.height),
     });
   };
-  for (const node of graph.getAllNodes().values() as Iterable<BaseNode>) {
+  for (const node of nodes) {
     const components = node.components;
     const keys: {
       key: string;

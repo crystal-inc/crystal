@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
 import { parse } from '@repo/crystal-format';
-import { buildRasterScene, sceneImageKeys } from '../src/rasterScene';
+import {
+  buildRasterScene,
+  sceneImageKeys,
+  paintedSceneNodes,
+} from '../src/rasterScene';
 
 it('materializes only the selected frame instead of unrelated page roots and their resources', async () => {
   const parsed = parse(
@@ -51,10 +55,12 @@ it('lists an active override image for agent rendering and skips the removed lay
   });
   if (!built.ok) throw new Error(built.detail);
   try {
-    expect(sceneImageKeys(built.scene.graph)).toEqual([
-      'image',
-      'photo-override',
-    ]);
+    expect(
+      sceneImageKeys(
+        built.scene.graph,
+        paintedSceneNodes(built.scene.graph, built.scene.roots),
+      ),
+    ).toEqual(['image', 'photo-override']);
   } finally {
     await built.scene.dispose();
   }
