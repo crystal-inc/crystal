@@ -3,6 +3,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { useTourAnchor } from '../anchors/useTourAnchor';
 import { TourCoachMark } from '../ui/TourCoachMark';
 import { useTourBusy } from './conditions/useTourBusy';
+import { holdAppNotices } from '@/shared/app-notices/appNoticeHold';
 import type { TourRun, TourStep } from './tour.types';
 
 /**
@@ -16,6 +17,8 @@ export function TourRunner({
   run: TourRun;
   onFinish: () => void;
 }) {
+  // App notices wait until the tour is over, so they never cover a step.
+  useMountEffect(() => holdAppNotices());
   const [steps] = useState(run.steps);
   const [index, setIndex] = useState(0);
   const step = steps[index];
