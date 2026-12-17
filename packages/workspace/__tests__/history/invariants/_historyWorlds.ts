@@ -559,7 +559,9 @@ export async function runInBoth(
       oracle.lastAction.top !== null &&
       oracle.lastAction.popped === oracle.lastAction.top;
     ruleDifference = differs(predictions, undone, oracle.target);
-    oracleSkipped = !undone && oracle.lastAction?.popped != null;
+    // Skipped: it dropped its top item, whether it reached an older one or,
+    // with none left that changes anything, emptied its stack.
+    oracleSkipped = !undone && oracle.lastAction?.top != null;
   }
   await deterministic(seed, () => runAction(history, action));
   // A dead entry a write outside history replaced is consumed as its own step
