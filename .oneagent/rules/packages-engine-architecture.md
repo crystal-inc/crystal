@@ -11,7 +11,7 @@ paths:
 
 Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `TokenStore`, the canonical Token type registry, geometry, selection scopes, paths, layout, snapping, and value resolution. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces. Nothing domain-specific lives above this package.
 
-**Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
+**Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval-fork`, `polyclip-ts`, `rbush`.
 
 ## Entry points (subpath exports)
 
@@ -652,7 +652,7 @@ Renaming a token across consumers (other tokens' refs + Property sources) isn't 
 
 Every primitive token value is `{ type, source: string, modifier? }`: a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `tokens/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere; see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
 
-`source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions, never `new Parser()` directly.
+`source/hardenedParser.ts` is the shared `expr-eval-fork` instance with a whitelist of operators/functions, never `new Parser()` directly.
 
 ### Token resolution
 

@@ -25,6 +25,7 @@ catalog:
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
   esbuild: 0.28.2
+  expr-eval-fork: ^3.0.3
 
 # Named catalogs: strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every
