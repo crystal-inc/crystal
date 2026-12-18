@@ -497,7 +497,8 @@ async fn transfer_unpinned(
     if fs::symlink_metadata(destination).is_ok_and(|m| !m.is_file()) {
         return Err("PROVIDER_UNSAFE_STORAGE".into());
     }
-    let total_bytes = length.unwrap_or(source.max_bytes);
+    // The safety cap is not a download size. Report stages when there is no denominator.
+    let total = length.filter(|bytes| *bytes > 0);
     let mut file = reservation.reset(
         length.map_or(UNKNOWN_LENGTH_RESERVATION, |n| n.saturating_mul(5)),
         || {
@@ -511,10 +512,18 @@ async fn transfer_unpinned(
                 .map_err(io_error)
         },
     )?;
-    notify(Progress::Downloading {
-        received_bytes: 0,
-        total_bytes,
-    });
+    let report_bytes = |received_bytes| {
+        if let Some(total_bytes) = total {
+            notify(Progress::Downloading {
+                received_bytes,
+                total_bytes,
+            });
+        }
+    };
+    if total.is_none() {
+        notify(Progress::Installing);
+    }
+    report_bytes(0);
     let mut digest = Sha256::new();
     let mut received_bytes = 0u64;
     let mut pace = Pace::new(0);
@@ -536,20 +545,14 @@ async fn transfer_unpinned(
         digest.update(&bytes);
         if pace.due(received_bytes) {
             pace.commit(received_bytes);
-            notify(Progress::Downloading {
-                received_bytes,
-                total_bytes,
-            });
+            report_bytes(received_bytes);
         }
     }
     if length.is_some_and(|n| n != received_bytes) {
         return Err("PROVIDER_DOWNLOAD_FAILED".into());
     }
     file.sync_all().map_err(io_error)?;
-    notify(Progress::Downloading {
-        received_bytes,
-        total_bytes,
-    });
+    report_bytes(received_bytes);
     Ok(hex::encode(digest.finalize()))
 }
 
@@ -661,10 +664,7 @@ mod tests {
         assert_eq!(digest, hex::encode(Sha256::digest(&body)));
         assert_eq!(fs::read(directory.path().join("archive")).unwrap(), body);
         let events = events.lock().unwrap();
-        assert!(matches!(
-            events.first(),
-            Some(Progress::Downloading { received_bytes: 0, total_bytes }) if *total_bytes == 1 << 20
-        ));
+        assert!(matches!(events.as_slice(), [Progress::Installing]));
 
         let (url, server) = serve(body.clone(), Some(body.len()));
         let events = Mutex::new(Vec::new());

@@ -126,19 +126,6 @@ describe('modelPickerView providers', () => {
     ).toBeNull();
   });
 
-  it('notes only Claude and Codex', () => {
-    const view = modelPickerView({
-      ...base,
-      models: [claude, codex, gemini],
-      catalog: catalog(entries.claude!, entries.codex!, entries.gemini!),
-    });
-    expect(view.providers.map((p) => p.note)).toEqual([
-      'via your Claude Code sign-in',
-      'via your Codex sign-in',
-      undefined,
-    ]);
-  });
-
   it('gives a terminal-only signed-out agent its command', () => {
     const view = modelPickerView({
       ...base,

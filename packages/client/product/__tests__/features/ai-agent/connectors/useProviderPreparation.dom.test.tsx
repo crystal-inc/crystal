@@ -63,3 +63,28 @@ it('names the agent in the insufficient-space message', async () => {
     ),
   );
 });
+
+it('refreshes the catalog when a native install finishes after the row unmounts', async () => {
+  let finish!: () => void;
+  const installation = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const refresh = vi.fn();
+  const { result, unmount } = renderHook(() =>
+    useProviderPreparation(
+      () => installation,
+      'acp:example',
+      'Example',
+      refresh,
+    ),
+  );
+  let pending: Promise<boolean> | undefined;
+  act(() => {
+    pending = result.current.start();
+  });
+  unmount();
+  expect(refresh).not.toHaveBeenCalled();
+  finish();
+  expect(await pending).toBe(true);
+  expect(refresh).toHaveBeenCalledOnce();
+});

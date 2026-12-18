@@ -12,6 +12,11 @@ import {
   MCP_HOST_MAX_BODY_BYTES,
   McpToolError,
 } from '@repo/api-contracts/mcp-host/relay';
+import {
+  matchesMcpSetupClientName,
+  type McpSetupClient,
+  type ObservedMcpClient,
+} from '@repo/api-contracts/mcp-host/client-setup';
 import type { ToolCatalog } from './localConfiguration.js';
 
 const MAX_SESSIONS = 64;
@@ -91,6 +96,8 @@ export function createMcpRequestHandler(
   const allowUnauthenticated = options.allowUnauthenticated === true;
   const scope = createCacheScope();
   const sessions = scope.map<string, Session>();
+  // This relay remembers up to 64 direct clients until it shuts down.
+  const observed = scope.boundedMap<string, ObservedMcpClient>(MAX_SESSIONS);
   let opening = 0;
   async function closeSession(id: string, session: Session) {
     if (sessions.get(id) !== session) return;
@@ -263,12 +270,30 @@ export function createMcpRequestHandler(
     try {
       await server.connect(transport);
       await transport.handleRequest(request, response, parsedBody);
+      if (anonymous && transport.sessionId && !scope.disposed) {
+        const info = server.getClientVersion();
+        const name = info?.name.trim().slice(0, 128);
+        if (name) {
+          const title = info?.title?.trim().slice(0, 128);
+          const description = info?.description?.trim().slice(0, 512);
+          observed.set(name.toLowerCase(), {
+            name,
+            ...(title ? { title } : {}),
+            ...(description ? { description } : {}),
+          });
+        }
+      }
     } finally {
       opening--;
       if (!transport.sessionId || scope.disposed) await server.close();
     }
   };
   return Object.assign(handle, {
+    observedClients: () => [...observed.values()],
+    forgetObservedClient(client: McpSetupClient) {
+      for (const [key, { name }] of observed)
+        if (matchesMcpSetupClientName(client, name)) observed.delete(key);
+    },
     /** Tell every open session the tools may have changed; a session gone meanwhile is skipped. */
     toolsChanged() {
       for (const session of sessions.values())

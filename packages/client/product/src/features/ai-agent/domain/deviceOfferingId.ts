@@ -1,4 +1,7 @@
-import type { AgentModelSummary } from '@repo/api-contracts';
+import {
+  agentIdOfDeviceAdapter,
+  type AgentModelSummary,
+} from '@repo/api-contracts';
 
 export type DeviceOfferingId = {
   adapterId: string;
@@ -26,4 +29,12 @@ export function deviceAdapterOf(
     parseDeviceOfferingId(model.id)?.adapterId ??
     null
   );
+}
+
+export function deviceAgentOf(
+  model: Pick<AgentModelSummary, 'id' | 'deviceModel' | 'executionLocation'>,
+) {
+  if (model.executionLocation !== 'device') return null;
+  const adapter = deviceAdapterOf(model);
+  return adapter ? agentIdOfDeviceAdapter(adapter) : null;
 }

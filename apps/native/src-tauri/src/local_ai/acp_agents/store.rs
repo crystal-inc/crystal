@@ -2,7 +2,7 @@
 //! agent next to its receipt, `<root>/<registry id>/<version>/.used` records its last use, and
 //! `<root>/<registry id>/.staging-*` is an install in progress. Nothing here touches the
 //! provider-tools store.
-use super::plan::{AgentId, RelativeCmd, Version};
+use super::plan::{AgentId, RegistryLaunch, RelativeCmd, Version};
 use super::{Binding, Runtime, Source};
 use crate::local_ai::downloads::{
     disk::io_error,
@@ -12,7 +12,7 @@ use crate::local_ai::downloads::{
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -43,6 +43,12 @@ pub(super) struct Receipt {
     /// The major of the Node an npm agent was installed with; its dependencies are built for it.
     #[serde(default, rename = "nodeMajor", skip_serializing_if = "Option::is_none")]
     pub node_major: Option<u32>,
+    #[serde(
+        default,
+        rename = "registryLaunch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub registry_launch: Option<RegistryLaunch>,
 }
 
 /// The folder of one installed tree for this machine: the architecture for a binary,
@@ -71,9 +77,7 @@ fn folder_major(tree: &Path) -> Option<u32> {
     (name == format!("{NPM_PREFIX}{major}")).then_some(major)
 }
 
-/// The binding of an installed tree, when its receipt is complete and names a file that is
-/// still there (and executable, for a native program).
-pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
+fn read_receipt(tree: &Path) -> Option<String> {
     let path = tree.join(RECEIPT);
     let metadata = fs::symlink_metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > RECEIPT_LIMIT {
@@ -85,6 +89,13 @@ pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
         .take(RECEIPT_LIMIT)
         .read_to_string(&mut text)
         .ok()?;
+    Some(text)
+}
+
+/// The binding of an installed tree, when its receipt is complete and names a file that is
+/// still there (and executable, for a native program).
+pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
+    let text = read_receipt(tree)?;
     let receipt: Receipt = serde_json::from_str(&text).ok()?;
     if receipt.version != version {
         return None;
@@ -109,7 +120,40 @@ pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
         version: version.to_owned(),
         source: Source::Crystal,
         verified: receipt.verified,
+        registry_launch: receipt
+            .registry_launch
+            .map(RegistryLaunch::validate)
+            .transpose()
+            .ok()?,
     })
+}
+
+/// Called under the install lock, only for a matching version with a legacy receipt.
+/// Keep fields written by other Crystal versions intact.
+pub(super) fn record_registry_launch(tree: &Path, launch: &RegistryLaunch) -> Result<(), String> {
+    let error = || "LOCAL_AI_AGENT_STORAGE_FAILED".to_owned();
+    // Archive tree, version, agent, and store must belong to this installation layout.
+    for directory in tree.ancestors().take(4) {
+        if !fs::symlink_metadata(directory).map_err(io_error)?.is_dir() {
+            return Err(error());
+        }
+    }
+    let text = read_receipt(tree).ok_or_else(error)?;
+    let mut receipt: serde_json::Value = serde_json::from_str(&text).map_err(|_| error())?;
+    receipt.as_object_mut().ok_or_else(error)?.insert(
+        "registryLaunch".into(),
+        serde_json::to_value(launch).map_err(|_| error())?,
+    );
+    let encoded = serde_json::to_vec(&receipt).map_err(|_| error())?;
+    if encoded.len() as u64 > RECEIPT_LIMIT {
+        return Err(error());
+    }
+    let mut file = atomic_write_file::AtomicWriteFile::options()
+        .mode(0o600)
+        .open(tree.join(RECEIPT))
+        .map_err(io_error)?;
+    file.write_all(&encoded).map_err(io_error)?;
+    file.commit().map_err(io_error)
 }
 
 pub(super) fn write_receipt(tree: &Path, receipt: &Receipt) -> Result<(), String> {
@@ -200,6 +244,26 @@ pub(super) fn newest_for(agent_dir: &Path, major: u32) -> Option<(String, Bindin
     })
 }
 
+fn agent_directories(entries: fs::ReadDir) -> impl Iterator<Item = (AgentId, PathBuf)> {
+    entries.flatten().filter_map(|entry| {
+        if !entry.file_type().ok()?.is_dir() {
+            return None;
+        }
+        let name = entry.file_name().into_string().ok()?;
+        let id = AgentId::new(&format!("acp:{name}")).ok()?;
+        Some((id, entry.path()))
+    })
+}
+
+/// Bind only complete installs for this Mac and the app's Node runtime.
+pub(super) fn installed(root: &Path) -> Vec<(AgentId, Binding)> {
+    fs::read_dir(root)
+        .into_iter()
+        .flat_map(agent_directories)
+        .filter_map(|(id, path)| newest(&path).map(|(_, binding)| (id, binding)))
+        .collect()
+}
+
 /// The Node majors whose newest tree is kept: this app's own, and every other major that has an
 /// npm tree under this agent while a Crystal Node runtime of that major is still installed
 /// (`runtime_majors`), since an app can still run it. Without one, no app can, and that major's
@@ -235,17 +299,9 @@ pub(super) fn sweep(
     now: SystemTime,
 ) -> Result<(), String> {
     let mut first_error = None;
-    for entry in fs::read_dir(root).map_err(io_error)?.flatten() {
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        let is_agent = !name.starts_with('.')
-            && entry.file_type().is_ok_and(|kind| kind.is_dir())
-            && AgentId::new(&format!("acp:{name}")).is_ok();
-        if !is_agent {
-            continue;
-        }
-        if let Err(error) = sweep_agent(root, &name, &entry.path(), running, runtime_majors, now) {
+    for (id, path) in agent_directories(fs::read_dir(root).map_err(io_error)?) {
+        if let Err(error) = sweep_agent(root, id.registry_id(), &path, running, runtime_majors, now)
+        {
             first_error.get_or_insert(error);
         }
     }

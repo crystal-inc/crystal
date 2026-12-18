@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { OverlayProvider } from '@repo/ui-kit/overlays';
 import {
   cleanup,
   act,
@@ -20,7 +21,9 @@ import type {
 } from '@repo/api-contracts';
 import type { AgentModelCatalog } from '@/features/agent/application/agentSessionService';
 import { getClientHost, type LocalAiHost } from '@/platform';
+import { useDeviceAgentPreferences } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
 import { AgentsSettings } from '@/features/settings/AgentsSettings';
+import { UserMcpServersSettings } from '@/features/settings/UserMcpServersSettings';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
@@ -30,7 +33,7 @@ vi.mock('@/features/ai-agent/ui/AgentMark', async (importOriginal) => {
     await importOriginal<typeof import('@/features/ai-agent/ui/AgentMark')>();
   return {
     AgentMark: (props: React.ComponentProps<typeof actual.AgentMark>) => (
-      <span data-agent-mark={`${props.agentId}:${props.size}`}>
+      <span data-agent-mark={props.agentId}>
         <actual.AgentMark {...props} />
       </span>
     ),
@@ -48,6 +51,7 @@ afterEach(() => {
   cleanup();
   for (const release of releaseQueries.splice(0)) release();
   getClientHost().localAi = previousLocalAi;
+  useDeviceAgentPreferences.setState({ disabledAgents: [] });
 });
 
 function renderManagedSettings(discover: () => Promise<AgentModelCatalog>) {
@@ -66,7 +70,10 @@ function renderManagedSettings(discover: () => Promise<AgentModelCatalog>) {
   render(
     <QueryClientProvider client={client}>
       <AgentSessionProvider service={{ ...service, queries }}>
-        <AgentsSettings />
+        <OverlayProvider>
+          <AgentsSettings />
+          <UserMcpServersSettings />
+        </OverlayProvider>
       </AgentSessionProvider>
     </QueryClientProvider>,
   );
@@ -119,15 +126,18 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   };
   const user = userEvent.setup();
   const queries = renderManagedSettings(discover);
-  await waitFor(() =>
-    expect(screen.getAllByText('Setup needed')).toHaveLength(2),
-  );
+  await waitFor(() => expect(screen.getAllByText('Set up')).toHaveLength(2));
   const codex = rowOf('Codex');
-  await user.click(primaryOf('Codex'));
-  await waitFor(() => expect(within(codex).getByText('Ready')).toBeTruthy());
-  expect(primaryOf('Codex').className).toContain(
-    'text-[var(--dashboard-text)]',
-  );
+  expect(within(codex).queryByRole('switch')).toBeNull();
+  expect(
+    within(codex).queryByRole('button', { name: 'Manage Codex' }),
+  ).toBeNull();
+  await user.click(within(codex).getByRole('button', { name: 'Set up Codex' }));
+  const rowStatus = /^(Installed|Checking…|Set up)$/;
+  await waitFor(() => expect(within(codex).queryByText(rowStatus)).toBeNull());
+  expect(connectProvider).not.toHaveBeenCalled();
+  expect(connectorOpen('Codex')).toBe(false);
+  expect(switchOf('Codex').getAttribute('aria-checked')).toBe('true');
   const previousClass = document.documentElement.className;
   try {
     for (const dark of [false, true]) {
@@ -154,21 +164,23 @@ it('reads provider readiness and refreshes shared model discovery after a connec
     document.documentElement.className = previousClass;
   }
 
-  expect(connectProvider).not.toHaveBeenCalled();
   const claude = rowOf('Claude Code');
-  expect(within(claude).getByText('Setup needed')).toBeTruthy();
-  await user.click(primaryOf('Claude Code'));
+  expect(within(claude).getByText('Set up')).toBeTruthy();
+  await selectConnection(user, 'Claude Code');
   await waitFor(() => expect(prepareProvider).toHaveBeenCalledTimes(2));
   expect(prepareProvider.mock.calls[1]?.[0]).toBe('claude');
   await user.click(
-    within(claude).getByRole('button', { name: 'Connect with subscription' }),
+    connectionOf('Claude Code').getByRole('button', {
+      name: 'Connect with subscription',
+    }),
   );
-  await waitFor(() => expect(within(claude).getByText('Ready')).toBeTruthy());
+  await waitFor(() => expect(within(claude).queryByText(rowStatus)).toBeNull());
   expect(discover).toHaveBeenCalledTimes(4);
   expect(connectProvider.mock.calls[0]?.[1]).toEqual({
     action: 'start',
     method: 'subscription',
   });
+  await waitFor(() => expect(connectionDialog('Claude Code')).toBeNull());
   discover.mockResolvedValueOnce({
     models: [],
     diagnostics: [
@@ -176,9 +188,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
     ],
   });
   await act(() => queries.invalidateModels());
-  await waitFor(() =>
-    expect(screen.getAllByText('Unavailable')).toHaveLength(2),
-  );
+  await waitFor(() => expect(screen.getAllByText('Set up')).toHaveLength(2));
   expect(screen.queryByText('Not connected')).toBeNull();
 });
 
@@ -206,13 +216,13 @@ it('shows ready Codex while Claude is still being checked', async () => {
   try {
     const codex = within(rowOf('Codex')!);
     const claudeRow = within(rowOf('Claude Code')!);
-    await waitFor(() => expect(codex.getByText('Ready')).toBeTruthy());
+    await waitFor(() => expect(codex.queryByRole('status')).toBeNull());
     refresh = true;
     void queries.invalidateModels();
     await waitFor(() => expect(claudeRow.getByText('Checking…')).toBeTruthy());
-    expect(codex.getByText('Ready')).toBeTruthy();
+    expect(codex.queryByRole('status')).toBeNull();
     await act(async () => finishClaude());
-    await waitFor(() => expect(claudeRow.getByText('Ready')).toBeTruthy());
+    await waitFor(() => expect(claudeRow.queryByRole('status')).toBeNull());
   } finally {
     finishClaude();
   }
@@ -235,7 +245,10 @@ function setUpSignedOut(options: {
   phases?: Partial<Record<'codex' | 'claude', Phase>>;
   catalog?: () => Promise<void>;
   ready?: readonly ('codex' | 'claude')[];
-  mcp?: Pick<LocalAiHost, 'userMcpServers' | 'connectUserMcp'>;
+  mcp?: Pick<
+    LocalAiHost,
+    'userMcpServers' | 'connectUserMcp' | 'userMcpPreferences'
+  >;
 }) {
   const signedIn = new Set<string>(options.ready);
   const discover = vi.fn(async (): Promise<AgentModelCatalog> => ({
@@ -337,12 +350,38 @@ it('lists the user’s MCP servers with their state and available actions', asyn
   const region = within(
     await screen.findByRole('region', { name: 'Your MCP servers' }),
   );
-  expect(region.queryByRole('status')).toBeNull();
+  for (const { name } of mcpServers) {
+    const heading = region.getByRole('heading', { name });
+    expect(
+      heading.parentElement?.parentElement?.querySelector('svg, img'),
+    ).toBeNull();
+  }
+  const statuses = region.getAllByRole('status', { name: 'Installed' });
+  expect(statuses).toHaveLength(2);
+  for (const status of statuses)
+    expect(status.querySelector('svg')).toBeTruthy();
+  const setupNeeded = region.getByRole('button', {
+    name: 'Setup needed for notion',
+  });
+  const signedOut = region.getByRole('button', {
+    name: 'Setup needed for figma',
+  });
+  expect(setupNeeded.querySelector('svg')).toBeTruthy();
+  expect(signedOut.querySelector('svg')).toBeTruthy();
+  expect(region.queryByText('Installed')).toBeNull();
+  expect(region.queryByText('Setup needed')).toBeNull();
   expect(
-    region
-      .getAllByRole('button', { name: / · / })
-      .map((button) => button.textContent),
-  ).toEqual(['Ready', 'Setup needed', 'Signed out', 'Ready']);
+    document.getElementById(signedOut.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toBe('Sign in again to reconnect this MCP server.');
+  await user.click(setupNeeded);
+  expect(
+    (await screen.findByRole('tooltip', { hidden: true })).textContent,
+  ).toBe('This MCP server requires sign-in.');
+  await user.click(setupNeeded);
+  expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
+  expect(region.getByRole('button', { name: 'Set up notion' })).toBeTruthy();
+  expect(region.getByRole('button', { name: 'Set up figma' })).toBeTruthy();
   for (const subtitle of [
     'mcp.linear.app',
     'mcp.notion.com',
@@ -359,9 +398,8 @@ it('lists the user’s MCP servers with their state and available actions', asyn
   );
 
   const readsBeforeLocalRefresh = userMcpServers.mock.calls.length;
-  await user.click(
-    region.getByRole('button', { name: 'Ready · Refresh status for github' }),
-  );
+  await user.click(region.getByRole('button', { name: 'Manage github' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Refresh status' }));
   await waitFor(() =>
     expect(userMcpServers.mock.calls.length).toBeGreaterThan(
       readsBeforeLocalRefresh,
@@ -374,32 +412,76 @@ it('lists the user’s MCP servers with their state and available actions', asyn
 });
 
 it('refreshes the MCP server after its browser sign-in settles', async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
   let state: UserMcpServer['state'] = 'setup-needed';
   const connectUserMcp = vi.fn<NonNullable<LocalAiHost['connectUserMcp']>>(
     async () => {
+      await pending;
       state = 'ready';
       return 'connected';
     },
   );
   setUpSignedOut({
     mcp: {
-      userMcpServers: async () => ({ servers: [{ ...mcpServers[1], state }] }),
+      userMcpServers: async () => ({
+        servers: [{ ...mcpServers[1], state }, mcpServers[3]],
+      }),
+      userMcpPreferences: async () => ({ disabledIds: [] }),
       connectUserMcp,
     },
   });
   const region = within(
     await screen.findByRole('region', { name: 'Your MCP servers' }),
   );
-  await userEvent
-    .setup()
-    .click(
-      region.getByRole('button', { name: 'Setup needed · Connect for notion' }),
-    );
-  expect(await region.findByText('Ready')).toBeTruthy();
+  const user = userEvent.setup();
+  await region.findByRole('switch', { name: 'Enable github' });
+  expect(region.queryByRole('switch', { name: 'Enable notion' })).toBeNull();
+  const setup = region.getByRole<HTMLButtonElement>('button', {
+    name: 'Set up notion',
+  });
+  const warning = region
+    .getByRole('button', { name: 'Setup needed for notion' })
+    .querySelector('svg')!;
+  await user.click(setup);
+  const spinner = region
+    .getByRole('status', { name: 'Connecting…' })
+    .querySelector('svg')!;
+  expect(spinner.classList.contains('animate-spin')).toBe(true);
+  expect(spinner.getAttribute('width')).toBe(warning.getAttribute('width'));
+  expect(spinner.getAttribute('height')).toBe(warning.getAttribute('height'));
+  expect(setup.disabled).toBe(true);
+  await act(async () => finish());
+  expect(
+    await region.findByRole('switch', { name: 'Enable notion', checked: true }),
+  ).toBeTruthy();
   expect(connectUserMcp).toHaveBeenCalledExactlyOnceWith(
     'a2',
     expect.any(AbortSignal),
   );
+});
+
+it('explains a failed MCP sign-in on the setup icon', async () => {
+  const connectUserMcp = vi.fn(async () => 'failed' as const);
+  setUpSignedOut({
+    mcp: {
+      userMcpServers: async () => ({ servers: [mcpServers[1]] }),
+      connectUserMcp,
+    },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole('button', { name: 'Set up notion' }),
+  );
+  const status = await screen.findByRole('button', {
+    name: 'Setup needed for notion',
+  });
+  await user.click(status);
+  expect(
+    (await screen.findByRole('tooltip', { hidden: true })).textContent,
+  ).toBe('Couldn’t connect to this MCP server. Try again.');
 });
 
 it('hides the MCP group when the helper returns no servers', async () => {
@@ -409,90 +491,181 @@ it('hides the MCP group when the helper returns no servers', async () => {
   expect(screen.queryByRole('region', { name: 'Your MCP servers' })).toBeNull();
 });
 
+it('toggles a local MCP server through the helper and leaves the other server enabled', async () => {
+  let disabledIds = ['a4'];
+  const userMcpPreferences = vi.fn<
+    NonNullable<LocalAiHost['userMcpPreferences']>
+  >(async (change) => {
+    if (change) disabledIds = change.enabled ? [] : [change.serverId];
+    return { disabledIds };
+  });
+  setUpSignedOut({
+    mcp: {
+      userMcpServers: async () => ({ servers: mcpServers }),
+      userMcpPreferences,
+    },
+  });
+  const user = userEvent.setup();
+  const github = await screen.findByRole('switch', {
+    name: 'Enable github',
+    checked: false,
+  });
+  expect(
+    screen.getByRole('status', { name: 'Disabled' }).querySelector('svg'),
+  ).toBeTruthy();
+  await user.click(github);
+  await screen.findByRole('switch', { name: 'Enable github', checked: true });
+  expect(screen.queryByRole('status', { name: 'Disabled' })).toBeNull();
+  expect(userMcpPreferences).toHaveBeenLastCalledWith({
+    serverId: 'a4',
+    enabled: true,
+  });
+  await user.click(github);
+  await screen.findByRole('switch', { name: 'Enable github', checked: false });
+  expect(userMcpPreferences).toHaveBeenLastCalledWith({
+    serverId: 'a4',
+    enabled: false,
+  });
+  expect(
+    screen.getByRole('switch', { name: 'Enable linear', checked: true }),
+  ).toBeTruthy();
+});
+
 const rowOf = (name: string) => {
   const row = screen.getByText(name).closest<HTMLElement>('[data-agent-row]');
   if (!row) throw new Error(`Missing ${name} connector`);
   return row;
 };
-const primaryOf = (name: string) =>
-  within(rowOf(name)).getByRole<HTMLButtonElement>('button', { name: / · / });
-const reconnectOf = (name: string) =>
-  within(rowOf(name)).getByRole('button', {
-    name: `Signed out · Reconnect for ${name}`,
+const manageOf = (name: string) =>
+  within(rowOf(name)).getByRole('button', { name: `Manage ${name}` });
+const switchOf = (name: string) =>
+  within(rowOf(name)).getByRole<HTMLButtonElement>('switch', {
+    name: `Enable ${name}`,
   });
-const connectorOpen = (name: string) =>
-  rowOf(name).querySelector('details')?.open;
-const signedOutShown = (name: string) =>
-  waitFor(() =>
-    expect(within(rowOf(name)).getByText('Signed out')).toBeTruthy(),
-  );
+const connectionDialog = (name: string) =>
+  screen.queryByRole('dialog', { name: `Connect ${name}` });
+const connectorOpen = (name: string) => !!connectionDialog(name);
+const connectionOf = (name: string) =>
+  within(screen.getByRole('dialog', { name: `Connect ${name}` }));
 
-it('shows a signed-out agent with one Reconnect that repeats the last sign-in', async () => {
+async function closeConnection(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.click(connectionOf(name).getByRole('button', { name: 'Close' }));
+}
+
+async function selectConnection(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  const setup = within(rowOf(name)).queryByRole('button', {
+    name: `Set up ${name}`,
+  });
+  if (setup) {
+    await user.click(setup);
+    return;
+  }
+  await user.click(manageOf(name));
+  await user.click(screen.getByRole('menuitem', { name: 'Change connection' }));
+}
+
+it('keeps a disabled agent listed and can re-enable it with its switch', async () => {
+  setUpSignedOut({ ready: ['codex'] });
+  const user = userEvent.setup();
+  await screen.findByRole('switch', { name: 'Enable Codex', checked: true });
+  await user.click(switchOf('Codex'));
+  expect(switchOf('Codex').getAttribute('aria-checked')).toBe('false');
+  expect(within(rowOf('Codex')).getByText('Disabled')).toBeTruthy();
+  expect(useDeviceAgentPreferences.getState().disabledAgents).toEqual([
+    'codex',
+  ]);
+  await user.click(switchOf('Codex'));
+  expect(switchOf('Codex').getAttribute('aria-checked')).toBe('true');
+  expect(useDeviceAgentPreferences.getState().disabledAgents).toEqual([]);
+});
+const signedOutShown = (name: string) =>
+  waitFor(() => expect(within(rowOf(name)).getByText('Set up')).toBeTruthy());
+
+it('opens the connection dialog with the last method selected and waits for confirmation', async () => {
   const { connectProvider } = setUpSignedOut({
     entries: { codex: { lastSignInMethod: 'subscription' } },
   });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  expect(reconnectOf('Codex').textContent).toBe('Signed out');
-  await user.click(reconnectOf('Codex'));
+  await selectConnection(user, 'Codex');
+  const dialog = connectionOf('Codex');
+  expect(connectProvider).not.toHaveBeenCalled();
+  expect(within(rowOf('Codex')).queryByRole('radio')).toBeNull();
+  expect(
+    dialog.getByRole('radio', { name: 'Subscription', checked: true }),
+  ).toBeTruthy();
+  await user.click(
+    dialog.getByRole('button', { name: 'Connect with subscription' }),
+  );
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
   expect(connectProvider.mock.calls[0]?.[0]).toBe('codex');
   expect(connectProvider.mock.calls[0]?.[1]).toEqual({
     action: 'start',
     method: 'subscription',
   });
-  await waitFor(() =>
-    expect(within(rowOf('Codex')).getByText('Ready')).toBeTruthy(),
-  );
-  expect(connectorOpen('Codex')).toBe(false);
+  await waitFor(() => expect(connectionDialog('Codex')).toBeNull());
+  expect(within(rowOf('Codex')).queryByRole('status')).toBeNull();
+  expect(switchOf('Codex').getAttribute('aria-checked')).toBe('true');
 });
 
-it('reconnects from the focused status button without opening the connection panel', async () => {
+it('opens Set up with the keyboard and restores focus on Escape', async () => {
   const { connectProvider } = setUpSignedOut({});
   await signedOutShown('Codex');
   await signedOutShown('Claude Code');
   const user = userEvent.setup();
-  primaryOf('Codex').focus();
+  const setup = within(rowOf('Codex')).getByRole('button', {
+    name: 'Set up Codex',
+  });
+  setup.focus();
   await user.keyboard('{Enter}');
-  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
-  expect(connectorOpen('Codex')).toBe(false);
-  primaryOf('Claude Code').focus();
-  await user.keyboard(' ');
-  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(2));
-  expect(connectProvider.mock.calls[1]?.[0]).toBe('claude');
-  expect(connectorOpen('Claude Code')).toBe(false);
+  expect(connectorOpen('Codex')).toBe(true);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(false));
+  await waitFor(() => expect(document.activeElement).toBe(setup));
+  within(rowOf('Claude Code'))
+    .getByRole('button', { name: 'Set up Claude Code' })
+    .focus();
+  await user.keyboard('{Enter}');
+  expect(connectorOpen('Claude Code')).toBe(true);
+  expect(connectProvider).not.toHaveBeenCalled();
 });
 
-it('expands the row, with the last method chosen, when a reconnect fails', async () => {
+it('shows a failed sign-in in the dialog and keeps the selected method', async () => {
   const { connectProvider } = setUpSignedOut({
     entries: { codex: { lastSignInMethod: 'subscription' } },
     phases: { codex: 'throws' },
   });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  await user.click(reconnectOf('Codex'));
-  await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
+  await selectConnection(user, 'Codex');
+  const dialog = connectionOf('Codex');
+  await user.click(
+    dialog.getByRole('button', { name: 'Connect with subscription' }),
+  );
+  expect(await dialog.findByText(/Couldn’t connect Codex/)).toBeTruthy();
   expect(connectProvider).toHaveBeenCalledTimes(1);
   expect(
-    (
-      within(rowOf('Codex')).getByRole('radio', {
-        name: 'Subscription',
-      }) as HTMLInputElement
-    ).checked,
-  ).toBe(true);
+    dialog.getByRole('radio', { name: 'Subscription', checked: true }),
+  ).toBeTruthy();
 });
 
-it('expands with Direct API chosen, and connects nothing, for an agent last signed in with a key', async () => {
+it('opens with Direct API chosen for an agent last signed in with a key', async () => {
   const { connectProvider } = setUpSignedOut({
     entries: { codex: { lastSignInMethod: 'api' } },
   });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  await user.click(reconnectOf('Codex'));
+  await selectConnection(user, 'Codex');
   await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
   expect(
     (
-      within(rowOf('Codex')).getByRole('radio', {
+      connectionOf('Codex').getByRole('radio', {
         name: 'Direct API',
       }) as HTMLInputElement
     ).checked,
@@ -500,42 +673,63 @@ it('expands with Direct API chosen, and connects nothing, for an agent last sign
   expect(connectProvider).not.toHaveBeenCalled();
 });
 
-it('leaves the row as it was when the reconnect is cancelled', async () => {
+it('leaves the row as it was when sign-in ends without connecting', async () => {
   const { connectProvider } = setUpSignedOut({
     phases: { codex: 'cancelled' },
   });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  await user.click(reconnectOf('Codex'));
-  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
-  await act(async () => undefined);
+  await selectConnection(user, 'Codex');
+  const dialog = connectionOf('Codex');
+  await user.click(
+    dialog.getByRole('button', { name: 'Connect with subscription' }),
+  );
+  expect(await dialog.findByText(/sign-in ended/)).toBeTruthy();
+  await closeConnection(user, 'Codex');
+  expect(connectProvider).toHaveBeenCalledTimes(1);
   expect(connectorOpen('Codex')).toBe(false);
+  expect(
+    within(rowOf('Codex')).getByRole('button', { name: 'Set up Codex' }),
+  ).toBeTruthy();
 });
 
-it('does not open a row whose reconnect another row aborted', async () => {
+it('aborts pending sign-in when the dialog closes before opening another agent', async () => {
   const { connectProvider } = setUpSignedOut({ phases: { claude: 'hangs' } });
   const user = userEvent.setup();
   await signedOutShown('Codex');
   await signedOutShown('Claude Code');
-  await user.click(reconnectOf('Claude Code'));
+  await selectConnection(user, 'Claude Code');
+  await user.click(
+    connectionOf('Claude Code').getByRole('button', {
+      name: 'Connect with subscription',
+    }),
+  );
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
-  await user.click(reconnectOf('Codex'));
-  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(2));
-  await act(async () => undefined);
+  const signal = connectProvider.mock.calls[0]?.[2];
+  await closeConnection(user, 'Claude Code');
+  expect(signal?.aborted).toBe(true);
+  await selectConnection(user, 'Codex');
+  expect(connectorOpen('Codex')).toBe(true);
   expect(connectorOpen('Claude Code')).toBe(false);
+  expect(connectProvider).toHaveBeenCalledTimes(1);
 });
 
-it('shows a pending reconnect as Reconnecting…, disabled, and ignores clicks on it', async () => {
+it('disables the confirmation while sign-in is pending', async () => {
   const { connectProvider } = setUpSignedOut({ phases: { codex: 'hangs' } });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  await user.click(reconnectOf('Codex'));
-  const pending = await within(rowOf('Codex')).findByText('Reconnecting…');
-  expect(within(rowOf('Codex')).queryByText('Reconnect')).toBeNull();
-  expect(primaryOf('Codex').disabled).toBe(true);
-  await user.click(pending);
+  await selectConnection(user, 'Codex');
+  const dialog = connectionOf('Codex');
+  const submit = dialog.getByRole<HTMLButtonElement>('button', {
+    name: 'Connect with subscription',
+  });
+  await user.click(submit);
+  expect(await dialog.findByText('Starting Codex sign-in…')).toBeTruthy();
+  expect(submit.disabled).toBe(true);
+  expect(within(rowOf('Codex')).queryByRole('switch')).toBeNull();
+  await user.click(submit);
   expect(connectProvider).toHaveBeenCalledTimes(1);
-  expect(connectorOpen('Codex')).toBe(false);
+  expect(connectorOpen('Codex')).toBe(true);
 });
 
 it('keeps Setup needed out of view until the catalog has said whether the agent was signed in', async () => {
@@ -551,7 +745,7 @@ it('keeps Setup needed out of view until the catalog has said whether the agent 
     ).toBeGreaterThan(0),
   );
   await act(async () => undefined);
-  expect(screen.queryByText('Setup needed')).toBeNull();
+  expect(screen.queryByText('Set up')).toBeNull();
   await act(async () => answer());
   await signedOutShown('Codex');
   expect(connectProvider).not.toHaveBeenCalled();
@@ -561,7 +755,7 @@ it('shows descriptions and the shared marks for both native agents', async () =>
   setUpSignedOut({});
   await signedOutShown('Codex');
   const mark = rowOf('Codex').querySelector('[data-agent-mark]');
-  expect(mark?.getAttribute('data-agent-mark')).toBe('codex:row');
+  expect(mark?.getAttribute('data-agent-mark')).toBe('codex');
   expect(
     within(rowOf('Codex')).getByText('OpenAI’s coding agent for the terminal'),
   ).toBeTruthy();
@@ -574,10 +768,10 @@ it('shows descriptions and the shared marks for both native agents', async () =>
     rowOf('Claude Code')
       .querySelector('[data-agent-mark]')
       ?.getAttribute('data-agent-mark'),
-  ).toBe('claude:row');
+  ).toBe('claude');
 });
 
-it('shows a terminal-only agent’s command below the collapsed row, outside its summary, with no button', async () => {
+it('shows terminal-only instructions inside the same connection dialog', async () => {
   setUpSignedOut({
     entries: {
       codex: {
@@ -591,62 +785,46 @@ it('shows a terminal-only agent’s command below the collapsed row, outside its
   expect(within(row).queryByText('Reconnect')).toBeNull();
   expect(connectorOpen('Codex')).toBe(false);
   expect(
-    within(row).queryByRole('button', { name: 'Manage Codex' }),
-  ).toBeNull();
-  const command = screen.getByText('codex login');
-  expect(row.querySelector('details')?.contains(command)).toBe(false);
-  const line = command.closest('.command-chip-on-dashboard') as HTMLElement;
-  expect(line).toBeTruthy();
-  expect(line.className).toContain('mt-2');
-  expect(line.className).toContain('mb-5');
-  expect(line.className).toContain('max-w-[380px]');
-  expect(row.parentElement?.contains(line)).toBe(true);
-  expect(
-    within(line).getByRole('button', { name: 'Copy command' }),
+    within(row).getByRole('button', { name: 'Set up Codex' }),
   ).toBeTruthy();
+  expect(screen.queryByText('codex login')).toBeNull();
+  await selectConnection(userEvent.setup(), 'Codex');
+  const dialog = connectionOf('Codex');
+  expect(dialog.getByText('codex login')).toBeTruthy();
+  expect(dialog.getByRole('button', { name: 'Copy command' })).toBeTruthy();
+  expect(dialog.queryByRole('radio')).toBeNull();
 });
 
-it('closes an open signed-out row from its header without connecting again', async () => {
+it('closes the dialog without connecting', async () => {
   const { connectProvider } = setUpSignedOut({
     entries: { codex: { lastSignInMethod: 'api' } },
   });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  await user.click(primaryOf('Codex'));
+  await selectConnection(user, 'Codex');
   await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
-  await user.click(primaryOf('Codex'));
+  await closeConnection(user, 'Codex');
   await waitFor(() => expect(connectorOpen('Codex')).toBe(false));
   expect(connectProvider).not.toHaveBeenCalled();
 });
 
-it('closes a row opened by a failed reconnect with one connect only', async () => {
-  const { connectProvider } = setUpSignedOut({ phases: { codex: 'throws' } });
-  const user = userEvent.setup();
-  await signedOutShown('Codex');
-  await user.click(primaryOf('Codex'));
-  await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
-  await user.click(primaryOf('Codex'));
-  await waitFor(() => expect(connectorOpen('Codex')).toBe(false));
-  expect(connectProvider).toHaveBeenCalledTimes(1);
-});
-
-it('keeps a hand-picked method on a ready row after closing and reopening it', async () => {
+it('keeps a hand-picked method after closing and reopening a ready agent’s dialog', async () => {
   setUpSignedOut({ ready: ['codex'] });
   const user = userEvent.setup();
   await waitFor(() =>
-    expect(within(rowOf('Codex')).getByText('Ready')).toBeTruthy(),
+    expect(within(rowOf('Codex')).queryByRole('status')).toBeNull(),
   );
-  await user.click(primaryOf('Codex'));
+  await selectConnection(user, 'Codex');
   await user.click(
-    within(rowOf('Codex')).getByRole('radio', { name: 'Direct API' }),
+    connectionOf('Codex').getByRole('radio', { name: 'Direct API' }),
   );
-  await user.click(primaryOf('Codex'));
+  await closeConnection(user, 'Codex');
   await waitFor(() => expect(connectorOpen('Codex')).toBe(false));
-  await user.click(primaryOf('Codex'));
+  await selectConnection(user, 'Codex');
   await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
   expect(
     (
-      within(rowOf('Codex')).getByRole('radio', {
+      connectionOf('Codex').getByRole('radio', {
         name: 'Direct API',
       }) as HTMLInputElement
     ).checked,
@@ -674,6 +852,7 @@ function setUpAcp(
     prepare?: NonNullable<LocalAiHost['prepareAgent']>;
     phase?: AcpPhase;
     withAgentHost?: boolean;
+    catalog?: () => Promise<void>;
   } = {},
 ) {
   const discover = vi.fn(async (): Promise<AgentModelCatalog> => ({
@@ -681,20 +860,21 @@ function setUpAcp(
     diagnostics: [],
   }));
   const catalogCalls = vi.fn();
+  const signedIn = new Set<string>();
   const prepareAgent = vi.fn<NonNullable<LocalAiHost['prepareAgent']>>(
     options.prepare ?? (async (_id, report) => report({ phase: 'ready' })),
   );
   const connectAgent = vi.fn<NonNullable<LocalAiHost['connectAgent']>>(
-    async (_id, _method, signal) => {
+    async (id, _method, signal) => {
       if (options.phase === 'hangs')
         return new Promise((resolve) =>
           signal.addEventListener('abort', () =>
             resolve({ phase: 'cancelled' }),
           ),
         );
-      return options.phase === 'not-signed-in'
-        ? { phase: 'not-signed-in' }
-        : { phase: 'connected' };
+      if (options.phase === 'not-signed-in') return { phase: 'not-signed-in' };
+      signedIn.add(id);
+      return { phase: 'connected' };
     },
   );
   getClientHost().localAi = {
@@ -703,12 +883,27 @@ function setUpAcp(
     ...(options.withAgentHost === false ? {} : { prepareAgent, connectAgent }),
     agentCatalog: async (): Promise<AgentCatalog> => {
       catalogCalls();
+      await options.catalog?.();
       return {
         registry: 'current',
         agents: [
-          { id: 'codex', displayName: 'codex', tier: 'popular' },
-          { id: 'claude', displayName: 'claude', tier: 'popular' },
-          ...entries,
+          {
+            id: 'codex',
+            displayName: 'codex',
+            tier: 'popular',
+            installed: 'crystal',
+          },
+          {
+            id: 'claude',
+            displayName: 'claude',
+            tier: 'popular',
+            installed: 'crystal',
+          },
+          ...entries.map((entry) =>
+            signedIn.has(entry.id)
+              ? { ...entry, signIn: 'signed-in', everSignedIn: true }
+              : entry,
+          ),
         ] as AgentCatalogEntry[],
       };
     },
@@ -746,9 +941,10 @@ it('offers to install an uninstalled ACP agent without a Setup needed pill', asy
     },
   );
   const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Add agents' }));
   const install = await screen.findByRole('button', { name: 'Install' });
   const row = within(install.parentElement!.parentElement!);
-  expect(row.queryByText('Setup needed')).toBeNull();
+  expect(row.queryByText('Set up')).toBeNull();
   expect(row.getByText('Google’s coding agent')).toBeTruthy();
   await user.click(install);
   await waitFor(() => expect(prepareAgent).toHaveBeenCalledTimes(1));
@@ -769,7 +965,8 @@ it('offers to install an uninstalled ACP agent without a Setup needed pill', asy
     report({ phase: 'ready' });
     finish();
   });
-  expect(screen.getByText('Gemini is installed.')).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+  expect(screen.queryByText('Gemini is installed.')).toBeNull();
 });
 
 it('offers an installed ACP agent’s own sign-in methods beside Direct API and connects with the key', async () => {
@@ -782,8 +979,8 @@ it('offers an installed ACP agent’s own sign-in methods beside Direct API and 
   ]);
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
-  const row = within(rowOf('Gemini'));
-  await user.click(primaryOf('Gemini'));
+  await selectConnection(user, 'Gemini');
+  const row = connectionOf('Gemini');
   expect(row.getByRole('radio', { name: 'Sign in with Google' })).toBeTruthy();
   expect(
     (
@@ -803,9 +1000,8 @@ it('offers an installed ACP agent’s own sign-in methods beside Direct API and 
     expect.any(AbortSignal),
     'AIza-test-key-123',
   );
-  await waitFor(() =>
-    expect(row.getByText('Gemini connected with API.')).toBeTruthy(),
-  );
+  await waitFor(() => expect(connectionDialog('Gemini')).toBeNull());
+  expect(switchOf('Gemini').getAttribute('aria-checked')).toBe('true');
   expect(rowOf('Gemini').textContent).not.toContain('AIza-test-key-123');
 });
 
@@ -819,8 +1015,8 @@ it('keeps Connect with API off until the key is one the helper could store', asy
   ]);
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
-  const row = within(rowOf('Gemini'));
-  await user.click(primaryOf('Gemini'));
+  await selectConnection(user, 'Gemini');
+  const row = connectionOf('Gemini');
   await user.click(row.getByRole('radio', { name: 'Direct API' }));
   const button = row.getByRole('button', {
     name: 'Connect with API',
@@ -831,31 +1027,89 @@ it('keeps Connect with API off until the key is one the helper could store', asy
   expect(button.disabled).toBe(false);
 });
 
-it('signs in with the agent’s own method, named on its button', async () => {
-  const { connectAgent } = setUpAcp([
-    acpEntry('gemini', 'Gemini', {
+it('closes Cline sign-in when the refreshed row can show the connection', async () => {
+  const entries = [
+    acpEntry('cline', 'Cline', {
       installed: 'crystal',
       signIn: 'not-signed-in',
-      signInMethods: [...GEMINI_METHODS],
+      signInMethods: [
+        { id: 'cline', name: 'Sign in with Cline', kind: 'agent' },
+        {
+          id: 'chatgpt',
+          name: 'Sign in with ChatGPT Subscription',
+          kind: 'agent',
+        },
+      ],
     }),
-  ]);
+  ];
+  let releaseCatalog!: () => void;
+  const pendingCatalog = new Promise<void>((resolve) => {
+    releaseCatalog = resolve;
+  });
+  let releaseModels!: () => void;
+  const pendingModels = new Promise<void>((resolve) => {
+    releaseModels = resolve;
+  });
+  let signedIn = false;
+  const { connectAgent, catalogCalls, discover } = setUpAcp(entries, {
+    catalog: async () => {
+      if (signedIn) await pendingCatalog;
+    },
+  });
+  discover.mockImplementation(async () => {
+    if (signedIn) {
+      await pendingModels;
+      throw new Error('Model discovery network error');
+    }
+    return { models: [], diagnostics: [] };
+  });
+  connectAgent.mockImplementationOnce(async () => {
+    signedIn = true;
+    entries[0] = { ...entries[0]!, signIn: 'signed-in', everSignedIn: true };
+    return { phase: 'connected' };
+  });
   const user = userEvent.setup();
-  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
-  const row = within(rowOf('Gemini'));
-  await user.click(primaryOf('Gemini'));
-  await user.click(row.getByRole('button', { name: 'Sign in with Google' }));
-  await waitFor(() => expect(connectAgent).toHaveBeenCalledTimes(1));
-  expect(connectAgent).toHaveBeenCalledWith(
-    'acp:gemini',
-    'oauth',
-    expect.any(AbortSignal),
-  );
+  await signedOutShown('Cline');
+  await selectConnection(user, 'Cline');
+  const dialog = connectionOf('Cline');
+  const method = { name: 'Sign in with ChatGPT Subscription' };
+  await user.click(await dialog.findByRole('radio', method));
+  const catalogReads = catalogCalls.mock.calls.length;
+  try {
+    await user.click(dialog.getByRole('button', method));
+    expect(connectAgent).toHaveBeenCalledExactlyOnceWith(
+      'acp:cline',
+      'chatgpt',
+      expect.any(AbortSignal),
+    );
+    await waitFor(() =>
+      expect(catalogCalls.mock.calls.length).toBeGreaterThan(catalogReads),
+    );
+    expect(connectionDialog('Cline')).toBeTruthy();
+    expect(within(rowOf('Cline')).queryByRole('switch')).toBeNull();
+    await act(async () => releaseCatalog());
+    await waitFor(() => expect(connectionDialog('Cline')).toBeNull());
+    expect(switchOf('Cline').getAttribute('aria-checked')).toBe('true');
+  } finally {
+    await act(async () => {
+      releaseCatalog();
+      releaseModels();
+    });
+  }
   await waitFor(() =>
-    expect(row.getByText('Gemini connected with subscription.')).toBeTruthy(),
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Set up Codex' })
+        .disabled,
+    ).toBe(true),
   );
+  expect(switchOf('Cline').getAttribute('aria-checked')).toBe('true');
+  await user.click(manageOf('Cline'));
+  expect(
+    screen.getByRole('menuitem', { name: 'Change connection' }),
+  ).toBeTruthy();
 });
 
-it('shows a signed-out terminal-only ACP agent with its command and no button', async () => {
+it('opens terminal-only ACP setup with the command and no sign-in form', async () => {
   setUpAcp([
     acpEntry('opencode', 'OpenCode', {
       installed: 'crystal',
@@ -866,14 +1120,19 @@ it('shows a signed-out terminal-only ACP agent with its command and no button', 
     }),
   ]);
   await waitFor(() =>
-    expect(within(rowOf('OpenCode')).getByText('Signed out')).toBeTruthy(),
+    expect(within(rowOf('OpenCode')).getByText('Set up')).toBeTruthy(),
   );
   expect(within(rowOf('OpenCode')).queryByText('Reconnect')).toBeNull();
   expect(within(rowOf('OpenCode')).queryByText('Connect')).toBeNull();
-  expect(screen.getByText('opencode acp --login')).toBeTruthy();
+  expect(screen.queryByText('opencode acp --login')).toBeNull();
+  await selectConnection(userEvent.setup(), 'OpenCode');
+  expect(
+    connectionOf('OpenCode').getByText('opencode acp --login'),
+  ).toBeTruthy();
+  expect(connectionOf('OpenCode').queryByRole('radio')).toBeNull();
 });
 
-it('reconnects a signed-out ACP agent with its last method, reading Reconnecting… meanwhile', async () => {
+it('uses the last ACP sign-in method after the user confirms in the dialog', async () => {
   const { connectAgent } = setUpAcp(
     [
       acpEntry('gemini', 'Gemini', {
@@ -888,21 +1147,30 @@ it('reconnects a signed-out ACP agent with its last method, reading Reconnecting
   );
   const user = userEvent.setup();
   await waitFor(() =>
-    expect(within(rowOf('Gemini')).getByText('Signed out')).toBeTruthy(),
+    expect(within(rowOf('Gemini')).getByText('Set up')).toBeTruthy(),
   );
-  await user.click(reconnectOf('Gemini'));
-  const pending = await within(rowOf('Gemini')).findByText('Reconnecting…');
-  expect(primaryOf('Gemini').disabled).toBe(true);
+  await selectConnection(user, 'Gemini');
+  expect(connectAgent).not.toHaveBeenCalled();
+  const dialog = connectionOf('Gemini');
+  expect(
+    dialog.getByRole('radio', { name: 'Sign in with Google', checked: true }),
+  ).toBeTruthy();
+  const submit = dialog.getByRole<HTMLButtonElement>('button', {
+    name: 'Sign in with Google',
+  });
+  await user.click(submit);
+  expect(await dialog.findByText('Starting Gemini sign-in…')).toBeTruthy();
+  expect(within(rowOf('Gemini')).queryByRole('switch')).toBeNull();
   expect(connectAgent).toHaveBeenCalledWith(
     'acp:gemini',
     'oauth',
     expect.any(AbortSignal),
   );
-  await user.click(pending);
+  expect(submit.disabled).toBe(true);
   expect(connectAgent).toHaveBeenCalledTimes(1);
 });
 
-it('expands a key-signed ACP agent’s row with Direct API chosen when Reconnect is pressed', async () => {
+it('opens the connection dialog with Direct API chosen for an ACP agent that used a key', async () => {
   const { connectAgent } = setUpAcp([
     acpEntry('gemini', 'Gemini', {
       installed: 'crystal',
@@ -914,13 +1182,13 @@ it('expands a key-signed ACP agent’s row with Direct API chosen when Reconnect
   ]);
   const user = userEvent.setup();
   await waitFor(() =>
-    expect(within(rowOf('Gemini')).getByText('Signed out')).toBeTruthy(),
+    expect(within(rowOf('Gemini')).getByText('Set up')).toBeTruthy(),
   );
-  await user.click(reconnectOf('Gemini'));
+  await selectConnection(user, 'Gemini');
   await waitFor(() => expect(connectorOpen('Gemini')).toBe(true));
   expect(
     (
-      within(rowOf('Gemini')).getByRole('radio', {
+      connectionOf('Gemini').getByRole('radio', {
         name: 'Direct API',
       }) as HTMLInputElement
     ).checked,
@@ -928,28 +1196,50 @@ it('expands a key-signed ACP agent’s row with Direct API chosen when Reconnect
   expect(connectAgent).not.toHaveBeenCalled();
 });
 
-it('offers a ready agent’s management actions from its chevron', async () => {
-  const { connectAgent, catalogCalls } = setUpAcp([
-    acpEntry('gemini', 'Gemini', { installed: 'user', signIn: 'signed-in' }),
+it('can refresh a connected agent without offering an empty connection dialog', async () => {
+  const { catalogCalls } = setUpAcp([
+    acpEntry('tool', 'Tool', { installed: 'crystal', signIn: 'signed-in' }),
   ]);
-  await waitFor(() =>
-    expect(within(rowOf('Gemini')).getByText('Ready')).toBeTruthy(),
-  );
   const user = userEvent.setup();
-  const manage = within(rowOf('Gemini')).getByRole('button', {
-    name: 'Manage Gemini',
-  });
-  await user.click(manage);
-  expect(connectorOpen('Gemini')).toBe(false);
+  await user.click(await screen.findByRole('button', { name: 'Manage Tool' }));
+  expect(
+    screen.queryByRole('menuitem', { name: 'Change connection' }),
+  ).toBeNull();
   const catalogReads = catalogCalls.mock.calls.length;
   await user.click(screen.getByRole('menuitem', { name: 'Refresh status' }));
   await waitFor(() =>
     expect(catalogCalls.mock.calls.length).toBeGreaterThan(catalogReads),
   );
-  expect(connectAgent).not.toHaveBeenCalled();
+});
+
+it('opens an existing connection without preparing the agent or refreshing other agents', async () => {
+  const { prepareAgent, connectAgent, catalogCalls, discover } = setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'user',
+      signIn: 'signed-in',
+      signInMethods: [...GEMINI_METHODS],
+    }),
+    acpEntry('other', 'Other', { installed: 'crystal', signIn: 'signed-in' }),
+  ]);
+  const user = userEvent.setup();
+  const manage = await screen.findByRole('button', { name: 'Manage Gemini' });
+  const catalogReads = catalogCalls.mock.calls.length;
+  const modelReads = discover.mock.calls.length;
   await user.click(manage);
   await user.click(screen.getByRole('menuitem', { name: 'Change connection' }));
-  await waitFor(() => expect(connectorOpen('Gemini')).toBe(true));
+  const signIn = connectionOf('Gemini').getByRole('button', {
+    name: 'Sign in with Google',
+  });
+  expect(prepareAgent).not.toHaveBeenCalled();
+  expect(connectAgent).not.toHaveBeenCalled();
+  expect(catalogCalls).toHaveBeenCalledTimes(catalogReads);
+  expect(discover).toHaveBeenCalledTimes(modelReads);
+  await user.click(signIn);
+  await waitFor(() => expect(connectorOpen('Gemini')).toBe(false));
+  expect(prepareAgent).not.toHaveBeenCalled();
+  expect(connectAgent).toHaveBeenCalledTimes(1);
+  expect(catalogCalls.mock.calls.length).toBeGreaterThan(catalogReads);
+  expect(switchOf('Other').getAttribute('aria-checked')).toBe('true');
 });
 
 it('keeps an agent that is still being checked at Checking…', async () => {
@@ -961,7 +1251,7 @@ it('keeps an agent that is still being checked at Checking…', async () => {
   );
 });
 
-it('shows a failed check as Setup needed and the agent’s own message in the expanded row', async () => {
+it('shows the agent’s own message in its connection dialog after a failed check', async () => {
   setUpAcp([
     acpEntry('gemini', 'Gemini', {
       installed: 'user',
@@ -971,12 +1261,12 @@ it('shows a failed check as Setup needed and the agent’s own message in the ex
   ]);
   const user = userEvent.setup();
   await waitFor(() =>
-    expect(within(rowOf('Gemini')).getByText('Setup needed')).toBeTruthy(),
+    expect(within(rowOf('Gemini')).getByText('Set up')).toBeTruthy(),
   );
   expect(within(rowOf('Gemini')).queryByText(/missing runtime/)).toBeNull();
-  await user.click(primaryOf('Gemini'));
+  await selectConnection(user, 'Gemini');
   expect(
-    within(rowOf('Gemini')).getByText(
+    connectionOf('Gemini').getByText(
       'Gemini could not start: missing runtime.',
     ),
   ).toBeTruthy();
@@ -990,17 +1280,18 @@ it('opens a searchable dialog for the other agents without extending the setting
     acpEntry('opencode', 'OpenCode'),
   ]);
   const user = userEvent.setup();
-  await waitFor(() => expect(screen.getByText('OpenCode')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Codex')).toBeTruthy());
   const names = () =>
     screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-  expect(names()).toEqual(['Codex', 'Claude Code', 'Gemini', 'OpenCode']);
-  const trigger = screen.getByRole('button', { name: 'Show 2 more agents' });
+  expect(names()).toEqual(['Codex', 'Claude Code']);
+  const trigger = screen.getByRole('button', { name: 'Add agents' });
   await user.click(trigger);
-  const dialog = within(screen.getByRole('dialog', { name: 'Browse agents' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Add agents' }));
   const search = dialog.getByRole('searchbox', { name: 'Search agents' });
   await waitFor(() => expect(document.activeElement).toBe(search));
-  expect(dialog.getByText('Zed Agent')).toBeTruthy();
-  expect(dialog.getByText('Kimi')).toBeTruthy();
+  expect(
+    dialog.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
+  ).toEqual(['Add agents', 'Gemini', 'OpenCode', 'Kimi', 'Zed Agent']);
   await user.type(search, ' MOONSHOT ');
   expect(dialog.queryByText('Zed Agent')).toBeNull();
   expect(dialog.getByText('Kimi')).toBeTruthy();
@@ -1010,14 +1301,67 @@ it('opens a searchable dialog for the other agents without extending the setting
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('Kimi')).toBeNull();
-  expect(names()).toEqual(['Codex', 'Claude Code', 'Gemini', 'OpenCode']);
+  expect(names()).toEqual(['Codex', 'Claude Code']);
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it('keeps an agent’s connector open in the dialog after installing it', async () => {
-  const entries = [acpEntry('gemini', 'Gemini', { tier: 'other' })];
+it('shows completed install stages and dismisses only the connector when the catalog confirms sign-in', async () => {
+  const entries = [acpEntry('tool', 'Tool', { tier: 'other' })];
+  let report!: Parameters<NonNullable<LocalAiHost['prepareAgent']>>[1];
+  let finish!: () => void;
+  let releaseCatalog!: () => void;
+  const pendingCatalog = new Promise<void>((resolve) => {
+    releaseCatalog = resolve;
+  });
   const { connectAgent } = setUpAcp(entries, {
+    catalog: async () => {
+      if (entries[0]?.installed) await pendingCatalog;
+    },
+    prepare: async (_id, onProgress) => {
+      report = onProgress;
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      entries[0] = acpEntry('tool', 'Tool', {
+        tier: 'other',
+        installed: 'crystal',
+        signIn: 'signed-in',
+      });
+    },
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Add agents' }));
+  const catalog = screen.getByRole('dialog', { name: 'Add agents' });
+  await user.click(within(catalog).getByRole('button', { name: 'Install' }));
+  const connector = connectionOf('Tool');
+  expect(connector.getByText('0%')).toBeTruthy();
+  act(() => report({ phase: 'installing' }));
+  expect(connector.getByText('Installing Tool…')).toBeTruthy();
+  expect(connector.getByText('25%')).toBeTruthy();
+  act(() => report({ phase: 'verifying' }));
+  expect(connector.getByText('50%')).toBeTruthy();
+  await act(async () => finish());
+  expect(await connector.findByText('75%')).toBeTruthy();
+  await act(async () => releaseCatalog());
+  await waitFor(() => expect(connectorOpen('Tool')).toBe(false));
+  expect(screen.getByRole('dialog', { name: 'Add agents' })).toBe(catalog);
+  expect(within(catalog).getByRole('switch')).toBeTruthy();
+  expect(connectAgent).not.toHaveBeenCalled();
+});
+
+it('keeps the connection dialog open after installing from Add agents', async () => {
+  const entries = [acpEntry('gemini', 'Gemini', { tier: 'other' })];
+  let releaseCatalog!: () => void;
+  const pendingCatalog = new Promise<void>((resolve) => {
+    releaseCatalog = resolve;
+  });
+  let installed = false;
+  const { connectAgent } = setUpAcp(entries, {
+    catalog: async () => {
+      if (installed) await pendingCatalog;
+    },
     prepare: async (_id, report) => {
+      installed = true;
       entries[0] = acpEntry('gemini', 'Gemini', {
         tier: 'other',
         installed: 'crystal',
@@ -1028,12 +1372,15 @@ it('keeps an agent’s connector open in the dialog after installing it', async 
     },
   });
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole('button', { name: 'Show 1 more agent' }),
-  );
-  const dialog = within(screen.getByRole('dialog', { name: 'Browse agents' }));
-  await user.click(dialog.getByText('Install'));
-  const signIn = await dialog.findByRole('button', {
+  await user.click(await screen.findByRole('button', { name: 'Add agents' }));
+  const catalog = screen.getByRole('dialog', { name: 'Add agents' });
+  const install = within(catalog).getByRole('button', { name: 'Install' });
+  await user.click(install);
+  const connector = connectionOf('Gemini');
+  expect(await connector.findByText('Checking Gemini…')).toBeTruthy();
+  expect(connector.queryByRole('radio')).toBeNull();
+  await act(async () => releaseCatalog());
+  const signIn = await connector.findByRole('button', {
     name: 'Sign in with Google',
   });
   await user.click(signIn);
@@ -1042,7 +1389,9 @@ it('keeps an agent’s connector open in the dialog after installing it', async 
     'oauth',
     expect.any(AbortSignal),
   );
-  await user.click(dialog.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(connectorOpen('Gemini')).toBe(false));
+  expect(screen.getByRole('dialog', { name: 'Add agents' })).toBe(catalog);
+  await user.click(within(catalog).getByRole('button', { name: 'Close' }));
   expect(
     within(screen.getByRole('region', { name: 'Integrated agents' })).getByText(
       'Gemini',
@@ -1055,10 +1404,8 @@ it('waits for the Install button before preparing an agent in the catalog dialog
     acpEntry('cline', 'Cline', { tier: 'other' }),
   ]);
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole('button', { name: 'Show 1 more agent' }),
-  );
-  const dialog = within(screen.getByRole('dialog', { name: 'Browse agents' }));
+  await user.click(await screen.findByRole('button', { name: 'Add agents' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Add agents' }));
   await user.type(dialog.getByRole('searchbox'), 'cline');
   await user.click(dialog.getByText('Cline'));
   expect(prepareAgent).not.toHaveBeenCalled();
@@ -1072,9 +1419,10 @@ it('waits for the Install button before preparing an agent in the catalog dialog
   );
 });
 
-it('leads with the user’s own agents, a signed-out one outside Popular included, without Show more', async () => {
+it('keeps installed agents that need sign-in in the list and moves uninstalled agents to Add agents', async () => {
   setUpAcp([
     acpEntry('gemini', 'Gemini'),
+    acpEntry('cline', 'Cline', { tier: 'other', installed: 'user' }),
     acpEntry('qwen', 'Qwen', {
       tier: 'other',
       installed: 'user',
@@ -1084,18 +1432,17 @@ it('leads with the user’s own agents, a signed-out one outside Popular include
     acpEntry('kimi', 'Kimi', { tier: 'other' }),
   ]);
   await waitFor(() => expect(screen.getByText('Qwen')).toBeTruthy());
+  expect(within(rowOf('Cline')).getByText('Set up')).toBeTruthy();
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
-  ).toEqual(['Qwen', 'Codex', 'Claude Code', 'Gemini']);
-  expect(
-    screen.getByRole('button', { name: 'Show 1 more agent' }),
-  ).toBeTruthy();
+  ).toEqual(['Codex', 'Claude Code', 'Cline', 'Qwen']);
+  expect(screen.getByRole('button', { name: 'Add agents' })).toBeTruthy();
 });
 
 it('lists no ACP agent when the host cannot prepare or connect them', async () => {
   setUpAcp([acpEntry('gemini', 'Gemini')], { withAgentHost: false });
   await waitFor(() =>
-    expect(screen.getAllByText('Setup needed').length).toBeGreaterThan(0),
+    expect(screen.getAllByText('Set up').length).toBeGreaterThan(0),
   );
   expect(screen.queryByText('Gemini')).toBeNull();
 });
@@ -1110,8 +1457,8 @@ it('refreshes the agent catalog and the models once an ACP agent connects', asyn
   ]);
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
-  const row = within(rowOf('Gemini'));
-  await user.click(primaryOf('Gemini'));
+  await selectConnection(user, 'Gemini');
+  const row = connectionOf('Gemini');
   const models = discover.mock.calls.length;
   const catalogs = catalogCalls.mock.calls.length;
   await user.click(row.getByRole('button', { name: 'Sign in with Google' }));
@@ -1137,8 +1484,8 @@ it('shows an agent with an API-key method Direct API and the key field, with no 
   ]);
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('OpenCode')).toBeTruthy());
-  const row = within(rowOf('OpenCode'));
-  await user.click(primaryOf('OpenCode'));
+  await selectConnection(user, 'OpenCode');
+  const row = connectionOf('OpenCode');
   expect(
     (row.getByRole('radio', { name: 'Direct API' }) as HTMLInputElement)
       .checked,
@@ -1147,16 +1494,21 @@ it('shows an agent with an API-key method Direct API and the key field, with no 
   expect(screen.queryByText('opencode acp --login')).toBeNull();
 });
 
-it('ends the agents list without a trailing rule, unlike External MCP agents', async () => {
+it('ends the agents list with the Add agents control', async () => {
   setUpAcp([acpEntry('kimi', 'Kimi', { tier: 'other' })]);
   const button = await screen.findByRole('button', {
-    name: 'Show 1 more agent',
+    name: 'Add agents',
   });
   expect(button.className).not.toContain('border-b');
 });
 
 it('lets the left block of a row shrink so a long description truncates on one line', async () => {
-  setUpAcp([acpEntry('gemini', 'Gemini', { description: 'x '.repeat(200) })]);
+  setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'user',
+      description: 'x '.repeat(200),
+    }),
+  ]);
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
   const left = screen.getByText('Gemini').parentElement!.parentElement!;
   expect(left.className).toContain('min-w-0');

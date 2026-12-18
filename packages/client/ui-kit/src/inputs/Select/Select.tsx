@@ -445,7 +445,9 @@ export function Select(props: SelectProps): JSX.Element {
       }
       appearance={appearance}
       iconOnly={iconOnly}
-      leadingIcon={iconOnly ? selectedOption?.icon : leadingIcon}
+      leadingIcon={
+        iconOnly ? (selectedOption?.icon ?? leadingIcon) : leadingIcon
+      }
       style={
         iconOnly
           ? {

@@ -16,6 +16,7 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { AccountDangerZone, AccountSettings } from './AccountSettings';
 import { AgentsSettings } from './AgentsSettings';
 import { McpSettings } from './McpSettings';
+import { UserMcpServersSettings } from './UserMcpServersSettings';
 import { SettingsSection as SettingsBlock } from './components/SettingsGroup';
 
 /** The tray's bar in Settings: the way back, and the page's name. */
@@ -54,6 +55,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
           <div className='flex flex-col gap-8'>
             {agents ? <AgentsSettings /> : null}
             <McpSettings />
+            {agents ? <UserMcpServersSettings /> : null}
           </div>
         </SettingsBlock>
       </div>

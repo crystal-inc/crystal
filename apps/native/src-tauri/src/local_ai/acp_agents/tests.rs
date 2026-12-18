@@ -48,6 +48,51 @@ fn agent(name: &str) -> AgentId {
     AgentId::new(&format!("acp:{name}")).unwrap()
 }
 
+#[test]
+fn restores_the_newest_complete_install_after_restarting() {
+    let fixture = Fixture::new();
+    let cline = agent("cline");
+    let dir = fixture.store().join(cline.registry_id());
+    let tree = store::tree(&dir, "3.0.76", true);
+    fs::create_dir_all(&tree).unwrap();
+    fs::write(tree.join("cline"), "fixture").unwrap();
+    store::write_receipt(
+        &tree,
+        &store::Receipt {
+            executable: "cline".into(),
+            runtime: Runtime::Node,
+            verified: false,
+            version: "3.0.76".into(),
+            node_major: Some(crate::local_ai::node_runtime::major()),
+            registry_launch: None,
+        },
+    )
+    .unwrap();
+    fs::create_dir_all(store::tree(&dir, "3.0.77", true)).unwrap();
+
+    let restarted = AcpAgents::new(
+        (
+            fixture.root.path().join("data"),
+            fixture.root.path().join("cache"),
+        ),
+        Arc::default(),
+    );
+    assert_eq!(
+        restarted.installed_bindings(),
+        vec![(
+            cline,
+            Binding {
+                path: tree.join("cline"),
+                runtime: Runtime::Node,
+                version: "3.0.76".into(),
+                source: Source::Crystal,
+                verified: false,
+                registry_launch: None,
+            },
+        )]
+    );
+}
+
 /// A tar.gz holding `bin/agent`, a shell script that prints `tag`.
 fn archive(tag: &str) -> Vec<u8> {
     let script = format!("#!/bin/sh\necho {tag}\n").into_bytes();
@@ -98,7 +143,24 @@ fn binary(agent_id: &AgentId, version: &str, archive: &url::Url, sha256: Option<
         archive: archive.clone(),
         sha256,
         cmd: RelativeCmd::new("./bin/agent").unwrap(),
+        registry_launch: None,
     }
+}
+
+fn with_registry_launch(mut plan: Plan, flag: &str) -> Plan {
+    let Plan::Binary {
+        registry_launch, ..
+    } = &mut plan
+    else {
+        unreachable!()
+    };
+    *registry_launch = Some(
+        serde_json::from_value(json!({
+            "args": [flag], "env": { "REGISTRY_FLAG": flag },
+        }))
+        .unwrap(),
+    );
+    plan
 }
 
 fn entries(dir: &Path) -> Vec<String> {
@@ -280,8 +342,24 @@ async fn installs_an_npm_package_with_the_bundled_node() {
         agent: tool.clone(),
         version: Version::new("2.0.0").unwrap(),
         package: PackageName::new("pkg").unwrap(),
+        registry_launch: None,
     };
-    let binding = fixture.prepare(Some(plan()), &tool).await.unwrap();
+    let events = Mutex::new(Vec::new());
+    let binding = fixture
+        .agents
+        .prepare(
+            Some(plan()),
+            &tool,
+            &fixture.node,
+            &mut NoMetadata,
+            &|event| events.lock().unwrap().push(event),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        events.lock().unwrap().as_slice(),
+        [Progress::Installing, Progress::Verifying]
+    ));
     assert_eq!(
         binding.path,
         fixture.store().join(format!(
@@ -401,6 +479,7 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
                 verified: false,
                 version: version.into(),
                 node_major: Some(crate::local_ai::node_runtime::major()),
+                registry_launch: None,
             },
         )
         .unwrap();
@@ -478,16 +557,38 @@ async fn binds_the_newest_installed_version_when_the_download_fails() {
     let (url, _) = serve(archive("one"));
     let gemini = agent("gemini");
     let v1 = fixture
-        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .prepare(
+            Some(with_registry_launch(
+                binary(&gemini, "1.0.0", &url, None),
+                "--old",
+            )),
+            &gemini,
+        )
         .await
         .unwrap();
 
     let broken = serve_failure();
     let fallback = fixture
-        .prepare(Some(binary(&gemini, "2.0.0", &broken, None)), &gemini)
+        .prepare(
+            Some(with_registry_launch(
+                binary(&gemini, "2.0.0", &broken, None),
+                "--new",
+            )),
+            &gemini,
+        )
         .await
         .unwrap();
     assert_eq!(fallback, v1);
+    assert_eq!(
+        json!(fallback)["registryLaunch"],
+        json!({
+            "args": ["--old"], "env": { "REGISTRY_FLAG": "--old" },
+        })
+    );
+    assert_eq!(
+        fixture.agents.installed_bindings(),
+        vec![(gemini.clone(), v1)]
+    );
 
     // Nothing installed: the failure is the answer.
     let tool = agent("tool");
@@ -567,6 +668,7 @@ async fn shutdown_stops_an_npm_install_and_kills_its_process_group_at_once() {
         agent: tool.clone(),
         version: Version::new("2.0.0").unwrap(),
         package: PackageName::new("pkg").unwrap(),
+        registry_launch: None,
     };
     let prepare = fixture.prepare(Some(plan), &tool);
     let stop = async {
@@ -627,6 +729,7 @@ fn sweep_keeps_the_newest_installed_version_not_the_newest_folder() {
             verified: false,
             version: "1.0.0".into(),
             node_major: Some(crate::local_ai::node_runtime::major()),
+            registry_launch: None,
         },
     )
     .unwrap();
@@ -686,7 +789,62 @@ fn npm_plan(agent_id: &AgentId) -> Plan {
         agent: agent_id.clone(),
         version: Version::new("2.0.0").unwrap(),
         package: PackageName::new("pkg").unwrap(),
+        registry_launch: None,
     }
+}
+
+#[tokio::test]
+async fn prepares_nova_again_if_its_installed_version_lacks_the_tokenizer() {
+    let mut fixture = Fixture::new();
+    fixture.agents.running = Box::new(|| Ok(Running::of([])));
+    let nova = agent("nova");
+    let version = "1.1.71";
+    let target = store::tree(&fixture.store().join(nova.registry_id()), version, true);
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("nova"), "old").unwrap();
+    store::write_receipt(
+        &target,
+        &store::Receipt {
+            executable: "nova".into(),
+            runtime: Runtime::Node,
+            verified: false,
+            version: version.into(),
+            node_major: Some(crate::local_ai::node_runtime::major()),
+            registry_launch: None,
+        },
+    )
+    .unwrap();
+
+    let node = fixture.root.path().join("node/bin/node");
+    fs::create_dir_all(node.parent().unwrap()).unwrap();
+    fs::write(
+        &node,
+        r#"#!/bin/sh
+d="$4/node_modules"
+mkdir -p "$d/@compass-ai/nova" "$d/tiktoken"
+echo '{"bin":"cli.js"}' > "$d/@compass-ai/nova/package.json"
+printf '%s\n' "$@" > "$d/@compass-ai/nova/cli.js"
+echo '{"version":"1.0.22"}' > "$d/tiktoken/package.json"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+    let plan = || Plan::Npm {
+        agent: nova.clone(),
+        version: Version::new(version).unwrap(),
+        package: PackageName::new("@compass-ai/nova").unwrap(),
+        registry_launch: None,
+    };
+
+    let binding = fixture.prepare(Some(plan()), &nova).await.unwrap();
+
+    let args = fs::read_to_string(&binding.path).unwrap();
+    assert!(
+        args.ends_with("@compass-ai/nova@1.1.71\ntiktoken@1.0.22\n"),
+        "{args}"
+    );
+    fs::remove_file(node).unwrap();
+    assert_eq!(fixture.prepare(Some(plan()), &nova).await.unwrap(), binding);
 }
 
 #[tokio::test]
@@ -711,11 +869,34 @@ async fn a_receipt_written_by_another_app_version_with_extra_fields_is_still_bou
     fs::write(&receipt, json.to_string()).unwrap();
 
     let again = fixture
-        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .prepare(
+            Some(with_registry_launch(
+                binary(&gemini, "1.0.0", &url, None),
+                "--acp",
+            )),
+            &gemini,
+        )
         .await
         .unwrap();
 
-    assert_eq!(again, first);
+    assert_eq!(again.path, first.path);
+    assert_eq!(json!(&again)["registryLaunch"]["args"], json!(["--acp"]));
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+    assert_eq!(saved["addedByANewerApp"], json!({"nested": true}));
+    let repeat = fixture
+        .prepare(
+            Some(with_registry_launch(
+                binary(&gemini, "1.0.0", &url, None),
+                "--changed",
+            )),
+            &gemini,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repeat, again,
+        "a version retains its recorded launch settings"
+    );
     assert_eq!(requests.load(Ordering::SeqCst), 1, "not installed again");
 }
 
@@ -764,6 +945,7 @@ fn other_major_tree(fixture: &Fixture, version: &str, major: u32) -> PathBuf {
             verified: false,
             version: version.into(),
             node_major: Some(major),
+            registry_launch: None,
         },
     )
     .unwrap();
@@ -839,6 +1021,7 @@ fn legacy_unversioned_and_bare_npm_folders_are_not_bound_to_a_major() {
                 verified: true,
                 version: version.into(),
                 node_major: Some(mine),
+                registry_launch: None,
             },
         )
         .unwrap();

@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentCatalog, AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
+import { useDeviceAgentPreferences } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { renderWithProductData } from '../../_test-utils';
 
@@ -9,6 +10,11 @@ const connectAgent = vi.fn();
 const connectProvider = vi.fn();
 const agentCatalog = vi.fn(async () => catalog);
 let catalog: AgentCatalog;
+
+vi.mock('@/platform/clientHostRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/clientHostRegistry')>()),
+  getOptionalClientHost: () => ({ localAi: { agentCatalog } }),
+}));
 
 vi.mock('@/platform', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/platform')>();
@@ -38,7 +44,10 @@ beforeEach(() => {
   connectAgent.mockReset().mockResolvedValue({ phase: 'not-signed-in' });
   connectProvider.mockReset().mockResolvedValue({ phase: 'connected' });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useDeviceAgentPreferences.setState({ disabledAgents: [] });
+});
 
 const signedOut = {
   availability: 'unavailable',
@@ -120,6 +129,16 @@ const rail = () => within(popover()).getByRole('group', { name: 'Providers' });
 const dot = (root: ParentNode) =>
   root.querySelector('[data-picker-warning-dot]');
 
+it('omits a disabled agent even when its model is available', async () => {
+  useDeviceAgentPreferences.getState().setDisabled('codex', true);
+  const { user } = await renderPicker([claude, codex, gemini], claude.id, {
+    expectRail: false,
+  });
+  await user.click(trigger());
+  expect(screen.queryByRole('option', { name: /GPT Sol/ })).toBeNull();
+  expect(screen.getByRole('option', { name: /Gemini Pro/ })).toBeTruthy();
+});
+
 it('gives more than two providers the rail, not the listbox, in rail order', async () => {
   const { user } = await renderPicker([claude, codex, gemini]);
   await user.click(trigger());
@@ -139,11 +158,13 @@ it('gives more than two providers the rail, not the listbox, in rail order', asy
   ]);
 });
 
-it('shows the selected model’s provider with its note and a check on the model', async () => {
+it('starts the provider pane with its model list and checks the selected model', async () => {
   const { user } = await renderPicker([claude, claudeOpus, codex, gemini]);
   await user.click(trigger());
   const pane = within(popover());
-  expect(pane.getByText('via your Claude Code sign-in')).toBeTruthy();
+  const list = pane.getByRole('listbox', { name: 'Claude Code models' });
+  expect(list.parentElement?.firstElementChild).toBe(list);
+  expect(pane.queryByText(/via your .* sign-in/)).toBeNull();
   const options = pane.getAllByRole('option');
   expect(options.map((option) => option.textContent)).toEqual([
     'Claude Sonnet',
@@ -157,6 +178,13 @@ it('shows the selected model’s provider with its note and a check on the model
 it('changes only the pane on a tile click, then picks a model and closes', async () => {
   const { user, onChange } = await renderPicker([claude, codex, gemini]);
   await user.click(trigger());
+  expect(popover().classList.contains('h-60')).toBe(true);
+  expect(rail().classList.contains('overflow-y-auto')).toBe(true);
+  expect(
+    within(popover()).getByRole('listbox').parentElement?.classList.contains(
+      'overflow-y-auto',
+    ),
+  ).toBe(true);
   await user.click(within(rail()).getByRole('button', { name: 'Codex' }));
   expect(popover()).toBeTruthy();
   expect(onChange).not.toHaveBeenCalled();
@@ -165,7 +193,9 @@ it('changes only the pane on a tile click, then picks a model and closes', async
       .getByRole('button', { name: 'Codex' })
       .getAttribute('aria-pressed'),
   ).toBe('true');
-  expect(within(popover()).getByText('via your Codex sign-in')).toBeTruthy();
+  const list = within(popover()).getByRole('listbox', { name: 'Codex models' });
+  expect(list.parentElement?.firstElementChild).toBe(list);
+  expect(within(popover()).queryByText(/via your .* sign-in/)).toBeNull();
   await user.click(within(popover()).getByRole('option', { name: /GPT Sol/ }));
   expect(onChange).toHaveBeenCalledExactlyOnceWith(codex.id);
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -334,7 +364,7 @@ it('moves between tiles and rows with the arrow keys, and between rail and pane 
   const { user } = await renderPicker([claude, claudeOpus, codex, gemini]);
   await user.click(trigger());
   const tiles = within(rail()).getAllByRole('button');
-  tiles[0]!.focus();
+  await waitFor(() => expect(document.activeElement).toBe(tiles[0]));
   await user.keyboard('{ArrowDown}');
   expect(document.activeElement).toBe(tiles[1]);
   await user.keyboard('{ArrowUp}{ArrowUp}');

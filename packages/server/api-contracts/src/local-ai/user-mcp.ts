@@ -20,6 +20,29 @@ export const UserMcpServerListSchema = z
   .strict();
 export type UserMcpServerList = z.infer<typeof UserMcpServerListSchema>;
 
+const UserMcpServerStatusSchema = UserMcpServerSchema.extend({
+  provider: z.enum(['claude', 'codex']).optional(),
+  state: z.enum(['ready', 'setup-needed', 'signed-out', 'unavailable']),
+});
+
+export const UserMcpServerStatusListSchema = UserMcpServerListSchema.extend({
+  servers: z.array(UserMcpServerStatusSchema).max(64),
+});
+export type UserMcpServerStatus = z.infer<typeof UserMcpServerStatusSchema>;
+export type UserMcpServerStatusList = z.infer<
+  typeof UserMcpServerStatusListSchema
+>;
+
+export const UserMcpPreferenceChangeSchema = z.strictObject({
+  serverId: UserMcpServerIdSchema,
+  enabled: z.boolean(),
+});
+
+export const UserMcpPreferencesSchema = z.strictObject({
+  disabledIds: z.array(UserMcpServerIdSchema).max(1024),
+});
+export type UserMcpPreferences = z.infer<typeof UserMcpPreferencesSchema>;
+
 export const UserMcpConnectionRequestSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }).strict(),
   z.object({ action: z.literal('status'), attemptId: z.uuid() }).strict(),

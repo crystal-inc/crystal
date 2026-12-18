@@ -7,13 +7,8 @@ import {
   getWorkspaceDocumentRef,
   getWorkspaceOriginKind,
 } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import { workspaceRefKey } from '@repo/workspace';
-import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
-import {
-  agentAccessModeSessionKey,
-  createAgentAccessModeStorage,
-  type AgentAccessModeStorage,
-} from './agentAccessModeStorage';
+import { deviceAgentOf } from '@/features/ai-agent/domain/deviceOfferingId';
+import { assertDeviceModelEnabled } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
 import {
   createAgentComposerDrafts,
   type AgentComposerDrafts,
@@ -30,7 +25,6 @@ import {
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   AGENT_MESSAGE_MAX_CHARS,
-  agentIdOfDeviceAdapter,
   hasAtMostCodePoints,
   type AgentAvailabilityDiagnostic,
   type AgentEditorContext,
@@ -51,7 +45,7 @@ import {
   type AgentUserRequestsSource,
 } from './agentUserRequestsRegistry';
 import type { LocalAgentClient } from '../local/localAgentClient';
-import { accessModeForTurn } from '../domain/agentAccessModes';
+import { defaultAccessMode } from '../domain/agentAccessModes';
 import { agentCatalogQueryOptions } from '../queries/agentCatalogQuery';
 import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -183,7 +177,6 @@ export interface AgentSessionService {
     input: Readonly<{ sessionId: string; assetRef: string }>,
   ): Promise<AgentLookImage>;
   readonly drafts: AgentComposerDrafts;
-  readonly accessModes?: AgentAccessModeStorage;
   readonly userRequests?: Readonly<
     Pick<ReturnType<typeof createAgentUserRequestsRegistry>, 'getSnapshot'> & {
       subscribe(sessionId: string, listener: () => void): () => void;
@@ -272,9 +265,6 @@ export function createAgentSessionService(
 ): AgentSessionService {
   const drafts = createAgentComposerDrafts(deps.draftAccountId);
   const userRequests = createAgentUserRequestsRegistry();
-  const accessModes = deps.draftAccountId
-    ? createAgentAccessModeStorage(deps.draftAccountId)
-    : undefined;
   const queries = createAgentMetadataQueries(
     deps.queryClient ?? createQueryClient(),
     {
@@ -925,34 +915,27 @@ export function createAgentSessionService(
     request: AgentRequestCapture,
   ): Promise<AgentSessionSummary> => {
     assertMutation(request);
-    const doc = getCurrentDoc();
-    const ref =
-      doc?.id === documentId ? getWorkspaceDocumentRef(doc) : undefined;
-    const documentKey = ref ? workspaceRefKey(ref) : documentId;
+    assertDeviceModelEnabled(model);
     const choice = modelChoice(model, request);
+    const resolvedChoice = choice instanceof Promise ? await choice : choice;
+    assertMutation(request);
+    assertDeviceModelEnabled(model);
     const created = await request.api.agent.createSession({
       documentId,
-      model: choice instanceof Promise ? await choice : choice,
+      model: resolvedChoice,
     });
     assertMutation(request);
     sessionRequests.set(created.sessionId, request);
     sessionModels.set(created.sessionId, created.model);
-    if (request.onDevice)
-      accessModes?.prepareDraftHandoff(
-        agentAccessModeSessionKey(documentKey, null),
-        created.sessionId,
-      );
     void queries.invalidateSessions(documentId, requestLibraries.get(request));
     return created;
   };
 
   const localTurnAccessMode = async (
-    sessionId: string,
     model: AgentSessionSummary['model'] | undefined,
   ) => {
-    const adapterId = model && deviceAdapterOf(model);
-    const agentId = adapterId && agentIdOfDeviceAdapter(adapterId);
-    if (!agentId) return accessModes?.read(sessionId) ?? undefined;
+    const agentId = model && deviceAgentOf(model);
+    if (!agentId) return undefined;
     const client = queries.client;
     const options = agentCatalogQueryOptions();
     const catalog =
@@ -963,13 +946,7 @@ export function createAgentSessionService(
             .catch(() => undefined)
         : undefined);
     const entry = catalog?.agents.find(({ id }) => id === agentId);
-    const stored = accessModes?.read(sessionId) ?? null;
-    // Discovery can fail while a previously chosen mode still applies to the turn.
-    if (!entry) return stored ?? undefined;
-    const mode = accessModeForTurn(stored, entry);
-    if (stored === null && mode !== undefined)
-      accessModes?.save(sessionId, mode);
-    return mode;
+    return entry ? (defaultAccessMode(entry) ?? undefined) : undefined;
   };
 
   const sendMessage = async (
@@ -1047,6 +1024,9 @@ export function createAgentSessionService(
         ).sessions)
           sessionModels.set(session.sessionId, session.model);
       }
+      const ensureAgentEnabled = () =>
+        assertDeviceModelEnabled(model ?? sessionModels.get(sessionId));
+      ensureAgentEnabled();
       let deviceId: string | undefined;
       const localDevice = request.onDevice ? deps.localDevice?.() : undefined;
       if (
@@ -1181,6 +1161,7 @@ export function createAgentSessionService(
           : [...existingFileMentions];
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
+      ensureAgentEnabled();
       if (replaceTurnId) {
         const current = timelines.getSnapshot(sessionId);
         if (current.connection === 'lost' || current.connection === 'closed')
@@ -1222,18 +1203,17 @@ export function createAgentSessionService(
       };
       const accessMode = request.onDevice
         ? await localTurnAccessMode(
-            sessionId,
             model ?? sessionModels.get(sessionId),
           )
         : undefined;
       assertMutation(request);
+      ensureAgentEnabled();
       const { turnId } =
         request.onDevice && accessMode !== undefined
           ? await request.api.agent.sendMessage(message, {
               context: { accessMode },
             })
           : await request.api.agent.sendMessage(message);
-      if (request.onDevice) accessModes?.completeDraftHandoff(sessionId);
       if (request.onDevice && model)
         sessionModels.set(sessionId, {
           id: model.id,
@@ -1763,7 +1743,6 @@ export function createAgentSessionService(
       return image;
     },
     drafts,
-    accessModes,
     userRequests: {
       getSnapshot: userRequests.getSnapshot,
       async answer(sessionId, requestId, answer, attachments) {
@@ -1823,7 +1802,6 @@ export function createAgentSessionService(
       serviceLifetime.abort(reason);
       queries.dispose();
       userRequests.dispose();
-      accessModes?.dispose();
       activeSignal?.removeEventListener('abort', retireOwner);
       retireOwner();
       unsubscribeDevice?.();

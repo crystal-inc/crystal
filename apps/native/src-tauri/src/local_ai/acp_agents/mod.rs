@@ -21,7 +21,7 @@ use crate::local_ai::node_runtime::NodeRuntime;
 use crate::local_ai::provider_tools::releases::{production_source, MetadataSource};
 use crate::local_ai::LocalAiProcessState;
 use futures_util::future::BoxFuture;
-use plan::{expected_digest, parse, AgentId, Expected, Plan, RelativeCmd, Version};
+use plan::{expected_digest, parse, AgentId, Expected, Plan, RegistryLaunch, RelativeCmd, Version};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -75,6 +75,8 @@ pub struct Binding {
     pub version: String,
     pub source: Source,
     pub verified: bool,
+    #[serde(rename = "registryLaunch", skip_serializing_if = "Option::is_none")]
+    pub registry_launch: Option<RegistryLaunch>,
 }
 
 pub struct AcpAgents {
@@ -122,9 +124,11 @@ enum Install<'a> {
         archive: &'a url::Url,
         sha256: Option<&'a str>,
         cmd: &'a RelativeCmd,
+        registry_launch: Option<&'a RegistryLaunch>,
     },
     Npm {
         package: &'a plan::PackageName,
+        registry_launch: Option<&'a RegistryLaunch>,
     },
 }
 
@@ -144,6 +148,10 @@ impl AcpAgents {
             stopped: AtomicBool::new(false),
             running: Box::new(Running::now),
         }
+    }
+
+    pub(crate) fn installed_bindings(&self) -> Vec<(AgentId, Binding)> {
+        store::installed(&self.data)
     }
 
     /// Stops the installs in progress, at app exit. npm runs in its own process group, which
@@ -221,12 +229,14 @@ impl AcpAgents {
                 archive,
                 sha256,
                 cmd,
+                registry_launch,
                 ..
             }) => {
                 let install = Install::Binary {
                     archive: &archive,
                     sha256: sha256.as_deref(),
                     cmd: &cmd,
+                    registry_launch: registry_launch.as_ref(),
                 };
                 let installed = self
                     .ensure(agent, &version, install, node, metadata, notify)
@@ -234,9 +244,15 @@ impl AcpAgents {
                 self.or_installed(installed, &agent_dir)?
             }
             Some(Plan::Npm {
-                version, package, ..
+                version,
+                package,
+                registry_launch,
+                ..
             }) => {
-                let install = Install::Npm { package: &package };
+                let install = Install::Npm {
+                    package: &package,
+                    registry_launch: registry_launch.as_ref(),
+                };
                 let installed = self
                     .ensure(agent, &version, install, node, metadata, notify)
                     .await;
@@ -280,8 +296,25 @@ impl AcpAgents {
     ) -> Result<Binding, String> {
         let agent_dir = self.agent_dir(agent);
         let version = planned.as_str();
+        let registry_launch = match &install {
+            Install::Binary {
+                registry_launch, ..
+            }
+            | Install::Npm {
+                registry_launch, ..
+            } => *registry_launch,
+        };
         let target = store::tree(&agent_dir, version, matches!(install, Install::Npm { .. }));
-        if let Some(binding) = self.reuse(&agent_dir, &target, version) {
+        let installed = || {
+            store::bound(&target, version).filter(|_| match &install {
+                Install::Npm { package, .. } => npm::dependencies_ready(&target, package, planned),
+                Install::Binary { .. } => true,
+            })
+        };
+        if let Some(binding) = installed()
+            .filter(|binding| binding.registry_launch.is_some() || registry_launch.is_none())
+        {
+            stamp_used(&agent_dir, version);
             return Ok(binding);
         }
         // Another app may be installing this agent: wait for it, then look again.
@@ -291,7 +324,12 @@ impl AcpAgents {
                 .await
                 .map_err(|_| STORAGE_FAILED)??
                 .ok_or(STORAGE_FAILED)?;
-        if let Some(binding) = self.reuse(&agent_dir, &target, version) {
+        if let Some(mut binding) = installed() {
+            if let Some(launch) = registry_launch.filter(|_| binding.registry_launch.is_none()) {
+                store::record_registry_launch(&target, launch)?;
+                binding.registry_launch = Some(launch.clone());
+            }
+            stamp_used(&agent_dir, version);
             return Ok(binding);
         }
 
@@ -324,6 +362,7 @@ impl AcpAgents {
                 archive,
                 sha256,
                 cmd,
+                ..
             } => {
                 let expected = expected_digest(archive, sha256, metadata).await;
                 let download = Download(self.cache.join(format!(
@@ -361,8 +400,9 @@ impl AcpAgents {
                     matches!(expected, Expected::Digest(_)),
                 )
             }
-            Install::Npm { package } => {
+            Install::Npm { package, .. } => {
                 let node = node.ready().await?;
+                notify(Progress::Installing);
                 let home = std::env::var_os("HOME")
                     .map(PathBuf::from)
                     .ok_or(STORAGE_FAILED)?;
@@ -383,6 +423,9 @@ impl AcpAgents {
                 )
                 .await?;
                 notify(Progress::Verifying);
+                if !npm::dependencies_ready(&staging.0, package, planned) {
+                    return Err(COMMAND_MISSING.into());
+                }
                 let (prefix, package) = (staging.0.clone(), package.clone());
                 let executable =
                     tauri::async_runtime::spawn_blocking(move || npm::runnable(&prefix, &package))
@@ -407,6 +450,7 @@ impl AcpAgents {
                 verified,
                 version: version.to_owned(),
                 node_major: (runtime == Runtime::Node).then(crate::local_ai::node_runtime::major),
+                registry_launch: registry_launch.cloned(),
             },
         )?;
         let version_dir = agent_dir.join(version);
@@ -426,13 +470,6 @@ impl AcpAgents {
             .map_err(crate::local_ai::downloads::disk::io_error)?;
         stamp_used(&agent_dir, version);
         store::bound(&target, version).ok_or_else(|| COMMAND_MISSING.to_owned())
-    }
-
-    /// An installed version, stamped as used.
-    fn reuse(&self, agent_dir: &Path, target: &Path, version: &str) -> Option<Binding> {
-        let binding = store::bound(target, version)?;
-        stamp_used(agent_dir, version);
-        Some(binding)
     }
 
     /// Decision 10, once at startup (see `lib.rs`).
@@ -468,6 +505,7 @@ fn user_binding(path: PathBuf, version: Option<String>) -> Result<Binding, Strin
         version: version.unwrap_or_else(|| USER_VERSION.into()),
         source: Source::User,
         verified: false,
+        registry_launch: None,
     })
 }
 

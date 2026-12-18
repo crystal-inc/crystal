@@ -5,6 +5,7 @@ use crate::local_ai::downloads::disk::io_error;
 use crate::local_ai::downloads::transfer::Stop;
 use crate::local_ai::node_runtime::NodeRuntime;
 use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -26,6 +27,67 @@ pub struct NpmInstall<'a> {
     pub package: &'a PackageName,
     pub version: &'a Version,
     pub timeout: Duration,
+}
+
+struct RequiredPackage {
+    name: &'static str,
+    version: &'static str,
+    command: Option<&'static str>,
+}
+
+/// Missing prerequisites of specific upstream releases. Keep them inside the
+/// agent's own install and let a newer release supply its own dependencies.
+fn required_packages(package: &PackageName, version: &Version) -> &'static [RequiredPackage] {
+    match (package.as_str(), version.as_str()) {
+        ("@compass-ai/nova", "1.1.71") => &[RequiredPackage {
+            name: "tiktoken",
+            version: "1.0.22",
+            command: None,
+        }],
+        ("pi-acp", "0.0.36") => &[RequiredPackage {
+            name: "@earendil-works/pi-coding-agent",
+            version: "1.10.0",
+            command: Some("pi"),
+        }],
+        _ => &[],
+    }
+}
+
+pub(super) fn dependencies_ready(prefix: &Path, package: &PackageName, version: &Version) -> bool {
+    let required = required_packages(package, version);
+    if required.is_empty() {
+        return true;
+    }
+    let Ok(prefix) = prefix.canonicalize() else {
+        return false;
+    };
+    let modules = prefix.join("node_modules");
+    required.iter().all(|dependency| {
+        let Ok(root) = modules.join(dependency.name).canonicalize() else {
+            return false;
+        };
+        if !root.starts_with(&prefix)
+            || read_manifest(&root)
+                .ok()
+                .as_ref()
+                .and_then(|manifest| manifest["version"].as_str())
+                != Some(dependency.version)
+        {
+            return false;
+        }
+        dependency.command.is_none_or(|command| {
+            modules
+                .join(".bin")
+                .join(command)
+                .canonicalize()
+                .is_ok_and(|bin| {
+                    bin.starts_with(&root)
+                        && bin.metadata().is_ok_and(|metadata| {
+                            metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                        })
+                })
+        })
+    })
 }
 
 /// The last bytes npm printed on either stream.
@@ -144,6 +206,11 @@ pub async fn install_registered(
             request.package.as_str(),
             request.version.as_str()
         ))
+        .args(
+            required_packages(request.package, request.version)
+                .iter()
+                .map(|dependency| format!("{}@{}", dependency.name, dependency.version)),
+        )
         .current_dir(request.prefix)
         .env_clear()
         .env("HOME", request.home)
@@ -238,6 +305,22 @@ pub async fn install_registered(
 
 const COMMAND_MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
 
+fn read_manifest(root: &Path) -> Result<serde_json::Value, String> {
+    let missing = || COMMAND_MISSING.to_owned();
+    let path = root
+        .join("package.json")
+        .canonicalize()
+        .map_err(|_| missing())?;
+    if !path.starts_with(root) || !path.is_file() {
+        return Err(missing());
+    }
+    let mut manifest = String::new();
+    std::fs::File::open(&path)
+        .and_then(|file| file.take(MANIFEST_LIMIT).read_to_string(&mut manifest))
+        .map_err(|_| missing())?;
+    serde_json::from_str(&manifest).map_err(|_| missing())
+}
+
 /// The file npx would run: the package's only `bin`, else the one named like the unscoped
 /// package name. Returned by its real path, which must be a regular file inside `prefix`.
 pub fn runnable(prefix: &Path, package: &PackageName) -> Result<PathBuf, String> {
@@ -251,18 +334,7 @@ pub fn runnable(prefix: &Path, package: &PackageName) -> Result<PathBuf, String>
     if !root.starts_with(&prefix) {
         return Err(missing());
     }
-    let manifest_path = root
-        .join("package.json")
-        .canonicalize()
-        .map_err(|_| missing())?;
-    if !manifest_path.starts_with(&root) || !manifest_path.is_file() {
-        return Err(missing());
-    }
-    let mut manifest = String::new();
-    std::fs::File::open(&manifest_path)
-        .and_then(|file| file.take(MANIFEST_LIMIT).read_to_string(&mut manifest))
-        .map_err(|_| missing())?;
-    let manifest: serde_json::Value = serde_json::from_str(&manifest).map_err(|_| missing())?;
+    let manifest = read_manifest(&root)?;
     let unscoped = package.as_str().rsplit('/').next().unwrap_or_default();
     let relative = match manifest.get("bin").ok_or_else(missing)? {
         serde_json::Value::String(path) => path,

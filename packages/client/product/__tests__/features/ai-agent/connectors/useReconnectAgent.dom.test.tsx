@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { AgentCatalog, AgentCatalogEntry } from '@repo/api-contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
+import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import {
   useReconnectAgent,
   type ReconnectOutcome,
@@ -12,9 +13,10 @@ import {
 const connectAgent = vi.fn();
 const connectProvider = vi.fn();
 let client: QueryClient;
+let queries: ReturnType<typeof createAgentMetadataQueries>;
 
 vi.mock('@/features/agent/context/AgentSessionContext', () => ({
-  useOptionalAgentSessionService: () => ({ queries: { client } }),
+  useOptionalAgentSessionService: () => ({ queries }),
 }));
 vi.mock('@/platform', () => ({
   getClientHost: () => ({
@@ -32,6 +34,10 @@ const entry = (extra: Partial<AgentCatalogEntry>): AgentCatalogEntry =>
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queries = createAgentMetadataQueries(client, {
+    models: async () => ({ models: [], diagnostics: [] }),
+    sessions: async () => [],
+  });
   catalog = {
     registry: 'current',
     agents: [
@@ -52,7 +58,10 @@ beforeEach(() => {
   connectAgent.mockReset();
   connectProvider.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  client.clear();
+});
 
 function setup() {
   const invalidate = vi.spyOn(client, 'invalidateQueries');
@@ -66,6 +75,14 @@ const invalidatedKeys = (spy: ReturnType<typeof setup>['invalidate']) =>
   spy.mock.calls.map(([filters]) => filters?.queryKey);
 
 it('repeats the recorded ACP method and refreshes models and catalog', async () => {
+  const keys = [
+    queries.modelsOptions().queryKey,
+    queries.modelsOptions('doc', 'library').queryKey,
+  ];
+  const otherOwner = [...agentQueryKeys.models(), 'other-owner', 0];
+  for (const key of [...keys, otherOwner]) {
+    client.setQueryData(key, { models: [], diagnostics: [] });
+  }
   connectAgent.mockResolvedValue({ phase: 'connected' });
   const { result, invalidate } = setup();
   let outcome: ReconnectOutcome | undefined;
@@ -78,9 +95,10 @@ it('repeats the recorded ACP method and refreshes models and catalog', async () 
     'oauth',
     expect.any(AbortSignal),
   );
-  expect(invalidatedKeys(invalidate)).toEqual(
-    expect.arrayContaining([['agent', 'models'], agentQueryKeys.catalog()]),
-  );
+  expect(invalidatedKeys(invalidate)).toContainEqual(agentQueryKeys.catalog());
+  for (const key of keys)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(otherOwner)?.isInvalidated).toBe(false);
   expect(result.current.pendingAgentId).toBeNull();
 });
 
@@ -242,15 +260,15 @@ it('rechecks an agent without a method and leaves the queries alone when nothing
 });
 
 it('refreshes models and catalog when a recheck finds the agent signed in', async () => {
+  const key = queries.modelsOptions().queryKey;
+  client.setQueryData(key, { models: [], diagnostics: [] });
   connectAgent.mockResolvedValue({ phase: 'connected' });
   const { result, invalidate } = setup();
   await act(async () => {
     await result.current.recheck('acp:opencode');
   });
-  expect(invalidatedKeys(invalidate)).toEqual([
-    agentQueryKeys.allModels(),
-    agentQueryKeys.catalog(),
-  ]);
+  expect(invalidatedKeys(invalidate)).toContainEqual(agentQueryKeys.catalog());
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
 });
 
 it('skips a recheck of an agent that is already being checked or signed in', async () => {

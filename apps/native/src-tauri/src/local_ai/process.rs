@@ -63,7 +63,7 @@ pub struct LocalAiProcessState {
     lifecycle: Arc<Mutex<()>>,
     next_request: AtomicU64,
     binary_refresh: tokio::sync::Mutex<()>,
-    /// The agents prepared during this app run, kept to deliver again to a restarted helper.
+    /// Installed agents and agents prepared during this app run, replayed to a restarted helper.
     agents: Mutex<AgentBindings>,
 }
 
@@ -659,6 +659,20 @@ impl LocalAiProcessState {
         self.deliver_agent_bindings().await
     }
 
+    /// Seeds the helper bindings at app startup, before any request can prepare an agent.
+    pub(crate) fn restore_installed_agents(
+        &self,
+        bindings: Vec<(super::acp_agents::plan::AgentId, super::acp_agents::Binding)>,
+    ) {
+        let mut agents = self
+            .agents
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        for (agent, binding) in bindings {
+            agents.bind(agent.as_str(), json!(binding));
+        }
+    }
+
     /// Sends the agent bindings unless this helper already holds the current ones: a helper
     /// that restarted has lost them. The caller holds `binary_refresh`.
     async fn deliver_agent_bindings(&self) -> Result<(), String> {
@@ -690,7 +704,12 @@ impl LocalAiProcessState {
     }
 
     pub async fn request(&self, payload: Value) -> Result<Value, String> {
-        if payload["kind"] == "discover"
+        if payload["kind"] == "agent-catalog" {
+            let _refresh = self.binary_refresh.lock().await;
+            if let Err(error) = self.deliver_agent_bindings().await {
+                eprintln!("[crystal-native] agent bindings not delivered: {error}");
+            }
+        } else if payload["kind"] == "discover"
             || (payload["kind"] == "provider-connect" && payload["request"]["action"] == "start")
         {
             let provider = payload
@@ -1540,6 +1559,42 @@ mod tests {
     }
 
     #[test]
+    fn agent_catalog_delivers_restored_bindings_before_reading_the_catalog() {
+        use super::super::acp_agents::{plan::AgentId, Binding, Runtime, Source};
+        let directory = tempfile::tempdir().unwrap();
+        let helper = catalog_helper(
+            directory.path(),
+            r#"#!/bin/sh
+read -r line
+case "$line" in
+  *'"kind":"agent-binaries"'*'"acp:cline"'*|*'"acp:cline"'*'"kind":"agent-binaries"'*) ;;
+  *) exit 1 ;;
+esac
+id=$(printf '%s' "$line" | sed -e 's/.*"requestId":"\([^"]*\)".*/\1/')
+printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"ok"}}\n' "$id"
+read -r line
+id=$(printf '%s' "$line" | sed -e 's/.*"requestId":"\([^"]*\)".*/\1/')
+printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"agent-catalog-result","catalog":{"registry":"current","agents":[{"id":"acp:cline","installed":"crystal"}]}}}\n' "$id"
+exec /bin/cat >/dev/null
+"#,
+        );
+        helper.restore_installed_agents(vec![(
+            AgentId::new("acp:cline").unwrap(),
+            Binding {
+                path: "/bin/cline".into(),
+                runtime: Runtime::Node,
+                version: "3.0.76".into(),
+                source: Source::Crystal,
+                verified: false,
+                registry_launch: None,
+            },
+        )]);
+        let catalog = tauri::async_runtime::block_on(super::super::agent_catalog(&helper));
+        helper.shutdown();
+        assert_eq!(catalog.unwrap()["agents"][0]["installed"], "crystal");
+    }
+
+    #[test]
     fn agent_catalog_command_rejects_a_reply_of_the_wrong_kind() {
         let directory = tempfile::tempdir().unwrap();
         // `cat` echoes the request, whose kind is `agent-catalog`, not its result.
@@ -2312,6 +2367,7 @@ mod tests {
                 version: "1.0.0".into(),
                 source: Source::Crystal,
                 verified: true,
+                registry_launch: None,
             };
             let bind_helper = helper.clone();
             let bind = tokio::spawn(async move { bind_helper.bind_agent(&agent, &binding).await });

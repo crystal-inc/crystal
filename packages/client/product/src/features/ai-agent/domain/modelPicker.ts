@@ -45,8 +45,6 @@ export interface PickerProviderView {
   /** Selectable models, catalogue order. */
   readonly models: readonly AgentModelSummary[];
   readonly state: PickerProviderState;
-  /** The "via your … sign-in" note: Claude and Codex only. */
-  readonly note?: string;
 }
 
 /** A rail pane: a device provider's, or the `AI Crystal` one. */
@@ -92,11 +90,6 @@ export interface ModelPickerView {
   readonly triggerIcon: 'device' | 'crystal' | null;
 }
 
-const SIGN_IN_NOTES: Readonly<Partial<Record<string, string>>> = {
-  claude: 'via your Claude Code sign-in',
-  codex: 'via your Codex sign-in',
-};
-
 /** Text-list headings that differ from the provider's name. */
 const HEADINGS: Readonly<Partial<Record<string, string>>> = {
   claude: 'Claude',
@@ -121,7 +114,6 @@ function stateOf(provider: PickerProvider): PickerProviderState {
 }
 
 function viewOf(provider: PickerProvider): PickerProviderView {
-  const note = SIGN_IN_NOTES[provider.agentId];
   return {
     agentId: provider.agentId,
     displayName: provider.displayName,
@@ -129,7 +121,6 @@ function viewOf(provider: PickerProvider): PickerProviderView {
     ...(provider.iconUrl ? { iconUrl: provider.iconUrl } : {}),
     models: provider.models,
     state: stateOf(provider),
-    ...(note ? { note } : {}),
   };
 }
 
@@ -195,7 +186,6 @@ export function modelPickerView({
       (provider) => provider.agentId === selectedAgentId,
     );
     if (index === -1) {
-      const note = SIGN_IN_NOTES[selectedAgentId];
       providers.push({
         agentId: selectedAgentId,
         displayName: providerName(selectedAgentId, entry),
@@ -206,7 +196,6 @@ export function modelPickerView({
         ...(entry?.iconUrl ? { iconUrl: entry.iconUrl } : {}),
         models: [],
         state,
-        ...(note ? { note } : {}),
       });
     } else if (providers[index]!.state.kind === 'ready') {
       providers[index] = { ...providers[index]!, state };

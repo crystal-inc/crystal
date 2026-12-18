@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
+import {
+  invalidateQueriesIncludingInFlight,
+  refreshQueriesAfterWrite,
+} from '@/shared/api/invalidateQueries';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -73,4 +76,29 @@ describe('invalidateQueriesIncludingInFlight', () => {
       true,
     );
   });
+});
+
+it('refreshes after a write during the first observed read', async () => {
+  const client = new QueryClient();
+  const queryKey = ['device-agent-setup', 'clients'];
+  let answer!: (value: string) => void;
+  let reads = 0;
+  const observer = new QueryObserver(client, {
+    queryKey,
+    queryFn: () =>
+      ++reads === 1
+        ? new Promise<string>((resolve) => (answer = resolve))
+        : Promise.resolve('configured'),
+  });
+  const stop = observer.subscribe(() => {});
+  try {
+    await refreshQueriesAfterWrite(client, { queryKey, exact: true });
+    answer('absent');
+    await settle();
+    expect(reads).toBe(2);
+    expect(observer.getCurrentResult().data).toBe('configured');
+  } finally {
+    stop();
+    client.clear();
+  }
 });

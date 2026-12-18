@@ -61,6 +61,21 @@ const AbsolutePathSchema = z
   .max(AGENT_INSTALL_LIMITS.path)
   .refine((value) => !value.includes('\0'));
 
+const LaunchStringSchema = z.string().refine((value) => !value.includes('\0'));
+/** Registry-provided launch settings retained with the installed distribution. */
+export const AgentRegistryLaunchSchema = z
+  .strictObject({
+    args: z.array(LaunchStringSchema),
+    env: z.record(
+      LaunchStringSchema.refine((key) => key.length > 0 && !key.includes('=')),
+      LaunchStringSchema,
+    ),
+  })
+  .refine(
+    (launch) => new TextEncoder().encode(JSON.stringify(launch)).length <= 8 * 1024,
+  );
+export type AgentRegistryLaunch = z.infer<typeof AgentRegistryLaunchSchema>;
+
 /**
  * What to run for an agent. The helper answers it from the registry; native
  * re-validates every value (https, digest, cmd containment) before use.
@@ -95,6 +110,7 @@ export const AgentInstallPlanSchema: z.ZodType<AgentInstallPlan> =
           .min(1)
           .max(AGENT_INSTALL_LIMITS.cmd)
           .refine(isContainedCommand),
+        registryLaunch: AgentRegistryLaunchSchema.optional(),
       })
       .strict(),
     z
@@ -106,6 +122,7 @@ export const AgentInstallPlanSchema: z.ZodType<AgentInstallPlan> =
           .string()
           .max(AGENT_INSTALL_LIMITS.package)
           .regex(NPM_PACKAGE_NAME_PATTERN),
+        registryLaunch: AgentRegistryLaunchSchema.optional(),
       })
       .strict(),
   ]);
@@ -118,8 +135,15 @@ export type AgentInstallPlan =
       archive: string;
       sha256?: string;
       cmd: string;
+      registryLaunch?: AgentRegistryLaunch;
     }
-  | { source: 'npm'; agentId: AcpAgentId; version: string; package: string };
+  | {
+      source: 'npm';
+      agentId: AcpAgentId;
+      version: string;
+      package: string;
+      registryLaunch?: AgentRegistryLaunch;
+    };
 
 /** A prepared agent runnable, as native reports it to the helper. Local only. */
 export const AgentBindingSchema = z
@@ -129,6 +153,7 @@ export const AgentBindingSchema = z
     version: z.string().min(1).max(64),
     source: z.enum(['crystal', 'user']),
     verified: z.boolean(),
+    registryLaunch: AgentRegistryLaunchSchema.optional(),
   })
   .strict();
 export type AgentBinding = z.infer<typeof AgentBindingSchema>;

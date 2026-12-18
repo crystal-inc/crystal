@@ -1,12 +1,9 @@
 import { useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import type { AcpAgentId, AgentId } from '@repo/api-contracts';
 import { getClientHost } from '@/platform';
-import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
-import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
-import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
+import { useRefreshAgentAvailability } from '@/features/agent/queries/useRefreshAgentAvailability';
 import { isAcpAgentId, reconnectMethod } from '../../../domain/deviceAgents';
 
 export type ReconnectOutcome =
@@ -15,25 +12,12 @@ export type ReconnectOutcome =
 /** Signs a device agent in again by repeating its last sign-in; one attempt at a time. */
 export function useReconnectAgent() {
   const catalog = useAgentCatalog();
-  const service = useOptionalAgentSessionService();
-  const queryClient = useQueryClient(service?.queries.client);
+  const refresh = useRefreshAgentAvailability();
   const [pendingAgentId, setPendingAgentId] = useState<AgentId | null>(null);
   const active = useRef<AbortController | null>(null);
   // Checks run when the picker opens: one per agent, never beside a sign-in of that agent.
   const rechecks = useRef(new Map<AcpAgentId, AbortController>());
   const activeAgentId = useRef<AgentId | null>(null);
-
-  /** A sign-in changed what the device can run: ask for models and catalog again. */
-  const refresh = () => {
-    void invalidateQueriesIncludingInFlight(
-      queryClient,
-      agentQueryKeys.allModels(),
-    );
-    void invalidateQueriesIncludingInFlight(
-      queryClient,
-      agentQueryKeys.catalog(),
-    );
-  };
 
   const cancel = () => {
     active.current?.abort();
@@ -69,7 +53,7 @@ export function useReconnectAgent() {
     } finally {
       rechecks.current.delete(agentId);
     }
-    if (connected && !controller.signal.aborted) refresh();
+    if (connected && !controller.signal.aborted) void refresh();
   };
 
   const reconnect = async (agentId: AgentId): Promise<ReconnectOutcome> => {
@@ -128,7 +112,7 @@ export function useReconnectAgent() {
       }
     }
     if (signal.aborted && outcome !== 'connected') outcome = 'cancelled';
-    if (outcome !== 'cancelled') refresh();
+    if (outcome !== 'cancelled') void refresh();
     return outcome;
   };
 
@@ -136,5 +120,5 @@ export function useReconnectAgent() {
   const entryOf = (agentId: AgentId) =>
     catalog.data?.agents.find((entry) => entry.id === agentId);
 
-  return { reconnect, recheck, cancel, refresh, pendingAgentId, entryOf };
+  return { reconnect, recheck, cancel, pendingAgentId, entryOf };
 }

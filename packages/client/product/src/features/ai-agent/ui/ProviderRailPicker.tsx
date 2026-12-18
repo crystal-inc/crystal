@@ -14,7 +14,11 @@ import {
 import type { ReconnectOutcome } from '@/features/ai-agent/connectors/core/hooks/useReconnectAgent';
 import { AppMark } from '@/shared/components/AppMark';
 import { AgentMark } from './AgentMark';
-import { moveFocusWithArrows, NAV_ITEM_ATTRIBUTE } from './arrowNavigation';
+import {
+  moveFocusWithArrows,
+  NAV_ITEM_ATTRIBUTE,
+} from '@/shared/components/arrowNavigation';
+import { IconRail, IconRailItem } from '@/shared/components/IconRail';
 import { PickerWarningDot } from './PickerWarningDot';
 import { TerminalFix } from './TerminalFix';
 
@@ -36,19 +40,7 @@ function RailTile({
   children: ReactNode;
 }>) {
   return (
-    <button
-      type='button'
-      aria-label={name}
-      aria-pressed={selected}
-      tabIndex={selected ? 0 : -1}
-      {...NAV_ITEM}
-      onClick={onSelect}
-      className={`relative flex shrink-0 rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--toast-text)]/30 ${
-        selected
-          ? 'bg-[var(--app-control-hover-bg)] text-[var(--toast-text)]'
-          : 'text-[var(--app-label-muted)]'
-      }`}
-    >
+    <IconRailItem name={name} selected={selected} onSelect={onSelect}>
       {children}
       {warning ? (
         <PickerWarningDot
@@ -56,7 +48,7 @@ function RailTile({
           className='absolute top-1 right-1'
         />
       ) : null}
-    </button>
+    </IconRailItem>
   );
 }
 
@@ -110,9 +102,6 @@ function ModelRows({
   );
 }
 
-const noteClassName =
-  'py-1 pr-3 pl-2.5 text-caption leading-4 text-[color-mix(in_srgb,var(--toast-text)_60%,transparent)] select-none';
-
 /** The shown provider's pane: its models, or its one way back in, or why it cannot run. */
 function ProviderPane({
   provider,
@@ -153,8 +142,6 @@ function ProviderPane({
         </InlineNotice>
       ) : state.kind === 'unavailable' ? (
         <InlineNotice severity='warning'>{state.message}</InlineNotice>
-      ) : provider.note ? (
-        <div className={noteClassName}>{provider.note}</div>
       ) : null}
       {state.kind !== 'signed-out' && provider.models.length > 0 ? (
         <ModelRows
@@ -195,13 +182,8 @@ function RailCard({
   const showsCrystal = shown === CRYSTAL_PANE && hasCrystal;
 
   return (
-    <div className='flex w-[340px] overflow-hidden rounded-[12px] bg-[var(--toast-bg)] text-[var(--toast-text)] shadow-[var(--toast-shadow)]'>
-      <div
-        role='group'
-        aria-label='Providers'
-        onKeyDown={moveFocusWithArrows}
-        className='flex w-[60px] shrink-0 flex-col items-center gap-1 border-r border-[var(--panel-separator)] px-3 py-1.5'
-      >
+    <div className='flex min-h-0 w-[340px] flex-1 overflow-hidden rounded-[12px] bg-[var(--toast-bg)] text-[var(--toast-text)] shadow-[var(--toast-shadow)]'>
+      <IconRail label='Providers'>
         {view.providers.map((candidate) => (
           <RailTile
             key={candidate.agentId}
@@ -214,7 +196,6 @@ function RailCard({
               agentId={candidate.agentId}
               displayName={candidate.displayName}
               {...(candidate.iconUrl ? { iconUrl: candidate.iconUrl } : {})}
-              size='rail'
             />
           </RailTile>
         ))}
@@ -225,13 +206,16 @@ function RailCard({
             warning={view.warningPanes.has(CRYSTAL_PANE)}
             onSelect={() => setShown(CRYSTAL_PANE)}
           >
-            <AppMark size='rail'>
-              <Cloud aria-hidden='true' size={20} strokeWidth={1.6} />
+            <AppMark>
+              <Cloud aria-hidden='true' strokeWidth={1.6} />
             </AppMark>
           </RailTile>
         ) : null}
-      </div>
-      <div className='flex min-w-0 flex-1 flex-col p-1.5'>
+      </IconRail>
+      <div
+        key={shown}
+        className='flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain p-1.5'
+      >
         {provider ? (
           <ProviderPane
             provider={provider}
@@ -332,6 +316,7 @@ export function ProviderRailPicker({
           gap={6}
           surface='bare'
           scroll='none'
+          className='h-60'
           onClose={() => setOpen(false)}
         >
           <RailCard

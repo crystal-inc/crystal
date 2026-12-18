@@ -7,7 +7,9 @@ import type {
   McpClientConfiguration,
   McpClientInspection,
   McpSetupChoice,
+  McpSetupClient,
   McpSetupState,
+  ObservedMcpClient,
 } from '@repo/api-contracts/mcp-host/client-setup';
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { LocalLibraryHost } from './localLibrary';
@@ -45,12 +47,14 @@ import type {
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
   LocalAiPublication,
-  UserMcpServerList,
+  UserMcpServerStatusList,
+  UserMcpPreferences,
 } from '@repo/api-contracts';
 
 export type { ManagedProvider } from '@repo/api-contracts';
 
 export type ProviderPreparationProgress =
+  | { phase: 'installing' }
   | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
   | { phase: 'verifying' }
   | { phase: 'ready' };
@@ -180,7 +184,14 @@ export interface LocalAiHost {
    * Device-local catalog of native CLIs and ACP registry agents this Mac can run.
    */
   agentCatalog?(signal?: AbortSignal): Promise<AgentCatalog>;
-  userMcpServers?(signal?: AbortSignal): Promise<UserMcpServerList>;
+  userMcpServers?(
+    signal?: AbortSignal,
+    refresh?: boolean,
+  ): Promise<UserMcpServerStatusList>;
+  userMcpPreferences?(change?: {
+    serverId: string;
+    enabled: boolean;
+  }): Promise<UserMcpPreferences>;
   connectUserMcp?(
     serverId: string,
     signal: AbortSignal,
@@ -677,8 +688,12 @@ export interface McpClientSetupHost {
   state(): Promise<McpSetupState>;
   /** The agent apps on this device and what each holds for Crystal. */
   inspect(): Promise<McpClientInspection>;
+  /** Direct clients the running relay has seen. */
+  observedClients?(): Promise<readonly ObservedMcpClient[]>;
   /** Record the choice; an automatic one adds Crystal to the chosen apps first. */
   apply(choice: McpSetupChoice): Promise<readonly McpClientConfiguration[]>;
+  /** Remove this Crystal installation's entry from the chosen external app. */
+  disconnect?(client: McpSetupClient): Promise<void>;
 }
 
 /**

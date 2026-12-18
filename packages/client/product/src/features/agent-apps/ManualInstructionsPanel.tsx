@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { McpServerEntry } from '@repo/api-contracts/mcp-host/client-setup';
 import { Check, Copy } from '@repo/ui-kit/icons';
-import { cn } from '@repo/ui-kit/utils/cn';
+import { IconRail, IconRailItem } from '@/shared/components/IconRail';
 import { ClientMark, MANUAL } from './agentApps';
 import {
   MANUAL_CLIENTS,
@@ -51,20 +51,7 @@ function CopyButton({
   );
 }
 
-/**
- * As written: a line never breaks inside a word or a flag; a long one scrolls sideways. The block
- * is always as tall as its lines (a scroll bar adds to it, never covers them), so it never scrolls
- * down.
- */
-function InstructionText({ text }: { readonly text: string }) {
-  return (
-    <pre className='overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-[6px] bg-[var(--agent-setup-chip)] p-2.5 font-mono text-[11px] leading-4 whitespace-pre text-[var(--agent-setup-text)] select-text'>
-      {text}
-    </pre>
-  );
-}
-
-/** Each app's own way, one at a time: one line, a settings entry, or the common config entry. */
+/** The general entry point offers the whole picker. A specific app goes straight to its panel. */
 export function ManualInstructions({
   entry,
   initial,
@@ -72,62 +59,77 @@ export function ManualInstructions({
   readonly entry: McpServerEntry;
   readonly initial: ManualClient;
 }) {
-  const [client, setClient] = useState<ManualClient>(initial);
-  const [copied, setCopied] = useState<ManualClient | null>(null);
-  const copy = (what: ManualClient, text: string) =>
-    navigator.clipboard.writeText(text).then(() => setCopied(what));
-  const instruction = manualInstruction(client, entry);
+  const [client, setClient] = useState(initial);
+  const panelId = useId();
   return (
-    <div className='flex w-full flex-col gap-3'>
-      <div
-        role='tablist'
-        aria-label='Agent app'
-        // Two even rows of four, read from the left.
-        className='grid grid-cols-4 gap-1.5'
-      >
+    <div className='flex h-[clamp(180px,calc(100dvh-140px),328px)] w-full overflow-hidden rounded-[8px] bg-[var(--agent-setup-surface)] shadow-[var(--agent-setup-shadow)]'>
+      <IconRail label='Agent app' role='tablist'>
         {MANUAL_CLIENTS.map((option) => (
-          <button
+          <IconRailItem
             key={option}
-            type='button'
-            role='tab'
-            aria-selected={option === client}
-            onClick={() => setClient(option)}
-            className={cn(
-              'flex h-7 min-w-0 items-center justify-start gap-1.5 rounded-[6px] px-2.5 text-[12px] leading-4 font-medium whitespace-nowrap outline-none focus-visible:shadow-[0_0_0_2px_var(--agent-setup-focus)]',
-              option === client
-                ? 'bg-[var(--agent-setup-inverse)] text-[var(--agent-setup-on-inverse)]'
-                : 'bg-[var(--agent-setup-chip)] text-[var(--agent-setup-text-secondary)] hover:text-[var(--agent-setup-text)]',
-            )}
+            name={MANUAL[option].name}
+            panelId={panelId}
+            selected={option === client}
+            onSelect={() => setClient(option)}
           >
-            <span className='shrink-0'>
-              <ClientMark client={option} />
-            </span>
-            <span className='truncate'>{MANUAL[option].name}</span>
-          </button>
+            <ClientMark client={option} />
+          </IconRailItem>
         ))}
-      </div>
+      </IconRail>
       <div
+        id={panelId}
         role='tabpanel'
-        className='flex w-full flex-col gap-2 rounded-[8px] bg-[var(--agent-setup-surface)] p-[var(--agent-setup-panel-inset)] shadow-[var(--agent-setup-shadow)]'
+        aria-label={MANUAL[client].name}
+        className='flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain py-[var(--agent-setup-panel-inset)] pr-[var(--agent-setup-panel-inset)] pl-4'
       >
-        <div className='flex items-center justify-between gap-2'>
-          <span className='truncate text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)]'>
+        <ManualInstructionPanel
+          key={client}
+          name={MANUAL[client].name}
+          instruction={manualInstruction(client, entry)}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function ManualInstructionPanel({
+  name,
+  instruction,
+}: {
+  readonly name: string;
+  readonly instruction: ManualInstruction;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className='flex min-w-0 flex-1 flex-col gap-3'>
+      <div className='flex items-center justify-between gap-3'>
+        <div className='flex min-w-0 flex-col gap-0.5'>
+          <h3 className='text-[13px] leading-5 font-medium text-[var(--agent-setup-text)]'>
+            {name}
+          </h3>
+          <span className='text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)] [overflow-wrap:anywhere]'>
             {instruction.kind === 'file'
               ? `Add to ${instruction.path}`
               : MANUAL_CAPTION[instruction.kind]}
           </span>
-          <CopyButton
-            copied={copied === client}
-            onCopy={() => copy(client, instruction.text)}
-          />
         </div>
-        <InstructionText text={instruction.text} />
-        {MANUAL_FOOTNOTE[instruction.kind] ? (
-          <p className='text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)]'>
-            {MANUAL_FOOTNOTE[instruction.kind]}
-          </p>
-        ) : null}
+        <CopyButton
+          copied={copied}
+          onCopy={() =>
+            void navigator.clipboard
+              .writeText(instruction.text)
+              .then(() => setCopied(true))
+          }
+        />
       </div>
+      <pre className='min-h-44 flex-1 overflow-auto overscroll-contain rounded-[8px] bg-[var(--agent-setup-chip)] p-3 font-mono text-[12px] leading-[18px] whitespace-pre-wrap text-[var(--agent-setup-text)] select-text [overflow-wrap:anywhere]'>
+        {instruction.text}
+      </pre>
+      {MANUAL_FOOTNOTE[instruction.kind] ? (
+        <p className='text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)]'>
+          {MANUAL_FOOTNOTE[instruction.kind]}
+        </p>
+      ) : null}
     </div>
   );
 }

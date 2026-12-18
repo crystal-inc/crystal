@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
 import type {
   McpServerEntry,
   McpSetupClient,
 } from '@repo/api-contracts/mcp-host/client-setup';
+
+export type McpAddress = Pick<McpServerEntry, 'name' | 'url'>;
 
 /**
  * Where one agent app keeps its user-level MCP servers on a Mac, and the entry it reads for a
@@ -17,16 +19,19 @@ export interface ClientDefinition {
   /** Present once the client has been installed and run on this Mac. */
   readonly marker: string;
   readonly path: string;
-  /**
-   * `json` files may hold comments and trailing commas (JSONC); both are kept on edit. `toml`
-   * keeps each server as its own table under the key, `toml-list` as an array of tables whose
-   * elements name themselves, `yaml` as a map under the key.
-   */
-  readonly format: 'json' | 'toml' | 'toml-list' | 'yaml';
-  /** Where, in the parsed configuration, the servers sit by name (`toml`: one key). */
+  readonly format: 'json' | 'toml' | 'yaml';
+  /** Lists identify servers by their name field instead of a map key. */
+  readonly namedList?: boolean;
+  /** A client that must initialize its own defaults before we edit the file. */
+  readonly requiresFile?: boolean;
+  /** Another user-level server map that can shadow an entry in the main file. */
+  readonly secondaryPath?: string;
+  /** Configuration files whose simultaneous presence prevents the client from starting. */
+  readonly ambiguous?: boolean;
+  /** Where the servers sit in the parsed configuration. */
   readonly servers: (config: Record<string, unknown>) => readonly string[];
   /** The entry exactly as this client stores it. */
-  readonly stored: (entry: McpServerEntry) => Record<string, unknown>;
+  readonly stored: 'stdio' | ((entry: McpAddress) => Record<string, unknown>);
   /** Apps that run on this client's configuration, found by the start of their bundle name. */
   readonly via: readonly { readonly name: string; readonly bundle: string }[];
   /** Top-level settings the client will not start without, written where missing (JSON). */
@@ -34,7 +39,6 @@ export interface ClientDefinition {
 }
 
 const CONDUCTOR = { name: 'Conductor', bundle: 'Conductor' };
-const T3_CODE = { name: 'T3 Code', bundle: 'T3 Code' };
 
 const at =
   (...path: string[]) =>
@@ -60,18 +64,18 @@ function own(
   file: string,
   stored: ClientDefinition['stored'],
   options: Partial<
-    Pick<ClientDefinition, 'servers' | 'format' | 'required'>
+    Omit<ClientDefinition, 'client' | 'path' | 'marker' | 'via' | 'stored'>
   > = {},
 ): ClientDefinition {
   return {
     client,
     marker: directory,
     path: join(directory, file),
-    format: options.format ?? 'json',
-    servers: options.servers ?? at('mcpServers'),
+    format: 'json',
+    servers: at('mcpServers'),
     stored,
     via: [],
-    ...(options.required ? { required: options.required } : {}),
+    ...options,
   };
 }
 
@@ -159,11 +163,60 @@ export function installEvidence(): Readonly<
     // `goose` is also a common database migration tool.
     goose: { apps: ['Goose'], commands: ['goose'], confirmed: true },
     hermes: { commands: ['hermes'], confirmed: true },
+    auggie: { commands: ['auggie'] },
+    autohand: { commands: ['autohand'] },
+    'crow-cli': { commands: ['crow-cli'] },
+    dimcode: { commands: ['dimcode', 'dim'], confirmed: true },
+    junie: { commands: ['junie'], apps: ['Junie', 'junie'] },
+    kimchi: { commands: ['kimchi'] },
+    'minimax-code': { commands: ['mcode'] },
+    nova: { commands: ['nova'], confirmed: true },
+    poolside: { commands: ['pool'], confirmed: true },
+    qoder: { commands: ['qoder', 'qodercli'] },
+    sigit: { commands: ['sigit'] },
+    stakpak: { commands: ['stakpak'] },
   };
 }
 
-const address = ({ url }: McpServerEntry) => ({ url });
-const typedHttp = ({ url }: McpServerEntry) => ({ type: 'http', url });
+const address = ({ url }: McpAddress) => ({ url });
+const typedHttp = ({ url }: McpAddress) => ({ type: 'http', url });
+
+function autohandDefinition(
+  home: string,
+  env: NodeJS.ProcessEnv,
+): ClientDefinition {
+  const override = env.AUTOHAND_CONFIG;
+  const directory = override
+    ? dirname(resolve(override))
+    : env.AUTOHAND_HOME || join(home, '.autohand');
+  const existing = ['config.toml', 'config.yaml', 'config.yml', 'config.json']
+    .map((file) => join(directory, file))
+    .filter((file) => existsSync(file));
+  const path = override
+    ? resolve(override)
+    : (existing[0] ?? join(directory, 'config.json'));
+  const extension = extname(path).toLowerCase();
+  return {
+    ...own(
+      'autohand',
+      directory,
+      '',
+      ({ url }) => ({ transport: 'http', url }),
+      {
+        format:
+          extension === '.toml'
+            ? 'toml'
+            : extension === '.yaml' || extension === '.yml'
+              ? 'yaml'
+              : 'json',
+        servers: at('mcp', 'servers'),
+        namedList: true,
+        ambiguous: existing.length > 1,
+      },
+    ),
+    path,
+  };
+}
 
 export function clientDefinitions(): readonly ClientDefinition[] {
   const home = homedir();
@@ -185,6 +238,17 @@ export function clientDefinitions(): readonly ClientDefinition[] {
   const kilo = join(config, 'kilo');
   const mimo = join(config, 'mimocode');
   const amp = join(config, 'amp');
+  const nova = keptFile(join(home, '.nova'), join(home, '.compass'));
+  const stakpak = join(home, '.stakpak');
+  const stakpakPath = keptFile(
+    join(stakpak, 'mcp.toml'),
+    join(stakpak, 'mcp.json'),
+  );
+  const kimchiOverride = env.KIMCHI_CODING_AGENT_DIR;
+  const kimchi =
+    kimchiOverride && kimchiOverride !== env.KIMCHI_CODING_AGENT_DIR_DERIVED
+      ? resolve(kimchiOverride.replace(/^~(?=\/|$)/, () => home))
+      : join(home, '.config/kimchi/harness');
   const grokHome = env.GROK_HOME || join(home, '.grok');
   return [
     {
@@ -194,7 +258,7 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       format: 'json',
       servers: at('mcpServers'),
       stored: typedHttp,
-      via: [CONDUCTOR, T3_CODE],
+      via: [CONDUCTOR],
     },
     {
       client: 'codex',
@@ -203,7 +267,7 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       format: 'toml',
       servers: at('mcp_servers'),
       stored: address,
-      via: [{ name: 'Codex app', bundle: 'Codex' }, CONDUCTOR, T3_CODE],
+      via: [{ name: 'Codex app', bundle: 'Codex' }, CONDUCTOR],
     },
     // Cursor's desktop app is Grok Build now; its settings stay where Cursor kept them.
     own('cursor', join(home, '.cursor'), 'mcp.json', address),
@@ -211,10 +275,7 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       'claude-desktop',
       join(support, 'Claude'),
       'claude_desktop_config.json',
-      ({ command, args }) => ({
-        command,
-        args,
-      }),
+      'stdio',
     ),
     own('vscode', join(support, 'Code/User'), 'mcp.json', typedHttp, {
       servers: at('servers'),
@@ -286,7 +347,7 @@ export function clientDefinitions(): readonly ClientDefinition[] {
         url,
         transport: 'streamable-http',
       }),
-      { format: 'toml-list', servers: at('mcp_servers') },
+      { format: 'toml', namedList: true, servers: at('mcp_servers') },
     ),
     // `mcp_servers` is Muse Code's documented key; since 0.2.1 it also reads `mcpServers`.
     own(
@@ -438,7 +499,8 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       servers: at('mcp'),
     }),
     own('reasonix', join(home, '.reasonix'), 'config.toml', typedHttp, {
-      format: 'toml-list',
+      format: 'toml',
+      namedList: true,
       servers: at('plugins'),
     }),
     own(
@@ -461,6 +523,77 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       {
         format: 'yaml',
         servers: at('mcp_servers'),
+      },
+    ),
+    own('auggie', join(home, '.augment'), 'settings.json', typedHttp),
+    autohandDefinition(home, env),
+    own(
+      'crow-cli',
+      join(home, '.agents/crow'),
+      'config.yaml',
+      ({ url }) => ({ transport: 'http', url }),
+      {
+        format: 'yaml',
+        requiresFile: true,
+      },
+    ),
+    own(
+      'dimcode',
+      env.DIMCODE_HOME || join(home, '.dimcode/v2'),
+      'mcp.json',
+      typedHttp,
+    ),
+    own(
+      'junie',
+      env.JUNIE_HOME || join(home, '.junie'),
+      'mcp/mcp.json',
+      address,
+    ),
+    own('kimchi', kimchi, 'mcp.json', address),
+    own(
+      'minimax-code',
+      env.MINIMAX_DATA_DIR || join(home, '.minimax'),
+      'mcp.json',
+      typedHttp,
+    ),
+    own(
+      'nova',
+      nova,
+      'config.json',
+      ({ url }) => ({ type: 'http', url, scope: 'user' }),
+      {
+        secondaryPath: join(nova, '.mcp.json'),
+      },
+    ),
+    own(
+      'poolside',
+      join(config, 'poolside'),
+      'settings.yaml',
+      ({ url }) => ({ transport: { type: 'http', url } }),
+      {
+        format: 'yaml',
+        servers: at('mcp_servers'),
+      },
+    ),
+    own('qoder', join(home, '.qoder'), 'settings.json', typedHttp),
+    own(
+      'sigit',
+      env.SIGIT_CONFIG_DIR || join(home, '.config/sigit'),
+      'mcp.toml',
+      address,
+      {
+        format: 'toml',
+        namedList: true,
+        servers: at('server'),
+      },
+    ),
+    own(
+      'stakpak',
+      stakpak,
+      stakpakPath.endsWith('.json') ? 'mcp.json' : 'mcp.toml',
+      address,
+      {
+        format: stakpakPath.endsWith('.json') ? 'json' : 'toml',
       },
     ),
   ];

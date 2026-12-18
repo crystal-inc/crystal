@@ -74,7 +74,17 @@ export async function createMcpServer(
   const initial =
     initialCatalog ?? (await runtime.describe({ connectionId, signal }));
   const mcp = new Server(
-    { name: 'Crystal', version: '0.1.0' },
+    {
+      name: 'Crystal',
+      version: '0.1.0',
+      icons: [
+        {
+          src: 'https://crystal.design/icon.svg',
+          mimeType: 'image/svg+xml',
+          sizes: ['any'],
+        },
+      ],
+    },
     {
       instructions: initial.instructions,
       capabilities: {

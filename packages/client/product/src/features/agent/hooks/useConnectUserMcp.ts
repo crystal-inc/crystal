@@ -11,6 +11,7 @@ export function useConnectUserMcp() {
   const client = useQueryClient(service?.queries.client);
   const active = useRef<AbortController | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
 
   useMountEffect(() => () => {
     const controller = active.current;
@@ -25,21 +26,28 @@ export function useConnectUserMcp() {
     const controller = new AbortController();
     active.current = controller;
     setPendingId(serverId);
+    let result: Awaited<ReturnType<NonNullable<typeof host.connectUserMcp>>>;
     try {
-      await host.connectUserMcp(serverId, controller.signal);
+      result = await host.connectUserMcp(serverId, controller.signal);
     } catch {
-      // Refresh the server state after a failed attempt as well.
-    } finally {
-      if (active.current === controller) {
-        active.current = null;
-        setPendingId(null);
-        void invalidateQueriesIncludingInFlight(
-          client,
-          agentQueryKeys.userMcpServers(),
-        );
-      }
+      result = 'failed';
     }
+    if (active.current !== controller) return;
+    active.current = null;
+    setPendingId(null);
+    if (result !== 'cancelled') {
+      setFailedIds((previous) => {
+        const next = new Set(previous);
+        if (result === 'failed') next.add(serverId);
+        else next.delete(serverId);
+        return next;
+      });
+    }
+    void invalidateQueriesIncludingInFlight(
+      client,
+      agentQueryKeys.userMcpServers(),
+    );
   }
 
-  return { connect, pendingId };
+  return { connect, pendingId, failedIds };
 }

@@ -15,6 +15,7 @@ export function useProviderPreparation<Id extends string>(
   const [progress, setProgress] = useState<
     ProviderPreparationProgress | { phase: 'starting' } | null
   >(null);
+  const [byStage, setByStage] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<Promise<boolean> | null>(null);
   const mounted = useRef(true);
@@ -29,16 +30,19 @@ export function useProviderPreparation<Id extends string>(
     if (pending.current) return pending.current;
     if (progress?.phase === 'ready') return Promise.resolve(true);
     setError(null);
+    setByStage(false);
     setProgress({ phase: 'starting' });
     const work = (async () => {
       try {
         await prepare(id, (next) => {
-          if (mounted.current) setProgress(next);
+          if (!mounted.current || next.phase === 'ready') return;
+          if (next.phase === 'installing' || next.phase === 'downloading')
+            setByStage(next.phase === 'installing');
+          setProgress(next);
         });
-        if (mounted.current) {
-          setProgress({ phase: 'ready' });
-          onPrepared?.();
-        }
+        if (mounted.current) setProgress({ phase: 'ready' });
+        // The native install outlives its row when the catalog closes or is filtered.
+        onPrepared?.();
         return true;
       } catch (cause) {
         if (mounted.current) {
@@ -57,5 +61,5 @@ export function useProviderPreparation<Id extends string>(
     pending.current = work;
     return work;
   };
-  return { progress, error, start };
+  return { progress, byStage, error, start };
 }

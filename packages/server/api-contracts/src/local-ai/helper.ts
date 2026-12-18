@@ -36,8 +36,11 @@ import { LocalAiIdSchema } from './id';
 import {
   UserMcpConnectionRequestSchema,
   UserMcpConnectionResultSchema,
+  UserMcpPreferenceChangeSchema,
+  UserMcpPreferencesSchema,
   UserMcpServerIdSchema,
   UserMcpServerListSchema,
+  UserMcpServerStatusListSchema,
 } from './user-mcp';
 import {
   ProviderConnectionRequestSchema,
@@ -886,6 +889,22 @@ const ProviderControlEnvelopeSchema = z
         })
         .strict(),
       z.object({ kind: z.literal('user-mcp-servers') }).strict(),
+      z.strictObject({
+        kind: z.literal('user-mcp-server-status'),
+        refresh: z.boolean(),
+      }),
+      z.strictObject({
+        kind: z.literal('user-mcp-server-status-result'),
+        list: UserMcpServerStatusListSchema,
+      }),
+      z.strictObject({
+        kind: z.literal('user-mcp-preferences'),
+        change: UserMcpPreferenceChangeSchema.optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('user-mcp-preferences-result'),
+        preferences: UserMcpPreferencesSchema,
+      }),
       z
         .object({
           kind: z.literal('user-mcp-servers-result'),

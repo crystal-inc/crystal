@@ -20,20 +20,17 @@ export function AgentMark({
   agentId,
   displayName,
   iconUrl,
-  size,
 }: {
   readonly agentId: string;
   readonly displayName: string;
   readonly iconUrl?: string;
-  readonly size: 'rail' | 'row';
 }) {
   const [logo, setLogo] = useState<LogoState | null>(null);
-  const glyph = size === 'rail' ? 'size-5' : 'size-4';
 
   if (agentId === 'claude' || agentId === 'codex') {
     return (
-      <AppMark size={size}>
-        <AiProviderLogo provider={agentId} className={glyph} />
+      <AppMark>
+        <AiProviderLogo provider={agentId} />
       </AppMark>
     );
   }
@@ -41,7 +38,7 @@ export function AgentMark({
   // A result belongs to the url it was reported for, so a new icon starts again.
   const status = iconUrl && logo?.url === iconUrl ? logo.status : 'pending';
   return (
-    <AppMark size={size}>
+    <AppMark>
       {iconUrl && status !== 'failed' ? (
         <img
           key={iconUrl}
@@ -49,7 +46,6 @@ export function AgentMark({
           alt=''
           loading='eager'
           className={cn(
-            glyph,
             'object-contain brightness-0 dark:invert',
             status !== 'loaded' && 'absolute opacity-0',
           )}
@@ -58,14 +54,7 @@ export function AgentMark({
         />
       ) : null}
       {status !== 'loaded' ? (
-        <span
-          aria-hidden='true'
-          className={
-            size === 'row'
-              ? 'text-label leading-4 font-semibold tracking-[-0.01em] text-[var(--dashboard-text-secondary)]'
-              : 'text-label leading-4 font-semibold tracking-[-0.01em]'
-          }
-        >
+        <span className='text-label leading-4 font-semibold tracking-[-0.01em]'>
           {monogramOf(displayName)}
         </span>
       ) : null}

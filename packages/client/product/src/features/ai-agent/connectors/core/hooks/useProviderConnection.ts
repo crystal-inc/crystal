@@ -22,7 +22,6 @@ export function useProviderConnection<
   name,
   defaultMethod,
   apiKeyMethod = NATIVE_API_METHOD,
-  prepare,
   connect,
   connectAgent,
   onConnected,
@@ -32,10 +31,9 @@ export function useProviderConnection<
   defaultMethod: Method;
   /** The method whose request carries the typed key; `null` when there is none. */
   apiKeyMethod?: string | null;
-  prepare(): Promise<boolean>;
   connect?: LocalAiHost['connectProvider'];
   connectAgent?: LocalAiHost['connectAgent'];
-  onConnected?(): void;
+  onConnected?(signal: AbortSignal): void | Promise<void>;
 }) {
   // What the user picked; until then, and again after `resetMethod`, the default decides.
   const [choice, changeChoice] = useState<Method | null>(null);
@@ -74,13 +72,7 @@ export function useProviderConnection<
     const key = apiKey;
     setApiKey('');
     setConnectionError(null);
-    setConnectionStatus(`Preparing ${name} connection…`);
     try {
-      if (!(await prepare())) {
-        if (!controller.signal.aborted) setConnectionStatus(null);
-        return;
-      }
-      if (controller.signal.aborted) return;
       setConnectionStatus(
         usesKey ? `Connecting ${name} API…` : `Starting ${name} sign-in…`,
       );
@@ -108,8 +100,11 @@ export function useProviderConnection<
           connected = `${name} connected with ${result.method === 'api' ? 'API' : 'subscription'}${result.accountLabel ? ` (${result.accountLabel})` : ''}.`;
       }
       if (!controller.signal.aborted && connected) {
-        setConnectionStatus(connected);
-        onConnected?.();
+        if (onConnected) {
+          setConnectionStatus(`Checking ${name}…`);
+          await onConnected(controller.signal);
+        }
+        if (!controller.signal.aborted) setConnectionStatus(connected);
       } else if (!controller.signal.aborted) {
         setConnectionStatus(null);
         setConnectionError(`${name} sign-in ended. Try again.`);

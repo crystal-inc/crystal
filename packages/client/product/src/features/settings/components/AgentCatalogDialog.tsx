@@ -38,10 +38,18 @@ function observeResults(viewport: HTMLDivElement | null) {
 
 export function AgentCatalogDialog({
   agents,
+  title = 'Add agents',
+  className,
+  notice,
+  footer,
   onClose,
   returnFocus,
 }: {
   agents: readonly { name: string; description?: string; row: ReactNode }[];
+  title?: string;
+  className?: string;
+  notice?: ReactNode;
+  footer?: ReactNode;
   onClose(): void;
   returnFocus: RefObject<HTMLButtonElement | null>;
 }) {
@@ -54,9 +62,9 @@ export function AgentCatalogDialog({
 
   return (
     <DashboardDialog
-      title='Browse agents'
+      title={title}
       onClose={onClose}
-      className='max-h-[min(640px,calc(100dvh-32px))] w-[840px]'
+      className={cn('max-h-[min(640px,calc(100dvh-32px))]', className)}
       initialFocus={searchField}
       returnFocus={returnFocus}
     >
@@ -76,6 +84,7 @@ export function AgentCatalogDialog({
           onChange={(event) => setSearch(event.currentTarget.value)}
         />
       </div>
+      {notice}
       <div
         ref={observeResults}
         className='min-h-0 overflow-y-auto overscroll-contain'
@@ -88,14 +97,15 @@ export function AgentCatalogDialog({
         <div>
           {matches.length > 0 ? (
             matches.map(({ row }) => row)
-          ) : (
+          ) : query || !footer ? (
             <p
               role='status'
               className='py-6 text-center text-caption text-[var(--dashboard-text-tertiary)]'
             >
-              No agents match your search.
+              {query ? 'No agents match your search.' : 'No agents to add.'}
             </p>
-          )}
+          ) : null}
+          {footer}
         </div>
       </div>
     </DashboardDialog>

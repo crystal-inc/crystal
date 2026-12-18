@@ -120,4 +120,17 @@ describe('AgentBindingSchema', () => {
       false,
     );
   });
+  it('accepts versioned launch settings and rejects malformed arguments', () => {
+    const registryLaunch = { args: ['--acp'], env: { EXAMPLE: 'value' } };
+    expect(AgentBindingSchema.parse({ ...binding, registryLaunch })).toEqual({
+      ...binding,
+      registryLaunch,
+    });
+    expect(
+      AgentBindingSchema.safeParse({
+        ...binding,
+        registryLaunch: { ...registryLaunch, args: ['before\0after'] },
+      }).success,
+    ).toBe(false);
+  });
 });

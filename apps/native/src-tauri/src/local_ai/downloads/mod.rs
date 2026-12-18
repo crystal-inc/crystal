@@ -18,6 +18,8 @@ use serde::Serialize;
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "phase", rename_all = "camelCase")]
 pub enum Progress {
+    /// An install without a measurable total (npm or a length-less archive).
+    Installing,
     Downloading {
         #[serde(rename = "receivedBytes")]
         received_bytes: u64,

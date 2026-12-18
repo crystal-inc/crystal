@@ -5,6 +5,10 @@ import type {
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import type { AgentModelCatalogStatus } from '../../domain/aiNotices';
 import { modelPickerView } from '../../domain/modelPicker';
+import {
+  isDisabledDeviceModel,
+  useDeviceAgentPreferences,
+} from '../stores/deviceAgentPreferences';
 
 /**
  * What the model picker shows for these models and this selection. The picker, and every
@@ -24,9 +28,22 @@ export function useModelPickerView({
   status: AgentModelCatalogStatus;
 }>) {
   const catalog = useAgentCatalog();
+  const disabledAgents = useDeviceAgentPreferences(
+    (state) => state.disabledAgents,
+  );
   return modelPickerView({
-    models,
-    catalog: catalog.data,
+    models: disabledAgents.length
+      ? models.filter((model) => !isDisabledDeviceModel(model, disabledAgents))
+      : models,
+    catalog:
+      catalog.data && disabledAgents.length
+        ? {
+            ...catalog.data,
+            agents: catalog.data.agents.filter(
+              ({ id }) => !disabledAgents.includes(id),
+            ),
+          }
+        : catalog.data,
     ...(allowedModelIds ? { allowedModelIds } : {}),
     selectedModelId: value,
     status,

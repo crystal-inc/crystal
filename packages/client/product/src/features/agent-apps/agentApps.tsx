@@ -17,6 +17,7 @@ import {
 } from '@repo/ui-kit/icons';
 import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
 import type { McpClientSetupHost } from '@/platform';
+import { AppMark } from '@/shared/components/AppMark';
 import { AGENT_APP_MARKS, AGENT_APP_PICTURES } from './agentAppMarks';
 import { MANUAL_CLIENTS, type ManualClient } from './manualInstructions';
 
@@ -88,6 +89,22 @@ export const CLIENTS: Readonly<Record<McpSetupClient, ClientPresentation>> = {
   reasonix: { name: 'Reasonix', detail: 'Terminal agent', mark: Command },
   goose: { name: 'Goose', detail: 'Agent', mark: Command },
   hermes: { name: 'Hermes', detail: 'Agent', mark: Command },
+  auggie: { name: 'Auggie CLI', detail: 'Terminal agent', mark: Command },
+  autohand: { name: 'Autohand Code', detail: 'Terminal agent', mark: Command },
+  'crow-cli': { name: 'Crow CLI', detail: 'Terminal agent', mark: Command },
+  dimcode: { name: 'DimCode', detail: 'Terminal agent', mark: Command },
+  junie: { name: 'Junie', detail: 'Terminal agent', mark: Command },
+  kimchi: { name: 'Kimchi', detail: 'Terminal agent', mark: Command },
+  'minimax-code': {
+    name: 'MiniMax Code',
+    detail: 'Terminal agent',
+    mark: Command,
+  },
+  nova: { name: 'Nova', detail: 'Terminal agent', mark: Command },
+  poolside: { name: 'Poolside', detail: 'Terminal agent', mark: Command },
+  qoder: { name: 'Qoder CLI', detail: 'Terminal agent', mark: Command },
+  sigit: { name: 'siGit Code', detail: 'Terminal agent', mark: Command },
+  stakpak: { name: 'Stakpak', detail: 'Terminal agent', mark: Command },
 };
 
 /** The manual setup's tabs: the most used apps, then any other app. */
@@ -140,45 +157,39 @@ export function ClientMark({
 }: {
   readonly client: McpSetupClient | 'other';
 }) {
-  const { mark } = client === 'other' ? MANUAL.other : CLIENTS[client];
-  if ('provider' in mark)
-    return <AiProviderLogo provider={mark.provider} className='size-4' />;
+  const { mark: Mark } = client === 'other' ? MANUAL.other : CLIENTS[client];
   // The app's own logo where there is one; the icon stands in for the rest.
   const brand = client === 'other' ? undefined : AGENT_APP_MARKS[client];
-  if (brand)
-    return (
-      <svg
-        aria-hidden='true'
-        focusable='false'
-        viewBox={brand.viewBox ?? '0 0 24 24'}
-        fill='currentColor'
-        fillRule={brand.evenOdd ? 'evenodd' : undefined}
-        className='size-4'
-      >
-        <g transform={brand.transform}>
-          {brand.paths.map((path, index) => (
-            <path key={index} d={path.d} fillOpacity={path.opacity} />
-          ))}
-        </g>
-      </svg>
-    );
   const picture = client === 'other' ? undefined : AGENT_APP_PICTURES[client];
-  if (picture)
-    return (
-      <img
-        src={picture}
-        alt=''
-        aria-hidden='true'
-        className='size-4 rounded-[3px] grayscale'
-      />
-    );
-  const Icon = mark;
-  return <Icon aria-hidden='true' className='size-4' />;
+  return (
+    <AppMark>
+      {'provider' in Mark ? (
+        <AiProviderLogo provider={Mark.provider} />
+      ) : brand ? (
+        <svg
+          focusable='false'
+          viewBox={brand.viewBox ?? '0 0 24 24'}
+          fill='currentColor'
+          fillRule={brand.evenOdd ? 'evenodd' : undefined}
+        >
+          <g transform={brand.transform}>
+            {brand.paths.map((path, index) => (
+              <path key={index} d={path.d} fillOpacity={path.opacity} />
+            ))}
+          </g>
+        </svg>
+      ) : picture ? (
+        <img src={picture} alt='' className='rounded-[3px] grayscale' />
+      ) : (
+        <Mark />
+      )}
+    </AppMark>
+  );
 }
 
 /**
  * The apps that run on another app's settings, said in one short line: up to two by name, the
- * rest counted ("Also in Conductor, T3 Code and 3 more"). `full` names them all, for a tooltip.
+ * rest counted. `full` names them all, for a tooltip.
  */
 export function alsoIn(
   via: readonly string[],

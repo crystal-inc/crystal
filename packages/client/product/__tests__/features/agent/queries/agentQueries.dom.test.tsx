@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { AgentCatalog } from '@repo/api-contracts';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as platform from '@/platform';
@@ -7,6 +8,7 @@ import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { useAgentLookImage } from '@/features/agent/queries/useAgentLookImage';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
@@ -97,7 +99,7 @@ it('loads an image only for a session and retires it on reader reset or account 
   client.clear();
 });
 
-it('refreshes the visible model catalogue after installation even during an older discovery', async () => {
+it('warms the device catalog at startup and refreshes models after provider installation', async () => {
   const fake = createFakeAgentSessionService({ models: [] });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -105,24 +107,35 @@ it('refreshes the visible model catalogue after installation even during an olde
   let installed: (() => void) | undefined;
   const unlisten = vi.fn();
   const host = platform.getClientHost();
-  const hostPort = vi.spyOn(platform, 'getClientHost').mockReturnValue({
-    ...host,
-    localAi: {
-      onProviderToolsReady: async (listener) => {
-        installed = listener;
-        return unlisten;
+  const previousLocalAi = host.localAi;
+  const catalog: AgentCatalog = {
+    registry: 'current',
+    agents: [
+      {
+        id: 'acp:fixture',
+        displayName: 'ACP fixture',
+        tier: 'popular',
+        installed: 'crystal',
+        signIn: 'signed-in',
       },
-      bindPrincipal: async () => undefined,
-      deviceId: async () => 'device',
-      publicKey: async () => 'key',
-      signDeviceChallenge: async () => 'signature',
-      discover: async () => ({ models: [], diagnostics: [] }),
-      execute: async function* () {},
-      acknowledge: async () => undefined,
-      status: async () => null,
-      dispose: async () => undefined,
+    ],
+  };
+  host.localAi = {
+    agentCatalog: async () => catalog,
+    onProviderToolsReady: async (listener) => {
+      installed = listener;
+      return unlisten;
     },
-  });
+    bindPrincipal: async () => undefined,
+    deviceId: async () => 'device',
+    publicKey: async () => 'key',
+    signDeviceChallenge: async () => 'signature',
+    discover: async () => ({ models: [], diagnostics: [] }),
+    execute: async function* () {},
+    acknowledge: async () => undefined,
+    status: async () => null,
+    dispose: async () => undefined,
+  };
   const { session } = signedInProductAuth();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -136,6 +149,11 @@ it('refreshes the visible model catalogue after installation even during an olde
   );
   const view = renderHook(useAgentModels, { wrapper });
   try {
+    await waitFor(() =>
+      expect(
+        fake.service.queries.client.getQueryData(agentQueryKeys.catalog()),
+      ).toEqual(catalog),
+    );
     await waitFor(() => expect(view.result.current.data?.models).toEqual([]));
     let finishOld!: (
       catalogue: Awaited<ReturnType<typeof fake.service.listModels>>,
@@ -171,7 +189,7 @@ it('refreshes the visible model catalogue after installation even during an olde
     );
   } finally {
     view.unmount();
-    hostPort.mockRestore();
+    host.localAi = previousLocalAi;
     client.clear();
     fake.service.dispose();
   }

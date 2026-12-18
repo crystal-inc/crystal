@@ -29,8 +29,10 @@ import {
   LocalAiIdSchema,
   UserMcpConnectionRequestSchema,
   UserMcpConnectionResultSchema,
+  UserMcpPreferenceChangeSchema,
+  UserMcpPreferencesSchema,
   UserMcpServerIdSchema,
-  UserMcpServerListSchema,
+  UserMcpServerStatusListSchema,
   type UserMcpConnectionRequest,
 } from '@repo/api-contracts';
 import type {
@@ -200,7 +202,11 @@ export function createNativeLocalAiHost(
           progress.receivedBytes > progress.totalBytes
         )
           throw nativeError('INVALID_PROGRESS');
-      } else if (progress.phase !== 'verifying' && progress.phase !== 'ready') {
+      } else if (
+        progress.phase !== 'installing' &&
+        progress.phase !== 'verifying' &&
+        progress.phase !== 'ready'
+      ) {
         throw nativeError('INVALID_PROGRESS');
       }
       if (!disposed) onProgress(progress);
@@ -680,12 +686,26 @@ export function createNativeLocalAiHost(
       signal?.throwIfAborted();
       return AgentCatalogSchema.parse(await invoke('local_ai_agent_catalog'));
     },
-    async userMcpServers(signal) {
+    async userMcpServers(signal, refresh = false) {
       available();
       signal?.throwIfAborted();
-      const list = await invoke('local_ai_user_mcp_servers');
+      const list = await invoke('local_ai_user_mcp_servers', {
+        status: true,
+        refresh,
+      });
       signal?.throwIfAborted();
-      return UserMcpServerListSchema.parse(list);
+      return UserMcpServerStatusListSchema.parse(list);
+    },
+    async userMcpPreferences(change) {
+      available();
+      return UserMcpPreferencesSchema.parse(
+        await invoke(
+          'local_ai_user_mcp_preferences',
+          change
+            ? { change: UserMcpPreferenceChangeSchema.parse(change) }
+            : undefined,
+        ),
+      );
     },
     async *execute(rawAssignment, signal) {
       available();

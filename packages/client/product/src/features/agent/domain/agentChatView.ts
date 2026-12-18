@@ -7,7 +7,6 @@ import {
   AGENT_REQUEST_FAILURE_CODES,
   USER_MCP_TOOL_NAME,
   parseAgentRequestToolName,
-  type AgentAccessMode,
   type AgentApprovalAnswer,
   type AgentAvailabilityDiagnostic,
   type AgentPhotoAttribution,
@@ -149,8 +148,6 @@ export interface AgentChatState {
   readonly modelNeedsAction: boolean;
   readonly modelLocked: boolean;
   readonly allowedModelIds?: readonly string[];
-  readonly accessMode: AgentAccessMode | null;
-  readonly accessModes: readonly AgentAccessMode[];
   readonly running: boolean;
   readonly paused?: boolean;
   readonly connectionLost?: boolean;
@@ -192,7 +189,6 @@ export interface AgentChatActions {
   retryTurn(turnId: string): Promise<boolean>;
   retryConnection(): void;
   selectModel(modelId: string): void;
-  setAccessMode(mode: AgentAccessMode): void;
   selectLayers(ids: readonly string[]): void;
   zoomToFrame(frameId: string): void;
   reloadModels(): void;

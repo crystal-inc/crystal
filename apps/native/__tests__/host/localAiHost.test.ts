@@ -23,6 +23,22 @@ const assignment = {
   },
 };
 
+it('requests the negotiated MCP status shape and forwards an explicit refresh', async () => {
+  const list = {
+    servers: [
+      { id: '123', name: 'fixture', transport: 'remote', state: 'unavailable' },
+    ],
+  };
+  const invoke = vi.fn(async () => list);
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await expect(host.userMcpServers?.()).resolves.toEqual(list);
+  await expect(host.userMcpServers?.(undefined, true)).resolves.toEqual(list);
+  expect(invoke.mock.calls).toEqual([
+    ['local_ai_user_mcp_servers', { status: true, refresh: false }],
+    ['local_ai_user_mcp_servers', { status: true, refresh: true }],
+  ]);
+});
+
 it('delivers only matching sequenced publications and never exposes provider records', async () => {
   const invoke = vi.fn(
     async (command: string, args?: Record<string, unknown>) => {
@@ -463,6 +479,26 @@ it('prepares an ACP agent through the native command and forwards its progress',
   ]);
 });
 
+it('forwards installation stages without requiring a byte total', async () => {
+  const updates: unknown[] = [];
+  const host = createNativeLocalAiHost(
+    async (_command, args) => {
+      const channel = args?.channel as { onmessage(value: unknown): void };
+      channel.onmessage({ phase: 'installing' });
+      channel.onmessage({ phase: 'verifying' });
+      channel.onmessage({ phase: 'ready' });
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.prepareAgent!('acp:tool', (progress) => updates.push(progress));
+  expect(updates).toEqual([
+    { phase: 'installing' },
+    { phase: 'verifying' },
+    { phase: 'ready' },
+  ]);
+});
+
 it.each(['claude', 'acp:', 'acp:Bad Id'])(
   'rejects %s as an ACP agent before invoking the native command',
   async (agentId) => {
@@ -612,6 +648,29 @@ const mcpPending = {
   attemptId: ATTEMPT,
   authorizationUrl: 'https://auth.example.com/authorize',
 };
+
+it('reads and updates MCP preferences independently of the server list', async () => {
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce({ disabledIds: [] })
+    .mockResolvedValueOnce({ disabledIds: ['ab12'] });
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await expect(host.userMcpPreferences!()).resolves.toEqual({
+    disabledIds: [],
+  });
+  expect(invoke).toHaveBeenNthCalledWith(
+    1,
+    'local_ai_user_mcp_preferences',
+    undefined,
+  );
+  const change = { serverId: 'ab12', enabled: false };
+  await expect(host.userMcpPreferences!(change)).resolves.toEqual({
+    disabledIds: ['ab12'],
+  });
+  expect(invoke).toHaveBeenNthCalledWith(2, 'local_ai_user_mcp_preferences', {
+    change,
+  });
+});
 
 it('opens an MCP authorization URL once and polls to connected', async () => {
   vi.useFakeTimers();

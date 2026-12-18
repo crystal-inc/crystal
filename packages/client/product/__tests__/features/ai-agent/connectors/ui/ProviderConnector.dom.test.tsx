@@ -6,7 +6,8 @@ import {
   screen,
   within,
 } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { StrictMode, useState, type ComponentProps } from 'react';
+import type { AcpAgentId, ManagedProvider } from '@repo/api-contracts';
 import userEvent from '@testing-library/user-event';
 import type { LocalAiHost, ProviderPreparationProgress } from '@/platform';
 import { afterEach, expect, it } from 'vitest';
@@ -16,8 +17,52 @@ import {
   PROVIDER_CONNECTORS,
 } from '@/features/ai-agent/connectors/catalog/definitions';
 import { ProviderConnector } from '@/features/ai-agent/connectors/ui/ProviderConnector';
+import { useProviderPreparation } from '@/features/ai-agent/connectors/core/hooks/useProviderPreparation';
 
 afterEach(cleanup);
+
+function ConnectorHarness<
+  Provider extends ManagedProvider | AcpAgentId,
+  Method extends string,
+>({
+  prepare,
+  ...props
+}: Omit<
+  ComponentProps<typeof ProviderConnector<Provider, Method>>,
+  'mode' | 'onClose' | 'preparation' | 'installing'
+> & {
+  prepare(
+    provider: Provider,
+    report: (progress: ProviderPreparationProgress) => void,
+  ): Promise<void>;
+}) {
+  const { provider, name } = props.definition;
+  const [open, setOpen] = useState(false);
+  const preparation = useProviderPreparation(prepare, provider, name);
+  return (
+    <>
+      <button
+        type='button'
+        onClick={() => {
+          setOpen(true);
+          void preparation.start();
+        }}
+      >
+        Connect {name}
+      </button>
+      <ProviderConnector
+        {...props}
+        mode={open ? 'setup' : null}
+        onClose={() => setOpen(false)}
+        preparation={preparation}
+        installing={false}
+      />
+    </>
+  );
+}
+
+const connectorOf = (name: string) =>
+  within(screen.getByRole('dialog', { name: `Connect ${name}` }));
 
 function definition(provider: 'codex' | 'claude') {
   const value = PROVIDER_CONNECTORS.find(
@@ -45,13 +90,22 @@ it.each(['Codex', 'Claude Code'])(
     };
     render(
       <StrictMode>
-        <ProviderConnector
+        <ConnectorHarness
           definition={definition(name === 'Codex' ? 'codex' : 'claude')}
           prepare={prepare}
+          connect={async () => ({ phase: 'cancelled' })}
         />
       </StrictMode>,
     );
     await user.click(screen.getByText(`Connect ${name}`));
+    const dialog = screen.getByRole('dialog', { name: `Connect ${name}` });
+    const panel = dialog.querySelector(
+      '[data-dialog-surface]',
+    )?.firstElementChild;
+    expect(connectorOf(name).getByRole('status').textContent).toBe(
+      `Checking ${name}…`,
+    );
+    expect(connectorOf(name).queryByRole('radio')).toBeNull();
     await waitFor(() => expect(progress).toBeDefined());
     act(() =>
       progress!({ phase: 'downloading', receivedBytes: 50, totalBytes: 100 }),
@@ -79,11 +133,18 @@ it.each(['Codex', 'Claude Code'])(
         .getByRole('progressbar', { name: `Verifying ${name}` })
         .hasAttribute('value'),
     ).toBe(false);
+    act(() => progress!({ phase: 'ready' }));
+    expect(connectorOf(name).queryByRole('radio')).toBeNull();
     await act(async () => {
-      progress!({ phase: 'ready' });
       finish!();
     });
-    expect(screen.getByText(`${name} is installed.`)).toBeTruthy();
+    expect(
+      connectorOf(name).getByRole('radio', { name: 'Subscription' }),
+    ).toBeTruthy();
+    expect(screen.queryByText(`${name} is installed.`)).toBeNull();
+    expect(
+      dialog.querySelector('[data-dialog-surface]')?.firstElementChild,
+    ).toBe(panel);
   },
 );
 
@@ -105,25 +166,28 @@ it('leaving a connector keeps preparation alive and returning shows the complete
   const props = {
     definition: definition('codex'),
     prepare: prepareProvider,
+    connect: async () => ({ phase: 'cancelled' }) as const,
   };
-  const first = render(<ProviderConnector {...props} />);
+  const first = render(<ConnectorHarness {...props} />);
   await user.click(screen.getByText('Connect Codex'));
   await waitFor(() => expect(listeners).toHaveLength(1));
   first.unmount();
-  const next = render(<ProviderConnector {...props} />);
+  const next = render(<ConnectorHarness {...props} />);
   await user.click(screen.getByText('Connect Codex'));
   await waitFor(() => expect(listeners).toHaveLength(2));
   await act(async () => {
     finish!();
   });
-  expect(screen.getByText('Codex is installed.')).toBeTruthy();
+  expect(
+    connectorOf('Codex').getByRole('radio', { name: 'Subscription' }),
+  ).toBeTruthy();
   next.unmount();
 });
 
-it('an out-of-space preparation failure stays inline at the selected connector', async () => {
+it('shows an out-of-space preparation failure inside the connection dialog', async () => {
   const user = userEvent.setup();
   render(
-    <ProviderConnector
+    <ConnectorHarness
       definition={definition('claude')}
       prepare={async () => {
         throw new Error('PROVIDER_INSUFFICIENT_SPACE');
@@ -131,19 +195,16 @@ it('an out-of-space preparation failure stays inline at the selected connector',
     />,
   );
   await user.click(screen.getByText('Connect Claude Code'));
-  const error = await screen.findByRole('alert');
+  const error = await connectorOf('Claude Code').findByRole('alert');
   expect(error.textContent).toContain(
     'There isn’t enough free space for Claude Code',
-  );
-  expect(error.closest('details')?.querySelector('summary')?.textContent).toBe(
-    'Connect Claude Code',
   );
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 });
 
 it.each(['codex', 'claude'] as const)(
-  'continues %s Connect after preparation only while its connector stays open, and accepts explicit API input',
+  'waits for %s preparation and accepts explicit API input after reopening',
   async (provider) => {
     const providerName = provider === 'codex' ? 'Codex' : 'Claude Code';
     const keyLabel =
@@ -165,46 +226,53 @@ it.each(['codex', 'claude'] as const)(
       return { phase: 'connected', method: request.method, accountLabel: null };
     };
     render(
-      <ProviderConnector
+      <ConnectorHarness
         definition={definition(provider)}
         prepare={prepareProvider}
         connect={connectProvider}
       />,
     );
-    const connector = within(
-      screen.getByText(`Connect ${providerName}`).closest('details')!,
-    );
     await user.click(screen.getByText(`Connect ${providerName}`));
-    await user.click(
-      connector.getByRole('button', { name: 'Connect with subscription' }),
-    );
-    await user.click(screen.getByText(`Connect ${providerName}`));
+    const firstConnector = connectorOf(providerName);
+    expect(
+      firstConnector.queryByRole('button', {
+        name: 'Connect with subscription',
+      }),
+    ).toBeNull();
+    await user.click(firstConnector.getByRole('button', { name: 'Close' }));
     await act(async () => finish!());
     expect(calls).toEqual([]);
     await user.click(screen.getByText(`Connect ${providerName}`));
+    const connector = connectorOf(providerName);
     await user.click(connector.getByLabelText('Direct API'));
     await user.type(connector.getByLabelText(keyLabel), 'fixture-key');
     await user.click(
       connector.getByRole('button', { name: 'Connect with API' }),
     );
-    await screen.findByText(`${providerName} connected with API.`);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: `Connect ${providerName}` }),
+      ).toBeNull(),
+    );
     expect(calls).toEqual([
       {
         provider,
         request: { action: 'start', method: 'api', apiKey: 'fixture-key' },
       },
     ]);
-    expect(connector.getByLabelText(keyLabel).getAttribute('value')).toBe('');
     expired = true;
-    await user.click(connector.getByLabelText('Subscription'));
+    await user.click(screen.getByText(`Connect ${providerName}`));
+    const reopened = connectorOf(providerName);
+    expect(reopened.getByLabelText(keyLabel).getAttribute('value')).toBe('');
+    await user.click(reopened.getByLabelText('Subscription'));
     await user.click(
-      connector.getByRole('button', { name: 'Connect with subscription' }),
+      reopened.getByRole('button', { name: 'Connect with subscription' }),
     );
     expect((await screen.findByRole('alert')).textContent).toBe(
       `${providerName} sign-in ended. Try again.`,
     );
     expect(
-      connector
+      reopened
         .getByRole('button', { name: 'Connect with subscription' })
         .hasAttribute('disabled'),
     ).toBe(false);
@@ -214,7 +282,7 @@ it.each(['codex', 'claude'] as const)(
 it('shows credential-store access failure separately from a failed Claude sign-in', async () => {
   const user = userEvent.setup();
   render(
-    <ProviderConnector
+    <ConnectorHarness
       definition={definition('claude')}
       prepare={async () => undefined}
       connect={async () => {
@@ -223,9 +291,7 @@ it('shows credential-store access failure separately from a failed Claude sign-i
     />,
   );
   await user.click(screen.getByText('Connect Claude Code'));
-  const connector = within(
-    screen.getByText('Connect Claude Code').closest('details')!,
-  );
+  const connector = connectorOf('Claude Code');
   await user.click(
     connector.getByRole('button', { name: 'Connect with subscription' }),
   );
@@ -239,7 +305,7 @@ it('announces browser sign-in only after the native host opens the browser', asy
   let browserOpened!: () => void;
   let finish!: () => void;
   render(
-    <ProviderConnector
+    <ConnectorHarness
       definition={definition('claude')}
       prepare={async () => undefined}
       connect={async (_provider, _request, _signal, onBrowserOpened) => {
@@ -252,9 +318,7 @@ it('announces browser sign-in only after the native host opens the browser', asy
     />,
   );
   await user.click(screen.getByText('Connect Claude Code'));
-  const connector = within(
-    screen.getByText('Connect Claude Code').closest('details')!,
-  );
+  const connector = connectorOf('Claude Code');
   await user.click(
     connector.getByRole('button', { name: 'Connect with subscription' }),
   );
@@ -312,7 +376,7 @@ it('shows an ACP agent that signs in only in a terminal as a command line, with 
     report,
   ) => report({ phase: 'ready' });
   render(
-    <ProviderConnector
+    <ConnectorHarness
       definition={acpConnectorDefinition({
         id: 'acp:opencode',
         displayName: 'OpenCode',
@@ -335,7 +399,7 @@ it('shows an ACP agent that signs in only in a terminal as a command line, with 
 it('puts the agent’s own message in an error line', async () => {
   const user = userEvent.setup();
   render(
-    <ProviderConnector
+    <ConnectorHarness
       definition={acpDefinition()}
       prepare={async (_id, report) => report({ phase: 'ready' })}
       connectAgent={async () => ({ phase: 'connected' })}

@@ -1,4 +1,17 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type {
+  QueryClient,
+  QueryFilters,
+  QueryKey,
+} from '@tanstack/react-query';
+
+/** Re-read after a write, including when the first read is still in flight. */
+export async function refreshQueriesAfterWrite(
+  client: QueryClient,
+  filters: QueryFilters,
+): Promise<void> {
+  await client.cancelQueries(filters);
+  await client.invalidateQueries(filters);
+}
 
 /**
  * Invalidate every query under `queryKey`, including one whose fetch is

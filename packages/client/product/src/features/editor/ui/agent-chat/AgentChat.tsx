@@ -47,7 +47,6 @@ import {
   AiNotices,
   aiNoticesDescriptionId,
 } from '@/features/editor/ui/ai';
-import { AgentChatAccessMode } from './AgentChatAccessMode';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
 import { AgentChatProvider, useAgentChatContext } from './AgentChatContext';
 import { AgentChatProjects } from './AgentChatProjects';
@@ -1203,37 +1202,34 @@ function Composer() {
         }
         onRemoveAttachment={actions.removeAttachment}
         actionLeading={
-          <div className='flex min-w-0 items-center gap-2'>
-            <AgentChatAccessMode />
-            <AiModelSelect
-              value={state.selectedModelId}
-              onChange={(to) => {
-                if (to === state.selectedModelId) return;
-                const hasHistory =
-                  meta.hasConversationHistory ?? state.turns.length > 0;
-                if (
-                  meta.sessionId &&
-                  hasHistory &&
-                  modelSwitchNeedsHandoff(sessionModelId, to)
-                ) {
-                  setPendingModel({
-                    sessionId: meta.sessionId,
-                    from: sessionModelId,
-                    to,
-                    previousSelection: state.selectedModelId,
-                  });
-                } else {
-                  setPendingModel(null);
-                  actions.selectModel(to);
-                }
-              }}
-              models={state.models}
-              allowedModelIds={state.allowedModelIds}
-              diagnostics={state.diagnostics}
-              status={state.modelCatalogStatus}
-              disabled={state.modelLocked}
-            />
-          </div>
+          <AiModelSelect
+            value={state.selectedModelId}
+            onChange={(to) => {
+              if (to === state.selectedModelId) return;
+              const hasHistory =
+                meta.hasConversationHistory ?? state.turns.length > 0;
+              if (
+                meta.sessionId &&
+                hasHistory &&
+                modelSwitchNeedsHandoff(sessionModelId, to)
+              ) {
+                setPendingModel({
+                  sessionId: meta.sessionId,
+                  from: sessionModelId,
+                  to,
+                  previousSelection: state.selectedModelId,
+                });
+              } else {
+                setPendingModel(null);
+                actions.selectModel(to);
+              }
+            }}
+            models={state.models}
+            allowedModelIds={state.allowedModelIds}
+            diagnostics={state.diagnostics}
+            status={state.modelCatalogStatus}
+            disabled={state.modelLocked}
+          />
         }
         surface='chat'
         placeholder='What do you want to create?'

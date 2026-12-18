@@ -10,12 +10,13 @@ import {
 } from '@repo/api-contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createAgentAccessModeStorage } from '@/features/agent/application/agentAccessModeStorage';
 import { createAgentSessionService } from '@/features/agent/application/agentSessionService';
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
 import { createLocalAgentClient } from '@/features/agent/local/localAgentClient';
 import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useDeviceAgentPreferences } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
+import { appShellStorage } from '@/shared/app-shell/storage/appShellStorage';
 
 const readCatalog = vi.fn<(signal?: AbortSignal) => Promise<AgentCatalog>>();
 vi.mock('@/platform/clientHostRegistry', async (importOriginal) => ({
@@ -43,7 +44,7 @@ const catalog: AgentCatalog = {
       displayName: 'Gemini',
       tier: 'popular',
       signIn: 'signed-in',
-      accessModes: ['ask', 'accept-edits', 'full-access'],
+      accessModes: ['ask', 'approve-for-me', 'full-access'],
     },
   ],
 };
@@ -60,7 +61,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  useDeviceAgentPreferences.setState({ disabledAgents: [] });
+  vi.unstubAllGlobals();
+});
 
 const documentId = 'doc-1';
 const message = {
@@ -133,13 +137,35 @@ function setup({
     }),
     uploadBaseUrl: '',
   });
-  const storage = createAgentAccessModeStorage('account-a');
   const sends = () =>
     fetch.mock.calls.flatMap(([request]) =>
       request.url.endsWith('/sendMessage') ? [request] : [],
     );
-  return { service, storage, sends };
+  return { service, sends };
 }
+
+it('blocks new chats and sends to a disabled device agent until it is enabled', async () => {
+  const { service, sends } = setup();
+  service.queries.client.setQueryData(agentQueryKeys.catalog(), catalog);
+  try {
+    const { sessionId } = await service.createSession({ documentId, model });
+    useDeviceAgentPreferences.getState().setDisabled('acp:gemini', true);
+    await expect(service.createSession({ documentId, model })).rejects.toThrow(
+      'DEVICE_AGENT_DISABLED',
+    );
+    await expect(
+      service.sendMessage({ ...message, sessionId }),
+    ).rejects.toThrow('DEVICE_AGENT_DISABLED');
+    expect(sends()).toHaveLength(0);
+    useDeviceAgentPreferences.getState().setDisabled('acp:gemini', false);
+    await expect(
+      service.sendMessage({ ...message, sessionId }),
+    ).resolves.toEqual({ turnId: 'turn-1' });
+    expect(sends()).toHaveLength(1);
+  } finally {
+    service.dispose();
+  }
+});
 
 it.each([
   { route: 'local helper', onDevice: true, selectedModel: model },
@@ -148,10 +174,8 @@ it.each([
 ])(
   'sends the strict turn body and scopes the access mode header to the local link ($route)',
   async ({ onDevice, selectedModel }) => {
-    const { service, storage, sends } = setup({ onDevice, selectedModel });
+    const { service, sends } = setup({ onDevice, selectedModel });
     service.queries.client.setQueryData(agentQueryKeys.catalog(), catalog);
-    storage.save('draft:doc-1', 'ask');
-    if (!onDevice) storage.save('session-1', 'ask');
     try {
       await service.createSession({
         documentId,
@@ -164,11 +188,9 @@ it.each([
       await expect(service.sendMessage(input)).resolves.toEqual({
         turnId: 'turn-1',
       });
-      expect(storage.read('draft:doc-1')).toBe(onDevice ? null : 'ask');
-
       const request = sends()[0];
       expect(request?.headers.get('x-crystal-agent-access')).toBe(
-        onDevice ? 'ask' : null,
+        onDevice ? 'approve-for-me' : null,
       );
       const expected = {
         sessionId: input.sessionId,
@@ -185,42 +207,61 @@ it.each([
   },
 );
 
-it('sends the saved Ask header when the device catalog request rejects', async () => {
-  const { service, storage, sends } = setup();
+it('omits the access header when discovery cannot establish support', async () => {
+  const { service, sends } = setup();
   readCatalog.mockRejectedValue(new Error('Catalog unavailable'));
-  storage.save('session-1', 'ask');
   try {
     await service.createSession({ documentId, model });
     await expect(
       service.sendMessage({ ...message, sessionId: 'session-1' }),
     ).resolves.toEqual({ turnId: 'turn-1' });
     expect(readCatalog).toHaveBeenCalledOnce();
-    expect(sends()[0]?.headers.get('x-crystal-agent-access')).toBe('ask');
+    expect(sends()[0]?.headers.get('x-crystal-agent-access')).toBeNull();
   } finally {
     service.dispose();
   }
 });
 
-it('keeps sending Ask when a newly created chat fails its first send and the draft is retried', async () => {
+it('uses Full access automatically and preserves the previous stored preference', async () => {
+  const { service, sends } = setup();
+  const refreshed: AgentCatalog = {
+    ...catalog,
+    agents: [{ ...catalog.agents[0]!, accessModes: ['full-access'] }],
+  };
+  const storedModeKey = 'agent-access-mode:["account-a","session-1"]';
+  appShellStorage.set(storedModeKey, 'ask');
+  service.queries.client.setQueryData(agentQueryKeys.catalog(), refreshed);
+  try {
+    await service.createSession({ documentId, model });
+    await service.sendMessage({ ...message, sessionId: 'session-1' });
+    expect(sends()[0]?.headers.get('x-crystal-agent-access')).toBe('full-access');
+    expect(appShellStorage.get(storedModeKey, null)).toBe('ask');
+  } finally {
+    service.dispose();
+  }
+});
+
+it('recomputes the automatic mode when the first send is retried', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: documentId });
   setCurrentDoc(doc);
-  const { service, storage, sends } = setup({ failFirstSend: true });
-  storage.save('draft:doc-1', 'ask');
+  const { service, sends } = setup({ failFirstSend: true });
   service.queries.client.setQueryData(agentQueryKeys.catalog(), catalog);
   try {
     const input = { ...message, model };
     await expect(startAgentChat(service, input)).rejects.toThrow(
       'First send failed',
     );
+    service.queries.client.setQueryData(agentQueryKeys.catalog(), {
+      ...catalog,
+      agents: [{ ...catalog.agents[0]!, accessModes: ['ask', 'full-access'] }],
+    } satisfies AgentCatalog);
     await expect(startAgentChat(service, input)).resolves.toEqual({
       sessionId: 'session-2',
       turnId: 'turn-1',
     });
     expect(
       sends().map((request) => request.headers.get('x-crystal-agent-access')),
-    ).toEqual(['ask', 'ask']);
-    expect(storage.read('draft:doc-1')).toBeNull();
-    expect(storage.read('session-2')).toBe('ask');
+    ).toEqual(['approve-for-me', 'full-access']);
   } finally {
     service.dispose();
     setCurrentDoc(null);

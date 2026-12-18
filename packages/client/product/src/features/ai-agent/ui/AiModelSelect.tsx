@@ -35,7 +35,6 @@ function providerGroup(
   if (state.kind === 'ready')
     return {
       label,
-      ...(provider.note ? { note: provider.note } : {}),
       options: provider.models.map(toOption),
     };
   if (state.kind === 'unavailable')

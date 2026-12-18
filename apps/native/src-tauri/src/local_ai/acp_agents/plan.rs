@@ -1,7 +1,9 @@
 //! An install plan the helper relays from the ACP registry. Every value is untrusted:
 //! the identifiers are validated newtypes that can only be built by `parse`.
 use crate::local_ai::provider_tools::releases::{valid_hash, MetadataSource};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 const INVALID: &str = "LOCAL_AI_AGENT_PLAN_INVALID";
@@ -10,6 +12,7 @@ const MAX_ARCHIVE: usize = 2048;
 const MAX_CMD: usize = 1024;
 const MAX_PACKAGE: usize = 214;
 const MAX_RELEASE_JSON: usize = 1024 * 1024;
+const MAX_REGISTRY_LAUNCH: usize = 8 * 1024;
 
 fn invalid<T>() -> Result<T, String> {
     Err(INVALID.into())
@@ -119,6 +122,28 @@ impl RelativeCmd {
     }
 }
 
+/// Arguments and environment supplied by the registry for one distribution version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistryLaunch {
+    args: Vec<String>,
+    env: BTreeMap<String, String>,
+}
+
+impl RegistryLaunch {
+    pub(super) fn validate(self) -> Result<Self, String> {
+        if self.args.iter().any(|arg| arg.contains('\0'))
+            || self.env.iter().any(|(key, value)| {
+                key.is_empty() || key.contains(['=', '\0']) || value.contains('\0')
+            })
+            || serde_json::to_vec(&self).map_err(|_| INVALID)?.len() > MAX_REGISTRY_LAUNCH
+        {
+            return invalid();
+        }
+        Ok(self)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
     User {
@@ -132,11 +157,13 @@ pub enum Plan {
         archive: url::Url,
         sha256: Option<String>,
         cmd: RelativeCmd,
+        registry_launch: Option<RegistryLaunch>,
     },
     Npm {
         agent: AgentId,
         version: Version,
         package: PackageName,
+        registry_launch: Option<RegistryLaunch>,
     },
 }
 
@@ -183,6 +210,16 @@ fn archive_url(value: &str) -> Result<url::Url, String> {
 pub fn parse(value: &Value) -> Result<Plan, String> {
     let object = value.as_object().ok_or(INVALID)?;
     let agent = AgentId::new(text(object, "agentId")?)?;
+    let registry_launch = || {
+        object
+            .get("registryLaunch")
+            .map(|launch| {
+                RegistryLaunch::deserialize(launch)
+                    .map_err(|_| INVALID)?
+                    .validate()
+            })
+            .transpose()
+    };
     match text(object, "source")? {
         "user" => {
             only_keys(object, &["source", "agentId", "path", "version"])?;
@@ -202,7 +239,15 @@ pub fn parse(value: &Value) -> Result<Plan, String> {
         "binary" => {
             only_keys(
                 object,
-                &["source", "agentId", "version", "archive", "sha256", "cmd"],
+                &[
+                    "source",
+                    "agentId",
+                    "version",
+                    "archive",
+                    "sha256",
+                    "cmd",
+                    "registryLaunch",
+                ],
             )?;
             let sha256 = optional(object, "sha256")?
                 .map(|hash| {
@@ -220,14 +265,19 @@ pub fn parse(value: &Value) -> Result<Plan, String> {
                 archive: archive_url(text(object, "archive")?)?,
                 sha256,
                 cmd: RelativeCmd::new(text(object, "cmd")?)?,
+                registry_launch: registry_launch()?,
             })
         }
         "npm" => {
-            only_keys(object, &["source", "agentId", "version", "package"])?;
+            only_keys(
+                object,
+                &["source", "agentId", "version", "package", "registryLaunch"],
+            )?;
             Ok(Plan::Npm {
                 agent,
                 version: Version::new(text(object, "version")?)?,
                 package: PackageName::new(text(object, "package")?)?,
+                registry_launch: registry_launch()?,
             })
         }
         _ => invalid(),
@@ -369,6 +419,8 @@ mod tests {
             plan
         };
         let bad = [
+            binary(json!({"registryLaunch":{"args":["a\u{0}b"],"env":{}}})),
+            binary(json!({"registryLaunch":{"args":[],"env":{"BAD=KEY":"value"}}})),
             binary(json!({"archive":"http://example.com/a.tgz"})),
             binary(json!({"archive":"https://user:pw@example.com/a.tgz"})),
             binary(json!({"archive":"https://example.com:8443/a.tgz"})),

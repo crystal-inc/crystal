@@ -11,19 +11,25 @@ const connectAgent = vi.fn();
 const connectProvider = vi.fn();
 const agentCatalog = vi.fn(async () => catalog);
 let catalog: AgentCatalog;
+const localAi = () => ({ agentCatalog, connectAgent, connectProvider });
 
 vi.mock('@/platform', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/platform')>();
   return {
     ...original,
-    getClientHost: () => ({
-      ...original.getClientHost(),
-      localAi: {
-        agentCatalog,
-        connectAgent,
-        connectProvider,
-      },
-    }),
+    getClientHost: () => ({ ...original.getClientHost(), localAi: localAi() }),
+  };
+});
+
+vi.mock('@/platform/clientHostRegistry', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('@/platform/clientHostRegistry')>();
+  return {
+    ...original,
+    getOptionalClientHost: () => {
+      const host = original.getOptionalClientHost();
+      return host ? { ...host, localAi: localAi() } : null;
+    },
   };
 });
 
@@ -187,7 +193,7 @@ it('updates the empty local group for each diagnostic while the hosted model sta
   expect(onChange).not.toHaveBeenCalled();
 });
 
-it('names local engines and their sign-in while preserving distinct model variants', async () => {
+it('lists distinct model variants directly under their provider headings', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   await renderPicker(
@@ -219,11 +225,13 @@ it('names local engines and their sign-in while preserving distinct model varian
   );
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
   const list = within(screen.getByRole('listbox'));
-  expect(list.getByText('Claude')).toBeTruthy();
-  expect(list.getByText('Codex')).toBeTruthy();
-  expect(list.getByText('via your Claude Code sign-in')).toBeTruthy();
-  expect(list.getByText('via your Codex sign-in')).toBeTruthy();
-  expect(list.getByRole('option', { name: 'Claude Sonnet' })).toBeTruthy();
+  expect(list.queryAllByText(/via your .* sign-in/)).toHaveLength(0);
+  expect(list.getByText('Claude').nextElementSibling).toBe(
+    list.getByRole('option', { name: 'Claude Sonnet' }),
+  );
+  expect(list.getByText('Codex').nextElementSibling).toBe(
+    list.getByRole('option', { name: 'GPT-6.1 Sol' }),
+  );
   await user.click(list.getByRole('option', { name: 'Claude Opus' }));
   expect(onChange).toHaveBeenCalledWith('device:claude-code-cli:opus');
 });
@@ -530,8 +538,7 @@ it('marks the trigger and keeps the menu usable when the conversation model cann
       ]}
     />,
   );
-  await catalogLoaded();
-  expect(dot(trigger())).not.toBeNull();
+  await waitFor(() => expect(dot(trigger())).not.toBeNull());
   expect(trigger().getAttribute('aria-disabled')).toBeNull();
   await user.click(trigger());
   expect(screen.getByRole('listbox')).toBeTruthy();
@@ -702,8 +709,7 @@ it.each([
         models={list as unknown as AgentModelSummary[]}
       />,
     );
-    await catalogLoaded();
-    expect(dot(trigger())).not.toBeNull();
+    await waitFor(() => expect(dot(trigger())).not.toBeNull());
     await user.click(trigger());
     const menu = within(screen.getByRole('listbox'));
     // The group's own note line, right under its heading, as a device agent's reason is.

@@ -44,7 +44,7 @@ export const AgentCatalogEntrySchema = z
       .max(AGENT_CATALOG_LIMITS.iconUrl)
       .url()
       .optional(),
-    /** ACP: the binding's source. Absent: not installed. */
+    /** Installation source for agents on this device. Older helpers can omit it for native agents. */
     installed: z.enum(['crystal', 'user']).optional(),
     /** ACP agents with a binding only. */
     signIn: z.enum(['signed-in', 'not-signed-in', 'checking', 'failed']).optional(),
@@ -72,7 +72,7 @@ export const AgentCatalogEntrySchema = z
       )
       .max(AGENT_CATALOG_LIMITS.signInMethods)
       .optional(),
-    /** The agent's own access modes. Absent: the agent has no access button. */
+    /** Access modes available through the agent or through ACP permission requests. */
     accessModes: z.array(AgentAccessModeSchema).min(1).max(4).optional(),
     defaultAccessMode: AgentAccessModeSchema.optional(),
   })

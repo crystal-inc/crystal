@@ -5,7 +5,6 @@ import type { PickerProviderView, SignedOutFix } from './modelPicker';
 import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
-  AgentAccessMode,
   AgentApprovalAnswer,
   AgentAvailabilityDiagnostic,
   AgentId,
@@ -293,6 +292,8 @@ const KNOWN_FAILURES: Readonly<Record<string, string>> = {
   LOCAL_AI_LOGIN_REQUIRED: 'Sign in again to use local AI.',
   LOCAL_AI_SESSION_CHANGED: 'The session changed during the response.',
   AI_EXECUTION_UNAVAILABLE: 'AI is not available in this editor.',
+  DEVICE_AGENT_DISABLED:
+    'This agent is disabled. Choose another model or enable it in Settings.',
   // The on-device agent (local documents), by the helper's own codes.
   LOCAL_AGENT_UNAVAILABLE: AVAILABILITY_MESSAGES['agent.device-disconnected'],
   LOCAL_AGENT_UNAUTHORIZED: AVAILABILITY_MESSAGES['agent.device-disconnected'],
@@ -467,19 +468,6 @@ export function agentRequestRowLabel(
     kind
   ];
   return subject ? `${label} · ${subject}` : label;
-}
-
-export const AGENT_ACCESS_MODE_LABELS: Readonly<
-  Record<AgentAccessMode, string>
-> = {
-  ask: 'Ask for approval',
-  'accept-edits': 'Accept edits',
-  'approve-for-me': 'Approve for me',
-  'full-access': 'Full access',
-};
-
-export function agentAccessModeTooltip(mode: AgentAccessMode): string {
-  return `Agent access: ${AGENT_ACCESS_MODE_LABELS[mode]}`;
 }
 
 export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<
