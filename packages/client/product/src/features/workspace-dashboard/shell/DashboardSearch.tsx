@@ -55,7 +55,7 @@ export function DashboardSearch({ onClose }: { onClose(): void }) {
       surface='bare'
       style={SURFACE_STYLE}
       className='w-[min(520px,calc(100vw-32px))] overflow-hidden'
-      backdropClassName='bg-transparent items-start pt-[14vh]'
+      backdropClassName='items-start pt-[14vh]'
     >
       <SearchBody onClose={onClose} />
     </Dialog>

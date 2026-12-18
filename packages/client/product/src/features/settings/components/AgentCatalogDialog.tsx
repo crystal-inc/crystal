@@ -10,7 +10,6 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import {
   DashboardDialog,
   DASHBOARD_FIELD_CLASS,
-  DASHBOARD_DIALOG_BACKDROP_CLASS,
 } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 
@@ -80,7 +79,6 @@ export function AgentCatalogDialog({
 
   return (
     <DashboardDialog
-      backdropClassName={DASHBOARD_DIALOG_BACKDROP_CLASS}
       title={title}
       onClose={onClose}
       className={cn('max-h-[min(640px,calc(100dvh-32px))]', className)}
