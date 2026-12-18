@@ -154,6 +154,8 @@ it('shows newly observed external clients in the existing list without adding ca
   deviceHost([
     { name: 'codex-cli', title: 'Codex' },
     { name: 'codex-mcp-client', title: 'Codex' },
+    { name: 'windsurf-client', title: 'Windsurf' },
+    { name: 'gemini-cli-mcp-client', title: 'Gemini CLI' },
     { name: 'claude-code', title: 'Claude Code' },
     { name: 'not-codex', title: 'Codex' },
     {
@@ -175,6 +177,8 @@ it('shows newly observed external clients in the existing list without adding ca
       .parentElement?.querySelector('p'),
   ).toBeNull();
   expect(apps.getAllByRole('heading', { name: 'Codex' })).toHaveLength(2);
+  expect(apps.getAllByRole('heading', { name: 'Windsurf' })).toHaveLength(1);
+  expect(apps.getByRole('heading', { name: 'Gemini CLI' })).toBeTruthy();
   expect(apps.getByRole('heading', { name: 'Claude Code' })).toBeTruthy();
   expect(apps.queryByRole('button', { name: 'Manage Claude Code' })).toBeNull();
   expect(apps.queryByRole('button', { name: 'Manage Example' })).toBeNull();
