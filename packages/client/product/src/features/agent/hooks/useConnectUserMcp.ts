@@ -1,14 +1,8 @@
 import { useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { getClientHost } from '@/platform';
-import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
-import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
-import { agentQueryKeys } from '../queries/queryKeys';
 
-export function useConnectUserMcp() {
-  const service = useOptionalAgentSessionService();
-  const client = useQueryClient(service?.queries.client);
+export function useConnectUserMcp(onSettled: () => void) {
   const active = useRef<AbortController | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
@@ -43,10 +37,7 @@ export function useConnectUserMcp() {
         return next;
       });
     }
-    void invalidateQueriesIncludingInFlight(
-      client,
-      agentQueryKeys.userMcpServers(),
-    );
+    onSettled();
   }
 
   return { connect, pendingId, failedIds };

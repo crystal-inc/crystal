@@ -1,12 +1,6 @@
 import type { UserMcpServerStatus } from '@repo/api-contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
-import { useConnectUserMcp } from '@/features/agent/hooks/useConnectUserMcp';
-import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { useUserMcpServers } from '@/features/agent/queries/useUserMcpServers';
-import { getClientHost } from '@/platform';
-import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 import { MCP_CONNECTION_STATUS } from './components/mcpConnectionStatus';
 
 const connectionLabels = {
@@ -30,62 +24,21 @@ async function copyServerName(name: string) {
 }
 
 export function useMcpServerSettings() {
-  const { data } = useUserMcpServers();
-  const { connect, pendingId, failedIds } = useConnectUserMcp();
-  const host = getClientHost().localAi;
-  const service = useOptionalAgentSessionService();
-  const client = useQueryClient(service?.queries.client);
-  const preferencesKey = agentQueryKeys.userMcpPreferences();
-  const { data: preferences } = useQuery(
-    {
-      queryKey: preferencesKey,
-      queryFn: () => host?.userMcpPreferences?.() ?? { disabledIds: [] },
-      enabled: !!host?.userMcpPreferences,
-      retry: false,
-    },
-    client,
-  );
-  const preference = useMutation(
-    {
-      onMutate: () => client.cancelQueries({ queryKey: preferencesKey }),
-      mutationFn: async (change: { serverId: string; enabled: boolean }) => {
-        if (!host?.userMcpPreferences)
-          throw new Error('MCP preferences unavailable');
-        return host.userMcpPreferences(change);
-      },
-      onSuccess(next) {
-        client.setQueryData(preferencesKey, next);
-        void invalidateQueriesIncludingInFlight(
-          client,
-          agentQueryKeys.userMcpServers(),
-        );
-      },
-      onError() {
-        notify('Couldn’t update the MCP server.', { severity: 'error' });
-      },
-    },
-    client,
-  );
-  const serverKey = agentQueryKeys.userMcpServers();
-  const refreshStatus = useMutation(
-    {
-      mutationFn: async () => {
-        if (!host?.userMcpServers) throw new Error('MCP status unavailable');
-        await client.cancelQueries({ queryKey: serverKey });
-        return host.userMcpServers(undefined, true);
-      },
-      onSuccess: (list) => client.setQueryData(serverKey, list),
-      onError: () =>
-        notify('Couldn’t refresh MCP server status.', { severity: 'error' }),
-    },
-    client,
-  );
+  const {
+    servers,
+    canConnect,
+    connect,
+    pendingId,
+    failedIds,
+    preferences,
+    preference,
+    refreshStatus,
+  } = useUserMcpServers();
   const refresh = {
     label: 'Refresh status',
     onSelect: () => refreshStatus.mutate(),
   };
 
-  const servers = data?.servers ?? [];
   return servers.map(
     ({ id, name, transport, host: address, state, provider }) => {
       const pending = pendingId === id;
@@ -111,7 +64,7 @@ export function useMcpServerSettings() {
           ? 'Sign in again to reconnect this MCP server.'
           : 'This MCP server requires sign-in.';
       const connectionAction =
-        remote && state !== 'unavailable' && host?.connectUserMcp
+        remote && state !== 'unavailable' && canConnect
           ? { label: connectionLabels[state], onSelect: () => void connect(id) }
           : undefined;
       return {
