@@ -14,7 +14,11 @@ import {
   type CacheSlot,
   rasterHeaderSize,
 } from '@repo/shared';
-import { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from '../capture-limits';
+import {
+  capturedResourceByteLimit,
+  DEFAULT_CAPTURE_LIMITS,
+  type CaptureLimits,
+} from '../capture-limits';
 import { fetchAssetInPage } from '../in-page/fetch-asset';
 import { listProtectedStyleSheetUrls } from '../in-page/list-protected-style-sheets';
 import { extractCssImportUrls } from '../resources/css-import-urls';
@@ -251,7 +255,7 @@ export function createWebViewCaptureHost(
     try {
       const dataUrl = await evaluate(fetchAssetInPage, {
         url,
-        cap: limits.maxSingleResourceBytes,
+        cap: capturedResourceByteLimit(limits, kind),
         timeout: Math.max(1, Math.floor(limits.maxEvaluateMs / 2)),
       });
       return typeof dataUrl === 'string' && acceptsKind(dataUrl, kind)
@@ -496,7 +500,8 @@ export function createWebViewCaptureHost(
           continue; // A malformed body is one missing sheet, not a failed capture.
         }
         // Like the server: a sheet past the budget is skipped, and smaller ones still fit.
-        if (total + bytes.byteLength > limits.maxTotalAssetBytes) continue;
+        if (total + bytes.byteLength > limits.maxRetainedResourceBytes)
+          continue;
         total += bytes.byteLength;
         sheets.push({ url, text });
         for (const href of extractCssImportUrls(text, MAX_STYLESHEETS)) {

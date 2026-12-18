@@ -29,7 +29,11 @@ import {
 } from '@repo/engine/nodes';
 import { getWorldTransform } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { HeldAction, WorkspaceDoc } from '../design-document/WorkspaceDoc';
+import type {
+  HeldAction,
+  WorkspaceDoc,
+  WorkspaceFontResource,
+} from '../design-document/WorkspaceDoc';
 import { addNodesOutsideHistory } from '../operations/addNodesOutsideHistory';
 import {
   insertNodeForestInSlices,
@@ -40,6 +44,7 @@ import {
   removeOwnedNodes,
 } from '../operations/removeOwnedNodes';
 import { runStepsInSlices } from '../operations/writeInSlices';
+import { prepareSourceFonts } from '../resources/prepareSourceFonts';
 import { SourceImportValidationError } from './finalizeSourceImport';
 
 /** The place an import holds before its content is known. */
@@ -131,6 +136,7 @@ function placeholderNode(frame: PlaceholderFrame): BaseNode {
 async function registerResourcesInSlices(
   doc: WorkspaceDoc,
   ir: SourceImportIR,
+  fonts: readonly WorkspaceFontResource[],
   action: HeldAction,
   slices: ForestInsertSlices,
   turn: () => Promise<void>,
@@ -138,7 +144,7 @@ async function registerResourcesInSlices(
   const pending: (() => void)[] = [];
   for (const [id, bytes] of ir.assets)
     if (!doc.hasImage(id)) pending.push(() => doc.addImage(id, bytes));
-  for (const font of ir.fonts ?? []) pending.push(() => doc.addFont(font));
+  for (const font of fonts) pending.push(() => doc.addFont(font));
   let next = 0;
   while (next < pending.length) {
     const started = performance.now();
@@ -282,11 +288,19 @@ export async function beginPlaceholderImport(
       throw new SourceImportValidationError(validation.problems);
     const irPage = ir.pages[0];
     if (!irPage) return;
+    const fonts = await prepareSourceFonts(ir.fonts ?? []);
     await turnOf(slices)();
     // The registry checks every image's bytes against its key: a large
     // import's images take longer than a frame, so they go in slices too,
     // all before any content refers to them.
-    await registerResourcesInSlices(doc, ir, action, slices, turnOf(slices));
+    await registerResourcesInSlices(
+      doc,
+      ir,
+      fonts,
+      action,
+      slices,
+      turnOf(slices),
+    );
 
     const { nodes } = importedPageNodes(irPage);
     const byId = new Map(nodes.map((node) => [node.id, node]));
