@@ -922,6 +922,9 @@
    surface that shows it maps them onto its colours. */
 .onboarding-surface {
   --agent-setup-surface: var(--onboarding-surface);
+  --agent-setup-border-subtle: var(--onboarding-border-subtle);
+  --agent-setup-inverse: var(--onboarding-inverse);
+  --agent-setup-on-inverse: var(--onboarding-on-inverse);
   --agent-setup-chip: var(--onboarding-chip);
   --agent-setup-text: var(--onboarding-text);
   --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
@@ -930,6 +933,9 @@
 }
 .agent-setup-dashboard {
   --agent-setup-surface: var(--dashboard-surface);
+  --agent-setup-border-subtle: var(--dashboard-border-subtle);
+  --agent-setup-inverse: var(--dashboard-inverse);
+  --agent-setup-on-inverse: var(--dashboard-on-inverse);
   --agent-setup-chip: var(--dashboard-well);
   --agent-setup-text: var(--dashboard-text);
   --agent-setup-text-tertiary: var(--dashboard-text-tertiary);

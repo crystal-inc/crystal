@@ -13,12 +13,13 @@ import {
   ClientMark,
   CLIENTS,
   isManualClient,
-  MANUAL,
+  manualApp,
   POPULAR_CLIENTS,
 } from '@/features/agent-apps/agentApps';
 import {
   ManualInstructions,
-  ManualInstructionPanel,
+  MANUAL_SETUP_WIDTH,
+  type ManualPanel,
 } from '@/features/agent-apps/ManualInstructionsPanel';
 import {
   manualInstruction,
@@ -42,7 +43,6 @@ import { AddAgentsButton } from './components/AddAgentsButton';
 import { AgentCatalogDialog } from './components/AgentCatalogDialog';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
-type ManualPanel = { name: string; instruction: ManualInstruction };
 const TITLE = 'External MCP agents';
 const ROW_CLASS = 'border-b border-[var(--dashboard-border-subtle)]';
 
@@ -181,9 +181,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
             : undefined
         }
         onManual={
-          instruction
-            ? () => openManual({ name: CLIENTS[client].name, instruction })
-            : undefined
+          instruction ? () => openManual({ client, instruction }) : undefined
         }
         onRefresh={() => {
           if (operationError?.client === app.client) setOperationError(null);
@@ -280,14 +278,14 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
           footer={
             <AgentSettingsRow
               mark={<ClientMark client='other' />}
-              name={MANUAL.other.name}
+              name={manualApp('other').name}
               description='Configure Crystal in your app'
               action={{
                 label: 'Set up manually',
                 onClick: () => {
                   if (search.data)
                     openManual({
-                      name: MANUAL.other.name,
+                      client: 'other',
                       instruction: manualInstruction(
                         'other',
                         search.data.entry,
@@ -307,26 +305,15 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
           closeOnOutsideClick
           surface='bare'
           ariaLabel='Set up manually'
-          className='dashboard-surface agent-setup-dashboard w-[400px] max-w-[calc(100vw-32px)]'
+          className={`dashboard-surface agent-setup-dashboard ${MANUAL_SETUP_WIDTH}`}
           onClose={closeManual}
           returnFocus={manual.returnFocus}
         >
-          {manual.panel === null ? (
-            <ManualInstructions
-              onClose={closeManual}
-              entry={search.data.entry}
-              initial={
-                found
-                  .filter(({ installed }) => installed)
-                  .map(({ client }) => client)
-                  .find(isManualClient) ?? 'claude-code'
-              }
-            />
-          ) : (
-            <div className='max-h-[calc(100dvh-32px)] overflow-y-auto rounded-[8px] bg-[var(--agent-setup-surface)] p-3 shadow-[var(--agent-setup-shadow)]'>
-              <ManualInstructionPanel {...manual.panel} onClose={closeManual} />
-            </div>
-          )}
+          <ManualInstructions
+            entry={search.data.entry}
+            panel={manual.panel}
+            onClose={closeManual}
+          />
         </Dialog>
       ) : null}
     </SettingsSubsection>

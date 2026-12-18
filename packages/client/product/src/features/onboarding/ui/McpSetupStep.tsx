@@ -10,13 +10,11 @@ import {
 import { Check } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { alsoIn, ClientMark, CLIENTS } from '@/features/agent-apps/agentApps';
 import {
-  alsoIn,
-  ClientMark,
-  CLIENTS,
-  isManualClient,
-} from '@/features/agent-apps/agentApps';
-import { ManualInstructions } from '@/features/agent-apps/ManualInstructionsPanel';
+  ManualInstructions,
+  MANUAL_SETUP_WIDTH,
+} from '@/features/agent-apps/ManualInstructionsPanel';
 import { mcpSetupProblem } from '@/features/agent-apps/mcpSetupProblem';
 import { useAgentApps } from '@/features/agent-apps/queries/useDeviceAgentSetup';
 import { ConnectionStatusIcon } from '@/shared/components/ConnectionStatusIcon';
@@ -103,18 +101,14 @@ export function McpSetupStep({
 
   if (phase === 'manual' && search.data)
     return (
-      <>
+      <div
+        className={cn(MANUAL_SETUP_WIDTH, 'flex flex-col items-center gap-8')}
+      >
         <OnboardingStepHeader
           title='Add Crystal yourself'
           description='One line in Terminal, or the config entry for any other app.'
         />
-        <ManualInstructions
-          entry={search.data.entry}
-          initial={
-            found.map((status) => status.client).find(isManualClient) ??
-            'claude-code'
-          }
-        />
+        <ManualInstructions entry={search.data.entry} />
         <StepError error={error} />
         <div className='flex w-full flex-col gap-6'>
           <OnboardingPrimaryButton
@@ -130,7 +124,7 @@ export function McpSetupStep({
             onClick={() => setPhase(results ? 'added' : 'choose')}
           />
         </div>
-      </>
+      </div>
     );
 
   return (

@@ -107,19 +107,11 @@ export const CLIENTS: Readonly<Record<McpSetupClient, ClientPresentation>> = {
   stakpak: { name: 'Stakpak', detail: 'Terminal agent', mark: Command },
 };
 
-/** The manual setup's tabs: the most used apps, then any other app. */
-export const MANUAL: Readonly<
-  Record<ManualClient, Pick<ClientPresentation, 'name' | 'mark'>>
-> = {
-  'claude-code': CLIENTS['claude-code'],
-  codex: CLIENTS.codex,
-  cursor: CLIENTS.cursor,
-  vscode: CLIENTS.vscode,
-  gemini: CLIENTS.gemini,
-  antigravity: CLIENTS.antigravity,
-  copilot: CLIENTS.copilot,
-  other: { name: 'Other', mark: Puzzle },
-};
+const otherApp = { name: 'Other', mark: Puzzle };
+
+export function manualApp(client: McpSetupClient | 'other') {
+  return client === 'other' ? otherApp : CLIENTS[client];
+}
 
 export const isManualClient = (
   client: McpSetupClient,
@@ -157,7 +149,7 @@ export function ClientMark({
 }: {
   readonly client: McpSetupClient | 'other';
 }) {
-  const { mark: Mark } = client === 'other' ? MANUAL.other : CLIENTS[client];
+  const { mark: Mark } = manualApp(client);
   // The app's own logo where there is one; the icon stands in for the rest.
   const brand = client === 'other' ? undefined : AGENT_APP_MARKS[client];
   const picture = client === 'other' ? undefined : AGENT_APP_PICTURES[client];

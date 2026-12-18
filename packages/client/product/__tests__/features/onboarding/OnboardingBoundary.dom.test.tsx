@@ -915,7 +915,7 @@ describe('device agent setup', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Set up manually' }, SEARCH),
     );
-    expect(await screen.findByRole('tab', { name: 'Other' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Other' })).toBeTruthy();
   });
 
   it('skipping the questions goes on to the device’s setup, and the answers are saved at its end', async () => {
@@ -962,27 +962,27 @@ describe('device agent setup', () => {
     expect(
       await screen.findByRole('heading', { name: 'Add Crystal yourself' }),
     ).toBeTruthy();
-    const command = () =>
-      screen.getByRole('tabpanel').querySelector('pre')!.textContent;
-    expect(command()).toBe(
+    expect(screen.getByRole('heading', { name: 'Choose an app' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Claude' })).toBeNull();
+    expect(screen.queryByText('Run in Terminal')).toBeNull();
+    const back = async () =>
+      user.click(screen.getByRole('button', { name: 'Back to apps' }));
+    await user.click(screen.getByRole('button', { name: 'Claude Code' }));
+    expect(screen.getByText(/^claude mcp add /).textContent).toBe(
       'claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp',
     );
-    await user.click(screen.getByRole('tab', { name: /Codex/ }));
-    expect(command()).toBe(
+    await back();
+    await user.click(screen.getByRole('button', { name: 'Codex' }));
+    expect(screen.getByText(/^codex mcp add /).textContent).toBe(
       'codex mcp add crystal --url http://127.0.0.1:23589/mcp',
     );
-    // Any app not listed: the common config entry.
-    await user.click(screen.getByRole('tab', { name: 'Other' }));
-    expect(JSON.parse(command()!)).toEqual({
+    await back();
+    await user.click(screen.getByRole('button', { name: 'Other' }));
+    expect(JSON.parse(screen.getByText(/mcpServers/).textContent!)).toEqual({
       mcpServers: {
         crystal: { type: 'http', url: 'http://127.0.0.1:23589/mcp' },
       },
     });
-    expect(screen.getByRole('tabpanel').querySelectorAll('pre')).toHaveLength(
-      1,
-    );
-    // Claude's desktop app takes no address in its settings: only the automatic setup reaches it.
-    expect(screen.queryByRole('tab', { name: /^Claude$/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() =>
       expect(
