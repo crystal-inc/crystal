@@ -126,13 +126,16 @@ it.each(['free', 'pro'] as const)(
     const network = vi.spyOn(globalThis, 'fetch');
     const calls: string[] = [];
     let sentIds: string[] = [];
-    const uploaded: Uint8Array[] = [];
-    let ticket = 0;
+    const uploaded = new Map<string, Uint8Array>();
+    const uploadIds = new Map<string, string>();
     fake.host.fetch.mockImplementation(async (request: Request) => {
       const path = new URL(request.url).pathname;
       calls.push(path);
       if (request.method === 'PUT') {
-        uploaded.push(new Uint8Array(await request.arrayBuffer()));
+        uploaded.set(
+          path.split('/').pop()!,
+          new Uint8Array(await request.arrayBuffer()),
+        );
         return new Response(null, { status: 204 });
       }
       const procedure = path.split('/').pop();
@@ -174,20 +177,27 @@ it.each(['free', 'pro'] as const)(
           { headers: { 'content-type': 'text/event-stream' } },
         );
       if (procedure === 'prepareAttachmentUpload') {
-        ticket++;
+        const {
+          json: { name },
+        } = (await request.json()) as { json: { name: string } };
+        const uploadId = `12345678-1234-4234-8234-${String(uploadIds.size + 1).padStart(12, '0')}`;
+        uploadIds.set(name, uploadId);
         return Response.json({
           json: {
-            uploadId: `12345678-1234-4234-8234-${String(ticket).padStart(12, '0')}`,
-            uploadUrl: `http://local-agent/rpc/local-agent/uploads/12345678-1234-4234-8234-${String(ticket).padStart(12, '0')}`,
+            uploadId,
+            uploadUrl: `http://local-agent/rpc/local-agent/uploads/${uploadId}`,
             maxBodyBytes: 10485760,
             creationWithUpload: false,
           },
         });
       }
-      if (procedure === 'completeAttachmentUpload')
+      if (procedure === 'completeAttachmentUpload') {
+        const {
+          json: { name },
+        } = (await request.json()) as { json: { name: string } };
         return Response.json({
           json: {
-            attachmentId: `stored-${ticket}`,
+            attachmentId: `stored-${name}`,
             kind: 'file',
             name: 'stored',
             mediaType: 'text/plain',
@@ -197,6 +207,7 @@ it.each(['free', 'pro'] as const)(
             height: null,
           },
         });
+      }
       if (procedure === 'attachUrl')
         return Response.json({
           json: {
@@ -219,7 +230,11 @@ it.each(['free', 'pro'] as const)(
           json: {
             name: 'picked.png',
             mediaType: 'image/png',
-            base64: btoa(String.fromCharCode(...uploaded[0]!)),
+            base64: btoa(
+              String.fromCharCode(
+                ...uploaded.get(uploadIds.get('picked.png')!)!,
+              ),
+            ),
           },
         });
       return Response.json({ json: { turnIds: [] } });
@@ -312,16 +327,21 @@ it.each(['free', 'pro'] as const)(
     await waitFor(() =>
       expect(calls.some((path) => path.endsWith('/sendMessage'))).toBe(true),
     );
-    expect(sentIds).toEqual(['stored-1', 'stored-2', 'stored-url']);
-    expect(uploaded.map((bytes) => [...bytes])).toEqual([
-      [...png],
-      [...new TextEncoder().encode('pasted text')],
+    expect([...sentIds].sort()).toEqual([
+      'stored-pasted.txt',
+      'stored-picked.png',
+      'stored-url',
+    ]);
+    expect(uploaded.size).toBe(2);
+    expect([...uploaded.get(uploadIds.get('picked.png')!)!]).toEqual([...png]);
+    expect([...uploaded.get(uploadIds.get('pasted.txt')!)!]).toEqual([
+      ...new TextEncoder().encode('pasted text'),
     ]);
     agent.openReader?.(documentId, 'local-session');
     expect(
       await agent.readAttachment({
         sessionId: 'local-session',
-        attachmentId: 'stored-1',
+        attachmentId: 'stored-picked.png',
       }),
     ).toMatchObject({
       mediaType: 'image/png',

@@ -20,6 +20,11 @@ export interface DomLayer {
   backgroundSize: string;
   backgroundPositionX?: string;
   backgroundPositionY?: string;
+  /** One no-repeat background with a known positioning box, relative to this layer. */
+  backgroundPlacement?: {
+    pixelRatio: number;
+    fragment?: WebImportLayerNode['rect'];
+  };
   backgroundColor: string;
   boxShadow: string;
   filter: string;
@@ -57,6 +62,8 @@ export interface DomLayer {
 
 export interface DomSnapshot {
   layers: DomLayer[];
+  /** When set, the layer array was retained in the page for bounded reads. */
+  layerJsonCharacters?: number;
   /** Document position of the capture root (`{0,0}` for a page); layer rects are relative to it. */
   origin: { x: number; y: number };
   /**
@@ -75,6 +82,8 @@ export interface DomSnapshotOptions {
   maxHeight: number;
   maxDepth: number;
   maxSnapshotBytes: number;
+  /** Limit on the layer JSON carried by the initial browser evaluation. */
+  layerChunkCharacters?: number;
   stateKey: string;
   /**
    * globalThis key holding the Element to capture; absent = document.body, or the document
@@ -97,6 +106,22 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   const elements: (Element | null)[] = [];
   const state = globalThis as unknown as Record<string, unknown>;
   state[options.stateKey] = elements;
+  const layerPayload = (): Pick<
+    DomSnapshot,
+    'layers' | 'layerJsonCharacters'
+  > => {
+    const chunk = options.layerChunkCharacters;
+    if (chunk !== undefined && snapshotBytes > chunk) {
+      const json = JSON.stringify(layers);
+      if (json.length > options.maxSnapshotBytes)
+        throw new Error('CRYSTAL_CAPTURE_SNAPSHOT_LIMIT');
+      if (json.length > chunk) {
+        state[`${options.stateKey}_layerJson`] = json;
+        return { layers: [], layerJsonCharacters: json.length };
+      }
+    }
+    return { layers };
+  };
   // The closure is serialized, so the attribute name is repeated as a literal here.
   const ignoreAttr = 'data-crystal-capture-ignore';
   const requested = options.rootKey ? state[options.rootKey] : undefined;
@@ -961,6 +986,66 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
     return -1;
   };
+  const backgroundPlacement = (
+    el: Element,
+    cs: CSSStyleDeclaration,
+    paintScale: number,
+  ): DomLayer['backgroundPlacement'] => {
+    if (
+      cs.backgroundImage === 'none' ||
+      cs.backgroundRepeat !== 'no-repeat' ||
+      cs.backgroundAttachment !== 'scroll' ||
+      cs.backgroundOrigin !== 'padding-box' ||
+      cs.backgroundClip !== 'border-box' ||
+      cs.backgroundBlendMode !== 'normal' ||
+      [
+        cs.borderTopWidth,
+        cs.borderRightWidth,
+        cs.borderBottomWidth,
+        cs.borderLeftWidth,
+      ].some((width) => px(width) !== 0) ||
+      [
+        cs.borderTopLeftRadius,
+        cs.borderTopRightRadius,
+        cs.borderBottomRightRadius,
+        cs.borderBottomLeftRadius,
+      ].some((radius) => !/^(?:\d+(?:\.\d+)?|\.\d+)px$/.test(radius))
+    )
+      return;
+    const fragments = el.getClientRects();
+    if (fragments.length === 1) return { pixelRatio: devicePixelRatio };
+    const decorationBreak =
+      cs.getPropertyValue('box-decoration-break') ||
+      cs.getPropertyValue('-webkit-box-decoration-break');
+    const last = fragments[fragments.length - 1];
+    if (
+      !last ||
+      cs.display !== 'inline' ||
+      cs.writingMode !== 'horizontal-tb' ||
+      cs.direction !== 'ltr' ||
+      cs.unicodeBidi !== 'normal' ||
+      decorationBreak !== 'slice' ||
+      !['100%', 'right'].includes(cs.backgroundPositionX) ||
+      Array.from(fragments).some(
+        (fragment, index) =>
+          Math.abs(fragment.height - last.height) > 1 / 64 ||
+          (index > 0 && fragment.top < fragments[index - 1]!.bottom),
+      )
+    )
+      return;
+    // A sliced inline's no-repeat image is positioned along the unwrapped box.
+    // At its right edge the image sits in the final fragment if it fits there.
+    const box = el.getBoundingClientRect();
+    return {
+      pixelRatio: devicePixelRatio,
+      fragment: {
+        x: (last.left - box.left) * paintScale,
+        y: (last.top - box.top) * paintScale,
+        width: last.width * paintScale,
+        height: last.height * paintScale,
+      },
+    };
+  };
   const baseline = (
     el: Element,
     cs: CSSStyleDeclaration,
@@ -1018,6 +1103,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
             ][side]!,
           )),
     ) as [number, number, number, number];
+    const placement = backgroundPlacement(el, cs, paintScale);
     return {
       parent,
       kind: 'frame',
@@ -1037,6 +1123,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       backgroundSize: cs.backgroundSize,
       backgroundPositionX: cs.backgroundPositionX,
       backgroundPositionY: cs.backgroundPositionY,
+      ...(placement ? { backgroundPlacement: placement } : {}),
       backgroundColor: cs.backgroundColor,
       boxShadow: cs.boxShadow,
       filter: cs.filter,
@@ -1826,7 +1913,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       const box = captureRoot.getBoundingClientRect();
       const color = getComputedStyle(captureRoot).backgroundColor;
       return {
-        layers,
+        ...layerPayload(),
         origin,
         rootLayer,
         width: box.width,
@@ -1836,7 +1923,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       };
     }
     return {
-      layers,
+      ...layerPayload(),
       origin,
       rootLayer,
       width: innerWidth,

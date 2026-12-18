@@ -1,4 +1,10 @@
-import { coverBackgroundCrop } from './css-background-image';
+import {
+  backgroundImagePosition,
+  containedBackgroundImage,
+  coverBackgroundCrop,
+  explicitBackgroundImageSize,
+  type BackgroundImageSize,
+} from './css-background-image';
 import {
   WebImportLayerNodeSchema,
   type CaptureWarning,
@@ -14,7 +20,8 @@ import {
   type VisualRegionSession,
 } from './capture-host';
 import { withinMs } from './capture-deadline';
-import { captureDomSnapshot, type DomLayer } from './dom-snapshot';
+import type { DomLayer } from './dom-snapshot';
+import { measureDomSnapshot } from './measure-dom-snapshot';
 import { captureCssStates } from './capture-css-states';
 import {
   collectSourceFontFaces,
@@ -28,13 +35,9 @@ import {
 import { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 import { releaseCaptureState } from './in-page/release-state';
 import { scrollCaptureViewport } from './in-page/scroll-viewport';
-import {
-  parseBackground,
-  parseBoxShadows,
-  splitCssList,
-} from './css-paints';
+import { parseBackground, parseBoxShadows, splitCssList } from './css-paints';
 import { cssToRgba } from '@repo/paint';
-import type { CaptureLimits } from './capture-limits';
+import { imageAssetCharacterLimit, type CaptureLimits } from './capture-limits';
 import { nodeWorld, paintsInViewport } from './pipeline/clip-editable-layers';
 import { transformAffine, type Affine2D } from '@repo/engine/geometry';
 
@@ -50,6 +53,7 @@ export interface PageLayerExtractionV1 {
 
 export interface ExtractPageLayersDeps {
   readonly limits: CaptureLimits;
+  readonly signal?: AbortSignal;
   /** `false`: scroll components are observed without clicking their controls. */
   readonly probeControls?: boolean;
   readonly pageHeight?: number;
@@ -95,17 +99,8 @@ function pixelBackgroundCrop(
     return null;
   const width = Number.parseFloat(dimensions[0]!) * scale;
   const height = Number.parseFloat(dimensions[1]!) * scale;
-  const position = (value: string, remaining: number): number => {
-    if (value === 'center') return remaining / 2;
-    if (value === 'left' || value === 'top') return 0;
-    if (value === 'right' || value === 'bottom') return remaining;
-    if (/^-?[\d.]+%$/.test(value))
-      return (remaining * Number.parseFloat(value)) / 100;
-    if (/^-?[\d.]+px$/.test(value)) return Number.parseFloat(value) * scale;
-    return NaN;
-  };
-  const left = position(x, box.width - width);
-  const top = position(y, box.height - height);
+  const left = backgroundImagePosition(x, box.width - width, scale);
+  const top = backgroundImagePosition(y, box.height - height, scale);
   if (
     ![width, height, left, top].every(Number.isFinite) ||
     width <= 0 ||
@@ -133,7 +128,8 @@ export async function extractPageLayers(
   host: CaptureHost,
   deps: ExtractPageLayersDeps,
 ): Promise<PageLayerExtractionV1> {
-  const { limits } = deps;
+  const { limits, signal } = deps;
+  signal?.throwIfAborted();
   const step = <T>(label: string, work: Promise<T>) =>
     withinMs(work, limits.maxEvaluateMs, label);
   const stateKey = host.newStateKey();
@@ -147,9 +143,9 @@ export async function extractPageLayers(
       : host.captureVisualRegion(request);
   };
   try {
-    const snapshot = await step(
-      'measure rendered DOM',
-      host.evaluate(captureDomSnapshot, {
+    const snapshot = await measureDomSnapshot(
+      host,
+      {
         maxNodes: Math.max(0, limits.maxLayerNodes - 1),
         maxDepth: limits.maxLayerDepth,
         maxSnapshotBytes: limits.maxSnapshotBytes,
@@ -158,7 +154,10 @@ export async function extractPageLayers(
         ...(deps.rootKey ? { rootKey: deps.rootKey } : {}),
         ...(deps.identityKey ? { identityKey: deps.identityKey } : {}),
         ...(deps.viewport ? { viewport: deps.viewport } : {}),
-      }),
+      },
+      limits.maxCaptureMs,
+      limits.maxEvaluateMs,
+      deps.signal,
     ).catch((error: unknown) => {
       if (
         error instanceof Error &&
@@ -315,13 +314,21 @@ export async function extractPageLayers(
     }
     const assets: WebImportAsset[] = [];
     const rasterizedSvg = new Map<string, string | null>(); // call-local, one raster per source and output size
+    const placedBackgrounds = new Map<
+      string,
+      { assetId: string; width: number; height: number } | null
+    >();
     const imageSizes = new Map<string, { width: number; height: number }>();
     const byUrl = new Map<string, string | null>(); // call-local memo; bounded by the captured node list
+    const byDataUrl = new Map<string, string>(); // same body may arrive from different URLs
+    const imageLimit = imageAssetCharacterLimit(limits);
     let assetBytes = 0;
     const keepAsset = (id: string, src: string): string | null => {
+      const existing = byDataUrl.get(src);
+      if (existing !== undefined) return existing;
       if (
-        dataUrlPayloadBytes(src) > limits.maxSingleResourceBytes ||
-        assetBytes + src.length > limits.maxTotalAssetBytes
+        dataUrlPayloadBytes(src) > limits.maxImageBytes ||
+        assetBytes + src.length > imageLimit
       ) {
         warn(
           'CAPTURE_LIMIT_EXCEEDED',
@@ -333,6 +340,7 @@ export async function extractPageLayers(
       const handle = `asset:${assets.length}`;
       assetBytes += src.length;
       assets.push({ id: handle, dataUrl: src });
+      byDataUrl.set(src, handle);
       return handle;
     };
     // Look ahead only for the complete extraction. Viewport captures decide visibility
@@ -347,7 +355,7 @@ export async function extractPageLayers(
               ? [layer.src]
               : [],
           ),
-      () => assetBytes < limits.maxTotalAssetBytes,
+      () => assetBytes < imageLimit,
     );
     imageReader = readImages;
     let missingImages = 0;
@@ -366,8 +374,7 @@ export async function extractPageLayers(
       if (byUrl.has(url)) return byUrl.get(url) ?? null;
       let src: string | null = null;
       if (url.startsWith('data:')) src = url;
-      else if (assetBytes < limits.maxTotalAssetBytes)
-        src = await readImages.read(url);
+      else if (assetBytes < imageLimit) src = await readImages.read(url);
       const id = src ? keepAsset(url, src) : null;
       byUrl.set(url, id);
       return id;
@@ -376,6 +383,78 @@ export async function extractPageLayers(
       const id = await loadAsset(url);
       if (!id) warnImageUnavailable(url);
       return id;
+    };
+    const rasterizeSvg = (
+      dataUrl: string,
+      size: Pick<
+        Parameters<typeof rasterizeSvgFillInPage>[0],
+        'edge' | 'displaySize'
+      >,
+    ) =>
+      step(
+        'rasterize SVG background',
+        host.evaluate(rasterizeSvgFillInPage, {
+          dataUrl,
+          ...size,
+          timeoutMs: limits.maxEvaluateMs,
+        }),
+      ).catch(() => null);
+    const readPlacedBackground = async (
+      url: string,
+      size: BackgroundImageSize,
+      density: number,
+      box: DomLayer['rect'],
+      position: { x: string; y: string; scale: number },
+      radius: DomLayer['radius'],
+      name: string,
+    ) => {
+      const key = JSON.stringify([url, size.width, size.height, density]);
+      const place = (image: { width: number; height: number }) =>
+        containedBackgroundImage(
+          box,
+          size,
+          image,
+          position.x,
+          position.y,
+          position.scale,
+          radius,
+        );
+      const previous = placedBackgrounds.get(key);
+      if (previous !== undefined) {
+        const rect = previous && place(previous);
+        return previous && rect ? { assetId: previous.assetId, rect } : null;
+      }
+      const source = url.startsWith('data:') ? url : await readImages.read(url);
+      let prepared = null;
+      if (source && dataUrlPayloadBytes(source) <= limits.maxImageBytes) {
+        if (/^data:image\/svg\+xml(?:[;,])/i.test(source))
+          prepared = await rasterizeSvg(source, {
+            displaySize: { ...size, density },
+          });
+        else if (isSafeRasterDataUrl(source)) {
+          const dimensions =
+            size.width !== null && size.height !== null
+              ? { width: size.width, height: size.height }
+              : await host
+                  .imageSize(source, limits.maxSnapshotBytes / 4)
+                  .catch(() => null);
+          if (dimensions) prepared = { dataUrl: source, ...dimensions };
+        }
+      }
+      if (!prepared) {
+        placedBackgrounds.set(key, null);
+        return null;
+      }
+      const rect = place(prepared);
+      if (!rect) return null;
+      const assetId = keepAsset(name, prepared.dataUrl);
+      placedBackgrounds.set(
+        key,
+        assetId
+          ? { assetId, width: prepared.width, height: prepared.height }
+          : null,
+      );
+      return assetId ? { assetId, rect } : null;
     };
     // A page's root is the page: its background, clipped to the captured height. An element
     // capture's root only holds the element (see `elementRoot`), so it paints and clips
@@ -451,6 +530,7 @@ export async function extractPageLayers(
     const retainedKeys = new Set(deps.retainSourceSubtrees ?? []);
     const retainedLayers = new Set<number>();
     for (let index = 0; index < snapshot.layers.length; index++) {
+      signal?.throwIfAborted();
       const layer = snapshot.layers[index]!;
       if (skipped.has(layer.parent)) {
         skipped.add(index);
@@ -546,7 +626,7 @@ export async function extractPageLayers(
       if (rasterReason) {
         let assetId = `missing:${index}`;
         if (
-          assetBytes < limits.maxTotalAssetBytes &&
+          assetBytes < imageLimit &&
           kept(parent, { rect, rotation: base.rotation, effects: [] }, retained)
         ) {
           try {
@@ -647,10 +727,61 @@ export async function extractPageLayers(
             layer.name,
           );
       }
+      let graphicChildCount = 0;
+      const background = paints.imageLayers[0];
+      const placement = layer.backgroundPlacement;
+      if (
+        node.kind === 'frame' &&
+        !rasterReason &&
+        placement &&
+        paints.unsupported.length === 1 &&
+        paints.fills.length === 1 &&
+        paints.imageLayers.length === 1 &&
+        background &&
+        kept(parent, node, retained)
+      ) {
+        const scale = layer.paintScale ?? 1;
+        const size = explicitBackgroundImageSize(background.size, scale);
+        if (size) {
+          const box = placement.fragment ?? { ...rect, x: 0, y: 0 };
+          const image = await readPlacedBackground(
+            background.fill.assetId,
+            size,
+            placement.pixelRatio,
+            box,
+            { x: positionsX[0] ?? '0%', y: positionsY[0] ?? '0%', scale },
+            layer.radius,
+            layer.name,
+          );
+          if (image) {
+            node.fills = node.fills.filter((fill) => fill.type !== 'image');
+            node.children.push({
+              kind: 'image',
+              name: `${layer.name} background`,
+              rect: {
+                ...image.rect,
+                x: image.rect.x + box.x,
+                y: image.rect.y + box.y,
+              },
+              assetId: image.assetId,
+              imageFit: 'fill',
+              opacity: 1,
+              cornerRadius: 0,
+              fills: [],
+              flow: {
+                participation: 'absolute',
+                sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              },
+            });
+            graphicChildCount += 1;
+            paints.unsupported.pop();
+          }
+        }
+      }
       if (paints.unsupported.length && !rasterReason) {
         let assetId: string | null = null;
         if (
-          assetBytes < limits.maxTotalAssetBytes &&
+          assetBytes < imageLimit &&
           // Keep the frame and visible descendants; only its own paint needs a raster.
           kept(parent, node, retained)
         ) {
@@ -690,16 +821,13 @@ export async function extractPageLayers(
             const edge = Math.max(layer.rect.width, layer.rect.height);
             const key = `${asset.id}:${Math.ceil(edge)}`;
             if (!rasterizedSvg.has(key)) {
-              const png = await withinMs(
-                host.evaluate(rasterizeSvgFillInPage, {
-                  dataUrl: asset.dataUrl,
-                  edge: Math.max(1, Math.min(4096, Math.ceil(edge))),
-                  timeoutMs: limits.maxEvaluateMs,
-                }),
-                limits.maxEvaluateMs,
-                'rasterize SVG background',
-              ).catch(() => null);
-              rasterizedSvg.set(key, png ? keepAsset(layer.name, png) : null);
+              const png = await rasterizeSvg(asset.dataUrl, {
+                edge: Math.max(1, Math.min(4096, Math.ceil(edge))),
+              });
+              rasterizedSvg.set(
+                key,
+                png ? keepAsset(layer.name, png.dataUrl) : null,
+              );
             }
             fill.assetId = rasterizedSvg.get(key) ?? `missing:${index}`;
           }
@@ -745,7 +873,6 @@ export async function extractPageLayers(
             }
           }
         }
-      let graphicChildCount = 0;
       if (
         !rasterReason &&
         (node.kind === 'svg' || node.kind === 'image') &&
@@ -758,7 +885,7 @@ export async function extractPageLayers(
           width: Math.max(0, rect.width - left - right),
           height: Math.max(0, rect.height - top - bottom),
         });
-        graphicChildCount = 1;
+        graphicChildCount += 1;
       }
       const borderCount = rasterReason ? 0 : appendBorders(node, layer);
       outputNodes += 1 + borderCount + graphicChildCount;

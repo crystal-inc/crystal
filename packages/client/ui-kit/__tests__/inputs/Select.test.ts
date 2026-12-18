@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
 import {
   flattenSelect,
   findSelectPath,
@@ -43,6 +44,19 @@ describe('flattenSelect', () => {
     ]);
     expect(items.every((i) => i.kind === 'option' && i.depth === 0)).toBe(true);
     expect(leafValues).toEqual(['a', 'b']);
+  });
+
+  it('preserves the icon and accent of a nested option', () => {
+    const icon = createElement('svg');
+    const accent = 'var(--agent-full-access)';
+    const { items } = flattenSelect([
+      {
+        label: 'Modes',
+        options: [{ value: 'full', label: 'Full access', icon, accent }],
+      },
+    ]);
+
+    expect(items[1]).toMatchObject({ kind: 'option', icon, accent });
   });
 
   it('a group note renders under its header and is never navigable', () => {

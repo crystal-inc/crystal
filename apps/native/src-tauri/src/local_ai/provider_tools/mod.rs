@@ -2,7 +2,7 @@ mod catalog;
 mod manager;
 mod providers;
 mod registry;
-mod releases;
+pub(crate) mod releases;
 mod retention;
 pub(crate) mod shared_store;
 mod storage;

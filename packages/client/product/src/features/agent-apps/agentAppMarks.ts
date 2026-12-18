@@ -1,4 +1,17 @@
 import type { McpSetupClient } from '@repo/api-contracts/mcp-host/client-setup';
+// Monochrome marks from the ACP registry (cdn.agentclientprotocol.com/registry/v1/latest).
+import auggiePicture from './marks/auggie.svg?url';
+import autohandPicture from './marks/autohand.svg?url';
+import crowcliPicture from './marks/crow-cli.svg?url';
+import dimcodePicture from './marks/dimcode.svg?url';
+import juniePicture from './marks/junie.svg?url';
+import kimchiPicture from './marks/kimchi.svg?url';
+import minimaxcodePicture from './marks/minimax-code.svg?url';
+import novaPicture from './marks/nova.svg?url';
+import poolsidePicture from './marks/poolside.svg?url';
+import qoderPicture from './marks/qoder.svg?url';
+import sigitPicture from './marks/sigit.svg?url';
+import stakpakPicture from './marks/stakpak.svg?url';
 import deepcodePicture from './marks/deepcode.png?url';
 import gajaePicture from './marks/gajae.png?url';
 import makiPicture from './marks/maki.png?url';
@@ -20,6 +33,18 @@ export interface AgentAppMark {
 }
 
 export const AGENT_APP_PICTURES: Partial<Record<McpSetupClient, string>> = {
+  auggie: auggiePicture,
+  autohand: autohandPicture,
+  'crow-cli': crowcliPicture,
+  dimcode: dimcodePicture,
+  junie: juniePicture,
+  kimchi: kimchiPicture,
+  'minimax-code': minimaxcodePicture,
+  nova: novaPicture,
+  poolside: poolsidePicture,
+  qoder: qoderPicture,
+  sigit: sigitPicture,
+  stakpak: stakpakPicture,
   deepcode: deepcodePicture,
   gajae: gajaePicture,
   maki: makiPicture,
@@ -351,7 +376,8 @@ export const AGENT_APP_MARKS: Partial<Record<McpSetupClient, AgentAppMark>> = {
     title: 'jcode',
     evenOdd: true,
     viewBox: '0 0 64 64',
-    transform: 'scale(0.057143) translate(60 60) translate(-171.703 -225.275) scale(2.747253) translate(0 512) scale(0.1 -0.1)',
+    transform:
+      'scale(0.057143) translate(60 60) translate(-171.703 -225.275) scale(2.747253) translate(0 512) scale(0.1 -0.1)',
     paths: [
       {
         d: 'M2145 4289 c-711 -79 -1286 -619 -1446 -1359 -36 -166 -34 -544 3 -720 263 -1222 1557 -1896 2609 -1359 747 382 1089 1279 808 2124 -284 855 -1115 1408 -1974 1314z m429 -1145 c470 -121 703 -747 401 -1082 -288 -320 -844 -125 -1004 353 -151 450 172 840 603 729z',

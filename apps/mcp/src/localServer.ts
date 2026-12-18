@@ -13,10 +13,15 @@ import {
 } from './localConfiguration.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { isJsonObject, McpToolError } from '@repo/api-contracts/mcp-host/relay';
+import { mcpSetupClientSchema } from '@repo/api-contracts/mcp-host/client-setup';
 import { createHostBridge } from './hostBridge.js';
 import { createHostAuthority } from './access.js';
 import { createMcpRequestHandler, sameLoopbackHost } from './handleRequest.js';
-import { relayClientToken, relayYieldToken } from './relayAuthentication.js';
+import {
+  OBSERVED_CLIENTS_PATH,
+  relayClientToken,
+  relayYieldToken,
+} from './relayAuthentication.js';
 import { RELAY_PROTOCOL_VERSION } from './relayProtocol.js';
 export async function startLocalServer(options: {
   port: number;
@@ -51,6 +56,16 @@ export async function startLocalServer(options: {
   const clientToken = options.credential
     ? relayClientToken(options.credential, bridge.relayId)
     : undefined;
+  const hasRelayBearer = (authorization: string | undefined) =>
+    clientToken !== undefined &&
+    timingSafeEqual(
+      createHash('sha256')
+        .update(authorization ?? '')
+        .digest(),
+      createHash('sha256')
+        .update('Bearer ' + clientToken)
+        .digest(),
+    );
   const images = createFileResourceRuntime(
     {
       async describe(context) {
@@ -117,7 +132,38 @@ export async function startLocalServer(options: {
     },
   });
   const http = createServer((request, response) => {
-    const path = new URL(request.url ?? '/', origin).pathname;
+    const url = new URL(request.url ?? '/', origin);
+    const path = url.pathname;
+    if (path === OBSERVED_CLIENTS_PATH) {
+      if (
+        (request.method !== 'GET' && request.method !== 'DELETE') ||
+        !sameLoopbackHost(request.headers.host, origin) ||
+        request.headers.origin !== undefined ||
+        !hasRelayBearer(request.headers.authorization)
+      ) {
+        response.writeHead(403).end();
+        return;
+      }
+      if (request.method === 'DELETE') {
+        const client = mcpSetupClientSchema.safeParse(
+          url.searchParams.get('client'),
+        );
+        if (!client.success) {
+          response.writeHead(400).end();
+          return;
+        }
+        handle.forgetObservedClient(client.data);
+        response.writeHead(204).end();
+        return;
+      }
+      response
+        .writeHead(200, {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+        })
+        .end(JSON.stringify({ observedClients: handle.observedClients() }));
+      return;
+    }
     const work =
       path === '/mcp'
         ? handle(request, response)
@@ -141,16 +187,7 @@ export async function startLocalServer(options: {
               .update(challenge + '\n' + JSON.stringify(status))
               .digest('base64url')
           : undefined;
-      const authorized =
-        clientToken !== undefined &&
-        timingSafeEqual(
-          createHash('sha256')
-            .update(request.headers.authorization ?? '')
-            .digest(),
-          createHash('sha256')
-            .update('Bearer ' + clientToken)
-            .digest(),
-        );
+      const authorized = hasRelayBearer(request.headers.authorization);
       response.writeHead(200, { 'content-type': 'application/json' }).end(
         JSON.stringify({
           ok: true,

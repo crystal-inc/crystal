@@ -4,6 +4,7 @@ import {
   queryOptions,
 } from '@tanstack/react-query';
 import type { AgentSessionSummary } from '@repo/api-contracts';
+import { refreshQueriesAfterWrite } from '@/shared/api/invalidateQueries';
 import type { AgentModelCatalog } from '../application/agentSessionService';
 import { agentQueryKeys } from './queryKeys';
 
@@ -221,12 +222,13 @@ export function createAgentMetadataQueries(
     },
     invalidateModels() {
       if (disposed) return Promise.resolve();
-      const filters = {
+      const current = generation;
+      return refreshQueriesAfterWrite(client, {
         predicate: (query: { queryKey: readonly unknown[] }) =>
-          owned(query) && query.queryKey[1] === 'models',
-      };
-      void client.cancelQueries(filters).catch(() => {});
-      return client.invalidateQueries(filters);
+          owned(query) &&
+          query.queryKey[1] === 'models' &&
+          query.queryKey.at(-1) === current,
+      });
     },
     clear() {
       if (disposed) return;

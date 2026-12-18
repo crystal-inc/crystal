@@ -117,6 +117,74 @@ const textRuns = (tree: WebImportLayerTree) =>
   walk(tree).flatMap(({ node }) => (node.kind === 'text' ? [node.text] : []));
 
 describe('capturePage', () => {
+  it('keeps the end of a long finite page, fixed and sticky geometry and a late image in one tree', async () => {
+    const { page, host } = await open('region-root.html');
+    await page.setContent(`
+      <style>
+        body { margin: 0 }
+        section { height: 12500px }
+        #top { position: fixed; top: 0; left: 0; width: 100%; height: 24px }
+        #outline { position: sticky; top: 24px; height: 20px; background: white }
+        #last { height: 20px; margin: 0 }
+      </style>
+      <header id="top"><a href="#last">Jump to the end</a></header>
+      <main>
+        <section><aside id="outline">Outline</aside></section>
+        <section>Middle chapter</section>
+        <section></section>
+        <section>
+          <h2 id="last">Final chapter</h2>
+          <img id="late-image" loading="lazy" src="${origin}/pixel.png" width="32" height="32">
+        </section>
+      </main>
+    `);
+    const finalChapterTop = await page
+      .locator('#last')
+      .evaluate((element) => element.getBoundingClientRect().top + scrollY);
+    const result = await capturePage(host, {
+      viewport: V,
+      probeControls: false,
+    });
+    const rows = walk(result.layerTree);
+    expect(result.layerTree.root.rect.height).toBe(50_000);
+    expect(result.metrics.pageHeight).toBe(50_000);
+    expect(result.warnings.map((warning) => warning.code)).not.toContain(
+      'PAGE_TRUNCATED',
+    );
+    expect(rows.find(({ node }) => node.interaction?.domId === 'last')?.y).toBe(
+      finalChapterTop,
+    );
+    expect(textRuns(result.layerTree).map((text) => text.characters)).toContain(
+      'Final chapter',
+    );
+    expect(
+      rows.filter(({ node }) => node.interaction?.domId === 'top'),
+    ).toEqual([
+      expect.objectContaining({
+        y: 0,
+        node: expect.objectContaining({
+          interaction: expect.objectContaining({
+            position: expect.objectContaining({ kind: 'fixed' }),
+          }),
+        }),
+      }),
+    ]);
+    expect(
+      rows.find(({ node }) => node.interaction?.domId === 'outline')?.node
+        .interaction?.position,
+    ).toMatchObject({ kind: 'sticky' });
+    const lateImage = rows.find(
+      ({ node }) => node.interaction?.domId === 'late-image',
+    )?.node;
+    expect(lateImage?.kind).toBe('image');
+    expect(result.layerTree.assets).toContainEqual(
+      expect.objectContaining({
+        id: lateImage?.kind === 'image' ? lateImage.assetId : undefined,
+      }),
+    );
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
   it('retains local virtualized content without waiting for offscreen lazy images', async () => {
     const { page, host } = await open('offscreen-lazy.html');
     expect(
@@ -379,7 +447,7 @@ describe('capturePage', () => {
     };
     const r = await capturePage(timed, {
       viewport: V,
-      limits: { maxEvaluateMs },
+      limits: { maxEvaluateMs, maxSourceFontCaptureMs: maxEvaluateMs },
     });
     expect(Date.now() - fontsStepStarted).toBeLessThan(maxEvaluateMs + 1_000);
     expect(r.layerTree.fonts).toBeUndefined();
@@ -467,6 +535,23 @@ describe('capturePage', () => {
     expect(r.metrics.pageHeight).toBe(600);
   });
 
+  it('refuses to report a full page when neither readiness nor its height can be read', async () => {
+    const { host } = await open('region-root.html');
+    const timed: CaptureHost = {
+      ...host,
+      evaluate: (fn, arg) =>
+        (arg && typeof arg === 'object' && 'budgetMs' in arg) ||
+        (arg === undefined && /^\(\)\s*=>\s*Math\.max\(/.test(fn.toString()))
+          ? Promise.reject(
+              new CaptureTimeoutError('read page height timed out'),
+            )
+          : host.evaluate(fn, arg),
+    };
+    await expect(capturePage(timed, { viewport: V })).rejects.toThrow(
+      'read page height timed out',
+    );
+  });
+
   it('keeps the CSS family and warns when a font cannot be normalized', async () => {
     const { host } = await open('webfont.html', {
       normalizeFont: async () => null,
@@ -495,7 +580,7 @@ describe('capturePage: font jobs', () => {
     });
     const r = await capturePage(host, {
       viewport: V,
-      limits: { maxEvaluateMs: 2_000 },
+      limits: { maxSourceFontCaptureMs: 2_000 },
     });
     expect(
       r.warnings.some((w) =>

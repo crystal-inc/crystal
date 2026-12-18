@@ -16,7 +16,7 @@ function carriesFiles(event: DragEvent<HTMLElement>) {
 export function useChatFileDrop(
   panel: RefObject<HTMLElement | null>,
   enabled: boolean,
-  onFiles: (files: readonly PickedFile[]) => void,
+  onFiles: (files: readonly PickedFile[], target: EventTarget | null) => void,
 ) {
   const fileHost = getClientHost().files;
   const [over, setOver] = useState(false);
@@ -38,10 +38,9 @@ export function useChatFileDrop(
         }
         const root = panel.current;
         const { x, y } = event.position;
+        const target = root?.ownerDocument.elementFromPoint(x, y);
         const inside =
-          !!root &&
-          !root.closest('[inert]') &&
-          root.contains(root.ownerDocument.elementFromPoint(x, y));
+          !!root && !root.closest('[inert]') && root.contains(target ?? null);
         if (event.type === 'drop') {
           setOver(false);
           if (!inside || !latest.current.enabled) return;
@@ -51,9 +50,10 @@ export function useChatFileDrop(
               panel.current === root &&
               !root.closest('[inert]') &&
               latest.current.enabled &&
+              target?.isConnected &&
               files.length
             ) {
-              latest.current.onFiles(files);
+              latest.current.onFiles(files, target);
             }
           });
         } else {
@@ -99,7 +99,7 @@ export function useChatFileDrop(
           event.stopPropagation();
           setOver(false);
           if (enabled && files.length) {
-            onFiles(files);
+            onFiles(files, event.target);
           }
         },
       };

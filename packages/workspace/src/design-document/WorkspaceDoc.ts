@@ -16,6 +16,7 @@ import type { ImageBodyUse } from '@repo/engine/nodes';
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import * as Y from 'yjs';
 import { workspaceImageReferences } from '../resources/imageReferences';
+import { verifiedSourceFontBody } from '../resources/prepareSourceFonts';
 import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
@@ -401,12 +402,12 @@ interface CompactSource {
   readonly pending?: readonly import('@repo/document-ops').ClientBatch[];
 }
 
-function copyFontResource(
-  resource: WorkspaceFontResource,
-): WorkspaceFontResource {
+function prepareFontWrite(resource: WorkspaceFontResource) {
+  const shared = verifiedSourceFontBody(resource);
   return {
-    ...fontMetadata(resource),
-    bytes: resource.bytes.slice(),
+    metadata: fontMetadata(resource),
+    bodyKey: shared?.digest ?? `font-id:${resource.id}`,
+    body: shared ?? new Uint8Array(resource.bytes),
   };
 }
 
@@ -1456,6 +1457,25 @@ export class WorkspaceDoc {
   assertPersistenceCapacity(bytes: number): void {
     this.persistence?.assertCanCaptureBytes?.(bytes);
   }
+  /** @internal Check the physical bytes new binary registrations would write. */
+  assertBinaryResourceCapacity(resources: WorkspaceBinaryResourceBundle): void {
+    const admittedDigests = new Set<string>();
+    let bytes = 0;
+    for (const font of resources.fonts) {
+      const body = verifiedSourceFontBody(font);
+      if (body !== undefined) {
+        if (
+          admittedDigests.has(body.digest) ||
+          this.yFontBodies.has(body.digest)
+        )
+          continue;
+        admittedDigests.add(body.digest);
+      }
+      bytes += body?.byteLength ?? font.bytes.byteLength;
+    }
+    for (const image of resources.images) bytes += image.bytes.byteLength;
+    this.assertPersistenceCapacity(bytes);
+  }
   hasActiveAtomicScope(): boolean {
     return false;
   }
@@ -2081,14 +2101,8 @@ export class WorkspaceDoc {
   stageBinaryResourcesForAtomic(
     resources: WorkspaceBinaryResourceBundle,
   ): void {
-    this.assertPersistenceCapacity(
-      resources.fonts.reduce((size, font) => size + font.bytes.byteLength, 0) +
-        resources.images.reduce(
-          (size, image) => size + image.bytes.byteLength,
-          0,
-        ),
-    );
-    const stagedFonts = resources.fonts.map(copyFontResource);
+    this.assertBinaryResourceCapacity(resources);
+    const stagedFonts = resources.fonts.map(prepareFontWrite);
     // Bytes held outside the document need no compensation: they are
     // content-addressed, so an image a rolled-back action introduced is an
     // orphan under its own digest, never a wrong answer for another key.
@@ -2097,13 +2111,17 @@ export class WorkspaceDoc {
       return entry ? [{ id, bytes: entry }] : [];
     });
 
-    const priorFonts = new Map<string, WorkspaceFontResource | null>();
+    const priorFonts = new Map<
+      string,
+      WorkspaceStoredFontResource | undefined
+    >();
+    const priorFontBodies = new Map<string, Uint8Array | undefined>();
     const priorImages = new Map<string, Uint8Array | null>();
-    const introducedFontBodies = new Set<string>();
-    for (const font of stagedFonts) {
-      if (!priorFonts.has(font.id)) {
-        priorFonts.set(font.id, this.getFont(font.id));
-      }
+    for (const { metadata, bodyKey } of stagedFonts) {
+      if (!priorFonts.has(metadata.id))
+        priorFonts.set(metadata.id, this.yFonts.get(metadata.id));
+      if (!priorFontBodies.has(bodyKey))
+        priorFontBodies.set(bodyKey, this.yFontBodies.get(bodyKey));
     }
     for (const image of stagedImages) {
       if (!priorImages.has(image.id)) {
@@ -2115,12 +2133,10 @@ export class WorkspaceDoc {
     const registered = this.registerAtomicRollback(() => {
       transact(this.ydoc, this, () => {
         for (const [id, resource] of priorFonts) {
-          if (resource === null) this.yFonts.delete(id);
-          else this.storeFontResource(resource);
+          if (resource === undefined) this.yFonts.delete(id);
+          else this.yFonts.set(id, resource);
         }
-        for (const bodyKey of introducedFontBodies) {
-          this.yFontBodies.delete(bodyKey);
-        }
+        this.restoreFontResourceBodies(priorFontBodies);
         for (const [id, bytes] of priorImages) {
           if (bytes === null) this.yImages.delete(id);
           else this.yImages.set(id, bytes.slice());
@@ -2134,10 +2150,7 @@ export class WorkspaceDoc {
     }
 
     transact(this.ydoc, this, () => {
-      for (const font of stagedFonts) {
-        const inserted = this.storeFontResource(font);
-        if (inserted !== null) introducedFontBodies.add(inserted);
-      }
+      for (const font of stagedFonts) this.storeFontResource(font);
       for (const image of stagedImages) {
         this.yImages.set(image.id, image.bytes.slice());
       }
@@ -2212,7 +2225,7 @@ export class WorkspaceDoc {
     const priorFonts = new Map<string, WorkspaceStoredFontResource | null>();
     const priorFontBodies = new Map<
       (typeof manifest.fonts)[number]['blobDigest'],
-      Uint8Array | null
+      Uint8Array | undefined
     >();
     const priorImages = new Map<string, Uint8Array | null>();
     for (const font of manifest.fonts) {
@@ -2222,7 +2235,7 @@ export class WorkspaceDoc {
       if (!priorFontBodies.has(font.blobDigest)) {
         priorFontBodies.set(
           font.blobDigest,
-          this.yFontBodies.get(font.blobDigest) ?? null,
+          this.yFontBodies.get(font.blobDigest),
         );
       }
     }
@@ -2238,10 +2251,7 @@ export class WorkspaceDoc {
           if (resource === null) this.yFonts.delete(id);
           else this.yFonts.set(id, resource);
         }
-        for (const [bodyKey, body] of priorFontBodies) {
-          if (body === null) this.yFontBodies.delete(bodyKey);
-          else this.yFontBodies.set(bodyKey, body);
-        }
+        this.restoreFontResourceBodies(priorFontBodies);
         for (const [id, bytes] of priorImages) {
           if (bytes === null) this.yImages.delete(id);
           else this.yImages.set(id, bytes);
@@ -2395,7 +2405,7 @@ export class WorkspaceDoc {
    */
   addFont(resource: WorkspaceFontResource): void {
     transact(this.ydoc, this, () => {
-      this.storeFontResource(resource);
+      this.storeFontResource(prepareFontWrite(resource));
     });
   }
 
@@ -2427,19 +2437,38 @@ export class WorkspaceDoc {
     });
   }
 
-  private storeFontResource(resource: WorkspaceFontResource): string | null {
-    // Generic font registration remains id-addressed, matching the legacy
-    // one-body-per-logical-font behavior without imposing a new synchronous
-    // whole-font hash. Prepared candidate adoption uses its verified digest as
-    // the body key and is the only path that content-deduplicates physical faces.
-    const bodyKey = `font-id:${resource.id}`;
-    const inserted = this.yFontBodies.has(bodyKey) ? null : bodyKey;
-    this.yFontBodies.set(bodyKey, resource.bytes.slice());
-    this.yFonts.set(resource.id, {
-      ...fontMetadata(resource),
-      bodyKey,
-    });
-    return inserted;
+  private storeFontResource({
+    metadata,
+    bodyKey,
+    body,
+  }: ReturnType<typeof prepareFontWrite>): void {
+    // ID-addressed registrations may replace their body. A prepared body is
+    // shared by any tuple naming its digest, so its bytes must stay immutable.
+    if (body instanceof Uint8Array) this.yFontBodies.set(bodyKey, body);
+    else {
+      const existing = this.yFontBodies.get(bodyKey);
+      if (existing === undefined)
+        this.yFontBodies.set(bodyKey, body.copyBytes());
+      else if (!body.matches(existing))
+        throw new Error(`Conflicting font body for ${bodyKey}`);
+    }
+    this.yFonts.set(metadata.id, { ...metadata, bodyKey });
+  }
+
+  private restoreFontResourceBodies(
+    prior: ReadonlyMap<string, Uint8Array | undefined>,
+  ): void {
+    if (prior.size === 0) return;
+    // A held action can attach another tuple to a staged body across a yield.
+    const referenced = new Set(
+      [...this.yFonts.values()].map(({ bodyKey }) => bodyKey),
+    );
+    for (const [bodyKey, body] of prior) {
+      if (this.yFontBodies.get(bodyKey) === body) continue;
+      if (body === undefined) {
+        if (!referenced.has(bodyKey)) this.yFontBodies.delete(bodyKey);
+      } else this.yFontBodies.set(bodyKey, body);
+    }
   }
 
   /** `true` while an empty document waits for authority before seeding. */

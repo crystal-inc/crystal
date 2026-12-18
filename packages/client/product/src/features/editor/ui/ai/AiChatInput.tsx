@@ -3,6 +3,7 @@ import {
   useCallback,
   useImperativeHandle,
   useRef,
+  type FocusEventHandler,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
@@ -43,8 +44,9 @@ const ACTION_LABELS = {
 };
 const PROMPT_GUIDANCE_CLASS = 'leading-6 text-foreground/64';
 
-/** Floating toolbar, page prompt, or the composer inside the Agents pane. */
-export type AiChatInputSurface = 'floating' | 'work-surface' | 'chat';
+/** Surface hosting the composer in the editor. */
+export type AiChatInputSurface =
+  'floating' | 'work-surface' | 'chat' | 'request-answer';
 
 export interface AiChatInputProps {
   id: string;
@@ -83,6 +85,8 @@ export interface AiChatInputProps {
   /** The work-surface card's minimum height, for a prompt that heads a page rather than a panel. */
   cardMinHeight?: number;
   placeholder?: string;
+  inputLabel?: string;
+  onFocus?: FocusEventHandler<HTMLDivElement>;
 }
 
 /** Multiline AI prompt surface shown above the toolbar while AI mode is on. */
@@ -118,6 +122,8 @@ export function AiChatInput({
   surface = 'floating',
   cardMinHeight,
   placeholder = 'What would you like to create?',
+  inputLabel = 'Ask AI',
+  onFocus,
 }: AiChatInputProps) {
   const localEditorRef = useRef<AiPromptEditorHandle>(null);
   const bindComposer = useCallback(
@@ -229,6 +235,7 @@ export function AiChatInput({
     onAttachFiles || editorRef ? (
       <AiPromptEditor
         value={value}
+        inputLabel={inputLabel}
         attachments={attachments}
         resolvePreview={resolveAttachmentPreview}
         onChange={onValueChange}
@@ -250,7 +257,7 @@ export function AiChatInput({
         inputRef={inputRef}
         autoFocus={autoFocus}
         disabled={inputDisabled}
-        aria-label='Ask AI'
+        aria-label={inputLabel}
         aria-describedby={descriptionId}
         placeholder={inputPlaceholder}
         value={value}
@@ -264,6 +271,18 @@ export function AiChatInput({
         onKeyDown={onKeyDown}
         className='ai-chat-input-text w-full resize-none bg-transparent text-title leading-6 text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
       />
+    );
+  if (surface === 'request-answer')
+    return (
+      <div
+        id={id}
+        ref={bindComposer}
+        onFocus={onFocus}
+        data-agent-request-composer=''
+        className='flex min-h-[30px] min-w-0 items-center rounded-md bg-[var(--panel-input-bg)] px-2 text-label font-medium leading-5 text-foreground has-focus-visible:outline-2 has-focus-visible:outline-foreground [&_.ai-prompt-editor]:w-full [&_.ai-prompt-editor]:py-[5px] [&_.ai-prompt-editor]:text-label [&_.ai-prompt-editor]:leading-5'
+      >
+        {promptInput}
+      </div>
     );
   const field = (
     <div className='flex min-h-0 flex-1 flex-col gap-2'>

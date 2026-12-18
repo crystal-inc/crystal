@@ -3,7 +3,10 @@ import { createAiExecutionService } from '@/features/ai-agent/aiExecutionService
 import type { ApiClient } from '@/shared/api/client';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { LocalAiHost } from '@/platform';
-import type { AgentModelSummary } from '@repo/api-contracts';
+import type {
+  AgentModelDiscovery,
+  AgentModelSummary,
+} from '@repo/api-contracts';
 
 const session = {
   getSnapshot: () => ({
@@ -46,7 +49,17 @@ describe('AiExecutionService (agent era)', () => {
     });
     const discover = vi.fn(
       async (_signal?: AbortSignal, provider?: 'codex' | 'claude') => ({
-        models: [offer(provider === 'codex' ? 'codex-cli' : 'claude-code-cli')],
+        models: [
+          offer(provider === 'codex' ? 'codex-cli' : 'claude-code-cli'),
+          {
+            ...offer('codex-cli'),
+            id: 'device:acp:gemini:model',
+            deviceModel: {
+              ...offer('codex-cli').deviceModel,
+              adapterId: 'acp:gemini',
+            },
+          } as unknown as AgentModelSummary,
+        ],
         diagnostics: [],
       }),
     );
@@ -56,6 +69,16 @@ describe('AiExecutionService (agent era)', () => {
       publicKey: async () => 'key',
       signDeviceChallenge: async () => 'signature',
       discover,
+      agentCatalog: async () => ({
+        registry: 'current' as const,
+        agents: [
+          {
+            id: 'acp:gemini',
+            displayName: 'Gemini CLI',
+            tier: 'popular' as const,
+          },
+        ],
+      }),
       execute: async function* () {},
       acknowledge: async () => undefined,
       status: async () => null,
@@ -109,6 +132,12 @@ describe('AiExecutionService (agent era)', () => {
         connectionId: 'connection',
         discovery: { models: [offer('codex-cli'), offer('claude-code-cli')] },
       });
+      for (const [input] of updateDiscovery.mock.calls)
+        for (const model of (input as { discovery: AgentModelDiscovery })
+          .discovery.models)
+          expect(['codex-cli', 'claude-code-cli']).toContain(
+            model.deviceModel?.adapterId,
+          );
     } finally {
       await service.dispose();
     }

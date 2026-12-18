@@ -593,29 +593,28 @@ gets the same two steps on their own after sign-in, on the same surface (**Skip 
 tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
 Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
 while a highlight sweeps their rows, ticks every app Crystal can add
-itself to and adds itself on one click (**Add to N apps**); apps that run on another's settings
-(Conductor, T3 Code) are named on its row, and an app holding someone else's `crystal` server,
+itself to and adds itself on one click (**Add to N apps**); apps known to share a client's settings
+are named on its row, and an app holding someone else's `crystal` server,
 or a configuration Crystal cannot read, is shown but never ticked. The list scrolls past a
 bounded height. The apps are looked for as soon as the setup is ahead (while the account's questions
 are answered), so the step opens on them and looks again quietly. With no agent app on the Mac the
 step says so, offers **Look again**, and its
-main action is **Set up manually**. **Set up manually** is the quiet way, as simple as other local design tools make
-it, and it names only the most used apps: one line with Crystal's address for Claude Code
-(`claude mcp add --scope user --transport http crystal <url>`), Codex (`codex mcp add crystal --url <url>`),
-Grok Build (`cursor --add-mcp …`), VS Code (`code --add-mcp …`), Gemini CLI (`gemini mcp add …`)
-and Copilot CLI (`copilot mcp add …`), Antigravity's settings entry, and **Other**: the common
-`mcpServers` entry (`type: "http"`, `url`)
-with a note that an app may want another format, plus the address alone for apps that ask only
-for a server URL (`agent-apps/manualInstructions.ts`). No paths, and no scope but Claude Code's
-`--scope user`, without which it adds Crystal to one folder only. Leaving without a choice records **later**;
+main action is **Set up manually**. Its icon rail shares layout and keyboard navigation with
+the model picker. Each app shows a copyable command or configuration entry.
+**Other** shows a generic HTTP entry and a note about differences between clients
+(`agent-apps/manualInstructions.ts`). Leaving without a choice records **later**;
 any choice ends the setup on the device. Nothing is added to an agent app unasked. The devtools
 Onboarding tab's **Show setup** runs it again on a device that already chose.
 
-Settings has the same choice any time after, under Agents → **External MCP agents**, below **Integrated agents** in the same section: the agent apps found on
-this Mac, the popular ones first and the rest behind **Show N more apps**, each already added,
-ticked, or why it can't be. **Add to N apps** adds Crystal to the ticked ones, and **Set up
-manually** shows the same instructions as the setup. The apps' names, marks, the manual
-instructions and the query for the apps found are shared by both (`features/agent-apps`).
+Settings → Agents lists the integrated agents already on this device and the external apps with
+a Crystal connection or a connection that needs attention. Their add dialogs are searchable and
+lead with popular agents. An integrated agent's **Disable** action removes it from model choices
+and prevents new messages to it from this Crystal installation until it is enabled again.
+For external apps, **Add** configures one connection. **Set up manually** beside the add
+button opens the same picker as onboarding. A row opens only that app's instructions,
+using its command or the example from the native configuration writer. Connected rows
+omit the manual action. App names, marks, instructions and discovery are shared with
+onboarding (`features/agent-apps`).
 
 ## The tour comes after the onboarding
 

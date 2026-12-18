@@ -5,7 +5,9 @@ import { MCP_LOCAL_ORIGIN } from '@repo/api-contracts/mcp-host/relay';
 import {
   mcpClientConfigurationSchema,
   mcpClientInspectionSchema,
+  mcpSetupClientSchema,
   mcpSetupStateSchema,
+  observedMcpClientsSchema,
 } from '@repo/api-contracts/mcp-host/client-setup';
 import type { McpClientSetupHost } from '@repo/product/platform';
 
@@ -60,12 +62,26 @@ export function createNativeMcpClientSetup(
         await invoke('local_mcp_inspect_clients', {}),
       );
     },
+    async observedClients() {
+      const read = () => invoke('local_mcp_observed_clients', {});
+      const result = await read().catch(async () => {
+        await resolveRelayOrigin();
+        return read();
+      });
+      return observedMcpClientsSchema.parse(result).observedClients;
+    },
     async apply(choice) {
       if (choice.mode === 'automatic') await resolveRelayOrigin();
       return z
         .object({ clients: z.array(mcpClientConfigurationSchema) })
         .strict()
         .parse(await invoke('local_mcp_apply_setup', { choice })).clients;
+    },
+    async disconnect(client) {
+      await resolveRelayOrigin();
+      await invoke('local_mcp_disconnect_client', {
+        client: mcpSetupClientSchema.parse(client),
+      });
     },
   };
 }

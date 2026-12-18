@@ -7,6 +7,8 @@ import {
 } from '@repo/api-contracts/mcp-host/relay';
 import {
   configureLocalClients,
+  disconnectLocalClient,
+  followLocalClientAddresses,
   inspectLocalClients,
   localServerEntry,
   searchPlaces,
@@ -14,6 +16,7 @@ import {
 } from './clientConfiguration.js';
 import {
   MCP_SETUP_CLIENTS,
+  mcpSetupClientSchema,
   type McpClientConfiguration,
   type McpServerEntry,
   type McpSetupClient,
@@ -65,7 +68,11 @@ import {
   mcpHostBindingSchema,
   localMcpHostScopeSchema,
 } from '@repo/api-contracts/mcp-host/authority';
-import { authenticateRelay } from './relayAuthentication.js';
+import {
+  authenticateRelay,
+  forgetObservedRelayClient,
+  readObservedRelayClients,
+} from './relayAuthentication.js';
 import { signLocalHostAuthorization } from './localHostAuthorization.js';
 
 /** How often a desktop away from its own address tries to take it back. */
@@ -222,12 +229,9 @@ async function start() {
     const followRelay = async () => {
       const current = entryFor();
       if (current)
-        await configureLocalClients(
-          current,
-          connectionPath!,
-          'existing',
-          places,
-        ).catch(() => undefined);
+        await followLocalClientAddresses(current, connectionPath!).catch(
+          () => undefined,
+        );
     };
     // A start only keeps the entries already in clients working (a moved port, an older bridge).
     // It never writes a new one: the user's choice is applied once, through the control pipe, so
@@ -352,7 +356,9 @@ async function start() {
           }
           if (
             request.action === 'inspect-clients' ||
-            request.action === 'configure-clients'
+            request.action === 'list-observed-clients' ||
+            request.action === 'configure-clients' ||
+            request.action === 'disconnect-client'
           ) {
             if (
               typeof request.id !== 'string' ||
@@ -360,14 +366,32 @@ async function start() {
             )
               throw new Error('MCP_PROCESS_INPUT_INVALID');
             try {
-              const allowed =
-                request.action === 'inspect-clients'
-                  ? ['id', 'action']
-                  : ['id', 'action', 'clients'];
+              const allowed = ['id', 'action'];
+              if (request.action === 'configure-clients')
+                allowed.push('clients');
+              if (request.action === 'disconnect-client')
+                allowed.push('client');
               if (Object.keys(request).some((key) => !allowed.includes(key)))
                 throw new Error('MCP_PROCESS_INPUT_INVALID');
               const current = entryFor();
               if (!current) throw new Error('MCP_CLIENT_SETUP_UNAVAILABLE');
+              if (request.action === 'disconnect-client') {
+                const client = mcpSetupClientSchema.parse(request.client);
+                await disconnectLocalClient(current, connectionPath!, client);
+                // The configuration write succeeded even if its relay disappeared meanwhile.
+                await forgetObservedRelayClient(
+                  localRelay!.config,
+                  localRelay!.credential,
+                  client,
+                ).catch(() => undefined);
+                process.stdout.write(
+                  JSON.stringify({
+                    id: request.id,
+                    result: { clients: [{ client, status: 'disconnected' }] },
+                  }) + '\n',
+                );
+                return;
+              }
               const result =
                 request.action === 'inspect-clients'
                   ? {
@@ -378,14 +402,21 @@ async function start() {
                         places,
                       ),
                     }
-                  : {
-                      clients: await configureLocalClients(
-                        current,
-                        connectionPath!,
-                        knownClients(request.clients),
-                        places,
-                      ),
-                    };
+                  : request.action === 'list-observed-clients'
+                    ? {
+                        observedClients: await readObservedRelayClients(
+                          localRelay!.config,
+                          localRelay!.credential,
+                        ),
+                      }
+                    : {
+                        clients: await configureLocalClients(
+                          current,
+                          connectionPath!,
+                          knownClients(request.clients),
+                          places,
+                        ),
+                      };
               process.stdout.write(
                 JSON.stringify({ id: request.id, result }) + '\n',
               );

@@ -24,6 +24,7 @@ catalog:
   yjs: ^13.6.33
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
+  "@agentclientprotocol/sdk": 2.13.0
   esbuild: 0.28.2
 
 # Named catalogs: strategic version islands. Each group bumps as a unit

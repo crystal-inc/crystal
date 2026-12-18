@@ -145,3 +145,17 @@ it('records terminal native classifications without retaining failure text or ra
   ])
     expect(serialized).not.toContain(text);
 });
+
+it('labels ACP agents as acp and never records a registry id', () => {
+  const store = installDevTrace();
+  traceAgentTransport('server.native-turn-done', {
+    adapterId: 'acp:private-registry-agent',
+    status: 'completed',
+  });
+  traceAgentTransport('server.native-turn-done', { adapterId: 'acp:' });
+  traceAgentTransport('server.native-turn-done', { adapterId: 'acp' });
+  expect(store.entries[0]!.details.adapterId).toBe('acp');
+  expect(store.entries[1]!.details.adapterId).toBeUndefined();
+  expect(store.entries[2]!.details.adapterId).toBe('acp');
+  expect(JSON.stringify(store.entries)).not.toContain('private-registry-agent');
+});

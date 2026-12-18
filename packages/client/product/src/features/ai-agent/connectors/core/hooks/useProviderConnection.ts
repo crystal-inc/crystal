@@ -1,26 +1,52 @@
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { LocalAiHost, ManagedProvider } from '@/platform';
-import type { ProviderConnectorDefinition } from '../../catalog/definitions';
+import {
+  AgentApiKeySchema,
+  type AcpAgentId,
+  type ManagedProvider,
+} from '@repo/api-contracts';
+import type { LocalAiHost } from '@/platform';
+import { isAcpAgentId } from '../../../domain/deviceAgents';
 
-export function useProviderConnection({
+/** The method that takes the typed key when a caller does not say: a native provider's `api`. */
+const NATIVE_API_METHOD = 'api';
+
+/**
+ * Connects one device agent: a native provider through `connect`, an ACP agent through
+ * `connectAgent` with the id of its sign-in method (and the typed key for its API-key method).
+ */
+export function useProviderConnection<
+  Method extends string = 'subscription' | 'api',
+>({
   provider,
   name,
   defaultMethod,
-  prepare,
+  apiKeyMethod = NATIVE_API_METHOD,
   connect,
+  connectAgent,
   onConnected,
 }: {
-  provider: ManagedProvider;
+  provider: ManagedProvider | AcpAgentId;
   name: string;
-  defaultMethod: ProviderConnectorDefinition['defaultMethod'];
-  prepare(): Promise<boolean>;
+  defaultMethod: Method;
+  /** The method whose request carries the typed key; `null` when there is none. */
+  apiKeyMethod?: string | null;
   connect?: LocalAiHost['connectProvider'];
-  onConnected?(): void;
+  connectAgent?: LocalAiHost['connectAgent'];
+  onConnected?(signal: AbortSignal): void | Promise<void>;
 }) {
-  const [method, changeMethod] =
-    useState<ProviderConnectorDefinition['defaultMethod']>(defaultMethod);
+  // What the user picked; until then, and again after `resetMethod`, the default decides.
+  const [choice, changeChoice] = useState<Method | null>(null);
+  const method = choice ?? defaultMethod;
+  const usesKey = apiKeyMethod !== null && method === apiKeyMethod;
+  const send = isAcpAgentId(provider) ? connectAgent : connect;
   const [apiKey, setApiKey] = useState('');
+  // A typed key must be one the host can use: an agent's by its contract, a native one's by being there.
+  const canConnect =
+    !usesKey ||
+    (isAcpAgentId(provider)
+      ? AgentApiKeySchema.safeParse(apiKey).success
+      : apiKey.trim().length > 0);
   const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -36,38 +62,49 @@ export function useProviderConnection({
     setConnectionStatus(null);
     setApiKey('');
   };
+  /** Forgets a hand-picked method, so the default decides again. */
+  const resetMethod = () => changeChoice(null);
   const connectNow = async () => {
-    if (!connect || active.current) return;
+    if (!send || active.current) return;
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
-    const request =
-      method === 'api'
-        ? { action: 'start' as const, method, apiKey }
-        : { action: 'start' as const, method };
+    const key = apiKey;
     setApiKey('');
     setConnectionError(null);
-    setConnectionStatus(`Preparing ${name} connection…`);
     try {
-      if (!(await prepare())) {
-        if (!controller.signal.aborted) setConnectionStatus(null);
-        return;
-      }
-      if (controller.signal.aborted) return;
       setConnectionStatus(
-        method === 'subscription'
-          ? `Starting ${name} sign-in…`
-          : `Connecting ${name} API…`,
+        usesKey ? `Connecting ${name} API…` : `Starting ${name} sign-in…`,
       );
-      const result = await connect(provider, request, controller.signal, () => {
-        if (!controller.signal.aborted)
-          setConnectionStatus(`Complete ${name} sign-in in your browser…`);
-      });
-      if (!controller.signal.aborted && result.phase === 'connected') {
-        setConnectionStatus(
-          `${name} connected with ${result.method === 'api' ? 'API' : 'subscription'}${result.accountLabel ? ` (${result.accountLabel})` : ''}.`,
+      let connected: string | null = null;
+      if (isAcpAgentId(provider)) {
+        const result = await (usesKey
+          ? connectAgent?.(provider, method, controller.signal, key.trim())
+          : connectAgent?.(provider, method, controller.signal));
+        if (result?.phase === 'connected')
+          connected = `${name} connected with ${usesKey ? 'API' : 'subscription'}.`;
+      } else {
+        const request = usesKey
+          ? { action: 'start' as const, method: 'api' as const, apiKey: key }
+          : { action: 'start' as const, method: 'subscription' as const };
+        const result = await connect?.(
+          provider,
+          request,
+          controller.signal,
+          () => {
+            if (!controller.signal.aborted)
+              setConnectionStatus(`Complete ${name} sign-in in your browser…`);
+          },
         );
-        onConnected?.();
+        if (result?.phase === 'connected')
+          connected = `${name} connected with ${result.method === 'api' ? 'API' : 'subscription'}${result.accountLabel ? ` (${result.accountLabel})` : ''}.`;
+      }
+      if (!controller.signal.aborted && connected) {
+        if (onConnected) {
+          setConnectionStatus(`Checking ${name}…`);
+          await onConnected(controller.signal);
+        }
+        if (!controller.signal.aborted) setConnectionStatus(connected);
       } else if (!controller.signal.aborted) {
         setConnectionStatus(null);
         setConnectionError(`${name} sign-in ended. Try again.`);
@@ -96,8 +133,8 @@ export function useProviderConnection({
       }
     }
   };
-  const setMethod = (method: ProviderConnectorDefinition['defaultMethod']) => {
-    changeMethod(method);
+  const setMethod = (method: Method) => {
+    changeChoice(method);
     setConnectionStatus(null);
   };
   return {
@@ -107,8 +144,10 @@ export function useProviderConnection({
     setApiKey,
     connectionStatus,
     connectionError,
+    canConnect,
     pending,
     stop,
+    resetMethod,
     connectNow,
   };
 }

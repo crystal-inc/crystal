@@ -9,6 +9,7 @@ import {
 import { closeBrowser, newPage } from './_chromium';
 import { closeWebKit, newWebKitPage } from './_webkit';
 import { playwrightTestHost } from './_playwrightHost';
+import { pngPixels } from './_webviewSession';
 
 afterAll(async () => {
   await closeBrowser();
@@ -137,6 +138,119 @@ it('keeps cover, contain and default background sizing semantics', async () => {
   expect(out.warnings).toEqual([]);
   await page.close();
 });
+
+it.each(engines)(
+  '$name preserves repeated small background icons as one asset behind editable text',
+  async ({ open }) => {
+    const page = await open();
+    try {
+      const svg = encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><path d="M0 0h40v20H0z" fill="#df3"/></svg>',
+      );
+      await page.setContent(
+        `<style>body{margin:0}.link{width:100px;height:30px;border-radius:2px;background:url("data:image/svg+xml,${svg}") no-repeat right center / 20px auto}</style><div class="link" id="first">First link</div><div class="link" id="second">Second link</div>`,
+      );
+      const grabs: VisualRegionRequest[] = [];
+      const result = await extractPageLayers(
+        playwrightTestHost(page, undefined, {
+          captureVisualRegion: async (request) => {
+            grabs.push(request);
+            return null;
+          },
+        }),
+        { limits: DEFAULT_CAPTURE_LIMITS },
+      );
+      expect(grabs).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      const nodes = walk(result.layerTree.root);
+      const cards = nodes.filter((node) =>
+        ['first', 'second'].includes(node.name),
+      );
+      expect(cards).toHaveLength(2);
+      const icons = cards.flatMap((card) =>
+        card.kind === 'frame'
+          ? card.children.filter((child) => child.kind === 'image')
+          : [],
+      );
+      expect(icons).toHaveLength(2);
+      for (const icon of icons)
+        expect(icon.rect).toEqual({ x: 80, y: 10, width: 20, height: 10 });
+      expect(icons[0]?.assetId).toBe(icons[1]?.assetId);
+      expect(result.layerTree.assets).toEqual([
+        {
+          id: icons[0]?.assetId,
+          dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+        },
+      ]);
+      expect(
+        nodes.flatMap((node) =>
+          node.kind === 'text' ? [node.text.characters] : [],
+        ),
+      ).toEqual(['First link', 'Second link']);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each(engines)(
+  '$name anchors a sliced inline background at the last fragment without flattening the link',
+  async ({ open }) => {
+    const page = await open();
+    try {
+      const svg = encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><path d="M0 0h12v12H0z" fill="#11ee33"/></svg>',
+      );
+      await page.setContent(
+        `<style>body{margin:0}p{width:125px;margin:0;font:16px/24px monospace}a{padding-right:20px;border-radius:2px;background:url("data:image/svg+xml,${svg}") no-repeat right center / 12px auto}</style><p><a id="wrapped" href="#target">one two three four five six</a></p>`,
+      );
+      const { box, fragments } = await page
+        .locator('#wrapped')
+        .evaluate((el) => ({
+          box: el.getBoundingClientRect().toJSON(),
+          fragments: Array.from(el.getClientRects(), (fragment) =>
+            fragment.toJSON(),
+          ),
+        }));
+      expect(fragments.length).toBeGreaterThan(1);
+      const last = fragments.at(-1)!;
+      const screenshot = await page.screenshot({
+        type: 'png',
+        clip: {
+          x: Math.floor(last.right - 4),
+          y: Math.floor(last.top + last.height / 2),
+          width: 1,
+          height: 1,
+        },
+      });
+      const pixels = await pngPixels(
+        page,
+        `data:image/png;base64,${screenshot.toString('base64')}`,
+      );
+      expect(pixels.at(0, 0)).toEqual([17, 238, 51, 255]);
+      const result = await extractPageLayers(playwrightTestHost(page), {
+        limits: DEFAULT_CAPTURE_LIMITS,
+      });
+      const link = walk(result.layerTree.root).find(
+        (node) => node.interaction?.domId === 'wrapped',
+      );
+      const icon =
+        link?.kind === 'frame'
+          ? link.children.find((child) => child.kind === 'image')
+          : undefined;
+      expect(icon?.rect).toMatchObject({
+        x: last.right - box.left - 12,
+        y: last.top - box.top + (last.height - 12) / 2,
+        width: 12,
+        height: 12,
+      });
+      expect(link?.interaction?.href).toContain('#target');
+      expect(result.warnings).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+);
 
 it('rasterizes unrepresentable multilayer backgrounds and keeps each foreground editable', async () => {
   const page = await newPage();

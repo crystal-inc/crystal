@@ -1,79 +1,115 @@
+import type { AcpAgentId, ManagedProvider } from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform';
 import type { ProviderConnectorDefinition } from '../catalog/definitions';
+import { TerminalLoginNotice } from '../../ui/TerminalLoginNotice';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
-import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
-import type { ReactNode } from 'react';
-import { cn } from '@repo/ui-kit/utils/cn';
+import type { useProviderPreparation } from '../core/hooks/useProviderPreparation';
+import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { LoadingIndicator } from '@/shared/components/LoadingTrack';
 
 const progressClassName =
   'block h-1.5 w-full overflow-hidden rounded-full border-0 bg-foreground/10 text-foreground appearance-none [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-foreground/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-foreground [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-foreground';
 
-export function ProviderConnector({
-  prepare,
+export type ConnectorMode = 'install' | 'setup' | 'change';
+
+/**
+ * One device agent's connection panel: its download, then the sign-in methods it offers. A native
+ * provider connects through `connect`; an ACP agent through `connectAgent`.
+ */
+export function ProviderConnector<
+  Provider extends ManagedProvider | AcpAgentId = ManagedProvider,
+  Method extends string = 'subscription' | 'api',
+>({
+  preparation,
   definition,
   connect,
+  connectAgent,
+  terminalCommand,
+  unavailableMessage,
   onConnected,
-  onPrepared,
-  summary,
-  disabled = false,
-  className,
+  installing,
+  checkingCatalog = false,
+  mode,
+  onClose,
+  initialMethod,
 }: {
-  prepare: NonNullable<LocalAiHost['prepareProvider']>;
-  definition: ProviderConnectorDefinition;
+  preparation: ReturnType<typeof useProviderPreparation>;
+  definition: ProviderConnectorDefinition<Provider, Method>;
   connect?: LocalAiHost['connectProvider'];
-  onConnected?(): void;
-  onPrepared?(): void;
-  summary?: ReactNode;
-  /** Agents can't be reached: the row shows, but nothing opens. */
-  disabled?: boolean;
-  className?: string;
+  connectAgent?: LocalAiHost['connectAgent'];
+  /** The agent signs in only in a terminal: the panel shows this command instead of methods. */
+  terminalCommand?: string;
+  /** The agent's own words for why it cannot run, shown as an error line. */
+  unavailableMessage?: string;
+  onConnected?(): void | Promise<void>;
+  installing: boolean;
+  checkingCatalog?: boolean;
+  mode: ConnectorMode | null;
+  onClose(): void;
+  /** The last sign-in method offered first to a signed-out user. */
+  initialMethod?: Method;
 }) {
   const { provider, name, apiKeyLabel, methods } = definition;
-  const { progress, error, start } = useProviderPreparation(
-    prepare,
-    provider,
-    name,
-    onPrepared,
-  );
+  const keyMethod = methods.find((option) => option.takesApiKey);
+  const { byStage, start } = preparation;
+  // A working connection already has a bound agent and a catalog of methods.
+  const progress = mode === 'change' ? null : preparation.progress;
+  const error = mode === 'change' ? null : preparation.error;
   const {
     method,
     setMethod,
     apiKey,
     setApiKey,
+    canConnect,
     connectionStatus,
     connectionError,
     pending,
     stop,
+    resetMethod,
     connectNow,
   } = useProviderConnection({
-    prepare: start,
     provider,
     name,
-    defaultMethod: definition.defaultMethod,
+    defaultMethod: initialMethod ?? definition.defaultMethod,
+    apiKeyMethod: keyMethod?.id ?? null,
     connect,
-    onConnected,
+    connectAgent,
+    async onConnected(signal) {
+      await onConnected?.();
+      if (!signal.aborted) close();
+    },
   });
-  if (disabled)
-    return (
-      <div className={cn('text-caption text-foreground-muted', className)}>
-        {summary ?? `Connect ${name}`}
-      </div>
-    );
+  function close() {
+    stop();
+    if (initialMethod) resetMethod();
+    onClose();
+  }
+  if (!mode) return null;
+  const checking =
+    progress?.phase === 'starting' ||
+    (progress?.phase === 'ready' && checkingCatalog);
+  const prepared =
+    mode === 'change' ||
+    (!checking && progress?.phase === 'ready' && !installing);
+  const hasConnectionForm = methods.length > 0 && (connect || connectAgent);
+
   return (
-    <details
-      className={cn('text-caption text-foreground-muted', className)}
-      onToggle={(event) => {
-        if (event.currentTarget.open) void start();
-        else stop();
-      }}
+    <DashboardDialog
+      title={`Connect ${name}`}
+      onClose={close}
+      className='h-[min(360px,calc(100dvh-32px))]'
     >
-      <summary className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'>
-        {summary ?? `Connect ${name}`}
-      </summary>
-      <div className='mt-2 flex flex-col gap-3'>
-        {connect ? (
+      <div className='relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto text-caption text-foreground-muted'>
+        {!checking && unavailableMessage ? (
+          <InlineNotice appearance='plain' severity='error'>
+            {unavailableMessage}
+          </InlineNotice>
+        ) : null}
+        {prepared && terminalCommand ? (
+          <TerminalLoginNotice command={terminalCommand} />
+        ) : prepared && hasConnectionForm ? (
           <>
             <fieldset className='grid grid-cols-2 gap-2' disabled={pending}>
               <legend className='mb-2'>Connection method</legend>
@@ -95,7 +131,7 @@ export function ProviderConnector({
                 </label>
               ))}
             </fieldset>
-            {method === 'api' ? (
+            {method === keyMethod?.id ? (
               <label className='flex flex-col gap-2'>
                 {apiKeyLabel}
                 <input
@@ -110,7 +146,7 @@ export function ProviderConnector({
             ) : null}
             <Button
               variant='primary'
-              disabled={pending || (method === 'api' && !apiKey.trim())}
+              disabled={pending || !canConnect}
               onClick={() => void connectNow()}
             >
               {methods.find((option) => option.id === method)?.connectLabel}
@@ -126,56 +162,18 @@ export function ProviderConnector({
               </InlineNotice>
             ) : null}
           </>
+        ) : progress?.phase === 'ready' && !checking && !unavailableMessage ? (
+          <p>No connection options available.</p>
         ) : null}
-        {progress?.phase === 'starting' ? (
-          <>
-            <InlineNotice appearance='plain' severity='info'>
-              Starting {name} download…
-            </InlineNotice>
-            <progress
-              aria-label={`Preparing ${name}`}
-              className={progressClassName}
-            />
-          </>
-        ) : null}
-        {progress?.phase === 'downloading' ? (
-          <>
-            <InlineNotice appearance='plain' severity='info'>
-              Downloading {name}…
-            </InlineNotice>
-            <progress
-              aria-label={`Downloading ${name}`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.floor(
-                (progress.receivedBytes / progress.totalBytes) * 100,
-              )}
-              value={progress.receivedBytes}
-              max={progress.totalBytes}
-              className={progressClassName}
-            />
-            <span aria-hidden='true'>
-              {Math.floor((progress.receivedBytes / progress.totalBytes) * 100)}
-              %
-            </span>
-          </>
-        ) : null}
-        {progress?.phase === 'verifying' ? (
-          <>
-            <InlineNotice appearance='plain' severity='info'>
-              Verifying {name}…
-            </InlineNotice>
-            <progress
-              aria-label={`Verifying ${name}`}
-              className={progressClassName}
-            />
-          </>
-        ) : null}
-        {progress?.phase === 'ready' && !connectionStatus ? (
-          <InlineNotice appearance='plain' severity='info'>
-            {name} is installed.
-          </InlineNotice>
-        ) : null}
+        {progress && (
+          <PreparationStatus
+            progress={progress}
+            name={name}
+            byStage={byStage}
+            installRequested={mode === 'install'}
+            checking={checking}
+          />
+        )}
         {error ? (
           <InlineNotice
             appearance='plain'
@@ -186,6 +184,79 @@ export function ProviderConnector({
           </InlineNotice>
         ) : null}
       </div>
-    </details>
+    </DashboardDialog>
+  );
+}
+
+function PreparationStatus({
+  progress,
+  name,
+  byStage,
+  installRequested,
+  checking,
+}: {
+  progress: NonNullable<ReturnType<typeof useProviderPreparation>['progress']>;
+  name: string;
+  byStage: boolean;
+  installRequested: boolean;
+  checking: boolean;
+}) {
+  // Without a byte total, count completed steps: prepare, install, verify, check sign-in.
+  switch (progress.phase) {
+    case 'starting':
+      if (installRequested)
+        return <PreparationBar label={`Preparing ${name}`} percent={0} />;
+      break;
+    case 'downloading':
+      return (
+        <PreparationBar
+          label={`Downloading ${name}`}
+          percent={Math.floor(
+            (progress.receivedBytes / progress.totalBytes) * 100,
+          )}
+        />
+      );
+    case 'installing':
+      return <PreparationBar label={`Installing ${name}`} percent={25} />;
+    case 'verifying':
+      return (
+        <PreparationBar
+          label={`Verifying ${name}`}
+          percent={byStage ? 50 : undefined}
+        />
+      );
+    case 'ready':
+      if (!checking) return null;
+      if (byStage)
+        return <PreparationBar label={`Checking ${name}`} percent={75} />;
+  }
+  return <LoadingIndicator label={`Checking ${name}…`} />;
+}
+
+function PreparationBar({
+  label,
+  percent,
+}: {
+  label: string;
+  percent?: number;
+}) {
+  return (
+    <div className='m-auto flex w-full max-w-64 flex-col gap-2'>
+      <div className='flex items-center justify-between gap-2'>
+        <span role='status'>{label}…</span>
+        {percent !== undefined ? (
+          <span aria-hidden='true' className='text-foreground tabular-nums'>
+            {percent}%
+          </span>
+        ) : null}
+      </div>
+      <progress
+        aria-label={label}
+        aria-valuenow={percent}
+        value={percent}
+        max={100}
+        className={progressClassName}
+      />
+    </div>
   );
 }

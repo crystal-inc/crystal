@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { Check, ChevronDown } from '../../icons';
+import { Check } from '../../icons';
 import { cn } from '../../utils/cn';
 import { OverflowFadeText } from '../../layout/OverflowFadeText';
 import { FloatingContainer } from '../../containers/FloatingContainer';
@@ -36,6 +36,7 @@ import {
   useOverlayInteractions,
   FloatingFocusManager,
 } from '../../overlays';
+import { SelectTrigger } from './SelectTrigger';
 import { type SelectNode, flattenSelect, findSelectPath } from './types';
 
 interface SelectBaseProps extends Pick<
@@ -56,6 +57,8 @@ interface SelectBaseProps extends Pick<
   menuMinWidth?: number;
   /** Optional icon before the current selection. */
   leadingIcon?: ReactNode;
+  /** Show the selected option's icon as a compact trigger. Defaults to 'label'. */
+  trigger?: 'label' | 'icon';
   /** Compact hover and keyboard hint for the closed trigger. */
   tooltip?: string;
   /** Fade clipped labels in the trigger and the single-line menu rows. */
@@ -70,14 +73,17 @@ interface SelectBaseProps extends Pick<
   selectionLabel?: 'path' | 'option';
   /** Inline z-index for the portaled menu when nested inside another overlay. */
   menuZIndex?: number;
+  /** Called with the new open state whenever the menu opens or closes. */
+  onOpenChange?: (open: boolean) => void;
   /** Shown on the trigger when nothing is selected. */
   placeholder?: string;
   /**
    * Inert: the trigger still shows its summary but will not open.
    *
-   * For "there is nothing to choose from yet": an empty menu is a worse answer
-   * than no menu. Deliberately NOT dimmed: the summary is still true and worth
-   * reading, so it is only the OPENING that is withheld.
+   * For callers that choose to withhold the menu, e.g. "there is nothing to
+   * choose from yet" — an empty menu is a worse answer than no menu.
+   * Deliberately NOT dimmed: the summary is still true and worth reading, so
+   * it is only the OPENING that is withheld.
    */
   disabled?: boolean;
   'aria-label'?: string;
@@ -147,6 +153,7 @@ export function Select(props: SelectProps): JSX.Element {
     menuSurface = 'panel',
     menuMinWidth = 0,
     leadingIcon,
+    trigger: triggerVariant = 'label',
     tooltip,
     fadeText = false,
     chevronSize = 10,
@@ -162,6 +169,7 @@ export function Select(props: SelectProps): JSX.Element {
   useMountEffect(() => () => activityRef.current?.(null));
   const changeOpen = (next: boolean) => {
     setOpen(next);
+    props.onOpenChange?.(next);
     if (!next) props.onOptionActivity?.(null);
   };
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -187,6 +195,14 @@ export function Select(props: SelectProps): JSX.Element {
   const firstSelected = selectedValues[0];
   const selectedIndex =
     firstSelected === undefined ? -1 : leafValues.indexOf(firstSelected);
+  const iconOnly = triggerVariant === 'icon';
+  const selectedItem = iconOnly
+    ? items.find(
+        (item) => item.kind === 'option' && item.navIndex === selectedIndex,
+      )
+    : undefined;
+  const selectedOption =
+    selectedItem?.kind === 'option' ? selectedItem : undefined;
 
   const nodeId = useFloatingNodeId();
   const { refs, floatingStyles, context } = useFloating({
@@ -326,6 +342,8 @@ export function Select(props: SelectProps): JSX.Element {
           }
           const isSelected = selected.has(item.value);
           const active = activeIndex === item.navIndex;
+          const accentStyle =
+            item.accent === undefined ? undefined : { color: item.accent };
           return (
             <button
               key={item.key}
@@ -386,10 +404,22 @@ export function Select(props: SelectProps): JSX.Element {
                   {isSelected && <Check size={12} />}
                 </span>
               )}
+              {item.icon ? (
+                <span
+                  aria-hidden='true'
+                  className='flex size-3.5 shrink-0 items-center justify-center'
+                  style={accentStyle}
+                >
+                  {item.icon}
+                </span>
+              ) : null}
               {fadeText && menuSurface !== 'floating' ? (
-                <OverflowFadeText>{item.label}</OverflowFadeText>
+                <OverflowFadeText style={accentStyle}>
+                  {item.label}
+                </OverflowFadeText>
               ) : (
                 <span
+                  style={accentStyle}
                   className={
                     menuSurface === 'floating'
                       ? 'min-w-0 flex-1 break-words'
@@ -405,16 +435,34 @@ export function Select(props: SelectProps): JSX.Element {
       : null;
 
   const trigger = (
-    <button
+    <SelectTrigger
       ref={refs.setReference}
-      type='button'
       value={props.multiple ? undefined : props.value}
-      role='combobox'
-      data-has-leading-icon={leadingIcon ? '' : undefined}
-      aria-label={ariaLabel}
-      aria-haspopup='listbox'
-      aria-expanded={open}
-      aria-disabled={disabled || undefined}
+      aria-label={
+        iconOnly
+          ? tooltip || (ariaLabel ?? (selectedLabel || placeholder))
+          : ariaLabel
+      }
+      appearance={appearance}
+      iconOnly={iconOnly}
+      leadingIcon={
+        iconOnly ? (selectedOption?.icon ?? leadingIcon) : leadingIcon
+      }
+      style={
+        iconOnly
+          ? {
+              color:
+                selectedOption?.accent ??
+                (open ? 'var(--foreground)' : 'var(--app-label-muted)'),
+            }
+          : undefined
+      }
+      label={selectedLabel ?? placeholder}
+      chevronSize={chevronSize}
+      fadeText={fadeText}
+      disabled={disabled}
+      open={open}
+      className={className}
       // `aria-disabled` rather than `disabled`: the trigger keeps its place in
       // the tab order and still reads its summary out, it just has nothing to
       // open. Floating UI's reference props are withheld so no interaction
@@ -422,41 +470,7 @@ export function Select(props: SelectProps): JSX.Element {
       {...(disabled ? {} : getReferenceProps())}
       aria-invalid={props['aria-invalid']}
       aria-describedby={props['aria-describedby']}
-      className={cn(
-        'relative flex h-control items-center text-left text-control transition-colors',
-        appearance === 'plain'
-          ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
-          : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground',
-        disabled ? 'cursor-default' : 'cursor-pointer',
-        className,
-      )}
-      style={{
-        background:
-          appearance === 'plain' ? 'transparent' : 'var(--panel-input-bg)',
-      }}
-    >
-      {leadingIcon ? (
-        <span className='mr-1 flex shrink-0 items-center'>{leadingIcon}</span>
-      ) : null}
-      {fadeText ? (
-        <OverflowFadeText data-select-value=''>
-          {selectedLabel ?? placeholder}
-        </OverflowFadeText>
-      ) : (
-        <span data-select-value='' className='truncate'>
-          {selectedLabel ?? placeholder}
-        </span>
-      )}
-      <ChevronDown
-        size={chevronSize}
-        className={cn(
-          'pointer-events-none absolute top-1/2 -translate-y-1/2',
-          appearance === 'plain'
-            ? 'right-0 text-app-label-muted'
-            : 'right-2 text-foreground-muted',
-        )}
-      />
-    </button>
+    />
   );
 
   return (

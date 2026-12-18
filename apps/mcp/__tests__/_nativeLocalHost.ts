@@ -21,6 +21,8 @@ import { closeServer, portOf } from './_http';
 
 export const hostOrigin = 'tauri://localhost';
 const executable = fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url));
+// Match the native shell's startup and control-pipe deadline in local_mcp.rs.
+const NATIVE_REPLY_TIMEOUT_MS = 15_000;
 export const fixtureImage =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/aQAAAAASUVORK5CYII=';
 
@@ -151,25 +153,32 @@ export class NativeFixture {
       searchPlaces: { applications: [], commands: [] },
       applicationPath: join(this.home, 'fake-editor'),
     });
-    this.connection = (await this.next()) as typeof this.connection;
+    this.connection = (await this.next('startup')) as typeof this.connection;
     return this.connection;
   }
   private send(input: unknown) {
     assert.ok(this.child);
     this.child.stdin.write(JSON.stringify(input) + '\n');
   }
-  private async next() {
-    await until(() => {
-      if (this.child?.exitCode !== null && !this.replies.length)
-        throw new Error(`Native exited: ${this.stderr}`);
-      return this.replies.length > 0;
-    }, 'native control reply');
+  private async next(action: string) {
+    const child = this.child;
+    assert.ok(child);
+    await until(
+      () => {
+        if (this.replies.length) return true;
+        if (child.exitCode !== null || child.signalCode !== null)
+          throw new Error(`Native exited during ${action}: ${this.stderr}`);
+        return false;
+      },
+      `native control reply for ${action}`,
+      NATIVE_REPLY_TIMEOUT_MS,
+    );
     return this.replies.shift();
   }
   async control(input: Record<string, unknown>) {
     const id = randomUUID();
     this.send({ id, ...input });
-    const reply = (await this.next()) as {
+    const reply = (await this.next(String(input.action))) as {
       id: string;
       result?: unknown;
       error?: string;
@@ -180,7 +189,7 @@ export class NativeFixture {
   }
   async legacyResolve() {
     this.send({ action: 'resolve' });
-    return this.next();
+    return this.next('legacy resolve');
   }
   async proof(hostId = randomUUID(), sessionId = 'fixture-session') {
     const challenge = await (

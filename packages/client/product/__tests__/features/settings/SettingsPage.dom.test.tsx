@@ -9,6 +9,8 @@ import {
   type ProductRuntimeContext,
 } from '@/features/product-access/ProductAccessProvider';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import { getClientHost } from '@/platform';
+import { FULL_PRODUCT_CONTEXT } from '../product-access/_fullProductAccess';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 
 // Profile service availability must not gate the separate privacy controls.
@@ -28,8 +30,10 @@ vi.mock('@/features/profile/queries/useProfile', () => ({
   }),
 }));
 
+const previousLocalAi = getClientHost().localAi;
 afterEach(() => {
   cleanup();
+  getClientHost().localAi = previousLocalAi;
   window.history.replaceState(null, '', '/');
 });
 
@@ -59,22 +63,60 @@ const identities: readonly ProductRuntimeContext[] = [
   },
 ];
 
+function renderProfileSettings(identity: ProductRuntimeContext) {
+  window.history.replaceState(null, '', '/settings/profile');
+  const auth = signedInProductAuth();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AuthServicesProvider session={auth.session} api={auth.api}>
+        <ProductAccessProvider value={identity}>
+          <RouterProvider>
+            <ProfileSettingsSurface />
+          </RouterProvider>
+        </ProductAccessProvider>
+      </AuthServicesProvider>
+    </QueryClientProvider>,
+  );
+}
+
+it('places External MCP agents between Integrated agents and Your MCP servers', async () => {
+  getClientHost().localAi = {
+    bindPrincipal: async () => undefined,
+    deviceId: async () => 'device',
+    publicKey: async () => 'public-key',
+    signDeviceChallenge: async () => 'signature',
+    discover: async () => ({ models: [], diagnostics: [] }),
+    execute: async function* () {},
+    acknowledge: async () => undefined,
+    status: async () => null,
+    dispose: async () => undefined,
+    prepareProvider: async (_provider, report) => report({ phase: 'ready' }),
+    connectProvider: async () => ({ phase: 'cancelled' }),
+    userMcpServers: async () => ({
+      servers: [
+        {
+          id: 'mcp-1',
+          name: 'Local server',
+          transport: 'command',
+          state: 'ready',
+        },
+      ],
+    }),
+  };
+  renderProfileSettings(FULL_PRODUCT_CONTEXT);
+  const agents = within(screen.getByRole('region', { name: 'Agents' }));
+  await agents.findByRole('region', { name: 'Your MCP servers' });
+  expect(
+    agents
+      .getAllByRole('region')
+      .map((region) => region.firstElementChild?.textContent),
+  ).toEqual(['Integrated agents', 'External MCP agents', 'Your MCP servers']);
+});
+
 it.each(identities)(
   'keeps default-off privacy controls under Appearance on the Profile settings route for $kind even when cloud profile is unavailable',
   (identity) => {
-    window.history.replaceState(null, '', '/settings/profile');
-    const auth = signedInProductAuth();
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <AuthServicesProvider session={auth.session} api={auth.api}>
-          <ProductAccessProvider value={identity}>
-            <RouterProvider>
-              <ProfileSettingsSurface />
-            </RouterProvider>
-          </ProductAccessProvider>
-        </AuthServicesProvider>
-      </QueryClientProvider>,
-    );
+    renderProfileSettings(identity);
     const settings = within(screen.getByRole('main', { name: 'Settings' }));
     const appearance = settings.getByRole('region', { name: 'Appearance' });
     const privacy = settings.getByRole('region', { name: 'Analytics privacy' });

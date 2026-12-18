@@ -165,6 +165,12 @@ export function useCanvasPanZoom(
 
   // Capture, so a Space-held press over the content pans instead of clicking it.
   const onPointerDownCapture = (event: PointerEvent<HTMLElement>) => {
+    // React also forwards events from dialogs portalled out of the canvas.
+    if (
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target)
+    )
+      return;
     const pans = event.button === 1 || (event.button === 0 && spaceHeld);
     if (!pans) {
       if (

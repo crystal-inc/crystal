@@ -6,12 +6,15 @@ import {
 } from '@repo/api-contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  AI_NOTICE_ACTION_LABELS,
+  agentSignedOutNotice,
   agentChildCardLabel,
   agentFailureMessage,
   GENERIC_DELIVERY_FAILURE,
   agentSessionNotice,
   agentToolCardLabel,
   agentTurnFailureNotice,
+  agentTurnOutcomeNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 
 describe('agent copy', () => {
@@ -186,4 +189,97 @@ it('R172 unknown forged edit code/message, authentication and cancellation remai
       GENERIC_DELIVERY_FAILURE,
     ),
   ).toBe('Sending was cancelled.');
+});
+
+describe('agentTurnOutcomeNotice', () => {
+  const failureMessage = 'The agent stopped.';
+  const base = {
+    code: 'model-failed',
+    failureMessage,
+    latestFailed: true,
+  } as const;
+  const stored = agentTurnFailureNotice(
+    'model-failed',
+    undefined,
+    failureMessage,
+  );
+  it('reads the latest failed turn of a signed-out agent as a sign-out', () => {
+    expect(
+      agentTurnOutcomeNotice({
+        ...base,
+        agent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+      }),
+    ).toEqual({
+      id: 'agent-turn:signed-out',
+      severity: 'error',
+      message: 'You’ve been signed out of Gemini CLI.',
+      action: 'retry-turn',
+    });
+  });
+  it('keeps the stored text of an older turn', () => {
+    expect(
+      agentTurnOutcomeNotice({
+        ...base,
+        latestFailed: false,
+        agent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+      }),
+    ).toEqual(stored);
+  });
+  it.each([
+    ['signed-in', { signIn: 'signed-in' as const }],
+    ['never-signed-in', { signIn: 'never-signed-in' as const }],
+    ['absent', undefined],
+  ])('keeps the stored text for an agent that is %s', (_name, agent) => {
+    expect(agentTurnOutcomeNotice({ ...base, agent })).toEqual(stored);
+  });
+  it.each([undefined, '  '])('omits an unknown name (%j)', (displayName) => {
+    expect(
+      agentTurnOutcomeNotice({
+        ...base,
+        agent: { signIn: 'signed-out', displayName },
+      }).message,
+    ).toBe('You’ve been signed out.');
+  });
+  it('reinterprets only model-failed', () => {
+    expect(
+      agentTurnOutcomeNotice({
+        ...base,
+        code: 'model-refused',
+        agent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+      }),
+    ).toEqual(
+      agentTurnFailureNotice('model-refused', undefined, failureMessage),
+    );
+  });
+});
+
+describe('agentSignedOutNotice', () => {
+  it('names only the terminal command for a terminal fix', () => {
+    expect(AI_NOTICE_ACTION_LABELS['reconnect-agent']).toBe('Reconnect');
+    expect(
+      agentSignedOutNotice({
+        agentId: 'acp:opencode',
+        fix: { kind: 'terminal', command: 'opencode acp --login' },
+      }),
+    ).toEqual({
+      id: 'agent-signed-out:acp:opencode',
+      severity: 'warning',
+      message: 'You’ve been signed out',
+      detail: 'Run opencode acp --login in your terminal.',
+    });
+  });
+
+  it('offers only Reconnect for a reconnect fix', () => {
+    expect(
+      agentSignedOutNotice({
+        agentId: 'acp:gemini',
+        fix: { kind: 'reconnect' },
+      }),
+    ).toEqual({
+      id: 'agent-signed-out:acp:gemini',
+      severity: 'warning',
+      message: 'You’ve been signed out',
+      action: 'reconnect-agent',
+    });
+  });
 });

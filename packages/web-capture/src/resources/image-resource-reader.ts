@@ -43,7 +43,7 @@ export function createCaptureImageReader(
     return withinMs(
       host.evaluate(fetchAssetInPage, {
         url,
-        cap: limits.maxSingleResourceBytes,
+        cap: limits.maxImageBytes,
         timeout: limits.maxEvaluateMs,
       }),
       limits.maxEvaluateMs,

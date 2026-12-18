@@ -1,11 +1,10 @@
 import { mkdir, realpath } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { lock } from 'proper-lockfile';
 import {
-  configureLocalClients,
+  followLocalClientAddresses,
   localClientCredential,
-  localServerEntry,
 } from './clientConfiguration.js';
 import { claimLocalAddress, ensureLocalRelay } from './ensureLocalRelay.js';
 import { authenticateRelay } from './relayAuthentication.js';
@@ -160,14 +159,8 @@ export async function reclaimLocalRelay(
 async function followMovedRelay(connectionPath: string, origin: string) {
   const configuration = await readLocalConfiguration(connectionPath);
   if (!configuration.clientName || configuration.origin !== origin) return;
-  await configureLocalClients(
-    localServerEntry(
-      resolve(process.argv[1]!),
-      connectionPath,
-      configuration.clientName,
-      origin,
-    ),
+  await followLocalClientAddresses(
+    { name: configuration.clientName, url: `${origin}/mcp` },
     connectionPath,
-    'existing',
   );
 }

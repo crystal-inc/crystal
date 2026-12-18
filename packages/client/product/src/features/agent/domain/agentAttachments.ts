@@ -1,3 +1,4 @@
+import { AGENT_REQUEST_LIMITS } from '@repo/api-contracts';
 import { generateId } from '@repo/shared';
 import type { PickedFile } from '@/platform';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -27,6 +28,16 @@ export function attachmentFromPickedFile(file: PickedFile): AiAttachmentRef {
     ...(reference ? { path: reference.path } : {}),
     ...(reference?.previewUrl ? { previewUrl: reference.previewUrl } : {}),
   };
+}
+
+/** Question answers can attach the same raster images as the prompt. */
+export function agentRequestImageAttachments(
+  files: readonly PickedFile[],
+): readonly AiAttachmentRef[] {
+  return files
+    .map(attachmentFromPickedFile)
+    .filter(({ kind }) => kind === 'image')
+    .slice(0, AGENT_REQUEST_LIMITS.answerAttachments);
 }
 
 export function normalizeLinkInput(raw: string): string | null {

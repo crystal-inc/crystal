@@ -372,7 +372,51 @@ describe("native page capture under a caller's signal", () => {
       error: 'cancelled',
     });
     expect(capture).not.toHaveBeenCalled();
-    expect(native.closed()).toEqual(['s1']);
+    await vi.waitFor(() => expect(native.closed()).toEqual(['s1']));
+  });
+
+  it('answers cancellation while navigation is pending and retains the slot until cleanup', async () => {
+    const opening = deferred();
+    let nextSession = 0;
+    const native = captureTransport(() =>
+      opening.promise.then(() => `s${++nextSession}`),
+    );
+    const controller = new AbortController();
+    const capture = native.host.capturePage!({
+      ...REQUEST,
+      signal: controller.signal,
+    });
+    const finished = vi.fn();
+    void capture.then(finished);
+    controller.abort();
+    try {
+      await vi.waitFor(
+        () =>
+          expect(finished).toHaveBeenCalledWith(
+            expect.objectContaining({ ok: false, error: 'cancelled' }),
+          ),
+        { timeout: 100 },
+      );
+      expect(native.closed()).toEqual([]);
+
+      const another = new AbortController();
+      const screenshot = native.host.captureScreenshot!({
+        ...REQUEST,
+        signal: another.signal,
+      });
+      await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
+        ok: false,
+        error: 'busy',
+      });
+      another.abort();
+      await expect(screenshot).resolves.toMatchObject({
+        ok: false,
+        error: 'cancelled',
+      });
+    } finally {
+      opening.resolve();
+    }
+    await vi.waitFor(() => expect(native.closed()).toEqual(['s1', 's2']));
   });
 
   it('opens nothing for a capture cancelled before it began', async () => {

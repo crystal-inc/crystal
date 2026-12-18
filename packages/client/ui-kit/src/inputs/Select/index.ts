@@ -6,3 +6,4 @@ export {
   type SelectSeparator,
   isSelectGroup,
 } from './types';
+export { SelectTrigger, type SelectTriggerProps } from './SelectTrigger';

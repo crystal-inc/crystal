@@ -2,15 +2,21 @@ import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import { takeRawResponseBody } from '@/shared/api/rawResponseBody';
 import type { ContractRouterClient } from '@orpc/contract';
-import type { agentContract } from '@repo/api-contracts';
+import {
+  AGENT_ACCESS_MODE_HEADER,
+  type AgentAccessMode,
+  type agentContract,
+  type localAgentContract,
+} from '@repo/api-contracts';
 import type { LocalAgentHost } from '@/platform';
 
-/** The helper mounts the unchanged agent router as `{ agent }`; this URL never reaches a network. */
+/** This URL never reaches a network. */
 const LOCAL_AGENT_RPC_URL = 'http://local-agent/rpc';
 
-export type LocalAgentClient = ContractRouterClient<{
-  agent: typeof agentContract;
-}>;
+export type LocalAgentClient = ContractRouterClient<
+  { agent: typeof agentContract; localAgent: typeof localAgentContract },
+  { accessMode?: AgentAccessMode }
+>;
 
 /** The procedure a request to the agent contract calls (`…/rpc/agent/<procedure>`). */
 export function localAgentProcedure(request: Request): string {
@@ -27,8 +33,12 @@ export function createLocalAgentClient(
   beforeSend: (request: Request) => Promise<void> = async () => {},
 ): LocalAgentClient {
   return createORPCClient(
-    new RPCLink({
+    new RPCLink<{ accessMode?: AgentAccessMode }>({
       url: LOCAL_AGENT_RPC_URL,
+      headers: ({ context }) =>
+        context.accessMode
+          ? { [AGENT_ACCESS_MODE_HEADER]: context.accessMode }
+          : {},
       fetch: async (request, _init, options) => {
         await beforeSend(request);
         return takeRawResponseBody(await host.fetch(request), options);

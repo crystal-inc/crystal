@@ -53,10 +53,63 @@ export const MCP_SETUP_CLIENTS = [
   'reasonix',
   'goose',
   'hermes',
+  'auggie',
+  'autohand',
+  'crow-cli',
+  'dimcode',
+  'junie',
+  'kimchi',
+  'minimax-code',
+  'nova',
+  'poolside',
+  'qoder',
+  'sigit',
+  'stakpak',
 ] as const;
 
 export const mcpSetupClientSchema = z.enum(MCP_SETUP_CLIENTS);
 export type McpSetupClient = z.infer<typeof mcpSetupClientSchema>;
+
+/** Exact MCP client names and alternate spellings used for presentation only. */
+const MCP_CLIENT_NAME_ALIASES: Partial<
+  Record<McpSetupClient, readonly string[]>
+> = {
+  codex: ['codex-cli'],
+  cursor: ['grok-build'],
+  gemini: ['gemini-cli'],
+  copilot: ['copilot-cli'],
+  grok: ['grok-build-cli'],
+  vibe: ['mistral-vibe'],
+  muse: ['muse-code'],
+  auggie: ['auggie-cli'],
+  autohand: ['autohand-code'],
+  'crow-cli': ['crow'],
+  dimcode: ['dim'],
+  'minimax-code': ['mcode'],
+  poolside: ['pool'],
+  qoder: ['qoder-cli', 'qodercli'],
+  sigit: ['sigit-code'],
+};
+
+const mcpClientNameKey = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
+
+export function matchesMcpSetupClientName(
+  client: McpSetupClient,
+  name: string,
+) {
+  const key = mcpClientNameKey(name);
+  return (
+    mcpClientNameKey(client) === key ||
+    (MCP_CLIENT_NAME_ALIASES[client]?.some(
+      (alias) => mcpClientNameKey(alias) === key,
+    ) ??
+      false)
+  );
+}
 
 /**
  * What the user chose for this device. `automatic` names the clients Crystal keeps itself added
@@ -96,6 +149,13 @@ export const mcpClientStatusSchema = z
     installed: z.boolean(),
     status: z.enum(['configured', 'outdated', 'absent', 'conflict', 'failed']),
     via: z.array(z.string().max(64)).max(8),
+    // A standalone example from the bundled helper, never the user's settings.
+    manual: z
+      .strictObject({
+        path: z.string().min(1).max(4096),
+        text: z.string().min(1).max(65536),
+      })
+      .optional(),
   })
   .strict();
 export type McpClientStatus = z.infer<typeof mcpClientStatusSchema>;
@@ -125,6 +185,18 @@ export const mcpClientInspectionSchema = z
   })
   .strict();
 export type McpClientInspection = z.infer<typeof mcpClientInspectionSchema>;
+
+/** Self-reported presentation from a client that initialized a local MCP session. */
+const observedMcpClientSchema = z.strictObject({
+  name: z.string().min(1).max(128),
+  title: z.string().min(1).max(128).optional(),
+  description: z.string().min(1).max(512).optional(),
+});
+export type ObservedMcpClient = z.infer<typeof observedMcpClientSchema>;
+
+export const observedMcpClientsSchema = z.strictObject({
+  observedClients: z.array(observedMcpClientSchema).max(64),
+});
 
 /** What adding Crystal to one client did. */
 export const mcpClientConfigurationSchema = z
