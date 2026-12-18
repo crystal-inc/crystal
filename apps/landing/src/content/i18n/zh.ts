@@ -38,12 +38,11 @@ export const zh: Copy = {
   },
   framer: {
     hero: {
-      title: '一款设计工具，\n内置智能体。',
+      title: '开源的\n智能体设计编辑器。',
       description:
         '和智能体一起快速迭代，掌控权始终在你手里。\n它们直接在真实的图层、画框和组件中工作，每一处改动你都能继续编辑。',
       primaryAction: '下载 Mac 版',
-      secondaryAction: '联系团队',
-      contactHref: '/contact',
+      secondaryAction: '在 GitHub 上加星标',
       editorAlt:
         'Crystal 编辑器：智能体在画布上打造一套品牌形象，从情绪板到落地页及其各类应用',
     },
