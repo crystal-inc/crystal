@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { AppMark } from '@/shared/components/AppMark';
 import { AiProviderLogo } from '../connectors/ui/AiProviderLogo';
@@ -14,16 +14,18 @@ function monogramOf(displayName: string): string {
 /**
  * An agent's mark, the same everywhere it appears (picker rail, settings row). Claude and Codex
  * keep their built-in marks; any other agent shows its registry icon once it has loaded and its
- * first letter before that, when it has none, and when it fails to load (offline included).
+ * fallback (by default its initial) while loading, when absent or on failure.
  */
 export function AgentMark({
   agentId,
   displayName,
   iconUrl,
+  fallback,
 }: {
   readonly agentId: string;
   readonly displayName: string;
   readonly iconUrl?: string;
+  readonly fallback?: ReactElement;
 }) {
   const [logo, setLogo] = useState<LogoState | null>(null);
 
@@ -53,11 +55,12 @@ export function AgentMark({
           onError={() => setLogo({ url: iconUrl, status: 'failed' })}
         />
       ) : null}
-      {status !== 'loaded' ? (
-        <span className='text-label leading-4 font-semibold tracking-[-0.01em]'>
-          {monogramOf(displayName)}
-        </span>
-      ) : null}
+      {status !== 'loaded' &&
+        (fallback ?? (
+          <span className='text-label leading-4 font-semibold tracking-[-0.01em]'>
+            {monogramOf(displayName)}
+          </span>
+        ))}
     </AppMark>
   );
 }

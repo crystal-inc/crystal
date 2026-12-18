@@ -276,7 +276,7 @@ describe('AgentChat compounds', () => {
   );
 
   it.each(['loading', 'error'] as const)(
-    'shows no location icon for the conversation’s model while the models are %s',
+    'keeps the fallback icon for the conversation’s model while the models are %s',
     (modelCatalogStatus) => {
       const chat = value();
       render(
@@ -295,7 +295,7 @@ describe('AgentChat compounds', () => {
       );
       const picker = screen.getByRole('combobox', { name: 'AI model' });
       expect(picker.textContent).toBe('Model unavailable');
-      expect(within(picker).queryByLabelText('On this device')).toBeNull();
+      expect(picker.hasAttribute('data-has-leading-icon')).toBe(true);
       expect(within(picker).queryByLabelText('AI Crystal')).toBeNull();
     },
   );

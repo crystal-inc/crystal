@@ -12,6 +12,7 @@ import {
   AGENT_SIGNED_OUT_COPY,
   type AgentModelCatalogStatus,
 } from '@/features/ai-agent/domain/aiNotices';
+import { AgentMark } from './AgentMark';
 import { PickerWarningDot } from './PickerWarningDot';
 import { ProviderRailPicker } from './ProviderRailPicker';
 import { TerminalFix } from './TerminalFix';
@@ -138,35 +139,40 @@ export function AiModelSelect({
             : []),
         ];
 
-  const Icon = view.triggerIcon === 'device' ? Computer : Cloud;
-  const icon =
-    view.triggerIcon === null ? null : (
-      <Icon
-        {...(view.layout === 'set-up'
-          ? {}
-          : {
-              'aria-label':
-                view.triggerIcon === 'device' ? 'On this device' : 'AI Crystal',
-            })}
-        size={14}
-        strokeWidth={1.6}
-        // With SelectTrigger's own `mr-1`, the 8 px between icon and label.
-        className={view.needsAction ? undefined : 'mr-1'}
-      />
-    );
-  const leadingIcon = icon ? (
-    view.needsAction ? (
-      <span className='relative mr-1 flex'>
-        {icon}
+  const { triggerIcon } = view;
+  const monitor = <Computer aria-hidden='true' size={14} strokeWidth={1.6} />;
+  const iconLabel =
+    triggerIcon === 'crystal'
+      ? 'AI Crystal'
+      : triggerIcon === 'device'
+        ? 'On this device'
+        : triggerIcon?.displayName;
+  const leadingIcon = (
+    <span
+      role={iconLabel ? 'img' : undefined}
+      aria-label={iconLabel}
+      className='relative mr-1 flex size-3.5 [&>span:first-child]:size-full'
+    >
+      {triggerIcon === 'crystal' ? (
+        <Cloud aria-hidden='true' size={14} strokeWidth={1.6} />
+      ) : !triggerIcon || triggerIcon === 'device' ? (
+        monitor
+      ) : (
+        <AgentMark
+          agentId={triggerIcon.agentId}
+          displayName={triggerIcon.displayName}
+          {...(triggerIcon.iconUrl ? { iconUrl: triggerIcon.iconUrl } : {})}
+          fallback={monitor}
+        />
+      )}
+      {view.needsAction ? (
         <PickerWarningDot
           ring='--app-surface-bg'
           className='absolute -top-[3px] -right-[3px]'
         />
-      </span>
-    ) : (
-      icon
-    )
-  ) : undefined;
+      ) : null}
+    </span>
+  );
   const reconnecting = (next: string) =>
     view.providers.find(
       (provider) => next === `${RECONNECT_PREFIX}${provider.agentId}`,
@@ -214,7 +220,7 @@ export function AiModelSelect({
         placeholder={view.triggerLabel}
         appearance='plain'
         selectionLabel='option'
-        {...(leadingIcon ? { leadingIcon } : {})}
+        leadingIcon={leadingIcon}
         menuSurface='floating'
         menuMinWidth={280}
         className='min-w-0 max-w-56 focus-visible:outline-foreground'

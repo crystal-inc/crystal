@@ -271,7 +271,7 @@ export function ProviderRailPicker({
   /** The agent whose reconnect is running. */
   pendingAgentId: AgentId | null;
   disabled: boolean;
-  leadingIcon?: ReactNode;
+  leadingIcon: ReactNode;
 }>) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -289,7 +289,7 @@ export function ProviderRailPicker({
         aria-haspopup='dialog'
         appearance='plain'
         label={view.triggerLabel}
-        {...(leadingIcon ? { leadingIcon } : {})}
+        leadingIcon={leadingIcon}
         chevronSize={10}
         fadeText={false}
         disabled={disabled}

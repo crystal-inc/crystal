@@ -622,14 +622,14 @@ it('keeps today’s 8 px between the icon and the label, with or without the dot
     />,
   );
   await catalogLoaded();
-  const marked = within(trigger()).getByLabelText('On this device');
-  const wrapper = marked.parentElement!;
+  const wrapper = within(trigger()).getByLabelText('Claude Code');
+  expect(wrapper.querySelector('svg[fill="currentColor"]')).toBeTruthy();
   expect(wrapper.contains(dot(trigger()))).toBe(true);
   expect(wrapper.classList.contains('mr-1')).toBe(true);
   expect(wrapper.parentElement!.classList.contains('mr-1')).toBe(true);
 });
 
-it('shows no icon when nothing is selected but models exist', async () => {
+it('shows the monitor when nothing is selected but models exist', async () => {
   await renderPicker(
     <AiModelSelect
       status='ready'
@@ -640,7 +640,7 @@ it('shows no icon when nothing is selected but models exist', async () => {
   );
   expect(trigger().textContent).toBe('Choose a model');
   expect(within(trigger()).queryByLabelText('AI Crystal')).toBeNull();
-  expect(within(trigger()).queryByLabelText('On this device')).toBeNull();
+  expect(trigger().hasAttribute('data-has-leading-icon')).toBe(true);
   expect(dot(trigger())).toBeNull();
 });
 
@@ -651,7 +651,7 @@ it.each(['loading', 'error'] as const)(
       <AiModelSelect status={status} models={[]} value='' onChange={vi.fn()} />,
     );
     expect(trigger().textContent).toBe('Choose a model');
-    expect(within(trigger()).queryByLabelText('On this device')).toBeNull();
+    expect(trigger().hasAttribute('data-has-leading-icon')).toBe(true);
     expect(dot(trigger())).toBeNull();
     expect(trigger().getAttribute('aria-disabled')).toBe('true');
     await user.click(trigger());

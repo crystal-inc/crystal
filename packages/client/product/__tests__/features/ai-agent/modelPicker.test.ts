@@ -382,17 +382,17 @@ describe('modelPickerView needsAction and trigger', () => {
       layout: 'text-list',
       needsAction: true,
       triggerLabel: '',
-      triggerIcon: 'device',
+      triggerIcon: null,
     });
   });
 
   it('is false in set-up, with the device icon (3.i)', () => {
     const view = modelPickerView({ ...base, models: [] });
     expect(view.needsAction).toBe(false);
-    expect(view.triggerIcon).toBe('device');
+    expect(view.triggerIcon).toBeNull();
   });
 
-  it('uses the icon of the selected model’s location', () => {
+  it('uses the selected provider or the AI Crystal icon', () => {
     expect(
       modelPickerView({
         ...base,
@@ -403,7 +403,7 @@ describe('modelPickerView needsAction and trigger', () => {
     expect(
       modelPickerView({ ...base, models: [claude], selectedModelId: claude.id })
         .triggerIcon,
-    ).toBe('device');
+    ).toMatchObject({ agentId: 'claude' });
   });
 
   it('respects the allow-list for selectable models', () => {
@@ -560,16 +560,16 @@ describe('modelPickerView while the models load or fail', () => {
 });
 
 describe('modelPickerView trigger icon', () => {
-  it('has none when nothing is selected but models exist', () => {
+  it('uses the monitor instead of the first provider without a selection', () => {
     expect(
-      modelPickerView({ ...base, models: [crystal] }).triggerIcon,
+      modelPickerView({ ...base, models: [claude, crystal] }).triggerIcon,
     ).toBeNull();
   });
 });
 
 describe('modelPickerView trigger icon before the models arrive', () => {
   it.each(['loading', 'error'] as const)(
-    '%s with a conversation model selected: no icon, today’s label',
+    '%s with a conversation model selected: monitor fallback, unchanged label',
     (status) => {
       const view = modelPickerView({
         ...base,

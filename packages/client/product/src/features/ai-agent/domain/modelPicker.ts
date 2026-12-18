@@ -86,8 +86,8 @@ export interface ModelPickerView {
   readonly warningPanes: ReadonlySet<PickerPane>;
   /** The selected model's name; '' means icon and chevron only. */
   readonly triggerLabel: string;
-  /** Null: nothing is selected but models exist, so the trigger shows no icon. */
-  readonly triggerIcon: 'device' | 'crystal' | null;
+  /** The selected provider or location. With neither, show a decorative monitor. */
+  readonly triggerIcon: PickerProviderView | 'device' | 'crystal' | null;
 }
 
 /** Text-list headings that differ from the provider's name. */
@@ -204,7 +204,7 @@ export function modelPickerView({
 
   // D4 for a selection no device agent owns: an AI Crystal model's reason goes on the
   // `AI Crystal` group, an agentless device model's on the local section. A missing id without
-  // a device adapter is an AI Crystal one, as the trigger's icon says.
+  // a device adapter is treated as an AI Crystal one.
   // Only a device agent's state waits for the agent catalog: the reason of an AI Crystal or
   // agentless model comes from the models alone.
   const selectedNote =
@@ -291,26 +291,10 @@ export function modelPickerView({
       : selectable > 0 || status !== 'ready'
         ? 'Choose a model'
         : '';
-  // The icon says where the selected model runs. With none selected it shows only when the
-  // label is empty (set-up, D1): then it is the way in.
-  const triggerIcon: ModelPickerView['triggerIcon'] =
-    status !== 'ready'
-      ? null
-      : selected
-        ? selected.executionLocation === 'device'
-          ? 'device'
-          : 'crystal'
-        : hasSelection
-          ? selectedAdapter !== null
-            ? 'device'
-            : 'crystal'
-          : triggerLabel === ''
-            ? 'device'
-            : null;
-
-  const initial =
-    providers.find((provider) => provider.agentId === selectedAgentId) ??
-    providers[0];
+  const selectedProvider = providers.find(
+    (provider) => provider.agentId === selectedAgentId,
+  );
+  const initial = selectedProvider ?? providers[0];
   return {
     layout,
     providers,
@@ -334,6 +318,6 @@ export function modelPickerView({
     needsAction,
     warningPanes,
     triggerLabel,
-    triggerIcon,
+    triggerIcon: selectedProvider ?? selected?.executionLocation ?? null,
   };
 }

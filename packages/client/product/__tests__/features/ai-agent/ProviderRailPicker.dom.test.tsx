@@ -1,4 +1,11 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentCatalog, AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
@@ -128,6 +135,38 @@ const popover = () => screen.getByRole('dialog', { name: 'AI model' });
 const rail = () => within(popover()).getByRole('group', { name: 'Providers' });
 const dot = (root: ParentNode) =>
   root.querySelector('[data-picker-warning-dot]');
+
+it('uses the monitor instead of an initial when the provider has no logo', async () => {
+  await renderPicker([claude, codex, gemini], gemini.id);
+  const mark = within(trigger()).getByRole('img', { name: 'Gemini CLI' });
+  expect(mark.querySelector('svg')).toBeTruthy();
+  expect(mark.textContent).toBe('');
+});
+
+it('uses the selected provider mark and the monitor while its image loads or fails', async () => {
+  const iconUrl = 'https://cdn.example/gemini.svg';
+  setCatalog(claudeEntry, codexEntry, { ...geminiEntry, iconUrl });
+  const models = [claude, codex, gemini];
+  const { rerender, onChange, user } = await renderPicker(models, codex.id);
+  const mark = (name: string) => within(trigger()).getByRole('img', { name });
+  expect(mark('Codex').querySelector('svg[fill="currentColor"]')).toBeTruthy();
+  await user.click(trigger());
+  await user.click(within(rail()).getByRole('button', { name: 'Gemini CLI' }));
+  expect(mark('Codex')).toBeTruthy();
+  await user.keyboard('{Escape}');
+
+  rerender(pickerElement(models, gemini.id, onChange));
+  const provider = mark('Gemini CLI');
+  const logo = provider.querySelector('img')!;
+  expect(logo.src).toBe(iconUrl);
+  expect(provider.querySelector('svg')).toBeTruthy();
+  fireEvent.load(logo);
+  expect(provider.querySelector('svg')).toBeNull();
+  fireEvent.error(logo);
+  expect(provider.querySelector('img')).toBeNull();
+  expect(provider.querySelector('svg')).toBeTruthy();
+  expect(trigger().textContent).toBe('Gemini Pro');
+});
 
 it('omits a disabled agent even when its model is available', async () => {
   useDeviceAgentPreferences.getState().setDisabled('codex', true);
