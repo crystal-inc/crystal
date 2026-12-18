@@ -927,8 +927,6 @@
   --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
   --agent-setup-focus: var(--onboarding-focus);
   --agent-setup-shadow: var(--onboarding-shadow);
-  /* A card of its own on the onboarding canvas; flush with the card it sits on in settings. */
-  --agent-setup-panel-inset: 12px;
 }
 .agent-setup-dashboard {
   --agent-setup-surface: var(--dashboard-surface);
@@ -936,8 +934,7 @@
   --agent-setup-text: var(--dashboard-text);
   --agent-setup-text-tertiary: var(--dashboard-text-tertiary);
   --agent-setup-focus: var(--color-primary);
-  --agent-setup-shadow: none;
-  --agent-setup-panel-inset: 0;
+  --agent-setup-shadow: var(--dashboard-shadow-raised);
 }
 
 /* A terminal command chip (`features/ai-agent/ui/CommandChip`) reads its own tokens; each surface

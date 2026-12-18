@@ -401,6 +401,7 @@ it('opens the manual instructions in a dialog and returns focus to the button on
       'claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp',
     ),
   ).toBeTruthy();
+  expect(dialog.queryByRole('heading', { name: 'Set up manually' })).toBeNull();
   const rail = dialog.getByRole('tablist', { name: 'Agent app' });
   expect(rail.getAttribute('aria-orientation')).toBe('vertical');
   await user.click(dialog.getByRole('tab', { name: 'Claude Code' }));

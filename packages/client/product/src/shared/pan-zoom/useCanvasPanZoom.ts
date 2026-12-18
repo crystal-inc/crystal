@@ -51,7 +51,7 @@ function pressBelongsTo(
   surface: HTMLElement,
 ): boolean {
   return (
-    target instanceof HTMLElement &&
+    target instanceof Element &&
     (target.closest(
       'a, button, input, textarea, select, summary, [role="button"], [role="radio"], [role="checkbox"], .select-text',
     ) !== null ||

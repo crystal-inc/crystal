@@ -44,6 +44,23 @@ function drag(element: HTMLElement, button: number) {
 describe('useCanvasPanZoom', () => {
   afterEach(cleanup);
 
+  it('leaves a press on a nested SVG path with its button', () => {
+    render(
+      <Surface>
+        <button type='button' role='tab' aria-label='Agent'>
+          <svg>
+            <path d='M0 0h8' />
+          </svg>
+        </button>
+      </Surface>,
+    );
+    const surface = screen.getByRole('application');
+    surface.setPointerCapture = vi.fn();
+    const path = screen.getByRole('tab').querySelector('path')!;
+    expect(fireEvent.pointerDown(path, { pointerId: 1, button: 0 })).toBe(true);
+    expect(surface.setPointerCapture).not.toHaveBeenCalled();
+  });
+
   it('draws and clears a marquee without panning and reports its client rectangle when requested', () => {
     const { rerender } = render(<Surface />);
     const surface = screen.getByRole('application', { name: 'Surface' });

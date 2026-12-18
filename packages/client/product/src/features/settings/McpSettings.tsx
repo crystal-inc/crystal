@@ -36,7 +36,7 @@ import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
-import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { AgentSettingsRow } from './components/AgentSettingsRow';
 import { AddAgentsButton } from './components/AddAgentsButton';
 import { AgentCatalogDialog } from './components/AgentCatalogDialog';
@@ -115,6 +115,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
     found,
     observed.data ?? [],
   );
+  const closeManual = () => setManual(null);
   const openManual = (panel: ManualPanel | null) => {
     setManual({ panel, returnFocus: browseIds ? browseButton : manualButton });
     setBrowseIds(null);
@@ -301,28 +302,32 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
         />
       ) : null}
       {manual && search.data ? (
-        <DashboardDialog
-          title='Set up manually'
-          className='max-h-[calc(100dvh-32px)] w-[560px] overflow-y-auto'
-          onClose={() => setManual(null)}
+        <Dialog
+          open
+          closeOnOutsideClick
+          surface='bare'
+          ariaLabel='Set up manually'
+          className='dashboard-surface agent-setup-dashboard w-[400px] max-w-[calc(100vw-32px)]'
+          onClose={closeManual}
           returnFocus={manual.returnFocus}
         >
-          <div className='agent-setup-dashboard'>
-            {manual.panel === null ? (
-              <ManualInstructions
-                entry={search.data.entry}
-                initial={
-                  found
-                    .filter(({ installed }) => installed)
-                    .map(({ client }) => client)
-                    .find(isManualClient) ?? 'claude-code'
-                }
-              />
-            ) : (
-              <ManualInstructionPanel {...manual.panel} />
-            )}
-          </div>
-        </DashboardDialog>
+          {manual.panel === null ? (
+            <ManualInstructions
+              onClose={closeManual}
+              entry={search.data.entry}
+              initial={
+                found
+                  .filter(({ installed }) => installed)
+                  .map(({ client }) => client)
+                  .find(isManualClient) ?? 'claude-code'
+              }
+            />
+          ) : (
+            <div className='max-h-[calc(100dvh-32px)] overflow-y-auto rounded-[8px] bg-[var(--agent-setup-surface)] p-3 shadow-[var(--agent-setup-shadow)]'>
+              <ManualInstructionPanel {...manual.panel} onClose={closeManual} />
+            </div>
+          )}
+        </Dialog>
       ) : null}
     </SettingsSubsection>
   );

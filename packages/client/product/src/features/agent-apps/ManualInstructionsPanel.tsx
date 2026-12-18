@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { McpServerEntry } from '@repo/api-contracts/mcp-host/client-setup';
-import { Check, Copy } from '@repo/ui-kit/icons';
+import { Check, Copy, X } from '@repo/ui-kit/icons';
 import { IconRail, IconRailItem } from '@/shared/components/IconRail';
 import { ClientMark, MANUAL } from './agentApps';
 import {
@@ -55,14 +55,16 @@ function CopyButton({
 export function ManualInstructions({
   entry,
   initial,
+  onClose,
 }: {
   readonly entry: McpServerEntry;
   readonly initial: ManualClient;
+  readonly onClose?: () => void;
 }) {
   const [client, setClient] = useState(initial);
   const panelId = useId();
   return (
-    <div className='flex h-[clamp(180px,calc(100dvh-140px),328px)] w-full overflow-hidden rounded-[8px] bg-[var(--agent-setup-surface)] shadow-[var(--agent-setup-shadow)]'>
+    <div className='flex h-[clamp(180px,calc(100dvh-140px),232px)] w-full overflow-hidden rounded-[8px] bg-[var(--agent-setup-surface)] shadow-[var(--agent-setup-shadow)]'>
       <IconRail label='Agent app' role='tablist'>
         {MANUAL_CLIENTS.map((option) => (
           <IconRailItem
@@ -77,13 +79,14 @@ export function ManualInstructions({
         ))}
       </IconRail>
       <div
+        key={client}
         id={panelId}
         role='tabpanel'
         aria-label={MANUAL[client].name}
-        className='flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain py-[var(--agent-setup-panel-inset)] pr-[var(--agent-setup-panel-inset)] pl-4'
+        className='flex min-w-0 flex-1 flex-col overflow-y-auto py-3 pr-3 pl-4'
       >
         <ManualInstructionPanel
-          key={client}
+          onClose={onClose}
           name={MANUAL[client].name}
           instruction={manualInstruction(client, entry)}
         />
@@ -95,13 +98,15 @@ export function ManualInstructions({
 export function ManualInstructionPanel({
   name,
   instruction,
+  onClose,
 }: {
+  readonly onClose?: () => void;
   readonly name: string;
   readonly instruction: ManualInstruction;
 }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className='flex min-w-0 flex-1 flex-col gap-3'>
+    <div className='flex min-w-0 flex-col gap-3'>
       <div className='flex items-center justify-between gap-3'>
         <div className='flex min-w-0 flex-col gap-0.5'>
           <h3 className='text-[13px] leading-5 font-medium text-[var(--agent-setup-text)]'>
@@ -113,16 +118,28 @@ export function ManualInstructionPanel({
               : MANUAL_CAPTION[instruction.kind]}
           </span>
         </div>
-        <CopyButton
-          copied={copied}
-          onCopy={() =>
-            void navigator.clipboard
-              .writeText(instruction.text)
-              .then(() => setCopied(true))
-          }
-        />
+        <div className='flex shrink-0 items-center gap-1'>
+          <CopyButton
+            copied={copied}
+            onCopy={() =>
+              void navigator.clipboard
+                .writeText(instruction.text)
+                .then(() => setCopied(true))
+            }
+          />
+          {onClose ? (
+            <button
+              type='button'
+              aria-label='Close'
+              onClick={onClose}
+              className='flex size-6 items-center justify-center rounded-[5px] text-[var(--agent-setup-text-tertiary)] hover:bg-[var(--agent-setup-chip)] focus-visible:ring-2 focus-visible:ring-[var(--agent-setup-focus)]'
+            >
+              <X aria-hidden='true' size={16} />
+            </button>
+          ) : null}
+        </div>
       </div>
-      <pre className='min-h-44 flex-1 overflow-auto overscroll-contain rounded-[8px] bg-[var(--agent-setup-chip)] p-3 font-mono text-[12px] leading-[18px] whitespace-pre-wrap text-[var(--agent-setup-text)] select-text [overflow-wrap:anywhere]'>
+      <pre className='shrink-0 rounded-[8px] bg-[var(--agent-setup-chip)] p-3 font-mono text-[12px] leading-[18px] whitespace-pre-wrap text-[var(--agent-setup-text)] select-text [overflow-wrap:anywhere]'>
         {instruction.text}
       </pre>
       {MANUAL_FOOTNOTE[instruction.kind] ? (
