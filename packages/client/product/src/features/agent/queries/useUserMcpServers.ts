@@ -56,10 +56,10 @@ export function useUserMcpServers() {
   );
   const refreshStatus = useMutation(
     {
-      mutationFn: async () => {
+      mutationFn: async (refreshId: string) => {
         if (!host?.userMcpServers) throw new Error('MCP status unavailable');
         await client.cancelQueries({ queryKey: serverKey });
-        return host.userMcpServers(undefined, true);
+        return host.userMcpServers(undefined, true, refreshId);
       },
       onSuccess(list) {
         client.setQueryData(serverKey, list);

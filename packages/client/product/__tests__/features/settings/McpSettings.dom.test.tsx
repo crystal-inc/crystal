@@ -71,7 +71,7 @@ it('keeps setup for a confirmed sign-in and refreshes an unavailable server', as
   await user.click(screen.getByRole('button', { name: 'Manage Search' }));
   await user.click(screen.getByRole('menuitem', { name: 'Refresh status' }));
   await screen.findByRole('status', { name: 'Installed' });
-  expect(userMcpServers).toHaveBeenLastCalledWith(undefined, true);
+  expect(userMcpServers).toHaveBeenLastCalledWith(undefined, true, 'a');
 });
 
 /** Claude Code to add, Codex already added, and two less known apps behind "more". */

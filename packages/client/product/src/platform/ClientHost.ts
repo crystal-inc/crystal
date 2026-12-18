@@ -187,6 +187,7 @@ export interface LocalAiHost {
   userMcpServers?(
     signal?: AbortSignal,
     refresh?: boolean,
+    refreshId?: string,
   ): Promise<UserMcpServerStatusList>;
   userMcpPreferences?(change?: {
     serverId: string;

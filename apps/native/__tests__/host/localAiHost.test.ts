@@ -41,7 +41,9 @@ it('requests the negotiated MCP status shape and forwards an explicit refresh', 
   const invoke = vi.fn(async () => list);
   const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
   await expect(host.userMcpServers?.()).resolves.toEqual(list);
-  await expect(host.userMcpServers?.(undefined, true)).resolves.toEqual(list);
+  await expect(host.userMcpServers?.(undefined, true, 'abc')).resolves.toEqual(
+    list,
+  );
   expect(invoke.mock.calls).toEqual([
     [
       'local_ai_user_mcp_servers',
@@ -49,7 +51,7 @@ it('requests the negotiated MCP status shape and forwards an explicit refresh', 
     ],
     [
       'local_ai_user_mcp_servers',
-      { status: true, providerDetails: true, refresh: true },
+      { status: true, providerDetails: true, refresh: true, refreshId: 'abc' },
     ],
   ]);
 });

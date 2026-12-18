@@ -52,7 +52,7 @@ function groupStatus(
       detail:
         group.members[0]!.server.transport === 'remote'
           ? 'Crystal couldn’t connect to this MCP server.'
-          : 'Crystal couldn’t find the MCP server command.',
+          : 'Crystal couldn’t start or connect to this local MCP server.',
     };
   return MCP_CONNECTION_STATUS.installed;
 }
@@ -68,10 +68,6 @@ export function useMcpServerSettings() {
     preference,
     refreshStatus,
   } = useUserMcpServers();
-  const refresh = {
-    label: 'Refresh status',
-    onSelect: () => refreshStatus.mutate(),
-  };
 
   return groupMcpServers(servers, preferences?.disabledIds ?? []).map(
     (group) => {
@@ -86,7 +82,9 @@ export function useMcpServerSettings() {
         blocked,
         mixed,
       } = group;
-      const pending = members.some((m) => m.server.id === pendingId);
+      const pending =
+        members.some((m) => m.server.id === pendingId) ||
+        (refreshStatus.isPending && refreshStatus.variables === id);
       const connections = members.flatMap(({ server, label }) => {
         if (
           !canConnect ||
@@ -148,7 +146,10 @@ export function useMcpServerSettings() {
                     onSelect: () => void copyServerName(name),
                   },
                 ]),
-            refresh,
+            {
+              label: 'Refresh status',
+              onSelect: () => refreshStatus.mutate(id),
+            },
           ],
           menuDisabled:
             pending || refreshStatus.isPending || preference.isPending,
