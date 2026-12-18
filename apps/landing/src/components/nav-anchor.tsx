@@ -35,7 +35,7 @@ export function NavAnchor({
       className={className}
       href={href}
       onClick={onNavigate}
-      rel={external ? 'noreferrer' : undefined}
+      rel={external ? 'noopener' : undefined}
       target={external ? '_blank' : undefined}
     >
       {label}
