@@ -44,10 +44,12 @@ const focusStyle =
 export function ManualInstructions({
   entry,
   panel,
+  onBack,
   onClose,
 }: {
   readonly entry: McpServerEntry;
   readonly panel?: ManualPanel | null;
+  readonly onBack?: () => void;
   readonly onClose?: () => void;
 }) {
   const [selection, setSelection] = useState<{
@@ -61,6 +63,9 @@ export function ManualInstructions({
       client: selected,
       instruction: manualInstruction(selected, entry),
     });
+  const back = selected
+    ? () => setSelection({ client: selected, showInstructions: false })
+    : onBack;
   const close = onClose && (
     <button
       type='button'
@@ -75,23 +80,21 @@ export function ManualInstructions({
     <div className='flex max-h-[calc(100dvh-32px)] w-full flex-col gap-2 overflow-y-auto rounded-xl bg-[var(--agent-setup-surface)] px-3.5 pt-3 pb-3.5 text-[13px] leading-[18px] text-[var(--agent-setup-text)] shadow-[var(--agent-setup-shadow)]'>
       <div className='flex min-h-7 shrink-0 items-center justify-between gap-2'>
         {detail ? (
-          <h3 className='flex items-center gap-2 font-semibold'>
-            {selected && (
+          <div className='flex items-center gap-2'>
+            {back && (
               <button
                 type='button'
                 aria-label='Back to apps'
                 autoFocus
                 className={`-mr-1 -ml-1.5 flex size-7 items-center justify-center rounded-md hover:bg-[var(--agent-setup-chip)] ${focusStyle}`}
-                onClick={() =>
-                  setSelection({ client: selected, showInstructions: false })
-                }
+                onClick={back}
               >
                 <ChevronLeft aria-hidden='true' size={15} />
               </button>
             )}
             <ClientMark client={detail.client} />
-            {manualApp(detail.client).name}
-          </h3>
+            <h3 className='font-semibold'>{manualApp(detail.client).name}</h3>
+          </div>
         ) : (
           <h3 className='font-semibold'>Choose an app</h3>
         )}

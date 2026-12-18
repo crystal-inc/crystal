@@ -98,10 +98,9 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
     useState<ReadonlySet<McpSetupClient> | null>(null);
   const manualButton = useRef<HTMLButtonElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
-  const [manual, setManual] = useState<{
-    panel: ManualPanel | null;
-    returnFocus: typeof manualButton;
-  } | null>(null);
+  const [manual, setManual] = useState<{ panel: ManualPanel | null } | null>(
+    null,
+  );
   const [pending, setPending] = useState<{
     client: McpSetupClient;
     action: 'add' | 'disconnect';
@@ -116,11 +115,11 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
     found,
     observed.data ?? [],
   );
-  const closeManual = () => setManual(null);
-  const openManual = (panel: ManualPanel | null) => {
-    setManual({ panel, returnFocus: browseIds ? browseButton : manualButton });
+  const closeManual = () => {
+    setManual(null);
     setBrowseIds(null);
   };
+  const openManual = (panel: ManualPanel | null) => setManual({ panel });
   const changeConnection = async (
     client: McpSetupClient,
     action: 'add' | 'disconnect',
@@ -267,6 +266,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
       </SettingsGroup>
       {browseIds ? (
         <AgentCatalogDialog
+          open={!manual}
           title='Add external agents'
           notice={inspectionNotice}
           agents={found
@@ -309,11 +309,12 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
           backdropClassName={DASHBOARD_DIALOG_BACKDROP_CLASS}
           className={`dashboard-surface agent-setup-dashboard ${MANUAL_SETUP_WIDTH}`}
           onClose={closeManual}
-          returnFocus={manual.returnFocus}
+          returnFocus={browseIds ? browseButton : manualButton}
         >
           <ManualInstructions
             entry={search.data.entry}
             panel={manual.panel}
+            onBack={browseIds ? () => setManual(null) : undefined}
             onClose={closeManual}
           />
         </Dialog>

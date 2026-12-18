@@ -380,6 +380,48 @@ it('lists installed connections and offers other apps in a searchable, popularit
   expect(clientSetup.apply).not.toHaveBeenCalled();
 });
 
+it('returns from manual setup to the filtered external catalog for an app or Other', async () => {
+  const user = userEvent.setup();
+  const clientSetup = deviceHost();
+  renderSettings();
+  const browse = await screen.findByRole('button', {
+    name: 'Add external agents',
+  });
+  await user.click(browse);
+  const catalog = () =>
+    within(screen.getByRole('dialog', { name: 'Add external agents' }));
+  await user.type(catalog().getByRole('searchbox'), 'Clau');
+  for (const app of ['Claude Code', 'Other']) {
+    if (app === 'Other') {
+      await user.click(
+        catalog().getByRole('button', { name: 'Set up manually' }),
+      );
+    } else {
+      await user.click(
+        catalog().getByRole('button', { name: 'Manage Claude Code' }),
+      );
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Set up manually' }),
+      );
+    }
+    const detail = within(
+      screen.getByRole('dialog', { name: 'Set up manually' }),
+    );
+    expect(detail.getByRole('heading', { name: new RegExp(app) })).toBeTruthy();
+    expect(
+      screen.queryByRole('dialog', { name: 'Add external agents' }),
+    ).toBeNull();
+    await user.click(detail.getByRole('button', { name: 'Back to apps' }));
+    const search = catalog().getByRole<HTMLInputElement>('searchbox');
+    expect(search.value).toBe('Clau');
+    expect(catalog().queryByText('Goose')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(search));
+  }
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(browse));
+  expect(clientSetup.apply).not.toHaveBeenCalled();
+});
+
 it('opens the manual instructions in a dialog and returns focus to the button on close', async () => {
   const user = userEvent.setup();
   const clientSetup = deviceHost();
@@ -434,6 +476,7 @@ it('uses the native configuration writer’s example for a client without a CLI 
   );
   expect(manual.queryByRole('heading', { name: 'Choose an app' })).toBeNull();
   expect(manual.getByRole('heading', { name: 'Windsurf' })).toBeTruthy();
+  expect(manual.queryByRole('button', { name: 'Back to apps' })).toBeNull();
   expect(
     manual.getByText('Add to ~/.codeium/windsurf/mcp_config.json'),
   ).toBeTruthy();
