@@ -27,7 +27,6 @@ async function fixture(
   let origin = '';
   const closed: string[] = [];
   const handle = createMcpRequestHandler(runtime, {
-    origin: () => origin,
     credential: () => 'token',
     onConnectionClosed: (id) => closed.push(id),
     ...options,

@@ -16,13 +16,21 @@ import { isJsonObject, McpToolError } from '@repo/api-contracts/mcp-host/relay';
 import { mcpSetupClientSchema } from '@repo/api-contracts/mcp-host/client-setup';
 import { createHostBridge } from './hostBridge.js';
 import { createHostAuthority } from './access.js';
-import { createMcpRequestHandler, sameLoopbackHost } from './handleRequest.js';
+import { createMcpRequestHandler } from './handleRequest.js';
 import {
   OBSERVED_CLIENTS_PATH,
   relayClientToken,
   relayYieldToken,
 } from './relayAuthentication.js';
 import { RELAY_PROTOCOL_VERSION } from './relayProtocol.js';
+
+/** The request names this relay's own loopback address, by IP or as `localhost`. */
+function sameLoopbackHost(host: string | undefined, origin: string): boolean {
+  if (!host || !origin) return false;
+  const { port } = new URL(origin);
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
+
 export async function startLocalServer(options: {
   port: number;
   dataDirectory?: string;
@@ -119,7 +127,6 @@ export async function startLocalServer(options: {
   const handle = createMcpRequestHandler(images.runtime, {
     // The relay runs on the user's machine: an agent's asset paths are read here.
     localAssets: 'client-roots',
-    origin: () => origin,
     credential: () => clientToken,
     allowUnauthenticated: options.allowUnauthenticated === true,
     allowAnonymous: options.allowAnonymous === true,
@@ -162,6 +169,12 @@ export async function startLocalServer(options: {
           'cache-control': 'no-store',
         })
         .end(JSON.stringify({ observedClients: handle.observedClients() }));
+      return;
+    }
+    // Agents on this Mac connect by address alone, as to any local design tool. A rebinding
+    // page cannot make its request name this loopback host.
+    if (path === '/mcp' && !sameLoopbackHost(request.headers.host, origin)) {
+      response.writeHead(421).end();
       return;
     }
     const work =

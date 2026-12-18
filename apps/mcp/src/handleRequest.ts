@@ -21,16 +21,6 @@ import type { ToolCatalog } from './localConfiguration.js';
 
 const MAX_SESSIONS = 64;
 
-/** The request names this relay's own loopback address, by IP or as `localhost`. */
-export function sameLoopbackHost(
-  host: string | undefined,
-  origin: string,
-): boolean {
-  if (!host || !origin) return false;
-  const { port } = new URL(origin);
-  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
-}
-
 /**
  * A session with no request in flight and no open event stream is detached:
  * its client was killed, or dropped it without DELETE. A live client keeps
@@ -53,12 +43,11 @@ type Session = {
 export function createMcpRequestHandler(
   runtime: DesignMcpRuntime,
   options: {
-    readonly origin: () => string;
     readonly credential: () => string | undefined;
     readonly allowUnauthenticated?: boolean;
     /**
-     * A request without credentials is admitted (loopback host and no browser origin still
-     * apply); one that presents a bearer must present the right one.
+     * A request without credentials is admitted (no browser origin still applies); one that
+     * presents a bearer must present the right one.
      */
     readonly allowAnonymous?: boolean;
     /**
@@ -139,13 +128,8 @@ export function createMcpRequestHandler(
       response.writeHead(503).end('MCP is shutting down.');
       return;
     }
-    // Agents on this Mac connect by address alone, as to any local design tool. A web page must
-    // never drive Crystal: a browser always names the page's origin, and a rebinding page cannot
-    // make its request name this loopback host.
-    if (!sameLoopbackHost(request.headers.host, options.origin())) {
-      response.writeHead(421).end();
-      return;
-    }
+    // A web page must never drive Crystal: a browser always names the page's origin. Which Host
+    // a request may name is the listener's rule (`localServer.ts` admits only its loopback).
     if (request.headers.origin !== undefined) {
       response.writeHead(403).end('Browsers cannot connect to Crystal MCP.');
       return;
