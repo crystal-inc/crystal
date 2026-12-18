@@ -892,6 +892,7 @@ const ProviderControlEnvelopeSchema = z
       z.strictObject({
         kind: z.literal('user-mcp-server-status'),
         refresh: z.boolean(),
+        providerDetails: z.literal(true).optional(),
       }),
       z.strictObject({
         kind: z.literal('user-mcp-server-status-result'),

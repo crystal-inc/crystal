@@ -136,21 +136,31 @@ async fn agent_catalog(state: &LocalAiProcessState) -> Result<Value, String> {
 pub async fn local_ai_user_mcp_servers(
     status: Option<bool>,
     refresh: Option<bool>,
+    provider_details: Option<bool>,
     state: State<'_, LocalAiProcessState>,
 ) -> Result<Value, String> {
     if status.unwrap_or(false) {
-        let response = state
-            .request_raw(json!({
+        // Old helpers validate frames strictly. Only fall back on an explicit protocol rejection.
+        let versions: &[bool] = if provider_details.unwrap_or(false) {
+            &[true, false]
+        } else {
+            &[false]
+        };
+        for &details in versions {
+            let mut request = json!({
                 "kind": "user-mcp-server-status",
                 "refresh": refresh.unwrap_or(false),
-            }))
-            .await?;
-        match response["kind"].as_str() {
-            Some("user-mcp-server-status-result") => return Ok(response["list"].clone()),
-            // Older bundled helpers reject the opt-in frame explicitly.
-            Some("error") if response["code"] == "INVALID_PROTOCOL" => (),
-            Some("error") => return Err("LOCAL_AI_UNAVAILABLE".into()),
-            _ => return Err("LOCAL_AI_INVALID_RESPONSE".into()),
+            });
+            if details {
+                request["providerDetails"] = json!(true);
+            }
+            let response = state.request_raw(request).await?;
+            match response["kind"].as_str() {
+                Some("user-mcp-server-status-result") => return Ok(response["list"].clone()),
+                Some("error") if response["code"] == "INVALID_PROTOCOL" => (),
+                Some("error") => return Err("LOCAL_AI_UNAVAILABLE".into()),
+                _ => return Err("LOCAL_AI_INVALID_RESPONSE".into()),
+            }
         }
     }
     Ok(expect_kind(

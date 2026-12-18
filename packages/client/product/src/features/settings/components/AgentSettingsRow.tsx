@@ -15,6 +15,7 @@ export function AgentSettingsRow({
   mark,
   name,
   description,
+  beforeAction,
   action,
   connection,
 }: {
@@ -22,6 +23,7 @@ export function AgentSettingsRow({
   readonly name: string;
   readonly description?: ReactNode;
   readonly connection?: ConnectionControlsProps;
+  readonly beforeAction?: ReactNode;
   readonly action?: {
     readonly label: string;
     readonly accessibleLabel?: string;
@@ -46,6 +48,7 @@ export function AgentSettingsRow({
         </div>
       </div>
       <div className='flex shrink-0 items-center gap-3'>
+        {beforeAction}
         {action ? (
           <button
             type='button'

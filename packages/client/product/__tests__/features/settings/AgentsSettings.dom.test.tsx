@@ -1568,3 +1568,113 @@ it('lets the left block of a row shrink so a long description truncates on one l
   const codex = screen.getByText('Codex').parentElement!.parentElement!;
   expect(codex.className).toContain('flex-1');
 });
+
+it('renders one switch for a shared server and applies a mixed preference in a single mutation', async () => {
+  const user = userEvent.setup();
+  const server = { ...mcpServers[3], groupId: 'f1' };
+  const userMcpPreferences = vi.fn<
+    NonNullable<LocalAiHost['userMcpPreferences']>
+  >(async (change) => ({
+    disabledIds: change ? (change.enabled ? [] : ['aa', 'bb']) : ['bb'],
+  }));
+  setUpSignedOut({
+    mcp: {
+      userMcpPreferences,
+      userMcpServers: async () => ({
+        servers: [
+          { ...server, id: 'aa', provider: 'claude' },
+          { ...server, id: 'bb', provider: 'codex' },
+        ],
+      }),
+    },
+  });
+  const toggle = await screen.findByRole('switch', {
+    name: 'Enable github',
+    checked: false,
+  });
+  expect(screen.getAllByRole('heading', { name: 'github' })).toHaveLength(1);
+  const icons = screen.getByRole('button', { name: 'Providers for github' });
+  expect(icons.querySelectorAll('svg')).toHaveLength(2);
+  await user.click(icons);
+  const popup = within(
+    await screen.findByRole('dialog', { name: 'Providers for github' }),
+  );
+  expect(popup.getByText('1 of 2 enabled')).toBeTruthy();
+  expect(popup.getByText('Claude Code')).toBeTruthy();
+  expect(popup.getByText('Codex')).toBeTruthy();
+  expect(popup.queryByRole('switch')).toBeNull();
+  await user.keyboard('{Escape}');
+  await user.click(toggle);
+  await screen.findByRole('switch', { name: 'Enable github', checked: true });
+  await user.click(toggle);
+  await screen.findByRole('switch', { name: 'Enable github', checked: false });
+  expect(userMcpPreferences.mock.calls.filter(([change]) => !!change)).toEqual([
+    [{ serverId: 'f1', enabled: true }],
+    [{ serverId: 'f1', enabled: false }],
+  ]);
+});
+
+it('does not re-enable a server disabled by its provider, even before preferences refresh', async () => {
+  const user = userEvent.setup();
+  const userMcpPreferences = vi.fn(async () => ({ disabledIds: [] }));
+  setUpSignedOut({
+    mcp: {
+      userMcpPreferences,
+      userMcpServers: async () => ({
+        servers: [
+          {
+            ...mcpServers[3],
+            provider: 'codex',
+            disabledByProvider: true,
+            state: 'unavailable',
+          },
+        ],
+      }),
+    },
+  });
+  const toggle = await screen.findByRole('switch', {
+    name: 'Enable github',
+    checked: false,
+  });
+  expect((toggle as HTMLButtonElement).disabled).toBe(true);
+  await user.click(toggle);
+  expect(userMcpPreferences).toHaveBeenCalledTimes(1);
+  await user.click(
+    screen.getByRole('button', { name: 'Disabled by provider for github' }),
+  );
+  expect(
+    (await screen.findByRole('tooltip', { hidden: true })).textContent,
+  ).toContain('Disabled in Codex');
+});
+
+it('keeps individual sign-in targets and does not group same-named servers without a matching identity', async () => {
+  const user = userEvent.setup();
+  const connectUserMcp = vi.fn(async () => 'connected' as const);
+  setUpSignedOut({
+    mcp: {
+      connectUserMcp,
+      userMcpServers: async () => ({
+        servers: [
+          { ...mcpServers[0], groupId: 'ef', provider: 'claude' },
+          {
+            ...mcpServers[0],
+            groupId: 'ef',
+            id: 'bc',
+            provider: 'codex',
+            state: 'signed-out',
+          },
+          { ...mcpServers[3], id: 'cc', provider: 'codex' },
+          { ...mcpServers[3], id: 'dd', provider: 'claude' },
+        ],
+      }),
+    },
+  });
+  await user.click(
+    await screen.findByRole('button', { name: 'Set up linear' }),
+  );
+  expect(connectUserMcp).toHaveBeenCalledExactlyOnceWith(
+    'bc',
+    expect.any(AbortSignal),
+  );
+  expect(screen.getAllByRole('heading', { name: 'github' })).toHaveLength(2);
+});

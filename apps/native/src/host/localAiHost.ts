@@ -691,6 +691,7 @@ export function createNativeLocalAiHost(
       signal?.throwIfAborted();
       const list = await invoke('local_ai_user_mcp_servers', {
         status: true,
+        providerDetails: true,
         refresh,
       });
       signal?.throwIfAborted();

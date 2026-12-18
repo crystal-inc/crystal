@@ -22,6 +22,9 @@ export type UserMcpServerList = z.infer<typeof UserMcpServerListSchema>;
 
 const UserMcpServerStatusSchema = UserMcpServerSchema.extend({
   provider: z.enum(['claude', 'codex']).optional(),
+  /** Shared preference target for this exact set of provider entries. Sign-in always uses id. */
+  groupId: UserMcpServerIdSchema.optional(),
+  disabledByProvider: z.literal(true).optional(),
   state: z.enum(['ready', 'setup-needed', 'signed-out', 'unavailable']),
 });
 

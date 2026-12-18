@@ -48,6 +48,7 @@ export function useUserMcpServers() {
         invalidateServers();
       },
       onError() {
+        invalidateServers();
         notify('Couldn’t update the MCP server.', { severity: 'error' });
       },
     },
@@ -60,7 +61,10 @@ export function useUserMcpServers() {
         await client.cancelQueries({ queryKey: serverKey });
         return host.userMcpServers(undefined, true);
       },
-      onSuccess: (list) => client.setQueryData(serverKey, list),
+      onSuccess(list) {
+        client.setQueryData(serverKey, list);
+        void invalidateQueriesIncludingInFlight(client, preferencesKey);
+      },
       onError: () =>
         notify('Couldn’t refresh MCP server status.', { severity: 'error' }),
     },
