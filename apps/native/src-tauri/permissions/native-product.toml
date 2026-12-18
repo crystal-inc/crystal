@@ -69,6 +69,7 @@ commands.allow = [
   "local_ai_discover",
   "local_ai_agent_catalog",
   "local_ai_user_mcp_servers",
+  "local_ai_user_mcp_preferences",
   "local_ai_connect_provider",
   "local_ai_connect_agent",
   "local_ai_connect_user_mcp",

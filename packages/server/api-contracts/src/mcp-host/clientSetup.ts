@@ -74,7 +74,7 @@ export type McpSetupClient = z.infer<typeof mcpSetupClientSchema>;
 const MCP_CLIENT_NAME_ALIASES: Partial<
   Record<McpSetupClient, readonly string[]>
 > = {
-  codex: ['codex-cli'],
+  codex: ['codex-cli', 'codex-mcp-client'],
   cursor: ['grok-build'],
   gemini: ['gemini-cli'],
   copilot: ['copilot-cli'],

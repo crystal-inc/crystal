@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { Check, X } from '@repo/ui-kit/icons';
 import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
@@ -21,29 +22,32 @@ export function McpServerProviders({
   const count = `${enabled} of ${providers.length} enabled`;
   return (
     <>
-      <div className='flex h-4 shrink-0 items-center border-r border-[var(--dashboard-border-subtle)] pr-3'>
-        <button
-          type='button'
-          aria-label={label}
-          aria-haspopup='dialog'
-          aria-expanded={!!anchor}
-          onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
-          className='-mx-1 flex h-7 items-center gap-2 rounded-md px-1 text-[var(--dashboard-text-tertiary)] hover:bg-[var(--dashboard-hover)] hover:text-[var(--dashboard-text)] focus-visible:outline-2 focus-visible:outline-foreground'
-        >
-          {visible.map((p) => (
-            <span
-              key={p.id}
-              title={`${p.label} · ${p.status}`}
-              className={p.ready ? undefined : 'opacity-35'}
-            >
-              <AiProviderLogo provider={p.provider} className='size-[15px]' />
-            </span>
-          ))}
-          {remaining > 0 && (
-            <span className='text-[12px] font-medium'>+{remaining}</span>
-          )}
-        </button>
-      </div>
+      <button
+        type='button'
+        aria-label={label}
+        aria-haspopup='dialog'
+        aria-expanded={!!anchor}
+        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+        className={cn(
+          'grid size-full place-content-center place-items-center gap-1 rounded-md text-[var(--dashboard-text-secondary)] hover:bg-[var(--dashboard-hover)] hover:text-[var(--dashboard-text)] focus-visible:outline-2 focus-visible:outline-foreground',
+          providers.length > 1 && 'grid-cols-2',
+        )}
+      >
+        {visible.map((p) => (
+          <span
+            key={p.id}
+            title={`${p.label} · ${p.status}`}
+            className={p.ready ? undefined : 'opacity-35'}
+          >
+            <AiProviderLogo provider={p.provider} className='size-4' />
+          </span>
+        ))}
+        {remaining > 0 && (
+          <span className='text-[10px] leading-4 font-medium tabular-nums tracking-tight'>
+            +{remaining}
+          </span>
+        )}
+      </button>
       {anchor && (
         <Popover
           anchor={anchor}

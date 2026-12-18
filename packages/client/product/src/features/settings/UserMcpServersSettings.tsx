@@ -28,10 +28,12 @@ function UserMcpServerList() {
             <AgentSettingsRow
               key={id}
               {...row}
-              beforeAction={
-                providers.length ? (
-                  <McpServerProviders name={row.name} providers={providers} />
-                ) : null
+              mark={
+                <div className='size-9 shrink-0'>
+                  {providers.length ? (
+                    <McpServerProviders name={row.name} providers={providers} />
+                  ) : null}
+                </div>
               }
             />
           ))}

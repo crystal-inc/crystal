@@ -153,6 +153,7 @@ it('shows newly observed external clients in the existing list without adding ca
   const user = userEvent.setup();
   deviceHost([
     { name: 'codex-cli', title: 'Codex' },
+    { name: 'codex-mcp-client', title: 'Codex' },
     { name: 'claude-code', title: 'Claude Code' },
     { name: 'not-codex', title: 'Codex' },
     {
