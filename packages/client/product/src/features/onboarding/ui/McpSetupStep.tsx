@@ -102,7 +102,10 @@ export function McpSetupStep({
   if (phase === 'manual' && search.data)
     return (
       <div
-        className={cn(MANUAL_SETUP_WIDTH, 'flex flex-col items-center gap-8')}
+        className={cn(
+          MANUAL_SETUP_WIDTH,
+          'flex flex-col items-center gap-8 [--agent-setup-clearance:320px]',
+        )}
       >
         <OnboardingStepHeader
           title='Add Crystal yourself'

@@ -915,7 +915,7 @@ describe('device agent setup', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Set up manually' }, SEARCH),
     );
-    expect(await screen.findByRole('button', { name: 'Other' })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: 'Other' })).toBeTruthy();
   });
 
   it('skipping the questions goes on to the device’s setup, and the answers are saved at its end', async () => {
@@ -962,22 +962,22 @@ describe('device agent setup', () => {
     expect(
       await screen.findByRole('heading', { name: 'Add Crystal yourself' }),
     ).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Choose an app' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Claude' })).toBeNull();
-    expect(screen.queryByText('Run in Terminal')).toBeNull();
-    const back = async () =>
-      user.click(screen.getByRole('button', { name: 'Back to apps' }));
-    await user.click(screen.getByRole('button', { name: 'Claude Code' }));
+    expect(screen.getByRole('tablist', { name: 'Choose an app' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Claude' })).toBeNull();
     expect(screen.getByText(/^claude mcp add /).textContent).toBe(
       'claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp',
     );
-    await back();
-    await user.click(screen.getByRole('button', { name: 'Codex' }));
+    await user.click(
+      screen.getByRole('tab', { name: 'Codex' }).querySelector('svg')!,
+    );
     expect(screen.getByText(/^codex mcp add /).textContent).toBe(
       'codex mcp add crystal --url http://127.0.0.1:23589/mcp',
     );
-    await back();
-    await user.click(screen.getByRole('button', { name: 'Other' }));
+    await user.click(screen.getByRole('button', { name: 'Copy command' }));
+    expect(await navigator.clipboard.readText()).toBe(
+      'codex mcp add crystal --url http://127.0.0.1:23589/mcp',
+    );
+    await user.click(screen.getByRole('tab', { name: 'Other' }));
     expect(JSON.parse(screen.getByText(/mcpServers/).textContent!)).toEqual({
       mcpServers: {
         crystal: { type: 'http', url: 'http://127.0.0.1:23589/mcp' },

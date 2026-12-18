@@ -307,7 +307,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
           surface='bare'
           ariaLabel='Set up manually'
           backdropClassName={DASHBOARD_DIALOG_BACKDROP_CLASS}
-          className={`dashboard-surface agent-setup-dashboard ${MANUAL_SETUP_WIDTH}`}
+          className={`dashboard-surface agent-setup-dashboard ${manual.panel ? 'w-[400px] max-w-[calc(100vw-32px)]' : MANUAL_SETUP_WIDTH}`}
           onClose={closeManual}
           returnFocus={browseIds ? browseButton : manualButton}
         >
