@@ -43,7 +43,6 @@ type Session = {
 export function createMcpRequestHandler(
   runtime: DesignMcpRuntime,
   options: {
-    readonly origin: () => string;
     readonly credential: () => string | undefined;
     readonly allowUnauthenticated?: boolean;
     /**

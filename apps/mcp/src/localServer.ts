@@ -127,7 +127,6 @@ export async function startLocalServer(options: {
   const handle = createMcpRequestHandler(images.runtime, {
     // The relay runs on the user's machine: an agent's asset paths are read here.
     localAssets: 'client-roots',
-    origin: () => origin,
     credential: () => clientToken,
     allowUnauthenticated: options.allowUnauthenticated === true,
     allowAnonymous: options.allowAnonymous === true,
