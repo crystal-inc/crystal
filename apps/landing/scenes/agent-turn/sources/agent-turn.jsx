@@ -1,5 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createQueryClient } from '@/shared/api/queryClient';
 import { AgentChat } from '@/features/editor/ui/agent-chat/AgentChat';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { installClientHost } from '@/platform/clientHostRegistry';
@@ -158,15 +160,17 @@ installClientHost({
 /** The chat column's body at one moment: the transcript and the composer. */
 function stage(count, running) {
   return renderToStaticMarkup(
-    <RouterProvider>
-      <AgentChat.Provider value={chat(count, running)}>
-        <AgentChat.Timeline />
-        {/* As AgentChatPanel lays it out. */}
-        <div className='shrink-0 px-3 pb-3'>
-          <AgentChat.Composer />
-        </div>
-      </AgentChat.Provider>
-    </RouterProvider>,
+    <QueryClientProvider client={createQueryClient()}>
+      <RouterProvider>
+        <AgentChat.Provider value={chat(count, running)}>
+          <AgentChat.Timeline />
+          {/* As AgentChatPanel lays it out. */}
+          <div className='shrink-0 px-3 pb-3'>
+            <AgentChat.Composer />
+          </div>
+        </AgentChat.Provider>
+      </RouterProvider>
+    </QueryClientProvider>,
   );
 }
 

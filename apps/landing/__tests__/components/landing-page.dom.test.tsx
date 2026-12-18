@@ -385,7 +385,7 @@ describe('LandingPage', () => {
     ]);
     expect(actions.map((link) => link.getAttribute('href'))).toEqual([
       '/download',
-      '/contact',
+      landingCopy.sourceHref,
     ]);
     expect(within(copy as HTMLElement).queryAllByRole('textbox')).toHaveLength(
       0,

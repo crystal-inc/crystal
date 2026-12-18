@@ -2,7 +2,7 @@
  * Two ways the same page gets built in the editor window, one after the other.
  *
  * In the chat: the request typed into the composer and sent; the agent
- * reading the page (read scan), building it (working frame and indicator
+ * reading the page, building it (working frame and indicator
  * while the frame grows and its three bands arrive, as the editor shows what
  * the agent inserts), reviewing it (review scan), then
  * its report; a pause, and the design leaves.
@@ -10,8 +10,8 @@
  * Over MCP: the chat closes and Claude Code's terminal comes up beside the
  * canvas. The request is typed there, and the terminal lists the Crystal
  * tools it calls (read, edit, look) as the canvas shows each, as the editor
- * does for an MCP connection (mcp-host/mcpCanvasActivity): the read scan,
- * the working frame while the design arrives, the look scan; then its
+ * does for an MCP connection (mcp-host/mcpCanvasActivity): the working
+ * frame while the design arrives, the look scan; then its
  * answer, a pause, and the design and the terminal leave.
  *
  * Each is a segment the landing plays and loops on its own (`chat`, `mcp`),
@@ -56,7 +56,8 @@ export function agentTurnTimes(promptLength: number) {
   const typing = 250;
   const sent = typing + TYPE_MS * promptLength + 300;
   const reading = sent + 400;
-  // The read scan runs its whole length before the agent edits.
+  // The agent reads the page for as long as the editor's read scan runs;
+  // the empty canvas shows no scan, which would sweep over nothing.
   const editing = reading + AGENT_CANVAS_SCAN_MS.read + 50;
   const designIn = editing + 150;
   const review = designIn + BUILD_MS + 550;
@@ -245,10 +246,8 @@ export function createAgentTurn(doc: Document): SceneDefinition {
     };
   });
   const canvas = presence([
-    agent.scan('read', times.reading),
     agent.working(times.designIn, times.review),
     agent.scan('review', times.review),
-    agent.scan('read', mcp.read),
     agent.working(mcp.designIn, mcp.editResult),
     agent.scan('look', mcp.look),
   ]);

@@ -59,7 +59,7 @@ function FooterAnchor({ link }: { link: FooterLink }): JSX.Element {
   }
   if (link.external) {
     return (
-      <a href={link.href} rel='noreferrer' target='_blank'>
+      <a href={link.href} rel='noopener' target='_blank'>
         {link.label}
         <span aria-hidden='true' className='footer-external'>
           ↗

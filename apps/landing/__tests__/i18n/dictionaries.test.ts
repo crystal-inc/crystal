@@ -14,7 +14,6 @@ const KEPT = new Set([
   'sourceHref',
   'xHref',
   'xHandle',
-  'contactHref',
   'to',
   'address',
   'external',

@@ -38,12 +38,11 @@ export const ja: Copy = {
   },
   framer: {
     hero: {
-      title: 'エージェントを内蔵した、\nデザインツール。',
+      title: 'オープンソースの\nエージェント型デザインエディタ。',
       description:
         'エージェントとすばやく試行錯誤。主導権はあなたのまま。\n本物のレイヤー、フレーム、コンポーネントで作業するので、どの変更も自由に編集できます。',
       primaryAction: 'Mac版をダウンロード',
-      secondaryAction: 'チームに相談する',
-      contactHref: '/contact',
+      secondaryAction: 'GitHubでスターする',
       editorAlt:
         'Crystalのエディタ：エージェントがキャンバス上でブランドアイデンティティを組み立てている。ムードボードからランディングページ、その展開まで',
     },

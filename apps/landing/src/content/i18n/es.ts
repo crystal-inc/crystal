@@ -38,12 +38,11 @@ export const es: Copy = {
   },
   framer: {
     hero: {
-      title: 'Una herramienta de diseño\ncon agentes integrados.',
+      title: 'Un editor de diseño\nagéntico y de código abierto.',
       description:
         'Itera rápido con tus agentes sin perder el control.\nTrabajan en capas, frames y componentes reales, así que cada cambio queda en tus manos para editarlo.',
       primaryAction: 'Descargar para Mac',
-      secondaryAction: 'Habla con el equipo',
-      contactHref: '/contact',
+      secondaryAction: 'Danos una estrella en GitHub',
       editorAlt:
         'El editor de Crystal: un agente desarrolla una identidad de marca en el lienzo, desde los moodboards hasta una landing page y sus aplicaciones',
     },

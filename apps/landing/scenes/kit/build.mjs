@@ -62,7 +62,6 @@ const productResolution = {
   alias: {
     '@': join(product, 'src'),
     '@repo/ui-kit': join(root, 'packages/client/ui-kit/src'),
-    '@repo/shared': join(root, 'packages/shared/src'),
     react: dirname(require.resolve('react/package.json')),
     'react-dom': dirname(require.resolve('react-dom/package.json')),
   },
