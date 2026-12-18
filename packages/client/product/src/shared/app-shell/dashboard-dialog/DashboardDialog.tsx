@@ -16,6 +16,8 @@ const DASHBOARD_DIALOG_STYLE: CSSProperties &
   '--panel-input-bg': 'var(--dashboard-field)',
 };
 
+export const DASHBOARD_DIALOG_BACKDROP_CLASS = 'bg-black/5 dark:bg-black/10';
+
 /** A field with the buttons' contour, lifted on hover and focus: no border and no ring. */
 export const DASHBOARD_FIELD_SURFACE_CLASS =
   'h-9 w-full rounded-[8px] text-[13px] leading-5 text-[var(--dashboard-text)] shadow-[var(--dashboard-shadow)] outline-none transition-shadow hover:shadow-[var(--dashboard-shadow-raised)] focus:shadow-[var(--dashboard-shadow-raised)] focus-visible:shadow-[var(--dashboard-shadow-raised)] disabled:opacity-50';
@@ -42,6 +44,7 @@ export function DashboardDialog({
   busy = false,
   onClose,
   className,
+  backdropClassName,
   initialFocus,
   returnFocus,
   children,
@@ -53,6 +56,7 @@ export function DashboardDialog({
   busy?: boolean;
   onClose(): void;
   className?: string;
+  backdropClassName?: string;
   initialFocus?: ComponentProps<typeof Dialog>['initialFocus'];
   returnFocus?: ComponentProps<typeof Dialog>['returnFocus'];
   children: ReactNode;
@@ -69,6 +73,7 @@ export function DashboardDialog({
       returnFocus={returnFocus}
       closeOnOutsideClick={!busy}
       surface='bare'
+      backdropClassName={backdropClassName}
       className={cn(
         'dashboard-surface flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-4 p-5',
         className,

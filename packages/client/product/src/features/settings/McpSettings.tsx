@@ -38,6 +38,7 @@ import {
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { DASHBOARD_DIALOG_BACKDROP_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { AgentSettingsRow } from './components/AgentSettingsRow';
 import { AddAgentsButton } from './components/AddAgentsButton';
 import { AgentCatalogDialog } from './components/AgentCatalogDialog';
@@ -305,6 +306,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
           closeOnOutsideClick
           surface='bare'
           ariaLabel='Set up manually'
+          backdropClassName={DASHBOARD_DIALOG_BACKDROP_CLASS}
           className={`dashboard-surface agent-setup-dashboard ${MANUAL_SETUP_WIDTH}`}
           onClose={closeManual}
           returnFocus={manual.returnFocus}

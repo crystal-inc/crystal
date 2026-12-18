@@ -6,7 +6,10 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import type { useProviderPreparation } from '../core/hooks/useProviderPreparation';
-import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import {
+  DashboardDialog,
+  DASHBOARD_DIALOG_BACKDROP_CLASS,
+} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
 
 const progressClassName =
@@ -97,6 +100,7 @@ export function ProviderConnector<
 
   return (
     <DashboardDialog
+      backdropClassName={DASHBOARD_DIALOG_BACKDROP_CLASS}
       title={`Connect ${name}`}
       onClose={close}
       className='h-[min(360px,calc(100dvh-32px))]'
