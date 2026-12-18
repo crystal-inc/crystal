@@ -102,7 +102,9 @@ it.each(['Codex', 'Claude Code'])(
     const panel = dialog.querySelector(
       '[data-dialog-surface]',
     )?.firstElementChild;
-    expect(connectorOf(name).getByRole('status').textContent).toBe(
+    const checking = connectorOf(name).getByRole('status');
+    expect(checking.querySelector('svg.animate-spin')).toBeTruthy();
+    expect(checking.querySelector('.sr-only')?.textContent).toBe(
       `Checking ${name}…`,
     );
     expect(connectorOf(name).queryByRole('radio')).toBeNull();

@@ -7,7 +7,7 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import type { useProviderPreparation } from '../core/hooks/useProviderPreparation';
 import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
-import { LoadingIndicator } from '@/shared/components/LoadingTrack';
+import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
 
 const progressClassName =
   'block h-1.5 w-full overflow-hidden rounded-full border-0 bg-foreground/10 text-foreground appearance-none [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-foreground/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-foreground [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-foreground';
@@ -151,6 +151,9 @@ export function ProviderConnector<
             >
               {methods.find((option) => option.id === method)?.connectLabel}
             </Button>
+            {pending && !connectionStatus ? (
+              <CheckingAgent name={name} />
+            ) : null}
             {connectionStatus ? (
               <InlineNotice appearance='plain' severity='info'>
                 {connectionStatus}
@@ -228,22 +231,37 @@ function PreparationStatus({
     case 'ready':
       if (!checking) return null;
       if (byStage)
-        return <PreparationBar label={`Checking ${name}`} percent={75} />;
+        return (
+          <PreparationBar label={`Checking ${name}`} percent={75}>
+            <CheckingAgent name={name} />
+          </PreparationBar>
+        );
   }
-  return <LoadingIndicator label={`Checking ${name}…`} />;
+  return <CheckingAgent name={name} />;
+}
+
+function CheckingAgent({ name }: { name: string }) {
+  return (
+    <span role='status' className='m-auto flex items-center'>
+      <LoadingSpinner size={16} aria-hidden='true' />
+      <span className='sr-only'>Checking {name}…</span>
+    </span>
+  );
 }
 
 function PreparationBar({
   label,
   percent,
+  children,
 }: {
+  children?: React.ReactNode;
   label: string;
   percent?: number;
 }) {
   return (
     <div className='m-auto flex w-full max-w-64 flex-col gap-2'>
       <div className='flex items-center justify-between gap-2'>
-        <span role='status'>{label}…</span>
+        {children ?? <span role='status'>{label}…</span>}
         {percent !== undefined ? (
           <span aria-hidden='true' className='text-foreground tabular-nums'>
             {percent}%

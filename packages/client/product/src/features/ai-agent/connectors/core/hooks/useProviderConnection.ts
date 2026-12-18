@@ -101,7 +101,7 @@ export function useProviderConnection<
       }
       if (!controller.signal.aborted && connected) {
         if (onConnected) {
-          setConnectionStatus(`Checking ${name}…`);
+          setConnectionStatus(null);
           await onConnected(controller.signal);
         }
         if (!controller.signal.aborted) setConnectionStatus(connected);

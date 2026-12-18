@@ -192,7 +192,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   expect(screen.queryByText('Not connected')).toBeNull();
 });
 
-it('shows ready Codex while Claude is still being checked', async () => {
+it('keeps the previous controls during background model discovery', async () => {
   let finishClaude!: () => void;
   const claude = new Promise<void>((resolve) => {
     finishClaude = resolve;
@@ -216,13 +216,22 @@ it('shows ready Codex while Claude is still being checked', async () => {
   try {
     const codex = within(rowOf('Codex')!);
     const claudeRow = within(rowOf('Claude Code')!);
-    await waitFor(() => expect(codex.queryByRole('status')).toBeNull());
+    const setup = await claudeRow.findByRole('button', {
+      name: 'Set up Claude Code',
+    });
+    const calls = discover.mock.calls.length;
     refresh = true;
     void queries.invalidateModels();
-    await waitFor(() => expect(claudeRow.getByText('Checking…')).toBeTruthy());
+    await waitFor(() =>
+      expect(discover.mock.calls.length).toBeGreaterThan(calls),
+    );
+    expect(claudeRow.queryByRole('status')).toBeNull();
+    expect(claudeRow.getByRole('button', { name: 'Set up Claude Code' })).toBe(
+      setup,
+    );
     expect(codex.queryByRole('status')).toBeNull();
     await act(async () => finishClaude());
-    await waitFor(() => expect(claudeRow.queryByRole('status')).toBeNull());
+    expect(await claudeRow.findByRole('switch')).toBeTruthy();
   } finally {
     finishClaude();
   }
@@ -1242,12 +1251,50 @@ it('opens an existing connection without preparing the agent or refreshing other
   expect(switchOf('Other').getAttribute('aria-checked')).toBe('true');
 });
 
-it('keeps an agent that is still being checked at Checking…', async () => {
+it('does not announce an automatic check or assume a connection before it settles', async () => {
   setUpAcp([
     acpEntry('gemini', 'Gemini', { installed: 'user', signIn: 'checking' }),
   ]);
+  await screen.findByRole('button', { name: 'Manage Gemini' });
+  const row = within(rowOf('Gemini'));
+  expect(row.queryByRole('status')).toBeNull();
+  expect(row.queryByRole('switch')).toBeNull();
+  expect(row.queryByText('Set up')).toBeNull();
+});
+
+it('shows the spinner only on the agent refreshed from its menu', async () => {
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let refreshing = false;
+  setUpAcp(
+    [
+      acpEntry('one', 'One', { installed: 'user', signIn: 'signed-in' }),
+      acpEntry('two', 'Two', { installed: 'user', signIn: 'signed-in' }),
+    ],
+    {
+      catalog: async () => {
+        if (refreshing) await waiting;
+      },
+    },
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Manage One' }));
+  refreshing = true;
+  try {
+    await user.click(screen.getByRole('menuitem', { name: 'Refresh status' }));
+    const status = await within(rowOf('One')).findByRole('status');
+    expect(status.querySelector('svg.animate-spin')).toBeTruthy();
+    expect(status.textContent).toBe('');
+    expect(switchOf('One').getAttribute('aria-checked')).toBe('true');
+    expect(within(rowOf('Two')).queryByRole('status')).toBeNull();
+    expect(switchOf('Two').getAttribute('aria-checked')).toBe('true');
+  } finally {
+    await act(async () => finish());
+  }
   await waitFor(() =>
-    expect(within(rowOf('Gemini')).getByText('Checking…')).toBeTruthy(),
+    expect(within(rowOf('One')).queryByRole('status')).toBeNull(),
   );
 });
 
