@@ -1,6 +1,7 @@
 import type { UserMcpServerStatus } from '@repo/api-contracts';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { useUserMcpServers } from '@/features/agent/queries/useUserMcpServers';
+import { groupMcpServers, type McpServerGroup } from './mcpServerGroups';
 import { MCP_CONNECTION_STATUS } from './components/mcpConnectionStatus';
 
 const connectionLabels = {
@@ -12,8 +13,6 @@ const connectionLabels = {
   string
 >;
 
-const providerLabels = { claude: 'Claude Code', codex: 'Codex' } as const;
-
 async function copyServerName(name: string) {
   try {
     await navigator.clipboard.writeText(name);
@@ -21,6 +20,41 @@ async function copyServerName(name: string) {
   } catch {
     notify('Couldn’t copy the server name.', { severity: 'error' });
   }
+}
+
+function groupStatus(
+  group: McpServerGroup,
+  pending: boolean,
+  failedIds: ReadonlySet<string>,
+) {
+  if (pending) return MCP_CONNECTION_STATUS.connecting;
+  if (group.restriction)
+    return {
+      ...MCP_CONNECTION_STATUS.setupNeeded,
+      label: group.blocked ? 'Disabled by provider' : 'Partially enabled',
+      detail: group.restriction,
+    };
+  if (!group.checked) return MCP_CONNECTION_STATUS.disabled;
+  const { setup } = group;
+  if (setup)
+    return {
+      ...MCP_CONNECTION_STATUS.setupNeeded,
+      detail: failedIds.has(setup.server.id)
+        ? 'Couldn’t connect to this MCP server. Try again.'
+        : setup.server.state === 'signed-out'
+          ? 'Sign in again to reconnect this MCP server.'
+          : 'This MCP server requires sign-in.',
+    };
+  if (group.unavailable)
+    return {
+      ...MCP_CONNECTION_STATUS.setupNeeded,
+      label: 'Unavailable',
+      detail:
+        group.members[0]!.server.transport === 'remote'
+          ? 'Crystal couldn’t connect to this MCP server.'
+          : 'Crystal couldn’t find the MCP server command.',
+    };
+  return MCP_CONNECTION_STATUS.installed;
 }
 
 export function useMcpServerSettings() {
@@ -39,84 +73,85 @@ export function useMcpServerSettings() {
     onSelect: () => refreshStatus.mutate(),
   };
 
-  return servers.map(
-    ({ id, name, transport, host: address, state, provider }) => {
-      const pending = pendingId === id;
-      const remote = transport === 'remote';
-      const description = remote ? address : 'Local command';
-      const sharedDescription =
-        provider &&
-        servers.some(
-          (server) =>
-            server.id !== id &&
-            server.name === name &&
-            server.transport === transport &&
-            server.host === address,
-        );
-      const enabled = !preferences?.disabledIds.includes(id);
-      const needsSetup =
-        enabled &&
-        remote &&
-        (state === 'setup-needed' || state === 'signed-out');
-      const setupDetail = failedIds.has(id)
-        ? 'Couldn’t connect to this MCP server. Try again.'
-        : state === 'signed-out'
-          ? 'Sign in again to reconnect this MCP server.'
-          : 'This MCP server requires sign-in.';
-      const connectionAction =
-        remote && state !== 'unavailable' && canConnect
-          ? { label: connectionLabels[state], onSelect: () => void connect(id) }
-          : undefined;
+  return groupMcpServers(servers, preferences?.disabledIds ?? []).map(
+    (group) => {
+      const {
+        id,
+        name,
+        description,
+        providers,
+        members,
+        setup,
+        checked,
+        blocked,
+        mixed,
+      } = group;
+      const pending = members.some((m) => m.server.id === pendingId);
+      const connections = members.flatMap(({ server, label }) => {
+        if (
+          !canConnect ||
+          server.transport !== 'remote' ||
+          server.state === 'unavailable' ||
+          server.disabledByProvider
+        )
+          return [];
+        const action = connectionLabels[server.state];
+        return [
+          {
+            label:
+              members.length > 1 && label ? `${action} · ${label}` : action,
+            onSelect: () => void connect(server.id),
+          },
+        ];
+      });
+      const onChange = (enabled: boolean) =>
+        preference.mutate({ serverId: id, enabled });
       return {
         id,
         name,
-        description:
-          provider && description && sharedDescription
-            ? `${description} · ${providerLabels[provider]}`
-            : description,
-        action: needsSetup
+        description,
+        providers,
+        action: setup
           ? {
               label: 'Set up',
               accessibleLabel: `Set up ${name}`,
-              disabled: pending || !connectionAction,
-              onClick: () => void connect(id),
+              disabled: pending || !canConnect,
+              onClick: () => void connect(setup.server.id),
             }
           : undefined,
         connection: {
-          status: pending
-            ? MCP_CONNECTION_STATUS.connecting
-            : !enabled
-              ? MCP_CONNECTION_STATUS.disabled
-              : needsSetup
-                ? { ...MCP_CONNECTION_STATUS.setupNeeded, detail: setupDetail }
-                : state === 'unavailable'
-                  ? {
-                      ...MCP_CONNECTION_STATUS.setupNeeded,
-                      label: 'Unavailable',
-                      detail: remote
-                        ? 'Crystal couldn’t connect to this MCP server.'
-                        : 'Crystal couldn’t find the MCP server command.',
-                    }
-                  : MCP_CONNECTION_STATUS.installed,
+          status: groupStatus(group, pending, failedIds),
           toggle:
-            preferences && !needsSetup
+            preferences && !setup
               ? {
-                  checked: enabled,
-                  disabled: pending || preference.isPending,
-                  onChange: (enabled: boolean) =>
-                    preference.mutate({ serverId: id, enabled }),
+                  checked,
+                  disabled: blocked || pending || preference.isPending,
+                  onChange,
                 }
               : undefined,
-          menuActions: needsSetup
-            ? [refresh]
-            : [
-                connectionAction ?? {
-                  label: 'Copy server name',
-                  onSelect: () => void copyServerName(name),
-                },
-                refresh,
-              ],
-          menuDisabled: pending || refreshStatus.isPending,
+          menuActions: [
+            ...(preferences && mixed
+              ? [
+                  {
+                    label: 'Disable in Crystal',
+                    onSelect: () => onChange(false),
+                  },
+                ]
+              : []),
+            ...(connections.length
+              ? setup && members.length === 1
+                ? []
+                : connections
+              : [
+                  {
+                    label: 'Copy server name',
+                    onSelect: () => void copyServerName(name),
+                  },
+                ]),
+            refresh,
+          ],
+          menuDisabled:
+            pending || refreshStatus.isPending || preference.isPending,
         },
       };
     },

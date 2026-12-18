@@ -192,7 +192,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   expect(screen.queryByText('Not connected')).toBeNull();
 });
 
-it('shows ready Codex while Claude is still being checked', async () => {
+it('keeps the previous controls during background model discovery', async () => {
   let finishClaude!: () => void;
   const claude = new Promise<void>((resolve) => {
     finishClaude = resolve;
@@ -216,13 +216,22 @@ it('shows ready Codex while Claude is still being checked', async () => {
   try {
     const codex = within(rowOf('Codex')!);
     const claudeRow = within(rowOf('Claude Code')!);
-    await waitFor(() => expect(codex.queryByRole('status')).toBeNull());
+    const setup = await claudeRow.findByRole('button', {
+      name: 'Set up Claude Code',
+    });
+    const calls = discover.mock.calls.length;
     refresh = true;
     void queries.invalidateModels();
-    await waitFor(() => expect(claudeRow.getByText('Checking…')).toBeTruthy());
+    await waitFor(() =>
+      expect(discover.mock.calls.length).toBeGreaterThan(calls),
+    );
+    expect(claudeRow.queryByRole('status')).toBeNull();
+    expect(claudeRow.getByRole('button', { name: 'Set up Claude Code' })).toBe(
+      setup,
+    );
     expect(codex.queryByRole('status')).toBeNull();
     await act(async () => finishClaude());
-    await waitFor(() => expect(claudeRow.queryByRole('status')).toBeNull());
+    expect(await claudeRow.findByRole('switch')).toBeTruthy();
   } finally {
     finishClaude();
   }
@@ -1242,12 +1251,50 @@ it('opens an existing connection without preparing the agent or refreshing other
   expect(switchOf('Other').getAttribute('aria-checked')).toBe('true');
 });
 
-it('keeps an agent that is still being checked at Checking…', async () => {
+it('does not announce an automatic check or assume a connection before it settles', async () => {
   setUpAcp([
     acpEntry('gemini', 'Gemini', { installed: 'user', signIn: 'checking' }),
   ]);
+  await screen.findByRole('button', { name: 'Manage Gemini' });
+  const row = within(rowOf('Gemini'));
+  expect(row.queryByRole('status')).toBeNull();
+  expect(row.queryByRole('switch')).toBeNull();
+  expect(row.queryByText('Set up')).toBeNull();
+});
+
+it('shows the spinner only on the agent refreshed from its menu', async () => {
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let refreshing = false;
+  setUpAcp(
+    [
+      acpEntry('one', 'One', { installed: 'user', signIn: 'signed-in' }),
+      acpEntry('two', 'Two', { installed: 'user', signIn: 'signed-in' }),
+    ],
+    {
+      catalog: async () => {
+        if (refreshing) await waiting;
+      },
+    },
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Manage One' }));
+  refreshing = true;
+  try {
+    await user.click(screen.getByRole('menuitem', { name: 'Refresh status' }));
+    const status = await within(rowOf('One')).findByRole('status');
+    expect(status.querySelector('svg.animate-spin')).toBeTruthy();
+    expect(status.textContent).toBe('');
+    expect(switchOf('One').getAttribute('aria-checked')).toBe('true');
+    expect(within(rowOf('Two')).queryByRole('status')).toBeNull();
+    expect(switchOf('Two').getAttribute('aria-checked')).toBe('true');
+  } finally {
+    await act(async () => finish());
+  }
   await waitFor(() =>
-    expect(within(rowOf('Gemini')).getByText('Checking…')).toBeTruthy(),
+    expect(within(rowOf('One')).queryByRole('status')).toBeNull(),
   );
 });
 
@@ -1521,3 +1568,141 @@ it('lets the left block of a row shrink so a long description truncates on one l
   const codex = screen.getByText('Codex').parentElement!.parentElement!;
   expect(codex.className).toContain('flex-1');
 });
+
+it('renders one switch for a shared server and applies a mixed preference in a single mutation', async () => {
+  const user = userEvent.setup();
+  const server = { ...mcpServers[3], groupId: 'f1' };
+  const userMcpPreferences = vi.fn<
+    NonNullable<LocalAiHost['userMcpPreferences']>
+  >(async (change) => ({
+    disabledIds: change ? (change.enabled ? [] : ['aa', 'bb']) : ['bb'],
+  }));
+  setUpSignedOut({
+    mcp: {
+      userMcpPreferences,
+      userMcpServers: async () => ({
+        servers: [
+          { ...server, id: 'aa', provider: 'claude' },
+          { ...server, id: 'bb', provider: 'codex' },
+        ],
+      }),
+    },
+  });
+  const toggle = await screen.findByRole('switch', {
+    name: 'Enable github',
+    checked: false,
+  });
+  expect(screen.getAllByRole('heading', { name: 'github' })).toHaveLength(1);
+  const icons = screen.getByRole('button', { name: 'Providers for github' });
+  expect(icons.querySelectorAll('svg')).toHaveLength(2);
+  await user.click(icons);
+  const popup = within(
+    await screen.findByRole('dialog', { name: 'Providers for github' }),
+  );
+  expect(popup.getByText('1 of 2 enabled')).toBeTruthy();
+  expect(popup.getByText('Claude Code')).toBeTruthy();
+  expect(popup.getByText('Codex')).toBeTruthy();
+  expect(popup.queryByRole('switch')).toBeNull();
+  await user.keyboard('{Escape}');
+  await user.click(toggle);
+  await screen.findByRole('switch', { name: 'Enable github', checked: true });
+  await user.click(toggle);
+  await screen.findByRole('switch', { name: 'Enable github', checked: false });
+  expect(userMcpPreferences.mock.calls.filter(([change]) => !!change)).toEqual([
+    [{ serverId: 'f1', enabled: true }],
+    [{ serverId: 'f1', enabled: false }],
+  ]);
+});
+
+it('does not re-enable a server disabled by its provider, even before preferences refresh', async () => {
+  const user = userEvent.setup();
+  const userMcpPreferences = vi.fn(async () => ({ disabledIds: [] }));
+  setUpSignedOut({
+    mcp: {
+      userMcpPreferences,
+      userMcpServers: async () => ({
+        servers: [
+          {
+            ...mcpServers[3],
+            provider: 'codex',
+            disabledByProvider: true,
+            state: 'unavailable',
+          },
+        ],
+      }),
+    },
+  });
+  const toggle = await screen.findByRole('switch', {
+    name: 'Enable github',
+    checked: false,
+  });
+  expect((toggle as HTMLButtonElement).disabled).toBe(true);
+  await user.click(toggle);
+  expect(userMcpPreferences).toHaveBeenCalledTimes(1);
+  await user.click(
+    screen.getByRole('button', { name: 'Disabled by provider for github' }),
+  );
+  expect(
+    (await screen.findByRole('tooltip', { hidden: true })).textContent,
+  ).toContain('Disabled in Codex');
+});
+
+it('keeps individual sign-in targets and does not group same-named servers without a matching identity', async () => {
+  const user = userEvent.setup();
+  const connectUserMcp = vi.fn(async () => 'connected' as const);
+  setUpSignedOut({
+    mcp: {
+      connectUserMcp,
+      userMcpServers: async () => ({
+        servers: [
+          { ...mcpServers[0], groupId: 'ef', provider: 'claude' },
+          {
+            ...mcpServers[0],
+            groupId: 'ef',
+            id: 'bc',
+            provider: 'codex',
+            state: 'signed-out',
+          },
+          { ...mcpServers[3], id: 'cc', provider: 'codex' },
+          { ...mcpServers[3], id: 'dd', provider: 'claude' },
+        ],
+      }),
+    },
+  });
+  await user.click(
+    await screen.findByRole('button', { name: 'Set up linear' }),
+  );
+  expect(connectUserMcp).toHaveBeenCalledExactlyOnceWith(
+    'bc',
+    expect.any(AbortSignal),
+  );
+  expect(screen.getAllByRole('heading', { name: 'github' })).toHaveLength(2);
+});
+
+it.each([
+  { total: 3, icons: 3, counter: '' },
+  { total: 4, icons: 4, counter: '' },
+  { total: 5, icons: 3, counter: '+2' },
+  { total: 20, icons: 3, counter: '+17' },
+])(
+  'uses all four slots before reserving one for overflow with $total MCP providers',
+  async ({ total, icons, counter }) => {
+    setUpSignedOut({
+      mcp: {
+        userMcpServers: async () => ({
+          servers: Array.from({ length: total }, (_, index) => ({
+            ...mcpServers[3],
+            id: index.toString(16),
+            groupId: 'ef',
+            provider: 'codex' as const,
+          })),
+        }),
+      },
+    });
+    const button = await screen.findByRole('button', {
+      name: 'Providers for github',
+    });
+    expect(button.querySelectorAll('svg')).toHaveLength(icons);
+    expect(button.textContent).toBe(counter);
+  },
+);

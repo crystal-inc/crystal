@@ -922,22 +922,25 @@
    surface that shows it maps them onto its colours. */
 .onboarding-surface {
   --agent-setup-surface: var(--onboarding-surface);
+  --agent-setup-border-subtle: var(--onboarding-border-subtle);
+  --agent-setup-inverse: var(--onboarding-inverse);
+  --agent-setup-on-inverse: var(--onboarding-on-inverse);
   --agent-setup-chip: var(--onboarding-chip);
   --agent-setup-text: var(--onboarding-text);
   --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
   --agent-setup-focus: var(--onboarding-focus);
   --agent-setup-shadow: var(--onboarding-shadow);
-  /* A card of its own on the onboarding canvas; flush with the card it sits on in settings. */
-  --agent-setup-panel-inset: 12px;
 }
 .agent-setup-dashboard {
   --agent-setup-surface: var(--dashboard-surface);
+  --agent-setup-border-subtle: var(--dashboard-border-subtle);
+  --agent-setup-inverse: var(--dashboard-inverse);
+  --agent-setup-on-inverse: var(--dashboard-on-inverse);
   --agent-setup-chip: var(--dashboard-well);
   --agent-setup-text: var(--dashboard-text);
   --agent-setup-text-tertiary: var(--dashboard-text-tertiary);
   --agent-setup-focus: var(--color-primary);
-  --agent-setup-shadow: none;
-  --agent-setup-panel-inset: 0;
+  --agent-setup-shadow: var(--dashboard-shadow-raised);
 }
 
 /* A terminal command chip (`features/ai-agent/ui/CommandChip`) reads its own tokens; each surface

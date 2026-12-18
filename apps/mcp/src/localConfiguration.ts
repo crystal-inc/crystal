@@ -6,6 +6,7 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
+import { CRYSTAL_MCP_SERVER_NAME_PATTERN } from '@repo/shared/crystal-mcp-server-name';
 
 export interface LocalConfiguration {
   apiOrigin: string;
@@ -82,7 +83,7 @@ export async function readLocalConfiguration(
       typeof value.applicationPath !== 'string') ||
     (value.clientName !== undefined &&
       (typeof value.clientName !== 'string' ||
-        !/^crystal(?:-[a-z0-9-]+)?$/.test(value.clientName)))
+        !CRYSTAL_MCP_SERVER_NAME_PATTERN.test(value.clientName)))
   )
     throw new Error('MCP_CONNECTION_INVALID');
   const relay = new URL(value.origin);

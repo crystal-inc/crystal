@@ -44,7 +44,7 @@ function RailTile({
       {children}
       {warning ? (
         <PickerWarningDot
-          ring={selected ? '--app-control-hover-bg' : '--toast-bg'}
+          ring={selected ? '--toast-bg' : '--app-tile-bg'}
           className='absolute top-1 right-1'
         />
       ) : null}
@@ -183,7 +183,10 @@ function RailCard({
 
   return (
     <div className='flex min-h-0 w-[340px] flex-1 overflow-hidden rounded-[12px] bg-[var(--toast-bg)] text-[var(--toast-text)] shadow-[var(--toast-shadow)]'>
-      <IconRail label='Providers'>
+      <IconRail
+        label='Providers'
+        className='border-[var(--panel-separator)] bg-[var(--app-tile-bg)] [--rail-active:var(--toast-bg)] [--rail-muted:var(--toast-text-muted)] [--rail-hover:var(--panel-separator)] [--rail-focus:color-mix(in_srgb,var(--toast-text)_30%,transparent)]'
+      >
         {view.providers.map((candidate) => (
           <RailTile
             key={candidate.agentId}
@@ -268,7 +271,7 @@ export function ProviderRailPicker({
   /** The agent whose reconnect is running. */
   pendingAgentId: AgentId | null;
   disabled: boolean;
-  leadingIcon?: ReactNode;
+  leadingIcon: ReactNode;
 }>) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -286,7 +289,7 @@ export function ProviderRailPicker({
         aria-haspopup='dialog'
         appearance='plain'
         label={view.triggerLabel}
-        {...(leadingIcon ? { leadingIcon } : {})}
+        leadingIcon={leadingIcon}
         chevronSize={10}
         fadeText={false}
         disabled={disabled}

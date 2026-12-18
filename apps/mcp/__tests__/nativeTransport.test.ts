@@ -1368,10 +1368,10 @@ test('a native start adds Crystal to no client until the user chooses, then only
       url: inspection.result.entry.url,
     });
     assert.equal(await claudeServers(), undefined);
-    const observeGrok = async () => {
-      const grok = new Client({ name: 'grok-build', version: '1' });
-      await grok.connect(new StreamableHTTPClientTransport(agentAddress));
-      await grok.close();
+    const observe = async (name: string) => {
+      const client = new Client({ name, version: '1' });
+      await client.connect(new StreamableHTTPClientTransport(agentAddress));
+      await client.close();
     };
     const observedNames = async () => {
       const id = randomUUID();
@@ -1384,8 +1384,15 @@ test('a native start adds Crystal to no client until the user chooses, then only
         (entry: { name: string }) => entry.name,
       );
     };
-    await observeGrok();
-    assert.deepEqual(await observedNames(), ['custom-client', 'grok-build']);
+    await observe('grok-build');
+    await observe('cursor-vscode');
+    await observe('grok-shell-crystal');
+    assert.deepEqual(await observedNames(), [
+      'custom-client',
+      'grok-build',
+      'cursor-vscode',
+      'grok-shell-crystal',
+    ]);
     assert.equal(
       (
         await fetch(agentAddress.origin + '/observed-clients?client=cursor', {
@@ -1411,9 +1418,16 @@ test('a native start adds Crystal to no client until the user chooses, then only
         .mcpServers,
       {},
     );
-    assert.deepEqual(await observedNames(), ['custom-client']);
-    await observeGrok();
-    assert.deepEqual(await observedNames(), ['custom-client', 'grok-build']);
+    assert.deepEqual(await observedNames(), [
+      'custom-client',
+      'grok-shell-crystal',
+    ]);
+    await observe('grok-build');
+    assert.deepEqual(await observedNames(), [
+      'custom-client',
+      'grok-shell-crystal',
+      'grok-build',
+    ]);
     // A client a newer build added is left to that build; a malformed request fails.
     const unknownId = randomUUID();
     child.stdin.write(

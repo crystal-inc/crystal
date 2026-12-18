@@ -10,8 +10,9 @@ import type { AcpAgentId, ManagedProvider } from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import { ModelCatalogErrorToast } from '@/features/ai-agent/ui/ModelCatalogErrorToast';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, useTransition, type ReactNode } from 'react';
 import { Check } from '@repo/ui-kit/icons';
+import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useRefreshAgentAvailability } from '@/features/agent/queries/useRefreshAgentAvailability';
 import {
@@ -196,11 +197,20 @@ function AgentRow<
   catalogFetching?: boolean;
 }) {
   const { provider, name, description } = definition;
-  const { entry, installed, readiness, unavailableMessage } = status;
+  const { entry, installed, unavailableMessage } = status;
+  // A background probe can briefly return 'checking' even for a connected agent.
+  // Keep the last confirmed row controls until that probe has a result.
+  const [confirmed, setConfirmed] = useState(status.readiness);
+  if (status.readiness !== 'checking' && confirmed !== status.readiness)
+    setConfirmed(status.readiness);
+  const readiness =
+    status.readiness === 'checking' ? confirmed : status.readiness;
+  const [refreshing, startRefresh] = useTransition();
   const [dialog, setDialog] = useState<ConnectorMode | null>(null);
   // A refresh can confirm sign-in without a form submission (e.g. existing credentials).
   // An explicit change of an already working connection must still be allowed.
-  if (dialog && dialog !== 'change' && readiness === 'ready') setDialog(null);
+  if (dialog && dialog !== 'change' && status.readiness === 'ready')
+    setDialog(null);
   const preparation = useProviderPreparation(prepare, provider, name, refresh);
   const acp = isAcpAgentId(provider);
   const onboarding = surface === 'onboarding';
@@ -221,6 +231,7 @@ function AgentRow<
   )?.id;
   const canChangeConnection =
     !unavailable && (terminalLogin || definition.methods.length > 0);
+  const refreshAgent = () => refreshAvailability(acp ? 'catalog' : 'all');
   const openSetup = () => {
     setDialog(needsInstall ? 'install' : 'setup');
     void preparation.start();
@@ -250,20 +261,25 @@ function AgentRow<
           status:
             readiness === 'ready'
               ? { label: 'Connected', icon: Check, showLabel: true }
-              : 'Checking…',
+              : undefined,
           menuActions: [],
         },
       };
     return {
       connection: {
-        status: disabled
-          ? 'Disabled'
-          : readiness === 'checking'
-            ? 'Checking…'
+        status: refreshing
+          ? { label: 'Checking…', icon: LoadingSpinner }
+          : disabled
+            ? 'Disabled'
             : undefined,
+        menuDisabled: refreshing,
         toggle:
           disabled || readiness === 'ready'
-            ? { checked: !disabled, onChange: toggleDisabled }
+            ? {
+                checked: !disabled,
+                disabled: refreshing,
+                onChange: toggleDisabled,
+              }
             : undefined,
         menuActions: [
           ...(canChangeConnection
@@ -274,7 +290,10 @@ function AgentRow<
                 },
               ]
             : []),
-          { label: 'Refresh status', onSelect: refresh },
+          {
+            label: 'Refresh status',
+            onSelect: () => startRefresh(refreshAgent),
+          },
         ],
       },
     };
@@ -308,11 +327,12 @@ function AgentRow<
         installing={acp && needsInstall}
         checkingCatalog={
           acp &&
-          (readiness === 'checking' || (needsInstall && !!catalogFetching))
+          (status.readiness === 'checking' ||
+            (needsInstall && !!catalogFetching))
         }
         terminalCommand={terminalLogin ? entry?.loginCommand : undefined}
         unavailableMessage={unavailableMessage}
-        onConnected={() => refreshAvailability(acp ? 'catalog' : 'all')}
+        onConnected={refreshAgent}
       />
     </div>
   );

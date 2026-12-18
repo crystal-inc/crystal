@@ -1,4 +1,10 @@
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
@@ -38,6 +44,7 @@ function observeResults(viewport: HTMLDivElement | null) {
 
 export function AgentCatalogDialog({
   agents,
+  open = true,
   title = 'Add agents',
   className,
   notice,
@@ -46,6 +53,7 @@ export function AgentCatalogDialog({
   returnFocus,
 }: {
   agents: readonly { name: string; description?: string; row: ReactNode }[];
+  open?: boolean;
   title?: string;
   className?: string;
   notice?: ReactNode;
@@ -55,6 +63,15 @@ export function AgentCatalogDialog({
 }) {
   const [search, setSearch] = useState('');
   const searchField = useRef<HTMLInputElement>(null);
+  // The instructions replace the dialog temporarily. Keep the query and scroll position
+  // here so Back can restore the same results without leaving two focus traps mounted.
+  const scrollTop = useRef(0);
+  const attachResults = useCallback((viewport: HTMLDivElement | null) => {
+    if (!viewport) return;
+    viewport.scrollTop = scrollTop.current;
+    return observeResults(viewport);
+  }, []);
+  if (!open) return null;
   const query = search.trim().toLocaleLowerCase();
   const matches = agents.filter(({ name, description }) =>
     `${name} ${description ?? ''}`.toLocaleLowerCase().includes(query),
@@ -86,13 +103,16 @@ export function AgentCatalogDialog({
       </div>
       {notice}
       <div
-        ref={observeResults}
+        ref={attachResults}
         className='min-h-0 overflow-y-auto overscroll-contain'
         style={{
           maskImage: RESULTS_FADE_MASK,
           WebkitMaskImage: RESULTS_FADE_MASK,
         }}
-        onScroll={(event) => updateResultsFade(event.currentTarget)}
+        onScroll={(event) => {
+          scrollTop.current = event.currentTarget.scrollTop;
+          updateResultsFade(event.currentTarget);
+        }}
       >
         <div>
           {matches.length > 0 ? (

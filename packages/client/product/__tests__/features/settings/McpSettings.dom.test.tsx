@@ -153,6 +153,9 @@ it('shows newly observed external clients in the existing list without adding ca
   const user = userEvent.setup();
   deviceHost([
     { name: 'codex-cli', title: 'Codex' },
+    { name: 'codex-mcp-client', title: 'Codex' },
+    { name: 'windsurf-client', title: 'Windsurf' },
+    { name: 'gemini-cli-mcp-client', title: 'Gemini CLI' },
     { name: 'claude-code', title: 'Claude Code' },
     { name: 'not-codex', title: 'Codex' },
     {
@@ -174,6 +177,8 @@ it('shows newly observed external clients in the existing list without adding ca
       .parentElement?.querySelector('p'),
   ).toBeNull();
   expect(apps.getAllByRole('heading', { name: 'Codex' })).toHaveLength(2);
+  expect(apps.getAllByRole('heading', { name: 'Windsurf' })).toHaveLength(1);
+  expect(apps.getByRole('heading', { name: 'Gemini CLI' })).toBeTruthy();
   expect(apps.getByRole('heading', { name: 'Claude Code' })).toBeTruthy();
   expect(apps.queryByRole('button', { name: 'Manage Claude Code' })).toBeNull();
   expect(apps.queryByRole('button', { name: 'Manage Example' })).toBeNull();
@@ -380,6 +385,48 @@ it('lists installed connections and offers other apps in a searchable, popularit
   expect(clientSetup.apply).not.toHaveBeenCalled();
 });
 
+it('returns from manual setup to the filtered external catalog for an app or Other', async () => {
+  const user = userEvent.setup();
+  const clientSetup = deviceHost();
+  renderSettings();
+  const browse = await screen.findByRole('button', {
+    name: 'Add external agents',
+  });
+  await user.click(browse);
+  const catalog = () =>
+    within(screen.getByRole('dialog', { name: 'Add external agents' }));
+  await user.type(catalog().getByRole('searchbox'), 'Clau');
+  for (const app of ['Claude Code', 'Other']) {
+    if (app === 'Other') {
+      await user.click(
+        catalog().getByRole('button', { name: 'Set up manually' }),
+      );
+    } else {
+      await user.click(
+        catalog().getByRole('button', { name: 'Manage Claude Code' }),
+      );
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Set up manually' }),
+      );
+    }
+    const detail = within(
+      screen.getByRole('dialog', { name: 'Set up manually' }),
+    );
+    expect(detail.getByRole('heading', { name: new RegExp(app) })).toBeTruthy();
+    expect(
+      screen.queryByRole('dialog', { name: 'Add external agents' }),
+    ).toBeNull();
+    await user.click(detail.getByRole('button', { name: 'Back to apps' }));
+    const search = catalog().getByRole<HTMLInputElement>('searchbox');
+    expect(search.value).toBe('Clau');
+    expect(catalog().queryByText('Goose')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(search));
+  }
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(browse));
+  expect(clientSetup.apply).not.toHaveBeenCalled();
+});
+
 it('opens the manual instructions in a dialog and returns focus to the button on close', async () => {
   const user = userEvent.setup();
   const clientSetup = deviceHost();
@@ -393,30 +440,34 @@ it('opens the manual instructions in a dialog and returns focus to the button on
   const dialog = within(
     screen.getByRole('dialog', { name: 'Set up manually' }),
   );
+  const apps = dialog.getByRole('tablist', { name: 'Choose an app' });
+  expect(apps.getAttribute('aria-orientation')).toBe('vertical');
+  expect(within(apps).getAllByRole('tab')).toHaveLength(8);
   expect(
     dialog.getByRole('tab', { name: 'Claude Code', selected: true }),
   ).toBeTruthy();
-  expect(
-    dialog.getByText(
-      'claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp',
-    ),
-  ).toBeTruthy();
-  const rail = dialog.getByRole('tablist', { name: 'Agent app' });
-  expect(rail.getAttribute('aria-orientation')).toBe('vertical');
-  await user.click(dialog.getByRole('tab', { name: 'Claude Code' }));
-  await user.keyboard('{ArrowDown}');
-  expect(document.activeElement).toBe(
-    dialog.getByRole('tab', { name: 'Codex' }),
-  );
-  await user.keyboard('{Enter}');
-  const panel = dialog.getByRole('tabpanel', { name: 'Codex' });
-  expect(within(panel).getByText(/^codex mcp add /)).toBeTruthy();
-  await user.click(within(panel).getByRole('button', { name: 'Copy' }));
+  expect(dialog.getByText(/^claude mcp add /)).toBeTruthy();
+  const codex = dialog.getByRole('tab', { name: 'Codex' });
+  await user.click(codex.querySelector('svg')!);
+  expect(dialog.getByRole('tabpanel', { name: 'Codex' })).toBeTruthy();
+  expect(dialog.getByText(/^codex mcp add /)).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Copy to clipboard' }));
   expect(await navigator.clipboard.readText()).toBe(
     'codex mcp add crystal --url http://127.0.0.1:23589/mcp',
   );
-  await user.click(dialog.getByRole('tab', { name: 'Other' }));
-  expect(dialog.getByRole('button', { name: 'Copy' })).toBeTruthy();
+  expect(dialog.getByRole('button', { name: 'Copied' })).toBeTruthy();
+  await user.click(codex);
+  await user.keyboard('{End}{Enter}');
+  expect(
+    dialog.getByRole('tab', { name: 'Other', selected: true }),
+  ).toBeTruthy();
+  expect(dialog.queryByText(/^codex mcp add /)).toBeNull();
+  await user.click(dialog.getByRole('button', { name: 'Copy configuration' }));
+  expect(JSON.parse(await navigator.clipboard.readText())).toEqual({
+    mcpServers: {
+      crystal: { type: 'http', url: 'http://127.0.0.1:23589/mcp' },
+    },
+  });
   expect(dialog.getByText('Add to your app’s MCP config')).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -437,6 +488,7 @@ it('uses the native configuration writer’s example for a client without a CLI 
   );
   expect(manual.queryByRole('tablist')).toBeNull();
   expect(manual.getByRole('heading', { name: 'Windsurf' })).toBeTruthy();
+  expect(manual.queryByRole('button', { name: 'Back to apps' })).toBeNull();
   expect(
     manual.getByText('Add to ~/.codeium/windsurf/mcp_config.json'),
   ).toBeTruthy();

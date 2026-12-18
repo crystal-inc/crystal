@@ -27,6 +27,15 @@ it('requests the negotiated MCP status shape and forwards an explicit refresh', 
   const list = {
     servers: [
       { id: '123', name: 'fixture', transport: 'remote', state: 'unavailable' },
+      {
+        id: '456',
+        name: 'local',
+        transport: 'command',
+        state: 'unavailable',
+        provider: 'codex',
+        groupId: 'abc',
+        disabledByProvider: true,
+      },
     ],
   };
   const invoke = vi.fn(async () => list);
@@ -34,8 +43,14 @@ it('requests the negotiated MCP status shape and forwards an explicit refresh', 
   await expect(host.userMcpServers?.()).resolves.toEqual(list);
   await expect(host.userMcpServers?.(undefined, true)).resolves.toEqual(list);
   expect(invoke.mock.calls).toEqual([
-    ['local_ai_user_mcp_servers', { status: true, refresh: false }],
-    ['local_ai_user_mcp_servers', { status: true, refresh: true }],
+    [
+      'local_ai_user_mcp_servers',
+      { status: true, providerDetails: true, refresh: false },
+    ],
+    [
+      'local_ai_user_mcp_servers',
+      { status: true, providerDetails: true, refresh: true },
+    ],
   ]);
 });
 

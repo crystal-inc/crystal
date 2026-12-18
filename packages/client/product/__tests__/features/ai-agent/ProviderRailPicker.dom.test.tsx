@@ -1,4 +1,11 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentCatalog, AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
@@ -129,6 +136,38 @@ const rail = () => within(popover()).getByRole('group', { name: 'Providers' });
 const dot = (root: ParentNode) =>
   root.querySelector('[data-picker-warning-dot]');
 
+it('uses the monitor instead of an initial when the provider has no logo', async () => {
+  await renderPicker([claude, codex, gemini], gemini.id);
+  const mark = within(trigger()).getByRole('img', { name: 'Gemini CLI' });
+  expect(mark.querySelector('svg')).toBeTruthy();
+  expect(mark.textContent).toBe('');
+});
+
+it('uses the selected provider mark and the monitor while its image loads or fails', async () => {
+  const iconUrl = 'https://cdn.example/gemini.svg';
+  setCatalog(claudeEntry, codexEntry, { ...geminiEntry, iconUrl });
+  const models = [claude, codex, gemini];
+  const { rerender, onChange, user } = await renderPicker(models, codex.id);
+  const mark = (name: string) => within(trigger()).getByRole('img', { name });
+  expect(mark('Codex').querySelector('svg[fill="currentColor"]')).toBeTruthy();
+  await user.click(trigger());
+  await user.click(within(rail()).getByRole('button', { name: 'Gemini CLI' }));
+  expect(mark('Codex')).toBeTruthy();
+  await user.keyboard('{Escape}');
+
+  rerender(pickerElement(models, gemini.id, onChange));
+  const provider = mark('Gemini CLI');
+  const logo = provider.querySelector('img')!;
+  expect(logo.src).toBe(iconUrl);
+  expect(provider.querySelector('svg')).toBeTruthy();
+  fireEvent.load(logo);
+  expect(provider.querySelector('svg')).toBeNull();
+  fireEvent.error(logo);
+  expect(provider.querySelector('img')).toBeNull();
+  expect(provider.querySelector('svg')).toBeTruthy();
+  expect(trigger().textContent).toBe('Gemini Pro');
+});
+
 it('omits a disabled agent even when its model is available', async () => {
   useDeviceAgentPreferences.getState().setDisabled('codex', true);
   const { user } = await renderPicker([claude, codex, gemini], claude.id, {
@@ -149,6 +188,11 @@ it('gives more than two providers the rail, not the listbox, in rail order', asy
     'Codex',
     'Gemini CLI',
   ]);
+  // The rail stays icon-only. Names remain available on hover and to screen readers.
+  for (const tile of tiles) {
+    expect(tile.title).toBe(tile.getAttribute('aria-label'));
+    expect(tile.textContent).not.toContain(tile.title);
+  }
   // No logo: the first letter, in the same tile.
   expect(tiles[2]!.textContent).toBe('G');
   expect(tiles.map((tile) => tile.getAttribute('aria-pressed'))).toEqual([
@@ -181,9 +225,9 @@ it('changes only the pane on a tile click, then picks a model and closes', async
   expect(popover().classList.contains('h-60')).toBe(true);
   expect(rail().classList.contains('overflow-y-auto')).toBe(true);
   expect(
-    within(popover()).getByRole('listbox').parentElement?.classList.contains(
-      'overflow-y-auto',
-    ),
+    within(popover())
+      .getByRole('listbox')
+      .parentElement?.classList.contains('overflow-y-auto'),
   ).toBe(true);
   await user.click(within(rail()).getByRole('button', { name: 'Codex' }));
   expect(popover()).toBeTruthy();

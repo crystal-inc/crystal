@@ -13,12 +13,13 @@ import {
   ClientMark,
   CLIENTS,
   isManualClient,
-  MANUAL,
+  manualApp,
   POPULAR_CLIENTS,
 } from '@/features/agent-apps/agentApps';
 import {
   ManualInstructions,
-  ManualInstructionPanel,
+  MANUAL_SETUP_WIDTH,
+  type ManualPanel,
 } from '@/features/agent-apps/ManualInstructionsPanel';
 import {
   manualInstruction,
@@ -36,13 +37,12 @@ import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
-import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { AgentSettingsRow } from './components/AgentSettingsRow';
 import { AddAgentsButton } from './components/AddAgentsButton';
 import { AgentCatalogDialog } from './components/AgentCatalogDialog';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
-type ManualPanel = { name: string; instruction: ManualInstruction };
 const TITLE = 'External MCP agents';
 const ROW_CLASS = 'border-b border-[var(--dashboard-border-subtle)]';
 
@@ -97,10 +97,9 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
     useState<ReadonlySet<McpSetupClient> | null>(null);
   const manualButton = useRef<HTMLButtonElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
-  const [manual, setManual] = useState<{
-    panel: ManualPanel | null;
-    returnFocus: typeof manualButton;
-  } | null>(null);
+  const [manual, setManual] = useState<{ panel: ManualPanel | null } | null>(
+    null,
+  );
   const [pending, setPending] = useState<{
     client: McpSetupClient;
     action: 'add' | 'disconnect';
@@ -115,10 +114,11 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
     found,
     observed.data ?? [],
   );
-  const openManual = (panel: ManualPanel | null) => {
-    setManual({ panel, returnFocus: browseIds ? browseButton : manualButton });
+  const closeManual = () => {
+    setManual(null);
     setBrowseIds(null);
   };
+  const openManual = (panel: ManualPanel | null) => setManual({ panel });
   const changeConnection = async (
     client: McpSetupClient,
     action: 'add' | 'disconnect',
@@ -180,9 +180,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
             : undefined
         }
         onManual={
-          instruction
-            ? () => openManual({ name: CLIENTS[client].name, instruction })
-            : undefined
+          instruction ? () => openManual({ client, instruction }) : undefined
         }
         onRefresh={() => {
           if (operationError?.client === app.client) setOperationError(null);
@@ -267,6 +265,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
       </SettingsGroup>
       {browseIds ? (
         <AgentCatalogDialog
+          open={!manual}
           title='Add external agents'
           notice={inspectionNotice}
           agents={found
@@ -279,14 +278,14 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
           footer={
             <AgentSettingsRow
               mark={<ClientMark client='other' />}
-              name={MANUAL.other.name}
+              name={manualApp('other').name}
               description='Configure Crystal in your app'
               action={{
                 label: 'Set up manually',
                 onClick: () => {
                   if (search.data)
                     openManual({
-                      name: MANUAL.other.name,
+                      client: 'other',
                       instruction: manualInstruction(
                         'other',
                         search.data.entry,
@@ -301,28 +300,22 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
         />
       ) : null}
       {manual && search.data ? (
-        <DashboardDialog
-          title='Set up manually'
-          className='max-h-[calc(100dvh-32px)] w-[560px] overflow-y-auto'
-          onClose={() => setManual(null)}
-          returnFocus={manual.returnFocus}
+        <Dialog
+          open
+          closeOnOutsideClick
+          surface='bare'
+          ariaLabel='Set up manually'
+          className={`dashboard-surface agent-setup-dashboard ${manual.panel ? 'w-[400px] max-w-[calc(100vw-32px)]' : MANUAL_SETUP_WIDTH}`}
+          onClose={closeManual}
+          returnFocus={browseIds ? browseButton : manualButton}
         >
-          <div className='agent-setup-dashboard'>
-            {manual.panel === null ? (
-              <ManualInstructions
-                entry={search.data.entry}
-                initial={
-                  found
-                    .filter(({ installed }) => installed)
-                    .map(({ client }) => client)
-                    .find(isManualClient) ?? 'claude-code'
-                }
-              />
-            ) : (
-              <ManualInstructionPanel {...manual.panel} />
-            )}
-          </div>
-        </DashboardDialog>
+          <ManualInstructions
+            entry={search.data.entry}
+            panel={manual.panel}
+            onBack={browseIds ? () => setManual(null) : undefined}
+            onClose={closeManual}
+          />
+        </Dialog>
       ) : null}
     </SettingsSubsection>
   );
