@@ -1678,3 +1678,31 @@ it('keeps individual sign-in targets and does not group same-named servers witho
   );
   expect(screen.getAllByRole('heading', { name: 'github' })).toHaveLength(2);
 });
+
+it.each([
+  { total: 3, icons: 3, counter: '' },
+  { total: 4, icons: 4, counter: '' },
+  { total: 5, icons: 3, counter: '+2' },
+  { total: 20, icons: 3, counter: '+17' },
+])(
+  'uses all four slots before reserving one for overflow with $total MCP providers',
+  async ({ total, icons, counter }) => {
+    setUpSignedOut({
+      mcp: {
+        userMcpServers: async () => ({
+          servers: Array.from({ length: total }, (_, index) => ({
+            ...mcpServers[3],
+            id: index.toString(16),
+            groupId: 'ef',
+            provider: 'codex' as const,
+          })),
+        }),
+      },
+    });
+    const button = await screen.findByRole('button', {
+      name: 'Providers for github',
+    });
+    expect(button.querySelectorAll('svg')).toHaveLength(icons);
+    expect(button.textContent).toBe(counter);
+  },
+);

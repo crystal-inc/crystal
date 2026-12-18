@@ -4,13 +4,18 @@ import { Check, X } from '@repo/ui-kit/icons';
 import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
 import type { McpServerGroup } from '../mcpServerGroups';
 
-const MAX_VISIBLE = 3;
+const PROVIDER_SLOTS = 4;
 
 export function McpServerProviders({
   name,
   providers,
 }: Pick<McpServerGroup, 'name' | 'providers'>) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const visible =
+    providers.length > PROVIDER_SLOTS
+      ? providers.slice(0, PROVIDER_SLOTS - 1)
+      : providers;
+  const remaining = providers.length - visible.length;
   const enabled = providers.filter((p) => p.ready).length;
   const label = `Providers for ${name}`;
   const count = `${enabled} of ${providers.length} enabled`;
@@ -25,7 +30,7 @@ export function McpServerProviders({
           onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
           className='-mx-1 flex h-7 items-center gap-2 rounded-md px-1 text-[var(--dashboard-text-tertiary)] hover:bg-[var(--dashboard-hover)] hover:text-[var(--dashboard-text)] focus-visible:outline-2 focus-visible:outline-foreground'
         >
-          {providers.slice(0, MAX_VISIBLE).map((p) => (
+          {visible.map((p) => (
             <span
               key={p.id}
               title={`${p.label} · ${p.status}`}
@@ -34,10 +39,8 @@ export function McpServerProviders({
               <AiProviderLogo provider={p.provider} className='size-[15px]' />
             </span>
           ))}
-          {providers.length > MAX_VISIBLE && (
-            <span className='text-[12px] font-medium'>
-              +{providers.length - MAX_VISIBLE}
-            </span>
+          {remaining > 0 && (
+            <span className='text-[12px] font-medium'>+{remaining}</span>
           )}
         </button>
       </div>
