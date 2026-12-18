@@ -44,7 +44,7 @@ function RailTile({
       {children}
       {warning ? (
         <PickerWarningDot
-          ring={selected ? '--app-control-hover-bg' : '--toast-bg'}
+          ring={selected ? '--toast-bg' : '--app-tile-bg'}
           className='absolute top-1 right-1'
         />
       ) : null}
@@ -183,7 +183,10 @@ function RailCard({
 
   return (
     <div className='flex min-h-0 w-[340px] flex-1 overflow-hidden rounded-[12px] bg-[var(--toast-bg)] text-[var(--toast-text)] shadow-[var(--toast-shadow)]'>
-      <IconRail label='Providers'>
+      <IconRail
+        label='Providers'
+        className='border-[var(--panel-separator)] bg-[var(--app-tile-bg)] py-1.5 [--rail-active:var(--toast-bg)] [--rail-muted:var(--toast-text-muted)] [--rail-hover:var(--panel-separator)] [--rail-focus:color-mix(in_srgb,var(--toast-text)_30%,transparent)]'
+      >
         {view.providers.map((candidate) => (
           <RailTile
             key={candidate.agentId}

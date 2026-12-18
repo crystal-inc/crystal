@@ -6,10 +6,7 @@ import type {
 import { Check, ChevronLeft, Copy, X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import {
-  moveFocusWithArrows,
-  NAV_ITEM_ATTRIBUTE,
-} from '@/shared/components/arrowNavigation';
+import { IconRail, IconRailItem } from '@/shared/components/IconRail';
 import { ClientMark, manualApp } from './agentApps';
 import {
   MANUAL_CLIENTS,
@@ -39,12 +36,10 @@ function AppList({
   readonly panelId: string;
 }) {
   return (
-    <div
+    <IconRail
       role='tablist'
-      aria-label='Choose an app'
-      aria-orientation='vertical'
-      onKeyDown={moveFocusWithArrows}
-      className='flex w-14 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-[var(--agent-setup-border-subtle)] bg-[color-mix(in_srgb,var(--agent-setup-chip)_64%,var(--agent-setup-surface))] px-2.5 py-4 [scrollbar-width:none] @min-[520px]:w-44'
+      label='Choose an app'
+      className='border-[var(--agent-setup-border-subtle)] bg-[color-mix(in_srgb,var(--agent-setup-chip)_64%,var(--agent-setup-surface))] py-4 [--rail-active:var(--agent-setup-surface)] [--rail-muted:var(--agent-setup-text-tertiary)] [--rail-hover:var(--agent-setup-border-subtle)] [--rail-focus:var(--agent-setup-focus)] @min-[520px]:w-44'
     >
       <span
         aria-hidden='true'
@@ -54,33 +49,21 @@ function AppList({
       </span>
       {MANUAL_CLIENTS.map((client) => {
         const name = manualApp(client).name;
-        const active = selected === client;
         return (
-          <button
+          <IconRailItem
             key={client}
-            type='button'
-            role='tab'
-            aria-label={name}
-            title={name}
-            aria-selected={active}
-            aria-controls={panelId}
-            tabIndex={active ? 0 : -1}
-            {...{ [NAV_ITEM_ATTRIBUTE]: '' }}
-            onClick={() => onSelect(client)}
-            className={cn(
-              'flex h-[35px] shrink-0 items-center justify-center gap-2.5 rounded-[7px] @min-[520px]:justify-start @min-[520px]:px-2.5',
-              active
-                ? 'bg-[var(--agent-setup-surface)] font-medium shadow-[0_0_1px_#0002,0_1px_3px_#0001]'
-                : 'text-[var(--agent-setup-text-tertiary)] hover:bg-[var(--agent-setup-border-subtle)] hover:text-[var(--agent-setup-text)]',
-              focusStyle,
-            )}
+            name={name}
+            panelId={panelId}
+            selected={selected === client}
+            onSelect={() => onSelect(client)}
+            className='@min-[520px]:justify-start @min-[520px]:px-2.5'
           >
             <ClientMark client={client} />
             <span className='hidden @min-[520px]:inline'>{name}</span>
-          </button>
+          </IconRailItem>
         );
       })}
-    </div>
+    </IconRail>
   );
 }
 

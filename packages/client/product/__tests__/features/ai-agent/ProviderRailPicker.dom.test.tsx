@@ -149,6 +149,11 @@ it('gives more than two providers the rail, not the listbox, in rail order', asy
     'Codex',
     'Gemini CLI',
   ]);
+  // The rail stays icon-only. Names remain available on hover and to screen readers.
+  for (const tile of tiles) {
+    expect(tile.title).toBe(tile.getAttribute('aria-label'));
+    expect(tile.textContent).not.toContain(tile.title);
+  }
   // No logo: the first letter, in the same tile.
   expect(tiles[2]!.textContent).toBe('G');
   expect(tiles.map((tile) => tile.getAttribute('aria-pressed'))).toEqual([
@@ -181,9 +186,9 @@ it('changes only the pane on a tile click, then picks a model and closes', async
   expect(popover().classList.contains('h-60')).toBe(true);
   expect(rail().classList.contains('overflow-y-auto')).toBe(true);
   expect(
-    within(popover()).getByRole('listbox').parentElement?.classList.contains(
-      'overflow-y-auto',
-    ),
+    within(popover())
+      .getByRole('listbox')
+      .parentElement?.classList.contains('overflow-y-auto'),
   ).toBe(true);
   await user.click(within(rail()).getByRole('button', { name: 'Codex' }));
   expect(popover()).toBeTruthy();
