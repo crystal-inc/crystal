@@ -132,28 +132,53 @@ async fn agent_catalog(state: &LocalAiProcessState) -> Result<Value, String> {
     )
 }
 
+fn validate_user_mcp_server_id(server_id: &str) -> Result<(), String> {
+    if server_id.is_empty()
+        || server_id.len() > 64
+        || !server_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("LOCAL_AI_INVALID_USER_MCP_SERVER".into());
+    }
+    Ok(())
+}
+
+fn user_mcp_status_requests(
+    refresh: bool,
+    refresh_id: Option<&str>,
+    provider_details: bool,
+) -> Result<Vec<Value>, String> {
+    let mut request = json!({"kind": "user-mcp-server-status", "refresh": refresh});
+    let mut requests = vec![request.clone()];
+    if provider_details {
+        request["providerDetails"] = json!(true);
+        requests.push(request.clone());
+    }
+    if let Some(id) = refresh_id.filter(|_| refresh) {
+        validate_user_mcp_server_id(id)?;
+        request["refreshId"] = json!(id);
+        requests.push(request);
+    }
+    requests.reverse();
+    Ok(requests)
+}
+
 #[tauri::command]
 pub async fn local_ai_user_mcp_servers(
     status: Option<bool>,
     refresh: Option<bool>,
+    refresh_id: Option<String>,
     provider_details: Option<bool>,
     state: State<'_, LocalAiProcessState>,
 ) -> Result<Value, String> {
     if status.unwrap_or(false) {
         // Old helpers validate frames strictly. Only fall back on an explicit protocol rejection.
-        let versions: &[bool] = if provider_details.unwrap_or(false) {
-            &[true, false]
-        } else {
-            &[false]
-        };
-        for &details in versions {
-            let mut request = json!({
-                "kind": "user-mcp-server-status",
-                "refresh": refresh.unwrap_or(false),
-            });
-            if details {
-                request["providerDetails"] = json!(true);
-            }
+        for request in user_mcp_status_requests(
+            refresh.unwrap_or(false),
+            refresh_id.as_deref(),
+            provider_details.unwrap_or(false),
+        )? {
             let response = state.request_raw(request).await?;
             match response["kind"].as_str() {
                 Some("user-mcp-server-status-result") => return Ok(response["list"].clone()),
@@ -467,14 +492,7 @@ pub async fn local_ai_connect_user_mcp(
     request: Value,
     state: State<'_, LocalAiProcessState>,
 ) -> Result<Value, String> {
-    if server_id.is_empty()
-        || server_id.len() > 64
-        || !server_id
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
-        return Err("LOCAL_AI_INVALID_USER_MCP_SERVER".into());
-    }
+    validate_user_mcp_server_id(&server_id)?;
     Ok(expect_kind(
         &state,
         json!({"kind":"user-mcp-connect","serverId":server_id,"request":request}),
@@ -621,6 +639,26 @@ pub async fn local_ai_file(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn user_mcp_refresh_negotiates_newest_first_and_never_targets_background_reads() {
+        use super::user_mcp_status_requests;
+        use serde_json::json;
+
+        assert_eq!(
+            user_mcp_status_requests(true, Some("abc"), true).unwrap(),
+            vec![
+                json!({"kind":"user-mcp-server-status","refresh":true,"providerDetails":true,"refreshId":"abc"}),
+                json!({"kind":"user-mcp-server-status","refresh":true,"providerDetails":true}),
+                json!({"kind":"user-mcp-server-status","refresh":true}),
+            ]
+        );
+        assert_eq!(
+            user_mcp_status_requests(false, Some("abc"), false).unwrap(),
+            vec![json!({"kind":"user-mcp-server-status","refresh":false})]
+        );
+        assert!(user_mcp_status_requests(true, Some("not-an-id"), true).is_err());
+    }
+
     #[test]
     fn document_commands_carry_only_replica_frames() {
         for kind in [

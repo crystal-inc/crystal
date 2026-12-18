@@ -48,6 +48,13 @@ it('says nothing while the import runs, offers a retry on the canvas when it fai
 
   await screen.findByText('Import failed');
   expect(placeOf('Import failed')).toBe('top');
+  expect(vi.mocked(notify).mock.calls.at(-1)?.[1]).toMatchObject({
+    durationMs: 10_000,
+    dismissible: true,
+  });
+  expect(
+    screen.getByRole('button', { name: 'Dismiss notification' }),
+  ).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Retry import' }));
   // The frame's skeleton shows the import running; no toast does.
   await waitFor(() => expect(screen.queryByText('Import failed')).toBeNull());

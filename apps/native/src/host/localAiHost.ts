@@ -686,13 +686,14 @@ export function createNativeLocalAiHost(
       signal?.throwIfAborted();
       return AgentCatalogSchema.parse(await invoke('local_ai_agent_catalog'));
     },
-    async userMcpServers(signal, refresh = false) {
+    async userMcpServers(signal, refresh = false, refreshId) {
       available();
       signal?.throwIfAborted();
       const list = await invoke('local_ai_user_mcp_servers', {
         status: true,
         providerDetails: true,
         refresh,
+        ...(refresh && refreshId ? { refreshId } : {}),
       });
       signal?.throwIfAborted();
       return UserMcpServerStatusListSchema.parse(list);
