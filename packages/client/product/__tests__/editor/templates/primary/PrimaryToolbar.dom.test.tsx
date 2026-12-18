@@ -25,21 +25,24 @@ import { createFakeAgentSessionService } from '@test/features/agent/_fakeAgentSe
 import { RouterProvider } from '@/navigation/RouterProvider';
 
 const signedInBefore = vi.hoisted(() => ({ agents: [] as unknown[] }));
-vi.mock('@/platform', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/platform')>();
+vi.mock('@/platform/clientHostRegistry', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('@/platform/clientHostRegistry')>();
+  const localAi = {
+    agentCatalog: async () => ({
+      registry: 'current',
+      agents: signedInBefore.agents,
+    }),
+    connectAgent: async () => ({ phase: 'not-signed-in' }),
+    connectProvider: async () => ({ phase: 'connected' }),
+  };
   return {
     ...original,
-    getClientHost: () => ({
-      ...original.getClientHost(),
-      localAi: {
-        agentCatalog: async () => ({
-          registry: 'current',
-          agents: signedInBefore.agents,
-        }),
-        connectAgent: async () => ({ phase: 'not-signed-in' }),
-        connectProvider: async () => ({ phase: 'connected' }),
-      },
-    }),
+    getClientHost: () => ({ ...original.getClientHost(), localAi }),
+    getOptionalClientHost: () => {
+      const host = original.getOptionalClientHost();
+      return host ? { ...host, localAi } : null;
+    },
   };
 });
 
