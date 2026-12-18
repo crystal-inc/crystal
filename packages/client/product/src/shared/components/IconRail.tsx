@@ -1,5 +1,9 @@
 import type { ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  SIDEBAR_LIST,
+  SIDEBAR_ROW,
+} from '@/shared/app-shell/sidebar/sidebarMetrics';
 import { moveFocusWithArrows, NAV_ITEM_ATTRIBUTE } from './arrowNavigation';
 
 export function IconRail({
@@ -20,7 +24,8 @@ export function IconRail({
       aria-orientation={role === 'tablist' ? 'vertical' : undefined}
       onKeyDown={moveFocusWithArrows}
       className={cn(
-        'flex w-14 shrink-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain border-r px-2.5 [scrollbar-width:none]',
+        SIDEBAR_LIST,
+        'w-[57px] overflow-x-hidden overscroll-contain border-r p-3 [scrollbar-width:none]',
         className,
       )}
     >
@@ -56,7 +61,8 @@ export function IconRailItem({
       {...{ [NAV_ITEM_ATTRIBUTE]: '' }}
       onClick={onSelect}
       className={cn(
-        'relative flex h-[35px] shrink-0 items-center justify-center gap-2.5 rounded-[7px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--rail-focus)]',
+        SIDEBAR_ROW,
+        'relative justify-center outline-none focus-visible:ring-2 focus-visible:ring-[var(--rail-focus)]',
         selected
           ? 'bg-[var(--rail-active)] font-medium shadow-[0_0_1px_#0002,0_1px_3px_#0001]'
           : 'text-[var(--rail-muted)] hover:bg-[var(--rail-hover)] hover:text-inherit',

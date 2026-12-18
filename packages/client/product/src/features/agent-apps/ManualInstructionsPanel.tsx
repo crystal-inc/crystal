@@ -6,6 +6,7 @@ import type {
 import { Check, ChevronLeft, Copy, X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { notify } from '@repo/ui-kit/feedback/notify';
+import { SIDEBAR_CAPTION } from '@/shared/app-shell/sidebar/sidebarMetrics';
 import { IconRail, IconRailItem } from '@/shared/components/IconRail';
 import { ClientMark, manualApp } from './agentApps';
 import {
@@ -39,11 +40,14 @@ function AppList({
     <IconRail
       role='tablist'
       label='Choose an app'
-      className='border-[var(--agent-setup-border-subtle)] bg-[color-mix(in_srgb,var(--agent-setup-chip)_64%,var(--agent-setup-surface))] py-4 [--rail-active:var(--agent-setup-surface)] [--rail-muted:var(--agent-setup-text-tertiary)] [--rail-hover:var(--agent-setup-border-subtle)] [--rail-focus:var(--agent-setup-focus)] @min-[520px]:w-44'
+      className='border-[var(--agent-setup-border-subtle)] bg-[color-mix(in_srgb,var(--agent-setup-chip)_64%,var(--agent-setup-surface))] [--rail-active:var(--agent-setup-surface)] [--rail-muted:var(--agent-setup-text-tertiary)] [--rail-hover:var(--agent-setup-border-subtle)] [--rail-focus:var(--agent-setup-focus)] @min-[520px]:w-44'
     >
       <span
         aria-hidden='true'
-        className='mb-2.5 hidden px-2.5 text-[12px] leading-5 font-medium text-[var(--agent-setup-text-tertiary)] @min-[520px]:block'
+        className={cn(
+          SIDEBAR_CAPTION,
+          'hidden text-[var(--agent-setup-text-tertiary)] @min-[520px]:flex',
+        )}
       >
         Choose an app
       </span>
@@ -56,10 +60,10 @@ function AppList({
             panelId={panelId}
             selected={selected === client}
             onSelect={() => onSelect(client)}
-            className='@min-[520px]:justify-start @min-[520px]:px-2.5'
+            className='@min-[520px]:justify-start'
           >
             <ClientMark client={client} />
-            <span className='hidden @min-[520px]:inline'>{name}</span>
+            <span className='hidden truncate @min-[520px]:inline'>{name}</span>
           </IconRailItem>
         );
       })}
