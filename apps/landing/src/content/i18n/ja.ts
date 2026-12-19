@@ -4,7 +4,7 @@ export const ja: Copy = {
   brandName: 'Crystal',
   metadataTitle: 'Crystal: Mac向けのAIデザインツール',
   metadataDescription:
-    'Crystalは、AIエージェントを内蔵した無料のオープンソースデザインツール。ClaudeやChatGPTでインターフェースをデザインできます。Mac版をダウンロード。',
+    'Crystalは、AIエージェントを内蔵した無料のオープンソースデザインツール。Claude Code、Codex、Gemini CLIをはじめ数十のエージェントでインターフェースをデザインできます。Mac版をダウンロード。',
   navigationLabel: 'メインナビゲーション',
   menuLabel: 'メニュー',
   navigationAction: 'ダウンロード',
@@ -133,8 +133,9 @@ export const ja: Copy = {
       },
       {
         id: 'plan',
-        capability: '契約中のClaudeやChatGPTのプランでそのまま動く',
-        detail: 'クレジットの購入も、追加の請求もありません。',
+        capability: '使っているエージェントでそのまま動く',
+        detail:
+          'Claude Code、Codex、OpenCodeほか37種類。クレジットの購入も、追加の請求もありません。',
       },
       {
         id: 'components',
@@ -177,7 +178,7 @@ export const ja: Copy = {
       {
         question: 'エージェントはどのAIで動く？',
         answer:
-          'すでに契約しているClaudeまたはChatGPTのプランで動きます。クレジットの購入も、追加の請求もありません。Crystalの無料・無制限のMCPサーバーを通じて、Claude Code、Cursor、自作のエージェントをつなぐこともできます。',
+          'すでに使っているコーディングエージェントで動きます。Claude Code、Codex、Gemini CLI、Mistral Vibe、OpenCodeなど数十種類に対応し、それぞれ自分のプランかAPIキーでサインインします。クレジットの購入も、追加の請求もありません。Crystalの無料・無制限のMCPサーバーを通じて、どのクライアントでもつなぐことができます。',
       },
       {
         question: 'GPUエフェクトとは？',

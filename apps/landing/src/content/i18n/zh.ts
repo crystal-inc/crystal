@@ -4,7 +4,7 @@ export const zh: Copy = {
   brandName: 'Crystal',
   metadataTitle: 'Crystal: Mac 上的 AI 设计工具',
   metadataDescription:
-    'Crystal 是一款内置 AI 智能体的免费开源设计工具。用 Claude 或 ChatGPT 设计界面。下载 Mac 版。',
+    'Crystal 是一款内置 AI 智能体的免费开源设计工具。用 Claude Code、Codex、Gemini CLI 等数十种智能体设计界面。下载 Mac 版。',
   navigationLabel: '主导航',
   menuLabel: '菜单',
   navigationAction: '下载',
@@ -130,8 +130,9 @@ export const zh: Copy = {
       },
       {
         id: 'plan',
-        capability: '使用你已有的 Claude 或 ChatGPT 订阅',
-        detail: '无需购买点数，也没有第二份账单。',
+        capability: '使用你已有的智能体',
+        detail:
+          'Claude Code、Codex、OpenCode 等另外 37 种。无需购买点数，也没有第二份账单。',
       },
       {
         id: 'components',
@@ -172,7 +173,7 @@ export const zh: Copy = {
       {
         question: '智能体用的是哪个 AI？',
         answer:
-          '用你已有的 Claude 或 ChatGPT 订阅，无需购买点数，也没有第二份账单。你还可以通过 Crystal 免费、无限量的 MCP 服务器接入 Claude Code、Cursor 或你自己的智能体。',
+          '用你已经在用的编程智能体：Claude Code、Codex、Gemini CLI、Mistral Vibe、OpenCode 等数十种，各自用你自己的订阅或 API 密钥登录。无需购买点数，也没有第二份账单。你还可以通过 Crystal 免费、无限量的 MCP 服务器接入任何客户端。',
       },
       {
         question: 'GPU 效果是什么？',
