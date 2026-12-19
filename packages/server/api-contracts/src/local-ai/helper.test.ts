@@ -24,7 +24,65 @@ it.each([
   },
   { kind: 'provider-binaries', codex: '/owned/codex', claude: '/owned/claude' },
   { kind: 'provider-auth-startup' },
+  { kind: 'agent-catalog' },
+  {
+    kind: 'agent-catalog-result',
+    catalog: {
+      agents: [{ id: 'codex', displayName: 'Codex', tier: 'popular' }],
+      registry: 'disabled',
+    },
+  },
+  { kind: 'agent-install-plan', agentId: 'acp:gemini' },
+  {
+    kind: 'agent-install-plan-result',
+    plan: {
+      source: 'user',
+      agentId: 'acp:gemini',
+      path: '/usr/local/bin/gemini',
+    },
+  },
+  {
+    kind: 'agent-binaries',
+    agents: {
+      'acp:gemini': {
+        path: '/usr/local/bin/gemini',
+        runtime: 'native',
+        version: '1.0.0',
+        source: 'user',
+        verified: false,
+      },
+    },
+  },
   { kind: 'provider-connection', result: { phase: 'cancelled' } },
+  {
+    kind: 'agent-connect',
+    agentId: 'acp:gemini',
+    request: { action: 'start' },
+  },
+  {
+    kind: 'agent-connect',
+    agentId: 'acp:gemini',
+    request: { action: 'start', methodId: 'oauth-personal' },
+  },
+  {
+    kind: 'agent-connection',
+    result: { phase: 'not-signed-in', loginCommand: 'gemini login' },
+  },
+  { kind: 'user-mcp-servers' },
+  { kind: 'user-mcp-servers-result', list: { servers: [] } },
+  {
+    kind: 'user-mcp-connect',
+    serverId: '0123abcdef',
+    request: { action: 'start' },
+  },
+  {
+    kind: 'user-mcp-connection',
+    result: {
+      phase: 'pending',
+      attemptId: 'da602d7d-50bb-4a2e-983c-ec655dd674fd',
+      authorizationUrl: 'https://auth.example.com/authorize',
+    },
+  },
 ])('keeps $kind confined to local helper transport', (payload) => {
   const frame = { version: 1, requestId: 'control', sequence: 0, payload };
   expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(true);

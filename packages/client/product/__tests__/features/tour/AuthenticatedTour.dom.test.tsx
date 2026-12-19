@@ -19,6 +19,11 @@ import type {
 } from '@/features/tour/core/tour.types';
 import { endTourReplay, replayTour } from '@/features/tour/dev/tourReplay';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
+import { LiveModeTool } from '@/features/editor/ui/toolbar/tools/LiveModeTool';
+import {
+  DEFAULT_CANVAS_PREFERENCES,
+  useCanvasPreferencesStore,
+} from '@/features/editor/core/stores/canvasPreferences';
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), markSeen: vi.fn() }));
 vi.mock('@/shared/api/client', () => ({
@@ -77,7 +82,11 @@ function anchor(id: string): HTMLElement {
   return element;
 }
 
-function show(tour: TourDefinitions, progress: TourProgress) {
+function show(
+  tour: TourDefinitions,
+  progress: TourProgress,
+  beside: ReactNode = null,
+) {
   transport.get.mockResolvedValue(progress);
   const client = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -85,7 +94,13 @@ function show(tour: TourDefinitions, progress: TourProgress) {
       <OverlayProvider>{children}</OverlayProvider>
     </QueryClientProvider>
   );
-  return render(<AuthenticatedTour definitions={tour} />, { wrapper });
+  return render(
+    <>
+      {beside}
+      <AuthenticatedTour definitions={tour} />
+    </>,
+    { wrapper },
+  );
 }
 
 beforeEach(() => {
@@ -120,6 +135,9 @@ describe('the tour', () => {
     act(() => {
       anchor('second');
     });
+    // A pause between one card going and the next coming.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(screen.queryByRole('dialog')).toBeNull();
     await screen.findByRole('dialog', { name: 'Title second' });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
@@ -130,6 +148,31 @@ describe('the tour', () => {
       }),
     );
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('points past an inert copy of an element', async () => {
+    const tour: TourDefinitions = {
+      intro: { track: 'main', release: 1, steps: [step('first')] },
+      announcements: [],
+    };
+    show(tour, { seen: {} });
+    await waitFor(() => expect(transport.get).toHaveBeenCalled());
+
+    // The loading surface's tools row, drawn inert while the file opens.
+    const loading = document.createElement('div');
+    loading.setAttribute('inert', '');
+    document.body.append(loading);
+    act(() => {
+      loading.append(anchor('first'));
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => loading.remove());
+    act(() => {
+      anchor('first');
+    });
+    await screen.findByRole('dialog', { name: 'Title first' });
   });
 
   it('counts a skipped tour as seen', async () => {
@@ -208,14 +251,17 @@ describe('the tour', () => {
 
   it('waits while the user is pressing, editing text or in a modal, but not while answering it', async () => {
     const canvas = anchor('canvas');
-    anchor('first');
     show(definitions, { seen: {} });
-    await screen.findByRole('dialog', { name: 'Title first' });
-
+    // A press holds back a step about to appear…
     fireEvent.pointerDown(canvas);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    anchor('first');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.pointerUp(canvas);
     await screen.findByRole('dialog', { name: 'Title first' });
+    // …but a step on screen stays through a click rather than flickering.
+    fireEvent.pointerDown(canvas);
+    expect(screen.getByRole('dialog', { name: 'Title first' })).toBeTruthy();
+    fireEvent.pointerUp(canvas);
 
     act(() => useEditingStore.setState({ nodeId: 'text' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -240,6 +286,40 @@ describe('the tour', () => {
     fireEvent.pointerUp(next);
     fireEvent.click(next);
     expect(screen.queryByRole('dialog', { name: 'Title first' })).toBeNull();
+  });
+
+  it('answers the Live mode step by a click on the switch, leaving Live mode on', async () => {
+    useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
+    const tour: TourDefinitions = {
+      intro: {
+        track: 'main',
+        release: 1,
+        steps: [
+          step('live', { anchor: '[aria-label="Live mode"]' }),
+          step('first'),
+        ],
+      },
+      announcements: [],
+    };
+    anchor('first');
+    show(tour, { seen: {} }, <LiveModeTool />);
+    const toggle = screen.getByRole('switch', { name: 'Live mode' });
+    toggle.getBoundingClientRect = () => new DOMRect(10, 10, 44, 40);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await screen.findByRole('dialog', { name: 'Title live' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('dialog', { name: 'Title live' })).toBeNull();
+    await screen.findByRole('dialog', { name: 'Title first' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(useCanvasPreferencesStore.getState().programAnimation).toBe(true);
+
+    // Past its step the switch is the user's again.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
   it('leaves out the steps an account cannot use', async () => {

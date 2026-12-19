@@ -2,10 +2,11 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { AgentFileMention } from '@repo/api-contracts';
 import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
 import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
+import { agentRequestImageAttachments } from '@/features/agent/domain/agentAttachments';
 import type { ResolveAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { useCanvasChatReferences } from '@/features/editor/ui/ai/composer/useCanvasChatReferences';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { AGENT_LOOK_IMAGE_ALT } from '@/features/ai-agent/domain/aiNotices';
 import { useAgentChat } from '@/features/agent/hooks/useAgentChat';
 import type { UseAgentChatInput } from '@/features/agent/hooks/useAgentChatCore';
@@ -108,12 +109,54 @@ export function AgentChatPanel({
   const service = useAgentSessionService();
   const localComposerRef = useRef<AiPromptEditorHandle>(null);
   const composerRef = editorRef ?? localComposerRef;
-  useCanvasChatReferences(composerRef);
+  const requestEditors = useRef(new Map<string, AiPromptEditorHandle>());
+  const [activeRequestEditor, setActiveRequestEditor] =
+    useState<AiPromptEditorHandle | null>(null);
+  const requestComposer = useMemo(
+    () => ({
+      register(id: string, editor: AiPromptEditorHandle) {
+        requestEditors.current.set(id, editor);
+        setActiveRequestEditor(editor);
+        return () => {
+          if (requestEditors.current.get(id) !== editor) return;
+          requestEditors.current.delete(id);
+          const next = [...requestEditors.current.values()].at(-1) ?? null;
+          setActiveRequestEditor((current) =>
+            current === editor ? next : current,
+          );
+        };
+      },
+      activate(id: string) {
+        const editor = requestEditors.current.get(id);
+        if (editor) setActiveRequestEditor(editor);
+      },
+    }),
+    [],
+  );
+  const canvasComposer = useMemo(
+    () => ({
+      get current() {
+        return activeRequestEditor ?? composerRef.current;
+      },
+    }),
+    [composerRef, activeRequestEditor],
+  );
+  useCanvasChatReferences(canvasComposer);
   const panelRef = useRef<HTMLElement>(null);
   const drop = useChatFileDrop(
     panelRef,
     chat.state.attachmentsAvailable !== false,
-    (files) => {
+    (files, target) => {
+      const answerInput =
+        target instanceof Element
+          ? target.closest('[data-agent-request-composer]')
+          : null;
+      if (answerInput) {
+        requestEditors.current
+          .get(answerInput.id)
+          ?.insertAttachments(agentRequestImageAttachments(files));
+        return;
+      }
       const attached = chat.actions.addPickedFiles(files);
       composerRef.current?.insertAttachments(attached);
     },
@@ -152,11 +195,13 @@ export function AgentChatPanel({
       <AgentChat.Provider
         composerRef={composerRef}
         value={{
-          ...chat,
+          state: chat.state,
+          actions: chat.actions,
           meta: {
             ...chat.meta,
             projects,
             resolveAttachmentPreview,
+            requestComposer,
             renderComponent: (artifact) => (
               <AgentChatWorkspaceComponent
                 key={artifact.id}

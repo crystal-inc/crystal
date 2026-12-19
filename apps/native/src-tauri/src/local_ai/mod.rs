@@ -1,3 +1,4 @@
+pub mod acp_agents;
 pub mod downloads;
 mod editor_diagnostics;
 mod file_opening;
@@ -114,6 +115,99 @@ pub async fn local_ai_discover(
             serde_json::to_value(provider).map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER")?;
     }
     Ok(expect_kind(&state, payload, "discovered").await?["discovery"].clone())
+}
+
+#[tauri::command]
+pub async fn local_ai_agent_catalog(
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    agent_catalog(&state).await
+}
+
+async fn agent_catalog(state: &LocalAiProcessState) -> Result<Value, String> {
+    Ok(
+        expect_kind(state, json!({"kind":"agent-catalog"}), "agent-catalog-result").await?
+            ["catalog"]
+            .clone(),
+    )
+}
+
+fn validate_user_mcp_server_id(server_id: &str) -> Result<(), String> {
+    if server_id.is_empty()
+        || server_id.len() > 64
+        || !server_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("LOCAL_AI_INVALID_USER_MCP_SERVER".into());
+    }
+    Ok(())
+}
+
+fn user_mcp_status_requests(
+    refresh: bool,
+    refresh_id: Option<&str>,
+    provider_details: bool,
+) -> Result<Vec<Value>, String> {
+    let mut request = json!({"kind": "user-mcp-server-status", "refresh": refresh});
+    let mut requests = vec![request.clone()];
+    if provider_details {
+        request["providerDetails"] = json!(true);
+        requests.push(request.clone());
+    }
+    if let Some(id) = refresh_id.filter(|_| refresh) {
+        validate_user_mcp_server_id(id)?;
+        request["refreshId"] = json!(id);
+        requests.push(request);
+    }
+    requests.reverse();
+    Ok(requests)
+}
+
+#[tauri::command]
+pub async fn local_ai_user_mcp_servers(
+    status: Option<bool>,
+    refresh: Option<bool>,
+    refresh_id: Option<String>,
+    provider_details: Option<bool>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    if status.unwrap_or(false) {
+        // Old helpers validate frames strictly. Only fall back on an explicit protocol rejection.
+        for request in user_mcp_status_requests(
+            refresh.unwrap_or(false),
+            refresh_id.as_deref(),
+            provider_details.unwrap_or(false),
+        )? {
+            let response = state.request_raw(request).await?;
+            match response["kind"].as_str() {
+                Some("user-mcp-server-status-result") => return Ok(response["list"].clone()),
+                Some("error") if response["code"] == "INVALID_PROTOCOL" => (),
+                Some("error") => return Err("LOCAL_AI_UNAVAILABLE".into()),
+                _ => return Err("LOCAL_AI_INVALID_RESPONSE".into()),
+            }
+        }
+    }
+    Ok(expect_kind(
+        &state,
+        json!({"kind":"user-mcp-servers"}),
+        "user-mcp-servers-result",
+    )
+    .await?["list"]
+        .clone())
+}
+
+#[tauri::command]
+pub async fn local_ai_user_mcp_preferences(
+    change: Option<Value>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    let mut payload = json!({"kind":"user-mcp-preferences"});
+    if let Some(change) = change {
+        payload["change"] = change;
+    }
+    Ok(expect_kind(&state, payload, "user-mcp-preferences-result").await?["preferences"]
+        .clone())
 }
 
 #[tauri::command]
@@ -366,6 +460,48 @@ pub async fn local_ai_connect_provider(
         .clone())
 }
 
+/// Reconnect of an ACP agent: the helper checks it again or runs one of its sign-in methods.
+#[tauri::command]
+pub async fn local_ai_connect_agent(
+    agent_id: String,
+    request: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    connect_agent(&state, &agent_id, request).await
+}
+
+async fn connect_agent(
+    state: &LocalAiProcessState,
+    agent_id: &str,
+    request: Value,
+) -> Result<Value, String> {
+    let agent =
+        acp_agents::plan::AgentId::new(agent_id).map_err(|_| acp_agents::NOT_FOUND.to_owned())?;
+    Ok(expect_kind(
+        state,
+        json!({"kind":"agent-connect","agentId":agent.as_str(),"request":request}),
+        "agent-connection",
+    )
+    .await?["result"]
+        .clone())
+}
+
+#[tauri::command]
+pub async fn local_ai_connect_user_mcp(
+    server_id: String,
+    request: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    validate_user_mcp_server_id(&server_id)?;
+    Ok(expect_kind(
+        &state,
+        json!({"kind":"user-mcp-connect","serverId":server_id,"request":request}),
+        "user-mcp-connection",
+    )
+    .await?["result"]
+        .clone())
+}
+
 /// Full startup may discover this machine's provider credentials.
 pub fn start_auth_discovery(app: &tauri::AppHandle) {
     use tauri::Manager;
@@ -503,6 +639,26 @@ pub async fn local_ai_file(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn user_mcp_refresh_negotiates_newest_first_and_never_targets_background_reads() {
+        use super::user_mcp_status_requests;
+        use serde_json::json;
+
+        assert_eq!(
+            user_mcp_status_requests(true, Some("abc"), true).unwrap(),
+            vec![
+                json!({"kind":"user-mcp-server-status","refresh":true,"providerDetails":true,"refreshId":"abc"}),
+                json!({"kind":"user-mcp-server-status","refresh":true,"providerDetails":true}),
+                json!({"kind":"user-mcp-server-status","refresh":true}),
+            ]
+        );
+        assert_eq!(
+            user_mcp_status_requests(false, Some("abc"), false).unwrap(),
+            vec![json!({"kind":"user-mcp-server-status","refresh":false})]
+        );
+        assert!(user_mcp_status_requests(true, Some("not-an-id"), true).is_err());
+    }
+
     #[test]
     fn document_commands_carry_only_replica_frames() {
         for kind in [

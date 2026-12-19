@@ -1,7 +1,13 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
+import {
+  observedMcpClientsSchema,
+  type McpSetupClient,
+} from '@repo/api-contracts/mcp-host/client-setup';
 import type { LocalConfiguration } from './localConfiguration.js';
 import { RELAY_PROTOCOL_VERSION } from './relayProtocol.js';
+
+export const OBSERVED_CLIENTS_PATH = '/observed-clients';
 
 /** A bearer for one relay lifetime; the reusable installation key stays local. */
 export function relayClientToken(credential: string, relayId: string): string {
@@ -128,6 +134,41 @@ export async function authenticateRelay(
     clientToken: relayClientToken(credential, identity.relayId),
     relayId: identity.relayId,
   };
+}
+
+async function requestRelayObservations(
+  config: LocalConfiguration,
+  credential: string,
+  client?: McpSetupClient,
+) {
+  const identity = await authenticateRelay(config, credential, config.origin);
+  if (!identity) throw new Error('MCP_RELAY_IDENTITY_FAILED');
+  const url = new URL(OBSERVED_CLIENTS_PATH, config.origin);
+  if (client) url.searchParams.set('client', client);
+  const response = await fetch(url, {
+    method: client ? 'DELETE' : 'GET',
+    headers: { authorization: `Bearer ${identity.clientToken}` },
+    signal: AbortSignal.timeout(1500),
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error('MCP_RELAY_OBSERVATIONS_FAILED');
+  return response;
+}
+
+export async function readObservedRelayClients(
+  config: LocalConfiguration,
+  credential: string,
+) {
+  const response = await requestRelayObservations(config, credential);
+  return observedMcpClientsSchema.parse(await response.json()).observedClients;
+}
+
+export async function forgetObservedRelayClient(
+  config: LocalConfiguration,
+  credential: string,
+  client: McpSetupClient,
+) {
+  await requestRelayObservations(config, credential, client);
 }
 
 /** Covers every SDK request, including background SSE retries and DELETE. */

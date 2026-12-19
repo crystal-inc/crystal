@@ -63,6 +63,37 @@ pub struct LocalAiProcessState {
     lifecycle: Arc<Mutex<()>>,
     next_request: AtomicU64,
     binary_refresh: tokio::sync::Mutex<()>,
+    /// Installed agents and agents prepared during this app run, replayed to a restarted helper.
+    agents: Mutex<AgentBindings>,
+}
+
+#[derive(Default)]
+struct AgentBindings {
+    bindings: serde_json::Map<String, Value>,
+    /// The agent ids in the order they were last bound, oldest first.
+    order: std::collections::VecDeque<String>,
+    /// Bumped by every change, so a delivery can tell whether it is current.
+    revision: u64,
+    /// The helper generation and revision the helper last acknowledged.
+    delivered: Option<(u64, u64)>,
+}
+
+/// The most agents remembered for a restarted helper; the helper's own `AgentBinaries` holds
+/// the same number, evicting the least recently bound.
+const MAX_AGENT_BINDINGS: usize = 256;
+
+impl AgentBindings {
+    fn bind(&mut self, agent: &str, binding: Value) {
+        self.order.retain(|known| known != agent);
+        self.order.push_back(agent.to_owned());
+        self.bindings.insert(agent.to_owned(), binding);
+        while self.order.len() > MAX_AGENT_BINDINGS {
+            if let Some(oldest) = self.order.pop_front() {
+                self.bindings.remove(&oldest);
+            }
+        }
+        self.revision += 1;
+    }
 }
 
 fn lock(inner: &Arc<Mutex<Inner>>) -> std::sync::MutexGuard<'_, Inner> {
@@ -465,6 +496,7 @@ impl LocalAiProcessState {
             lifecycle: Arc::new(Mutex::new(())),
             next_request: AtomicU64::new(1),
             binary_refresh: tokio::sync::Mutex::new(()),
+            agents: Mutex::new(AgentBindings::default()),
         }
     }
 
@@ -602,11 +634,82 @@ impl LocalAiProcessState {
         if result["kind"] != "ok" {
             return Err("LOCAL_AI_INVALID_RESPONSE".into());
         }
+        // Agents ride along but never decide whether Claude and Codex are usable.
+        if let Err(error) = self.deliver_agent_bindings().await {
+            eprintln!("[crystal-native] agent bindings not delivered: {error}");
+        }
+        Ok(())
+    }
+
+    /// Remembers a prepared agent for this app run and tells the helper.
+    pub(super) async fn bind_agent(
+        &self,
+        agent: &super::acp_agents::plan::AgentId,
+        binding: &super::acp_agents::Binding,
+    ) -> Result<(), String> {
+        // Ordered with the provider refreshes: a later delivery never overtakes an earlier one.
+        let _refresh = self.binary_refresh.lock().await;
+        {
+            let mut agents = self
+                .agents
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            agents.bind(agent.as_str(), json!(binding));
+        }
+        self.deliver_agent_bindings().await
+    }
+
+    /// Seeds the helper bindings at app startup, before any request can prepare an agent.
+    pub(crate) fn restore_installed_agents(
+        &self,
+        bindings: Vec<(super::acp_agents::plan::AgentId, super::acp_agents::Binding)>,
+    ) {
+        let mut agents = self
+            .agents
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        for (agent, binding) in bindings {
+            agents.bind(agent.as_str(), json!(binding));
+        }
+    }
+
+    /// Sends the agent bindings unless this helper already holds the current ones: a helper
+    /// that restarted has lost them. The caller holds `binary_refresh`.
+    async fn deliver_agent_bindings(&self) -> Result<(), String> {
+        self.ensure().await?;
+        let generation = lock(&self.inner).generation;
+        let (payload, revision) = {
+            let agents = self
+                .agents
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if agents.bindings.is_empty() || agents.delivered == Some((generation, agents.revision))
+            {
+                return Ok(());
+            }
+            (
+                json!({"kind":"agent-binaries","agents":agents.bindings}),
+                agents.revision,
+            )
+        };
+        let result = self.request_frame(payload).await?;
+        if result["kind"] != "ok" {
+            return Err("LOCAL_AI_INVALID_RESPONSE".into());
+        }
+        self.agents
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .delivered = Some((generation, revision));
         Ok(())
     }
 
     pub async fn request(&self, payload: Value) -> Result<Value, String> {
-        if payload["kind"] == "discover"
+        if payload["kind"] == "agent-catalog" {
+            let _refresh = self.binary_refresh.lock().await;
+            if let Err(error) = self.deliver_agent_bindings().await {
+                eprintln!("[crystal-native] agent bindings not delivered: {error}");
+            }
+        } else if payload["kind"] == "discover"
             || (payload["kind"] == "provider-connect" && payload["request"]["action"] == "start")
         {
             let provider = payload
@@ -1432,6 +1535,105 @@ mod tests {
         root
     }
 
+    fn catalog_helper(directory: &Path, script: &str) -> LocalAiProcessState {
+        LocalAiProcessState::for_test(
+            fake_runtime(directory, script),
+            directory.join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.join("tools"),
+                directory.join("cache"),
+            ),
+        )
+    }
+
+    #[test]
+    fn agent_catalog_command_unwraps_the_catalog_field() {
+        let directory = tempfile::tempdir().unwrap();
+        let helper = catalog_helper(
+            directory.path(),
+            "#!/bin/sh\nread line\nid=$(printf '%s' \"$line\" | sed -e 's/.*\"requestId\":\"\\([^\"]*\\)\".*/\\1/')\nprintf '{\"version\":1,\"requestId\":\"%s\",\"sequence\":0,\"payload\":{\"kind\":\"agent-catalog-result\",\"catalog\":{\"registry\":\"disabled\",\"agents\":[]}}}\\n' \"$id\"\nexec /bin/cat >/dev/null\n",
+        );
+        let catalog = tauri::async_runtime::block_on(super::super::agent_catalog(&helper));
+        helper.shutdown();
+        assert_eq!(catalog, Ok(json!({"registry":"disabled","agents":[]})));
+    }
+
+    #[test]
+    fn agent_catalog_delivers_restored_bindings_before_reading_the_catalog() {
+        use super::super::acp_agents::{plan::AgentId, Binding, Runtime, Source};
+        let directory = tempfile::tempdir().unwrap();
+        let helper = catalog_helper(
+            directory.path(),
+            r#"#!/bin/sh
+read -r line
+case "$line" in
+  *'"kind":"agent-binaries"'*'"acp:cline"'*|*'"acp:cline"'*'"kind":"agent-binaries"'*) ;;
+  *) exit 1 ;;
+esac
+id=$(printf '%s' "$line" | sed -e 's/.*"requestId":"\([^"]*\)".*/\1/')
+printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"ok"}}\n' "$id"
+read -r line
+id=$(printf '%s' "$line" | sed -e 's/.*"requestId":"\([^"]*\)".*/\1/')
+printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"agent-catalog-result","catalog":{"registry":"current","agents":[{"id":"acp:cline","installed":"crystal"}]}}}\n' "$id"
+exec /bin/cat >/dev/null
+"#,
+        );
+        helper.restore_installed_agents(vec![(
+            AgentId::new("acp:cline").unwrap(),
+            Binding {
+                path: "/bin/cline".into(),
+                runtime: Runtime::Node,
+                version: "3.0.76".into(),
+                source: Source::Crystal,
+                verified: false,
+                registry_launch: None,
+            },
+        )]);
+        let catalog = tauri::async_runtime::block_on(super::super::agent_catalog(&helper));
+        helper.shutdown();
+        assert_eq!(catalog.unwrap()["agents"][0]["installed"], "crystal");
+    }
+
+    #[test]
+    fn agent_catalog_command_rejects_a_reply_of_the_wrong_kind() {
+        let directory = tempfile::tempdir().unwrap();
+        // `cat` echoes the request, whose kind is `agent-catalog`, not its result.
+        let helper = catalog_helper(directory.path(), "#!/bin/sh\nexec /bin/cat\n");
+        let catalog = tauri::async_runtime::block_on(super::super::agent_catalog(&helper));
+        helper.shutdown();
+        assert_eq!(catalog, Err("LOCAL_AI_INVALID_RESPONSE".to_owned()));
+    }
+
+    #[test]
+    fn connect_agent_command_unwraps_the_result_field() {
+        let directory = tempfile::tempdir().unwrap();
+        let helper = catalog_helper(
+            directory.path(),
+            "#!/bin/sh\nread line\nid=$(printf '%s' \"$line\" | sed -e 's/.*\"requestId\":\"\\([^\"]*\\)\".*/\\1/')\nprintf '{\"version\":1,\"requestId\":\"%s\",\"sequence\":0,\"payload\":{\"kind\":\"agent-connection\",\"result\":{\"phase\":\"connected\"}}}\\n' \"$id\"\nexec /bin/cat >/dev/null\n",
+        );
+        let result = tauri::async_runtime::block_on(super::super::connect_agent(
+            &helper,
+            "acp:gemini",
+            json!({"action":"start"}),
+        ));
+        helper.shutdown();
+        assert_eq!(result, Ok(json!({"phase":"connected"})));
+    }
+
+    #[test]
+    fn connect_agent_command_rejects_an_id_without_the_acp_prefix() {
+        let directory = tempfile::tempdir().unwrap();
+        // `cat` would echo the request back; the id is refused before anything is sent.
+        let helper = catalog_helper(directory.path(), "#!/bin/sh\nexec /bin/cat\n");
+        let result = tauri::async_runtime::block_on(super::super::connect_agent(
+            &helper,
+            "gemini",
+            json!({"action":"start"}),
+        ));
+        helper.shutdown();
+        assert_eq!(result, Err("LOCAL_AI_AGENT_NOT_FOUND".to_owned()));
+    }
+
     #[test]
     fn manifest_requires_the_internal_mcp_shim() {
         let directory = tempfile::tempdir().unwrap();
@@ -2081,6 +2283,201 @@ mod tests {
     }
 
     #[test]
+    fn re_sends_agent_bindings_after_the_helper_restarts() {
+        use super::super::acp_agents::{plan, Binding, Runtime, Source};
+        let root = tempfile::tempdir().unwrap();
+        let written = root.path().join("written");
+        let helper = Arc::new(LocalAiProcessState::for_test(
+            root.path().into(),
+            root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                root.path().join("tools"),
+                root.path().join("cache"),
+            ),
+        ));
+        let mut child = Command::new("/usr/bin/tee")
+            .arg(&written)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
+            inner.child = Some(child);
+        }
+        let frames = || -> Vec<Value> {
+            fs::read_to_string(&written)
+                .unwrap_or_default()
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap()["payload"].clone())
+                .collect()
+        };
+        tauri::async_runtime::block_on(async {
+            let acknowledge = |expected: usize| {
+                let helper = helper.clone();
+                async move {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    while lock(&helper.inner).pending.len() != expected && Instant::now() < deadline
+                    {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    let id = lock(&helper.inner)
+                        .pending
+                        .keys()
+                        .next()
+                        .cloned()
+                        .expect("a frame awaits its acknowledgement");
+                    let generation = lock(&helper.inner).generation;
+                    route_frame(
+                        &helper.inner,
+                        generation,
+                        json!({"version":1,"requestId":id,"sequence":0,"payload":{"kind":"ok"}}),
+                    )
+                    .unwrap();
+                }
+            };
+            let refresh = |helper: Arc<LocalAiProcessState>| {
+                tokio::spawn(async move { helper.refresh_provider_binaries().await })
+            };
+            // A regression fails the test instead of hanging it.
+            let done = |task: tokio::task::JoinHandle<Result<(), String>>| async move {
+                tokio::time::timeout(Duration::from_secs(5), task)
+                    .await
+                    .expect("the call ends")
+                    .unwrap()
+                    .unwrap()
+            };
+            // Without agents, a refresh sends only the provider bindings.
+            let first = refresh(helper.clone());
+            acknowledge(1).await;
+            done(first).await;
+
+            let plan::Plan::Npm { agent, .. } = plan::parse(&json!({
+                "source":"npm","agentId":"acp:gemini","version":"1.0.0","package":"gemini"
+            }))
+            .unwrap() else {
+                unreachable!()
+            };
+            let binding = Binding {
+                path: "/store/gemini/1.0.0/arm64/bin/agent".into(),
+                runtime: Runtime::Native,
+                version: "1.0.0".into(),
+                source: Source::Crystal,
+                verified: true,
+                registry_launch: None,
+            };
+            let bind_helper = helper.clone();
+            let bind = tokio::spawn(async move { bind_helper.bind_agent(&agent, &binding).await });
+            acknowledge(1).await;
+            done(bind).await;
+
+            // The same helper already holds them: a refresh does not repeat the frame.
+            let again = refresh(helper.clone());
+            acknowledge(1).await;
+            done(again).await;
+
+            // A restarted helper (a new generation) has lost them and gets them after the
+            // provider bindings.
+            lock(&helper.inner).generation += 1;
+            let restarted = refresh(helper.clone());
+            acknowledge(1).await;
+            acknowledge(1).await;
+            done(restarted).await;
+        });
+        let sent = frames();
+        let kinds: Vec<&str> = sent.iter().map(|f| f["kind"].as_str().unwrap()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "provider-binaries",
+                "agent-binaries",
+                "provider-binaries",
+                "provider-binaries",
+                "agent-binaries"
+            ]
+        );
+        assert_eq!(
+            sent[1],
+            json!({"kind":"agent-binaries","agents":{"acp:gemini":{
+                "path":"/store/gemini/1.0.0/arm64/bin/agent","runtime":"native",
+                "version":"1.0.0","source":"crystal","verified":true}}})
+        );
+        assert_eq!(sent[4], sent[1]);
+        helper.shutdown();
+    }
+
+    #[test]
+    fn remembers_at_most_the_most_recently_bound_agents() {
+        let mut agents = AgentBindings::default();
+        for index in 0..MAX_AGENT_BINDINGS + 1 {
+            agents.bind(&format!("acp:agent-{index}"), json!(index));
+        }
+        assert_eq!(agents.bindings.len(), MAX_AGENT_BINDINGS);
+        assert!(!agents.bindings.contains_key("acp:agent-0"));
+        // Binding again refreshes an agent: the next one in line goes instead.
+        agents.bind("acp:agent-1", json!("again"));
+        agents.bind("acp:new", json!("new"));
+        assert_eq!(agents.bindings.len(), MAX_AGENT_BINDINGS);
+        assert!(agents.bindings.contains_key("acp:agent-1"));
+        assert!(!agents.bindings.contains_key("acp:agent-2"));
+        assert_eq!(agents.order.len(), MAX_AGENT_BINDINGS);
+    }
+
+    #[test]
+    fn a_failed_agent_delivery_does_not_fail_the_provider_refresh() {
+        let root = tempfile::tempdir().unwrap();
+        let helper = Arc::new(LocalAiProcessState::for_test(
+            root.path().into(),
+            root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                root.path().join("tools"),
+                root.path().join("cache"),
+            ),
+        ));
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
+            inner.child = Some(child);
+        }
+        helper.agents.lock().unwrap().bind("acp:gemini", json!({}));
+        tauri::async_runtime::block_on(async {
+            let refresh_helper = helper.clone();
+            let refresh =
+                tokio::spawn(async move { refresh_helper.refresh_provider_binaries().await });
+            for answer in ["ok", "error"] {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while lock(&helper.inner).pending.is_empty() && Instant::now() < deadline {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let id = lock(&helper.inner).pending.keys().next().cloned().unwrap();
+                let generation = lock(&helper.inner).generation;
+                route_frame(
+                    &helper.inner,
+                    generation,
+                    json!({"version":1,"requestId":id,"sequence":0,"payload":{"kind":answer}}),
+                )
+                .unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(5), refresh)
+                .await
+                .expect("the refresh ends")
+                .unwrap()
+                .expect("Claude and Codex bindings are not held back by an agent");
+        });
+        helper.shutdown();
+    }
+
+    #[test]
     fn provider_refresh_waits_for_previous_binding_acknowledgement() {
         let root = tempfile::tempdir().unwrap();
         let providers = super::super::provider_tools::ProviderTools::new(
@@ -2139,8 +2536,17 @@ mod tests {
                 .await
                 .unwrap();
             acknowledge();
-            first.await.unwrap().unwrap();
-            second.await.unwrap().unwrap();
+            let within = Duration::from_secs(5);
+            tokio::time::timeout(within, first)
+                .await
+                .expect("the first refresh ends")
+                .unwrap()
+                .unwrap();
+            tokio::time::timeout(within, second)
+                .await
+                .expect("the second refresh ends")
+                .unwrap()
+                .unwrap();
             assert!(
                 overlapping.is_err(),
                 "a later refresh must not overtake an unacknowledged snapshot"

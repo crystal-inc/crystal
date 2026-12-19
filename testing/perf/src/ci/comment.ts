@@ -1,6 +1,6 @@
 /**
  * Renders one PR comment from a `Comparison`. The head run's full
- * `PerfResult[]` rides along gzip+base64'd for a later re-diff; see
+ * `PerfResult[]` rides along gzip+base64'd so it can be read back; see
  * `extractEmbeddedResults`.
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -19,15 +19,9 @@ const RESULTS_PREFIX = '<!-- perf-bot-results:';
 const RESULTS_SUFFIX = ' -->';
 const RESULTS_LINE_PATTERN = /<!-- perf-bot-results:(\S+) -->/;
 
-/**
- * WHICH commit the head run was compared against, and how it was chosen. A
- * union so `main-tip` cannot carry a merge-base distance it does not have.
- * That pairing is what once let the post-merge re-diff swap basis in silence.
- */
+/** WHICH commit the head run was compared against, and how it was chosen. */
 export type CommentBaseline =
-  | { kind: 'none' }
-  | { kind: 'merge-base'; sha: string; distance: number }
-  | { kind: 'main-tip'; sha: string };
+  { kind: 'none' } | { kind: 'merge-base'; sha: string; distance: number };
 
 export interface RenderCommentOptions {
   comparison: Comparison;
@@ -328,9 +322,25 @@ function renderBaseline(baseline: CommentBaseline): string {
         ? `_Baseline \`${baseline.sha}\`: exact merge base._`
         : `_Baseline \`${baseline.sha}\` is ${n} commit${n === 1 ? '' : 's'} back from the merge base: the nearest ancestor with a recorded run._`;
     }
-    case 'main-tip':
-      return `_Baseline moved to \`${baseline.sha}\`, the new \`main\` tip: **not this pull request's merge base**, so these deltas now include whatever merged to \`main\` since. The next push re-measures against the merge base._`;
   }
+}
+
+const HEADING = '## Performance\n\n';
+const MAIN_MOVED_NOTE = /^> \*\*`main` has moved\*\*.*\n\n/m;
+
+/**
+ * Marks a posted comment once `main` moves past it, leaving its numbers as
+ * they are: they still compare against the pull request's own merge base. A
+ * later move replaces the note rather than stacking another.
+ */
+export function withMainMovedNote(
+  commentBody: string,
+  mainSha: string,
+): string {
+  const note = `> **\`main\` has moved** to \`${mainSha}\` since this run. The deltas below still compare against the baseline named here; the next push measures again.\n\n`;
+  return commentBody
+    .replace(MAIN_MOVED_NOTE, '')
+    .replace(HEADING, `${HEADING}${note}`);
 }
 
 function renderBody(opts: RenderCommentOptions): string {
@@ -344,8 +354,7 @@ function renderBody(opts: RenderCommentOptions): string {
   ];
 
   // With no baseline every measured metric is a "new" row: 385 of them, 91% of
-  // GitHub's comment limit, and nothing to read. The embed still carries them all,
-  // so the re-diff after the first baseline lands loses nothing.
+  // GitHub's comment limit, and nothing to read. The embed still carries them all.
   if (baseline.kind === 'none') {
     const n = comparison.deltas.length;
     sections.push(

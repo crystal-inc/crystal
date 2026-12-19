@@ -26,7 +26,7 @@ export function PricingPage({ locale }: { locale: Locale }): JSX.Element {
         <a
           className='hero-primary hero-action inline-flex items-center justify-center rounded-full font-medium text-white'
           href={landingCopy.sourceHref}
-          rel='noreferrer'
+          rel='noopener'
           target='_blank'
         >
           <GitHubMark className='action-mark' />

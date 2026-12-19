@@ -37,7 +37,7 @@ const EXPECTED: Readonly<
   strokeCap: 'butt | round | square',
 };
 
-const LENGTH = /^(\d+\.?\d*|\.\d+)(px)?$/i;
+const LENGTH = /^(\d+(?:\.\d*)?|\.\d+)(px)?$/i;
 
 function lengths(text: string): number[] | undefined {
   const words = text

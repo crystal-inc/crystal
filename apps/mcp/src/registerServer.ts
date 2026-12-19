@@ -22,6 +22,12 @@ import {
   readLocalAssets,
   type LocalAssetPolicy,
 } from './localAssets.js';
+
+export {
+  homeDirectoryRoots,
+  readLocalAssets,
+  type LocalAssetPolicy,
+} from './localAssets.js';
 /** What an MCP client is told the server offers: its tools and how to use them. */
 export interface McpToolCatalog {
   tools: Tool[];
@@ -68,7 +74,17 @@ export async function createMcpServer(
   const initial =
     initialCatalog ?? (await runtime.describe({ connectionId, signal }));
   const mcp = new Server(
-    { name: 'Crystal', version: '0.1.0' },
+    {
+      name: 'Crystal',
+      version: '0.1.0',
+      icons: [
+        {
+          src: 'https://crystal.design/icon.svg',
+          mimeType: 'image/svg+xml',
+          sizes: ['any'],
+        },
+      ],
+    },
     {
       instructions: initial.instructions,
       capabilities: {

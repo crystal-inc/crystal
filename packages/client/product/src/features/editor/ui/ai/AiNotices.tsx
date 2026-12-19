@@ -1,5 +1,4 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { Plus } from '@repo/ui-kit/icons';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import { ModelCatalogErrorToast } from '@/features/ai-agent/ui/ModelCatalogErrorToast';
 import {
@@ -74,20 +73,6 @@ export function AiNotices({
             ) : null}
           </>
         );
-        // A notice that IS its action (setting something up) is one target, like a quick action.
-        if (notice.action === 'set-up-agents' && handler)
-          return (
-            <InlineNotice
-              key={notice.id}
-              id={id}
-              severity={notice.severity}
-              live='off'
-              icon={Plus}
-              onClick={handler}
-            >
-              {text}
-            </InlineNotice>
-          );
         return (
           <InlineNotice
             key={notice.id}

@@ -58,14 +58,20 @@ const turboJson = JSON.parse(
 describe('native composition root', () => {
   it('registers managed tool and helper state before admitting device startup', () => {
     const tools = nativeLibSource.indexOf('app.manage(provider_tools.clone())');
-    const helper = nativeLibSource.indexOf(
-      'app.manage(local_ai::LocalAiProcessState::new(',
+    const createHelper = nativeLibSource.indexOf(
+      'let local_ai = local_ai::LocalAiProcessState::new(',
     );
+    const restoreAgents = nativeLibSource.indexOf(
+      'local_ai.restore_installed_agents(installed_agents)',
+    );
+    const helper = nativeLibSource.indexOf('app.manage(local_ai)');
     const startup = nativeLibSource.indexOf(
       'app.manage(startup::DeviceStartupState::default())',
     );
     expect(tools).toBeGreaterThanOrEqual(0);
-    expect(helper).toBeGreaterThan(tools);
+    expect(createHelper).toBeGreaterThan(tools);
+    expect(restoreAgents).toBeGreaterThan(createHelper);
+    expect(helper).toBeGreaterThan(restoreAgents);
     expect(startup).toBeGreaterThan(helper);
   });
 

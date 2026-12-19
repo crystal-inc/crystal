@@ -95,8 +95,8 @@ it.each([
   async (_case, order) => {
     const { importer, release, waiting, disposed } = gatedImporter();
     const { result, onImported } = renderImporter(importer);
-    let first!: Promise<void>;
-    let second!: Promise<void>;
+    let first!: Promise<string | null>;
+    let second!: Promise<string | null>;
     act(() => {
       first = result.current.importFile(new File([], 'a.fig'));
     });
@@ -112,6 +112,9 @@ it.each([
 
     expect(mocks.notifyFailure).not.toHaveBeenCalled();
     expect(onImported.mock.calls).toEqual([['b.fig']]);
+    // Each answers the file it opened: only the latest opens.
+    await expect(first).resolves.toBeNull();
+    await expect(second).resolves.toBe('b.fig');
     // The earlier file is listed and keeps importing; only its warm doc goes.
     expect(disposed).toEqual(['a.fig']);
     // Each file's job reports its own outcome once its content lands.
@@ -122,7 +125,7 @@ it.each([
 it('lets a started import register after the page that started it is gone', async () => {
   const { importer, release, waiting, disposed } = gatedImporter();
   const { result, unmount, onImported } = renderImporter(importer);
-  let started!: Promise<void>;
+  let started!: Promise<string | null>;
   act(() => {
     started = result.current.importFile(new File([], 'a.fig'));
   });
@@ -142,7 +145,7 @@ it('leaves the outcome to the job once the file exists', async () => {
   onImported.mockImplementation(() => {
     throw new Error('navigation failed');
   });
-  let started!: Promise<void>;
+  let started!: Promise<string | null>;
   act(() => {
     started = result.current.importFile(new File([], 'a.fig'));
   });

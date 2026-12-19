@@ -144,6 +144,248 @@ describe('visual region isolation', () => {
   });
 });
 
+// A perpetual transform animation held at its start (a capture's frozen pose), around the target.
+const HELD_PAGE = `<!doctype html><html><head><style>
+  body { margin: 0; }
+  .cursor { position: absolute; left: 500.4px; top: 200.8px; display: flex;
+    animation: drift 13s ease-in-out -3s infinite; }
+  .cursor svg { width: 38px; height: 38px; filter: drop-shadow(0 2px 2px #25283812); }
+  @keyframes drift {
+    0%, 100% { transform: translate(0, 0); }
+    35% { transform: translate(22px, -18px); opacity: .9; }
+  }
+</style></head><body>
+  <div class="cursor"><svg id="target" viewBox="0 0 38 38"><rect width="38" height="38" fill="#3578ed"/></svg></div>
+</body></html>`;
+
+async function openHeldPage(): Promise<Page> {
+  const page = await openPage(HELD_PAGE);
+  await page.evaluate((key) => {
+    const cursor = document.querySelector('.cursor')!;
+    for (const animation of cursor.getAnimations()) {
+      animation.pause();
+      animation.currentTime = 0;
+    }
+    const state = globalThis as unknown as Record<string, unknown>;
+    state[key] = [document.getElementById('target')];
+    state[`${key}_transforms`] = [cursor];
+  }, KEY);
+  return page;
+}
+
+/** The compositing reasons of the layers Chromium made for `.cursor`. */
+async function cursorLayerReasons(page: Page): Promise<string[][]> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('DOM.getDocument', { depth: -1 });
+    const changed = new Promise<{ layerId: string; backendNodeId?: number }[]>(
+      (done) =>
+        cdp.on('LayerTree.layerTreeDidChange', (event) => {
+          if (event.layers) done(event.layers);
+        }),
+    );
+    await cdp.send('LayerTree.enable');
+    // the tree is reported on its next change: a frame that paints something makes one
+    await page.evaluate(async () => {
+      const dot = document.body.appendChild(document.createElement('i'));
+      dot.style.cssText =
+        'position:fixed;left:0;top:0;width:1px;height:1px;background:#000;will-change:transform';
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+      dot.remove();
+    });
+    const layers = await changed;
+    const reasons: string[][] = [];
+    for (const layer of layers) {
+      if (!layer.backendNodeId) continue;
+      const { node } = await cdp.send('DOM.describeNode', {
+        backendNodeId: layer.backendNodeId,
+      });
+      if (!(node.attributes ?? []).includes('cursor')) continue;
+      const { compositingReasonIds } = await cdp.send(
+        'LayerTree.compositingReasons',
+        { layerId: layer.layerId },
+      );
+      reasons.push(compositingReasonIds ?? []);
+    }
+    return reasons;
+  } finally {
+    await cdp.detach();
+  }
+}
+
+describe('a region under a held transform animation', () => {
+  // A held transform animation keeps its element on a compositor layer whose raster keeps the
+  // subpixel phase of what that layer showed before: two captures of one pose could differ.
+  it('is photographed with no layer kept by the animation', async () => {
+    const page = await openHeldPage();
+    // Control: the held animation does keep its element on a layer of its own.
+    expect((await cursorLayerReasons(page)).flat()).toContain(
+      'ActiveTransformAnimation',
+    );
+    await evaluateClosure(page, isolateVisualRegion, {
+      stateKey: KEY,
+      savedKey: SAVED,
+      index: 0,
+      backgroundOnly: false,
+    });
+    expect((await cursorLayerReasons(page)).flat()).not.toContain(
+      'ActiveTransformAnimation',
+    );
+  });
+
+  it('gets its animation back exactly as it was: keyframes, time and play state', async () => {
+    const page = await openHeldPage();
+    const read = () =>
+      page.evaluate(() =>
+        document
+          .querySelector('.cursor')!
+          .getAnimations()
+          .map((a) => ({
+            keyframes: (a.effect as KeyframeEffect).getKeyframes(),
+            playState: a.playState,
+            currentTime: a.currentTime,
+          })),
+      );
+    const before = await read();
+    await evaluateClosure(page, isolateVisualRegion, {
+      stateKey: KEY,
+      savedKey: SAVED,
+      index: 0,
+      backgroundOnly: false,
+    });
+    await evaluateClosure(page, restoreVisualRegion, { savedKey: SAVED });
+    expect(await read()).toEqual(before);
+    expect((await cursorLayerReasons(page)).flat()).toContain(
+      'ActiveTransformAnimation',
+    );
+    expect(
+      await page.evaluate(
+        (key) =>
+          `${key}_keyframes` in
+          (globalThis as unknown as Record<string, unknown>),
+        SAVED,
+      ),
+    ).toBe(false);
+  });
+
+  // An engine may refuse keyframes its own `getKeyframes` printed. The capture is shared with
+  // Import from web and the native Insert: losing the photo's determinism beats failing it.
+  it('keeps an animation whose keyframes cannot be set as it was, and still isolates and restores', async () => {
+    const page = await openHeldPage();
+    const read = () =>
+      page.evaluate(() =>
+        document
+          .querySelector('.cursor')!
+          .getAnimations()
+          .map((a) => ({
+            keyframes: (a.effect as KeyframeEffect).getKeyframes(),
+            playState: a.playState,
+            currentTime: a.currentTime,
+          })),
+      );
+    const before = await read();
+    await page.evaluate(() => {
+      KeyframeEffect.prototype.setKeyframes = () => {
+        throw new TypeError('refused');
+      };
+    });
+    const moved = await evaluateClosure(page, isolateVisualRegion, {
+      stateKey: KEY,
+      savedKey: SAVED,
+      index: 0,
+      backgroundOnly: false,
+    });
+    expect(moved).toEqual({ x: 0, y: 0 });
+    expect(await read()).toEqual(before);
+    // isolation took effect: the target's ancestor is neutralized
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('.cursor') as HTMLElement).style.transform,
+      ),
+    ).toBe('matrix(1, 0, 0, 1, 0, 0)');
+    await evaluateClosure(page, restoreVisualRegion, { savedKey: SAVED });
+    expect(await read()).toEqual(before);
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('.cursor') as HTMLElement).style.transform,
+      ),
+    ).toBe('');
+  });
+
+  // The refusal that matters is the one that would strand an animation: an engine accepting the
+  // keyframes without the transform but refusing the full ones it printed. Isolation then takes
+  // nothing off, so restore has nothing to give back and the page is as it was.
+  it('leaves an animation alone when its own full keyframes cannot be given back, though its stripped ones would be taken', async () => {
+    const page = await openHeldPage();
+    const read = () =>
+      page.evaluate(() =>
+        document
+          .querySelector('.cursor')!
+          .getAnimations()
+          .map((a) => ({
+            keyframes: (a.effect as KeyframeEffect).getKeyframes(),
+            playState: a.playState,
+            currentTime: a.currentTime,
+          })),
+      );
+    const before = await read();
+    expect(
+      before.some(({ keyframes }) =>
+        keyframes.some((frame) => 'transform' in frame || 'translate' in frame),
+      ),
+    ).toBe(true);
+    await page.evaluate(() => {
+      const set = KeyframeEffect.prototype.setKeyframes;
+      KeyframeEffect.prototype.setKeyframes = function (frames) {
+        const list = (Array.isArray(frames) ? frames : []) as Keyframe[];
+        if (
+          list.some((frame) =>
+            ['transform', 'translate', 'rotate', 'scale'].some(
+              (name) => name in frame,
+            ),
+          )
+        )
+          throw new TypeError('refused');
+        return set.call(this, frames);
+      };
+    });
+    await evaluateClosure(page, isolateVisualRegion, {
+      stateKey: KEY,
+      savedKey: SAVED,
+      index: 0,
+      backgroundOnly: false,
+    });
+    await evaluateClosure(page, restoreVisualRegion, { savedKey: SAVED });
+    expect(await read()).toEqual(before);
+  });
+
+  it('restores every style even when an animation refuses its keyframes back', async () => {
+    const page = await openHeldPage();
+    await evaluateClosure(page, isolateVisualRegion, {
+      stateKey: KEY,
+      savedKey: SAVED,
+      index: 0,
+      backgroundOnly: false,
+    });
+    await page.evaluate(() => {
+      KeyframeEffect.prototype.setKeyframes = () => {
+        throw new TypeError('refused');
+      };
+    });
+    await evaluateClosure(page, restoreVisualRegion, { savedKey: SAVED });
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('.cursor') as HTMLElement).style.transform,
+      ),
+    ).toBe('');
+  });
+});
+
 describe('visualRegionClip', () => {
   it('keeps a region inside the document whole', () => {
     expect(visualRegionClip({ x: 10, y: 20, width: 30, height: 40 })).toEqual({

@@ -14,6 +14,7 @@ import {
 } from '@/features/editor/ui/ai/AiNotices';
 import { composerNotices } from '@/features/ai-agent/domain/aiNotices';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
+import { useModelPickerView } from '@/features/ai-agent/core/hooks/useModelPickerView';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import {
   modelCatalogStatus,
@@ -37,7 +38,6 @@ import {
   embossedMarkStyle,
 } from '@/shared/components/CrystalMark';
 import { useAppThemeStore } from '@/shared/stores/theme';
-import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 /**
  * The dashboard's one loud element: a greeting and the same prompt the editor's AI panel has.
@@ -150,7 +150,6 @@ function ProfileGreeting() {
 }
 
 function PromptInput() {
-  const openAgentSettings = useOpenSettings('agents');
   const { identity } = useWorkspaceCatalog();
   const { captureNavigation } = useCatalogNavigation();
   const create = useCreateWorkspaceMutation({
@@ -173,10 +172,17 @@ function PromptInput() {
   const selectedModel =
     choices.find((model) => model.id === chosenModelId) ?? choices[0];
   const modelId = selectedModel?.id ?? '';
-  const submitDisabled = blocked || selectedModel?.availability !== 'available';
+  const status = modelCatalogStatus(modelsQuery);
+  const modelNeedsAction = useModelPickerView({
+    models,
+    diagnostics: catalog?.diagnostics,
+    value: modelId,
+    status,
+  }).needsAction;
+  const submitDisabled = blocked || modelNeedsAction || modelId === '';
   const notices = composerNotices({
     catalog: {
-      status: modelCatalogStatus(modelsQuery),
+      status,
       models,
       diagnostics: catalog?.diagnostics ?? [],
     },
@@ -252,7 +258,6 @@ function PromptInput() {
         notices={notices}
         handlers={{
           'reload-models': () => void modelsQuery.refetch(),
-          'set-up-agents': openAgentSettings,
         }}
       />
       <AiChatInput
@@ -275,7 +280,8 @@ function PromptInput() {
             value={modelId}
             onChange={setChosenModelId}
             diagnostics={catalog?.diagnostics}
-            disabled={blocked || modelsQuery.isPending}
+            status={status}
+            disabled={blocked}
           />
         }
         attachments={attachments}

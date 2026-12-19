@@ -7,11 +7,11 @@ packages:
   - "packages/plugins/*"
   - "packages/tooling/*"
 
-# Strict mode: `pnpm add` of a cataloged dependency writes `catalog:`, and
-# fails for a version outside the catalog's range. Reference cataloged deps
-# via `catalog:` (or `catalog:<name>`); a literal of the same range still
-# installs (the private server package keeps its own literals).
-catalogMode: strict
+# Manual mode: a dependency joins a catalog only when someone moves it there,
+# once it is or will be shared. `pnpm add` of a cataloged dependency writes
+# `catalog:` (or `catalog:<name>`); `.pnpmfile.mjs` refuses any other version
+# of it (the private server package keeps its own literals).
+catalogMode: manual
 
 # Default catalog: shared deps that are NOT a strategic version island.
 # Bumping these doesn't ripple through the rest of the toolchain.
@@ -24,6 +24,7 @@ catalog:
   yjs: ^13.6.33
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
+  "@agentclientprotocol/sdk": 2.13.0
   esbuild: 0.28.2
 
 # Named catalogs: strategic version islands. Each group bumps as a unit
@@ -77,6 +78,11 @@ catalogs:
     "@vitest/browser-playwright": 5.1.2
     "@stryker-mutator/core": ^10.1.1
     "@stryker-mutator/vitest-runner": ^10.1.1
+    # e2e and the server start the same containers: one version for all four.
+    testcontainers: 12.2.3
+    "@testcontainers/minio": 12.2.3
+    "@testcontainers/postgresql": 12.2.3
+    "@testcontainers/redis": 12.2.3
 
   tailwind-4:
     tailwindcss: ^4.3.5
@@ -128,6 +134,8 @@ publicHoistPattern:
   - tslib
 
 overrides:
+  "fflate@>=0.7.0 <0.7.5": 0.7.5
+  "typed-rest-client>qs": ^6.16.1
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
 

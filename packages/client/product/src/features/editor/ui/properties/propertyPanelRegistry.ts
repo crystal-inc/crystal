@@ -20,7 +20,6 @@ export type PropertyPanelSectionId =
   | 'text'
   | 'effects'
   | 'appearance'
-  | 'behavior'
   | 'image'
   | 'export';
 
@@ -107,10 +106,6 @@ export const PROPERTY_PANEL_SECTIONS = [
   {
     id: 'appearance',
     properties: [PROPERTY_TARGET.appearance.opacity],
-  },
-  {
-    id: 'behavior',
-    properties: [PROPERTY_TARGET.behavior],
   },
   {
     id: 'image',

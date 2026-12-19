@@ -17,7 +17,8 @@ export interface TourStep {
   readonly placement?: Placement;
   /**
    * An action step: it moves on by itself once this returns true, also when it already is
-   * true as the step comes up. A step without it moves on with Next.
+   * true as the step comes up. A step without it moves on with Next, or with a click on its
+   * element, which then does nothing else.
    */
   readonly useDone?: () => boolean;
   readonly appliesTo?: (account: TourAccount) => boolean;

@@ -26,7 +26,7 @@ export const FONT_WEIGHT_EXPECTED = '{<n>} (1 to 1000), "bold" or "normal"';
 export const FONT_EXPECTED =
   '"[italic] [<weight>] <size>[/<line-height>] <family>"';
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 function isReference(text: string): boolean {
   return text.startsWith('{') && asPureReference(text) !== null;

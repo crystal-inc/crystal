@@ -38,7 +38,7 @@ export function Navigation({ locale }: { locale: Locale }): JSX.Element {
               <a
                 className='hero-secondary nav-action inline-flex items-center justify-center rounded-full font-medium text-ink'
                 href={landingCopy.sourceHref}
-                rel='noreferrer'
+                rel='noopener'
                 target='_blank'
               >
                 <GitHubMark className='action-mark' />

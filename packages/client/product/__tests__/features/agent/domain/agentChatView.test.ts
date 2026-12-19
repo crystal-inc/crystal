@@ -28,6 +28,117 @@ const at = (
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent chat view', () => {
+  describe('user MCP rows', () => {
+    const start = () => [
+      at({ kind: 'turn.started', ordinal: 1 }),
+      at({
+        kind: 'tool.started',
+        step: 0,
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        toolCallId: 'mcp-1',
+        mcp: { server: 'notion', tool: 'create_issue' },
+      }),
+    ];
+
+    function tool(...events: AgentSessionEvent[]) {
+      const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [...events]);
+      return buildAgentChatView({ timeline, pending: [] })[0]?.items[0];
+    }
+
+    it('shows the server, tool and short result in the chat', () => {
+      const [turn] = start();
+      const item = tool(
+        turn!,
+        at({
+          kind: 'tool.started',
+          step: 0,
+          name: 'user-mcp',
+          subject: null,
+          count: 1,
+          toolCallId: 'mcp-1',
+          mcp: { server: 'linear', tool: 'create_issue' },
+        }),
+        at({
+          kind: 'tool.completed',
+          name: 'user-mcp',
+          toolCallId: 'mcp-1',
+          subject: null,
+          count: 1,
+          changedIds: [],
+          lint: null,
+          detail: 'DES-412',
+        }),
+      );
+      expect(item).toMatchObject({
+        kind: 'tool',
+        label: 'linear · Create issue',
+        detail: 'DES-412',
+        statusLabel: null,
+      });
+      expect(item).not.toHaveProperty('detailSeverity');
+    });
+
+    it('shows a live MCP provider failure with its detail', () => {
+      const item = tool(
+        ...start(),
+        at({
+          kind: 'tool.failed',
+          name: 'user-mcp',
+          toolCallId: 'mcp-1',
+          code: 'mcp-tool-error',
+          detail: 'The issue could not be created.',
+        }),
+      );
+      expect(item).toMatchObject({
+        statusLabel: 'Failed',
+        detail: 'The issue could not be created.',
+      });
+      expect(item).not.toHaveProperty('detailSeverity');
+    });
+
+    it.each([
+      [
+        'mcp-sign-in-required',
+        'Notion needs a separate sign-in for agents in Crystal.',
+      ],
+      ['mcp-signed-out', 'You’ve been signed out of Notion.'],
+    ])('shows the sign-in detail for %s', (code, detail) => {
+      expect(
+        tool(
+          ...start(),
+          at({
+            kind: 'tool.failed',
+            name: 'user-mcp',
+            toolCallId: 'mcp-1',
+            code,
+          }),
+        ),
+      ).toMatchObject({
+        statusLabel: 'Failed',
+        detail,
+        detailNote: 'Connect it in Settings → Agents.',
+        detailSeverity: 'warning',
+      });
+    });
+
+    it('keeps the detail null for older Crystal tools', () => {
+      expect(
+        tool(
+          at({
+            kind: 'tool.started',
+            step: 0,
+            name: 'read',
+            subject: null,
+            count: 1,
+            toolCallId: 'read-1',
+          }),
+        ),
+      ).toMatchObject({ kind: 'tool', detail: null });
+    });
+  });
+
   it('hides failed tools while keeping successful and running tools visible', () => {
     const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
       at({ kind: 'turn.started', ordinal: 1 }),
@@ -564,3 +675,144 @@ it.each([
     });
   },
 );
+
+describe('a refused turn', () => {
+  const refused = (text: string, failureMessage: string) =>
+    foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at({ kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] }),
+      at({ kind: 'message.delta', step: 0, attempt: 1, delta: text }),
+      at({ kind: 'turn.failed', code: 'model-refused', failureMessage }),
+    ]);
+
+  it('shows the refusal words once, as the outcome', () => {
+    const [turn] = buildAgentChatView({
+      timeline: refused('I can’t help with that.', 'I can’t help with that.'),
+      pending: [],
+    });
+    expect(turn!.items.filter((item) => item.kind === 'text')).toEqual([]);
+    expect(turn!.outcome?.message).toBe('I can’t help with that.');
+  });
+
+  it('shows a refusal cut to 500 characters once', () => {
+    const long = `${'word '.repeat(150)}end`;
+    const cut = long.slice(0, 500).trim();
+    const [turn] = buildAgentChatView({
+      timeline: refused(long, cut),
+      pending: [],
+    });
+    expect(long.slice(0, 500)).toHaveLength(500);
+    expect(turn!.items).toEqual([]);
+    expect(turn!.outcome?.message).toBe(cut);
+  });
+
+  it('keeps nothing of the words lost when the text continues past the message', () => {
+    const [turn] = buildAgentChatView({
+      timeline: refused(
+        'I can’t help with that. Try asking differently.',
+        'I can’t help with that.',
+      ),
+      pending: [],
+    });
+    expect(turn!.items).toEqual([]);
+    expect(turn!.outcome?.message).toBe('I can’t help with that.');
+  });
+
+  it('keeps the text when it is not the refusal message', () => {
+    const [turn] = buildAgentChatView({
+      timeline: refused('Here is what I did first.', 'I can’t help with that.'),
+      pending: [],
+    });
+    expect(turn!.items).toMatchObject([
+      { kind: 'text', text: 'Here is what I did first.' },
+    ]);
+  });
+});
+
+describe('the latest failed turn of a signed-out agent', () => {
+  const twoFailed = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+    at({ kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] }, 'a'),
+    at(
+      { kind: 'turn.failed', code: 'model-failed', failureMessage: 'boom' },
+      'a',
+    ),
+    at({ kind: 'turn.queued', ordinal: 2, text: 'B', attachmentIds: [] }, 'b'),
+    at(
+      { kind: 'turn.failed', code: 'model-failed', failureMessage: 'boom' },
+      'b',
+    ),
+  ]);
+
+  it('reads as signed out on the last failed turn only', () => {
+    const [first, second] = buildAgentChatView({
+      timeline: twoFailed,
+      pending: [],
+      sessionAgent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+    });
+    expect(first!.outcome?.message).toBe('boom');
+    expect(second!.outcome).toMatchObject({
+      message: 'You’ve been signed out of Gemini CLI.',
+      action: 'retry-turn',
+    });
+  });
+
+  it('keeps the stored outcomes without a session agent', () => {
+    const turns = buildAgentChatView({ timeline: twoFailed, pending: [] });
+    expect(turns.map((turn) => turn.outcome?.message)).toEqual([
+      'boom',
+      'boom',
+    ]);
+  });
+
+  it('keeps the per-turn cache when the agent is signed in', () => {
+    const [signedIn] = buildAgentChatView({
+      timeline: twoFailed,
+      pending: [],
+      sessionAgent: { signIn: 'signed-in' },
+    });
+    const [again] = buildAgentChatView({ timeline: twoFailed, pending: [] });
+    expect(signedIn).toBe(again);
+  });
+
+  it('names no agent when it has no display name', () => {
+    const [, second] = buildAgentChatView({
+      timeline: twoFailed,
+      pending: [],
+      sessionAgent: { signIn: 'signed-out' },
+    });
+    expect(second!.outcome?.message).toBe('You’ve been signed out.');
+  });
+
+  it('returns the same turn object on repeated builds', () => {
+    const build = () =>
+      buildAgentChatView({
+        timeline: twoFailed,
+        pending: [],
+        sessionAgent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+      });
+    expect(build()[1]).toBe(build()[1]);
+  });
+
+  it('keeps the stored text of a failed turn that a later turn followed', () => {
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at(
+        { kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] },
+        'a',
+      ),
+      at(
+        { kind: 'turn.failed', code: 'model-failed', failureMessage: 'boom' },
+        'a',
+      ),
+      at(
+        { kind: 'turn.queued', ordinal: 2, text: 'B', attachmentIds: [] },
+        'b',
+      ),
+      at({ kind: 'turn.completed' }, 'b'),
+    ]);
+    const [failed] = buildAgentChatView({
+      timeline,
+      pending: [],
+      sessionAgent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+    });
+    expect(failed!.outcome?.message).toBe('boom');
+  });
+});

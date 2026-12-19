@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { MENU_ROW_RADIUS_CLASS_NAME } from '@repo/ui-kit/overlays/menuSurfaceMetrics';
+import { SIDEBAR_CAPTION, SIDEBAR_LIST, SIDEBAR_ROW } from './sidebarMetrics';
 import { CrystalMark } from '@/shared/components/CrystalMark';
 
 /** `width.panel` in the dashboard's design: the sidebar of every tray window. */
@@ -22,7 +22,7 @@ export function SidebarNav({
     // 12px each side of the rows: 4px here plus the 8px gap to the tray on the right.
     <nav
       aria-label={label}
-      className='flex shrink-0 flex-col gap-1 overflow-y-auto pb-3 pl-3 pr-1 pt-8'
+      className={cn(SIDEBAR_LIST, 'pb-3 pl-3 pr-1 pt-8')}
       style={{ width: SIDEBAR_WIDTH }}
     >
       {children}
@@ -71,8 +71,8 @@ export function SidebarNavRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        MENU_ROW_RADIUS_CLASS_NAME,
-        'group/row flex h-8 w-full shrink-0 items-center gap-3 px-2 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-40',
+        SIDEBAR_ROW,
+        'group/row transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-40',
         active
           ? 'bg-[var(--dashboard-control)] font-medium text-[var(--dashboard-text)]'
           : 'font-normal text-[var(--dashboard-text-tertiary)] hover:bg-[var(--dashboard-hover)] hover:text-[var(--dashboard-text)]',
@@ -112,7 +112,10 @@ export function SidebarGroup({
     >
       <p
         aria-hidden='true'
-        className='flex h-6 select-none items-center px-2 text-[11px] font-medium leading-4 text-[var(--dashboard-text-tertiary)]'
+        className={cn(
+          SIDEBAR_CAPTION,
+          'flex text-[var(--dashboard-text-tertiary)]',
+        )}
       >
         {label}
       </p>

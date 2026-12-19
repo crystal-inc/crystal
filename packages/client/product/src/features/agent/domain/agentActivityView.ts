@@ -1,3 +1,4 @@
+import { AGENT_REQUEST_WAITING_LABELS } from '@/features/ai-agent/domain/aiNotices';
 import type { AgentChatItemView, AgentChatTurnView } from './agentChatView';
 import { placeAgentComponents } from './agentComponentPlacement';
 import { isTerminalPhase } from './agentTimeline';
@@ -33,7 +34,7 @@ function activeItem(
   toolNames?: readonly string[],
 ): Exclude<
   AgentChatItemView,
-  { kind: 'text' | 'user-message' | 'notice' | 'activity' | 'ui' }
+  { kind: 'text' | 'user-message' | 'notice' | 'activity' | 'ui' | 'request' }
 > | null {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]!;
@@ -64,6 +65,16 @@ function currentActivity(
       key: `activity:${turn.turnId}:queued`,
       label: turn.pending ? 'Starting…' : 'Queued',
     };
+  const request = turn.items.findLast((item) => item.kind === 'request');
+  if (request) {
+    return {
+      key: request.key,
+      label:
+        AGENT_REQUEST_WAITING_LABELS[
+          request.request.kind === 'question' ? 'question' : 'approval'
+        ],
+    };
+  }
   const current = turn.activity?.current;
   if (hasRunningActivity(turn.items))
     return turn.items.at(-1)?.kind === 'user-message'
@@ -71,7 +82,8 @@ function currentActivity(
       : null;
   // Standalone entries seal previous work, including tools still running in parallel.
   const boundary = turn.items.findLastIndex(
-    (item) => item.kind === 'activity' || item.kind === 'ui',
+    (item) =>
+      item.kind === 'activity' || item.kind === 'ui' || item.kind === 'request',
   );
   const items = turn.items.slice(boundary < 0 ? 0 : boundary + 1);
   // Writing is still ongoing work, represented by the same Thinking indicator.
@@ -136,6 +148,7 @@ export function buildAgentActivityView(
       block.kind === 'tool' ||
       block.kind === 'activity' ||
       block.kind === 'ui' ||
+      block.kind === 'request' ||
       (block.kind === 'text' && block.text.trim().length > 0),
   );
   const lastWork = work.findLastIndex(
@@ -144,7 +157,10 @@ export function buildAgentActivityView(
       block.items.some((item) => item.kind === 'tool' || item.kind === 'child'),
   );
   const liveWorkKey =
-    !finished && turn.phase !== 'paused' && lastWork > lastBoundary
+    !finished &&
+    turn.phase !== 'paused' &&
+    !items.some((item) => item.kind === 'request') &&
+    lastWork > lastBoundary
       ? work[lastWork]!.key
       : null;
   return {

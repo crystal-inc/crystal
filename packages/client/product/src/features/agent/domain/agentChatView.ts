@@ -3,29 +3,42 @@ import type {
   CurrentChatComponentArtifact,
 } from './agentArtifacts';
 import type { CanvasReferenceDraftState } from './agentDraft';
-import type {
-  AgentAvailabilityDiagnostic,
-  AgentPhotoAttribution,
-  AgentSessionModelOption,
+import {
+  AGENT_REQUEST_FAILURE_CODES,
+  USER_MCP_TOOL_NAME,
+  parseAgentRequestToolName,
+  type AgentApprovalAnswer,
+  type AgentAvailabilityDiagnostic,
+  type AgentPhotoAttribution,
+  type AgentSessionModelOption,
+  type AgentUserAnswer,
+  type AgentUserRequest,
+  type PendingAgentUserRequest,
 } from '@repo/api-contracts';
 import type { PickedFile } from '@/platform';
+import type { AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import {
   AGENT_TOOL_STATUS_LABELS,
+  AGENT_REQUEST_DETAILS,
+  agentRequestRowLabel,
   AGENT_SUBAGENT_STATUS_LABELS,
   agentChildCardLabel,
   agentSessionNotice,
   agentToolCardLabel,
   agentTurnFailureNotice,
+  agentTurnOutcomeNotice,
   type AgentToolCardStatus,
   type AiNotice,
   type AiNoticeSeverity,
+  userMcpSignInNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import {
   isTerminalPhase,
   type AgentTimeline,
   type AgentTimelineItem,
   type AgentTimelineTurn,
+  type AgentToolItem,
   type AgentTurnPhase,
   type AgentSubagentStatus,
 } from './agentTimeline';
@@ -35,6 +48,7 @@ import {
   AGENT_STANDALONE_ACTIVITIES,
   type AgentStandaloneActivity,
 } from './agentStandaloneActivity';
+import type { DeviceAgentSignIn } from '@/features/ai-agent/domain/deviceAgents';
 import { activityLabelForStatus } from '@/features/ai-agent/domain/activityLabels';
 
 export type AgentChatItemView =
@@ -58,6 +72,14 @@ export type AgentChatItemView =
       readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
     }>
   | Readonly<{
+      kind: 'request';
+      key: string;
+      requestId: string;
+      agentName: string;
+      request: AgentUserRequest;
+      answers: readonly AgentApprovalAnswer[];
+    }>
+  | Readonly<{
       kind: 'tool';
       key: string;
       label: string;
@@ -65,6 +87,7 @@ export type AgentChatItemView =
       status: AgentToolCardStatus;
       detail: string | null;
       detailSeverity?: AiNoticeSeverity;
+      detailNote?: string;
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
       name: string;
@@ -118,7 +141,11 @@ export interface AgentChatState {
   readonly artifacts?: readonly AgentArtifactEntry[];
   readonly models: readonly AgentSessionModelOption[];
   readonly diagnostics: readonly AgentAvailabilityDiagnostic[];
+  /** Whether the model catalogue is loading, failed or arrived: the picker waits for it. */
+  readonly modelCatalogStatus: AgentModelCatalogStatus;
   readonly selectedModelId: string;
+  /** The selected model cannot run until the user acts in the picker (P7): send is disabled. */
+  readonly modelNeedsAction: boolean;
   readonly modelLocked: boolean;
   readonly allowedModelIds?: readonly string[];
   readonly running: boolean;
@@ -152,6 +179,11 @@ export interface AgentChatActions {
   attachLink(url: string): void;
   removeAttachment(attachmentId: string): void;
   send(text: string): Promise<boolean>;
+  answerRequest?(
+    requestId: string,
+    answer: AgentUserAnswer,
+    attachments?: readonly AiAttachmentRef[],
+  ): Promise<'answered' | 'gone'>;
   stop(): void;
   resume?(): void;
   retryTurn(turnId: string): Promise<boolean>;
@@ -181,6 +213,67 @@ const HIDDEN_AGENT_CHAT_TOOLS: ReadonlySet<string> = new Set([
   'show_in_chat',
 ]);
 
+interface RequestViewContext {
+  readonly agentName: string | undefined;
+  readonly pendingByToolCallId: ReadonlyMap<string, PendingAgentUserRequest>;
+  readonly canWait: boolean;
+  readonly cancelRunning: boolean;
+  readonly latestAttemptSeq: number | undefined;
+}
+
+function requestView(
+  item: AgentToolItem,
+  key: string,
+  request: NonNullable<ReturnType<typeof parseAgentRequestToolName>>,
+  context: RequestViewContext | undefined,
+): AgentChatItemView {
+  const running = item.status === 'running';
+  const superseded =
+    context?.latestAttemptSeq !== undefined &&
+    item.activitySeq !== undefined &&
+    item.activitySeq < context.latestAttemptSeq;
+  const cancelled = running && (context?.cancelRunning || superseded);
+  const pending = context?.pendingByToolCallId.get(item.toolCallId);
+  if (
+    running &&
+    !cancelled &&
+    context?.canWait &&
+    context.agentName &&
+    pending
+  ) {
+    return {
+      kind: 'request',
+      key,
+      requestId: pending.requestId,
+      agentName: context.agentName,
+      request: pending.request,
+      answers: pending.answers,
+    };
+  }
+  const status = cancelled ? 'failed' : item.status;
+  const detail =
+    cancelled || item.failureCode === AGENT_REQUEST_FAILURE_CODES.cancelled
+      ? AGENT_REQUEST_DETAILS.cancelled
+      : item.failureCode === AGENT_REQUEST_FAILURE_CODES.denied
+        ? AGENT_REQUEST_DETAILS.denied
+        : status === 'completed' && request.allowedForConversation
+          ? AGENT_REQUEST_DETAILS.allowedForConversation
+          : null;
+  return {
+    kind: 'tool',
+    key,
+    label: agentRequestRowLabel(request.kind, item.subject),
+    name: item.name,
+    status,
+    statusLabel: AGENT_TOOL_STATUS_LABELS[status],
+    detail,
+    changedIds: [],
+    lookAssetRefs: [],
+    photoAttribution: null,
+    subagents: [],
+  };
+}
+
 /**
  * A failed tool is usually one the agent recovers from on its own, so a live
  * turn keeps it out of view; an ended turn shows it in its archived work.
@@ -191,11 +284,15 @@ function itemViews(
   prefix: string,
   showFailedTools: boolean,
   fileDeviceId?: string,
+  requests?: RequestViewContext,
 ): readonly AgentChatItemView[] {
   const visibleItems = items.filter(
     (item) =>
       item.kind !== 'tool' ||
-      ((showFailedTools || item.status !== 'failed') &&
+      ((showFailedTools ||
+        item.status !== 'failed' ||
+        item.name === USER_MCP_TOOL_NAME ||
+        parseAgentRequestToolName(item.name)) &&
         !HIDDEN_AGENT_CHAT_TOOLS.has(item.name)),
   );
   const childPositions = new Map(
@@ -246,6 +343,7 @@ function itemViews(
       `${prefix}${item.childSessionId}/`,
       showFailedTools,
       fileDeviceId,
+      requests,
     ),
   });
   return visibleItems.flatMap((item): AgentChatItemView[] => {
@@ -290,18 +388,31 @@ function itemViews(
           },
         ];
       case 'tool': {
+        const key = `${prefix}${agentTimelineItemKey(item)}`;
+        const request = parseAgentRequestToolName(item.name);
+        if (request) return [requestView(item, key, request, requests)];
+        const signIn =
+          item.name === USER_MCP_TOOL_NAME && item.mcp
+            ? userMcpSignInNotice(item.mcp.server, item.failureCode)
+            : undefined;
         return [
           {
             kind: 'tool',
-            key: `${prefix}${agentTimelineItemKey(item)}`,
+            key,
             label: agentToolCardLabel({
               ...item,
               hasPreview: item.lookAssetRefs.length > 0,
             }),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
             status: item.status,
-            // A failure reads from the status label; there is no detail to add to it.
-            detail: null,
+            // User MCP failures can carry a provider result or a sign-in explanation.
+            detail: signIn?.detail ?? item.detail ?? null,
+            ...(signIn
+              ? {
+                  detailNote: signIn.detailNote,
+                  detailSeverity: 'warning' as const,
+                }
+              : {}),
             changedIds: item.changedIds,
             lookAssetRefs: item.lookAssetRefs,
             name: item.name,
@@ -357,6 +468,22 @@ function changedLayerIds(
   return [...ids];
 }
 
+/**
+ * An ACP agent's refusal turns its last message into the turn's failure message, so the
+ * same words would show as text and as the outcome. The text goes; the outcome keeps them.
+ */
+function withoutRefusalText(
+  turn: AgentTimelineTurn,
+): readonly AgentTimelineItem[] {
+  const message = turn.failureMessage?.trim();
+  if (turn.failureCode !== 'model-refused' || !message) return turn.items;
+  const last = turn.items.findLastIndex((item) => item.kind === 'text');
+  const item = turn.items[last];
+  if (item?.kind !== 'text' || !item.text.trim().startsWith(message))
+    return turn.items;
+  return turn.items.filter((_, index) => index !== last);
+}
+
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.phase === 'failed')
     return agentTurnFailureNotice(
@@ -370,7 +497,17 @@ function outcome(turn: AgentTimelineTurn): AiNotice | null {
 // Each immutable timeline turn owns its cached view through a weak key. A new
 // turn object invalidates it; pending text is checked separately on every read.
 // Retired turns and their views are released together, without a process cache.
-const turnViews = new WeakMap<AgentTimelineTurn, AgentChatTurnView>();
+const turnViews = new WeakMap<
+  AgentTimelineTurn,
+  {
+    view: AgentChatTurnView;
+    requests: ReadonlyMap<string, PendingAgentUserRequest>;
+    agentName: string | undefined;
+    cancelRequests: boolean;
+  }
+>();
+const NO_PENDING_REQUESTS: ReadonlyMap<string, PendingAgentUserRequest> =
+  new Map();
 
 /** A message shown as sent before the server answered (see `AgentOutgoingMessage`). */
 export interface AgentChatOutgoingInput {
@@ -417,6 +554,53 @@ function presentStopped(
   return stopped;
 }
 
+// The signed-out presentation of a cached failed view, so the chat keeps one object per read.
+const signedOutViews = new WeakMap<
+  AgentChatTurnView,
+  { message: string; view: AgentChatTurnView }
+>();
+
+/**
+ * The latest failed turn reads against the agent's sign-in now; the cached views stay
+ * turn-derived, so only that turn's view is replaced, and only for a signed-out agent.
+ */
+function withLatestFailedOutcome(
+  views: readonly AgentChatTurnView[],
+  timeline: AgentTimeline,
+  agent: Parameters<typeof agentTurnOutcomeNotice>[0]['agent'],
+): readonly AgentChatTurnView[] {
+  if (agent?.signIn !== 'signed-out') return views;
+  // Only a turn the conversation ended on can be the one a sign-out rejected: a later
+  // turn that ran means the sign-in held after it. The log does not record the turn's model.
+  const lastTurnId = timeline.turns.at(-1)?.turnId;
+  const index = views.findLastIndex((view) => view.phase === 'failed');
+  const view = views[index];
+  if (view?.turnId !== lastTurnId) return views;
+  const turn = timeline.turns.find(
+    (candidate) => candidate.turnId === view?.turnId,
+  );
+  if (!view || turn?.phase !== 'failed') return views;
+  const notice = agentTurnOutcomeNotice({
+    code: turn.failureCode ?? 'internal',
+    ...(turn.usageLimitResetsAt === undefined
+      ? {}
+      : { usageLimitResetsAt: turn.usageLimitResetsAt }),
+    ...(turn.failureMessage === undefined
+      ? {}
+      : { failureMessage: turn.failureMessage }),
+    latestFailed: true,
+    agent,
+  });
+  if (notice.id === view.outcome?.id) return views;
+  const cached = signedOutViews.get(view);
+  const replaced =
+    cached?.message === notice.message
+      ? cached.view
+      : { ...view, outcome: notice };
+  signedOutViews.set(view, { message: notice.message, view: replaced });
+  return views.map((candidate, at) => (at === index ? replaced : candidate));
+}
+
 /** The timeline in the words the chat shows; messages accepted but not yet logged come last. */
 export function buildAgentChatView(
   input: Readonly<{
@@ -428,13 +612,28 @@ export function buildAgentChatView(
       fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
       localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
     }>[];
+    pendingRequests?: readonly PendingAgentUserRequest[];
     outgoing?: AgentChatOutgoingInput;
     stopped?: AgentChatStopInput;
+    /** The conversation's device agent as it is now; absent for a hosted model. */
+    sessionAgent?: Readonly<{
+      signIn: DeviceAgentSignIn;
+      displayName?: string;
+    }>;
   }>,
 ): readonly AgentChatTurnView[] {
   const pendingTurns = new Map(
     input.pending.map((turn) => [turn.turnId, turn]),
   );
+  const requestsByTurn = new Map<
+    string,
+    Map<string, PendingAgentUserRequest>
+  >();
+  for (const request of input.pendingRequests ?? []) {
+    const requests = requestsByTurn.get(request.turnId) ?? new Map();
+    requests.set(request.toolCallId, request);
+    requestsByTurn.set(request.turnId, requests);
+  }
   const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
     const userText =
       turn.userText ?? pendingTurns.get(turn.turnId)?.text ?? null;
@@ -443,6 +642,18 @@ export function buildAgentChatView(
     const fileMentions = pending?.fileMentions ?? turn.fileMentions;
     const localFiles = pending?.localFiles ?? turn.localFiles;
     const cached = turnViews.get(turn);
+    const terminal = isTerminalPhase(turn.phase);
+    const cancelRequests =
+      terminal ||
+      turn.phase === 'paused' ||
+      input.stopped?.turnId === turn.turnId;
+    const pendingRequests =
+      turn.phase === 'running' && !cancelRequests
+        ? (requestsByTurn.get(turn.turnId) ?? NO_PENDING_REQUESTS)
+        : NO_PENDING_REQUESTS;
+    const agentName = pendingRequests.size
+      ? input.sessionAgent?.displayName
+      : undefined;
     const attachmentCount =
       turn.userText === null
         ? (pendingTurns.get(turn.turnId)?.attachmentIds?.length ??
@@ -450,19 +661,32 @@ export function buildAgentChatView(
         : turn.attachmentIds.length;
     if (
       cached &&
-      cached.userText === userText &&
-      cached.attachmentCount === attachmentCount &&
-      cached.fileMentions === fileMentions &&
-      cached.localFiles === localFiles
+      cached.view.userText === userText &&
+      cached.view.attachmentCount === attachmentCount &&
+      cached.view.fileMentions === fileMentions &&
+      cached.view.localFiles === localFiles &&
+      cached.cancelRequests === cancelRequests &&
+      cached.agentName === agentName &&
+      cached.requests.size === pendingRequests.size &&
+      [...pendingRequests].every(
+        ([toolCallId, request]) => cached.requests.get(toolCallId) === request,
+      )
     )
-      return cached;
+      return cached.view;
     const stoppedAtMs = turn.pausedAtMs ?? turn.endedAtMs;
     const items = itemViews(
-      turn.items,
+      withoutRefusalText(turn),
       turn.turnId,
       '',
-      isTerminalPhase(turn.phase),
+      terminal,
       turn.fileDeviceId,
+      {
+        canWait: turn.phase === 'running',
+        cancelRunning: cancelRequests,
+        latestAttemptSeq: turn.latestAttemptSeq,
+        pendingByToolCallId: pendingRequests,
+        agentName,
+      },
     );
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
@@ -498,7 +722,12 @@ export function buildAgentChatView(
       outcome: outcome(turn),
       changedIds: changedLayerIds(items),
     };
-    turnViews.set(turn, view);
+    turnViews.set(turn, {
+      view,
+      requests: pendingRequests,
+      agentName,
+      cancelRequests,
+    });
     return view;
   });
   const known = new Set(input.timeline.turns.map((turn) => turn.turnId));
@@ -516,12 +745,17 @@ export function buildAgentChatView(
       items: [],
       outcome: null,
     }));
-  const turns = [...logged, ...waiting].map((view) =>
+  const settled = [...logged, ...waiting].map((view) =>
     input.stopped &&
     view.turnId === input.stopped.turnId &&
     (view.phase === 'running' || view.phase === 'queued')
       ? presentStopped(view, input.stopped)
       : view,
+  );
+  const turns = withLatestFailedOutcome(
+    settled,
+    input.timeline,
+    input.sessionAgent,
   );
   const outgoing = input.outgoing;
   if (!outgoing) return turns;

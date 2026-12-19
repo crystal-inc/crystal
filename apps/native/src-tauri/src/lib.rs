@@ -509,6 +509,26 @@ pub fn run() {
                     local_ai::downloads::retention::AppKind::of(&app.config().identifier),
                 );
                 app.manage(node_runtime.clone());
+                // ACP agents are installed on demand beside the provider CLIs and share their
+                // disk admission. Nothing is downloaded until an agent is chosen; only versions
+                // nothing uses are removed, once, off the main thread.
+                let acp_agents = local_ai::acp_agents::AcpAgents::new(
+                    (app.path().data_dir()?, app.path().cache_dir()?),
+                    provider_tools.admission(),
+                );
+                let installed_agents = acp_agents.installed_bindings();
+                app.manage(acp_agents);
+                let sweeper = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let swept = local_ai::downloads::retention::Running::now().and_then(|running| {
+                        sweeper
+                            .state::<local_ai::acp_agents::AcpAgents>()
+                            .sweep(&running, std::time::SystemTime::now())
+                    });
+                    if let Err(error) = swept {
+                        eprintln!("[crystal-native] ACP agent cleanup skipped: {error}");
+                    }
+                });
                 app.manage(local_ai::setup::SetupIssues::default());
                 let bundle = local_ai::LocalAiBundle::of(&resource_dir.join("local-ai"));
                 // Prepare Node and the provider CLIs at launch, before anyone signs in.
@@ -516,12 +536,14 @@ pub fn run() {
                     local_ai::setup::start(app.handle());
                 }
                 app.manage(bundle);
-                app.manage(local_ai::LocalAiProcessState::new(
+                let local_ai = local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
                     provider_tools,
                     node_runtime.clone(),
-                ));
+                );
+                local_ai.restore_installed_agents(installed_agents);
+                app.manage(local_ai);
                 app.manage(local_mcp::LocalMcpState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("mcp"),
@@ -839,9 +861,18 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::local_ai_discover,
             #[cfg(target_os = "macos")]
+            local_ai::local_ai_agent_catalog,
+            local_ai::local_ai_user_mcp_servers,
+            local_ai::local_ai_user_mcp_preferences,
+            #[cfg(target_os = "macos")]
             local_ai::local_ai_connect_provider,
             #[cfg(target_os = "macos")]
+            local_ai::local_ai_connect_agent,
+            local_ai::local_ai_connect_user_mcp,
+            #[cfg(target_os = "macos")]
             local_ai::provider_tools::local_ai_prepare_provider,
+            #[cfg(target_os = "macos")]
+            local_ai::acp_agents::local_ai_prepare_agent,
             #[cfg(target_os = "macos")]
             local_ai::setup::local_ai_setup_issues,
             #[cfg(target_os = "macos")]
@@ -889,7 +920,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_mcp::local_mcp_inspect_clients,
             #[cfg(target_os = "macos")]
+            local_mcp::local_mcp_observed_clients,
+            #[cfg(target_os = "macos")]
             local_mcp::local_mcp_apply_setup,
+            #[cfg(target_os = "macos")]
+            local_mcp::local_mcp_disconnect_client,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,
             #[cfg(debug_assertions)]
@@ -968,6 +1003,8 @@ pub fn run() {
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::node_runtime::NodeRuntime>().shutdown();
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_ai::acp_agents::AcpAgents>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();

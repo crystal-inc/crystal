@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { sha256 } from '@repo/shared';
 import { WorkspaceDoc, atomicWithBinaryResources } from '../../src';
+import { prepareSourceFonts } from '../../src/resources/prepareSourceFonts';
 
 const appearance = {
   opacity: 1,
@@ -94,6 +96,99 @@ describe('atomicWithBinaryResources', () => {
       await doc.destroy();
     }
   });
+
+  it('restores shared body references when a staged font replacement rolls back', async () => {
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: `font-body-rollback-${crypto.randomUUID()}`,
+    });
+    try {
+      const regular = {
+        id: 'shared-400',
+        family: 'Shared',
+        weight: 400,
+        italic: false,
+        bytes: Uint8Array.of(1, 2, 3),
+      };
+      const bold = { ...regular, id: 'shared-700', weight: 700 };
+      const bodyDigest = `sha256:${sha256(regular.bytes)}` as const;
+      const prepared = await prepareSourceFonts([
+        { ...regular, bodyDigest },
+        { ...bold, bodyDigest },
+      ]);
+      for (const font of prepared) doc.addFont(font);
+
+      const bytes = Uint8Array.of(1, 2, 4);
+      const replacementDigest = `sha256:${sha256(bytes)}` as const;
+      await expect(
+        prepareSourceFonts([{ ...bold, bytes, bodyDigest }]),
+      ).rejects.toThrow('does not match its body digest');
+      const replacement = await prepareSourceFonts([
+        { ...regular, bytes, bodyDigest: replacementDigest },
+      ]);
+      await expect(
+        atomicWithBinaryResources(
+          doc,
+          'Replace font',
+          {
+            fonts: replacement,
+            images: [],
+          },
+          () => {
+            expect(doc.getFont(regular.id)?.bytes).toEqual(bytes);
+            throw new Error('Cancel the action');
+          },
+        ),
+      ).rejects.toThrow();
+
+      expect(doc.getFonts()).toEqual([regular, bold]);
+      expect([...doc.ydoc.getMap('fontBodies').keys()]).toEqual([bodyDigest]);
+      const fonts = doc.ydoc.getMap<{ bodyKey: string }>('fonts');
+      expect(fonts.get(regular.id)?.bodyKey).toBe(bodyDigest);
+      expect(fonts.get(bold.id)?.bodyKey).toBe(bodyDigest);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('keeps a staged shared body if another held action attaches a face before rollback', async () => {
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: `font-body-held-${crypto.randomUUID()}`,
+    });
+    try {
+      const bytes = Uint8Array.of(1, 2, 3);
+      const bodyDigest = `sha256:${sha256(bytes)}` as const;
+      const common = { family: 'Shared', italic: false, bytes, bodyDigest };
+      const [regular, bold] = await prepareSourceFonts([
+        { ...common, id: 'shared-400', weight: 400 },
+        { ...common, id: 'shared-700', weight: 700 },
+      ]);
+      bytes.fill(0);
+      const held = doc.holdAction('Add bold font');
+      await expect(
+        atomicWithBinaryResources(
+          doc,
+          'Add regular font',
+          {
+            fonts: [regular!],
+            images: [],
+          },
+          async () => {
+            await Promise.resolve();
+            held.write(() => doc.addFont(bold!));
+            held.commit();
+            throw new Error('Cancel the action');
+          },
+        ),
+      ).rejects.toThrow();
+
+      expect(doc.getFont(regular!.id)).toBeNull();
+      expect(doc.getFont(bold!.id)?.bytes).toEqual(Uint8Array.of(1, 2, 3));
+      expect([...doc.ydoc.getMap('fontBodies').keys()]).toEqual([bodyDigest]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('refuses direct staging outside an active atomic before writing resources', async () => {
     const doc = await WorkspaceDoc.createEphemeral({
       workspaceId: `binary-resource-unowned-${crypto.randomUUID()}`,

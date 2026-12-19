@@ -413,6 +413,13 @@
   --success: #15803d;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #d97706;
+  /* Full access, the same in both themes (owner decision 2026-12-12) */
+  --agent-full-access: #fbbf24;
+  /* Highlight (a warm, filled invitation such as the GitHub star) */
+  --highlight: #fde68a;
+  --highlight-hover: #fcd34d;
+  --highlight-foreground: #0a0a0d;
+  --highlight-glow: rgb(202 138 4 / 0.3);
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
@@ -693,6 +700,11 @@
   --success: #4ade80;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #fbbf24;
+  /* Highlight (a warm, filled invitation such as the GitHub star) */
+  --highlight: #fde68a;
+  --highlight-hover: #fef3c7;
+  --highlight-foreground: #0a0a0d;
+  --highlight-glow: rgb(0 0 0 / 0.4);
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
@@ -910,28 +922,58 @@
    surface that shows it maps them onto its colours. */
 .onboarding-surface {
   --agent-setup-surface: var(--onboarding-surface);
-  --agent-setup-chip: var(--onboarding-chip);
-  --agent-setup-text: var(--onboarding-text);
-  --agent-setup-text-secondary: var(--onboarding-text-secondary);
-  --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
+  --agent-setup-border-subtle: var(--onboarding-border-subtle);
   --agent-setup-inverse: var(--onboarding-inverse);
   --agent-setup-on-inverse: var(--onboarding-on-inverse);
+  --agent-setup-chip: var(--onboarding-chip);
+  --agent-setup-text: var(--onboarding-text);
+  --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
   --agent-setup-focus: var(--onboarding-focus);
   --agent-setup-shadow: var(--onboarding-shadow);
-  /* A card of its own on the onboarding canvas; flush with the card it sits on in settings. */
-  --agent-setup-panel-inset: 12px;
 }
 .agent-setup-dashboard {
   --agent-setup-surface: var(--dashboard-surface);
-  --agent-setup-chip: var(--dashboard-well);
-  --agent-setup-text: var(--dashboard-text);
-  --agent-setup-text-secondary: var(--dashboard-text-secondary);
-  --agent-setup-text-tertiary: var(--dashboard-text-tertiary);
+  --agent-setup-border-subtle: var(--dashboard-border-subtle);
   --agent-setup-inverse: var(--dashboard-inverse);
   --agent-setup-on-inverse: var(--dashboard-on-inverse);
+  --agent-setup-chip: var(--dashboard-well);
+  --agent-setup-text: var(--dashboard-text);
+  --agent-setup-text-tertiary: var(--dashboard-text-tertiary);
   --agent-setup-focus: var(--color-primary);
-  --agent-setup-shadow: none;
-  --agent-setup-panel-inset: 0;
+  --agent-setup-shadow: var(--dashboard-shadow-raised);
+}
+
+/* A terminal command chip (`features/ai-agent/ui/CommandChip`) reads its own tokens; each surface
+   that shows it maps them onto its colours. The default is a panel or the composer's card. */
+:root {
+  --command-chip-bg: var(--panel-input-bg);
+  --command-chip-text: var(--foreground);
+  --command-chip-icon: var(--foreground-muted);
+  --command-chip-focus: var(--foreground);
+}
+/* The text-list picker's floating inverted menu (a ui-kit `Select`). The rail picker's pane shows
+   the chip inside its `InlineNotice`, which uses the default mapping above. */
+.command-chip-on-inverted {
+  --command-chip-bg: color-mix(
+    in srgb,
+    var(--floating-inverted-fg) 8%,
+    transparent
+  );
+  --command-chip-text: var(--floating-inverted-fg);
+  --command-chip-focus: var(--floating-inverted-fg);
+  --command-chip-icon: color-mix(
+    in srgb,
+    var(--floating-inverted-fg) 70%,
+    transparent
+  );
+}
+/* Settings, on the dashboard's cards. */
+.agent-setup-dashboard,
+.command-chip-on-dashboard {
+  --command-chip-bg: var(--dashboard-well);
+  --command-chip-text: var(--dashboard-text);
+  --command-chip-focus: var(--dashboard-text);
+  --command-chip-icon: var(--dashboard-text-secondary);
 }
 
 /* Crystal in your agents: while the Mac is searched a highlight sweeps down the app rows in a
@@ -953,25 +995,14 @@
   animation: onboarding-mcp-scan 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   animation-delay: calc(var(--onboarding-mcp-index, 0) * 90ms);
 }
-.onboarding-mcp-spinner {
-  animation: onboarding-mcp-spin 700ms linear infinite;
-}
 @keyframes onboarding-mcp-scan {
   to {
     transform: translateX(100%);
   }
 }
-@keyframes onboarding-mcp-spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .onboarding-mcp-scanning::after {
     animation: none;
-  }
-  .onboarding-mcp-spinner {
-    animation-duration: 2s;
   }
 }
 
@@ -980,6 +1011,7 @@
 :root {
   --toast-bg: #ffffff;
   --toast-text: #111111;
+  --toast-text-muted: #626262;
   --toast-shadow:
     0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
     0 6px 16px -2px rgb(0 0 0 / 0.06);
@@ -988,6 +1020,7 @@
 .dark {
   --toast-bg: #303030;
   --toast-text: #e8e8e8;
+  --toast-text-muted: #a8a8a8;
   --toast-shadow:
     0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
     0 6px 16px -2px rgb(0 0 0 / 0.4);
@@ -1011,10 +1044,6 @@
   --dashboard-field: #f4f4f4; /* a text field on a card */
   --dashboard-border-subtle: rgb(0 0 0 / 0.06); /* color.border.subtle */
   --dashboard-danger: #b91c1c; /* color.danger.text */
-  --dashboard-success-bg: #f0fdf4; /* color.success.bg */
-  --dashboard-success: #15803d; /* color.success.text */
-  --dashboard-warning-bg: #fffbeb; /* color.warning.bg */
-  --dashboard-warning: #b45309; /* color.warning.text */
   --dashboard-shadow-raised:
     0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
     0 6px 16px -2px rgb(0 0 0 / 0.06);
@@ -1043,10 +1072,6 @@
   --dashboard-field: #1f1f1f;
   --dashboard-border-subtle: rgb(255 255 255 / 0.06);
   --dashboard-danger: #f87171;
-  --dashboard-success-bg: #052e16;
-  --dashboard-success: #4ade80;
-  --dashboard-warning-bg: #451a03;
-  --dashboard-warning: #fbbf24;
   --dashboard-shadow-raised:
     0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
     0 6px 16px -2px rgb(0 0 0 / 0.4);

@@ -151,11 +151,22 @@ test('a moved relay stays at its saved address while it serves there, else goes 
   }
 });
 
-test('a stdio client that has to move the relay moves the agent apps with it', async () => {
+test('a stdio relay move updates HTTP addresses without replacing a client’s bridge', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'crystal-relay-follow-'));
   const path = join(directory, 'connection.json');
   const codex = join(directory, 'codex');
+  vi.stubEnv('HOME', directory);
   vi.stubEnv('CODEX_HOME', codex);
+  const desktop = join(directory, 'Library/Application Support/Claude');
+  const settings = join(desktop, 'claude_desktop_config.json');
+  const original = JSON.stringify({
+    mcpServers: {
+      crystal: {
+        command: '/installed/bin/node',
+        args: ['/installed/mcp.mjs', '--stdio', '--connection', path],
+      },
+    },
+  });
   const saved = `http://127.0.0.1:${await freePort()}`;
   // Something else took the installation's port while Crystal was closed.
   const foreign = createServer((_request, response) =>
@@ -174,6 +185,8 @@ test('a stdio client that has to move the relay moves the agent apps with it', a
         clientName: 'crystal',
       }),
     );
+    await mkdir(desktop, { recursive: true });
+    await writeFile(settings, original);
     await mkdir(codex);
     await writeFile(
       join(codex, 'config.toml'),
@@ -182,6 +195,7 @@ test('a stdio client that has to move the relay moves the agent apps with it', a
     relay = await acquireLocalRelay(path, async () => {});
     assert.notEqual(relay.origin, saved);
     assert.equal(relay.owned, true);
+    assert.equal(await readFile(settings, 'utf8'), original);
     assert.equal(
       await readFile(join(codex, 'config.toml'), 'utf8'),
       `[mcp_servers.crystal]\nurl = "${relay.origin}/mcp"\n`,

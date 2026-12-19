@@ -577,9 +577,25 @@ class Writer {
     if (problems.length)
       return this.reject(op, 'invalid-attrs', problems.join('; '), op.id);
     const after = attrsFromComponents(node.type, built.name, built.components);
+    // Gaining or losing `of` / `ofSet` changes which creation defaults the text leaves
+    // out (an instance's `overrides: []`), so the stored node is reprinted against the
+    // rebuilt one's defaults: a component that differs only from the other kind's
+    // defaults is still written, never left behind.
+    const wasInstance = node.components.instance !== undefined;
+    const isInstance = built.components.instance !== undefined;
+    const beforeAttrs =
+      wasInstance === isInstance
+        ? before.attrs
+        : attrsFromComponents(
+            node.type,
+            node.name,
+            node.components,
+            undefined,
+            isInstance,
+          );
     const dirty = new Set<keyof NodeComponents>();
     for (const spec of ATTR_SPECS) {
-      const a = before.attrs[spec.attr];
+      const a = beforeAttrs[spec.attr];
       const b = after[spec.attr];
       if (
         (a === undefined) !== (b === undefined) ||

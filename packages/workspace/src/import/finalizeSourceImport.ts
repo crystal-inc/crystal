@@ -66,6 +66,7 @@ import { runStepsInSlices } from '../operations/writeInSlices';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
+import { prepareSourceFonts } from '../resources/prepareSourceFonts';
 
 /**
  * Thrown by {@link finalizeSourceImport} when the IR fails off-document
@@ -136,6 +137,7 @@ export async function finalizeSourceImport(
     : validateSourceIR(ir);
   if (!validation.ok)
     throw new SourceImportValidationError(validation.problems);
+  const fonts = await prepareSourceFonts(ir.fonts ?? []);
   // Validation and the write each take a turn of their own when sliced.
   await options.slices?.yield();
 
@@ -173,7 +175,7 @@ export async function finalizeSourceImport(
   const outcome = await runner.run(options.label, async (mutation) => {
     // 2. Stage assets content-addressed; dedup: skip a hash already registered.
     doc.stageBinaryResourcesForAtomic({
-      fonts: ir.fonts ?? [],
+      fonts,
       images: [...ir.assets]
         .filter(([id]) => !doc.hasImage(id))
         .map(([id, bytes]) => ({ id, bytes })),

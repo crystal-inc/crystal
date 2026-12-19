@@ -7,7 +7,9 @@ import type {
   McpClientConfiguration,
   McpClientInspection,
   McpSetupChoice,
+  McpSetupClient,
   McpSetupState,
+  ObservedMcpClient,
 } from '@repo/api-contracts/mcp-host/client-setup';
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { LocalLibraryHost } from './localLibrary';
@@ -34,6 +36,9 @@ import type {
   LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
+  AcpAgentId,
+  AgentCatalog,
+  AgentConnectionResult,
   AgentModelDiscovery,
   ManagedProvider,
   ProviderConnectionRequest,
@@ -42,11 +47,14 @@ import type {
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
   LocalAiPublication,
+  UserMcpServerStatusList,
+  UserMcpPreferences,
 } from '@repo/api-contracts';
 
 export type { ManagedProvider } from '@repo/api-contracts';
 
 export type ProviderPreparationProgress =
+  | { phase: 'installing' }
   | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
   | { phase: 'verifying' }
   | { phase: 'ready' };
@@ -138,8 +146,30 @@ export interface LocalAiHost {
     onBrowserOpened?: () => void,
   ): Promise<ProviderConnectionResult>;
 
+  /**
+   * Signs an ACP agent in again. Without a method the agent is checked now (the user may have
+   * signed in in a terminal); with one of its `agent`-type methods that sign-in runs, polled until
+   * it settles. Abort cancels it. With a method and an `apiKey` the key signs the agent in through
+   * its API-key method (a `signInMethods` entry of kind `api-key`) and the answer comes at once.
+   * The key goes to the local helper only.
+   */
+  connectAgent?(
+    agentId: AcpAgentId,
+    methodId: string | undefined,
+    signal: AbortSignal,
+    apiKey?: string,
+  ): Promise<AgentConnectionResult>;
+
   prepareProvider?(
     provider: ManagedProvider,
+    onProgress: (progress: ProviderPreparationProgress) => void,
+  ): Promise<void>;
+  /**
+   * Makes an ACP registry agent runnable on this Mac: the user's own install when it qualifies, otherwise
+   * Crystal's per-version copy. Local only.
+   */
+  prepareAgent?(
+    agentId: `acp:${string}`,
     onProgress: (progress: ProviderPreparationProgress) => void,
   ): Promise<void>;
   bindPrincipal(principalId: string | null): Promise<void>;
@@ -150,6 +180,23 @@ export interface LocalAiHost {
     signal?: AbortSignal,
     provider?: ManagedProvider,
   ): Promise<AgentModelDiscovery>;
+  /**
+   * Device-local catalog of native CLIs and ACP registry agents this Mac can run.
+   */
+  agentCatalog?(signal?: AbortSignal): Promise<AgentCatalog>;
+  userMcpServers?(
+    signal?: AbortSignal,
+    refresh?: boolean,
+    refreshId?: string,
+  ): Promise<UserMcpServerStatusList>;
+  userMcpPreferences?(change?: {
+    serverId: string;
+    enabled: boolean;
+  }): Promise<UserMcpPreferences>;
+  connectUserMcp?(
+    serverId: string,
+    signal: AbortSignal,
+  ): Promise<'connected' | 'failed' | 'cancelled'>;
   execute(
     assignment: LocalAiAssignment,
     signal: AbortSignal,
@@ -642,8 +689,12 @@ export interface McpClientSetupHost {
   state(): Promise<McpSetupState>;
   /** The agent apps on this device and what each holds for Crystal. */
   inspect(): Promise<McpClientInspection>;
+  /** Direct clients the running relay has seen. */
+  observedClients?(): Promise<readonly ObservedMcpClient[]>;
   /** Record the choice; an automatic one adds Crystal to the chosen apps first. */
   apply(choice: McpSetupChoice): Promise<readonly McpClientConfiguration[]>;
+  /** Remove this Crystal installation's entry from the chosen external app. */
+  disconnect?(client: McpSetupClient): Promise<void>;
 }
 
 /**

@@ -1,5 +1,5 @@
-import { act, fireEvent, screen } from '@testing-library/react';
-import { createBehaviorEntry, createNode } from '@repo/engine/nodes';
+import { act, screen, waitFor } from '@testing-library/react';
+import { createNode } from '@repo/engine/nodes';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { expect, it, vi } from 'vitest';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -16,27 +16,15 @@ const solidFill = (color: typeof GREEN) => ({
   ],
 });
 
-/** A selected frame whose last descendant carries a colour and a behavior. */
+/** A selected frame whose last descendant carries a colour. */
 function largeSelection(childCount: number) {
   return [
-    { ...createNode('frame'), id: 'frame' },
+    { ...createNode('frame', { transform: { x: 23 } }), id: 'frame' },
     { ...createNode('frame'), id: 'inner-frame', parentId: 'frame' },
     ...Array.from({ length: childCount }, (_, index) => ({
       ...createNode(
         'rect',
-        index === childCount - 1
-          ? {
-              fills: solidFill(GREEN),
-              behavior: {
-                entries: [
-                  createBehaviorEntry({
-                    kind: 'hover',
-                    title: 'Lift last layer',
-                  }),
-                ],
-              },
-            }
-          : undefined,
+        index === childCount - 1 ? { fills: solidFill(GREEN) } : undefined,
       ),
       id: `layer-${index}`,
       parentId: 'inner-frame',
@@ -68,41 +56,7 @@ it('shows the frame fields before walking its descendants, then shows descendant
   const childCount = 1_000;
   const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
     ids: [],
-    nodes: [
-      { ...createNode('frame', { transform: { x: 23 } }), id: 'frame' },
-      { ...createNode('frame'), id: 'inner-frame', parentId: 'frame' },
-      ...Array.from({ length: childCount }, (_, index) => ({
-        ...createNode(
-          'rect',
-          index === childCount - 1
-            ? {
-                fills: {
-                  fills: [
-                    {
-                      visible: true,
-                      opacity: 1,
-                      paint: {
-                        type: 'solid',
-                        color: { r: 0, g: 1, b: 0, a: 1 },
-                      },
-                    },
-                  ],
-                },
-                behavior: {
-                  entries: [
-                    createBehaviorEntry({
-                      kind: 'hover',
-                      title: 'Lift last layer',
-                    }),
-                  ],
-                },
-              }
-            : undefined,
-        ),
-        id: `layer-${index}`,
-        parentId: 'inner-frame',
-      })),
-    ],
+    nodes: largeSelection(childCount),
   });
   const childReads = vi.spyOn(fixture.graph, 'getChildIds');
   const tasks: (() => void)[] = [];
@@ -137,7 +91,6 @@ it('shows the frame fields before walking its descendants, then shows descendant
         name: 'Edit selection color 00FF00',
       }),
     ).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Lift last layer' })).toBeTruthy();
   } finally {
     clock.mockRestore();
     schedule.mockRestore();
@@ -168,33 +121,34 @@ it('finishes aggregating a selection while unrelated layers keep changing', asyn
     expect(
       screen.getByRole('button', { name: 'Edit selection color 00FF00' }),
     ).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Lift last layer' })).toBeTruthy();
   } finally {
     slices.restore();
     await fixture.close();
   }
 });
 
-it('keeps the last aggregate on screen while a change inside the selection recomputes it', async () => {
+it('shows the previous selection colors until a recolor finishes aggregating', async () => {
+  const childCount = 400;
   const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
     ids: ['frame'],
-    nodes: largeSelection(400),
+    nodes: largeSelection(childCount),
   });
-  expect(
-    await screen.findByRole('group', { name: 'Lift last layer' }),
-  ).toBeTruthy();
   expect(
     await screen.findByRole('button', { name: 'Edit selection color 00FF00' }),
   ).toBeTruthy();
   const slices = sliceByHand();
   try {
     act(() => {
-      fixture.graph.updateComponent('layer-0', 'behavior', {
-        entries: [createBehaviorEntry({ kind: 'press', title: 'Press first' })],
-      });
+      fixture.graph.updateCollectionItem(
+        `layer-${childCount - 1}`,
+        'fills',
+        'fill-0',
+        {
+          paint: { type: 'solid', color: BLUE },
+        },
+      );
     });
     expect(slices.tasks.length).toBeGreaterThan(0);
-    expect(screen.getByRole('group', { name: 'Lift last layer' })).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Edit selection color 00FF00' }),
     ).toBeTruthy();
@@ -203,8 +157,12 @@ it('keeps the last aggregate on screen while a change inside the selection recom
         slices.tasks.shift()!();
       });
     }
-    expect(screen.getByRole('group', { name: 'Press first' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Lift last layer' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Edit selection color 0000FF' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Edit selection color 00FF00' }),
+    ).toBeNull();
   } finally {
     slices.restore();
     await fixture.close();
@@ -300,41 +258,34 @@ it('completes a walk whose request moves meanwhile, then reruns it, and stops af
   }
 });
 
-it('keeps a repaired navigation while the displayed warning is being refreshed', async () => {
-  const entry = createBehaviorEntry({
-    kind: 'navigate',
-    navigate: { frameId: 'restored' },
-  });
-  const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
-    ids: ['frame'],
-    nodes: [
-      ...largeSelection(400),
+it('preserves legacy behavior when editing a layer without offering behavior controls', async () => {
+  const behavior = {
+    entries: [
       {
-        ...createNode('rect', { behavior: { entries: [entry] } }),
-        id: 'link',
-        name: 'Link',
-        parentId: 'frame',
+        id: 'legacy',
+        kind: 'hover',
+        title: 'Lift',
+        enabled: true,
+        css: '&:hover{scale:1.02}',
       },
     ],
+  } as const;
+  const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    nodes: [{ ...createNode('rect', { behavior }), id: 'card' }],
   });
   try {
-    const button = await screen.findByRole('button', {
-      name: 'Remove broken behavior on Link',
-    });
-    const slices = sliceByHand();
-    try {
-      act(() =>
-        fixture.graph.addNode({ ...createNode('frame'), id: 'restored' }),
-      );
-      expect(slices.tasks.length).toBeGreaterThan(0);
-      expect(button).toHaveProperty('disabled', true);
-      fireEvent.click(button);
-      expect(
-        fixture.graph.getNode('link')?.components.behavior?.entries,
-      ).toMatchObject([{ id: entry.id }]);
-    } finally {
-      slices.restore();
-    }
+    expect(screen.queryByRole('button', { name: 'Add behavior' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Behavior 1' })).toBeNull();
+    const x = screen.getByLabelText('X');
+    await fixture.user.click(x);
+    await fixture.user.clear(x);
+    await fixture.user.type(x, '42{Enter}');
+    await waitFor(() =>
+      expect(fixture.graph.getNode('card')?.components.transform.x).toBe(42),
+    );
+    expect(fixture.graph.getNode('card')?.components.behavior).toEqual(
+      behavior,
+    );
   } finally {
     await fixture.close();
   }

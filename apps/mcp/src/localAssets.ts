@@ -68,7 +68,7 @@ export function sniffAssetType(bytes: Uint8Array): LocalAssetMediaType | null {
     .decode(bytes.subarray(0, 4096))
     .replace(/^﻿/, '');
   const prolog =
-    /^\s*(?:<\?xml[^>]*\?>\s*|<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i;
+    /^\s*(?:<\?xml[^>]*\?>\s*|<!--(?:[^-]|-(?!->))*-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i;
   if (prolog.test(head)) return 'image/svg+xml';
   return null;
 }

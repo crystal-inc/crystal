@@ -1,1 +1,2 @@
-export { AgentChat, type AgentChatContextValue } from './AgentChat';
+export { AgentChat } from './AgentChat';
+export type { AgentChatContextValue } from './AgentChatContext';

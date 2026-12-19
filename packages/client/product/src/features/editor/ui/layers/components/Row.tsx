@@ -1,3 +1,4 @@
+import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
 import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
@@ -11,7 +12,6 @@ import {
   Diamond,
   Eye,
   EyeOff,
-  Loader2,
   Lock,
   Square,
   Unlock,
@@ -70,9 +70,8 @@ const HOVER_REVEALED_ACTION_CLASS =
 
 /** A frame holding an import's place, until the import arrives. */
 const IMPORTING_ICON: NodeIcon = {
-  icon: Loader2,
+  icon: LoadingSpinner,
   props: {
-    className: 'animate-spin motion-reduce:animate-none',
     role: 'img',
     'aria-label': 'Importing',
   },

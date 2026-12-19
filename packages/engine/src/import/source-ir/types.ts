@@ -124,4 +124,6 @@ export interface SourceImportFont {
   readonly weight: number;
   readonly italic: boolean;
   readonly bytes: Uint8Array;
+  /** Digest of the renderer-ready bytes, prepared by the source converter. */
+  readonly bodyDigest?: `sha256:${string}`;
 }

@@ -41,9 +41,21 @@ import {
 } from '@/features/agent/domain/agentTimeline';
 import { RouterProvider } from '@/navigation/RouterProvider';
 
-/** The chat is mounted by the editor route, inside the router. */
+function ChatRoutes({ children }: { children: ReactNode }) {
+  const [client] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={client}>
+      <RouterProvider>{children}</RouterProvider>
+    </QueryClientProvider>
+  );
+}
+
+/** The chat is mounted by the editor route, inside the router and the query client. */
 const render = (ui: ReactNode, options?: Omit<RenderOptions, 'queries'>) =>
-  renderDom(ui, { wrapper: RouterProvider, ...options });
+  renderDom(ui, {
+    wrapper: ChatRoutes,
+    ...options,
+  });
 
 const actions: AgentChatContextValue['actions'] = {
   setDraft: vi.fn(),
@@ -69,7 +81,9 @@ function value(): AgentChatContextValue {
       turns: [],
       models: [],
       diagnostics: [],
+      modelCatalogStatus: 'ready',
       selectedModelId: '',
+      modelNeedsAction: false,
       modelLocked: false,
       running: false,
       sending: false,
@@ -99,6 +113,242 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('renders a pending approval beside its live row, then the recorded cancellation', () => {
+    const chat = value();
+    const pending = {
+      requestId: 'request-1',
+      sessionId: 's1',
+      turnId: 'turn-1',
+      toolCallId: 'request-tool',
+      request: { kind: 'command' as const, command: 'pnpm test' },
+      answers: ['deny' as const],
+    };
+    const events: AgentSessionEventPayload[] = [
+      { kind: 'turn.started', ordinal: 1 },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: pending.toolCallId,
+        name: 'native:request:command',
+        subject: 'pnpm test',
+        count: 1,
+      },
+    ];
+    const content = (settled = false) => {
+      const timeline = foldAgentEvents(
+        EMPTY_AGENT_TIMELINE,
+        (settled
+          ? [...events, { kind: 'turn.cancelled' as const }]
+          : events
+        ).map((payload, index) => ({
+          seq: index + 1,
+          turnId: pending.turnId,
+          sessionPath: [],
+          createdAt: '2026-10-27T10:00:00.000Z',
+          payload,
+        })),
+      );
+      return (
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              turns: buildAgentChatView({
+                timeline,
+                pending: [],
+                pendingRequests: [pending],
+                sessionAgent: { signIn: 'signed-in', displayName: 'Codex' },
+              }),
+            },
+          }}
+        >
+          <AgentChat.Timeline />
+        </AgentChat.Provider>
+      );
+    };
+    const view = render(content());
+    const card = screen.getByRole('group', { name: 'Codex is asking' });
+    expect(card.nextElementSibling?.textContent).toBe(
+      'Waiting for your approval',
+    );
+    view.rerender(content(true));
+    expect(screen.queryByRole('group', { name: 'Codex is asking' })).toBeNull();
+    const work = screen.getByRole('group', { name: 'Agent activity' });
+    fireEvent.click(work.querySelector('summary')!);
+    expect(screen.getByText('Run command · pnpm test (Failed)')).toBeTruthy();
+    expect(screen.getByText('The request was cancelled.')).toBeTruthy();
+  });
+
+  it('keeps individual user MCP rows and automatically shows the two-line sign-in notice', () => {
+    const chat = value();
+    const payloads: AgentSessionEventPayload[] = [
+      { kind: 'turn.started', ordinal: 1 },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'linear-tool',
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        mcp: { server: 'linear', tool: 'create_issue' },
+      },
+      {
+        kind: 'tool.completed',
+        toolCallId: 'linear-tool',
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        changedIds: [],
+        lint: null,
+        detail: 'DES-412',
+      },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'notion-tool',
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        mcp: { server: 'notion', tool: 'search_pages' },
+      },
+      {
+        kind: 'tool.failed',
+        toolCallId: 'notion-tool',
+        name: 'user-mcp',
+        code: 'mcp-sign-in-required',
+      },
+    ];
+    const timeline = foldAgentEvents(
+      EMPTY_AGENT_TIMELINE,
+      payloads.map((payload, index) => ({
+        seq: index + 1,
+        turnId: 'mcp-turn',
+        sessionPath: [],
+        createdAt: '2026-10-27T10:00:00.000Z',
+        payload,
+      })),
+    );
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            turns: buildAgentChatView({ timeline, pending: [] }),
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen.getByRole('group', { name: 'linear · Create issue' }),
+    ).toBeTruthy();
+    expect(screen.getByText('DES-412')).toBeTruthy();
+    expect(
+      screen.getByRole('group', { name: 'notion · Search pages (Failed)' }),
+    ).toBeTruthy();
+    const warning = screen.getByText(
+      'Notion needs a separate sign-in for agents in Crystal.',
+    );
+    const note = screen.getByText('Connect it in Settings → Agents.');
+    expect(warning.nextElementSibling).toBe(note);
+  });
+
+  it.each(['loading', 'error'] as const)(
+    'keeps the model picker inert, with no set-up option, while the models are %s',
+    async (modelCatalogStatus) => {
+      const chat = value();
+      render(
+        <AgentChat.Provider
+          value={{ ...chat, state: { ...chat.state, modelCatalogStatus } }}
+        >
+          <AgentChat.Composer />
+        </AgentChat.Provider>,
+      );
+      const picker = screen.getByRole('combobox', { name: 'AI model' });
+      expect(picker.getAttribute('aria-disabled')).toBe('true');
+      expect(picker.textContent).toBe('Choose a model');
+      await userEvent.click(picker);
+      expect(screen.queryByText('Set up your agents')).toBeNull();
+    },
+  );
+
+  it.each(['loading', 'error'] as const)(
+    'keeps the fallback icon for the conversation’s model while the models are %s',
+    (modelCatalogStatus) => {
+      const chat = value();
+      render(
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              modelCatalogStatus,
+              selectedModelId: 'device:claude-code-cli:sonnet',
+            },
+          }}
+        >
+          <AgentChat.Composer />
+        </AgentChat.Provider>,
+      );
+      const picker = screen.getByRole('combobox', { name: 'AI model' });
+      expect(picker.textContent).toBe('Model unavailable');
+      expect(picker.hasAttribute('data-has-leading-icon')).toBe(true);
+      expect(within(picker).queryByLabelText('AI Crystal')).toBeNull();
+    },
+  );
+
+  // Which notices show while the model needs action is the hook's rule
+  // (`useAgentChatCore.dom.test.tsx`); here they come from the provider value.
+  it('disables send and keeps the picker usable while the model needs action', async () => {
+    const chat = value();
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            selectedModelId: 'device:acp:gemini:pro',
+            modelNeedsAction: true,
+            draft: 'Build a dashboard',
+          },
+        }}
+      >
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(true);
+    const picker = screen.getByRole('combobox', { name: 'AI model' });
+    expect(picker.getAttribute('aria-disabled')).toBeNull();
+    await userEvent.click(picker);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  it('keeps send enabled when the selected model needs nothing', () => {
+    const chat = value();
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            selectedModelId: 'crystal:flash',
+            draft: 'Build a dashboard',
+          },
+        }}
+      >
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(false);
+  });
+
   it('makes URLs clickable in terminal provider errors', () => {
     const chat = value();
     const payloads: AgentSessionEventPayload[] = [

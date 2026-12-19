@@ -1,5 +1,9 @@
 import type { Page } from 'playwright';
-import { withinMs, type CaptureLimits } from '../src';
+import {
+  capturedResourceByteLimit,
+  withinMs,
+  type CaptureLimits,
+} from '../src';
 
 type ResourceKind = 'Image' | 'Font' | 'Stylesheet';
 
@@ -86,10 +90,14 @@ export async function observeCaptureResources(
     }
   });
   await session.send('Network.enable', {
-    maxResourceBufferSize: limits.maxSingleResourceBytes,
-    maxTotalBufferSize: limits.maxTotalAssetBytes,
+    maxResourceBufferSize: Math.max(
+      limits.maxSingleResourceBytes,
+      limits.maxImageBytes,
+    ),
+    maxTotalBufferSize: limits.maxRetainedResourceBytes,
   });
   const readBody = async (resource: LoadedResource): Promise<Buffer | null> => {
+    const maxBytes = capturedResourceByteLimit(limits, resource.kind);
     try {
       await withinMs(
         resource.completed,
@@ -101,7 +109,7 @@ export async function observeCaptureResources(
         resource.failed ||
         resource.status < 200 ||
         resource.status >= 300 ||
-        resource.decodedBytes > limits.maxSingleResourceBytes
+        resource.decodedBytes > maxBytes
       )
         return null;
       const body = await session.send('Network.getResponseBody', {
@@ -111,7 +119,7 @@ export async function observeCaptureResources(
         body.body,
         body.base64Encoded ? 'base64' : 'utf8',
       );
-      return bytes.byteLength > limits.maxSingleResourceBytes ? null : bytes;
+      return bytes.byteLength > maxBytes ? null : bytes;
     } catch {
       return null;
     }

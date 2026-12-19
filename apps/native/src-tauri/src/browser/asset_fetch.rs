@@ -37,7 +37,8 @@ impl FetchKind {
     /// Raw body bytes one fetch of this kind may return.
     pub(super) fn max_bytes(self) -> usize {
         match self {
-            Self::Image | Self::Font => 5_000_000,
+            Self::Image => 12_000_000,
+            Self::Font => 5_000_000,
             Self::Stylesheet => 2_000_000,
         }
     }
@@ -526,7 +527,7 @@ mod tests {
 
     #[test]
     fn each_kind_has_its_own_byte_cap_and_accept_header() {
-        assert_eq!(FetchKind::Image.max_bytes(), 5_000_000);
+        assert_eq!(FetchKind::Image.max_bytes(), 12_000_000);
         assert_eq!(FetchKind::Font.max_bytes(), 5_000_000);
         assert_eq!(FetchKind::Stylesheet.max_bytes(), 2_000_000);
         assert_eq!(FetchKind::Image.accept(), "image/*");

@@ -1,6 +1,7 @@
 import {
   AGENT_MAX_SELECTED_IDS,
   AGENT_MESSAGE_MAX_CHARS,
+  agentIdOfDeviceAdapter,
   hasAtMostCodePoints,
   splitCanvasReferences,
   type AgentEditorContext,
@@ -28,6 +29,11 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
+import {
+  deviceAgentSignIn,
+  providerName,
+} from '@/features/ai-agent/domain/deviceAgents';
+import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   useSceneGraph,
@@ -62,7 +68,9 @@ import {
   stepAgentPromptHistory,
   type AgentPromptHistoryPosition,
 } from '../domain/agentPromptHistory';
+import { useAgentCatalog } from '../queries/useAgentCatalog';
 import { useAgentQueryCache } from '../queries/useAgentQueryCache';
+import { useModelPickerView } from '@/features/ai-agent/core/hooks/useModelPickerView';
 import { modelCatalogStatus, useAgentModels } from '../queries/useAgentModels';
 import { useAgentSessions } from '../queries/useAgentSessions';
 import {
@@ -70,6 +78,7 @@ import {
   useAgentTimelineReplaying,
 } from './useAgentTimeline';
 import { useLocalAgentDocumentStatus } from './useLocalAgentDocumentStatus';
+import { useAgentUserRequests } from './useAgentUserRequests';
 import { UPLOADABLE_EXTENSIONS } from '@/features/agent/application/pickAgentAttachmentFiles';
 
 export interface UseAgentChatInput {
@@ -97,6 +106,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
+  const catalogQuery = useAgentCatalog();
   const sessionsQuery = useAgentSessions(input.documentId);
   // Showing the panel is what mirrors a local document into the on-device agent.
   const onDeviceStatus = useLocalAgentDocumentStatus(input.documentId);
@@ -179,6 +189,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const executionLocation =
     session?.model.executionLocation ??
     models.find((model) => model.id === savedModelId)?.executionLocation;
+  const onDevice =
+    input.sessionId === null
+      ? service.listsOnDeviceSessions?.(input.documentId) === true
+      : service.isOnDeviceSession?.(input.sessionId) === true;
+  const userRequests = useAgentUserRequests(onDevice ? input.sessionId : null);
   const activeTurn = activeAgentTurn(snapshot.timeline);
   const paused = activeTurn?.phase === 'paused';
   const activeTurnId = activeTurn?.turnId ?? snapshot.pending.at(-1)?.turnId;
@@ -231,8 +246,29 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             ...(sentMessage.stopped ? { stopped: true } : {}),
           }
         : undefined;
+  const savedModel = models.find((model) => model.id === savedModelId);
+  const adapterId = savedModel && deviceAdapterOf(savedModel);
+  const agentId = adapterId ? agentIdOfDeviceAdapter(adapterId) : undefined;
+  const agentEntry = catalogQuery.data?.agents.find(
+    (entry) => entry.id === agentId,
+  );
+  const sessionAgent =
+    adapterId && savedModel?.executionLocation === 'device'
+      ? {
+          signIn: deviceAgentSignIn(
+            models.filter((model) => deviceAdapterOf(model) === adapterId),
+            agentEntry,
+          ),
+          // The picker's name for the agent: a native one is named before the catalog lists it.
+          ...(agentId
+            ? { displayName: providerName(agentId, agentEntry) }
+            : {}),
+        }
+      : undefined;
   const turns = buildAgentChatView({
     ...snapshot,
+    pendingRequests: userRequests.pending,
+    ...(sessionAgent ? { sessionAgent } : {}),
     ...(outgoing ? { outgoing } : {}),
     ...(stopped && activeTurnId !== undefined
       ? {
@@ -406,12 +442,25 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     }
   };
 
+  const allowedModelIds =
+    input.sessionId !== null && executionLocation
+      ? models
+          .filter((model) => model.executionLocation === executionLocation)
+          .map((model) => model.id)
+      : undefined;
+  const modelNeedsAction = useModelPickerView({
+    models,
+    diagnostics,
+    allowedModelIds,
+    value: selectedModelId,
+    status: catalogStatus,
+  }).needsAction;
+
   const notices: AiNotice[] = [
     ...composerNotices({
       catalog: { status: catalogStatus, models, diagnostics },
       ...(session ? { selectedModel: { models, id: session.model.id } } : {}),
       submissionFailure: submissionError,
-      runInProgress: running,
       imageAttachmentsInvisible:
         attachments.some((attachment) => attachment.kind === 'image') &&
         models.find((model) => model.id === selectedModelId)?.vision === false,
@@ -438,15 +487,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       artifacts: snapshot.timeline.artifacts,
       models,
       diagnostics,
+      modelCatalogStatus: catalogStatus,
       selectedModelId,
       modelLocked,
-      ...(input.sessionId !== null && executionLocation
-        ? {
-            allowedModelIds: models
-              .filter((model) => model.executionLocation === executionLocation)
-              .map((model) => model.id),
-          }
-        : {}),
+      modelNeedsAction,
+      ...(allowedModelIds ? { allowedModelIds } : {}),
       running,
       paused,
       connectionLost,
@@ -459,6 +504,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       loading: replaying,
     },
     actions: {
+      answerRequest: userRequests.answer,
       setDraft,
       recallPrompt(direction, caret) {
         if (recall.current.sessionId !== input.sessionId)
@@ -647,16 +693,20 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           return;
         const target = available.find((model) => model.id === modelId);
         if (!target) return;
+        if (
+          input.sessionId !== null &&
+          target.executionLocation !== executionLocation
+        )
+          return;
         if (input.sessionId === null) {
           input.onNewChat(modelId);
           return;
         }
-        if (target.executionLocation === executionLocation)
-          setModelSelection({
-            scope: pickerScope,
-            from: savedModelId,
-            id: modelId,
-          });
+        setModelSelection({
+          scope: pickerScope,
+          from: savedModelId,
+          id: modelId,
+        });
       },
       selectLayers(ids) {
         const present = ids.filter((id) => graph?.getNode(id) !== undefined);

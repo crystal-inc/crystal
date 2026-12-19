@@ -1,9 +1,11 @@
 import { base64ToBytes, bytesToBase64 } from '@repo/shared';
-import type {
-  CaptureWarning,
-  WebImportFontAsset,
-  WebImportLayerNode,
-  WebImportLayerTree,
+import {
+  MAX_WEB_IMPORT_FONT_BYTES,
+  MAX_WEB_IMPORT_FONT_RECORDS,
+  type CaptureWarning,
+  type WebImportFontAsset,
+  type WebImportLayerNode,
+  type WebImportLayerTree,
 } from '@repo/api-contracts';
 import { CaptureLimitError, type CaptureHost } from '../capture-host';
 import { withinMs } from '../capture-deadline';
@@ -110,7 +112,7 @@ export async function captureSourceFonts(
   const published = new Set<string>();
   const encoded = new Map<NormalizedFont, string>(); // call-local; one encoding per instance
   const synthesisWarned = new Set<string>(); // call-local; once per family, weight and style
-  let decodedBytes = 0;
+  let retainedSourceBytes = 0;
   let assetBytes = tree.assets.reduce(
     (total, asset) => total + asset.dataUrl.length,
     0,
@@ -135,7 +137,18 @@ export async function captureSourceFonts(
           throw new CaptureLimitError(
             'source font exceeds the encoded byte budget',
           );
-        return decodeBase64DataUrl(dataUrl);
+        const bytes = decodeBase64DataUrl(dataUrl);
+        if (bytes) {
+          if (
+            retainedSourceBytes + bytes.byteLength >
+            limits.maxRetainedResourceBytes
+          )
+            throw new CaptureLimitError(
+              'source fonts exceed the source resource budget',
+            );
+          retainedSourceBytes += bytes.byteLength;
+        }
+        return bytes;
       })();
       sources.set(url, read);
     }
@@ -162,25 +175,21 @@ export async function captureSourceFonts(
       // `normal`, which is what such a face almost always is alone in its family.
       (face) => rangeOrNormal(declaredFontWeights(face.weight)),
     );
-  // Start, in the order the loop below consumes them, the one normalization every usage asks for
-  // first (its first family with faces, that family's best face, its first URL) so they run
-  // concurrently instead of one after another. The loop still consumes each in turn and makes
-  // every decision (budgets, fallbacks, warnings) in its own order; a job it never consumes
-  // costs work, never a different tree.
-  for (const usage of usages.values()) {
+  // Warm only the next few usages so a speculative result cannot accumulate behind a slow read.
+  // The consumer still selects the faces and publishes the tuples in the original order.
+  const warm = (usage: FontUsage) => {
     for (const family of usage.families) {
       const url = candidatesOf(usage, family)[0]?.urls[0];
       if (url === undefined) continue;
       jobs.start(url, family, variationsOf(usage));
       break;
     }
-  }
-  // Each request is counted against the decoded budget once, as when every one was normalized
-  // on its own: sharing an identical instance between requests changes the work, not the rule.
-  const counted = new Set<string>();
-  for (const usage of usages.values()) {
+  };
+  const orderedUsages = [...usages.values()];
+  for (const usage of orderedUsages.slice(0, MAX_CONCURRENT_FONT_JOBS))
+    warm(usage);
+  for (const [index, usage] of orderedUsages.entries()) {
     const variations = variationsOf(usage);
-    const variationKey = requestKey(variations);
     // The browser draws the first listed family the page declares faces for; only that one
     // can be synthesized, whichever family Crystal ends up embedding.
     let drawnFamilyChecked = false;
@@ -191,20 +200,8 @@ export async function captureSourceFonts(
       let matchedFont: NormalizedFont | null = null;
       for (const face of candidates) {
         for (const url of face.urls) {
-          const key = `${url}\n${family}\n${variationKey}`;
           // A font that cannot be normalized degrades to the CSS family, never fails the capture.
-          const font = await jobs.start(url, family, variations);
-          if (!counted.has(key)) {
-            counted.add(key);
-            if (font) {
-              decodedBytes += font.bytes.byteLength;
-              if (decodedBytes > limits.maxTotalAssetBytes)
-                throw new CaptureLimitError(
-                  'source fonts exceed the decoded resource budget',
-                );
-            }
-          }
-          chosen = font;
+          chosen = await jobs.start(url, family, variations);
           if (chosen) break;
         }
         if (chosen) {
@@ -269,9 +266,13 @@ export async function captureSourceFonts(
             encoded.set(chosen, dataUrl);
           }
           assetBytes += dataUrl.length;
-          if (assetBytes > limits.maxTotalAssetBytes || fonts.length >= 256)
+          if (assetBytes > limits.maxTotalAssetCharacters)
             throw new CaptureLimitError(
-              'exact source fonts exceed the design asset budget',
+              `capture needs ${assetBytes} image and font data URL characters, exceeding ${limits.maxTotalAssetCharacters}`,
+            );
+          if (fonts.length >= MAX_WEB_IMPORT_FONT_RECORDS)
+            throw new CaptureLimitError(
+              `capture exceeds ${MAX_WEB_IMPORT_FONT_RECORDS} exact font records`,
             );
           fonts.push({
             family: capturedFamily,
@@ -291,6 +292,8 @@ export async function captureSourceFonts(
           path: [family],
         });
     }
+    const upcoming = orderedUsages[index + MAX_CONCURRENT_FONT_JOBS];
+    if (upcoming) warm(upcoming);
   }
   return {
     fonts,
@@ -344,6 +347,7 @@ function createFontJobs(
     Promise<Readonly<Record<string, VariationAxis>> | undefined>
   >();
   let running = 0;
+  let retainedFontBytes = 0;
   const waiting: (() => void)[] = [];
   // Wake every queued job when the capture gives up, so each rejects instead of waiting on.
   signal?.addEventListener(
@@ -375,13 +379,16 @@ function createFontJobs(
       const source = await readSource(url);
       if (!source) return null;
       signal?.throwIfAborted();
-      return host
+      const font = await host
         .normalizeFont(
           source,
           {
             family,
             variations,
-            maxBytes: limits.maxSingleResourceBytes,
+            maxBytes: Math.min(
+              limits.maxSingleResourceBytes,
+              MAX_WEB_IMPORT_FONT_BYTES,
+            ),
           },
           signal ? { signal } : undefined,
         )
@@ -390,6 +397,19 @@ function createFontJobs(
           signal?.throwIfAborted();
           return null;
         });
+      signal?.throwIfAborted();
+      // This runs once per normalized instance, before putting its bytes in any shared answer.
+      if (font) {
+        if (
+          retainedFontBytes + font.bytes.byteLength >
+          limits.maxRetainedResourceBytes
+        )
+          throw new CaptureLimitError(
+            'source fonts exceed the decoded resource budget',
+          );
+        retainedFontBytes += font.bytes.byteLength;
+      }
+      return font;
     });
   return {
     start(

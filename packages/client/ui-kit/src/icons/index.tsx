@@ -75,6 +75,7 @@ import {
   NumberedListLeft as IconoirNumberedListLeft,
   OpenNewWindow as IconoirOpenNewWindow,
   Page as IconoirPage,
+  PageEdit as IconoirPageEdit,
   EmptyPage as IconoirEmptyPage,
   Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
@@ -98,6 +99,8 @@ import {
   SelectPoint3d as IconoirSelectPoint3d,
   Settings as IconoirSettings,
   ShareAndroid as IconoirShare,
+  ShieldAlert as IconoirShieldAlert,
+  ShieldCheck as IconoirShieldCheck,
   ShieldXmark as IconoirShieldXmark,
   Shop as IconoirShop,
   SidebarCollapse as IconoirSidebarCollapse,
@@ -132,6 +135,7 @@ import {
 import {
   Pause as IconoirPauseSolid,
   Play as IconoirPlaySolid,
+  Star as IconoirStarSolid,
 } from 'iconoir-react/solid';
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, 'strokeWidth'> & {
@@ -387,6 +391,7 @@ export const Pen = createIcon(IconoirDesignNib, 'Pen');
 export const PenTool = createIcon(IconoirDesignNib, 'PenTool');
 export const Pencil = createIcon(IconoirEditPencil, 'Pencil');
 export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
+export const PageEdit = createIcon(IconoirPageEdit, 'PageEdit');
 export const PickElement = createIcon(IconoirSelectWindow, 'PickElement');
 export const Pin = createIcon(IconoirPin, 'Pin');
 export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
@@ -435,6 +440,8 @@ export function Shield({
     </svg>
   );
 }
+export const ShieldAlert = createIcon(IconoirShieldAlert, 'ShieldAlert');
+export const ShieldCheck = createIcon(IconoirShieldCheck, 'ShieldCheck');
 export const ShieldOff = createIcon(IconoirShieldXmark, 'ShieldOff');
 export const SlidersHorizontal = createIcon(
   IconoirControlSlider,
@@ -447,6 +454,7 @@ export const SquareDashedBottom = createIcon(
 );
 export const Sparks = createIcon(IconoirSparks, 'Sparks');
 export const Star = createIcon(IconoirStar, 'Star');
+export const StarSolid = createIcon(IconoirStarSolid, 'StarSolid');
 export const Store = createIcon(IconoirShop, 'Store');
 export const Strikethrough = createIcon(IconoirStrikethrough, 'Strikethrough');
 export const Sun = createIcon(IconoirSunLight, 'Sun');

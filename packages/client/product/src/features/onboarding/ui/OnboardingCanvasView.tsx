@@ -257,7 +257,7 @@ function ConnectStep({
     <>
       <StepHeader
         title='Connect agents'
-        description='Use Claude Code or Codex right inside Crystal, on your own plan. We open your browser to sign in.'
+        description='Bring your agents to the canvas using your own AI providers'
       />
       <ConnectAiProviders />
       <div className='flex w-full flex-col gap-6'>

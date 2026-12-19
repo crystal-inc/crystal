@@ -44,12 +44,11 @@ export const landingCopy = {
   },
   framer: {
     hero: {
-      title: 'A design tool\nwith agents built in.',
+      title: 'An open source\nagentic design editor.',
       description:
         'Iterate fast with your agents while you stay in control.\nThey work in real layers, frames and components, so every change is yours to edit.',
       primaryAction: 'Download for Mac',
-      secondaryAction: 'Talk to the team',
-      contactHref: '/contact',
+      secondaryAction: 'Star on GitHub',
       editorAlt:
         'The Crystal editor: an agent works out a brand identity on the canvas, from moodboards to a landing page and its applications',
     },

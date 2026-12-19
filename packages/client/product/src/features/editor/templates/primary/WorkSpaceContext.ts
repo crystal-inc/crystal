@@ -14,9 +14,6 @@ import {
   AGENT_SESSION_UNTITLED,
   agentFailureMessage,
   GENERIC_DELIVERY_FAILURE,
-  modelCatalogNotice,
-  type AgentModelCatalogStatus,
-  type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
@@ -27,10 +24,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
-import {
-  modelCatalogStatus,
-  useAgentModels,
-} from '@/features/agent/queries/useAgentModels';
+import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { agentMessageText } from '@/features/agent/domain/agentDraft';
@@ -95,8 +89,6 @@ export interface WorkSpaceValue {
   readonly sessions: readonly WorkSpaceSessionItem[];
   readonly draftChat: DraftChat | null;
   readonly canCreateChat: boolean;
-  readonly modelCatalogNotice: AiNotice | null;
-  reloadModels(): void;
   /** Show the chat column on the chat it last showed. */
   openChat(): void;
   /** The titlebar's Agents: close whatever of the panel is open, else show the list. */
@@ -228,8 +220,6 @@ export function useWorkSpaceValue({
     [setPresentation],
   );
   const catalog = service ? modelsQuery.data : undefined;
-  const settledStatus = modelCatalogStatus(modelsQuery);
-  const refetchModels = modelsQuery.refetch;
   const listed = service ? sessionsQuery.data : undefined;
   const [leftView, setLeftView] = useState<LeftWorkSpaceView>('tokens');
   // Hover belongs to the current chat presentation only. Picking a chat or
@@ -241,9 +231,6 @@ export function useWorkSpaceValue({
   return useMemo((): WorkSpaceValue => {
     const { listOpen, chatOpen } = presentation;
     const models = catalog?.models ?? [];
-    const catalogStatus: AgentModelCatalogStatus = catalog
-      ? 'ready'
-      : settledStatus;
     const available = modelPickerChoices(models);
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
@@ -276,16 +263,6 @@ export function useWorkSpaceValue({
       sessions,
       draftChat,
       canCreateChat: available.length > 0,
-      modelCatalogNotice: service
-        ? modelCatalogNotice({
-            status: catalogStatus,
-            models,
-            diagnostics: catalog?.diagnostics ?? [],
-          })
-        : null,
-      reloadModels() {
-        if (service) void refetchModels();
-      },
       openChat() {
         if (!service) return;
         setPresentation(withChatOpen);
@@ -462,8 +439,6 @@ export function useWorkSpaceValue({
     view,
     documentId,
     catalog,
-    settledStatus,
-    refetchModels,
     listed,
     draftChat,
     service,

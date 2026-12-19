@@ -1,5 +1,5 @@
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
-import { frameOpeningView } from '../operations/viewport/frameOpeningView';
+import { showPageCamera } from '../operations/viewport/frameOpeningView';
 import { createCanvasSession } from './canvasSession';
 import { createSceneStore, attachSceneGraph } from '../stores/scene';
 import { createSelectionStore } from '../stores/selection';
@@ -56,27 +56,17 @@ export function createPageCanvasSession(
   );
   const viewport = createViewportStore(selection);
   const viewportSize = createCanvasViewportSizeStore();
-  let releaseOpeningView = () => {};
   const restoring =
     initial?.workspaceId === document.id && initial.pageId === page.id
       ? initial
       : undefined;
   if (restoring) selection.getState().restoreSelection(restoring.selection);
-  const camera = restoring?.camera;
-  if (
-    camera &&
-    Number.isFinite(camera.x) &&
-    Number.isFinite(camera.y) &&
-    Number.isFinite(camera.scale) &&
-    camera.scale > 0
-  )
-    viewport.getState().setViewport(camera);
   // A page this view never showed opens as Main opens one.
-  else
-    releaseOpeningView = frameOpeningView(
-      { viewport, viewportSize },
-      () => page.sceneGraph,
-    );
+  const releaseOpeningView = showPageCamera(
+    { viewport, viewportSize },
+    restoring?.camera,
+    () => page.sceneGraph,
+  );
   const captureTextProperties = () => {
     const context = getActiveTextEditingContext();
     if (!context || !page.sceneGraph.getNode(context.nodeId)) return;

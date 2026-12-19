@@ -593,29 +593,28 @@ gets the same two steps on their own after sign-in, on the same surface (**Skip 
 tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
 Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
 while a highlight sweeps their rows, ticks every app Crystal can add
-itself to and adds itself on one click (**Add to N apps**); apps that run on another's settings
-(Conductor, T3 Code) are named on its row, and an app holding someone else's `crystal` server,
+itself to and adds itself on one click (**Add to N apps**); apps known to share a client's settings
+are named on its row, and an app holding someone else's `crystal` server,
 or a configuration Crystal cannot read, is shown but never ticked. The list scrolls past a
 bounded height. The apps are looked for as soon as the setup is ahead (while the account's questions
 are answered), so the step opens on them and looks again quietly. With no agent app on the Mac the
 step says so, offers **Look again**, and its
-main action is **Set up manually**. **Set up manually** is the quiet way, as simple as other local design tools make
-it, and it names only the most used apps: one line with Crystal's address for Claude Code
-(`claude mcp add --scope user --transport http crystal <url>`), Codex (`codex mcp add crystal --url <url>`),
-Grok Build (`cursor --add-mcp …`), VS Code (`code --add-mcp …`), Gemini CLI (`gemini mcp add …`)
-and Copilot CLI (`copilot mcp add …`), Antigravity's settings entry, and **Other**: the common
-`mcpServers` entry (`type: "http"`, `url`)
-with a note that an app may want another format, plus the address alone for apps that ask only
-for a server URL (`agent-apps/manualInstructions.ts`). No paths, and no scope but Claude Code's
-`--scope user`, without which it adds Crystal to one folder only. Leaving without a choice records **later**;
+main action is **Set up manually**. Its icon rail shares layout and keyboard navigation with
+the model picker. Each app shows a copyable command or configuration entry.
+**Other** shows a generic HTTP entry and a note about differences between clients
+(`agent-apps/manualInstructions.ts`). Leaving without a choice records **later**;
 any choice ends the setup on the device. Nothing is added to an agent app unasked. The devtools
 Onboarding tab's **Show setup** runs it again on a device that already chose.
 
-Settings has the same choice any time after, under Agents → **External MCP agents**, below **Integrated agents** in the same section: the agent apps found on
-this Mac, the popular ones first and the rest behind **Show N more apps**, each already added,
-ticked, or why it can't be. **Add to N apps** adds Crystal to the ticked ones, and **Set up
-manually** shows the same instructions as the setup. The apps' names, marks, the manual
-instructions and the query for the apps found are shared by both (`features/agent-apps`).
+Settings → Agents lists the integrated agents already on this device and the external apps with
+a Crystal connection or a connection that needs attention. Their add dialogs are searchable and
+lead with popular agents. An integrated agent's **Disable** action removes it from model choices
+and prevents new messages to it from this Crystal installation until it is enabled again.
+For external apps, **Add** configures one connection. **Set up manually** beside the add
+button opens the same picker as onboarding. A row opens only that app's instructions,
+using its command or the example from the native configuration writer. Connected rows
+omit the manual action. App names, marks, instructions and discovery are shared with
+onboarding (`features/agent-apps`).
 
 ## The tour comes after the onboarding
 
@@ -987,57 +986,6 @@ chat, and records an agent message (`Crystal`) carrying the turn, so every
 collaborator sees the hand-off; this client updates its status when it sees the
 turn end. The compact document store does not carry comments yet: there the
 tool is disabled.
-
-The **Behavior** section (after Appearance) edits a layer's
-`NodeComponents.behavior` entries. A single concrete layer lists its own
-entries, editable, followed by everything its descendants carry, aggregated
-like Selection colors (siblings with the same kind and title collapse to ×n;
-a dangling navigate target or a twin diagnostic marks a warning row; a row
-selects its owners). A multi-selection lists only the aggregate. An instance's
-entries come from its component and are read-only: "Behavior is edited on the
-component." The aggregate re-collects only when a change lands inside the
-selected subtrees or a component source they render.
-
-- An entry is one strip like an Effects layer: trigger icon, title, eye,
-  minus. Clicking it opens it (one at a time) to its description and its
-  params; title, kind and the CSS / JS / HTML sit behind a quiet **Code**
-  disclosure inside it. Aggregate rows use the same strip, read-only.
-- Params are ordinary property fields: a number scrubs with its unit and is
-  clamped to its range, a colour opens the colour picker, a select offers its
-  options, a toggle is a checkbox. A scrub previews through the live-edit
-  overlay and commits once on release; every other edit commits at once.
-- Editing the description never writes it. Enter (Shift+Enter for a new line)
-  or **Apply** starts a NEW agent task on the layer
-  (`core/operations/behavior/rewriteBehaviorEntry`, through
-  `AgentSessionService`) asking it to rewrite only that entry (same id and
-  enabled flag, the new description, matching code, params and title) on the
-  document's last-used model, else the first available one. Blur or Escape put
-  the stored text back. While the turn runs the entry shows a spinner and the
-  description is read-only (`useBehaviorRewrite`, state in the
-  `behaviorRewrite` store so it survives reselection); a failed turn's notice
-  shows on the entry for a few seconds.
-- Code fields commit on blur and are measured in the engine's own bytes; a
-  draft over the 16 384-byte limit stays on screen, marked, and is never
-  written. Adding stops at 32 entries.
-- Every add, update and remove (`core/operations/behavior/`) commits the whole
-  list as one `Edit behavior` action through a property intent, so the
-  engine's property decision (slice, instance layer, read-only document) is the only
-  editability rule.
-- **Open in browser** exports the selection as a standalone document whose
-  extra pages are `collectNavigateClosure` of it, so navigate entries work
-  there too. `browserPreviewDocument` presents that document in a sandboxed
-  iframe with view-local 100%, Fit width (default) and Fit viewport modes.
-  The player snapshots the app's chrome theme roles when opened, keeping its
-  compact controls and typography consistent with the surrounding Browser.
-  The export's normalized initial viewport supplies W/H; resizing the Browser
-  pane scales the preview without changing its logical width or reloading its
-  behaviors. W explicitly changes the layout viewport (including Auto Layout
-  and Fill); H is editable in Fit viewport, automatic in the other modes.
-  The wrapped document is charged against the same preview byte budget.
-  A browser cannot run a program, so each visible program fill is drawn
-  ahead as a still of its first frame (`rasterizeProgramFills`, through the
-  detached renderer `look` uses) and emitted as a picture over the box; a
-  program effect is still omitted, with a `program-unsupported` warning.
 
 ## Program knobs
 

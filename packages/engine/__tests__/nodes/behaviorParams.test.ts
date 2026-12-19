@@ -3,15 +3,10 @@ import * as Y from 'yjs';
 import {
   MAX_BEHAVIOR_DESCRIPTION_LENGTH,
   MAX_BEHAVIOR_PARAMS,
-  behaviorParamCssValue,
-  behaviorParamValues,
   cloneNode,
-  createBehaviorEntry,
   repairBehaviorEntry,
   validateBehaviorEntry,
-  validateBehaviorParam,
   type BehaviorEntry,
-  type BehaviorParam,
 } from '../../src/nodes';
 import {
   readBehaviorRows,
@@ -112,12 +107,12 @@ describe('behavior description and params', () => {
     expect(repaired?.repairs).toEqual([
       expect.objectContaining({ field: 'params', index: 0, key: 'lift' }),
     ]);
-    const below = validateBehaviorParam({ ...lift, value: -3 });
-    expect(below).toEqual({
-      ok: true,
-      param: { ...lift, value: 0 },
-      clamped: true,
+    const below = repairBehaviorEntry({
+      ...base,
+      params: [{ ...lift, value: -3 }],
     });
+    expect(below?.entry.params).toEqual([{ ...lift, value: 0 }]);
+    expect(below?.repairs).toHaveLength(1);
   });
 
   it('keeps keys unique (first wins) and caps the count', () => {
@@ -141,47 +136,16 @@ describe('behavior description and params', () => {
     expect(repaired?.repairs).toHaveLength(1);
   });
 
-  it('formats CSS values and typed script values per type', () => {
-    const params: BehaviorParam[] = [
-      lift,
-      tint,
-      easing,
-      glow,
-      { ...glow, key: 'off', value: false },
-    ];
-    expect(params.map(behaviorParamCssValue)).toEqual([
-      '2px',
-      '#FF8800',
-      'cubic-bezier(0.2, 0, 0, 1)',
-      '1',
-      '0',
-    ]);
-    expect(behaviorParamValues(params)).toEqual({
-      lift: 2,
-      tint: '#FF8800',
-      easing: 'cubic-bezier(0.2, 0, 0, 1)',
-      glow: true,
-      off: false,
-    });
-  });
-
-  it('createBehaviorEntry and cloneNode copy params deeply', () => {
-    const entry = createBehaviorEntry({
-      kind: 'hover',
-      description: 'D',
-      params: [easing],
-    });
-    expect(entry.description).toBe('D');
-    expect(entry.params).toEqual([easing]);
+  it('cloneNode copies params deeply', () => {
+    const entry = { ...base, description: 'D', params: [easing] };
     const node = createTestNode('frame', { behavior: { entries: [entry] } });
     const copy = cloneNode(node, 'independent').components.behavior!
       .entries[0]!;
+    expect(copy.description).toBe('D');
     expect(copy.params).toEqual([easing]);
     expect(copy.params).not.toBe(entry.params);
     const option = copy.params![0] as typeof easing;
-    expect(option.options).not.toBe(
-      (entry.params![0] as typeof easing).options,
-    );
+    expect(option.options).not.toBe(easing.options);
   });
 
   it('round-trips an entry with params through the Yjs keyed rows', () => {

@@ -20,6 +20,11 @@ export interface DomLayer {
   backgroundSize: string;
   backgroundPositionX?: string;
   backgroundPositionY?: string;
+  /** One no-repeat background with a known positioning box, relative to this layer. */
+  backgroundPlacement?: {
+    pixelRatio: number;
+    fragment?: WebImportLayerNode['rect'];
+  };
   backgroundColor: string;
   boxShadow: string;
   filter: string;
@@ -57,6 +62,8 @@ export interface DomLayer {
 
 export interface DomSnapshot {
   layers: DomLayer[];
+  /** When set, the layer array was retained in the page for bounded reads. */
+  layerJsonCharacters?: number;
   /** Document position of the capture root (`{0,0}` for a page); layer rects are relative to it. */
   origin: { x: number; y: number };
   /**
@@ -75,6 +82,8 @@ export interface DomSnapshotOptions {
   maxHeight: number;
   maxDepth: number;
   maxSnapshotBytes: number;
+  /** Limit on the layer JSON carried by the initial browser evaluation. */
+  layerChunkCharacters?: number;
   stateKey: string;
   /**
    * globalThis key holding the Element to capture; absent = document.body, or the document
@@ -97,6 +106,22 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   const elements: (Element | null)[] = [];
   const state = globalThis as unknown as Record<string, unknown>;
   state[options.stateKey] = elements;
+  const layerPayload = (): Pick<
+    DomSnapshot,
+    'layers' | 'layerJsonCharacters'
+  > => {
+    const chunk = options.layerChunkCharacters;
+    if (chunk !== undefined && snapshotBytes > chunk) {
+      const json = JSON.stringify(layers);
+      if (json.length > options.maxSnapshotBytes)
+        throw new Error('CRYSTAL_CAPTURE_SNAPSHOT_LIMIT');
+      if (json.length > chunk) {
+        state[`${options.stateKey}_layerJson`] = json;
+        return { layers: [], layerJsonCharacters: json.length };
+      }
+    }
+    return { layers };
+  };
   // The closure is serialized, so the attribute name is repeated as a literal here.
   const ignoreAttr = 'data-crystal-capture-ignore';
   const requested = options.rootKey ? state[options.rootKey] : undefined;
@@ -961,6 +986,66 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
     return -1;
   };
+  const backgroundPlacement = (
+    el: Element,
+    cs: CSSStyleDeclaration,
+    paintScale: number,
+  ): DomLayer['backgroundPlacement'] => {
+    if (
+      cs.backgroundImage === 'none' ||
+      cs.backgroundRepeat !== 'no-repeat' ||
+      cs.backgroundAttachment !== 'scroll' ||
+      cs.backgroundOrigin !== 'padding-box' ||
+      cs.backgroundClip !== 'border-box' ||
+      cs.backgroundBlendMode !== 'normal' ||
+      [
+        cs.borderTopWidth,
+        cs.borderRightWidth,
+        cs.borderBottomWidth,
+        cs.borderLeftWidth,
+      ].some((width) => px(width) !== 0) ||
+      [
+        cs.borderTopLeftRadius,
+        cs.borderTopRightRadius,
+        cs.borderBottomRightRadius,
+        cs.borderBottomLeftRadius,
+      ].some((radius) => !/^(?:\d+(?:\.\d+)?|\.\d+)px$/.test(radius))
+    )
+      return;
+    const fragments = el.getClientRects();
+    if (fragments.length === 1) return { pixelRatio: devicePixelRatio };
+    const decorationBreak =
+      cs.getPropertyValue('box-decoration-break') ||
+      cs.getPropertyValue('-webkit-box-decoration-break');
+    const last = fragments[fragments.length - 1];
+    if (
+      !last ||
+      cs.display !== 'inline' ||
+      cs.writingMode !== 'horizontal-tb' ||
+      cs.direction !== 'ltr' ||
+      cs.unicodeBidi !== 'normal' ||
+      decorationBreak !== 'slice' ||
+      !['100%', 'right'].includes(cs.backgroundPositionX) ||
+      Array.from(fragments).some(
+        (fragment, index) =>
+          Math.abs(fragment.height - last.height) > 1 / 64 ||
+          (index > 0 && fragment.top < fragments[index - 1]!.bottom),
+      )
+    )
+      return;
+    // A sliced inline's no-repeat image is positioned along the unwrapped box.
+    // At its right edge the image sits in the final fragment if it fits there.
+    const box = el.getBoundingClientRect();
+    return {
+      pixelRatio: devicePixelRatio,
+      fragment: {
+        x: (last.left - box.left) * paintScale,
+        y: (last.top - box.top) * paintScale,
+        width: last.width * paintScale,
+        height: last.height * paintScale,
+      },
+    };
+  };
   const baseline = (
     el: Element,
     cs: CSSStyleDeclaration,
@@ -1018,6 +1103,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
             ][side]!,
           )),
     ) as [number, number, number, number];
+    const placement = backgroundPlacement(el, cs, paintScale);
     return {
       parent,
       kind: 'frame',
@@ -1037,6 +1123,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       backgroundSize: cs.backgroundSize,
       backgroundPositionX: cs.backgroundPositionX,
       backgroundPositionY: cs.backgroundPositionY,
+      ...(placement ? { backgroundPlacement: placement } : {}),
       backgroundColor: cs.backgroundColor,
       boxShadow: cs.boxShadow,
       filter: cs.filter,
@@ -1085,17 +1172,30 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     elements.push(element);
     return layers.length - 1;
   };
+  const paintsBox = (cs: CSSStyleDeclaration) =>
+    (cs.backgroundImage !== '' && cs.backgroundImage !== 'none') ||
+    !/^(transparent|rgba\([^)]*,\s*0\))$/.test(cs.backgroundColor) ||
+    ['Top', 'Right', 'Bottom', 'Left'].some(
+      (side) =>
+        parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) >
+          0 &&
+        cs.getPropertyValue(`border-${side.toLowerCase()}-style`) !== 'none',
+    ) ||
+    (cs.boxShadow !== '' && cs.boxShadow !== 'none');
   const pseudo = (el: Element, which: 'before' | 'after') => {
     const cs = getComputedStyle(el, `::${which}`);
     if (
       !cs.content ||
-      ['none', 'normal', '""', "''"].includes(cs.content) ||
+      ['none', 'normal'].includes(cs.content) ||
       cs.display === 'none'
     )
       return false;
     // Quoted generated text is measurable after materialization. CSS escapes are decoded here.
     const quoted = cs.content.match(/^(["'])([\s\S]*)\1$/);
     if (!quoted) return false;
+    // An EMPTY generated box is captured only when it paints something of its own: a decorative layer (a photo
+    // behind a panel, a scrim, a rule) is part of the picture; an empty clearfix or spacer is not.
+    if (quoted[2] === '' && !paintsBox(cs)) return false;
     const node = document.createElement('span');
     // Keep every computed declaration, including registered custom properties,
     // while crossing the browser's style-mutation boundary only once. Design
@@ -1728,7 +1828,19 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           layer.rasterReason = `${node.tagName.toLowerCase()} imported as pixels`;
           terminal = true;
         }
-        if (
+        // A TEXT FIELD IS ITS BOX AND ITS TEXT. The browser paints a field's text itself (its value, or the
+        // placeholder while it is empty), so the page holds no text node for it; that text is read from the field
+        // and drawn as a text layer inside the field's padding, in the field's own style (the placeholder in its
+        // `::placeholder` style), a password as the dots the browser shows. A control the system draws (a
+        // checkbox, a radio button, a slider, the arrow of a select) is still imported as pixels.
+        const textField =
+          node instanceof HTMLTextAreaElement ||
+          (node instanceof HTMLInputElement &&
+            /^(text|email|password|search|tel|url|number)$/.test(node.type));
+        if (textField) {
+          layer.clipsContent = true;
+          terminal = true;
+        } else if (
           node instanceof HTMLInputElement ||
           node instanceof HTMLTextAreaElement ||
           node instanceof HTMLSelectElement
@@ -1738,6 +1850,52 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           terminal = true;
         }
         nextParent = add(layer, node);
+        if (textField) {
+          const field = node as HTMLInputElement | HTMLTextAreaElement;
+          const value = field.value;
+          const characters = value
+            ? field instanceof HTMLInputElement && field.type === 'password'
+              ? '\u2022'.repeat([...value].length)
+              : value
+            : field.placeholder;
+          if (characters) {
+            const style = value ? cs : getComputedStyle(field, '::placeholder');
+            const left = px(cs.borderLeftWidth) + px(cs.paddingLeft);
+            const top = px(cs.borderTopWidth) + px(cs.paddingTop);
+            const width =
+              layer.rect.width -
+              left -
+              px(cs.borderRightWidth) -
+              px(cs.paddingRight);
+            const height =
+              layer.rect.height -
+              top -
+              px(cs.borderBottomWidth) -
+              px(cs.paddingBottom);
+            const line = px(style.lineHeight) || px(style.fontSize) * 1.2;
+            // a single-line field centres its line in the space it has; a text area starts at the top
+            const y =
+              field instanceof HTMLInputElement
+                ? layer.rect.y + top + (height - line) / 2
+                : layer.rect.y + top;
+            addTextLayer(
+              field,
+              style,
+              nextParent,
+              {
+                x: layer.rect.x + left,
+                y,
+                width: Math.max(0, width),
+                height:
+                  field instanceof HTMLInputElement
+                    ? line
+                    : Math.max(0, height),
+              },
+              characters,
+              textSourceId(field),
+            );
+          }
+        }
         if (options.rootKey && node === captureRoot) rootLayer = nextParent;
       }
       if (!terminal) {
@@ -1755,7 +1913,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       const box = captureRoot.getBoundingClientRect();
       const color = getComputedStyle(captureRoot).backgroundColor;
       return {
-        layers,
+        ...layerPayload(),
         origin,
         rootLayer,
         width: box.width,
@@ -1765,7 +1923,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       };
     }
     return {
-      layers,
+      ...layerPayload(),
       origin,
       rootLayer,
       width: innerWidth,

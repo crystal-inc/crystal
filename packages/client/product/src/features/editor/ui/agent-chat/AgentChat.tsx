@@ -6,13 +6,9 @@ import {
 } from '@/shared/markdown/messageReveal';
 import { AgentUserMessageText } from './AgentUserMessageText';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
-import type { ResolveAttachmentPreview } from '../ai/AiAttachmentTrigger';
-import type { AiPromptEditorHandle } from '../ai/composer/AiPromptEditor';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
 import {
-  createAgentArtifactResolver,
   resolveInspectionImages,
-  type AgentArtifactResolver,
   type AgentInspectionImage,
 } from '@/features/agent/domain/agentArtifacts';
 import {
@@ -22,10 +18,11 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import {
+  parseAgentRequestToolName,
   StockImageWireSchema,
+  USER_MCP_TOOL_NAME,
   type AgentPhotoAttribution,
 } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
@@ -43,22 +40,18 @@ import {
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import type {
   AgentChatItemView,
-  AgentChatMeta,
   AgentChatTurnView,
-  AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import {
   AiChatInput,
   AiNotices,
   aiNoticesDescriptionId,
 } from '@/features/editor/ui/ai';
-import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
+import { AgentChatProvider, useAgentChatContext } from './AgentChatContext';
 import { AgentChatProjects } from './AgentChatProjects';
-import {
-  AgentChatComponent,
-  type ChatComponentArtifact,
-} from './AgentChatComponent';
+import { AgentChatComponent } from './AgentChatComponent';
+import { AgentChatRequestCard } from './cards/AgentChatRequestCard';
 import { AgentChatMessage } from './AgentChatArtifacts';
 import {
   AgentChatMarker as Marker,
@@ -86,65 +79,6 @@ import {
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
 import './AgentChat.css';
-import { useOpenSettings } from '@/features/settings/useOpenSettings';
-
-/** Layout for an agent session; data and behavior come through the provider. */
-export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
-  readonly meta: AgentChatMeta & {
-    resolveAttachmentPreview?: ResolveAttachmentPreview;
-    renderFileMention?(
-      mention: import('@repo/api-contracts').AgentFileMention,
-      localFiles: readonly import('@repo/api-contracts').AgentLocalFile[],
-    ): ReactNode;
-    renderFile?(
-      reference: Readonly<{ path: string; deviceId?: string }>,
-      alt?: string,
-    ): ReactNode;
-    renderLookImage(assetRef: string, alt?: string): ReactNode;
-    renderComponent?(artifact: ChatComponentArtifact): ReactNode;
-    projects?: ReturnType<typeof useWorkspaceProjects>;
-    renderImageInspection?(
-      sources: readonly AgentInspectionImage[],
-      render: (preview: ReactNode, loading?: boolean) => ReactNode,
-    ): ReactNode;
-  };
-}
-
-interface AgentChatPresentation extends AgentChatContextValue {
-  readonly resolveArtifact: AgentArtifactResolver;
-  readonly composerRef: RefObject<AiPromptEditorHandle | null>;
-}
-
-const AgentChatContext = createContext<AgentChatPresentation | null>(null);
-
-function useAgentChatContext(): AgentChatPresentation {
-  const value = use(AgentChatContext);
-  if (!value)
-    throw new Error('AgentChat parts must be used within <AgentChat.Provider>');
-  return value;
-}
-
-function Provider({
-  value,
-  children,
-  composerRef: externalComposerRef,
-}: {
-  value: AgentChatContextValue;
-  children: ReactNode;
-  composerRef?: RefObject<AiPromptEditorHandle | null>;
-}) {
-  const localComposerRef = useRef<AiPromptEditorHandle>(null);
-  const composerRef = externalComposerRef ?? localComposerRef;
-  const resolveArtifact = useMemo(
-    () => createAgentArtifactResolver(value.state.artifacts ?? []),
-    [value.state.artifacts],
-  );
-  return (
-    <AgentChatContext value={{ ...value, composerRef, resolveArtifact }}>
-      {children}
-    </AgentChatContext>
-  );
-}
 
 const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
 
@@ -302,15 +236,21 @@ function Turn({
       block.key === activity.current?.key &&
       block.status === 'running',
   );
+  const currentRequestKey = activity.work.find(
+    (block) => block.kind === 'request' && block.key === activity.current?.key,
+  )?.key;
   const heldLabel = useAgentToolLabelHold(
-    showRunning ? currentToolStatus(activity, blocks) : null,
-    showRunning,
+    showRunning && !currentRequestKey
+      ? currentToolStatus(activity, blocks)
+      : null,
+    showRunning && !currentRequestKey,
   );
   const currentKey = heldLabel === null ? activity.current?.key : undefined;
   const currentInBlock =
     (activity.current !== null || heldLabel !== null) &&
     activity.liveWorkKey !== null;
   const separateLabel =
+    !currentRequestKey &&
     !currentInBlock &&
     (heldLabel ?? (!currentInStandaloneTool && activity.current?.label));
   return (
@@ -336,7 +276,20 @@ function Turn({
             connectionLost={state.connectionLost}
           >
             {blocks.map((block) =>
-              block.kind === 'tool-group' ? (
+              block.kind === 'request' ? (
+                <div
+                  key={block.key}
+                  className='flex min-w-0 flex-col gap-[18px]'
+                >
+                  <Item item={block} />
+                  {block.key === currentRequestKey && activity.current ? (
+                    <AgentChatActivity
+                      label={activity.current.label}
+                      active={showRunning}
+                    />
+                  ) : null}
+                </div>
+              ) : block.kind === 'tool-group' ? (
                 <ToolGroup
                   key={block.key}
                   group={block}
@@ -715,6 +668,8 @@ function Item({
           <AgentChatComponent artifact={item.artifact} />
         )
       );
+    case 'request':
+      return <AgentChatRequestCard key={item.requestId} item={item} />;
     case 'tool':
       return (
         <ToolCard
@@ -723,6 +678,10 @@ function Item({
           showRunning={showRunning}
           currentKey={currentKey}
           timeline={timeline}
+          inlineDetails={
+            item.name === USER_MCP_TOOL_NAME ||
+            parseAgentRequestToolName(item.name) !== null
+          }
         />
       );
     case 'notice':
@@ -871,14 +830,23 @@ function ToolCard({
   const [open, setOpen] = useState(
     item.detailSeverity !== undefined && (timeline || item.status !== 'failed'),
   );
-  // Failed tools appear only in an ended turn's history, so the failure is named in place.
+  // A visible failed row names its outcome in place.
   const label = activityLabel(item, timeline || item.status === 'failed');
   const detail = item.detail?.trim() ? (
     <InlineNotice
       severity={item.detailSeverity ?? 'info'}
       appearance={item.detailSeverity ? 'surface' : 'plain'}
     >
-      <TextWithLinks text={item.detail} />
+      {item.name === USER_MCP_TOOL_NAME ? (
+        <>
+          <span className='block'>{item.detail}</span>
+          {item.detailNote ? (
+            <span className='block'>{item.detailNote}</span>
+          ) : null}
+        </>
+      ) : (
+        <TextWithLinks text={item.detail} />
+      )}
     </InlineNotice>
   ) : null;
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);
@@ -1136,7 +1104,6 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 }
 
 function Composer() {
-  const openAgentSettings = useOpenSettings('agents');
   const { state, actions, meta, composerRef } = useAgentChatContext();
   const [pendingModel, setPendingModel] = useState<{
     sessionId: string;
@@ -1178,7 +1145,6 @@ function Composer() {
         notices={state.notices}
         handlers={{
           'reload-models': actions.reloadModels,
-          'set-up-agents': openAgentSettings,
           'retry-connection': actions.retryConnection,
           dismiss: actions.dismissNotice,
         }}
@@ -1218,6 +1184,7 @@ function Composer() {
         submitDisabled={
           state.sending ||
           state.selectedModelId === '' ||
+          state.modelNeedsAction ||
           (state.paused && state.modelLocked)
         }
         attachments={state.attachments}
@@ -1235,35 +1202,34 @@ function Composer() {
         }
         onRemoveAttachment={actions.removeAttachment}
         actionLeading={
-          <div className='flex min-w-0 items-center gap-1'>
-            <AiModelSelect
-              value={state.selectedModelId}
-              onChange={(to) => {
-                if (to === state.selectedModelId) return;
-                const hasHistory =
-                  meta.hasConversationHistory ?? state.turns.length > 0;
-                if (
-                  meta.sessionId &&
-                  hasHistory &&
-                  modelSwitchNeedsHandoff(sessionModelId, to)
-                ) {
-                  setPendingModel({
-                    sessionId: meta.sessionId,
-                    from: sessionModelId,
-                    to,
-                    previousSelection: state.selectedModelId,
-                  });
-                } else {
-                  setPendingModel(null);
-                  actions.selectModel(to);
-                }
-              }}
-              models={state.models}
-              allowedModelIds={state.allowedModelIds}
-              diagnostics={state.diagnostics}
-              disabled={state.modelLocked}
-            />
-          </div>
+          <AiModelSelect
+            value={state.selectedModelId}
+            onChange={(to) => {
+              if (to === state.selectedModelId) return;
+              const hasHistory =
+                meta.hasConversationHistory ?? state.turns.length > 0;
+              if (
+                meta.sessionId &&
+                hasHistory &&
+                modelSwitchNeedsHandoff(sessionModelId, to)
+              ) {
+                setPendingModel({
+                  sessionId: meta.sessionId,
+                  from: sessionModelId,
+                  to,
+                  previousSelection: state.selectedModelId,
+                });
+              } else {
+                setPendingModel(null);
+                actions.selectModel(to);
+              }
+            }}
+            models={state.models}
+            allowedModelIds={state.allowedModelIds}
+            diagnostics={state.diagnostics}
+            status={state.modelCatalogStatus}
+            disabled={state.modelLocked}
+          />
         }
         surface='chat'
         placeholder='What do you want to create?'
@@ -1274,7 +1240,7 @@ function Composer() {
 }
 
 export const AgentChat = {
-  Provider,
+  Provider: AgentChatProvider,
   Timeline,
   Turn,
   ToolCard,

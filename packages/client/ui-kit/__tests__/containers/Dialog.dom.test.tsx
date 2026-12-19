@@ -155,3 +155,20 @@ it('an explicit owned return target survives child autofocus and returns through
   expect(screen.queryByRole('dialog')).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(target));
 });
+
+it('dims centered modals by default and leaves draggable panels without a backdrop', () => {
+  const { rerender } = render(
+    <Dialog open onClose={vi.fn()} ariaLabel='Settings'>
+      Settings
+    </Dialog>,
+  );
+  const modal = screen.getByRole('dialog');
+  expect(modal.classList.contains('bg-black/5')).toBe(true);
+  expect(modal.classList.contains('dark:bg-black/10')).toBe(true);
+  rerender(
+    <Dialog open onClose={vi.fn()} ariaLabel='Tools' anchor={{ x: 20, y: 20 }}>
+      Tools
+    </Dialog>,
+  );
+  expect(document.querySelector('[data-dialog-backdrop]')).toBeNull();
+});

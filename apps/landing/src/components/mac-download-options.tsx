@@ -142,7 +142,6 @@ export function MacDownloadOptions({
           onAuxClick={(event) => {
             if (event.button === 1) handleDownload(event, detected);
           }}
-          rel='noreferrer'
         >
           <AppleMark className='action-mark' />
           {downloadFor(detected)}
@@ -168,7 +167,6 @@ export function MacDownloadOptions({
               onAuxClick={(event) => {
                 if (event.button === 1) handleDownload(event, chip);
               }}
-              rel='noreferrer'
             >
               {downloadFor(chip)}
             </a>

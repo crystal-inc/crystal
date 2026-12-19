@@ -5,12 +5,13 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  readdir,
   rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parse as parseJsonc } from 'jsonc-parser';
 import { parse } from 'smol-toml';
 import {
@@ -20,10 +21,13 @@ import {
 import { parse as parseYaml } from 'yaml';
 import {
   configureLocalClients,
+  disconnectLocalClient,
+  followLocalClientAddresses,
   inspectLocalClients,
   localServerEntry,
 } from '../src/clientConfiguration';
-import { commandDirectories, installEvidence } from '../src/clientCatalog';
+import { commandDirectories } from '@repo/shared/node/command-directories';
+import { installEvidence } from '../src/clientCatalog';
 
 let profile: string;
 const CLI_CLIENTS: readonly McpSetupClient[] = [
@@ -44,6 +48,16 @@ beforeEach(async () => {
   vi.stubEnv('VIBE_HOME', join(profile, '.vibe'));
   vi.stubEnv('QWEN_HOME', join(profile, '.qwen'));
   vi.stubEnv('GROK_HOME', '');
+  for (const key of [
+    'AUTOHAND_CONFIG',
+    'AUTOHAND_HOME',
+    'DIMCODE_HOME',
+    'JUNIE_HOME',
+    'KIMCHI_CODING_AGENT_DIR',
+    'MINIMAX_DATA_DIR',
+    'SIGIT_CONFIG_DIR',
+  ])
+    vi.stubEnv(key, '');
   await mkdir(join(profile, '.codex'));
   await mkdir(join(profile, '.cursor'));
   await writeFile(join(profile, '.claude.json'), '{}');
@@ -146,6 +160,196 @@ test('adds Crystal only to the clients chosen', async () => {
   await expect(readFile(join(profile, '.cursor/mcp.json'))).rejects.toThrow();
 });
 
+test.each([
+  {
+    client: 'cursor',
+    file: '.cursor/mcp.json',
+    settings:
+      '{\n  // keep this\n  "mcpServers": {"other": {"url": "https://example.test/mcp"}}\n}\n',
+    parse: (text: string) => parseJsonc(text),
+  },
+  {
+    client: 'codex',
+    file: '.codex/config.toml',
+    settings:
+      '# keep this\n[mcp_servers.other]\nurl = "https://example.test/mcp"\n',
+    parse: (text: string) => parse(text),
+  },
+  {
+    client: 'vibe',
+    file: '.vibe/config.toml',
+    settings:
+      '# keep this\n[[mcp_servers]]\nname = "other"\nurl = "https://example.test/mcp"\n' +
+      '[[mcp_servers]]\nname = "other"\nurl = "https://another.example.test/mcp"\n',
+    parse: (text: string) => parse(text),
+  },
+  {
+    client: 'goose',
+    file: '.config/goose/config.yaml',
+    settings:
+      '# keep this\nextensions:\n  other:\n    uri: https://example.test/mcp\n',
+    parse: (text: string) => parseYaml(text),
+  },
+] as const)(
+  'disconnects only this Crystal installation from $client',
+  async ({ client, file, settings, parse: parseFile }) => {
+    const path = join(profile, file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, settings);
+    await present(client);
+    const otherBuild = 'crystal-dev-3211';
+    await add(otherBuild, [client], 'http://127.0.0.1:23597');
+    const before = parseFile(await readFile(path, 'utf8'));
+    expect(await add('crystal', [client])).toEqual([
+      { client, status: 'configured' },
+    ]);
+    // The recorded config can point to an older relay address.
+    await disconnectLocalClient(
+      entryFor('crystal', 'http://127.0.0.1:23598'),
+      connectionFor('crystal'),
+      client,
+    );
+    await add('crystal', 'existing');
+    const after = await readFile(path, 'utf8');
+    expect(parseFile(after)).toEqual(before);
+    expect(after).toContain('keep this');
+    await disconnectLocalClient(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      client,
+    );
+    expect(await readFile(path, 'utf8')).toBe(after);
+  },
+);
+
+test('disconnect refuses an unrelated server occupying this installation’s name', async () => {
+  const path = join(profile, '.cursor/mcp.json');
+  const config =
+    '{"mcpServers":{"crystal":{"url":"https://example.test/mcp"}}}';
+  await writeFile(path, config);
+  await expect(
+    disconnectLocalClient(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      'cursor',
+    ),
+  ).rejects.toThrow('MCP_CLIENT_CONFIGURATION_CONFLICT');
+  expect(await readFile(path, 'utf8')).toBe(config);
+});
+
+test.each([false, true])(
+  'disconnect preserves neighboring JSONC comments (trailing comma: %s)',
+  async (trailingComma) => {
+    const path = join(profile, '.cursor/mcp.json');
+    await writeFile(
+      path,
+      [
+        '{ "mcpServers": {',
+        '  "other": {"url":"https://example.test/mcp"}, // other server',
+        '  // Section note',
+        `  "crystal": {"url":"${ORIGIN}/mcp"}${trailingComma ? ',' : ''} // Final note`,
+        '} }',
+      ].join('\n'),
+    );
+    await disconnectLocalClient(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      'cursor',
+    );
+    const next = await readFile(path, 'utf8');
+    expect(parseJsonc(next, [], { allowTrailingComma: true })).toEqual({
+      mcpServers: { other: { url: 'https://example.test/mcp' } },
+    });
+    for (const comment of [
+      '// other server',
+      '// Section note',
+      '// Final note',
+    ])
+      expect(next).toContain(comment);
+  },
+);
+
+test.each([false, true])(
+  'preserves ambiguous TOML server names in either order (own entry first: %s)',
+  async (ownFirst) => {
+    const path = join(profile, '.vibe/config.toml');
+    await mkdir(dirname(path));
+    await present('vibe');
+    const entries = [
+      '[[mcp_servers]]\nname = "crystal"\nurl = "https://example.test/mcp"\n',
+      `[[mcp_servers]]\nname = "crystal"\nurl = "${ORIGIN}/mcp"\n`,
+    ];
+    const config = (ownFirst ? entries.reverse() : entries).join('');
+    await writeFile(path, config);
+    const inspected = await inspectLocalClients(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      places(),
+    );
+    expect(inspected.find(({ client }) => client === 'vibe')?.status).toBe(
+      'conflict',
+    );
+    await expect(
+      disconnectLocalClient(
+        entryFor('crystal'),
+        connectionFor('crystal'),
+        'vibe',
+      ),
+    ).rejects.toThrow('MCP_CLIENT_CONFIGURATION_CONFLICT');
+    expect(await add('crystal', ['vibe'])).toEqual([
+      { client: 'vibe', status: 'conflict' },
+    ]);
+    await add('crystal', 'existing', 'http://127.0.0.1:23590');
+    expect(await readFile(path, 'utf8')).toBe(config);
+  },
+);
+
+test('adding to a TOML file keeps an ambiguous stale registration elsewhere in the file', async () => {
+  const path = join(profile, '.vibe/config.toml');
+  await mkdir(dirname(path));
+  await present('vibe');
+  const config =
+    '[[mcp_servers]]\nname = "crystal-dev-3111"\nurl = "https://example.test/mcp"\n' +
+    '[[mcp_servers]]\nname = "crystal-dev-3111"\ncommand = "/removed/node"\n' +
+    'args = ["/removed/mcp.mjs", "--stdio", "--connection", "/removed/connection.json"]\n';
+  await writeFile(path, config);
+  expect(await add('crystal', ['vibe'])).toEqual([
+    { client: 'vibe', status: 'configured' },
+  ]);
+  const written = await readFile(path, 'utf8');
+  expect(written).toContain(config);
+  expect(written).toContain('name = "crystal"');
+});
+
+test('preserves repeated JSONC server keys even when both point to Crystal', async () => {
+  const path = join(profile, '.cursor/mcp.json');
+  const config =
+    '{"mcpServers": {\n' +
+    `  "crystal": {"url": "${ORIGIN}/mcp"},\n` +
+    '  "crystal": {"url": "http://127.0.0.1:23590/mcp"},\n' +
+    '}}\n';
+  await writeFile(path, config);
+  const results = await inspectLocalClients(
+    entryFor('crystal'),
+    connectionFor('crystal'),
+    places(),
+  );
+  expect(results.find(({ client }) => client === 'cursor')?.status).toBe(
+    'conflict',
+  );
+  expect(await add('crystal', ['cursor'])).toEqual([
+    { client: 'cursor', status: 'conflict' },
+  ]);
+  await expect(
+    disconnectLocalClient(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      'cursor',
+    ),
+  ).rejects.toThrow('MCP_CLIENT_CONFIGURATION_CONFLICT');
+  expect(await readFile(path, 'utf8')).toBe(config);
+});
+
 test('never overwrites a name that is not this Crystal', async () => {
   await writeFile(
     join(profile, '.cursor/mcp.json'),
@@ -199,6 +403,11 @@ test('every start moves an older stdio entry onto the address, and adds nothing 
     join(profile, '.codex/config.toml'),
     '[mcp_servers.crystal]\ncommand = "/old/node"\nargs = ["/old/mcp.mjs", "--stdio", "--connection", "/someone/else.json"]\n',
   );
+  await followLocalClientAddresses(
+    entryFor('crystal'),
+    connectionFor('crystal'),
+  );
+  expect((await claudeServers()).crystal).toEqual(legacy);
   expect(await add('crystal', 'existing')).toEqual([
     { client: 'claude-code', status: 'configured' },
   ]);
@@ -218,6 +427,56 @@ test('every start moves an older stdio entry onto the address, and adds nothing 
   expect(await add('crystal', 'existing', 'http://127.0.0.1:23600')).toEqual(
     [],
   );
+});
+
+test('startup restores a staged worker registration and keeps user settings', async () => {
+  const name = 'crystal-dev-3211';
+  const directory = join(support(), 'Claude');
+  const path = join(directory, 'claude_desktop_config.json');
+  const runtime = join(
+    support(),
+    'com.crystal.design/runtimes/node/26.13.1/aarch64/bin/node',
+  );
+  const script = '/tmp/crystal-mcp-worker-aBc123/mcp-worker.mjs';
+  const broken = {
+    command: runtime,
+    args: [script, '--stdio', '--connection', connectionFor(name)],
+    disabled: true,
+  };
+  await mkdir(directory, { recursive: true });
+  const seed = async (entry: typeof broken) =>
+    writeFile(
+      path,
+      JSON.stringify({
+        mcpServers: { [name]: entry, other: { command: 'untouched' } },
+      }),
+    );
+  for (const foreign of [
+    { ...broken, command: '/other/node' },
+    {
+      ...broken,
+      args: [script.replace('/tmp/', '/custom/'), ...broken.args.slice(1)],
+    },
+    { ...broken, args: [...broken.args, '--custom'] },
+    { ...broken, args: [...broken.args.slice(0, 3), connectionFor('crystal')] },
+    { ...broken, args: ['/tmp/other/mcp-worker.mjs', ...broken.args.slice(1)] },
+  ]) {
+    await seed(foreign);
+    expect(await add(name, 'existing')).toEqual([]);
+    expect((await readJson(path)).mcpServers[name]).toEqual(foreign);
+  }
+  await seed(broken);
+  expect(await add(name, 'existing')).toEqual([
+    { client: 'claude-desktop', status: 'configured' },
+  ]);
+  const { command, args } = entryFor(name);
+  expect(await readJson(path)).toEqual({
+    mcpServers: {
+      [name]: { command, args, disabled: true },
+      other: { command: 'untouched' },
+    },
+  });
+  expect(await add(name, 'existing')).toEqual([]);
 });
 
 test('gives Claude’s desktop app the bridge through the bundle launcher, and the rest the address', async () => {
@@ -277,6 +536,8 @@ test('gives Claude’s desktop app the bridge through the bundle launcher, and t
 test('inspection finds the installed apps, what each holds, and the apps that run on them', async () => {
   const applications = join(profile, 'Apps');
   await mkdir(join(applications, 'Conductor.app'), { recursive: true });
+  await mkdir(join(applications, 'Codex.app'), { recursive: true });
+  // An installed T3 Code bundle does not establish that it loads these settings.
   await mkdir(join(applications, 'T3 Code (Alpha).app'), { recursive: true });
   await mkdir(join(support(), 'Code/User'), { recursive: true });
   await present('vscode');
@@ -292,12 +553,12 @@ test('inspection finds the installed apps, what each holds, and the apps that ru
     'claude-code': {
       installed: true,
       status: 'absent',
-      via: ['Conductor', 'T3 Code'],
+      via: ['Conductor'],
     },
     codex: {
       installed: true,
       status: 'outdated',
-      via: ['Conductor', 'T3 Code'],
+      via: ['Codex app', 'Conductor'],
     },
     cursor: { installed: true, status: 'conflict', via: [] },
     vscode: { installed: true, status: 'failed', via: [] },
@@ -309,7 +570,7 @@ test('inspection finds the installed apps, what each holds, and the apps that ru
       connectionFor('crystal'),
       places(applications),
     ),
-  ).toEqual(
+  ).toMatchObject(
     MCP_SETUP_CLIENTS.map((client) => ({
       client,
       ...(client in found
@@ -608,7 +869,7 @@ test('adds itself to Muse Code, stating the settings schema and keeping the key 
 
 /**
  * Each client of the wider catalogue, at the user-level file and in the entry shape its own
- * documentation and CLI use (as maintained in rulesync's per-tool MCP targets).
+ * documentation and CLI use.
  */
 const CATALOGUE: readonly {
   client: McpSetupClient;
@@ -1093,4 +1354,258 @@ test('a CLI kept by a version manager without shims is still found', async () =>
   ].map((folder) => join(profile, folder));
   for (const folder of folders) await mkdir(folder, { recursive: true });
   expect(commandDirectories()).toEqual(expect.arrayContaining(folders));
+});
+
+const additionalClients = [
+  ['auggie', '.augment/settings.json', 'mcpServers.crystal', { type: 'http' }],
+  [
+    'autohand',
+    '.autohand/config.json',
+    'mcp.servers.0',
+    { name: 'crystal', transport: 'http' },
+  ],
+  [
+    'crow-cli',
+    '.agents/crow/config.yaml',
+    'mcpServers.crystal',
+    { transport: 'http' },
+  ],
+  ['dimcode', '.dimcode/v2/mcp.json', 'mcpServers.crystal', { type: 'http' }],
+  ['junie', '.junie/mcp/mcp.json', 'mcpServers.crystal', {}],
+  ['kimchi', '.config/kimchi/harness/mcp.json', 'mcpServers.crystal', {}],
+  ['minimax-code', '.minimax/mcp.json', 'mcpServers.crystal', { type: 'http' }],
+  [
+    'nova',
+    '.nova/config.json',
+    'mcpServers.crystal',
+    { type: 'http', scope: 'user' },
+  ],
+  [
+    'poolside',
+    '.config/poolside/settings.yaml',
+    'mcp_servers.crystal.transport',
+    { type: 'http' },
+  ],
+  ['qoder', '.qoder/settings.json', 'mcpServers.crystal', { type: 'http' }],
+  ['sigit', '.config/sigit/mcp.toml', 'server.0', { name: 'crystal' }],
+  ['stakpak', '.stakpak/mcp.toml', 'mcpServers.crystal', {}],
+] as const;
+
+test.each(additionalClients)(
+  'adds, finds, repairs and disconnects %s',
+  async (client, file, key, fields) => {
+    const path = join(profile, file);
+    await mkdir(dirname(path), { recursive: true });
+    await present(client);
+    if (client === 'crow-cli') await writeFile(path, 'defaults: true\n');
+    const readEntry = async () => {
+      const text = await readFile(path, 'utf8');
+      const config: unknown = file.endsWith('.yaml')
+        ? parseYaml(text)
+        : file.endsWith('.toml')
+          ? parse(text)
+          : JSON.parse(text);
+      return key
+        .split('.')
+        .reduce<unknown>(
+          (obj, field) => (obj as Record<string, unknown> | undefined)?.[field],
+          config,
+        );
+    };
+    expect(await add('crystal', [client])).toEqual([
+      { client, status: 'configured' },
+    ]);
+    expect(await readEntry()).toEqual({ ...fields, url: ORIGIN + '/mcp' });
+    expect(
+      (
+        await inspectLocalClients(
+          entryFor('crystal'),
+          connectionFor('crystal'),
+          places(),
+        )
+      ).find((item) => item.client === client)?.status,
+    ).toBe('configured');
+    expect(await add('crystal', 'existing')).toEqual([]);
+    const moved = 'http://127.0.0.1:23654';
+    expect(await add('crystal', 'existing', moved)).toEqual([
+      { client, status: 'configured' },
+    ]);
+    expect(await readEntry()).toEqual({ ...fields, url: moved + '/mcp' });
+    await disconnectLocalClient(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      client,
+    );
+    expect(await readEntry()).toBeUndefined();
+    expect(await add('crystal', 'existing')).toEqual([]);
+  },
+);
+
+test('keeps transport headers and protects other endpoints in a nested YAML transport', async () => {
+  const directory = join(profile, '.config/poolside');
+  const path = join(directory, 'settings.yaml');
+  await mkdir(directory, { recursive: true });
+  await present('poolside');
+  const config = (url: string) => ({
+    mcp_servers: {
+      crystal: {
+        transport: { type: 'http', url, headers: ['X-User: keep'] },
+        enabled_tools: ['look'],
+      },
+    },
+  });
+  await writeFile(path, JSON.stringify(config('https://example.org/mcp')));
+  expect(await add('crystal', ['poolside'])).toEqual([
+    { client: 'poolside', status: 'conflict' },
+  ]);
+  await expect(
+    disconnectLocalClient(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      'poolside',
+    ),
+  ).rejects.toThrow('CONFLICT');
+  await writeFile(path, JSON.stringify(config('http://127.0.0.1:23600/mcp')));
+  await add('crystal', 'existing');
+  expect(parseYaml(await readFile(path, 'utf8'))).toEqual(
+    config(ORIGIN + '/mcp'),
+  );
+  expect(await add('crystal', 'existing')).toEqual([]);
+});
+
+test.each([
+  [
+    'json',
+    '{"mcp":{"enabled":false,"servers":[{"name":"other","command":"keep"}]}}',
+  ],
+  [
+    'yaml',
+    'mcp:\n  enabled: false\n  servers:\n    - name: other\n      command: keep\n',
+  ],
+  [
+    'toml',
+    '[mcp]\nenabled = false\n[[mcp.servers]]\nname = "other"\ncommand = "keep"\n',
+  ],
+  ['toml', '[mcp]\nenabled = false\nservers = []\n'],
+] as const)(
+  'updates the chosen %s list by name and preserves disabled MCP and unrelated entries',
+  async (extension, source) => {
+    const directory = join(profile, '.autohand');
+    await mkdir(directory, { recursive: true });
+    const path = join(directory, 'config.' + extension);
+    await writeFile(path, source);
+    await present('autohand');
+    const read = async () => {
+      const text = await readFile(path, 'utf8');
+      return extension === 'toml' ? parse(text) : parseYaml(text);
+    };
+    const original = await read();
+    expect(await add('crystal', ['autohand'])).toEqual([
+      { client: 'autohand', status: 'configured' },
+    ]);
+    expect(await add('crystal', 'existing')).toEqual([]);
+    await disconnectLocalClient(
+      entryFor('crystal'),
+      connectionFor('crystal'),
+      'autohand',
+    );
+    expect(await read()).toEqual(original);
+    expect(await readdir(directory)).toEqual(['config.' + extension]);
+  },
+);
+
+test('refuses ambiguous Autohand files and lets Crow create its own initial configuration', async () => {
+  await present('autohand', 'crow-cli');
+  const dir = join(profile, '.autohand');
+  await mkdir(dir);
+  await writeFile(join(dir, 'config.toml'), '');
+  await writeFile(join(dir, 'config.json'), '{}');
+  expect(await add('crystal', ['autohand', 'crow-cli'])).toEqual([
+    { client: 'autohand', status: 'failed' },
+    { client: 'crow-cli', status: 'not-installed' },
+  ]);
+  await expect(
+    readFile(join(profile, '.agents/crow/config.yaml')),
+  ).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+test('respects legacy settings and a second user-level server file', async () => {
+  await present('nova', 'stakpak');
+  await mkdir(join(profile, '.compass'));
+  await mkdir(join(profile, '.stakpak'));
+  const other = join(profile, '.compass/.mcp.json');
+  await writeFile(
+    other,
+    JSON.stringify({
+      mcpServers: { crystal: { url: 'https://example.org/mcp' } },
+    }),
+  );
+  const path = join(profile, '.stakpak/mcp.json');
+  await writeFile(path, '{}');
+  expect(await add('crystal', ['nova', 'stakpak'])).toEqual([
+    { client: 'nova', status: 'conflict' },
+    { client: 'stakpak', status: 'configured' },
+  ]);
+  expect(await readJson(path)).toEqual({
+    mcpServers: { crystal: { url: ORIGIN + '/mcp' } },
+  });
+  await rm(other);
+  await add('crystal', ['nova']);
+  expect(await readJson(join(profile, '.compass/config.json'))).toMatchObject({
+    mcpServers: { crystal: { scope: 'user' } },
+  });
+});
+
+test('creates a missing named list inside a custom YAML profile', async () => {
+  const path = join(profile, 'profile.yml');
+  vi.stubEnv('AUTOHAND_CONFIG', path);
+  await writeFile(path, '# user profile\nmcp:\n  enabled: true\n');
+  await present('autohand');
+  expect(await add('crystal', ['autohand'])).toEqual([
+    { client: 'autohand', status: 'configured' },
+  ]);
+  const content = await readFile(path, 'utf8');
+  expect(content).toContain('# user profile');
+  expect(parseYaml(content)).toEqual({
+    mcp: {
+      enabled: true,
+      servers: [{ name: 'crystal', transport: 'http', url: ORIGIN + '/mcp' }],
+    },
+  });
+});
+
+test('manual examples use the actual client format without exposing any existing settings', async () => {
+  await mkdir(join(profile, '.config/goose'), { recursive: true });
+  await present('claude-desktop', 'windsurf', 'zed', 'goose');
+  await writeFile(
+    join(profile, '.claude.json'),
+    JSON.stringify({ mcpServers: { private: { token: 'keep-private' } } }),
+  );
+  const entry = entryFor('crystal');
+  const clients = await inspectLocalClients(
+    entry,
+    connectionFor('crystal'),
+    places(),
+  );
+  const snippet = (id: McpSetupClient) =>
+    clients.find(({ client }) => client === id)!.manual!.text;
+  expect(JSON.stringify(clients)).not.toContain('keep-private');
+  expect(JSON.parse(snippet('claude-desktop'))).toEqual({
+    mcpServers: { crystal: { command: entry.command, args: entry.args } },
+  });
+  expect(JSON.parse(snippet('windsurf'))).toEqual({
+    mcpServers: { crystal: { serverUrl: entry.url } },
+  });
+  expect(JSON.parse(snippet('zed'))).toHaveProperty(
+    'context_servers.crystal.url',
+    entry.url,
+  );
+  expect(parseYaml(snippet('goose'))).toHaveProperty(
+    'extensions.crystal.uri',
+    entry.url,
+  );
+  expect(parse(snippet('codex'))).toHaveProperty(
+    'mcp_servers.crystal.url',
+    entry.url,
+  );
 });

@@ -35,7 +35,7 @@ export function ContactPage({ locale }: { locale: Locale }): JSX.Element {
             aria-label={copy.xLabel}
             className='hero-secondary contact-pill inline-flex items-center justify-center rounded-full font-medium text-ink'
             href={landingCopy.xHref}
-            rel='noreferrer'
+            rel='noopener'
             target='_blank'
           >
             <XMark className='action-mark' />
@@ -50,7 +50,7 @@ export function ContactPage({ locale }: { locale: Locale }): JSX.Element {
         </span>
         <span>
           {copy.bug.label}{' '}
-          <a href={copy.bug.href} rel='noreferrer' target='_blank'>
+          <a href={copy.bug.href} rel='noopener' target='_blank'>
             {copy.bug.action}
           </a>
         </span>

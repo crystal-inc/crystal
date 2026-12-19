@@ -1,3 +1,5 @@
+import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
+import { AGENT_LIST_SCROLL } from '@/features/agent-apps/agentListScroll';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MCP_SETUP_CLIENTS,
@@ -5,17 +7,17 @@ import {
   type McpClientStatus,
   type McpSetupClient,
 } from '@repo/api-contracts/mcp-host/client-setup';
-import { AlertTriangle, Check } from '@repo/ui-kit/icons';
+import { Check } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { alsoIn, ClientMark, CLIENTS } from '@/features/agent-apps/agentApps';
 import {
-  alsoIn,
-  ClientMark,
-  CLIENTS,
-  isManualClient,
-} from '@/features/agent-apps/agentApps';
-import { ManualInstructions } from '@/features/agent-apps/ManualInstructionsPanel';
+  ManualInstructions,
+  MANUAL_SETUP_WIDTH,
+} from '@/features/agent-apps/ManualInstructionsPanel';
+import { mcpSetupProblem } from '@/features/agent-apps/mcpSetupProblem';
 import { useAgentApps } from '@/features/agent-apps/queries/useDeviceAgentSetup';
+import { ConnectionStatusIcon } from '@/shared/components/ConnectionStatusIcon';
 import type {
   DeviceSetupSession,
   OnboardingSessionValue,
@@ -99,18 +101,17 @@ export function McpSetupStep({
 
   if (phase === 'manual' && search.data)
     return (
-      <>
+      <div
+        className={cn(
+          MANUAL_SETUP_WIDTH,
+          'flex flex-col items-center gap-8 [--agent-setup-clearance:320px]',
+        )}
+      >
         <OnboardingStepHeader
           title='Add Crystal yourself'
           description='One line in Terminal, or the config entry for any other app.'
         />
-        <ManualInstructions
-          entry={search.data.entry}
-          initial={
-            found.map((status) => status.client).find(isManualClient) ??
-            'claude-code'
-          }
-        />
+        <ManualInstructions entry={search.data.entry} />
         <StepError error={error} />
         <div className='flex w-full flex-col gap-6'>
           <OnboardingPrimaryButton
@@ -126,7 +127,7 @@ export function McpSetupStep({
             onClick={() => setPhase(results ? 'added' : 'choose')}
           />
         </div>
-      </>
+      </div>
     );
 
   return (
@@ -280,18 +281,14 @@ function ClientList({
       // However many apps a Mac has, the step keeps its button in view: the list scrolls, and its
       // rows keep their height rather than shrinking to fit. The inset gives rows' shadows and
       // focus rings room inside the scroll box.
-      className='-m-1 flex max-h-[min(300px,40vh)] w-[calc(100%+8px)] flex-col gap-2 overflow-y-auto overscroll-contain p-1 *:shrink-0'
+      className={cn(
+        AGENT_LIST_SCROLL,
+        '-m-1 flex w-[calc(100%+8px)] flex-col gap-2 p-1 *:shrink-0',
+      )}
     >
       {children}
     </div>
   );
-}
-
-/** Why a found app cannot be ticked, in its row. */
-function unavailableDetail(status: McpClientStatus): string | null {
-  if (status.status === 'conflict') return 'Has another “crystal” server';
-  if (status.status === 'failed') return 'Couldn’t read its settings';
-  return null;
 }
 
 function ClientRow({
@@ -314,19 +311,23 @@ function ClientRow({
   readonly onToggle?: () => void;
 }) {
   const presentation = CLIENTS[client];
-  const blocked = status ? unavailableDetail(status) : null;
+  const blocked =
+    status && !selectable(status) ? mcpSetupProblem(status.status) : undefined;
+  const problem =
+    result && result !== 'pending'
+      ? mcpSetupProblem(result.status, 'add')
+      : blocked;
   // Apps that run on this one's settings (Conductor, T3 Code) get Crystal with it.
   const via = alsoIn(status?.via ?? []);
   const detail =
-    blocked ??
-    (status?.status === 'configured' && !result
+    status?.status === 'configured' && !result
       ? 'Already added'
-      : (via?.short ?? presentation.detail));
+      : (via?.short ?? presentation.detail);
   const style = { '--onboarding-mcp-index': index } as CSSProperties;
   const mark = (
     <span
       className={cn(
-        'flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--onboarding-chip)] text-[var(--onboarding-text)]',
+        'shrink-0 text-[var(--onboarding-text-secondary)]',
         scanning && 'opacity-50',
       )}
     >
@@ -347,7 +348,7 @@ function ClientRow({
     </span>
   );
   const rowClass =
-    'relative flex h-11 w-full items-center gap-3 rounded-[8px] bg-[var(--onboarding-surface)] px-2 text-left shadow-[var(--onboarding-shadow)]';
+    'relative flex h-11 w-full items-center gap-3 rounded-[8px] bg-[var(--onboarding-surface)] px-3 text-left shadow-[var(--onboarding-shadow)]';
   if (scanning)
     return (
       <div
@@ -360,58 +361,54 @@ function ClientRow({
       </div>
     );
   return (
-    <button
-      type='button'
-      role='checkbox'
-      aria-checked={ticked}
-      aria-label={`${presentation.name}, ${detail}`}
-      disabled={disabled || blocked !== null}
-      onClick={onToggle}
-      className={cn(
-        rowClass,
-        'outline-none focus-visible:shadow-[0_0_0_2px_var(--onboarding-focus)]',
-        !disabled && blocked === null && 'hover:bg-[var(--onboarding-hover)]',
-        blocked !== null && 'opacity-60',
-      )}
-    >
-      {mark}
-      {text}
-      <RowState ticked={ticked} result={result} blocked={blocked !== null} />
-    </button>
+    <div className='relative'>
+      <button
+        type='button'
+        role='checkbox'
+        aria-checked={ticked}
+        aria-label={`${presentation.name}, ${detail}`}
+        disabled={disabled || !!blocked}
+        onClick={onToggle}
+        className={cn(
+          rowClass,
+          'outline-none focus-visible:shadow-[0_0_0_2px_var(--onboarding-focus)]',
+          !disabled && !blocked && 'hover:bg-[var(--onboarding-hover)]',
+          blocked && 'opacity-60',
+          problem && 'pr-11',
+        )}
+      >
+        {mark}
+        {text}
+        {problem ? null : <RowState ticked={ticked} result={result} />}
+      </button>
+      {problem ? (
+        <ConnectionStatusIcon
+          label={`Setup needed for ${presentation.name}`}
+          detail={problem}
+          className='absolute top-1/2 right-3 -translate-y-1/2 text-[var(--onboarding-text-secondary)]'
+        />
+      ) : null}
+    </div>
   );
 }
 
 function RowState({
   ticked,
   result,
-  blocked,
 }: {
   readonly ticked: boolean;
   readonly result?: McpClientConfiguration | 'pending';
-  readonly blocked: boolean;
 }) {
   if (result === 'pending' && ticked)
+    return <LoadingSpinner aria-hidden='true' size={18} className='shrink-0' />;
+  if (result && result !== 'pending' && result.status === 'configured') {
     return (
-      <span
-        aria-hidden='true'
-        className='onboarding-mcp-spinner size-4 shrink-0 rounded-full border-2 border-[var(--onboarding-chip)] border-t-[var(--onboarding-text)]'
-      />
-    );
-  if (result && result !== 'pending') {
-    const added = result.status === 'configured';
-    return added ? (
       <span className='flex shrink-0 items-center gap-1 text-[12px] leading-4 font-medium text-[var(--onboarding-text-secondary)]'>
         <Check aria-hidden='true' className='size-3.5' />
         Added
       </span>
-    ) : (
-      <span className='flex shrink-0 items-center gap-1 text-[12px] leading-4 font-medium text-[var(--danger)]'>
-        <AlertTriangle aria-hidden='true' className='size-3.5' />
-        {result.status === 'conflict' ? 'Name taken' : 'Not added'}
-      </span>
     );
   }
-  if (blocked) return null;
   return (
     <span
       aria-hidden='true'

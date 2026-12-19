@@ -70,6 +70,28 @@ export function frameOpeningView(
 }
 
 /**
+ * The one rule for the camera a page is shown through: the one this device
+ * kept for it, or else its opening view ({@link frameOpeningView}). Returns the release of a framing still pending.
+ */
+export function showPageCamera(
+  ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
+  kept: ViewportState | undefined,
+  graph: () => SceneGraphLike | null,
+): () => void {
+  if (
+    kept &&
+    Number.isFinite(kept.x) &&
+    Number.isFinite(kept.y) &&
+    Number.isFinite(kept.scale) &&
+    kept.scale > 0
+  ) {
+    ports.viewport.getState().setViewport(kept);
+    return () => {};
+  }
+  return frameOpeningView(ports, graph);
+}
+
+/**
  * Move the canvas, animated, to {@link openingViewport} of the page it shows:
  * the first content on a page is framed as opening that page would frame it.
  * Nothing moves before the canvas is measured.

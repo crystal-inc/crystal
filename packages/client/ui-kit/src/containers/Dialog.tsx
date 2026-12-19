@@ -137,6 +137,9 @@ export function Dialog({
             style={backdropStyle}
             className={cn(
               'fixed inset-0 z-50 flex items-center justify-center',
+              'bg-black/5 dark:bg-black/10',
+              // Floating UI hides the previous modal or its portal when another opens.
+              'aria-hidden:bg-transparent [[aria-hidden=true]_&]:bg-transparent',
               backdropClassName,
             )}
             onPointerDown={(e) => {

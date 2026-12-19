@@ -143,6 +143,46 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
     expect(texts).not.toContain('Until found copy');
     expect(layerNamed(snap.layers, 'foundCard')).toBeUndefined();
   });
+
+  it('draws a text field as its frame and its text, never as pixels', async () => {
+    const page = await openPage(`<body style="margin:0">
+      <input id="email" type="email" placeholder="Email address" style="width:240px;height:40px;padding:0 12px;border:1px solid rgb(0,0,255);border-radius:8px;background:rgb(250,250,250);font:16px Arial;color:rgb(10,10,10)">
+      <input id="name" value="Ada Lovelace" style="width:240px;height:40px;font:16px Arial">
+      <input id="secret" type="password" value="hunter2" style="width:240px;height:40px;font:16px Arial">
+      <textarea id="note" style="width:240px;height:80px;font:14px Arial">Line one</textarea>
+      <style>#email::placeholder{color:rgb(150,150,150)}</style>
+      <input id="agree" type="checkbox">
+    </body>`);
+    const snap = await evaluateClosure(page, captureDomSnapshot, base);
+    const text = (chars: string) =>
+      snap.layers.find(
+        (l) => l.kind === 'text' && l.text?.characters === chars,
+      );
+    // no text field is a picture any more; a checkbox still is (the system draws it)
+    expect(
+      snap.layers.filter(
+        (l) => l.rasterReason === 'Form control imported as pixels',
+      ),
+    ).toHaveLength(1);
+    const placeholder = text('Email address');
+    expect(placeholder?.text?.color).toBe('rgb(150, 150, 150)');
+    expect(placeholder?.text?.fontSize).toBe(16);
+    // the text sits inside the field's padding, centred on its line
+    const frame = snap.layers.find(
+      (l) => l.kind !== 'text' && l.backgroundColor === 'rgb(250, 250, 250)',
+    );
+    expect(frame).toBeTruthy();
+    expect(frame!.kind).not.toBe('image');
+    expect(placeholder!.rect.x).toBeCloseTo(frame!.rect.x + 13, 0);
+    expect(placeholder!.rect.y + placeholder!.rect.height / 2).toBeCloseTo(
+      frame!.rect.y + frame!.rect.height / 2,
+      0,
+    );
+    expect(text('Ada Lovelace')?.text?.color).toBe('rgb(0, 0, 0)');
+    expect(text('•••••••')).toBeTruthy();
+    expect(text('hunter2')).toBeUndefined();
+    expect(text('Line one')).toBeTruthy();
+  });
 });
 
 const SVG_DOCUMENT = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">

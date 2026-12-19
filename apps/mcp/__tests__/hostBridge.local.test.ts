@@ -44,7 +44,7 @@ async function fixture(hostScope = scope) {
       call: (name, input, context) =>
         bridge.execution.execute(name, input, context),
     },
-    { origin: () => origin, credential: () => 'client-test-token' },
+    { credential: () => 'client-test-token' },
   );
   const http = createServer((req, res) => {
     const path = new URL(req.url!, origin).pathname;

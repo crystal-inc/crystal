@@ -1,22 +1,35 @@
-import { useState } from 'react';
+import { AGENT_LIST_SCROLL } from '@/features/agent-apps/agentListScroll';
+import { useRef, useState } from 'react';
 import type {
-  McpClientConfiguration,
   McpClientStatus,
   McpSetupClient,
 } from '@repo/api-contracts/mcp-host/client-setup';
-import { Check } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { cn } from '@repo/ui-kit/utils/cn';
+import { ExternalLink } from '@repo/ui-kit/icons';
+import { AppMark } from '@/shared/components/AppMark';
+import { MCP_CONNECTION_STATUS } from './components/mcpConnectionStatus';
 import {
   alsoIn,
   ClientMark,
   CLIENTS,
   isManualClient,
+  manualApp,
   POPULAR_CLIENTS,
 } from '@/features/agent-apps/agentApps';
-import { ManualInstructions } from '@/features/agent-apps/ManualInstructionsPanel';
+import {
+  ManualInstructions,
+  MANUAL_SETUP_WIDTH,
+  type ManualPanel,
+} from '@/features/agent-apps/ManualInstructionsPanel';
+import {
+  manualInstruction,
+  type ManualInstruction,
+} from '@/features/agent-apps/manualInstructions';
+import { externalAgentConnections } from '@/features/agent-apps/externalAgentConnections';
+import { mcpSetupProblem } from '@/features/agent-apps/mcpSetupProblem';
 import {
   useAgentApps,
+  useObservedAgentApps,
   useRefreshDeviceAgentSetup,
 } from '@/features/agent-apps/queries/useDeviceAgentSetup';
 import { getClientHost, type McpClientSetupHost } from '@/platform';
@@ -24,21 +37,14 @@ import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
-import { AppMark } from './components/AppMark';
+import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { AgentSettingsRow } from './components/AgentSettingsRow';
+import { AddAgentsButton } from './components/AddAgentsButton';
+import { AgentCatalogDialog } from './components/AgentCatalogDialog';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
 const TITLE = 'External MCP agents';
-
-/** How many apps stand in for the popular ones on a Mac that has none of them. */
-const LEADING_ROWS = 5;
-
-const PRIMARY_BUTTON_CLASS =
-  'flex h-8 shrink-0 items-center rounded-[8px] bg-[var(--dashboard-inverse)] px-3 text-[13px] font-medium leading-5 text-[var(--dashboard-on-inverse)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:opacity-40';
-
-/** An app Crystal can add itself to now: found, and holding no entry of Crystal's yet. */
-const addable = (status: McpClientStatus) =>
-  status.installed &&
-  (status.status === 'absent' || status.status === 'outdated');
+const ROW_CLASS = 'border-b border-[var(--dashboard-border-subtle)]';
 
 /** The found apps, the popular ones first in their own order, the rest in the catalogue's. */
 function ordered(found: readonly McpClientStatus[]) {
@@ -46,7 +52,11 @@ function ordered(found: readonly McpClientStatus[]) {
     const index = POPULAR_CLIENTS.indexOf(client);
     return index === -1 ? POPULAR_CLIENTS.length : index;
   };
-  return [...found].sort((a, b) => rank(a.client) - rank(b.client));
+  return [...found].sort(
+    (a, b) =>
+      rank(a.client) - rank(b.client) ||
+      CLIENTS[a.client].name.localeCompare(CLIENTS[b.client].name),
+  );
 }
 
 /**
@@ -82,226 +92,303 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
   });
-  const [showAll, setShowAll] = useState(false);
-  const [manual, setManual] = useState(false);
-  const [unticked, setUnticked] = useState<ReadonlySet<McpSetupClient>>(
-    () => new Set(),
+  const observed = useObservedAgentApps(setup);
+  const [browseIds, setBrowseIds] =
+    useState<ReadonlySet<McpSetupClient> | null>(null);
+  const manualButton = useRef<HTMLButtonElement>(null);
+  const browseButton = useRef<HTMLButtonElement>(null);
+  const [manual, setManual] = useState<{ panel: ManualPanel | null } | null>(
+    null,
   );
-  const [adding, setAdding] = useState(false);
-  const [results, setResults] = useState<readonly McpClientConfiguration[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<{
+    client: McpSetupClient;
+    action: 'add' | 'disconnect';
+  } | null>(null);
+  const [operationError, setOperationError] = useState<{
+    client: McpSetupClient;
+    detail: string;
+  } | null>(null);
 
-  const found = ordered(
-    (search.data?.clients ?? []).filter((client) => client.installed),
+  const found = ordered(search.data?.clients ?? []);
+  const { connections, available, unmanaged } = externalAgentConnections(
+    found,
+    observed.data ?? [],
   );
-  const popular = found.filter((client) =>
-    POPULAR_CLIENTS.includes(client.client),
-  );
-  const leading = popular.length > 0 ? popular : found.slice(0, LEADING_ROWS);
-  const rest = found.slice(leading.length);
-  const visible = showAll ? found : leading;
-  const ticked = found.filter(
-    (client) => addable(client) && !unticked.has(client.client),
-  );
-
-  const add = async () => {
-    setAdding(true);
-    setError(null);
+  const closeManual = () => {
+    setManual(null);
+    setBrowseIds(null);
+  };
+  const openManual = (panel: ManualPanel | null) => setManual({ panel });
+  const changeConnection = async (
+    client: McpSetupClient,
+    action: 'add' | 'disconnect',
+  ) => {
+    setPending({ client, action });
+    setOperationError(null);
+    let disconnected: McpSetupClient | undefined;
     try {
-      const answered = await setup.apply({
-        mode: 'automatic',
-        clients: ticked.map((client) => client.client),
-      });
-      setResults(answered);
-      await refreshDeviceSetup();
+      if (action === 'disconnect' && setup.disconnect) {
+        await setup.disconnect(client);
+        disconnected = client;
+      } else if (action === 'add') {
+        const results = await setup.apply({
+          mode: 'automatic',
+          clients: [client],
+        });
+        const status = results.find(
+          (result) => result.client === client,
+        )?.status;
+        const detail = mcpSetupProblem(status ?? 'failed', 'add');
+        if (detail) setOperationError({ client, detail });
+      }
     } catch {
-      setError('Couldn’t add Crystal. Please try again.');
+      setOperationError({
+        client,
+        detail:
+          action === 'disconnect'
+            ? `Couldn’t disconnect Crystal from ${CLIENTS[client].name}.`
+            : 'Couldn’t add Crystal. Please try again.',
+      });
     } finally {
-      setAdding(false);
+      await refreshDeviceSetup(disconnected);
+      setPending(null);
     }
   };
 
+  const renderRow = (app: McpClientStatus) => {
+    const { client, manual } = app;
+    const instruction: ManualInstruction | undefined =
+      isManualClient(client) && search.data
+        ? manualInstruction(client, search.data.entry)
+        : manual && { kind: 'file', ...manual };
+    return (
+      <AppRow
+        key={app.client}
+        app={app}
+        issue={
+          operationError?.client === app.client
+            ? operationError.detail
+            : undefined
+        }
+        pending={pending?.client === app.client ? pending.action : undefined}
+        disabled={pending !== null}
+        onAdd={() => void changeConnection(app.client, 'add')}
+        onDisconnect={
+          setup.disconnect &&
+          (app.status === 'configured' || app.status === 'outdated')
+            ? () => void changeConnection(app.client, 'disconnect')
+            : undefined
+        }
+        onManual={
+          instruction ? () => openManual({ client, instruction }) : undefined
+        }
+        onRefresh={() => {
+          if (operationError?.client === app.client) setOperationError(null);
+          void refreshDeviceSetup();
+        }}
+      />
+    );
+  };
+  const inspectionNotice = search.isError ? (
+    <InlineNotice
+      appearance='surface'
+      severity='error'
+      action={{ label: 'Try again', onClick: () => refreshDeviceSetup() }}
+    >
+      Couldn’t look for agent apps on this Mac.
+    </InlineNotice>
+  ) : null;
+
   return (
     <SettingsSubsection title={TITLE}>
-      {search.isError && !search.data ? (
-        <InlineNotice
-          appearance='surface'
-          severity='error'
-          action={{ label: 'Try again', onClick: () => search.refetch() }}
-        >
-          Couldn’t look for agent apps on this Mac.
-        </InlineNotice>
-      ) : null}
+      {!browseIds ? inspectionNotice : null}
       <SettingsGroup>
-        {!search.data ? (
+        {!search.data && unmanaged.length === 0 ? (
           <p
             aria-live='polite'
             className='border-b border-[var(--dashboard-border-subtle)] py-4 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
           >
             {search.isError ? 'No apps to show.' : 'Looking for agent apps…'}
           </p>
-        ) : found.length === 0 ? (
-          <p className='border-b border-[var(--dashboard-border-subtle)] py-4 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-            No agent apps on this Mac yet. Install one, like Claude Code or
-            Codex, or add Crystal to any app by hand.
-          </p>
         ) : (
           <div role='group' aria-label='Agent apps on this Mac'>
-            {visible.map((status) => (
-              <AppRow
-                key={status.client}
-                status={status}
-                ticked={ticked.some(
-                  (client) => client.client === status.client,
-                )}
-                result={results.find(
-                  (result) => result.client === status.client,
-                )}
-                disabled={adding}
-                onToggle={() =>
-                  setUnticked((current) => {
-                    const next = new Set(current);
-                    if (!next.delete(status.client)) next.add(status.client);
-                    return next;
-                  })
-                }
-              />
-            ))}
-            {rest.length > 0 ? (
-              <button
-                type='button'
-                aria-expanded={showAll}
-                onClick={() => setShowAll((current) => !current)}
-                className='flex h-11 w-full items-center border-b border-[var(--dashboard-border-subtle)] text-left text-[12px] font-medium leading-4 text-[var(--dashboard-text-secondary)] hover:text-[var(--dashboard-text)] focus-visible:outline-none focus-visible:underline'
-              >
-                {showAll
-                  ? 'Show fewer apps'
-                  : `Show ${rest.length} more ${rest.length === 1 ? 'app' : 'apps'}`}
-              </button>
+            {search.data &&
+            connections.length === 0 &&
+            available.length === 0 &&
+            unmanaged.length === 0 ? (
+              <p className='border-b border-[var(--dashboard-border-subtle)] py-4 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+                No agent apps on this Mac yet. Install one, like Claude Code or
+                Codex, or add Crystal to any app by hand.
+              </p>
+            ) : null}
+            <div className={AGENT_LIST_SCROLL}>
+              {connections
+                .filter(({ client }) => !browseIds?.has(client))
+                .map(renderRow)}
+              {unmanaged.map(({ name, title, description }) => (
+                <div key={name} className={ROW_CLASS}>
+                  <AgentSettingsRow
+                    mark={
+                      <AppMark>
+                        <ExternalLink />
+                      </AppMark>
+                    }
+                    name={title ?? name}
+                    description={description}
+                  />
+                </div>
+              ))}
+            </div>
+            {search.data ? (
+              <div className='flex flex-wrap items-center justify-between gap-x-3 py-1'>
+                <AddAgentsButton
+                  ref={browseButton}
+                  label='Add external agents'
+                  onClick={() =>
+                    setBrowseIds(new Set(available.map(({ client }) => client)))
+                  }
+                />
+                <button
+                  type='button'
+                  ref={manualButton}
+                  aria-haspopup='dialog'
+                  className={SURFACE_BUTTON_CLASS}
+                  style={SURFACE_BUTTON_STYLE}
+                  onClick={() => openManual(null)}
+                >
+                  Set up manually
+                </button>
+              </div>
             ) : null}
           </div>
         )}
-        <div className='flex flex-wrap items-center gap-3 py-4'>
-          <button
-            type='button'
-            className={PRIMARY_BUTTON_CLASS}
-            disabled={!search.data || ticked.length === 0 || adding}
-            onClick={add}
-          >
-            {adding
-              ? 'Adding…'
-              : ticked.length > 0
-                ? `Add to ${ticked.length} ${ticked.length === 1 ? 'app' : 'apps'}`
-                : 'Add automatically'}
-          </button>
-          <button
-            type='button'
-            aria-expanded={manual}
-            disabled={!search.data}
-            className={SURFACE_BUTTON_CLASS}
-            style={SURFACE_BUTTON_STYLE}
-            onClick={() => setManual((current) => !current)}
-          >
-            {manual ? 'Hide instructions' : 'Set up manually'}
-          </button>
-          {error ? (
-            <p
-              role='alert'
-              className='text-[12px] leading-4 text-[var(--dashboard-danger)]'
-            >
-              {error}
-            </p>
-          ) : null}
-        </div>
-        {manual && search.data ? (
-          <div className='agent-setup-dashboard pb-5'>
-            <ManualInstructions
-              entry={search.data.entry}
-              initial={
-                found.map((status) => status.client).find(isManualClient) ??
-                'claude-code'
-              }
-            />
-          </div>
-        ) : null}
       </SettingsGroup>
+      {browseIds ? (
+        <AgentCatalogDialog
+          open={!manual}
+          title='Add external agents'
+          notice={inspectionNotice}
+          agents={found
+            .filter(({ client }) => browseIds.has(client))
+            .map((app) => ({
+              name: CLIENTS[app.client].name,
+              description: CLIENTS[app.client].detail,
+              row: renderRow(app),
+            }))}
+          footer={
+            <AgentSettingsRow
+              mark={<ClientMark client='other' />}
+              name={manualApp('other').name}
+              description='Configure Crystal in your app'
+              action={{
+                label: 'Set up manually',
+                onClick: () => {
+                  if (search.data)
+                    openManual({
+                      client: 'other',
+                      instruction: manualInstruction(
+                        'other',
+                        search.data.entry,
+                      ),
+                    });
+                },
+              }}
+            />
+          }
+          onClose={() => setBrowseIds(null)}
+          returnFocus={browseButton}
+        />
+      ) : null}
+      {manual && search.data ? (
+        <Dialog
+          open
+          closeOnOutsideClick
+          surface='bare'
+          ariaLabel='Set up manually'
+          className={`dashboard-surface agent-setup-dashboard ${manual.panel ? 'w-[400px] max-w-[calc(100vw-32px)]' : MANUAL_SETUP_WIDTH}`}
+          onClose={closeManual}
+          returnFocus={browseIds ? browseButton : manualButton}
+        >
+          <ManualInstructions
+            entry={search.data.entry}
+            panel={manual.panel}
+            onBack={browseIds ? () => setManual(null) : undefined}
+            onClose={closeManual}
+          />
+        </Dialog>
+      ) : null}
     </SettingsSubsection>
   );
 }
 
-/** What a row says on its right: the answer to the last add, Crystal already there, or a tick. */
 function AppRow({
-  status,
-  ticked,
-  result,
+  app,
+  issue,
+  pending,
   disabled,
-  onToggle,
+  onAdd,
+  onDisconnect,
+  onManual,
+  onRefresh,
 }: {
-  readonly status: McpClientStatus;
-  readonly ticked: boolean;
-  readonly result?: McpClientConfiguration;
+  readonly app: McpClientStatus;
+  readonly issue?: string;
+  readonly pending?: 'add' | 'disconnect';
   readonly disabled: boolean;
-  readonly onToggle: () => void;
+  readonly onAdd: () => void;
+  readonly onDisconnect?: () => void;
+  readonly onManual?: () => void;
+  readonly onRefresh: () => void;
 }) {
-  const presentation = CLIENTS[status.client];
-  const added =
-    result?.status === 'configured' || status.status === 'configured';
-  const failed = result !== undefined && result.status !== 'configured';
-  const blocked =
-    status.status === 'conflict'
-      ? 'Has another “crystal” server'
-      : status.status === 'failed'
-        ? 'Couldn’t read its settings'
-        : null;
-  // Apps that run on this one's settings (Conductor, T3 Code) get Crystal with it.
-  const via = alsoIn(status.via ?? []);
-  const detail = blocked ?? via?.short ?? presentation.detail;
-  const canTick = addable(status) && !added;
+  const presentation = CLIENTS[app.client];
+  const { status } = app;
+  const canAdd =
+    app.installed && (status === 'absent' || status === 'outdated');
+  const problem = issue ?? mcpSetupProblem(status);
+  // Show apps known to share this client's settings.
+  const via = alsoIn(app.via ?? []);
+  const detail = via?.short ?? presentation.detail;
+  const refresh = { label: 'Refresh status', onSelect: onRefresh };
+  const statusMark =
+    pending === 'disconnect'
+      ? MCP_CONNECTION_STATUS.disconnecting
+      : pending === 'add'
+        ? MCP_CONNECTION_STATUS.adding
+        : problem
+          ? { ...MCP_CONNECTION_STATUS.setupNeeded, detail: problem }
+          : status === 'configured'
+            ? MCP_CONNECTION_STATUS.installed
+            : undefined;
   return (
-    <div className='flex h-14 items-center gap-3 border-b border-[var(--dashboard-border-subtle)]'>
-      <AppMark>
-        <ClientMark client={status.client} />
-      </AppMark>
-      <div className='flex min-w-0 flex-1 flex-col'>
-        <span className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
-          {presentation.name}
-        </span>
-        <span
-          title={blocked ? undefined : via?.full}
-          className='truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
-        >
-          {detail}
-        </span>
-      </div>
-      {added ? (
-        <span className='flex h-[22px] items-center gap-1 rounded-full bg-[var(--dashboard-success-bg)] px-2 text-[11px] font-medium leading-4 text-[var(--dashboard-success)]'>
-          <Check aria-hidden='true' className='size-3' />
-          Added
-        </span>
-      ) : failed ? (
-        <span className='text-[12px] leading-4 font-medium text-[var(--dashboard-danger)]'>
-          {result.status === 'conflict' ? 'Name taken' : 'Not added'}
-        </span>
-      ) : canTick ? (
-        <button
-          type='button'
-          role='checkbox'
-          aria-checked={ticked}
-          aria-label={`Add to ${presentation.name}`}
-          disabled={disabled}
-          onClick={onToggle}
-          className={cn(
-            'flex size-[18px] shrink-0 items-center justify-center rounded-[5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
-            ticked
-              ? 'bg-[var(--dashboard-inverse)] text-[var(--dashboard-on-inverse)]'
-              : 'shadow-[inset_0_0_0_1.5px_var(--dashboard-border-strong,rgb(0_0_0/0.2))]',
-          )}
-        >
-          {ticked ? (
-            <Check aria-hidden='true' className='size-3' strokeWidth={2.5} />
-          ) : null}
-        </button>
-      ) : null}
+    <div className={ROW_CLASS}>
+      <AgentSettingsRow
+        mark={<ClientMark client={app.client} />}
+        name={presentation.name}
+        description={<span title={via?.full}>{detail}</span>}
+        action={
+          canAdd && !pending
+            ? {
+                label: app.status === 'outdated' ? 'Update' : 'Add',
+                accessibleLabel: `${app.status === 'outdated' ? 'Update' : 'Add'} for ${presentation.name}`,
+                disabled,
+                onClick: onAdd,
+              }
+            : undefined
+        }
+        connection={{
+          status: statusMark,
+          menuActions: [
+            ...(status === 'configured' || !onManual
+              ? []
+              : [{ label: 'Set up manually', onSelect: onManual }]),
+            refresh,
+            ...(onDisconnect
+              ? [{ label: 'Disconnect', onSelect: onDisconnect }]
+              : []),
+          ],
+          menuDisabled: disabled,
+        }}
+      />
     </div>
   );
 }

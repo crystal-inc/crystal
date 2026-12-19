@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceTesting } from '../../src/testing';
+import { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import { finalizeSourceImport } from '../../src/operations';
+import { beginPlaceholderImport } from '../../src/import/placeholderImport';
+import { findDocumentFont } from '../../src/resources/findDocumentFont';
 import { convertWebLayersToSourceIR } from '../../src/web-import/convertToSourceIR';
 import { computeImageHash } from '@repo/shared';
 import {
@@ -155,79 +158,172 @@ it('reports each broken image on its own node and still stages a later valid ima
   expect([...ir.assets]).toEqual([[hash, bytes]]);
 });
 
-it('preserves exact source fonts and editable text through workspace finalization', async () => {
-  const bytes = new Uint8Array([0, 1, 0, 0, 7, 9]);
-  const sourceFamily = 'Custom Source Sans';
-  const tree = {
-    root: {
-      kind: 'frame',
-      name: 'Page',
-      rect: { x: 0, y: 0, width: 400, height: 300 },
-      opacity: 1,
-      fills: [],
-      cornerRadius: 0,
-      children: [
-        {
-          kind: 'text',
-          name: 'Editable heading',
-          rect: { x: 20, y: 20, width: 300, height: 40 },
-          opacity: 1,
-          fills: [],
-          cornerRadius: 0,
-          text: {
-            characters: 'Editable heading',
-            fontFamily: sourceFamily,
-            fontSize: 32,
-            color: { r: 0, g: 0, b: 0, a: 1 },
+it.each(['atomic', 'placeholder'] as const)(
+  'shares exact font bodies and retains tuple selectors through %s import',
+  async (landing) => {
+    const bytes = new Uint8Array([0, 1, 0, 0, 7, 9]);
+    const italicBytes = new Uint8Array([0, 1, 0, 0, 7, 10]);
+    const sourceFamily = 'Custom Source Sans';
+    const tree = {
+      root: {
+        kind: 'frame',
+        name: 'Page',
+        rect: { x: 0, y: 0, width: 400, height: 300 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        children: [
+          {
+            kind: 'text',
+            name: 'Editable heading',
+            rect: { x: 20, y: 20, width: 300, height: 40 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            text: {
+              characters: 'Editable heading',
+              fontFamily: sourceFamily,
+              fontSize: 32,
+              fontWeight: 700,
+              color: { r: 0, g: 0, b: 0, a: 1 },
+            },
           },
+        ],
+      },
+      assets: [],
+      fonts: [
+        {
+          family: sourceFamily,
+          weight: 400,
+          italic: false,
+          dataUrl: 'data:font/ttf;base64,AAEAAAcJ',
+        },
+        {
+          family: sourceFamily,
+          weight: 700,
+          italic: false,
+          dataUrl: 'data:font/ttf;base64,AAEAAAcJ',
+        },
+        {
+          family: sourceFamily,
+          weight: 700,
+          italic: true,
+          dataUrl: 'data:font/ttf;base64,AAEAAAcK',
         },
       ],
-    },
-    assets: [],
-    fonts: [
-      {
-        family: sourceFamily,
+    } satisfies WebImportLayerTree & {
+      fonts: {
+        family: string;
+        weight: number;
+        italic: boolean;
+        dataUrl: string;
+      }[];
+    };
+    const ir = await convertWebLayersToSourceIR(tree, {
+      resolveFontFamily: () => 'Inter',
+    });
+    const [regular, bold, italic] = ir.fonts!;
+    expect(ir.fonts?.map((font) => font.id)).toEqual(
+      ['400:0', '700:0', '700:1'].map(
+        (tuple) =>
+          `web-font:d402e7a0e58ef7eb1354f333d481dc856b5ae81612cd4216d9990254b5668077:${tuple}`,
+      ),
+    );
+    expect(regular!.bytes).toBe(bold!.bytes);
+    expect(regular!.bodyDigest).toBe(bold!.bodyDigest);
+    expect(italic!.bodyDigest).not.toBe(regular!.bodyDigest);
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `web-source-font-bridge-${landing}`,
+    });
+    try {
+      const page = doc.getUserPages()[0]!;
+      const legacy = {
+        id: 'legacy-face',
+        family: 'Legacy',
         weight: 400,
         italic: false,
-        dataUrl: 'data:font/ttf;base64,AAEAAAcJ',
-      },
-    ],
-  } satisfies WebImportLayerTree & {
-    fonts: {
-      family: string;
-      weight: number;
-      italic: boolean;
-      dataUrl: string;
-    }[];
-  };
-  const ir = await convertWebLayersToSourceIR(tree, {
-    resolveFontFamily: () => 'Inter',
-  });
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'web-source-font-bridge',
-  });
-  try {
-    await finalizeSourceImport(doc, ir, { label: 'Import editable page' });
-    const fonts = doc.getFonts();
-    expect(fonts).toHaveLength(1);
-    expect(fonts[0]!.bytes).toEqual(bytes);
-    expect(fonts[0]!.family).toContain(sourceFamily);
-    expect(fonts[0]!.family).not.toBe('Inter');
-    const text = ir.pages[0]!.nodes.find((node) => node.type === 'text');
-    expect(text).toBeDefined();
-    expect(JSON.stringify(text!.components.text!.doc.toJSON())).toContain(
-      fonts[0]!.family,
-    );
-    expect(JSON.stringify(text!.components.text!.doc.toJSON())).toContain(
-      'Editable heading',
-    );
-    expect(ir.pages[0]!.nodes.some((node) => node.type === 'image')).toBe(
-      false,
-    );
-  } finally {
-    doc.destroy();
-  }
-});
+        bytes,
+      };
+      doc.addFont(legacy);
+      const slices = { budgetMs: 0, yield: async () => {} };
+      if (landing === 'placeholder') {
+        const createJob = () =>
+          beginPlaceholderImport(doc, {
+            pageId: page.id,
+            label: 'Import editable page',
+            frame: { x: 0, y: 0, width: 400, height: 300, name: 'Page' },
+          });
+        const cancelled = await createJob();
+        await cancelled.place(ir, slices);
+        cancelled.cancel();
+        expect(doc.undo.history.undoDepth).toBe(0);
+
+        const job = await createJob();
+        await job.place(ir, slices);
+        await job.write(slices, { hidden: true });
+        expect(job.reveal()).not.toBeNull();
+      } else {
+        await finalizeSourceImport(doc, ir, { label: 'Import editable page' });
+      }
+      const fonts = doc.getFonts();
+      expect(fonts).toHaveLength(4);
+      expect(doc.getFont(legacy.id)).toEqual(legacy);
+      const family = regular!.family;
+      expect(family).toContain(sourceFamily);
+      expect(family).not.toBe('Inter');
+      expect(findDocumentFont(fonts, family, 400, false)).toMatchObject({
+        id: regular!.id,
+        bytes,
+      });
+      expect(findDocumentFont(fonts, family, 700, false)).toMatchObject({
+        id: bold!.id,
+        bytes,
+      });
+      expect(findDocumentFont(fonts, family, 700, true)).toMatchObject({
+        id: italic!.id,
+        bytes: italicBytes,
+      });
+      const bodies = doc.ydoc.getMap<Uint8Array>('fontBodies');
+      expect([...bodies.keys()].sort()).toEqual(
+        [
+          `font-id:${legacy.id}`,
+          regular!.bodyDigest!,
+          italic!.bodyDigest!,
+        ].sort(),
+      );
+      const textId = ir.pages[0]!.nodes.find(
+        (node) => node.type === 'text',
+      )!.id;
+      const text = page.sceneGraph.getNode(textId);
+      expect(text).toBeDefined();
+      expect(JSON.stringify(text!.components.text!.doc.toJSON())).toContain(
+        family,
+      );
+      expect(JSON.stringify(text!.components.text!.doc.toJSON())).toContain(
+        'Editable heading',
+      );
+      expect(ir.pages[0]!.nodes.some((node) => node.type === 'image')).toBe(
+        false,
+      );
+      await doc.undo.undoAsync();
+      expect(page.sceneGraph.getNode(textId)).toBeUndefined();
+      expect(bodies.size).toBe(3);
+      await doc.undo.redoAsync();
+      expect(page.sceneGraph.getNode(textId)).toBeDefined();
+      const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
+        doc.captureSnapshot(),
+      );
+      try {
+        expect(reopened.getFonts()).toEqual(fonts);
+        expect(reopened.ydoc.getMap('fontBodies').size).toBe(3);
+      } finally {
+        await reopened.destroy();
+      }
+    } finally {
+      await doc.destroy();
+    }
+  },
+);
 
 it('positions measured text at its CSS line box without applying line leading twice', async () => {
   const tree: WebImportLayerTree = {

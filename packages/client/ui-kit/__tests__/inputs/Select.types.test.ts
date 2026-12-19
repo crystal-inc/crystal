@@ -6,11 +6,24 @@
  * Typecheck-only (no runtime blocks): see `.oneagent/rules/testing-conventions.md`.
  */
 import { describe, it, expectTypeOf } from 'vitest';
-import type { SelectNode, SelectProps } from '../../src/inputs/Select';
+import type { ReactNode } from 'react';
+import type {
+  SelectNode,
+  SelectOption,
+  SelectProps,
+} from '../../src/inputs/Select';
 
 const OPTIONS: SelectNode[] = [{ value: 'a', label: 'A' }];
 
 describe('SelectProps', () => {
+  it('accepts a trigger variant and optional option icon and accent', () => {
+    expectTypeOf<SelectProps['trigger']>().toEqualTypeOf<
+      'label' | 'icon' | undefined
+    >();
+    expectTypeOf<SelectOption['icon']>().toEqualTypeOf<ReactNode>();
+    expectTypeOf<SelectOption['accent']>().toEqualTypeOf<string | undefined>();
+  });
+
   it('accepts the single-value mode on its own', () => {
     const single: SelectProps = {
       options: OPTIONS,

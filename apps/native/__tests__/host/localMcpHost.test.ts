@@ -91,6 +91,9 @@ it('reads the device choice without the relay and starts the relay to look at ag
     local_mcp_apply_setup: {
       clients: [{ client: 'codex', status: 'configured' }],
     },
+    local_mcp_observed_clients: {
+      observedClients: [{ name: 'custom' }],
+    },
   };
   const invoke = vi.fn(async (command: string) => {
     calls.push(command);
@@ -110,6 +113,20 @@ it('reads the device choice without the relay and starts the relay to look at ag
   expect((await setup.inspect()).clients).toHaveLength(1);
   expect(calls.slice(1)).toEqual(['start', 'local_mcp_inspect_clients']);
   calls.length = 0;
+  expect(await setup.observedClients!()).toEqual([{ name: 'custom' }]);
+  expect(calls).toEqual(['local_mcp_observed_clients']);
+  calls.length = 0;
+  invoke.mockImplementationOnce(async (command) => {
+    calls.push(command);
+    throw new Error('borrowed relay stopped');
+  });
+  expect(await setup.observedClients!()).toEqual([{ name: 'custom' }]);
+  expect(calls).toEqual([
+    'local_mcp_observed_clients',
+    'start',
+    'local_mcp_observed_clients',
+  ]);
+  calls.length = 0;
   expect(await setup.apply({ mode: 'automatic', clients: ['codex'] })).toEqual([
     { client: 'codex', status: 'configured' },
   ]);
@@ -122,6 +139,12 @@ it('reads the device choice without the relay and starts the relay to look at ag
   await setup.apply({ mode: 'later' });
   // Recording "later" needs no relay.
   expect(calls).toEqual(['local_mcp_apply_setup']);
+  calls.length = 0;
+  await setup.disconnect!('codex');
+  expect(calls).toEqual(['start', 'local_mcp_disconnect_client']);
+  expect(invoke).toHaveBeenLastCalledWith('local_mcp_disconnect_client', {
+    client: 'codex',
+  });
   replies.local_mcp_setup_state = {
     offered: true,
     choice: { mode: 'automatic', clients: ['unknown'] },
