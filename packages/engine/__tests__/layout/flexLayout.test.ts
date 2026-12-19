@@ -358,9 +358,9 @@ describe('current Flex contract', () => {
       ]),
     ).toMatchObject({
       direction: 'horizontal',
-      distribution: { mode: 'packed', gap: 20 },
+      distribution: { mode: 'between', gap: 20 },
       padding: { top: 0, right: 0, bottom: 0, left: 0 },
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
     });
   });
 
@@ -458,6 +458,44 @@ describe('current Flex contract', () => {
       ['first', { x: 6, y: 4, width: 10, height: 12 }],
       ['second', { x: 24, y: 4, width: 20, height: 14 }],
     ]);
+  });
+
+  it('keeps a row with inferred uneven gaps intact until it is really narrowed, then centers each line', () => {
+    const authored = basicState();
+    const boxes = [10, 80, 150, 221].map((x) => ({
+      x,
+      y: 10,
+      width: 60,
+      height: 40,
+    }));
+    const geometry = { x: 0, y: 0, width: 291, height: 120 };
+    const layout = inferCurrentLayoutFromBounds(boxes, geometry);
+    expect(layout.distribution.gap).toBeCloseTo(10.33333333);
+    authored.container = {
+      ...layout,
+      geometry,
+      wrap: true,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      alignment: { horizontal: 'center', vertical: 'center' },
+      counterAxis: { mode: 'auto', gap: 12 },
+    };
+    authored.items = boxes.map((box, index) => ({
+      id: String(index),
+      geometry: box,
+      participation: 'flow' as const,
+      sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+    }));
+    const solve = () => [
+      ...resolveFlexLayout(
+        canonicalizeFlexState(authored).state,
+      ).items.values(),
+    ];
+    expect(solve().map((item) => item.y)).toEqual([40, 40, 40, 40]);
+    geometry.width = 290;
+    expect(solve().map((item) => item.y)).toEqual([14, 14, 14, 66]);
+    expect(solve()[3]?.x).toBe(115);
+    geometry.width = 291;
+    expect(solve().map((item) => item.y)).toEqual([40, 40, 40, 40]);
   });
 
   it('forms stable horizontal lines at exact-fit and oversized boundaries', () => {
@@ -642,6 +680,55 @@ describe('current Flex contract', () => {
       { itemCount: 1, flexibleItemCount: 1, allocationPasses: 1 },
     ]);
   });
+
+  it.each([
+    ['start', 'start', 10, 10, 10, 60],
+    ['center', 'start', 50, 10, 10, 60],
+    ['end', 'start', 90, 10, 10, 60],
+    ['start', 'center', 10, 40, 50, 90],
+    ['center', 'center', 50, 40, 50, 90],
+    ['end', 'center', 90, 40, 50, 90],
+    ['start', 'end', 10, 70, 90, 120],
+    ['center', 'end', 50, 70, 90, 120],
+    ['end', 'end', 90, 70, 90, 120],
+  ] as const)(
+    'aligns the short final row and mixed heights at %s / %s',
+    (horizontal, vertical, lastX, firstY, secondY, lastY) => {
+      const authored = basicState();
+      authored.container = {
+        ...authored.container,
+        geometry: { x: 0, y: 0, width: 160, height: 160 },
+        alignment: { horizontal, vertical },
+        wrap: true,
+        padding: { left: 10, right: 10, top: 10, bottom: 10 },
+        distribution: { mode: 'packed', gap: 20 },
+        counterAxis: { mode: 'auto', gap: 10 },
+      };
+      authored.items = [40, 20, 30].map((height, index) => ({
+        id: String(index),
+        geometry: { x: 0, y: 0, width: 60, height },
+        participation: 'flow' as const,
+        sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+      }));
+      const positions = () =>
+        [
+          ...resolveFlexLayout(
+            canonicalizeFlexState(authored).state,
+          ).items.values(),
+        ].map(({ x, y }) => [x, y]);
+      expect(positions()).toEqual([
+        [10, firstY],
+        [90, secondY],
+        [lastX, lastY],
+      ]);
+      authored.container.counterAxis.mode = 'space-between';
+      expect(positions()).toEqual([
+        [10, 10],
+        [90, 10 + secondY - firstY],
+        [lastX, 120],
+      ]);
+    },
+  );
 
   it('keeps linked and explicit counter gaps distinct and distributes tracks independently', () => {
     const authored = basicState();

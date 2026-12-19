@@ -43,7 +43,7 @@ function materializePadding(value: number): number | null {
 function applyFlexEdit(
   current: FlexLayout,
   edit: FlexLayoutEdit,
-  flowChildCount: number,
+  flowChildren: readonly BaseNode[],
 ): FlexLayout | null {
   const distributionGap = edit.distribution?.gap;
   const gap =
@@ -67,20 +67,54 @@ function applyFlexEdit(
   const switchesToVertical =
     current.direction === 'horizontal' && edit.direction === 'vertical';
   const disablesHorizontalWrap = switchesToVertical && current.wrap === true;
+  const wrap = direction === 'horizontal' && (edit.wrap ?? current.wrap);
   const requestedDistribution = edit.distribution?.mode;
-  const requestedMainSizing = edit.sizing?.[direction];
+  const authoredSizing = { ...current.sizing, ...edit.sizing };
+  // A Hug row has no line break point. Use the width already on canvas.
+  if (edit.wrap && direction === 'horizontal' && !edit.sizing?.horizontal)
+    authoredSizing.horizontal = 'fixed';
+  // A sibling can supply a cross-axis extent for Fill under Hug. Once
+  // that axis becomes the flow axis the parent must supply the extent.
+  const turning = direction !== current.direction;
+  if (
+    turning &&
+    edit.sizing?.[direction] === undefined &&
+    flowChildren.some(
+      (child) => child.components.layoutChild?.sizing[direction] === 'fill',
+    )
+  ) {
+    authoredSizing[direction] = 'fixed';
+  }
+  // Switching flow can put Auto spacing on a Hug axis. Like choosing Hug
+  // directly, keep that physical axis and fall back to the stored gap.
+  const requestedMainSizing =
+    edit.sizing?.[direction] ??
+    (turning ? authoredSizing[direction] : undefined);
   const distributionMode =
     requestedMainSizing === 'hug' && requestedDistribution === undefined
       ? 'packed'
       : requestedDistribution;
-  const authoredSizing = { ...current.sizing, ...edit.sizing };
   if (
     requestedDistribution !== undefined &&
     requestedDistribution !== 'packed' &&
     authoredSizing[direction] === 'hug' &&
-    flowChildCount > 0
+    flowChildren.length > 0
   ) {
     authoredSizing[direction] = 'fixed';
+  }
+  // Auto spacing needs a definite extent between rows too. Choosing Hug
+  // instead restores the last numeric (or linked) row gap in the same edit.
+  const counterAxis: FlexLayout['counterAxis'] = disablesHorizontalWrap
+    ? { mode: 'auto' }
+    : { ...current.counterAxis, ...edit.counterAxis };
+  if (materializedCounterGap !== undefined) {
+    counterAxis.gap = materializedCounterGap;
+    counterAxis.mode = edit.counterAxis?.mode ?? 'auto';
+  }
+  if (wrap && counterAxis.mode === 'space-between') {
+    if (edit.sizing?.vertical === 'hug') counterAxis.mode = 'auto';
+    else if ((edit.counterAxis?.mode || edit.wrap) && flowChildren.length > 0)
+      authoredSizing.vertical = 'fixed';
   }
   return {
     ...current,
@@ -107,21 +141,8 @@ function applyFlexEdit(
         : {}),
     },
     padding: { ...current.padding, ...padding },
-    wrap: direction === 'horizontal' ? (edit.wrap ?? current.wrap) : false,
-    counterAxis: disablesHorizontalWrap
-      ? { mode: 'auto' }
-      : {
-          ...current.counterAxis,
-          ...edit.counterAxis,
-          ...(materializedCounterGap === undefined
-            ? {}
-            : { gap: materializedCounterGap }),
-          // A typed row gap is a fixed one, as a typed gap leaves Auto spacing.
-          ...(materializedCounterGap !== undefined &&
-          edit.counterAxis?.mode === undefined
-            ? { mode: 'auto' as const }
-            : {}),
-        },
+    wrap,
+    counterAxis,
     stacking: edit.stacking ?? current.stacking,
   };
 }
@@ -210,7 +231,7 @@ export function createAutoLayoutEditIntents(
     const current =
       resolvedTarget.node.components.children?.flexLayout ??
       DEFAULT_FLEX_LAYOUT;
-    const next = applyFlexEdit(current, edit, flowChildren.length);
+    const next = applyFlexEdit(current, edit, flowChildren);
     if (!next) continue;
     const authored = resolvedTarget.node.components.children?.flexLayout;
     batch.push(

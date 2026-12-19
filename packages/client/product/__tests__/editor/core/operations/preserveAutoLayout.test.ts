@@ -73,10 +73,10 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
       context.graph.getNode(frame.id)!.components.children!.flexLayout,
     ).toMatchObject({
       direction: 'vertical',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
       alignment: { horizontal: 'center', vertical: 'start' },
       distribution: { gap: 7.375 },
-      padding: { left: 7.25, right: 172.75, top: 20, bottom: 122.625 },
+      padding: { left: 7.25, right: 172.75, top: 20, bottom: 20 },
     });
     expect(
       context.graph.getNode(a.id)!.components.layoutChild?.participation ??

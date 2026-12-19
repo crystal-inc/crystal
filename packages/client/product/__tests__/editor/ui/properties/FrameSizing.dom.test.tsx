@@ -92,9 +92,26 @@ it.each([
     );
     const sizing = () => frame().children?.flexLayout?.sizing;
     await waitFor(() =>
-      expect(sizing()).toEqual({ horizontal: 'hug', vertical: 'hug' }),
+      expect(sizing()).toEqual({ horizontal: 'fixed', vertical: 'fixed' }),
     );
     expect(frame().transform).toMatchObject({ width, height });
+    if (withChild) {
+      expect(frame().children?.flexLayout?.padding).toEqual({
+        top: 16,
+        bottom: 16,
+        left: 24,
+        right: 24,
+      });
+    }
+    for (const axis of ['Width', 'Height']) {
+      await user.click(screen.getByLabelText(`${axis} sizing`));
+      await user.click(await screen.findByRole('option', { name: 'Hug' }));
+    }
+    await waitFor(() =>
+      expect(sizing()).toEqual({ horizontal: 'hug', vertical: 'hug' }),
+    );
+    if (withChild)
+      expect(frame().transform).toMatchObject({ width: 144, height: 64 });
     const setDimension = async (label: string, value: number) => {
       const input = screen.getByLabelText<HTMLInputElement>(label);
       await user.click(input);
