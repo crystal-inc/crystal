@@ -1,16 +1,17 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DownloadPage from '../../../src/app/[locale]/download/page';
+import { FALLBACK_RELEASE } from '../../../src/server/downloads/current-stable-release';
 
 const base =
-  'https://github.com/crystal-inc/crystal-releases/releases/download/stable-50522932068';
+  'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
 const blob = (arch: string) => ({
-  name: `Crystal_1.0.8_darwin-${arch}.dmg`,
+  name: `Crystal_1.0.1_darwin-${arch}.dmg`,
   state: 'uploaded',
-  browser_download_url: `${base}/Crystal_1.0.8_darwin-${arch}.dmg`,
+  browser_download_url: `${base}/Crystal_1.0.1_darwin-${arch}.dmg`,
 });
 const stable = {
-  tag_name: 'stable-50522932068',
+  tag_name: 'stable-42543014888',
   draft: false,
   prerelease: false,
   assets: [blob('aarch64'), blob('x86_64')],
@@ -27,13 +28,11 @@ afterEach(() => {
 });
 
 function expectFallbackLinks() {
-  const fallbackBase =
-    'https://github.com/crystal-inc/crystal-releases/releases/download/stable-50522932068';
   expect(
     screen.getByRole('link', { name: /Apple Silicon/ }).getAttribute('href'),
-  ).toBe(`${fallbackBase}/Crystal_1.0.8_darwin-aarch64.dmg`);
+  ).toBe(FALLBACK_RELEASE.appleSilicon);
   expect(screen.getByRole('link', { name: /Intel/ }).getAttribute('href')).toBe(
-    `${fallbackBase}/Crystal_1.0.8_darwin-x86_64.dmg`,
+    FALLBACK_RELEASE.intel,
   );
   expect(screen.queryByRole('link', { name: 'Try again' })).toBeNull();
   expect(

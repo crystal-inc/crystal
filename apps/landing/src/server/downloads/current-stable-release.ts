@@ -25,7 +25,7 @@ type StableRelease = {
 };
 
 // Pin both chips to one published release so API failures still allow installs.
-const FALLBACK_RELEASE: StableRelease = {
+export const FALLBACK_RELEASE: StableRelease = {
   version: '1.0.8',
   appleSilicon: `https://github.com/${REPOSITORY}/releases/download/stable-50522932068/Crystal_1.0.8_darwin-aarch64.dmg`,
   intel: `https://github.com/${REPOSITORY}/releases/download/stable-50522932068/Crystal_1.0.8_darwin-x86_64.dmg`,
