@@ -49,6 +49,7 @@
 //! of this rect. Counting it twice would inflate every text node's tile range.
 
 use skia_safe::textlayout::{Paragraph, RectHeightStyle, RectWidthStyle};
+use skia_safe::Rect;
 
 use crate::scene::paint_data::{AutoResize, TextDecoration as Deco, VerticalAlign};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
@@ -115,10 +116,9 @@ pub(super) fn union_ink(a: Option<InkBounds>, b: Option<InkBounds>) -> Option<In
 /// Union the positioned glyph bounds of ONE laid-out paragraph, in that
 /// paragraph's own space. `None` when it draws no glyph with area.
 ///
-/// `extended_visit` yields, per run, an `origin` plus per-glyph `positions` and
-/// tight `bounds`: exact, cheap, and independent of any surface. A dark-pixel
-/// scan of a rendered surface would answer the same question, but only at some
-/// resolution and only after allocating one.
+/// Visit the positioned glyphs Skia paints. Its extended visitor narrows each
+/// run length to a signed 16-bit count, which truncates long unwrapped lines.
+/// The regular visitor retains the full count and the font that shaped the run.
 pub(super) fn paragraph_ink(
     paragraph: &mut Paragraph,
     fractional: Option<&super::fractional::FractionalParagraph>,
@@ -128,24 +128,33 @@ pub(super) fn paragraph_ink(
     let mut max_x = f32::NEG_INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
-    paragraph.extended_visit(|line, info| {
+    let mut glyph_bounds = [Rect::default(); 128];
+    paragraph.visit(|line, info| {
         let Some(info) = info else {
             // `None` marks the end of a line; there is no run to measure.
             return;
         };
         let mut origin = info.origin();
         origin.y += fractional.map_or(0.0, |p| p.lines[line].translation);
-        for (bounds, position) in info.bounds().iter().zip(info.positions().iter()) {
-            if bounds.is_empty() {
-                // A space (and any zero-area glyph) contributes no ink.
-                continue;
+        let batch_size = glyph_bounds.len();
+        for (glyphs, positions) in info
+            .glyphs()
+            .chunks(batch_size)
+            .zip(info.positions().chunks(batch_size))
+        {
+            let bounds = &mut glyph_bounds[..glyphs.len()];
+            info.font().get_bounds(glyphs, bounds, None);
+            for (bounds, position) in bounds.iter().zip(positions) {
+                if bounds.is_empty() {
+                    continue;
+                }
+                let x = origin.x + position.x;
+                let y = origin.y + position.y;
+                min_x = min_x.min(x + bounds.left);
+                min_y = min_y.min(y + bounds.top);
+                max_x = max_x.max(x + bounds.right);
+                max_y = max_y.max(y + bounds.bottom);
             }
-            let x = origin.x + position.x;
-            let y = origin.y + position.y;
-            min_x = min_x.min(x + bounds.left);
-            min_y = min_y.min(y + bounds.top);
-            max_x = max_x.max(x + bounds.right);
-            max_y = max_y.max(y + bounds.bottom);
         }
     });
 
