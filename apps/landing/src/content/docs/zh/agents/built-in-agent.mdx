@@ -2,7 +2,7 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 
 ## 内置智能体如何运作
 
-智能体并不运行在 Crystal 自己的模型上。它运行在安装于你 Mac 上、并用你自己的账号登录的编程智能体上：Anthropic 的 **Claude Code**、OpenAI 的 **Codex**，或 ACP 注册表中的智能体，例如 Gemini CLI、Mistral Vibe、Muse Code、OpenCode 或 Grok Build。Claude Code 和 Codex 用 Claude 或 ChatGPT 订阅登录，或者使用 API 密钥；其他智能体提供各自的登录方式。Crystal 会为你下载智能体，并在你发送消息时启动它。
+智能体并不运行在 Crystal 自己的模型上。它运行在安装于你 Mac 上、并用你自己的账号登录的编程智能体上：Anthropic 的 **Claude Code**、OpenAI 的 **Codex**，或许多其他智能体之一，例如 Gemini CLI 或 OpenCode。Crystal 会为你下载智能体，并在你发送消息时启动它。
 
 智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写你的设计，这是每个图层、令牌、主题和程序的精确文本表示。它使用的工具与[你自己接入的智能体](/docs/agents/connect-your-agent)相同：读取页面的一部分，编辑它，再用 Crystal 自己的渲染器渲染结果，检查自己的工作。
 
@@ -21,29 +21,25 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 1. 从账号菜单打开 **Settings**，或按 <Kbd keys='⌘ ,' />，然后进入 **Agents**。**Integrated agents** 列出你 Mac 上的智能体。
 2. 如果你的智能体不在列表中，点击 **Add agents**，搜索它，然后在它所在行点击 **Install** 或 **Set up**。如果它已在列表中，在它所在行点击 **Set up**。
 3. 在 **Connect …** 对话框中，如果智能体尚未安装，Crystal 会先下载并校验它，并显示进度。
-4. 在 **Connection method** 下选择登录方式。对于 Claude Code 和 Codex，选择 **Subscription** 以用 Claude 或 ChatGPT 订阅登录，或选择 **Direct API** 以使用 **Anthropic API key** 或 **OpenAI API key**。其他智能体会列出各自的登录方式；支持 API 密钥的还会列出 **Direct API**。
-5. 点击下方的按钮：**Connect with subscription**、**Connect with API**，或智能体登录方式的名称。
-6. 如果选择 **Subscription**，请在打开的浏览器窗口中完成登录，然后回到 Crystal。
+4. 在 **Connection method** 下选择智能体的登录方式，例如选择 **Subscription** 以使用你的 Claude 或 ChatGPT 订阅，或选择 **Direct API** 以使用 API 密钥，然后点击下方的按钮。
+5. 如果选择 **Subscription**，请在打开的浏览器窗口中完成登录，然后回到 Crystal。
 
 </Steps>
 
 ### 在终端中登录的智能体
 
-有些智能体只能在终端中登录。它们的 **Connect …** 对话框不显示登录方式，只显示 “Run `…` in your terminal.” 和要运行的命令。在终端中运行它并在那里完成登录。回到 Crystal 时，它会重新检查该智能体。
+有些智能体只能在终端中登录。它们的 **Connect …** 对话框会显示要运行的命令；在终端中运行它，在那里完成登录，然后回到 Crystal。
 
 ### 智能体所在的行
 
 **Settings** 中每个智能体所在的行会显示它需要什么：
 
-| 行中显示      | 含义                                                                                     |
-| ------------- | ---------------------------------------------------------------------------------------- |
-| **Install**   | ACP 注册表中尚未安装到你 Mac 上的智能体。点击即可下载并登录。                            |
-| **Set up**    | 智能体尚未登录，或已被登出。点击即可登录。被登出的智能体会优先提供上次使用的方式。       |
-| 开关和菜单    | 已就绪。开关用于启用或停用智能体。菜单中有 **Change connection** 和 **Refresh status**。 |
-| **Checking…** | 点击 **Refresh status** 后，Crystal 正在重新检查该智能体。                               |
-| **Disabled**  | 你用开关停用了该智能体。重新启用之前，它的模型不会出现在模型选择器中。                   |
-
-如果 Crystal 无法连接到你 Mac 上的智能体，Settings 会显示 “Could not load AI models.” 和 **Reload**，并且在恢复之前无法使用 **Set up**。
+| 行中显示     | 含义                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| **Install**  | 该智能体尚未安装到你的 Mac 上。点击即可下载并登录。                                      |
+| **Set up**   | 智能体尚未登录，或已被登出。点击即可登录。                                               |
+| 开关和菜单   | 已就绪。开关用于启用或停用智能体。菜单中有 **Change connection** 和 **Refresh status**。 |
+| **Disabled** | 你用开关停用了该智能体。重新启用之前，它的模型不会出现在模型选择器中。                   |
 
 你可以连接多个智能体，并在每次对话中选择它们的模型。
 
@@ -88,9 +84,9 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 
 ## 选择模型
 
-**AI model** 选择器位于输入框中。有一到两个智能体就绪时，它会按运行模型的智能体分组列出模型：Claude Code 的分组名为 **Claude**，其他智能体使用各自的名称。超过两个时，选择器以两栏打开：左侧是智能体，右侧是你所选智能体的模型。模型名称旁的图标表示运行它的智能体。
+**AI model** 选择器位于输入框中。有一到两个智能体就绪时，它会按智能体分组列出模型；超过两个时，左侧显示智能体，右侧显示你所选智能体的模型。
 
-如果你使用的某个智能体已被登出，选择器会在该智能体的位置显示 “You’ve been signed out”。点击 **Reconnect**，按上次的方式重新登录。只能在终端中登录的智能体会改为显示要运行的命令。如果你上次用 API 密钥登录，**Reconnect** 会打开 **Settings** 中的 **Agents**，让你重新输入密钥。
+如果你使用的某个智能体已被登出，选择器会在该智能体的位置显示 “You’ve been signed out”。点击 **Reconnect**，按上次的方式重新登录。
 
 你可以在对话中途更换模型。Crystal 会先通过 **Switch to …?** 对话框询问你：新模型会先回顾目前为止的对话，所以它的第一次回复可能会慢一些。选择 **Switch model** 或 **Keep current**。
 

@@ -2,9 +2,9 @@ Se você já trabalha com um agente de programação, ele também pode criar no 
 
 ## Como funciona
 
-MCP, o Model Context Protocol, é o padrão que os agentes de programação usam para chamar ferramentas fora deles. O servidor do Crystal roda dentro do app para Mac enquanto ele está aberto, em um endereço local no seu Mac: `http://127.0.0.1:23589/mcp`. Seu agente se conecta a esse endereço. O app de desktop do Claude, que só aceita um comando local, inicia em vez disso um pequeno auxiliar que vem dentro do Crystal. Não há nada para instalar, e você não precisa ter Node.js.
+MCP, o Model Context Protocol, é o padrão que os agentes de programação usam para chamar ferramentas fora deles. O servidor do Crystal roda dentro do app para Mac enquanto ele está aberto, em um endereço local no seu Mac, então não há nada para instalar.
 
-Seu agente trabalha no arquivo aberto no editor do Crystal, e cada mudança aparece no canvas assim que é feita. O agente lê e escreve o design como [texto .crystal](/docs/agents/crystal-format) e renderiza frames com o próprio renderizador do Crystal para ver o que criou. Ele também pode listar os arquivos guardados no seu Mac, criar um novo e trabalhar em um arquivo que você não abriu, em segundo plano, sem mudar o que você vê.
+Seu agente trabalha no arquivo aberto no editor do Crystal, e cada mudança aparece no canvas assim que é feita. O agente lê e escreve o design como [texto .crystal](/docs/agents/crystal-format) e renderiza frames com o próprio renderizador do Crystal para ver o que criou. Ele também pode listar seus arquivos, criar um novo e trabalhar em um arquivo que você não abriu.
 
 Como o servidor roda no seu Mac, só agentes rodando no mesmo Mac podem usá-lo. Um agente hospedado na nuvem não consegue acessá-lo.
 
@@ -26,9 +26,7 @@ O Crystal se adiciona como um servidor MCP chamado `crystal` a um app de agente 
 codex mcp list
 ```
 
-O Crystal encontra um app pelo app na sua pasta Aplicativos ou pelo comando dele, como `claude` ou `codex`. Settings procura de novo sempre que você volta ao Crystal, então um app que você instalar depois aparece ali. Apps que rodam com as configurações de outro app, como o Conductor com as do Claude Code, recebem o Crystal por meio desse app.
-
-O Crystal altera só a própria entrada. Seus outros servidores, suas configurações e, no Codex, seus comentários ficam como estão. Uma entrada que você remove de um app continua removida: o Crystal não a adiciona de novo por conta própria. O Crystal também remove entradas `crystal` que ele escreveu para uma instalação que não existe mais, como uma cópia do app que você apagou.
+Um app que você instalar depois aparece ali na próxima vez que você voltar ao Crystal. O Crystal altera só a própria entrada, e seus outros servidores e configurações ficam como estão.
 
 A linha de cada app mostra o estado dele:
 
@@ -39,11 +37,11 @@ A linha de cada app mostra o estado dele:
 | **Update**                            | A entrada do Crystal no app chega até ele de um jeito antigo. Clique para atualizar a entrada.                       |
 | **Setup needed** (um ícone de alerta) | Algo precisa da sua atenção. Clique no ícone para ver o motivo, por exemplo "Couldn’t read this app’s MCP settings." |
 
-O menu da linha tem **Refresh status**, além de **Set up manually** para um app ao qual o Crystal ainda não foi adicionado, e **Disconnect** para um ao qual foi, que remove a entrada do Crystal desse app.
+Para remover o Crystal de um app, escolha **Disconnect** no menu da linha.
 
 ## Configure um app de agente manualmente
 
-Qualquer cliente MCP que consiga acessar um servidor local pelo endereço pode usar o Crystal. Clique em **Set up manually** em **External MCP agents** e escolha seu app. Para Claude Code, Codex, Grok Build, VS Code, Gemini CLI e Copilot CLI, o Crystal mostra uma linha para colar no Terminal; para o Claude Code, é:
+Qualquer cliente MCP que consiga acessar um servidor local pelo endereço pode usar o Crystal. Clique em **Set up manually** em **External MCP agents** e escolha seu app. Para a maioria dos apps, o Crystal mostra uma linha para colar no Terminal; para o Claude Code, é:
 
 ```bash
 claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
@@ -62,7 +60,7 @@ Para qualquer outro app, escolha **Other** e adicione a configuração que o Cry
 }
 ```
 
-Clique em **Copy command** ou **Copy configuration** em vez de digitar: o Crystal mostra o endereço que a sua instalação usa.
+Use **Copy command** ou **Copy configuration** em vez de digitar.
 
 ## Dê uma tarefa ao seu agente
 
@@ -75,7 +73,7 @@ Clique em **Copy command** ou **Copy configuration** em vez de digitar: o Crysta
 
 </Steps>
 
-O agente começa pela sua seleção, então selecionar primeiro é o jeito mais rápido de direcioná-lo. O Crystal precisa estar aberto e com a conta conectada para as chamadas de ferramenta do seu agente; sem nenhum arquivo aberto, o agente ainda pode listar seus arquivos, criar um ou trabalhar em um em segundo plano. O app de desktop do Claude abre o Crystal se ele estiver fechado quando o agente chama uma ferramenta.
+O agente começa pela sua seleção, então selecionar primeiro é o jeito mais rápido de direcioná-lo. O Crystal precisa estar aberto e com a conta conectada para as chamadas de ferramenta do seu agente.
 
 Um agente conectado pode mudar qualquer coisa no arquivo, adicionar páginas e editar tokens, temas e programas. Ele nunca apaga uma página nem um arquivo.
 
@@ -107,7 +105,7 @@ As marcações no canvas somem quando o agente chama `complete_node_work`, o que
 
 Cada chamada de `edit` entra como uma única mudança. Se parte de uma edição não puder ser aplicada, por exemplo uma camada colocada onde não é permitido, essa parte é informada ao agente e o resto é aplicado mesmo assim.
 
-Algumas ferramentas só aparecem onde podem funcionar. `navigate`, `comments`, `code_project` e `browser` só funcionam no arquivo aberto no editor, então não aparecem enquanto nenhum arquivo está aberto. `navigate` também precisa do canvas, e `comments` não aparece em arquivos que não aceitam comentários. Quando a lista muda, o Crystal avisa seu agente; um agente que não segue esse aviso recebe a lista atual quando recarrega os servidores MCP.
+Algumas ferramentas só aparecem onde podem funcionar. `navigate`, `comments`, `code_project` e `browser` só funcionam no arquivo aberto no editor, então não aparecem enquanto nenhum arquivo está aberto. `navigate` também precisa do canvas, e `comments` não aparece em arquivos que não aceitam comentários. Seu agente recebe a lista atual quando recarrega os servidores MCP.
 
 <Callout kind='note' title='Mesmas ferramentas, ciclo diferente'>
 
@@ -123,7 +121,7 @@ Abra **Settings**, vá para **Agents** e confira se o app aparece em **External 
 
 ### Minha própria entrada `crystal` não foi substituída
 
-Se já existe um servidor chamado `crystal` que o Crystal não escreveu, ou que pertence a outra instalação do Crystal, o Crystal o deixa em paz e não conecta esse app. A linha dele mostra **Setup needed**: "Crystal could not identify which server entry to manage." Renomeie ou remova essa entrada e escolha **Refresh status** no menu da linha.
+Se já existe um servidor chamado `crystal` que o Crystal não escreveu, ou que pertence a outra instalação do Crystal, o Crystal o deixa em paz e não conecta esse app. A linha dele mostra **Setup needed**. Renomeie ou remova essa entrada e escolha **Refresh status** no menu da linha.
 
 ### Meu agente diz "Crystal is not open"
 

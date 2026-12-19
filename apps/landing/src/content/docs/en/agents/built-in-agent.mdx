@@ -2,7 +2,7 @@ Crystal's editor has a design agent built in. You describe a screen, a component
 
 ## How the built-in agent works
 
-The agent doesn't run on a Crystal model of its own. It runs on a coding agent installed and signed in on your Mac with your own account: **Claude Code** from Anthropic, **Codex** from OpenAI, or an agent from the ACP registry, such as Gemini CLI, Mistral Vibe, Muse Code, OpenCode or Grok Build. Claude Code and Codex sign in with a Claude or ChatGPT subscription, or an API key; other agents offer their own ways to sign in. Crystal downloads the agent for you and starts it when you send a message.
+The agent doesn't run on a Crystal model of its own. It runs on a coding agent installed and signed in on your Mac with your own account: **Claude Code** from Anthropic, **Codex** from OpenAI, or one of many other agents, such as Gemini CLI or OpenCode. Crystal downloads the agent for you and starts it when you send a message.
 
 The agent reads and writes your design as [.crystal text](/docs/agents/crystal-format), the exact text form of every layer, token, theme and program. It uses the same tools as an [agent you connect yourself](/docs/agents/connect-your-agent): it reads part of a page, edits it, and renders the result with Crystal's own renderer to check its work.
 
@@ -21,29 +21,25 @@ The first time you open the Mac app, onboarding offers to connect the agents ins
 1. Open **Settings** from the account menu, or press <Kbd keys='⌘ ,' />, and go to **Agents**. **Integrated agents** lists the agents on your Mac.
 2. If your agent isn't listed, click **Add agents**, search for it, and click **Install** or **Set up** in its row. If it is listed, click **Set up** in its row.
 3. In the **Connect …** dialog, if the agent isn't installed yet, Crystal downloads and verifies it first and shows the progress.
-4. Under **Connection method**, choose how to sign in. For Claude Code and Codex, choose **Subscription** to sign in with your Claude or ChatGPT plan, or **Direct API** to use an **Anthropic API key** or an **OpenAI API key**. Other agents list their own sign-in methods, and **Direct API** when they take an API key.
-5. Click the button below: **Connect with subscription**, **Connect with API**, or the name of the agent's sign-in method.
-6. With **Subscription**, finish signing in in the browser window that opens, then come back to Crystal.
+4. Under **Connection method**, choose how the agent signs in, for example **Subscription** to use your Claude or ChatGPT plan, or **Direct API** to use an API key, and click the button below it.
+5. With **Subscription**, finish signing in in the browser window that opens, then come back to Crystal.
 
 </Steps>
 
 ### Agents that sign in in a terminal
 
-Some agents can sign in only in a terminal. Their **Connect …** dialog shows no methods, only "Run `…` in your terminal." with the command. Run it in Terminal and finish signing in there. When you come back to Crystal, it checks the agent again.
+Some agents can sign in only in a terminal. Their **Connect …** dialog shows the command to run; run it in Terminal, finish signing in there, and come back to Crystal.
 
 ### Agent rows
 
 Each agent's row in **Settings** shows what it needs:
 
-| The row shows       | Meaning                                                                                                               |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **Install**         | An agent from the ACP registry that isn't on your Mac yet. Click it to download the agent and sign in.                |
-| **Set up**          | The agent isn't signed in, or was signed out. Click it to sign in. A signed-out agent offers the method it used last. |
-| A switch and a menu | Ready. The switch turns the agent on or off. The menu has **Change connection** and **Refresh status**.               |
-| **Checking…**       | Crystal is checking the agent again after **Refresh status**.                                                         |
-| **Disabled**        | You turned the agent off with its switch. Its models leave the model picker until you turn it back on.                |
-
-If Crystal can't reach the agents on your Mac, Settings shows "Could not load AI models." with **Reload**, and **Set up** is unavailable until it can.
+| The row shows       | Meaning                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Install**         | The agent isn't on your Mac yet. Click it to download the agent and sign in.                            |
+| **Set up**          | The agent isn't signed in, or was signed out. Click it to sign in.                                      |
+| A switch and a menu | Ready. The switch turns the agent on or off. The menu has **Change connection** and **Refresh status**. |
+| **Disabled**        | You turned the agent off with its switch. Its models leave the model picker until you turn it back on.  |
 
 You can connect several agents and pick between their models per conversation.
 
@@ -88,9 +84,9 @@ Some models can't view images. With one of them selected, Crystal tells you "Thi
 
 ## Choose a model
 
-The **AI model** picker sits in the prompt. With one or two agents ready, it lists their models grouped by the agent that runs them: **Claude** for Claude Code, and every other agent under its own name. With more than two, the picker opens in two panes: the agents on the left, and the models of the one you pick on the right. The icon beside the model name shows the agent that runs it.
+The **AI model** picker sits in the prompt. With one or two agents ready, it lists their models grouped by agent; with more than two, it shows the agents on the left and the models of the one you pick on the right.
 
-If an agent you use was signed out, the picker says "You’ve been signed out" in that agent's place. Click **Reconnect** to sign in again the way you did last time. An agent that signs in only in a terminal shows the command to run instead. If you last signed in with an API key, **Reconnect** opens **Settings** at **Agents** so you can enter it again.
+If an agent you use was signed out, the picker says "You’ve been signed out" in that agent's place. Click **Reconnect** to sign in again the way you did last time.
 
 You can change the model in the middle of a conversation. Crystal asks first, in a **Switch to …?** dialog: the new model reviews the conversation so far, so its first reply may take longer. Choose **Switch model** or **Keep current**.
 

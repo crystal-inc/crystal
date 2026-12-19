@@ -2,9 +2,9 @@
 
 ## 工作原理
 
-MCP（Model Context Protocol，模型上下文协议）是编程智能体调用外部工具的标准方式。Crystal 的服务器在 Mac 应用打开时运行于应用内部，使用你 Mac 上的一个本地地址：`http://127.0.0.1:23589/mcp`。你的智能体连接到这个地址。Claude 桌面应用只接受本地命令，因此它会改为启动 Crystal 自带的一个小型辅助程序。无需安装任何东西，你也不需要自己的 Node.js。
+MCP（Model Context Protocol，模型上下文协议）是编程智能体调用外部工具的标准方式。Crystal 的服务器在 Mac 应用打开时运行于应用内部，使用你 Mac 上的一个本地地址，所以无需安装任何东西。
 
-你的智能体处理的是 Crystal 编辑器中打开的文件，每一处改动都会实时出现在画布上。智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写设计，并用 Crystal 自己的渲染器渲染画框，查看自己做出的效果。它还可以列出存放在你 Mac 上的文件、新建文件，并在后台处理你没有打开的文件，而不改变你看到的内容。
+你的智能体处理的是 Crystal 编辑器中打开的文件，每一处改动都会实时出现在画布上。智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写设计，并用 Crystal 自己的渲染器渲染画框，查看自己做出的效果。它还可以列出你的文件、新建文件，并处理你没有打开的文件。
 
 由于服务器运行在你的 Mac 上，只有在同一台 Mac 上运行的智能体才能使用它。云端托管的智能体无法访问它。
 
@@ -26,9 +26,7 @@ MCP（Model Context Protocol，模型上下文协议）是编程智能体调用�
 codex mcp list
 ```
 
-Crystal 通过“应用程序”文件夹中的应用或它的命令（例如 `claude` 或 `codex`）来查找应用。每次你回到 Crystal 时，Settings 都会重新查找，所以之后安装的应用也会出现在那里。依靠其他应用的配置运行的应用（例如使用 Claude Code 配置的 Conductor）会通过那个应用获得 Crystal。
-
-Crystal 只修改它自己的条目。你的其他服务器、设置，以及 Codex 中的注释，都会保持原样。你从某个应用中删除的条目会保持删除状态：Crystal 不会自行把它加回去。Crystal 还会删除它为已不存在的安装写入的 `crystal` 条目，例如你已删除的应用副本。
+之后安装的应用会在你下次回到 Crystal 时出现在那里。Crystal 只修改它自己的条目，你的其他服务器和设置都会保持原样。
 
 每个应用所在的行会显示它的状态：
 
@@ -39,11 +37,11 @@ Crystal 只修改它自己的条目。你的其他服务器、设置，以及 Co
 | **Update**                       | 该应用中 Crystal 的条目使用旧的方式连接 Crystal。点击即可更新条目。                 |
 | **Setup needed**（一个警示图标） | 有需要你处理的问题。点击图标查看原因，例如 “Couldn’t read this app’s MCP settings.” |
 
-该行的菜单中有 **Refresh status**；对尚未添加 Crystal 的应用还有 **Set up manually**，对已添加的应用还有 **Disconnect**，用于从该应用中删除 Crystal 的条目。
+要从某个应用中移除 Crystal，在该行的菜单中选择 **Disconnect**。
 
 ## 手动设置智能体应用
 
-任何能通过地址访问本地服务器的 MCP 客户端都可以使用 Crystal。在 **External MCP agents** 下点击 **Set up manually**，然后选择你的应用。对于 Claude Code、Codex、Grok Build、VS Code、Gemini CLI 和 Copilot CLI，Crystal 会显示一行可粘贴到终端的命令；Claude Code 的命令是：
+任何能通过地址访问本地服务器的 MCP 客户端都可以使用 Crystal。在 **External MCP agents** 下点击 **Set up manually**，然后选择你的应用。对于大多数应用，Crystal 会显示一行可粘贴到终端的命令；Claude Code 的命令是：
 
 ```bash
 claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
@@ -62,7 +60,7 @@ claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
 }
 ```
 
-请点击 **Copy command** 或 **Copy configuration**，不要手动输入：Crystal 显示的是你的安装所用的地址。
+请使用 **Copy command** 或 **Copy configuration**，不要手动输入。
 
 ## 给智能体一项任务
 
@@ -75,7 +73,7 @@ claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
 
 </Steps>
 
-智能体会从你的选择开始工作，所以先选中目标是最快的对准方式。智能体调用工具时，Crystal 必须处于打开并已登录的状态；没有打开任何文件时，智能体仍然可以列出你的文件、新建文件，或在后台处理某个文件。如果智能体调用工具时 Crystal 已关闭，Claude 桌面应用会打开 Crystal。
+智能体会从你的选择开始工作，所以先选中目标是最快的对准方式。智能体调用工具时，Crystal 必须处于打开并已登录的状态。
 
 接入的智能体可以修改文件中的任何内容，添加页面，编辑令牌、主题和程序。它从不删除页面或文件。
 
@@ -107,7 +105,7 @@ claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
 
 每次 `edit` 调用都作为一次改动生效。如果编辑的某一部分无法应用，比如把图层放到了不允许的位置，这部分会报告给智能体，其余部分照常生效。
 
-有些工具只在能用的地方出现。`navigate`、`comments`、`code_project` 和 `browser` 只能用于编辑器中打开的文件，所以没有打开任何文件时它们不会出现。`navigate` 还需要画布；对于不支持评论的文件，`comments` 也不会出现。列表变化时，Crystal 会通知你的智能体；不响应这一通知的智能体会在重新加载 MCP 服务器时获取当前列表。
+有些工具只在能用的地方出现。`navigate`、`comments`、`code_project` 和 `browser` 只能用于编辑器中打开的文件，所以没有打开任何文件时它们不会出现。`navigate` 还需要画布；对于不支持评论的文件，`comments` 也不会出现。你的智能体会在重新加载 MCP 服务器时获取当前列表。
 
 <Callout kind='note' title='工具相同，循环不同'>
 
@@ -123,7 +121,7 @@ claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
 
 ### 我自己的 `crystal` 条目没有被替换
 
-如果已经存在名为 `crystal` 的服务器，而它不是 Crystal 写入的，或者属于另一个 Crystal 安装，Crystal 就不会动它，也不会连接那个应用。它所在的行会显示 **Setup needed**：“Crystal could not identify which server entry to manage.” 重命名或删除该条目，然后在该行的菜单中选择 **Refresh status**。
+如果已经存在名为 `crystal` 的服务器，而它不是 Crystal 写入的，或者属于另一个 Crystal 安装，Crystal 就不会动它，也不会连接那个应用。它所在的行会显示 **Setup needed**。重命名或删除该条目，然后在该行的菜单中选择 **Refresh status**。
 
 ### 智能体提示 “Crystal is not open”
 

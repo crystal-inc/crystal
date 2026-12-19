@@ -2,9 +2,9 @@ If you already work with a coding agent, it can design in Crystal too. The Mac a
 
 ## How it works
 
-MCP, the Model Context Protocol, is the standard way coding agents call tools outside themselves. Crystal's server runs inside the Mac app while it is open, at a local address on your Mac: `http://127.0.0.1:23589/mcp`. Your agent connects to that address. Claude's desktop app, which accepts only a local command, starts a small helper that ships inside Crystal instead. There is nothing to install, and you don't need Node.js of your own.
+MCP, the Model Context Protocol, is the standard way coding agents call tools outside themselves. Crystal's server runs inside the Mac app while it is open, at a local address on your Mac, so there is nothing to install.
 
-Your agent works on the file open in Crystal's editor, and every change lands on the canvas as it is made. It can also list the files stored on your Mac, create a new one, and work on a file you don't have open, in the background, without changing what you see. The agent reads and writes the design as [.crystal text](/docs/agents/crystal-format) and renders frames with Crystal's own renderer to see what it made.
+Your agent works on the file open in Crystal's editor, and every change lands on the canvas as it is made. It can also list your files, create a new one, and work on a file you don't have open. The agent reads and writes the design as [.crystal text](/docs/agents/crystal-format) and renders frames with Crystal's own renderer to see what it made.
 
 Because the server runs on your Mac, only agents running on the same Mac can use it. A cloud-hosted agent can't reach it.
 
@@ -26,9 +26,7 @@ Crystal adds itself as an MCP server named `crystal` to an agent app only when y
 codex mcp list
 ```
 
-Crystal finds an app by the app in your Applications folder or by its command, such as `claude` or `codex`. Settings looks again each time you come back to Crystal, so an app you install later shows up there. Apps that run on another app's settings, such as Conductor on Claude Code's, get Crystal through that app.
-
-Crystal changes only its own entry. Your other servers, settings and, in Codex, your comments stay as they are. An entry you remove from an app stays removed: Crystal doesn't add it back on its own. Crystal also removes `crystal` entries it wrote for an installation that no longer exists, such as a copy of the app you deleted.
+An app you install later shows up there the next time you come back to Crystal. Crystal changes only its own entry, and your other servers and settings stay as they are.
 
 Each app's row shows its state:
 
@@ -39,11 +37,11 @@ Each app's row shows its state:
 | **Update**                       | The app's entry for Crystal reaches it in an older way. Click it to update the entry.                           |
 | **Setup needed** (an alert icon) | Something needs your attention. Click the icon to see why, for example "Couldn’t read this app’s MCP settings." |
 
-The row's menu has **Refresh status**, with **Set up manually** for an app Crystal isn't added to yet, and **Disconnect** for one it is added to, which removes Crystal's entry from that app.
+To remove Crystal from an app, choose **Disconnect** in the row's menu.
 
 ## Set up an agent app by hand
 
-Any MCP client that can reach a local server by its address can use Crystal. Click **Set up manually** under **External MCP agents**, then choose your app. For Claude Code, Codex, Grok Build, VS Code, Gemini CLI and Copilot CLI, Crystal shows one line to paste into Terminal; for Claude Code it is:
+Any MCP client that can reach a local server by its address can use Crystal. Click **Set up manually** under **External MCP agents** and choose your app. For most apps Crystal shows one line to paste into Terminal; for Claude Code it is:
 
 ```bash
 claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
@@ -62,7 +60,7 @@ For any other app, choose **Other** and add the configuration Crystal shows to y
 }
 ```
 
-Click **Copy command** or **Copy configuration** rather than typing it: Crystal shows the address your installation uses.
+Use **Copy command** or **Copy configuration** rather than typing it.
 
 ## Give your agent a task
 
@@ -75,7 +73,7 @@ Click **Copy command** or **Copy configuration** rather than typing it: Crystal 
 
 </Steps>
 
-The agent starts from your selection, so selecting first is the quickest way to aim it. Crystal has to be open and signed in for your agent's tool calls; with no file open, the agent can still list your files, create one, or work on one in the background. Claude's desktop app opens Crystal if it is closed when the agent calls a tool.
+The agent starts from your selection, so selecting first is the quickest way to aim it. Crystal has to be open and signed in for your agent's tool calls.
 
 A connected agent can change anything in the file, add pages and edit tokens, themes and programs. It never deletes a page or a file.
 
@@ -107,7 +105,7 @@ The marks on the canvas clear when the agent calls `complete_node_work`, which t
 
 Each `edit` call lands as one change. If part of an edit can't be applied, for example a layer placed somewhere it isn't allowed, that part is reported back to the agent and the rest still applies.
 
-Some tools appear only where they can work. `navigate`, `comments`, `code_project` and `browser` work only on the file open in the editor, so they are missing while no file is open. `navigate` also needs the canvas, and `comments` is missing for files that don't support comments. When the list changes, Crystal tells your agent; an agent that doesn't follow that picks up the current list when it reloads its MCP servers.
+Some tools appear only where they can work. `navigate`, `comments`, `code_project` and `browser` work only on the file open in the editor, so they are missing while no file is open. `navigate` also needs the canvas, and `comments` is missing for files that don't support comments. Your agent picks up the current list when it reloads its MCP servers.
 
 <Callout kind='note' title='Same tools, different loop'>
 
@@ -123,7 +121,7 @@ Open **Settings**, go to **Agents** and check that the app is listed under **Ext
 
 ### My own `crystal` entry was not replaced
 
-If a server named `crystal` already exists and Crystal didn't write it, or it belongs to another Crystal installation, Crystal leaves it alone and doesn't connect that app. Its row shows **Setup needed**: "Crystal could not identify which server entry to manage." Rename or remove that entry, then choose **Refresh status** in the row's menu.
+If a server named `crystal` already exists and Crystal didn't write it, or it belongs to another Crystal installation, Crystal leaves it alone and doesn't connect that app. Its row shows **Setup needed**. Rename or remove that entry, then choose **Refresh status** in the row's menu.
 
 ### My agent says "Crystal is not open"
 

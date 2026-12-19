@@ -2,7 +2,7 @@ O editor do Crystal tem um agente de design integrado. Você descreve uma tela, 
 
 ## Como o agente integrado funciona
 
-O agente não roda em um modelo próprio do Crystal. Ele roda em um agente de programação instalado no seu Mac e conectado com a sua própria conta: o **Claude Code**, da Anthropic, o **Codex**, da OpenAI, ou um agente do registro ACP, como Gemini CLI, Mistral Vibe, Muse Code, OpenCode ou Grok Build. O Claude Code e o Codex entram com uma assinatura do Claude ou do ChatGPT, ou com uma chave de API; os outros agentes oferecem as próprias formas de login. O Crystal baixa o agente para você e o inicia quando você envia uma mensagem.
+O agente não roda em um modelo próprio do Crystal. Ele roda em um agente de programação instalado no seu Mac e conectado com a sua própria conta: o **Claude Code**, da Anthropic, o **Codex**, da OpenAI, ou um de muitos outros agentes, como Gemini CLI ou OpenCode. O Crystal baixa o agente para você e o inicia quando você envia uma mensagem.
 
 O agente lê e escreve seu design como [texto .crystal](/docs/agents/crystal-format), a forma textual exata de cada camada, token, tema e programa. Ele usa as mesmas ferramentas de um [agente que você mesmo conecta](/docs/agents/connect-your-agent): lê parte de uma página, edita e renderiza o resultado com o próprio renderizador do Crystal para conferir o trabalho.
 
@@ -21,29 +21,25 @@ Na primeira vez que você abre o app para Mac, a configuração inicial oferece 
 1. Abra **Settings** pelo menu da conta, ou pressione <Kbd keys='⌘ ,' />, e vá para **Agents**. **Integrated agents** lista os agentes do seu Mac.
 2. Se o seu agente não estiver na lista, clique em **Add agents**, procure por ele e clique em **Install** ou **Set up** na linha dele. Se estiver na lista, clique em **Set up** na linha dele.
 3. Na caixa de diálogo **Connect …**, se o agente ainda não estiver instalado, o Crystal o baixa e verifica primeiro, mostrando o progresso.
-4. Em **Connection method**, escolha como entrar. Para o Claude Code e o Codex, escolha **Subscription** para entrar com seu plano do Claude ou do ChatGPT, ou **Direct API** para usar uma **Anthropic API key** ou uma **OpenAI API key**. Os outros agentes listam os próprios métodos de login, e **Direct API** quando aceitam uma chave de API.
-5. Clique no botão abaixo: **Connect with subscription**, **Connect with API** ou o nome do método de login do agente.
-6. Com **Subscription**, conclua o login na janela do navegador que se abre e volte ao Crystal.
+4. Em **Connection method**, escolha como o agente entra, por exemplo **Subscription** para usar seu plano do Claude ou do ChatGPT, ou **Direct API** para usar uma chave de API, e clique no botão abaixo.
+5. Com **Subscription**, conclua o login na janela do navegador que se abre e volte ao Crystal.
 
 </Steps>
 
 ### Agentes que entram por um terminal
 
-Alguns agentes só conseguem entrar por um terminal. A caixa de diálogo **Connect …** deles não mostra métodos, só "Run `…` in your terminal." com o comando. Rode o comando no Terminal e conclua o login lá. Quando você volta ao Crystal, ele verifica o agente de novo.
+Alguns agentes só conseguem entrar por um terminal. A caixa de diálogo **Connect …** deles mostra o comando a rodar; rode-o no Terminal, conclua o login lá e volte ao Crystal.
 
 ### Linhas dos agentes
 
 A linha de cada agente em **Settings** mostra o que ele precisa:
 
-| A linha mostra      | Significado                                                                                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **Install**         | Um agente do registro ACP que ainda não está no seu Mac. Clique para baixar o agente e entrar.                            |
-| **Set up**          | O agente não está conectado, ou foi desconectado. Clique para entrar. Se foi desconectado, oferece o último método usado. |
-| Uma chave e um menu | Pronto. A chave liga ou desliga o agente. O menu tem **Change connection** e **Refresh status**.                          |
-| **Checking…**       | O Crystal está verificando o agente de novo depois de **Refresh status**.                                                 |
-| **Disabled**        | Você desligou o agente pela chave dele. Os modelos dele saem do seletor de modelos até você ligá-lo de novo.              |
-
-Se o Crystal não consegue acessar os agentes do seu Mac, Settings mostra "Could not load AI models." com **Reload**, e **Set up** fica indisponível até que consiga.
+| A linha mostra      | Significado                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Install**         | O agente ainda não está no seu Mac. Clique para baixar o agente e entrar.                                    |
+| **Set up**          | O agente não está conectado, ou foi desconectado. Clique para entrar.                                        |
+| Uma chave e um menu | Pronto. A chave liga ou desliga o agente. O menu tem **Change connection** e **Refresh status**.             |
+| **Disabled**        | Você desligou o agente pela chave dele. Os modelos dele saem do seletor de modelos até você ligá-lo de novo. |
 
 Você pode conectar vários agentes e escolher entre os modelos deles em cada conversa.
 
@@ -88,9 +84,9 @@ Alguns modelos não conseguem ver imagens. Com um deles selecionado, o Crystal a
 
 ## Escolha um modelo
 
-O seletor **AI model** fica no prompt. Com um ou dois agentes prontos, ele lista os modelos agrupados pelo agente que os roda: **Claude** para o Claude Code, e cada um dos outros agentes com o próprio nome. Com mais de dois, o seletor abre em dois painéis: os agentes à esquerda e os modelos do que você escolher à direita. O ícone ao lado do nome do modelo mostra o agente que o roda.
+O seletor **AI model** fica no prompt. Com um ou dois agentes prontos, ele lista os modelos agrupados por agente; com mais de dois, mostra os agentes à esquerda e os modelos do que você escolher à direita.
 
-Se um agente que você usa foi desconectado, o seletor diz "You’ve been signed out" no lugar desse agente. Clique em **Reconnect** para entrar de novo do mesmo jeito da última vez. Um agente que só entra por um terminal mostra o comando a rodar. Se da última vez você entrou com uma chave de API, **Reconnect** abre **Settings** em **Agents** para você digitá-la de novo.
+Se um agente que você usa foi desconectado, o seletor diz "You’ve been signed out" no lugar desse agente. Clique em **Reconnect** para entrar de novo do mesmo jeito da última vez.
 
 Você pode trocar de modelo no meio de uma conversa. O Crystal pergunta antes, em uma caixa de diálogo **Switch to …?**: o novo modelo revisa a conversa até ali, então a primeira resposta dele pode demorar mais. Escolha **Switch model** ou **Keep current**.
 
