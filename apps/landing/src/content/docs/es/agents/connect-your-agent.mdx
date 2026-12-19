@@ -1,31 +1,24 @@
-Si ya trabajas con un agente de programación, también puede diseñar en Crystal. La app para Mac incluye un servidor MCP, así que Claude Code, Codex, Cursor y otros clientes MCP pueden leer el archivo que tienes abierto, cambiarlo y ver el resultado, con las mismas herramientas de diseño que usa el [agente integrado](/docs/agents/built-in-agent).
+Si ya trabajas con un agente de programación, también puede diseñar en Crystal. La app para Mac incluye un servidor MCP, así que Claude Code, Codex, Gemini CLI, VS Code y muchos otros clientes MCP pueden leer tus archivos, cambiarlos y ver el resultado, con las mismas herramientas de diseño que usa el [agente integrado](/docs/agents/built-in-agent).
 
 ## Cómo funciona
 
-MCP, el Model Context Protocol, es la forma estándar en que los agentes de programación llaman a herramientas externas. El servidor de Crystal es un servidor stdio local: tu agente lo inicia como un pequeño proceso en tu Mac, y ese proceso se comunica con la app de Crystal a través de la red de loopback de tu Mac. Viene incluido en la app, así que no hay nada que instalar y no necesitas tener Node.js.
+MCP, el Model Context Protocol, es la forma estándar en que los agentes de programación llaman a herramientas externas. El servidor de Crystal funciona dentro de la app para Mac mientras está abierta, en una dirección local de tu Mac: `http://127.0.0.1:23589/mcp`. Tu agente se conecta a esa dirección. La app de escritorio de Claude, que solo acepta un comando local, inicia en su lugar un pequeño programa auxiliar incluido en Crystal. No hay nada que instalar y no necesitas tener Node.js.
 
-Tu agente trabaja en el archivo abierto en el editor de Crystal, y cada cambio aparece en el lienzo en cuanto se hace. El agente lee y escribe el diseño como [texto .crystal](/docs/agents/crystal-format) y renderiza los frames con el propio renderizador de Crystal para ver lo que ha creado.
+Tu agente trabaja en el archivo abierto en el editor de Crystal, y cada cambio aparece en el lienzo en cuanto se hace. El agente lee y escribe el diseño como [texto .crystal](/docs/agents/crystal-format) y renderiza los frames con el propio renderizador de Crystal para ver lo que ha creado. También puede listar los archivos guardados en tu Mac, crear uno nuevo y trabajar en un archivo que no tienes abierto, en segundo plano, sin cambiar lo que ves.
 
 Como el servidor se ejecuta en tu Mac, solo pueden usarlo los agentes que se ejecutan en ese mismo Mac. Un agente alojado en la nube no puede acceder a él.
 
-## Conecta Claude Code, Codex o Cursor
+## Añade Crystal a tus apps de agentes
 
-No tienes que ejecutar ningún comando de configuración. Cada vez que abres Crystal e inicias sesión, la app se añade como servidor MCP llamado `crystal` a los agentes que encuentra en tu Mac:
-
-| Agente      | Se detecta si existe                                   | Configuración que actualiza Crystal                |
-| ----------- | ------------------------------------------------------ | -------------------------------------------------- |
-| Claude Code | `~/.claude.json`, o ese archivo en `CLAUDE_CONFIG_DIR` | La lista `mcpServers` de ese mismo archivo         |
-| Codex       | `~/.codex`, o la carpeta de `CODEX_HOME`               | `[mcp_servers.crystal]` en el `config.toml` de ahí |
-| Cursor      | `~/.cursor`                                            | La lista `mcpServers` de `~/.cursor/mcp.json`      |
-
-Crystal solo cambia su propia entrada. Tus otros servidores, tus ajustes y, en Codex, tus comentarios se quedan como están. Crystal también elimina las entradas `crystal` que escribió para una instalación que ya no existe, como una copia de la app que borraste.
+Crystal se añade como un servidor MCP llamado `crystal` a una app de agentes solo cuando se lo pides. La primera vez que configuras Crystal en un Mac, el paso **Connect MCP** de la configuración inicial busca apps de agentes en tu Mac, marca todas a las que puede añadirse y se añade cuando haces clic en **Add to … apps**. Puedes hacer lo mismo en cualquier momento en **Settings**:
 
 <Steps>
 
-1. Instala Claude Code, Codex o Cursor y ejecútalo una vez para que exista su configuración.
-2. Abre Crystal e inicia sesión.
-3. Empieza una sesión nueva en tu agente, o recarga sus servidores MCP si ya hay una en marcha.
-4. Comprueba que aparece `crystal`. En Claude Code, ejecuta `/mcp` en una sesión; en Codex, ejecuta el comando de abajo.
+1. Abre **Settings** y ve a **Agents**. **External MCP agents** muestra las apps de agentes de tu Mac a las que Crystal está añadido, o que necesitan tu atención.
+2. Haz clic en **Add external agents** para ver las demás apps de agentes que encontró Crystal, como Claude Code, Codex, Grok Build (antes Cursor), la app de escritorio de Claude, VS Code o Gemini CLI.
+3. Haz clic en **Add** en la fila de la app.
+4. Empieza una sesión nueva en tu agente, o recarga sus servidores MCP si ya tienes una abierta.
+5. Comprueba que aparece `crystal`. En Claude Code, ejecuta `/mcp` en una sesión; en Codex, ejecuta el comando de abajo.
 
 </Steps>
 
@@ -33,25 +26,43 @@ Crystal solo cambia su propia entrada. Tus otros servidores, tus ajustes y, en C
 codex mcp list
 ```
 
-Si instalas uno de estos agentes después de Crystal, cierra Crystal y vuelve a abrirlo para que pueda añadirse.
+Crystal encuentra una app por la app en tu carpeta Aplicaciones o por su comando, como `claude` o `codex`. Settings vuelve a buscar cada vez que regresas a Crystal, así que una app que instales más tarde aparece ahí. Las apps que funcionan con la configuración de otra app, como Conductor con la de Claude Code, reciben Crystal a través de esa app.
 
-## Conecta otro cliente MCP
+Crystal solo cambia su propia entrada. Tus otros servidores, tus ajustes y, en Codex, tus comentarios se quedan como están. Una entrada que eliminas de una app sigue eliminada: Crystal no la vuelve a añadir por su cuenta. Crystal también elimina las entradas `crystal` que escribió para una instalación que ya no existe, como una copia de la app que borraste.
 
-Cualquier cliente MCP capaz de iniciar un servidor stdio local puede usar Crystal. La forma más sencilla de añadirlo es copiar la entrada `crystal` que Crystal escribió para Claude Code o Cursor. Tiene esta forma, con las rutas de tu Mac en lugar de los puntos suspensivos:
+La fila de cada app muestra su estado:
+
+| La fila muestra                           | Significado                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Installed** (una marca de verificación) | Crystal está añadido a la app.                                                                                         |
+| **Add**                                   | La app está en tu Mac y aún no tiene Crystal.                                                                          |
+| **Update**                                | La entrada de Crystal en la app llega a él de una forma antigua. Haz clic para actualizar la entrada.                  |
+| **Setup needed** (un icono de alerta)     | Algo necesita tu atención. Haz clic en el icono para ver por qué, por ejemplo "Couldn’t read this app’s MCP settings." |
+
+El menú de la fila tiene **Refresh status**, además de **Set up manually** para una app a la que Crystal aún no está añadido, y **Disconnect** para una a la que sí, que elimina la entrada de Crystal de esa app.
+
+## Configura una app de agentes a mano
+
+Cualquier cliente MCP que pueda llegar a un servidor local por su dirección puede usar Crystal. Haz clic en **Set up manually** en **External MCP agents** y elige tu app. Para Claude Code, Codex, Grok Build, VS Code, Gemini CLI y Copilot CLI, Crystal muestra una línea para pegar en Terminal; para Claude Code es:
+
+```bash
+claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
+```
+
+Para cualquier otra app, elige **Other** y añade la configuración que muestra Crystal a la configuración MCP de tu app. Tiene esta forma:
 
 ```json
 {
   "mcpServers": {
     "crystal": {
-      "type": "stdio",
-      "command": "…/node",
-      "args": ["…/mcp.mjs", "--stdio", "--connection", "…/connection.json"]
+      "type": "http",
+      "url": "http://127.0.0.1:23589/mcp"
     }
   }
 }
 ```
 
-El comando es el runtime de Node que Crystal instala para sí mismo, y el archivo de conexión le indica al servidor cómo encontrar la app en ejecución. Copia las rutas tal cual; Crystal las mantiene al día en las entradas que gestiona, pero no en una copia que hayas hecho tú.
+Haz clic en **Copy command** o **Copy configuration** en vez de escribirlo: Crystal muestra la dirección que usa tu instalación.
 
 ## Dale una tarea a tu agente
 
@@ -64,9 +75,9 @@ El comando es el runtime de Node que Crystal instala para sí mismo, y el archiv
 
 </Steps>
 
-El agente parte de tu selección, así que seleccionar primero es la forma más rápida de orientarlo. Si Crystal no está abierto cuando el agente llama a una herramienta, Crystal se abre y la llamada espera a que haya un archivo abierto en el editor.
+El agente parte de tu selección, así que seleccionar primero es la forma más rápida de orientarlo. Crystal tiene que estar abierto y con la sesión iniciada para las llamadas de tu agente a herramientas; sin ningún archivo abierto, el agente aún puede listar tus archivos, crear uno o trabajar en uno en segundo plano. La app de escritorio de Claude abre Crystal si está cerrado cuando el agente llama a una herramienta.
 
-Un agente conectado puede cambiar cualquier cosa del archivo, añadir páginas y editar tokens, temas y programas. Nunca borra una página.
+Un agente conectado puede cambiar cualquier cosa del archivo, añadir páginas y editar tokens, temas y programas. Nunca borra una página ni un archivo.
 
 ### Cuando el agente termina
 
@@ -78,6 +89,7 @@ Las marcas del lienzo desaparecen cuando el agente llama a `complete_node_work`,
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `guide`              | Referencia del formato .crystal y de las funciones de diseño de Crystal: layout, texto, componentes, tokens, programas y más                                                        |
 | `read`               | Lee parte de una página como texto .crystal, empezando por tu selección, con las capas de su alrededor desplegadas y el resto contraído a una línea cada una                        |
+| `grep`               | Busca capas por nombre, texto, color, token o atributo en una página, en todas las páginas o dentro de una capa                                                                     |
 | `edit`               | Cambia el archivo: inserta, reestiliza, mueve, duplica, sustituye y elimina capas, añade páginas y edita tokens, temas y programas                                                  |
 | `look`               | Renderiza frames con el renderizador de Crystal y devuelve la imagen, junto con las capas cuyo tamaño real difiere de lo escrito, las fuentes sustituidas y las imágenes que faltan |
 | `assets`             | Enumera las imágenes y fuentes que usa el diseño, y qué capas las usan                                                                                                              |
@@ -89,11 +101,13 @@ Las marcas del lienzo desaparecen cuando el agente llama a `complete_node_work`,
 | `comments`           | Enumera, lee, responde, resuelve y reabre hilos de comentarios. Las respuestas aparecen como escritas por Crystal                                                                   |
 | `browser`            | Carga una página web, incluida una en `localhost`, y devuelve una captura que el agente puede usar como referencia                                                                  |
 | `code_project`       | Crea o vincula un proyecto de código local e inicia su vista previa                                                                                                                 |
+| `list_files`         | Lista los archivos guardados en tu Mac, del más reciente al más antiguo, e indica cuál está abierto                                                                                 |
+| `create_file`        | Crea un archivo vacío nuevo en tus borradores sin abrirlo                                                                                                                           |
 | `complete_node_work` | Indica a Crystal que el agente ha terminado, lo que borra sus marcas del lienzo                                                                                                     |
 
 Cada llamada a `edit` se aplica como un único cambio. Si una parte de una edición no se puede aplicar, por ejemplo una capa colocada donde no está permitido, esa parte se le comunica al agente y el resto se aplica igualmente.
 
-Algunas herramientas solo aparecen donde pueden funcionar. `export` y `navigate` necesitan el lienzo, así que no están disponibles mientras haya un archivo abierto sin él, y `comments` no está en los archivos que no admiten comentarios. Tu agente obtiene la lista actual cuando recarga sus servidores MCP.
+Algunas herramientas solo aparecen donde pueden funcionar. `navigate`, `comments`, `code_project` y `browser` solo funcionan en el archivo abierto en el editor, así que no aparecen mientras no hay ningún archivo abierto. `navigate` también necesita el lienzo, y `comments` no aparece en los archivos que no admiten comentarios. Cuando la lista cambia, Crystal se lo indica a tu agente; un agente que no lo tiene en cuenta recibe la lista actual cuando recarga sus servidores MCP.
 
 <Callout kind='note' title='Mismas herramientas, distinto bucle'>
 
@@ -105,19 +119,19 @@ Un agente conectado y el agente integrado llaman a las mismas herramientas de di
 
 ### Crystal no aparece en mi agente
 
-Comprueba que la configuración del agente ya existía antes de que se iniciara Crystal: Claude Code necesita `~/.claude.json`, que escribe la primera vez que se ejecuta, y Codex y Cursor necesitan sus carpetas en tu carpeta de inicio. Luego cierra y vuelve a abrir Crystal, inicia sesión y empieza una sesión nueva en el agente.
+Abre **Settings**, ve a **Agents** y comprueba que la app aparece en **External MCP agents**. Si no aparece, haz clic en **Add external agents** y en **Add** en su fila. Si Crystal no encontró la app, usa **Set up manually**. Luego empieza una sesión nueva en el agente.
 
 ### Mi propia entrada `crystal` no se ha sustituido
 
-Si ya existe un servidor llamado `crystal` que no escribió Crystal, o que pertenece a otra instalación de Crystal, Crystal no lo toca y no conecta ese agente. Cambia el nombre de esa entrada o elimínala, y vuelve a abrir Crystal.
+Si ya existe un servidor llamado `crystal` que no escribió Crystal, o que pertenece a otra instalación de Crystal, Crystal no lo toca y no conecta esa app. Su fila muestra **Setup needed**: "Crystal could not identify which server entry to manage." Cambia el nombre de esa entrada o elimínala, y elige **Refresh status** en el menú de la fila.
 
-### Una llamada a una herramienta responde "Crystal is not ready"
+### Mi agente dice "Crystal is not open"
 
-El servidor está en marcha, pero no hay ningún archivo abierto en el editor. Abre el archivo en el que quieres que trabaje el agente y pídele que lo intente de nuevo.
+Crystal no está abierto o no has iniciado sesión. Abre Crystal e inicia sesión, y luego recarga el servidor MCP en tu agente para que vea las herramientas.
 
 ### El agente trabaja en el archivo equivocado
 
-El agente siempre trabaja en el archivo abierto en el editor. Cambia al archivo correcto en Crystal antes de pedirle algo.
+Salvo que indique otro archivo, el agente trabaja en el archivo abierto en el editor. Cambia al archivo correcto en Crystal, o dile al agente qué archivo usar: puede encontrarlo con `list_files`.
 
 ### Una llamada a una herramienta agotó el tiempo de espera
 

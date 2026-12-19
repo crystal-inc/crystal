@@ -1,31 +1,24 @@
-如果你已经在用编程智能体，它也可以在 Crystal 里做设计。Mac 应用内置了一个 MCP 服务器，所以 Claude Code、Codex、Cursor 和其他 MCP 客户端都能读取你打开的文件、修改它并查看结果，使用的设计工具与[内置智能体](/docs/agents/built-in-agent)相同。
+如果你已经在用编程智能体，它也可以在 Crystal 里做设计。Mac 应用内置了一个 MCP 服务器，所以 Claude Code、Codex、Gemini CLI、VS Code 和许多其他 MCP 客户端都可以读取你的文件、修改它们并查看结果，使用的设计工具与[内置智能体](/docs/agents/built-in-agent)相同。
 
 ## 工作原理
 
-MCP（Model Context Protocol，模型上下文协议）是编程智能体调用外部工具的标准方式。Crystal 的服务器是一个本地 stdio 服务器：你的智能体在 Mac 上把它作为一个小进程启动，这个进程再通过 Mac 的本地回环网络与 Crystal 应用通信。它随应用一起提供，所以无需安装任何东西，你也不需要自己的 Node.js。
+MCP（Model Context Protocol，模型上下文协议）是编程智能体调用外部工具的标准方式。Crystal 的服务器在 Mac 应用打开时运行于应用内部，使用你 Mac 上的一个本地地址：`http://127.0.0.1:23589/mcp`。你的智能体连接到这个地址。Claude 桌面应用只接受本地命令，因此它会改为启动 Crystal 自带的一个小型辅助程序。无需安装任何东西，你也不需要自己的 Node.js。
 
-你的智能体处理的是 Crystal 编辑器中打开的文件，每一处改动都会实时出现在画布上。智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写设计，并用 Crystal 自己的渲染器渲染画框，查看自己做出的效果。
+你的智能体处理的是 Crystal 编辑器中打开的文件，每一处改动都会实时出现在画布上。智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写设计，并用 Crystal 自己的渲染器渲染画框，查看自己做出的效果。它还可以列出存放在你 Mac 上的文件、新建文件，并在后台处理你没有打开的文件，而不改变你看到的内容。
 
 由于服务器运行在你的 Mac 上，只有在同一台 Mac 上运行的智能体才能使用它。云端托管的智能体无法访问它。
 
-## 连接 Claude Code、Codex 或 Cursor
+## 把 Crystal 添加到你的智能体应用
 
-你不需要运行任何设置命令。每次打开 Crystal 并登录时，应用都会把自己作为名为 `crystal` 的 MCP 服务器，添加到它在你 Mac 上找到的智能体中：
-
-| 智能体      | 存在以下内容时会被发现                              | Crystal 更新的配置                              |
-| ----------- | --------------------------------------------------- | ----------------------------------------------- |
-| Claude Code | `~/.claude.json`，或 `CLAUDE_CONFIG_DIR` 中的该文件 | 同一文件中的 `mcpServers` 列表                  |
-| Codex       | `~/.codex`，或 `CODEX_HOME` 中的文件夹              | 其中 `config.toml` 里的 `[mcp_servers.crystal]` |
-| Cursor      | `~/.cursor`                                         | `~/.cursor/mcp.json` 中的 `mcpServers` 列表     |
-
-Crystal 只修改它自己的条目。你的其他服务器、设置，以及 Codex 中你写的注释都保持不变。对于已不存在的安装（比如你删除了的某个应用副本），Crystal 也会移除当初为它写入的 `crystal` 条目。
+只有在你要求时，Crystal 才会把自己作为名为 `crystal` 的 MCP 服务器添加到智能体应用中。第一次在一台 Mac 上设置 Crystal 时，引导流程的 **Connect MCP** 步骤会查找你 Mac 上的智能体应用，勾选所有它能添加进去的应用，并在你点击 **Add to … apps** 时把自己添加进去。你也可以随时在 **Settings** 中这样做：
 
 <Steps>
 
-1. 安装 Claude Code、Codex 或 Cursor，并运行一次，让它生成配置。
-2. 打开 Crystal 并登录。
-3. 在智能体中开始一个新会话；如果已有会话在运行，就重新加载它的 MCP 服务器。
-4. 确认列表中有 `crystal`。在 Claude Code 中，在会话里运行 `/mcp`；在 Codex 中，运行下面的命令。
+1. 打开 **Settings**，进入 **Agents**。**External MCP agents** 列出你 Mac 上已添加 Crystal 或需要你处理的智能体应用。
+2. 点击 **Add external agents**，查看 Crystal 找到的其他智能体应用，例如 Claude Code、Codex、Grok Build（原 Cursor）、Claude 桌面应用、VS Code 或 Gemini CLI。
+3. 在该应用所在行点击 **Add**。
+4. 在你的智能体中开始一个新会话；如果已有会话在运行，就重新加载它的 MCP 服务器。
+5. 确认列表中出现了 `crystal`。在 Claude Code 中，在会话里运行 `/mcp`；在 Codex 中，运行下面的命令。
 
 </Steps>
 
@@ -33,25 +26,43 @@ Crystal 只修改它自己的条目。你的其他服务器、设置，以及 Co
 codex mcp list
 ```
 
-如果你是在 Crystal 之后才安装这些智能体的，请退出并重新打开 Crystal，让它把自己添加进去。
+Crystal 通过“应用程序”文件夹中的应用或它的命令（例如 `claude` 或 `codex`）来查找应用。每次你回到 Crystal 时，Settings 都会重新查找，所以之后安装的应用也会出现在那里。依靠其他应用的配置运行的应用（例如使用 Claude Code 配置的 Conductor）会通过那个应用获得 Crystal。
 
-## 连接其他 MCP 客户端
+Crystal 只修改它自己的条目。你的其他服务器、设置，以及 Codex 中的注释，都会保持原样。你从某个应用中删除的条目会保持删除状态：Crystal 不会自行把它加回去。Crystal 还会删除它为已不存在的安装写入的 `crystal` 条目，例如你已删除的应用副本。
 
-任何能启动本地 stdio 服务器的 MCP 客户端都可以使用 Crystal。最简单的添加方式，是复制 Crystal 为 Claude Code 或 Cursor 写入的 `crystal` 条目。它的结构如下，省略号处是你 Mac 上的实际路径：
+每个应用所在的行会显示它的状态：
+
+| 行中显示                         | 含义                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------- |
+| **Installed**（一个勾号）        | Crystal 已添加到该应用。                                                            |
+| **Add**                          | 该应用在你的 Mac 上，但还没有 Crystal。                                             |
+| **Update**                       | 该应用中 Crystal 的条目使用旧的方式连接 Crystal。点击即可更新条目。                 |
+| **Setup needed**（一个警示图标） | 有需要你处理的问题。点击图标查看原因，例如 “Couldn’t read this app’s MCP settings.” |
+
+该行的菜单中有 **Refresh status**；对尚未添加 Crystal 的应用还有 **Set up manually**，对已添加的应用还有 **Disconnect**，用于从该应用中删除 Crystal 的条目。
+
+## 手动设置智能体应用
+
+任何能通过地址访问本地服务器的 MCP 客户端都可以使用 Crystal。在 **External MCP agents** 下点击 **Set up manually**，然后选择你的应用。对于 Claude Code、Codex、Grok Build、VS Code、Gemini CLI 和 Copilot CLI，Crystal 会显示一行可粘贴到终端的命令；Claude Code 的命令是：
+
+```bash
+claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp
+```
+
+对于其他应用，选择 **Other**，把 Crystal 显示的配置添加到你应用的 MCP 配置中。它的格式如下：
 
 ```json
 {
   "mcpServers": {
     "crystal": {
-      "type": "stdio",
-      "command": "…/node",
-      "args": ["…/mcp.mjs", "--stdio", "--connection", "…/connection.json"]
+      "type": "http",
+      "url": "http://127.0.0.1:23589/mcp"
     }
   }
 }
 ```
 
-command 是 Crystal 为自己安装的 Node 运行时，连接文件则告诉服务器如何找到正在运行的应用。请原样复制这些路径；Crystal 会在它管理的条目中保持路径最新，但不会更新你复制出来的副本。
+请点击 **Copy command** 或 **Copy configuration**，不要手动输入：Crystal 显示的是你的安装所用的地址。
 
 ## 给智能体一项任务
 
@@ -64,9 +75,9 @@ command 是 Crystal 为自己安装的 Node 运行时，连接文件则告诉服
 
 </Steps>
 
-智能体会从你的选择开始工作，所以先选中目标是最快的对准方式。如果智能体调用工具时 Crystal 没有运行，Crystal 会自动打开，调用会等到编辑器中打开了某个文件再继续。
+智能体会从你的选择开始工作，所以先选中目标是最快的对准方式。智能体调用工具时，Crystal 必须处于打开并已登录的状态；没有打开任何文件时，智能体仍然可以列出你的文件、新建文件，或在后台处理某个文件。如果智能体调用工具时 Crystal 已关闭，Claude 桌面应用会打开 Crystal。
 
-接入的智能体可以修改文件中的任何内容，添加页面，编辑令牌、主题和程序。它从不删除页面。
+接入的智能体可以修改文件中的任何内容，添加页面，编辑令牌、主题和程序。它从不删除页面或文件。
 
 ### 智能体完成工作时
 
@@ -78,6 +89,7 @@ command 是 Crystal 为自己安装的 Node 运行时，连接文件则告诉服
 | -------------------- | ---------------------------------------------------------------------------------------------------- |
 | `guide`              | .crystal 格式和 Crystal 设计功能的参考资料：布局、文字、组件、令牌、程序等                           |
 | `read`               | 以 .crystal 文本读取页面的一部分，从你的选择开始，展开周边图层，其余部分各折叠为一行                 |
+| `grep`               | 在一个页面、所有页面或某个图层内部，按名称、文字、颜色、令牌或属性查找图层                           |
 | `edit`               | 修改文件：插入、重设样式、移动、复制、替换和删除图层，添加页面，编辑令牌、主题和程序                 |
 | `look`               | 用 Crystal 的渲染器渲染画框并返回图片，同时报告实际尺寸与所写不符的图层、字体替换和缺失的图片        |
 | `assets`             | 列出设计中使用的图片和字体，以及哪些图层在使用它们                                                   |
@@ -89,11 +101,13 @@ command 是 Crystal 为自己安装的 Node 运行时，连接文件则告诉服
 | `comments`           | 列出、阅读、回复、解决和重新打开评论串。回复会显示为由 Crystal 撰写                                  |
 | `browser`            | 加载网页（包括 `localhost` 上的页面），并返回一张截图供智能体参考                                    |
 | `code_project`       | 创建或关联一个本地代码项目，并启动它的预览                                                           |
+| `list_files`         | 列出存放在你 Mac 上的文件（最新的在前），并标出哪个文件已打开                                        |
+| `create_file`        | 在你的草稿中新建一个空文件，但不打开它                                                               |
 | `complete_node_work` | 告诉 Crystal 智能体已经完成，从而清除它在画布上的标记                                                |
 
 每次 `edit` 调用都作为一次改动生效。如果编辑的某一部分无法应用，比如把图层放到了不允许的位置，这部分会报告给智能体，其余部分照常生效。
 
-有些工具只在能用的地方出现。`export` 和 `navigate` 需要画布，所以当打开的文件没有画布时它们不会出现；对于不支持评论的文件，`comments` 也不会出现。智能体重新加载 MCP 服务器时，会获取最新的工具列表。
+有些工具只在能用的地方出现。`navigate`、`comments`、`code_project` 和 `browser` 只能用于编辑器中打开的文件，所以没有打开任何文件时它们不会出现。`navigate` 还需要画布；对于不支持评论的文件，`comments` 也不会出现。列表变化时，Crystal 会通知你的智能体；不响应这一通知的智能体会在重新加载 MCP 服务器时获取当前列表。
 
 <Callout kind='note' title='工具相同，循环不同'>
 
@@ -105,19 +119,19 @@ command 是 Crystal 为自己安装的 Node 运行时，连接文件则告诉服
 
 ### 智能体中没有出现 Crystal
 
-确认在 Crystal 启动之前，智能体的配置就已经存在：Claude Code 需要 `~/.claude.json`，它在首次运行时写入；Codex 和 Cursor 需要主目录中有它们各自的文件夹。然后退出并重新打开 Crystal，登录，并在智能体中开始一个新会话。
+打开 **Settings**，进入 **Agents**，确认该应用出现在 **External MCP agents** 下。如果没有，点击 **Add external agents**，再在它所在行点击 **Add**。如果 Crystal 没有找到该应用，请使用 **Set up manually**。然后在智能体中开始一个新会话。
 
 ### 我自己的 `crystal` 条目没有被替换
 
-如果已经存在名为 `crystal` 的服务器，而它不是 Crystal 写入的，或者属于另一个 Crystal 安装，Crystal 就不会动它，也不会连接那个智能体。重命名或删除该条目，然后重新打开 Crystal。
+如果已经存在名为 `crystal` 的服务器，而它不是 Crystal 写入的，或者属于另一个 Crystal 安装，Crystal 就不会动它，也不会连接那个应用。它所在的行会显示 **Setup needed**：“Crystal could not identify which server entry to manage.” 重命名或删除该条目，然后在该行的菜单中选择 **Refresh status**。
 
-### 工具调用返回 “Crystal is not ready”
+### 智能体提示 “Crystal is not open”
 
-服务器正在运行，但编辑器中没有打开任何文件。打开你希望智能体处理的文件，然后让智能体再试一次。
+Crystal 没有运行，或者你没有登录。打开 Crystal 并登录，然后在智能体中重新加载 MCP 服务器，让它看到这些工具。
 
 ### 智能体在处理错误的文件
 
-智能体始终处理编辑器中打开的那个文件。提出要求之前，先在 Crystal 中切换到正确的文件。
+除非指明了其他文件，智能体处理的是编辑器中打开的文件。在 Crystal 中切换到正确的文件，或者告诉智能体要用哪个文件：它可以用 `list_files` 找到它。
 
 ### 工具调用超时
 
