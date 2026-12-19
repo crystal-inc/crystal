@@ -28,12 +28,12 @@ afterEach(() => {
 
 function expectFallbackLinks() {
   const fallbackBase =
-    'https://github.com/crystal-inc/crystal-releases/releases/download/stable-43615095565';
+    'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
   expect(
     screen.getByRole('link', { name: /Apple Silicon/ }).getAttribute('href'),
-  ).toBe(`${fallbackBase}/Crystal_2.0.0_darwin-aarch64.dmg`);
+  ).toBe(`${fallbackBase}/Crystal_1.0.1_darwin-aarch64.dmg`);
   expect(screen.getByRole('link', { name: /Intel/ }).getAttribute('href')).toBe(
-    `${fallbackBase}/Crystal_2.0.0_darwin-x86_64.dmg`,
+    `${fallbackBase}/Crystal_1.0.1_darwin-x86_64.dmg`,
   );
   expect(screen.queryByRole('link', { name: 'Try again' })).toBeNull();
   expect(
