@@ -45,7 +45,7 @@ function strokeParticipates(stroke: Stroke): boolean {
   );
 }
 
-function resolveLayoutStroke(
+export function resolveLayoutStroke(
   node: BaseNode,
   included: boolean,
 ): Readonly<FlexSideInsets> {

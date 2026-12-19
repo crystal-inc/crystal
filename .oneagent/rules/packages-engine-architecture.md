@@ -1550,22 +1550,27 @@ snapshot, `canonicalizeFlexState` normalizes it without source-specific runtime
 branches, and `resolveFlexLayout` returns a pure geometry resolution. The
 renderer owns the single atomic projection/write pipeline for those results.
 
-**Adding auto layout (Shift+A) moves nothing it does not have to.**
-`planAutoLayoutCreation(host, children, overrides?)` is the one plan both the
-product commit and the workspace live preview apply, so the preview is the
-commit. It infers the layout with `inferCurrentLayoutFromBounds`, whose header
-states the rule:
+**Adding auto layout (Shift+A).** The product commit and workspace preview
+share `planAutoLayoutCreation(host, children, overrides?, source?)`. The
+default source is an existing frame. The product passes `selection` for a new
+wrapper or a converted group. A single wrapped layer gets one big nudge of
+padding around its current position.
 
-- direction from the arrangement (the axis along which the boxes do not
-  overlap), not from an exactly shared edge;
-- flow order = on-screen order along that axis; the plan re-orders the flow
-  children (others keep their slots), since a flow places by structural order;
-- gap = mean of the non-negative neighbour spacings: equal spacing reproduces
-  exactly, uneven spacing keeps the first and last child and the frame size;
-- padding per side from the real insets, each clamped to ≥ 0 on its own; the
-  end padding keeps the frame's size and shrinks only when overlapping or
-  overflowing content needs the room;
-- cross alignment = whichever of start/center/end moves children least.
+- Empty frames and frames with one flow child keep their authored size.
+  With several children, balanced insets allow Hug. Columns and rows using
+  Auto spacing keep a fixed width. Explicit settings win.
+- Measure insets inside participating strokes. On a fixed axis use alignment
+  to leave room for new children. Choose the cross alignment that moves
+  children least.
+- Infer direction from overlap along each axis. A separated diagonal follows
+  the longer content axis. Sort flow children by position, keeping hidden and
+  absolute slots. A backmost rectangle covering the frame exactly can stay
+  behind smaller, enclosed content as an absolute layer.
+- Use the mean gap between separated neighbours. Two widely separated actions
+  at opposite edges use Between. A regular overlap can retain a negative gap
+  when the stacking order can be represented.
+- Complete tile rows use horizontal Wrap only when the snapshot solver
+  reproduces every tile in flow at its original position.
 
 A Component Set keeps the first variant of each overlapping cluster in flow and
 leaves the rest Absolute. Removing auto layout keeps each child's min/max and

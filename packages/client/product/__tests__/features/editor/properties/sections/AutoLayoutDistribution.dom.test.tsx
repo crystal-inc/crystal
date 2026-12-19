@@ -108,6 +108,54 @@ afterEach(() => {
 });
 
 describe('AutoLayout distribution control', () => {
+  it('pins the width of a hugging row when enabling Wrap so a new child can start a line', async () => {
+    const { user, readLayout, doc } = await renderDetails({
+      layout: { ...baseLayout, sizing: { horizontal: 'hug', vertical: 'hug' } },
+      flowChildren: 2,
+      sizingControls: true,
+    });
+    doc.undo.stopCapturing();
+    await user.click(screen.getByRole('button', { name: 'Wrap' }));
+    await waitFor(() =>
+      expect(readLayout()).toMatchObject({
+        wrap: true,
+        sizing: { horizontal: 'fixed', vertical: 'hug' },
+      }),
+    );
+    await doc.undo.undoAsync();
+    expect(readLayout()).toMatchObject({
+      wrap: false,
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+    });
+  });
+
+  it('uses the retained gap when the new flow axis hugs and restores Auto on undo', async () => {
+    const { user, readLayout, doc } = await renderDetails({
+      layout: {
+        ...baseLayout,
+        sizing: { horizontal: 'fixed', vertical: 'hug' },
+        distribution: { mode: 'between', gap: 24 },
+      },
+      flowChildren: 2,
+      sizingControls: true,
+    });
+    doc.undo.stopCapturing();
+    await user.click(screen.getByRole('button', { name: 'Vertical layout' }));
+    await waitFor(() =>
+      expect(readLayout()).toMatchObject({
+        direction: 'vertical',
+        sizing: { horizontal: 'fixed', vertical: 'hug' },
+        distribution: { mode: 'packed', gap: 24 },
+      }),
+    );
+    await doc.undo.undoAsync();
+    expect(readLayout()).toMatchObject({
+      direction: 'horizontal',
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
+      distribution: { mode: 'between', gap: 24 },
+    });
+  });
+
   it('shows the available Spacing options and applies Evenly, Around and Between', async () => {
     const { user, readAlign } = await renderDetails();
 
@@ -574,6 +622,44 @@ describe('AutoLayout distribution control', () => {
       await waitFor(() => expect(readFlex(), typed).toEqual(baseLayout));
       expect(doc.undo.undoStackLength, typed).toBe(baseline);
     }
+  });
+
+  it('reserves height for Auto row spacing, then restores the numeric gap on Hug and undo', async () => {
+    const { user, doc, readLayout } = await renderDetails({
+      layout: {
+        ...baseLayout,
+        wrap: true,
+        sizing: { horizontal: 'fixed', vertical: 'hug' },
+        counterAxis: { mode: 'auto', gap: 16 },
+      },
+      flowChildren: 6,
+      sizingControls: true,
+    });
+    doc.undo.stopCapturing();
+    await user.click(screen.getByRole('combobox', { name: 'Row gap mode' }));
+    await user.click(screen.getByRole('option', { name: 'Auto' }));
+    expect(readLayout()).toMatchObject({
+      sizing: { vertical: 'fixed' },
+      counterAxis: { mode: 'space-between', gap: 16 },
+      distribution: { mode: 'packed', gap: 8 },
+    });
+    doc.undo.stopCapturing();
+    await user.click(screen.getByRole('combobox', { name: 'Height sizing' }));
+    await user.click(screen.getByRole('option', { name: 'Hug' }));
+    expect(readLayout()).toMatchObject({
+      sizing: { vertical: 'hug' },
+      counterAxis: { mode: 'auto', gap: 16 },
+    });
+    await doc.undo.undoAsync();
+    expect(readLayout()).toMatchObject({
+      sizing: { vertical: 'fixed' },
+      counterAxis: { mode: 'space-between', gap: 16 },
+    });
+    await doc.undo.undoAsync();
+    expect(readLayout()).toMatchObject({
+      sizing: { vertical: 'hug' },
+      counterAxis: { mode: 'auto', gap: 16 },
+    });
   });
 
   it('shows the wrap row gap under Gap and edits it as one undo step', async () => {
