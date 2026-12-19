@@ -2,7 +2,7 @@ Crystal's editor has a design agent built in. You describe a screen, a component
 
 ## How the built-in agent works
 
-The agent doesn't run on a Crystal model of its own. It runs on a coding agent installed and signed in on your Mac with your own account: **Claude Code** from Anthropic, **Codex** from OpenAI, or one of many other agents, such as Gemini CLI or OpenCode. Crystal downloads the agent for you and starts it when you send a message.
+The agent doesn't run on a Crystal model of its own. It runs on a coding agent installed and signed in on your Mac with your own account: **Claude Code** from Anthropic, **Codex** from OpenAI, or one of many other agents, such as Gemini CLI or OpenCode.
 
 The agent reads and writes your design as [.crystal text](/docs/agents/crystal-format), the exact text form of every layer, token, theme and program. It uses the same tools as an [agent you connect yourself](/docs/agents/connect-your-agent): it reads part of a page, edits it, and renders the result with Crystal's own renderer to check its work.
 
@@ -83,8 +83,6 @@ You can add up to 8 attachments to one message: drop files onto the chat, paste 
 Some models can't view images. With one of them selected, Crystal tells you "This model cannot view images; it can only see their attachment names."
 
 ## Choose a model
-
-The **AI model** picker sits in the prompt. With one or two agents ready, it lists their models grouped by agent; with more than two, it shows the agents on the left and the models of the one you pick on the right.
 
 If an agent you use was signed out, the picker says "You’ve been signed out" in that agent's place. Click **Reconnect** to sign in again the way you did last time.
 

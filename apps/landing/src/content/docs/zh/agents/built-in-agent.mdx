@@ -2,7 +2,7 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 
 ## 内置智能体如何运作
 
-智能体并不运行在 Crystal 自己的模型上。它运行在安装于你 Mac 上、并用你自己的账号登录的编程智能体上：Anthropic 的 **Claude Code**、OpenAI 的 **Codex**，或许多其他智能体之一，例如 Gemini CLI 或 OpenCode。Crystal 会为你下载智能体，并在你发送消息时启动它。
+智能体并不运行在 Crystal 自己的模型上。它运行在安装于你 Mac 上、并用你自己的账号登录的编程智能体上：Anthropic 的 **Claude Code**、OpenAI 的 **Codex**，或许多其他智能体之一，例如 Gemini CLI 或 OpenCode。
 
 智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写你的设计，这是每个图层、令牌、主题和程序的精确文本表示。它使用的工具与[你自己接入的智能体](/docs/agents/connect-your-agent)相同：读取页面的一部分，编辑它，再用 Crystal 自己的渲染器渲染结果，检查自己的工作。
 
@@ -83,8 +83,6 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 有些模型无法查看图片。选中这类模型时，Crystal 会提示你 “This model cannot view images; it can only see their attachment names.”（此模型无法查看图片，只能看到附件名称）。
 
 ## 选择模型
-
-**AI model** 选择器位于输入框中。有一到两个智能体就绪时，它会按智能体分组列出模型；超过两个时，左侧显示智能体，右侧显示你所选智能体的模型。
 
 如果你使用的某个智能体已被登出，选择器会在该智能体的位置显示 “You’ve been signed out”。点击 **Reconnect**，按上次的方式重新登录。
 
