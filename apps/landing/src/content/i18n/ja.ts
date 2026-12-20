@@ -2,7 +2,7 @@ import type { Copy } from './copy-type';
 
 export const ja: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: Mac向けのAIデザインツール',
+  metadataTitle: 'Crystal: オープンソースのAIデザインツール',
   metadataDescription:
     'Crystalは、AIエージェントを内蔵した無料のオープンソースデザインツール。Claude Code、Codex、Gemini CLIをはじめ数十のエージェントでインターフェースをデザインできます。Mac版をダウンロード。',
   navigationLabel: 'メインナビゲーション',

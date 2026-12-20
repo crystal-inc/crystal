@@ -2,7 +2,7 @@ import type { Copy } from './copy-type';
 
 export const zh: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: Mac 上的 AI 设计工具',
+  metadataTitle: 'Crystal: 开源 AI 设计工具',
   metadataDescription:
     'Crystal 是一款内置 AI 智能体的免费开源设计工具。用 Claude Code、Codex、Gemini CLI 等数十种智能体设计界面。下载 Mac 版。',
   navigationLabel: '主导航',
