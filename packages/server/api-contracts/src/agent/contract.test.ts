@@ -670,8 +670,51 @@ describe('agent procedures', () => {
       'rebindSession',
       'resumeTurn',
       'sendMessage',
+      'sendNow',
       'undoTurn',
     ]);
+  });
+
+  it('asks a running turn to take in a queued message now, gated by the session capability', () => {
+    const input = agentContract.sendNow['~orpc'].inputSchema;
+    const output = agentContract.sendNow['~orpc'].outputSchema;
+    if (!input || !output) throw new Error('sendNow must declare its schemas');
+    expect(input.parse({ turnId: 't1' })).toEqual({ turnId: 't1' });
+    expect(input.parse({ turnId: 't1', messageId: 'm1' })).toEqual({
+      turnId: 't1',
+      messageId: 'm1',
+    });
+    expect(input.safeParse({ turnId: 't1', urgent: true }).success).toBe(false);
+    for (const result of ['requested', 'nothing-waiting', 'already-ended'])
+      expect(output.parse({ result })).toEqual({ result });
+    expect(output.safeParse({ result: 'stopped' }).success).toBe(false);
+    const message = {
+      sessionId: 's1',
+      text: 'Make it blue',
+      editorContext: { pageId: null, selectedIds: [] },
+    };
+    expect(
+      AgentSendMessageInputSchema.parse({ ...message, delivery: 'now' })
+        .delivery,
+    ).toBe('now');
+    expect(
+      AgentSendMessageInputSchema.safeParse({ ...message, delivery: 'later' })
+        .success,
+    ).toBe(false);
+    expect(
+      AgentSessionSummarySchema.safeParse({
+        sessionId: 's1',
+        documentId: 'd1',
+        model: {
+          id: 'device:claude',
+          executionLocation: 'device',
+          canSendNow: true,
+        },
+        title: null,
+        lastTurn: null,
+        createdAt: '2026-10-01T10:00:00.000Z',
+      }).success,
+    ).toBe(true);
   });
 
   it('lists bounded undoable turn ids for a session', () => {

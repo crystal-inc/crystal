@@ -8,6 +8,7 @@ pub(crate) mod component_set;
 pub mod dump;
 pub mod modifiers;
 pub mod paint_data;
+pub(crate) mod path_bounds;
 pub mod path_simplify;
 pub(crate) mod resource_accounting;
 pub mod shape;

@@ -211,7 +211,10 @@ export function lowerInstanceAttrs(
       out.of = variant;
       out.ofSet = target.id;
     }
-  } else if (target && attrs.ofSet === undefined && target.parentId !== null) {
+  } else if (target && target.parentId !== null) {
+    // A variant's instance belongs to that variant's set: the renderer refuses any other
+    // `ofSet`. A `set` that swaps `of` carries the element's old `ofSet` along, so the
+    // variant's own set always wins.
     const set = lookup.node(target.parentId);
     if (set && isComponentSet(set)) out.ofSet = set.id;
   }

@@ -3,6 +3,7 @@ import {
   concatAffine,
   mapAffinePoint,
   nodeLocalAffine,
+  nodeWorldAffine,
 } from '../../src/geometry';
 import { createTestNode, createStandaloneSceneGraph } from '../../src/testing';
 import {
@@ -672,6 +673,137 @@ describe('resolved instance tree', () => {
       ).toBe(200);
     },
   );
+
+  it('places an absolute layer of an unresized nested frame at its stored offset when a Fill root shrinks', () => {
+    // Regression: the selection box of an absolute caret inside a fixed
+    // 10-wide row landed at its variant offset scaled by instance/variant
+    // width, while paint placed it at its stored x in the laid-out parent.
+    const graph = createStandaloneSceneGraph();
+    const flex = (
+      direction: 'horizontal' | 'vertical',
+      padding: { left: number; right: number },
+    ) => ({
+      mode: 'flex' as const,
+      direction,
+      sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+      alignment: { horizontal: 'start' as const, vertical: 'center' as const },
+      distribution: { mode: 'packed' as const, gap: 0 },
+      wrap: false,
+      counterAxis: { mode: 'auto' as const },
+      stacking: 'last-on-top' as const,
+      padding: { top: 0, bottom: 0, ...padding },
+      strokesIncludedInLayout: true,
+    });
+    const item = (
+      horizontal: 'fill' | 'fixed',
+      participation: 'flow' | 'absolute' = 'flow',
+    ) => ({
+      sizing: { horizontal, vertical: 'fixed' as const },
+      participation,
+      bounds: { horizontal: {}, vertical: {} },
+    });
+    const { set, variant } = setAndVariant(graph, 'field', {
+      width: 100,
+      height: 24,
+    });
+    graph.updateComponent(variant.id, 'children', {
+      clipContent: false,
+      flexLayout: flex('horizontal', { left: 8, right: 8 }),
+    });
+    const labelId = componentLayerId('label');
+    const sizingId = componentLayerId('width-sizing');
+    const caretId = componentLayerId('caret');
+    const label = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { x: 8, y: 0, width: 74, height: 24 },
+        componentLayer: { id: labelId },
+        children: {
+          clipContent: false,
+          flexLayout: flex('vertical', { left: 0, right: 0 }),
+        },
+        layoutChild: item('fill'),
+      }),
+      'field-label',
+      variant.id,
+    );
+    const sizing = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { x: 82, y: 0, width: 10, height: 24 },
+        componentLayer: { id: sizingId },
+        children: {
+          clipContent: false,
+          flexLayout: flex('horizontal', { left: 0, right: 0 }),
+        },
+        layoutChild: item('fixed'),
+      }),
+      'field-width-sizing',
+      variant.id,
+    );
+    const caret = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { x: 0, y: 5, width: 14, height: 14 },
+        componentLayer: { id: caretId },
+        layoutChild: item('fixed', 'absolute'),
+      }),
+      'field-caret',
+      sizing.id,
+    );
+    const parent = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { width: 72, height: 24 },
+        children: {
+          clipContent: false,
+          flexLayout: flex('horizontal', { left: 0, right: 0 }),
+        },
+      }),
+      'field-parent',
+    );
+    const root = instance(graph, 'field-instance', set, variant, 0, 0);
+    graph.updateComponent(root.id, 'transform', { width: 72, height: 24 });
+    graph.updateComponent(root.id, 'layoutChild', item('fill'));
+    graph.moveNode(root.id, parent.id);
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [labelId], node: label },
+        {
+          setId: set.id,
+          variantId: variant.id,
+          path: [sizingId],
+          node: sizing,
+        },
+        {
+          setId: set.id,
+          variantId: variant.id,
+          path: [sizingId, caretId],
+          node: caret,
+        },
+      ],
+    });
+
+    const resolved = resolveSceneTarget({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      target: {
+        kind: 'instance-layer',
+        instanceId: root.id,
+        layerPath: [sizingId, caretId],
+      },
+    });
+    const instanceOrigin = mapAffinePoint(
+      nodeWorldAffine(graph, root.id),
+      { x: 0, y: 0 },
+    );
+    const caretOrigin = mapAffinePoint(resolved!.worldAffine, { x: 0, y: 0 });
+    expect(caretOrigin.x - instanceOrigin.x).toBeCloseTo(54, 6);
+    expect(caretOrigin.y - instanceOrigin.y).toBeCloseTo(5, 6);
+  });
 
   it('fails closed instead of publishing partial geometry for malformed current layout', () => {
     const graph = createStandaloneSceneGraph();

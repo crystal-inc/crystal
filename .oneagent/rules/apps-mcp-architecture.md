@@ -288,6 +288,17 @@ from the `edit` schema the agent was last shown (`unread` declared on the asset
 op); tools from before it get the old answer, the whole call refused with the
 same reason. The folder rule itself is unchanged.
 
+## Result sizes
+
+The design tools never refuse a result for size: a large `read`, `grep` or
+`inspect` result comes in pages (`next.offset`), 40 kB each by default, which
+fits every client's tool-result limit. `tools/list` declares
+`_meta["anthropic/maxResultSizeChars"]: 200000` on those three tools
+(`src/resultSizes.ts`), so Claude Code keeps a larger page an agent asks for
+(`read` `maxChars`, up to 200,000) in context instead of writing it to a file.
+Other clients ignore the key. The relay never widens a call itself: `maxChars`
+also widens how many siblings a read window expands.
+
 ## Private agent-turn shim
 
 The built-in AI panel uses a separate private stdio shim bundled with the Local

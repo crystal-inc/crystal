@@ -2,8 +2,7 @@ use super::paint_bounds::{world_paint_bounds, PaintBoundsWalk, ProjectedNode};
 use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
 use super::RenderState;
 use crate::render::instances::subtree_painted_outset_per_side;
-use crate::render::text::text_paint_extent;
-use crate::scene::shape::Kind;
+use crate::render::paint_extent::body_paint_extent;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
 use skia_safe::Surface;
 
@@ -295,16 +294,9 @@ pub(super) fn projected_paint_bounds(
         .pool
         .get(node.id)
         .expect("a projected node belongs to its source");
-    let local_body = if matches!(shape.kind, Kind::Text) {
-        text_paint_extent(
-            shape.text.as_ref(),
-            node.local.w,
-            node.local.h,
-            state.valid_cached_text(node.id),
-        )
-    } else {
-        [0.0, 0.0, node.local.w, node.local.h]
-    };
+    let local_body = body_paint_extent(shape, node.local.w, node.local.h, || {
+        state.valid_cached_text(node.id)
+    });
     let reach =
         subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
     let aabb = world_paint_bounds(&node.world, local_body, reach);

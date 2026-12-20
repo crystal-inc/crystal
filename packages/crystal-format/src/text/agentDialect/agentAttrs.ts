@@ -95,7 +95,7 @@ export function readAgentAttrs(
   );
   return {
     attrs: spelled.has('subPaths')
-      ? withoutTypeDefaultPaints(type, read)
+      ? withoutTypeDefaultPaints(type, read, node.source)
       : read,
     diagnostics: [
       ...layout.errors,

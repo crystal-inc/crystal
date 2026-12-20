@@ -33,6 +33,7 @@ import {
 } from '@repo/paint';
 import { createCacheScope, perCornerValue, uniformValue } from '@repo/shared';
 import { behaviorSpec } from './behaviorAttr';
+import { instanceOverridesSpec } from './instanceOverridesAttr';
 import { sameDocumentJson } from './canonical';
 import {
   BLEND_MODE_NAMES,
@@ -1288,13 +1289,7 @@ export const ATTR_SPECS = [
     isBool,
     seeds.instance,
   ),
-  field(
-    'overrides',
-    'instanceOverrides',
-    'properties',
-    (v) => isArr(v) && v.every(isObj),
-    seeds.instanceOverrides,
-  ),
+  instanceOverridesSpec,
   field(
     'propDefs',
     'componentPropertyDefs',

@@ -108,10 +108,7 @@ fn path(
         h: (y1 - y0).max(0.0),
         fills: fill.map(fills).unwrap_or_default(),
         strokes: stroke_w.map(stroke).unwrap_or_default(),
-        path: Some(with_weights(PathData {
-            fill_rule: FillRule::NonZero,
-            sub_paths: local,
-        })),
+        path: Some(with_weights(PathData::new(FillRule::NonZero, local))),
         ..Shape::default()
     }
 }
@@ -537,10 +534,7 @@ fn fast_mode_fixtures() -> Vec<(&'static str, ShapesPool)> {
         ),
     ];
     let mut border = stroke(4.0);
-    border[0].border_contour = Some(PathData {
-        fill_rule: FillRule::EvenOdd,
-        sub_paths: ring,
-    });
+    border[0].border_contour = Some(PathData::new(FillRule::EvenOdd, ring));
     per_side.upsert(Shape {
         id: 2,
         parent: 1,

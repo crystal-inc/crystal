@@ -38,16 +38,9 @@ pub(super) fn resource_paint_bounds(
     let world = pool
         .parent_world_affine(shape.id, modifiers)?
         .concat(&local_affine(&local));
-    let body = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
-        crate::render::text::text_paint_extent(
-            shape.text.as_ref(),
-            local.w,
-            local.h,
-            layouts.layout(shape.id),
-        )
-    } else {
-        [0., 0., local.w, local.h]
-    };
+    let body = crate::render::paint_extent::body_paint_extent(shape, local.w, local.h, || {
+        layouts.layout(shape.id)
+    });
     let reach =
         crate::render::instances::subtree_painted_outset_per_side(pool, shape, modifiers, layouts);
     Some(world_paint_bounds(&world, body, reach))

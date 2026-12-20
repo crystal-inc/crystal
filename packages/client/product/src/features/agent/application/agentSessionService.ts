@@ -104,6 +104,8 @@ export interface AgentOutgoingMessage {
   readonly turnId?: string;
   /** Stop was pressed before the server answered. */
   readonly stopped?: boolean;
+  /** Send now was pressed before the server answered: it is asked for once it has. */
+  readonly sendNow?: boolean;
 }
 
 export interface AgentSessionService {
@@ -140,8 +142,17 @@ export interface AgentSessionService {
       attachmentIds?: readonly string[];
       localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
       fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+      /** Send now; only for a session whose summary has `model.canSendNow`. */
+      delivery?: 'now';
     }>,
   ): Promise<Readonly<{ turnId: string }>>;
+  /**
+   * Send now: the running turn takes a queued message in at once. A message the server has not
+   * answered yet keeps the request and sends it once the server has.
+   */
+  sendNow?(
+    input: Readonly<{ sessionId: string; turnId?: string; messageId?: string }>,
+  ): Promise<void>;
   /** Registers only files selected through the native picker; the host verifies the picker grant. */
   registerPickedFile(
     input: Readonly<{ documentId: string; path: string }>,
@@ -961,6 +972,7 @@ export function createAgentSessionService(
       attachmentIds: existingAttachmentIds = [],
       localFiles: existingLocalFiles = [],
       fileMentions: existingFileMentions = [],
+      delivery,
     }: Parameters<AgentSessionService['sendMessage']>[0],
     request: AgentRequestCapture,
     localId?: string,
@@ -1189,9 +1201,15 @@ export function createAgentSessionService(
           throw new Error('AGENT_TURN_ACTIVE');
         assertMutation(request);
       }
+      const sendNowFirst =
+        delivery === 'now' ||
+        (localId !== undefined &&
+          outgoing.get(sessionId)?.localId === localId &&
+          outgoing.get(sessionId)?.sendNow === true);
       const message: AgentSendMessageInput = {
         sessionId,
         text,
+        ...(sendNowFirst ? { delivery: 'now' as const } : {}),
         ...(choice ? { model: choice } : {}),
         attachmentIds: [...attachmentIds],
         ...(fileMentions.length ? { fileMentions } : {}),
@@ -1202,9 +1220,7 @@ export function createAgentSessionService(
         },
       };
       const accessMode = request.onDevice
-        ? await localTurnAccessMode(
-            model ?? sessionModels.get(sessionId),
-          )
+        ? await localTurnAccessMode(model ?? sessionModels.get(sessionId))
         : undefined;
       assertMutation(request);
       ensureAgentEnabled();
@@ -1255,6 +1271,9 @@ export function createAgentSessionService(
         );
         if (sent.stopped)
           void requestStop(turnId, 'cancelTurn').catch(() => undefined);
+        // Send now pressed while the message was on its way.
+        else if (knownTurn && !sendNowFirst && outgoing.get(sessionId)?.sendNow)
+          void request.api.agent.sendNow({ turnId }).catch(() => undefined);
       }
       void queries.invalidateSessions(
         documentId,
@@ -1611,6 +1630,22 @@ export function createAgentSessionService(
         settleOutgoing(input.sessionId, localId, undefined);
         throw error;
       }
+    },
+    async sendNow({ sessionId, turnId, messageId }) {
+      const sent = outgoing.get(sessionId);
+      if (sent && !sent.turnId && !sent.stopped && !sent.sendNow) {
+        outgoing.set(sessionId, { ...sent, sendNow: true });
+        changedStatus();
+      }
+      // Answered but not echoed yet: the server already holds it in this turn.
+      const target = turnId ?? sent?.turnId;
+      if (!target) return;
+      const request = await forTurn(target);
+      assertMutation(request);
+      await request.api.agent.sendNow({
+        turnId: target,
+        ...(turnId && messageId ? { messageId } : {}),
+      });
     },
     getOutgoing: (sessionId) => outgoing.get(sessionId),
     cancelOutgoing(sessionId) {

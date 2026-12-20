@@ -22,6 +22,7 @@ import {
   readLocalAssets,
   type LocalAssetPolicy,
 } from './localAssets.js';
+import { withResultSizes } from './resultSizes.js';
 
 export {
   homeDirectoryRoots,
@@ -104,7 +105,7 @@ export async function createMcpServer(
       signal: extra.signal,
     });
     unreadOps = editTakesUnreadAssets(described.tools);
-    return { tools: described.tools };
+    return { tools: withResultSizes(described.tools) };
   });
   // The client's own working directories, when it declares them.
   const assets: LocalAssetPolicy | undefined =

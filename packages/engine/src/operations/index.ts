@@ -35,6 +35,10 @@ export {
   type ReversibleSiblingReparent,
 } from './reparentSiblings';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
+export {
+  resizeContainerContents,
+  type ResizeContainerContentsOptions,
+} from './resizeContainerContents';
 export { planContourEdit, type PlannedContourEdit } from './planContourEdit';
 export { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';

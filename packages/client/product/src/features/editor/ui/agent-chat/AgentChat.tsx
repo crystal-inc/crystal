@@ -342,12 +342,37 @@ function Turn({
             <Item key={item.key} item={item} showRunning={false} />
           ))}
           <TurnActions turn={turn} />
-          {turn.pendingMessages?.map((item) => (
-            <Item key={item.key} item={item} showRunning={false} />
-          ))}
+          {turn.pendingMessages?.length ? (
+            <QueuedMessages items={turn.pendingMessages} />
+          ) : null}
         </div>
       </article>
     </MessageReveals>
+  );
+}
+
+/** Messages the running turn has not taken in yet; Send now asks it to take them at once. */
+function QueuedMessages({ items }: { items: readonly AgentChatItemView[] }) {
+  const { state, actions } = useAgentChatContext();
+  return (
+    <div className='flex min-w-0 flex-col gap-1.5'>
+      {items.map((item) => (
+        <Item key={item.key} item={item} showRunning={false} />
+      ))}
+      <div className='ml-auto flex items-center gap-3 text-label leading-5 text-foreground-secondary'>
+        <span>Queued</span>
+        {state.canSendNow && actions.sendNow ? (
+          <button
+            type='button'
+            className='cursor-pointer rounded-[6px] text-label leading-5 text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
+            title='Send now (Enter in the empty message box)'
+            onClick={actions.sendNow}
+          >
+            Send now
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -1174,7 +1199,11 @@ function Composer() {
           'agent-chat-notice',
           state.notices,
         )}
-        onSubmit={(text) => void actions.send(text)}
+        onSubmit={(text, delivery) =>
+          void (delivery ? actions.send(text, delivery) : actions.send(text))
+        }
+        canSendNow={state.canSendNow}
+        onSendNow={actions.sendNow}
         action={state.paused ? 'resume' : state.running ? 'stop' : 'send'}
         onStop={actions.stop}
         onResume={

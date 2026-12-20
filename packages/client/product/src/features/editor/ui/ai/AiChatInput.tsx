@@ -58,7 +58,11 @@ export interface AiChatInputProps {
     caret: Readonly<{ onFirstLine: boolean; onLastLine: boolean }>,
   ): boolean;
   onValueChange(value: string): void;
-  onSubmit?(value: string): void;
+  /** `delivery: 'now'`: Cmd/Ctrl+Enter while a turn runs asks it to take the message in at once. */
+  onSubmit?(value: string, delivery?: 'now'): void;
+  /** A message waits in the running turn's queue: Enter in an empty composer sends it now. */
+  canSendNow?: boolean;
+  onSendNow?(): void;
   autoFocus?: boolean;
   disabled?: boolean;
   sendDisabled?: boolean;
@@ -97,6 +101,8 @@ export function AiChatInput({
   onRecallPrompt,
   onValueChange,
   onSubmit,
+  canSendNow = false,
+  onSendNow,
   autoFocus = false,
   disabled = false,
   sendDisabled = false,
@@ -163,10 +169,11 @@ export function AiChatInput({
   const ActionIcon = primaryAction === 'resume' ? PlaySolid : ChevronRight;
   const canSend =
     !inputDisabled && !submitDisabled && !sendDisabled && hasContent;
-  const submit = () => {
+  const submit = (delivery?: 'now') => {
     if (primaryAction !== 'send' || !canSend) return;
     localEditorRef.current?.markSubmitted();
-    onSubmit?.(value.trim());
+    if (delivery) onSubmit?.(value.trim(), delivery);
+    else onSubmit?.(value.trim());
   };
   const onGenerationAction = primaryAction === 'resume' ? onResume : onStop;
   const actionDisabled =
@@ -228,7 +235,18 @@ export function AiChatInput({
     }
     if (event.key !== 'Enter' || event.shiftKey) return;
     event.preventDefault();
-    submit();
+    // A held Enter must not force the queue.
+    if (event.repeat) return;
+    // Enter once queues a message; Enter again in the emptied composer sends it now.
+    if (!hasContent) {
+      if (canSendNow && action === 'stop') onSendNow?.();
+      return;
+    }
+    submit(
+      (event.metaKey || event.ctrlKey) && action === 'stop' && onSendNow
+        ? 'now'
+        : undefined,
+    );
   };
 
   const promptInput =
@@ -380,7 +398,9 @@ export function AiChatInput({
           type='button'
           aria-label={actionLabel}
           disabled={actionDisabled}
-          onClick={primaryAction === 'send' ? submit : onGenerationAction}
+          onClick={
+            primaryAction === 'send' ? () => submit() : onGenerationAction
+          }
           className={cn(
             'flex size-[30px] shrink-0 cursor-pointer items-center justify-center bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed',
             inChat ? 'rounded-[6px]' : 'rounded-[12px]',

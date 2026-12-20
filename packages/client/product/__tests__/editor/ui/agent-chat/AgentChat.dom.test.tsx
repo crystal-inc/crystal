@@ -349,6 +349,54 @@ describe('AgentChat compounds', () => {
     ).toBe(false);
   });
 
+  it('labels queued messages and offers Send now while the turn can take them in', async () => {
+    const chat = value();
+    const sendNow = vi.fn();
+    const content = (canSendNow: boolean) => (
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            running: true,
+            canSendNow,
+            turns: [
+              {
+                turnId: 't1',
+                userText: 'Make a hero',
+                attachmentCount: 0,
+                pending: false,
+                phase: 'running',
+                timing: null,
+                items: [],
+                pendingMessages: [
+                  {
+                    kind: 'user-message',
+                    key: 'm1',
+                    text: 'Make it blue',
+                    attachmentCount: 0,
+                  },
+                ],
+                outcome: null,
+              },
+            ],
+          },
+          actions: { ...actions, sendNow },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>
+    );
+    const { rerender } = render(content(true));
+    expect(screen.getByText('Make it blue')).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(sendNow).toHaveBeenCalledOnce();
+    rerender(content(false));
+    expect(screen.getByText('Queued')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull();
+  });
+
   it('makes URLs clickable in terminal provider errors', () => {
     const chat = value();
     const payloads: AgentSessionEventPayload[] = [

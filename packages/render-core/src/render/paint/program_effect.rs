@@ -32,7 +32,7 @@ use crate::render::programs::{
     EffectBakeKey, EffectContent, EffectOccurrence, ProgramEffectUse, FALLBACK_MAX_TEXTURE_SIDE,
     MAX_EFFECT_BAKE_PIXELS,
 };
-use crate::render::text::{text_paint_extent, TextLayoutProvider};
+use crate::render::text::TextLayoutProvider;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{BlendMode, ProgramUse};
@@ -81,8 +81,8 @@ pub(crate) fn linear_scale(m: &Matrix) -> f32 {
     }
 }
 
-/// The local box a node draws its body in: its box, or for text the laid-out
-/// block and its ink.
+/// The local rect a node draws its body in: its box, united with text ink or
+/// an authored contour that leaves it (`body_paint_extent`).
 fn body_rect(
     pool: &dyn ShapeSource,
     text: &dyn TextLayoutProvider,
@@ -91,17 +91,10 @@ fn body_rect(
     w: f32,
     h: f32,
 ) -> Rect {
-    if matches!(shape.kind, Kind::Text) {
-        let [l, t, r, b] = text_paint_extent(
-            shape.text.as_ref(),
-            w,
-            h,
-            super::occurrence_paragraph(pool, text, overrides, shape, (w, h)),
-        );
-        Rect::new(l, t, r, b)
-    } else {
-        Rect::new(0.0, 0.0, w, h)
-    }
+    let [l, t, r, b] = crate::render::paint_extent::body_paint_extent(shape, w, h, || {
+        super::occurrence_paragraph(pool, text, overrides, shape, (w, h))
+    });
+    Rect::new(l, t, r, b)
 }
 
 /// What node `shape` (drawn at `eff`) PAINTS before its program effects, in
