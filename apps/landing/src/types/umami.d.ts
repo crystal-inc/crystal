@@ -12,5 +12,9 @@ type UmamiTracker = {
 declare global {
   interface Window {
     umami?: UmamiTracker;
+    crystalUmamiBeforeSend?: (
+      type: string,
+      payload: { url: string; referrer?: string },
+    ) => object | undefined;
   }
 }

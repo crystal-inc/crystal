@@ -20,7 +20,7 @@ describe('randomUuid', () => {
       expect(id).toMatch(V4);
       expect(
         parseDownloadEvent({ event: 'download_page_viewed', pageId: id }),
-      ).toEqual({ event: 'download_page_viewed', pageId: id });
+      ).toEqual({ event: 'download_page_viewed', pageId: id, attribution: {} });
     }
   });
 

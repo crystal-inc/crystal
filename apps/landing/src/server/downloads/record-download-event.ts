@@ -1,6 +1,6 @@
 import type { DownloadEvent } from '../../lib/download-event';
 import { requestInviteApi } from '../access-invites/request-invite-api';
-import { downloadAnalyticsSettings } from './download-events-runtime';
+import { captureLandingEvent } from '../analytics/capture-landing-event';
 
 async function downloadSource(request: Request, receipt: string | undefined) {
   if (!receipt) return 'public';
@@ -24,37 +24,16 @@ export async function recordDownloadEvent(
     details.event === 'download_clicked'
       ? await downloadSource(request, details.receipt)
       : undefined;
+  if (details.event === 'download_clicked' && details.optOut) return;
 
-  if (
-    request.headers.get('dnt') === '1' ||
-    request.headers.get('sec-gpc') === '1'
-  )
-    return;
-
-  try {
-    const settings = downloadAnalyticsSettings();
-    if (!settings) return;
-
-    await fetch(settings.url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        api_key: settings.token,
-        event: details.event,
-        distinct_id: details.pageId,
-        timestamp,
-        properties: {
-          $process_person_profile: false,
-          $geoip_disable: true,
-          ...(details.event === 'download_clicked'
-            ? { architecture: details.architecture, source }
-            : {}),
-        },
-      }),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(5000),
-    });
-  } catch {
-    // Download links and invite attribution remain available if analytics fail.
-  }
+  await captureLandingEvent(request, {
+    event: details.event,
+    pageId: details.pageId,
+    attribution: details.attribution ?? {},
+    timestamp,
+    properties:
+      details.event === 'download_clicked'
+        ? { architecture: details.architecture, source }
+        : {},
+  });
 }

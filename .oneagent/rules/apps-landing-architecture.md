@@ -42,6 +42,23 @@ both built from `landingCopy` so they cannot drift from the page:
 
 Never send form email addresses to analytics.
 
+## Analytics
+
+The Worker forwards page views (`/api/page-views`) and download views and
+clicks (`/api/download-events`) to PostHog. `VisitAttributionProvider` reads
+the referring domain and approved UTM tags on entry and keeps them in the
+root layout for client-side navigation. A new document starts a new visit.
+The browser writes no analytics cookies or persistent storage.
+
+`src/lib/visit-attribution.ts` validates those fields and names the
+`acquisition_source`. With `ANALYTICS_VISITOR_SALT`, the Worker groups events
+by a visitor ID that changes at UTC midnight. See `CLOUDFLARE.md` for setup.
+
+Both PostHog and Umami exclude invitation pages and honor Do Not Track and
+Global Privacy Control. The Worker checks privacy headers before redirecting
+`/api/umami` to the tracker. Umami's before-send filter checks each navigation.
+Verifying an invitation receipt on download works independently of analytics.
+
 ## Languages
 
 The site is in English, Simplified Chinese, Hindi, Japanese, Spanish and

@@ -7,9 +7,9 @@ const { settings, waitUntil, inviteSettings } = vi.hoisted(() => ({
   inviteSettings: vi.fn(),
 }));
 
-vi.mock('../../../../src/server/downloads/download-events-runtime', () => ({
-  downloadAnalyticsSettings: settings,
-  finishDownloadEvents: waitUntil,
+vi.mock('../../../../src/server/analytics/analytics-runtime', () => ({
+  landingAnalyticsSettings: settings,
+  finishAnalyticsWork: waitUntil,
 }));
 vi.mock('../../../../src/server/http/landing-api-runtime', () => ({
   landingApiSettings: inviteSettings,
@@ -48,7 +48,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 async function post(body: object, headers?: Record<string, string>) {
   const response = await POST(request(body, headers));
@@ -57,18 +60,24 @@ async function post(body: object, headers?: Record<string, string>) {
   await waitUntil.mock.lastCall?.[0];
 }
 
-function expectCapture(event: string, properties: object) {
+function expectCapture(
+  event: string,
+  properties: object,
+  distinctId: string = pageId,
+) {
   const capture = fetchMock.mock.calls.find(([url]) => url === posthogUrl);
   expect(capture).toBeDefined();
   expect(capture?.[1]?.headers).toEqual({ 'content-type': 'application/json' });
   expect(JSON.parse(String(capture?.[1]?.body))).toEqual({
     api_key: 'phc_project',
     event,
-    distinct_id: pageId,
+    distinct_id: distinctId,
     timestamp: expect.any(String),
     properties: {
       $process_person_profile: false,
       $geoip_disable: true,
+      $referring_domain: '$direct',
+      acquisition_source: 'direct',
       ...properties,
     },
   });
@@ -148,6 +157,79 @@ describe('POST /api/download-events', () => {
       architecture: 'x86_64',
       source: 'unknown',
     });
+  });
+
+  it('names where the visit came from and its country, never a URL', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    await post(
+      {
+        ...click,
+        attribution: {
+          referringDomain: 'www.t.co',
+          utmSource: 'Twitter',
+          utmCampaign: 'launch week',
+          referrer: 'https://t.co/abc?secret=1',
+        },
+      },
+      { 'cf-ipcountry': 'pl' },
+    );
+    expectCapture('download_clicked', {
+      architecture: 'x86_64',
+      source: 'public',
+      $referring_domain: 't.co',
+      utm_source: 'twitter',
+      acquisition_source: 'x',
+      country: 'PL',
+    });
+  });
+
+  it('counts one day of pages as one visitor when a salt is configured', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    settings.mockReturnValue({
+      url: posthogUrl,
+      token: 'phc_project',
+      visitorSalt: 's'.repeat(32),
+    });
+    await post(click, { 'user-agent': 'Safari' });
+    const first = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(first.distinct_id).toMatch(/^v_[0-9a-f]{32}$/);
+    expect(JSON.stringify(first)).not.toContain('192.0.2.5');
+
+    await post(pageView, { 'user-agent': 'Safari' });
+    await post(pageView, { 'user-agent': 'Firefox' });
+    const ids = fetchMock.mock.calls.map(
+      ([, init]) => JSON.parse(String(init?.body)).distinct_id,
+    );
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('leaves no shared page identifier when a download spans UTC midnight', async () => {
+    settings.mockReturnValue({
+      url: posthogUrl,
+      token: 'phc_project',
+      visitorSalt: 's'.repeat(32),
+    });
+    fetchMock.mockResolvedValue(new Response(null));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-19T23:59:59Z'));
+    await post(pageView);
+    vi.setSystemTime(new Date('2026-12-20T00:00:00Z'));
+    await post(click);
+
+    const [before, after] = fetchMock.mock.calls.map(([, init]) =>
+      JSON.parse(String(init?.body)),
+    );
+    expect(before.distinct_id).not.toEqual(after.distinct_id);
+    expect(JSON.stringify([before, after])).not.toContain(pageId);
+  });
+
+  it('honors a browser-only opt-out while forwarding the receipt', async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    await post({ ...click, receipt, optOut: true });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([inviteUrl]);
   });
 
   it('still records receipt attribution when PostHog is disabled or DNT is enabled', async () => {

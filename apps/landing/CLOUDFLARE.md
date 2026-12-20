@@ -56,6 +56,24 @@ invite status unchanged. Installer links go directly to GitHub.
 To enable optional PostHog analytics, set `ANALYTICS_POSTHOG_HOST` to the
 project's ingestion host (for the EU project, `https://eu.i.posthog.com`) and
 `ANALYTICS_POSTHOG_TOKEN` to its project capture token. The Worker captures
-the first visible pageview and explicit download clicks using a random ID
-for that page. Clicks include installer architecture and an aggregate source.
-PostHog receives no invitation receipts, email addresses, notes, or URLs.
+every page view (`$pageview`, never an `/invite` page), the download page's
+first visible view and explicit download clicks. Each carries where the visit
+came from: the referring domain, the UTM tags and one `acquisition_source`
+(`x`, `github`, `hackernews`, a campaign's own tag, `direct`, …), plus the
+visitor's country from Cloudflare. Clicks include installer architecture and
+whether they came from an invitation (`source`). For page views the Worker
+builds `$current_url` from the production site origin and the validated
+pathname. It omits the query string and fragment. The referring site is a
+domain only. The Worker excludes IP addresses, invitation receipts, email
+addresses and notes from the PostHog payload.
+
+To count one visitor's pages and download as one funnel, also add
+`ANALYTICS_VISITOR_SALT` as a Secret with at least 32 random characters
+(`openssl rand -hex 32`). The Worker uses that secret as the HMAC key and
+the UTC date, IP address and user agent as inputs. It sends the resulting
+daily ID alone. Without the secret or address it uses a random page ID,
+shared by the download view and its clicks.
+
+Keep `/api/umami` uncached. The Worker redirects script requests to Umami
+only when the request allows analytics. Do Not Track and Global Privacy
+Control also suppress PostHog export.
