@@ -1,5 +1,5 @@
 import { parseDownloadEvent } from '../../../lib/download-event';
-import { finishDownloadEvents } from '../../../server/downloads/download-events-runtime';
+import { finishAnalyticsWork } from '../../../server/analytics/analytics-runtime';
 import { recordDownloadEvent } from '../../../server/downloads/record-download-event';
 import { readSameOriginJsonObject } from '../../../server/http/read-json-object-request';
 
@@ -17,6 +17,6 @@ export async function POST(request: Request): Promise<Response> {
   const details = parseDownloadEvent(body.value);
   if (!details) return response(400);
 
-  finishDownloadEvents(recordDownloadEvent(request, details));
+  finishAnalyticsWork(recordDownloadEvent(request, details));
   return response(204);
 }

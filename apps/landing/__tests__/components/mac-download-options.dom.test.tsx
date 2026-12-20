@@ -125,6 +125,7 @@ describe('MacDownloadOptions', () => {
       {
         event: 'download_page_viewed',
         pageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        attribution: {},
       },
     ]);
     const pageId = capture[0].pageId;
@@ -149,13 +150,29 @@ describe('MacDownloadOptions', () => {
         .slice(1)
         .map(([, options]) => JSON.parse(String(options?.body))),
     ).toEqual([
-      { event: 'download_clicked', pageId, architecture: 'aarch64', receipt },
-      { event: 'download_clicked', pageId, architecture: 'x86_64', receipt },
+      {
+        event: 'download_clicked',
+        pageId,
+        architecture: 'aarch64',
+        receipt,
+        attribution: {},
+      },
+      {
+        event: 'download_clicked',
+        pageId,
+        architecture: 'x86_64',
+        receipt,
+        attribution: {},
+      },
     ]);
   });
 
   it('omits invalid fragments when downloading from the public page', async () => {
-    window.history.replaceState(null, '', '/download#plain-fragment');
+    window.history.replaceState(
+      null,
+      '',
+      '/download?utm_source=github#plain-fragment',
+    );
     vi.stubGlobal('navigator', { userAgent: macUserAgent, maxTouchPoints: 0 });
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const fetchMock = vi
@@ -183,6 +200,7 @@ describe('MacDownloadOptions', () => {
       event: 'download_clicked',
       pageId: expect.any(String),
       architecture: 'x86_64',
+      attribution: { utmSource: 'github' },
     });
   });
 });

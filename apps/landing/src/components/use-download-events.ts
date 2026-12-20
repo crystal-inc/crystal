@@ -6,16 +6,17 @@ import {
   type DownloadEvent,
 } from '../lib/download-event';
 import { randomUuid } from '../lib/random-uuid';
+import {
+  sendAnalyticsEvent,
+  whenPageFirstVisible,
+} from '../lib/send-analytics-event';
+import { readVisitAttribution } from '../lib/visit-attribution';
 
 function sendDownloadEvent(event: DownloadEvent) {
-  void fetch('/api/download-events', {
-    method: 'POST',
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(event),
-    keepalive: true,
-  }).catch(() => undefined);
+  sendAnalyticsEvent('/api/download-events', {
+    ...event,
+    attribution: readVisitAttribution(window.location, document.referrer),
+  });
 }
 
 export function useDownloadEvents() {
@@ -32,17 +33,7 @@ export function useDownloadEvents() {
     return pageId.current;
   }
 
-  useMountEffect(() => {
-    function onVisible() {
-      if (document.visibilityState !== 'visible') return;
-      document.removeEventListener('visibilitychange', onVisible);
-      recordPageView();
-    }
-
-    document.addEventListener('visibilitychange', onVisible);
-    onVisible();
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  });
+  useMountEffect(() => whenPageFirstVisible(recordPageView));
 
   return (architecture: DownloadArchitecture) => {
     const receipt = window.location.hash.slice(1);

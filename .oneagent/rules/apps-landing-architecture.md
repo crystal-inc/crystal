@@ -42,6 +42,20 @@ both built from `landingCopy` so they cannot drift from the page:
 
 Never send form email addresses to analytics.
 
+## Analytics
+
+The page sends its own events to the Worker, which forwards them to PostHog
+(`src/server/analytics/capture-landing-event.ts`; setup in `CLOUDFLARE.md`):
+every page view (`PageViewAnalytics` → `/api/page-views`) and the download
+page's view and clicks (`/api/download-events`). Each carries where the visit
+came from (`src/lib/visit-attribution.ts`): the referring domain and UTM tags,
+read in the browser from `document.referrer` and the address, which client-side
+navigation keeps, and named as one `acquisition_source`. Nothing is stored on
+the device; with `ANALYTICS_VISITOR_SALT` the Worker counts one day of a
+visitor's events under a keyed hash of the day, address and browser. Invitation
+pages are never counted, and Do Not Track or Global Privacy Control sends
+nothing. Umami still runs beside it.
+
 ## Languages
 
 The site is in English, Simplified Chinese, Hindi, Japanese, Spanish and

@@ -56,6 +56,18 @@ invite status unchanged. Installer links go directly to GitHub.
 To enable optional PostHog analytics, set `ANALYTICS_POSTHOG_HOST` to the
 project's ingestion host (for the EU project, `https://eu.i.posthog.com`) and
 `ANALYTICS_POSTHOG_TOKEN` to its project capture token. The Worker captures
-the first visible pageview and explicit download clicks using a random ID
-for that page. Clicks include installer architecture and an aggregate source.
-PostHog receives no invitation receipts, email addresses, notes, or URLs.
+every page view (`$pageview`, never an `/invite` page), the download page's
+first visible view and explicit download clicks. Each carries where the visit
+came from: the referring domain, the UTM tags and one `acquisition_source`
+(`x`, `github`, `hackernews`, a campaign's own tag, `direct`, …), plus the
+visitor's country from Cloudflare. Clicks include installer architecture and
+whether they came from an invitation (`source`). PostHog receives no
+invitation receipts, email addresses, notes, URLs, query strings or IP
+addresses, and nothing is stored on the visitor's device.
+
+To count one visitor's pages and download as one funnel, also add
+`ANALYTICS_VISITOR_SALT` as a Secret: at least 32 random characters
+(`openssl rand -hex 32`). The Worker then sends a daily visitor id, an HMAC of
+the UTC day, the address and the user agent, so the same person is someone new
+the next day. Without it every page view is its own visitor and only the
+per-event source is available.

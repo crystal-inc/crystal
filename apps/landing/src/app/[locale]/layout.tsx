@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
+import { PageViewAnalytics } from '../../components/page-view-analytics';
 import { UmamiAnalytics } from '../../components/umami-analytics';
 import { getCopy } from '../../content/i18n';
 import { LocaleProvider } from '../../i18n/locale-context';
@@ -49,6 +50,7 @@ export default async function RootLayout({
         <LocaleProvider copy={getCopy(locale)} locale={locale}>
           {children}
         </LocaleProvider>
+        <PageViewAnalytics />
         <UmamiAnalytics />
       </body>
     </html>
