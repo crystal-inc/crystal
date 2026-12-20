@@ -22,6 +22,8 @@ function request(body: object, headers: Record<string, string> = {}) {
       origin: 'https://crystal.design',
       'content-type': 'application/json',
       'cf-connecting-ip': '192.0.2.5',
+      'user-agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15',
       ...headers,
     },
     body: JSON.stringify(body),
@@ -88,6 +90,18 @@ describe('POST /api/page-views', () => {
   it('sends nothing under Do Not Track or Global Privacy Control', async () => {
     expect(await post({ pageId, path: '/' }, { dnt: '1' })).toBe(204);
     expect(await post({ pageId, path: '/' }, { 'sec-gpc': '1' })).toBe(204);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    'python-requests/2.32.3',
+    '',
+  ])('sends nothing for an automated client: %s', async (agent) => {
+    expect(await post({ pageId, path: '/' }, { 'user-agent': agent })).toBe(
+      204,
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
