@@ -4,7 +4,7 @@ export const pt: Copy = {
   brandName: 'Crystal',
   metadataTitle: 'Crystal: ferramenta de design com IA para Mac',
   metadataDescription:
-    'Crystal é uma ferramenta de design gratuita e open source com um agente de IA integrado. Crie interfaces com Claude ou ChatGPT. Baixe para Mac.',
+    'Crystal é uma ferramenta de design gratuita e open source com um agente de IA integrado. Crie interfaces com Claude Code, Codex, Gemini CLI e dezenas de outros agentes. Baixe para Mac.',
   navigationLabel: 'Navegação principal',
   menuLabel: 'Menu',
   navigationAction: 'Baixar',
@@ -133,8 +133,9 @@ export const pt: Copy = {
       },
       {
         id: 'plan',
-        capability: 'Usa o plano do Claude ou ChatGPT que você já tem',
-        detail: 'Sem créditos para comprar e sem uma segunda conta.',
+        capability: 'Usa o agente que você já tem',
+        detail:
+          'Claude Code, Codex, OpenCode e mais 37. Sem créditos para comprar e sem uma segunda conta.',
       },
       {
         id: 'components',
@@ -175,7 +176,7 @@ export const pt: Copy = {
       {
         question: 'Qual IA o agente usa?',
         answer:
-          'O plano do Claude ou ChatGPT que você já tem, sem créditos para comprar e sem uma segunda conta. Você também pode conectar Claude Code, Cursor ou seu próprio agente pelo servidor MCP do Crystal, grátis e ilimitado.',
+          'O agente de programação que você já usa: Claude Code, Codex, Gemini CLI, Mistral Vibe, OpenCode e dezenas de outros, cada um com seu próprio plano ou chave de API. Sem créditos para comprar e sem uma segunda conta. Você também pode conectar qualquer cliente pelo servidor MCP do Crystal, grátis e ilimitado.',
       },
       {
         question: 'O que são efeitos de GPU?',

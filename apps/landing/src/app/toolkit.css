@@ -307,10 +307,10 @@
   margin-left: 26px;
 }
 
-/* ——— The providers' card: its ground is a field of the editor's blank
-   keys, eight by five, fading into the card from its middle, where the
-   providers' marks stand raised on the two centre keys. Marks and keys
-   share one size and gap, so the marks sit on the field's own grid. */
+/* ——— The agents' card: its ground is a field of the editor's keys, eight
+   by five, each with an agent's mark, fading into the card from its middle,
+   where the popular agents' marks stand raised on the middle row. Marks and
+   keys share one size and gap, so the marks sit on the field's own grid. */
 .toolkit-note:has(.toolkit-providers) {
   padding-top: 0;
 }
@@ -369,7 +369,10 @@
 }
 
 .toolkit-providers-field > span {
+  display: grid;
+  place-items: center;
   border-radius: 14px;
+  color: rgb(10 10 13 / 55%);
   background: var(--editor-subtle);
   box-shadow: inset 0 0 0 1px rgb(10 10 13 / 7%);
 }

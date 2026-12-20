@@ -4,7 +4,7 @@ export const hi: Copy = {
   brandName: 'Crystal',
   metadataTitle: 'Crystal: Mac के लिए AI डिज़ाइन टूल',
   metadataDescription:
-    'Crystal एक मुफ़्त, ओपन-सोर्स डिज़ाइन टूल है जिसमें AI एजेंट पहले से मौजूद है। Claude या ChatGPT के साथ इंटरफ़ेस डिज़ाइन करें। Mac के लिए डाउनलोड करें।',
+    'Crystal एक मुफ़्त, ओपन-सोर्स डिज़ाइन टूल है जिसमें AI एजेंट पहले से मौजूद है। Claude Code, Codex, Gemini CLI और दर्जनों दूसरे एजेंटों के साथ इंटरफ़ेस डिज़ाइन करें। Mac के लिए डाउनलोड करें।',
   navigationLabel: 'मुख्य नेविगेशन',
   menuLabel: 'मेन्यू',
   navigationAction: 'डाउनलोड',
@@ -130,8 +130,9 @@ export const hi: Copy = {
       },
       {
         id: 'plan',
-        capability: 'आपके मौजूदा Claude या ChatGPT प्लान पर चलता है',
-        detail: 'न कोई क्रेडिट खरीदना, न कोई दूसरा बिल।',
+        capability: 'आपके मौजूदा एजेंट पर चलता है',
+        detail:
+          'Claude Code, Codex, OpenCode और 37 और। न कोई क्रेडिट खरीदना, न कोई दूसरा बिल।',
       },
       {
         id: 'components',
@@ -172,7 +173,7 @@ export const hi: Copy = {
       {
         question: 'एजेंट कौन-सा AI इस्तेमाल करता है?',
         answer:
-          'आपका मौजूदा Claude या ChatGPT प्लान, न कोई क्रेडिट खरीदना, न कोई दूसरा बिल। आप Crystal के मुफ़्त, अनलिमिटेड MCP सर्वर के ज़रिए Claude Code, Cursor या अपना एजेंट भी जोड़ सकते हैं।',
+          'वही कोडिंग एजेंट जो आप पहले से इस्तेमाल करते हैं: Claude Code, Codex, Gemini CLI, Mistral Vibe, OpenCode और दर्जनों दूसरे, हर एक आपके अपने प्लान या API की से साइन इन। न कोई क्रेडिट खरीदना, न कोई दूसरा बिल। आप Crystal के मुफ़्त, अनलिमिटेड MCP सर्वर के ज़रिए कोई भी क्लाइंट जोड़ सकते हैं।',
       },
       {
         question: 'GPU इफ़ेक्ट क्या होते हैं?',
