@@ -33,6 +33,7 @@ const expectedForbiddenMarkers = [
   'E2E distribution command',
   'crystal:e2e:reset-network-recording',
   'local_library_test_environment',
+  'dev_agent_turn',
   '__CANDIDATE_RENDER_E2E_BRIDGE_V1__',
   'Render candidate capability corpus',
   'Render candidate missing-font readiness',

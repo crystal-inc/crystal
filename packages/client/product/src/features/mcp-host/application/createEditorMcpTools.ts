@@ -9,11 +9,17 @@ import type { EditorMcpTool } from './editorMcpTools';
 import { createExportMcpTool } from './exportMcpTool';
 import { createNavigateMcpTool } from './navigateMcpTool';
 import { createCommentsMcpTool } from './commentsMcpTool';
+import {
+  createDevAgentTurnMcpTool,
+  type DevAgentTurnDeps,
+} from './devAgentTurnMcpTool';
 
 export interface EditorMcpToolsDeps {
   readonly document: WorkspaceDoc;
   /** The canvas the user sees; the view tool needs it, an export draws from it when it can. */
   readonly session: CanvasSession | null;
+  /** The in-app agent, for the development-only tool that starts its turns. */
+  readonly agent?: Omit<DevAgentTurnDeps, 'documentId'>;
 }
 
 /**
@@ -24,6 +30,7 @@ export interface EditorMcpToolsDeps {
 export function createEditorMcpTools({
   document,
   session,
+  agent,
 }: EditorMcpToolsDeps): EditorMcpTool[] {
   const assertCanEdit = () => {
     if (document.ydoc.isDestroyed)
@@ -44,5 +51,10 @@ export function createEditorMcpTools({
   // The compact document store does not carry comments yet.
   if (document.backend !== 'compact')
     tools.push(createCommentsMcpTool(document, assertCanEdit));
+  // Eval runners drive the in-app agent through it; a production build never offers it.
+  if (import.meta.env.DEV && agent)
+    tools.push(
+      createDevAgentTurnMcpTool({ ...agent, documentId: document.id }),
+    );
   return tools;
 }
