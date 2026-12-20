@@ -100,20 +100,42 @@ const CHANNELS: readonly (readonly [RegExp, string])[] = [
 /** Campaign tags written by hand, named as the referrer's channel is. */
 const UTM_ALIASES = new Map([
   ['twitter', 'x'],
-  ['x.com', 'x'],
   ['hn', 'hackernews'],
   ['ph', 'producthunt'],
 ]);
 
+/** Second-level labels under a country code, as in `bbc.co.uk`. */
+const SECOND_LEVEL = new Set(['ac', 'co', 'com', 'gov', 'net', 'org']);
+
+/**
+ * The site's own name, so a tagged and an untagged link from one site count
+ * as one source: `app.weboreel.com` is `weboreel`. A short name is a domain
+ * hack and keeps its ending: `me.muz.li` is `muzli`, as its tag spells it.
+ */
+function siteName(domain: string): string {
+  const labels = domain.split('.');
+  const suffix = labels.length > 2 && SECOND_LEVEL.has(labels.at(-2)!) ? 2 : 1;
+  const name = labels.at(-suffix - 1) ?? domain;
+  return suffix === 2 || name.length > 3 ? name : `${name}${labels.at(-1)}`;
+}
+
+/** The channel a domain belongs to, else the site's own name. */
+function domainSource(domain: string): string {
+  return (
+    CHANNELS.find(([pattern]) => pattern.test(domain))?.[1] ?? siteName(domain)
+  );
+}
+
 /**
  * One source per visit for the dashboard: the campaign's own tag first,
- * then the channel the referring domain belongs to, then the domain itself.
+ * then the channel or site the referring domain belongs to.
  */
 export function acquisitionSource(attribution: VisitAttribution): string {
-  if (attribution.utmSource) {
-    return UTM_ALIASES.get(attribution.utmSource) ?? attribution.utmSource;
+  const tag = attribution.utmSource;
+  if (tag) {
+    if (tag.includes('.') && domainPattern.test(tag)) return domainSource(tag);
+    return UTM_ALIASES.get(tag) ?? tag;
   }
   const from = attribution.referringDomain;
-  if (!from) return 'direct';
-  return CHANNELS.find(([pattern]) => pattern.test(from))?.[1] ?? from;
+  return from ? domainSource(from) : 'direct';
 }
