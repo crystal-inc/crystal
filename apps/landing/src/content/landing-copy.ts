@@ -5,7 +5,7 @@
  */
 export const landingCopy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: AI design tool for Mac',
+  metadataTitle: 'Crystal: the open-source AI design tool',
   metadataDescription:
     'Crystal is a free, open-source design tool with an AI agent built in. Design interfaces with Claude Code, Codex, Gemini CLI and dozens more agents. Download for Mac.',
   navigationLabel: 'Main navigation',

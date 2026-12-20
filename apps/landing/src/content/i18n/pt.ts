@@ -2,7 +2,7 @@ import type { Copy } from './copy-type';
 
 export const pt: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: ferramenta de design com IA para Mac',
+  metadataTitle: 'Crystal: a ferramenta de design com IA de código aberto',
   metadataDescription:
     'Crystal é uma ferramenta de design gratuita e open source com um agente de IA integrado. Crie interfaces com Claude Code, Codex, Gemini CLI e dezenas de outros agentes. Baixe para Mac.',
   navigationLabel: 'Navegação principal',
