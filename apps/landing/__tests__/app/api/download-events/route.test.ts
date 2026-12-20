@@ -31,6 +31,8 @@ function request(body: object, headers: Record<string, string> = {}) {
       origin: 'https://crystal.design',
       'content-type': 'application/json',
       'cf-connecting-ip': '192.0.2.5',
+      'user-agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15',
       cookie: 'account=private',
       ...headers,
     },
@@ -190,13 +192,13 @@ describe('POST /api/download-events', () => {
       token: 'phc_project',
       visitorSalt: 's'.repeat(32),
     });
-    await post(click, { 'user-agent': 'Safari' });
+    await post(click, { 'user-agent': 'Mozilla/5.0 Safari' });
     const first = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(first.distinct_id).toMatch(/^v_[0-9a-f]{32}$/);
     expect(JSON.stringify(first)).not.toContain('192.0.2.5');
 
-    await post(pageView, { 'user-agent': 'Safari' });
-    await post(pageView, { 'user-agent': 'Firefox' });
+    await post(pageView, { 'user-agent': 'Mozilla/5.0 Safari' });
+    await post(pageView, { 'user-agent': 'Mozilla/5.0 Firefox' });
     const ids = fetchMock.mock.calls.map(
       ([, init]) => JSON.parse(String(init?.body)).distinct_id,
     );

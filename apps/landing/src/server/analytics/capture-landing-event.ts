@@ -5,6 +5,7 @@ import {
 } from '../../lib/visit-attribution';
 import { landingAnalyticsSettings } from './analytics-runtime';
 import { analyticsOptOut } from './analytics-opt-out';
+import { automatedClient } from './automated-client';
 
 export type LandingCapture = {
   readonly event: string;
@@ -65,7 +66,7 @@ export async function captureLandingEvent(
   request: Request,
   capture: LandingCapture,
 ): Promise<void> {
-  if (analyticsOptOut(request)) return;
+  if (analyticsOptOut(request) || automatedClient(request)) return;
 
   try {
     const settings = landingAnalyticsSettings();
