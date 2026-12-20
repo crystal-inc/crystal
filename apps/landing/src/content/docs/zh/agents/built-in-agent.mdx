@@ -2,7 +2,7 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 
 ## 内置智能体如何运作
 
-智能体并不运行在 Crystal 自己的模型上。它运行在 Anthropic 的 **Claude Code** 或 OpenAI 的 **Codex** 上，安装在你的 Mac 上，并用你自己的账号登录：Claude 或 ChatGPT 订阅，或者 API 密钥。Crystal 会替你下载智能体，并在你发送消息时启动它。
+智能体并不运行在 Crystal 自己的模型上。它运行在安装于你 Mac 上、并用你自己的账号登录的编程智能体上：Anthropic 的 **Claude Code**、OpenAI 的 **Codex**，或许多其他智能体之一，例如 Gemini CLI 或 OpenCode。
 
 智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写你的设计，这是每个图层、令牌、主题和程序的精确文本表示。它使用的工具与[你自己接入的智能体](/docs/agents/connect-your-agent)相同：读取页面的一部分，编辑它，再用 Crystal 自己的渲染器渲染结果，检查自己的工作。
 
@@ -10,32 +10,38 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 | --------------------- | ------------------------------------------- |
 | Mac 应用              | 智能体在你的 Mac 上运行，所以网页版中不可用 |
 | 存放在你 Mac 上的文件 | 智能体处理的是本地资料库中的文件            |
-| Claude Code 或 Codex  | 在 **Settings** 的 **Agents** 中完成连接    |
+| 一个编程智能体        | 在 **Settings** 的 **Agents** 中完成连接    |
 
-## 连接 Claude Code 或 Codex
+## 连接智能体
 
-第一次打开 Mac 应用时，引导流程会提示你连接一个智能体。你也可以随时在 **Settings** 中连接智能体，或更改它的登录方式。
+第一次打开 Mac 应用时，引导流程会提示你连接 Mac 上已安装的智能体。你也可以随时在 **Settings** 中添加并连接智能体，或更改某个智能体的登录方式。
 
 <Steps>
 
-1. 从账号菜单打开 **Settings**，或按 <Kbd keys='⌘ ,' />，然后进入 **Agents**。
-2. 找到 **Claude Code** 或 **Codex**，点击 **Connect**。
-3. 在 **Connection method** 下，选择 **Subscription** 以用 Claude 或 ChatGPT 订阅登录，或选择 **Direct API** 以使用 API 密钥。**Direct API** 会要求填写 **Anthropic API key** 或 **OpenAI API key**。
-4. 点击 **Connect with subscription** 或 **Connect with API**。
+1. 从账号菜单打开 **Settings**，或按 <Kbd keys='⌘ ,' />，然后进入 **Agents**。**Integrated agents** 列出你 Mac 上的智能体。
+2. 如果你的智能体不在列表中，点击 **Add agents**，搜索它，然后在它所在行点击 **Install** 或 **Set up**。如果它已在列表中，在它所在行点击 **Set up**。
+3. 在 **Connect …** 对话框中，如果智能体尚未安装，Crystal 会先下载并校验它，并显示进度。
+4. 在 **Connection method** 下选择智能体的登录方式，例如选择 **Subscription** 以使用你的 Claude 或 ChatGPT 订阅，或选择 **Direct API** 以使用 API 密钥，然后点击下方的按钮。
 5. 如果选择 **Subscription**，请在打开的浏览器窗口中完成登录，然后回到 Crystal。
 
 </Steps>
 
-如果智能体尚未安装，Crystal 会先下载并校验它，并在同一位置显示进度。全程无需使用终端。每个智能体所在的行会显示它的状态：
+### 在终端中登录的智能体
 
-| 状态             | 含义                                               |
-| ---------------- | -------------------------------------------------- |
-| **Ready**        | 已安装并已登录。按钮显示为 **Change connection**。 |
-| **Setup needed** | 尚未安装或尚未登录。点击 **Connect**。             |
-| **Checking…**    | Crystal 正在检查你 Mac 上的智能体。                |
-| **Unavailable**  | Crystal 目前无法连接到该智能体。                   |
+有些智能体只能在终端中登录。它们的 **Connect …** 对话框会显示要运行的命令；在终端中运行它，在那里完成登录，然后回到 Crystal。
 
-你可以同时连接两个智能体，并在每次对话中选择它们的模型。
+### 智能体所在的行
+
+**Settings** 中每个智能体所在的行会显示它需要什么：
+
+| 行中显示     | 含义                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| **Install**  | 该智能体尚未安装到你的 Mac 上。点击即可下载并登录。                                      |
+| **Set up**   | 智能体尚未登录，或已被登出。点击即可登录。                                               |
+| 开关和菜单   | 已就绪。开关用于启用或停用智能体。菜单中有 **Change connection** 和 **Refresh status**。 |
+| **Disabled** | 你用开关停用了该智能体。重新启用之前，它的模型不会出现在模型选择器中。                   |
+
+你可以连接多个智能体，并在每次对话中选择它们的模型。
 
 ## 开始对话
 
@@ -78,7 +84,7 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 
 ## 选择模型
 
-**AI model** 选择器位于输入框中。模型按运行它们的智能体分组：**Claude**（“via your Claude Code sign-in”）和 **Codex**（“via your Codex sign-in”）。模型名称旁的图标表示它在哪里运行。
+如果你使用的某个智能体已被登出，选择器会在该智能体的位置显示 “You’ve been signed out”。点击 **Reconnect**，按上次的方式重新登录。
 
 你可以在对话中途更换模型。Crystal 会先通过 **Switch to …?** 对话框询问你：新模型会先回顾目前为止的对话，所以它的第一次回复可能会慢一些。选择 **Switch model** 或 **Keep current**。
 
@@ -120,25 +126,29 @@ Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描
 
 ## 哪些内容会离开你的 Mac
 
-对于存放在你 Mac 上的文件，智能体处理的是保存在你 Mac 上的文档副本，文档中的任何内容都不会发送到 Crystal 的服务器。智能体搜索图库照片时，只有搜索词会被发出。你的 AI 服务商接收的是 Claude Code 或 Codex 发送给它的内容，和你以其他方式使用这些工具时一样。
+对于存放在你 Mac 上的文件，智能体处理的是保存在你 Mac 上的文档副本，文档中的任何内容都不会发送到 Crystal 的服务器。智能体搜索图库照片时，只有搜索词会被发出。你的 AI 服务商接收的是你的智能体发送给它的内容，和你以其他方式使用该智能体时一样。
 
 ## 疑难解答
 
-### 输入框显示 “Set up your agents”
+### 模型选择器显示 “Set up your agents”
 
-还没有连接任何智能体。点击 **Set up**，打开 **Settings** 中的 **Agents**，然后按上文所述连接 Claude Code 或 Codex。
+还没有连接任何智能体。选择 **Set up your agents**，打开 **Settings** 中的 **Agents**，然后按上文所述连接一个智能体。
 
 ### Settings 显示 “Agents are available on desktop”
 
-你没有在使用 Mac 应用。内置智能体需要你 Mac 上的 Claude Code 或 Codex，所以只能在 Mac 应用中使用。
+你没有在使用 Mac 应用。内置智能体需要你 Mac 上的编程智能体，所以只能在 Mac 应用中使用。
 
 ### “Couldn't open the sign-in browser”
 
 **Subscription** 登录会打开你的默认浏览器。检查 macOS 中是否设置了默认浏览器，然后再次点击 **Connect with subscription**。如果你不想使用浏览器，可以选择 **Direct API** 并粘贴 API 密钥。
 
-### “There isn't enough free space for Claude Code”
+### “There isn't enough free space for …”
 
-Crystal 无法下载智能体。释放一些磁盘空间，然后在该智能体所在行点击 **Try again**。
+Crystal 无法下载智能体。释放一些磁盘空间，然后在 **Connect …** 对话框中点击 **Try again**。
+
+### “This agent is disabled. Choose another model or enable it in Settings.”
+
+所选模型属于你已停用的智能体。选择其他智能体的模型，或在 **Settings** 的 **Agents** 中用开关重新启用该智能体。
 
 ### “This file is too large for AI on this device.”
 
@@ -146,7 +156,7 @@ Crystal 无法下载智能体。释放一些磁盘空间，然后在该智能体
 
 ### “The AI usage limit was reached”
 
-你的 Claude 或 ChatGPT 订阅已达到用量上限。如果服务商提供了重置时间，消息中会写明何时重置。等到那时，或者把连接方式切换为 **Direct API**。
+你在该智能体服务商（例如 Claude 或 ChatGPT）的套餐已达到用量上限。如果服务商提供了重置时间，消息中会写明何时重置。等到那时，或者在智能体支持时把连接方式切换为 **Direct API**。
 
 ### “This turn gathered more context than the agent can hold”
 
