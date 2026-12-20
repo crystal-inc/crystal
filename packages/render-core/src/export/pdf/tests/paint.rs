@@ -287,9 +287,9 @@ fn ellipse_and_path_nodes_emit_valid_pdfs() {
     let mut pool = ShapesPool::new();
     let mut path = base_shape(2, Kind::Path, 0.0, 0.0, 50.0, 50.0);
     path.fills = vec![solid_fill(BLUE)];
-    path.path = Some(PathData {
-        fill_rule: SceneFillRule::EvenOdd,
-        sub_paths: vec![SubPath::new(
+    path.path = Some(PathData::new(
+        SceneFillRule::EvenOdd,
+        vec![SubPath::new(
             true,
             vec![
                 crate::scene::paint_data::PathVertex {
@@ -315,7 +315,7 @@ fn ellipse_and_path_nodes_emit_valid_pdfs() {
                 },
             ],
         )],
-    });
+    ));
     pool.upsert(path);
     let (bytes, report) = emit(&pool, 2).expect("path emit");
     assert!(is_pdf(&bytes) && report.degradations.is_empty());

@@ -241,6 +241,8 @@ export const AgentSessionSummarySchema = z
         id: ModelIdSchema,
         executionLocation: AiExecutionLocationSchema,
         canPauseTurn: z.literal(true).optional(),
+        /** The server takes `sendNow` and `delivery: 'now'` for this session; absent on older servers. */
+        canSendNow: z.literal(true).optional(),
       })
       .strict(),
     title: z.string().max(80).nullable(),
@@ -287,9 +289,30 @@ export const AgentSendMessageInputSchema = z
       .max(AGENT_MAX_ATTACHMENTS)
       .optional(),
     editorContext: AgentEditorContextIngressSchema,
+    /**
+     * `now`: a message that steers a running turn is delivered as soon as the agent can take
+     * it in (Send now), not at its next boundary. Send only to a session whose summary has
+     * `model.canSendNow`: older servers refuse the field.
+     */
+    delivery: z.literal('now').optional(),
   })
   .strict();
 export type AgentSendMessageInput = z.input<typeof AgentSendMessageInputSchema>;
+
+/** Send now: deliver a queued message to the running turn as soon as the agent can take it in. */
+export const AgentSendNowInputSchema = z
+  .object({
+    turnId: AgentTurnIdSchema,
+    /** The queued message; absent: every message queued for the turn. */
+    messageId: AgentTurnIdSchema.optional(),
+  })
+  .strict();
+export const AgentSendNowResultSchema = z
+  .object({
+    result: z.enum(['requested', 'nothing-waiting', 'already-ended']),
+  })
+  .strict();
+export type AgentSendNowResult = z.infer<typeof AgentSendNowResultSchema>;
 
 /** Non-fatal facts the chat may show where they happened (a review step skipped, …). */
 export const AGENT_SESSION_NOTICE_CODES = [
@@ -753,6 +776,8 @@ export const agentContract = {
     .output(
       z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),
     ),
+  /** Only for a session whose summary has `model.canSendNow`; older servers lack the procedure. */
+  sendNow: oc.input(AgentSendNowInputSchema).output(AgentSendNowResultSchema),
   pauseTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
     .output(

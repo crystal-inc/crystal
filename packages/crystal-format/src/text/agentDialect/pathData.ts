@@ -1,5 +1,6 @@
+import type { Affine2D } from '@repo/engine/geometry';
 import type { NodeType, PathVertex, SubPath } from '@repo/engine/nodes';
-import { computeSubPathsBounds } from '@repo/engine/paths';
+import { computeSubPathsBounds, transformSubPath } from '@repo/engine/paths';
 import {
   validatePathSubPaths,
   withPathSubPathDefaults,
@@ -11,6 +12,7 @@ import {
   parsePreserveAspectRatio,
   parseViewBox,
   pathDataError,
+  viewBoxAffine,
 } from '@repo/engine/svg-import';
 import { attrGroupDefaults, excerptValue } from '../../model/attrs';
 import { sameCanonical } from '../../model/canonical';
@@ -22,8 +24,10 @@ import type { SourceReconciler } from './reconcile';
 /**
  * A `Path`'s geometry as SVG writes it: `d` (path data in the element's own px), and with
  * `viewBox` the data is scaled into `w h` as an `<svg>` scales its content, by
- * `preserveAspectRatio`. Parse lowers them to `subPaths` (`lowerPathData`) and never stores
- * them; the agent view prints `d` wherever it reads back to the same `subPaths`.
+ * `preserveAspectRatio`. A `viewBox` beside `subPaths` instead of `d` scales those vertices
+ * the same way: a `set` of `viewBox` alone refits the Path's own geometry, so the part of
+ * the drawing it names fills the box. Parse lowers them to `subPaths` (`lowerPathData`) and
+ * never stores them; the agent view prints `d` wherever it reads back to the same `subPaths`.
  */
 export const PATH_DATA_ATTRS: readonly string[] = [
   'd',
@@ -64,8 +68,9 @@ function withoutPathData(attrs: CrystalAttrs): CrystalAttrs {
  * path's bounds, unless a layout decides that dimension (a `"fill"` / `"hug"` keyword):
  * `carryLaidOutGeometry` takes that number from the source. The path-data attributes
  * stay, so `AGENT_DEFAULTS` can see the path was written as `d`; `stripPathData` removes
- * them after. A refused value leaves every
- * path-data attribute out and is reported.
+ * them after. Without `d`, a `viewBox` scales the `subPaths` beside it into `w h` instead:
+ * in a `set` those are the Path's own (the merged element), so `viewBox` alone refits the
+ * drawing in its box. A refused value leaves every path-data attribute out and is reported.
  */
 export function lowerPathData(
   type: NodeType,
@@ -90,21 +95,28 @@ export function lowerPathData(
   });
 
   const d = attrs.d;
-  if (d === undefined)
+  if (
+    d === undefined &&
+    (attrs.viewBox === undefined || attrs.subPaths === undefined)
+  )
     return refuse(
       attrs.viewBox !== undefined ? 'viewBox' : 'preserveAspectRatio',
-      'requires d',
-      D_EXPECTED,
+      attrs.viewBox !== undefined
+        ? 'requires d, or the subPaths it scales'
+        : 'requires a viewBox',
+      attrs.viewBox !== undefined ? D_EXPECTED : VIEW_BOX_EXPECTED,
     );
-  if (typeof d !== 'string')
+  if (d !== undefined && typeof d !== 'string')
     return refuse('d', 'expected a string', D_EXPECTED);
-  if (attrs.subPaths !== undefined)
+  if (d !== undefined && attrs.subPaths !== undefined)
     return refuse('d', 'write either d or subPaths, not both', D_EXPECTED);
-  if (d.trim() === '') return refuse('d', 'empty path data', D_EXPECTED);
-  const syntax = pathDataError(d);
+  if (typeof d === 'string' && d.trim() === '')
+    return refuse('d', 'empty path data', D_EXPECTED);
+  const syntax = typeof d === 'string' ? pathDataError(d) : undefined;
   if (syntax !== undefined) return refuse('d', syntax, D_EXPECTED);
 
   let transform = '';
+  let affine: Affine2D | undefined;
   // Typed explicitly: an index-signature read is `CrystalAttrValue` without
   // `noUncheckedIndexedAccess`, and consumers compile this source without it.
   let w: CrystalAttrValue | undefined = attrs.w;
@@ -137,11 +149,33 @@ export function lowerPathData(
       return refuse('viewBox', 'gives no finite size', VIEW_BOX_EXPECTED);
     w = width;
     h = height;
-    transform = computeViewBoxTransform(
-      viewBox,
-      { width, height },
-      parsePreserveAspectRatio(parText),
-    );
+    const size = { width, height };
+    const aspectRatio = parsePreserveAspectRatio(parText);
+    transform = computeViewBoxTransform(viewBox, size, aspectRatio);
+    affine = viewBoxAffine(viewBox, size, aspectRatio);
+  }
+
+  if (d === undefined) {
+    // `viewBox` beside `subPaths`: the vertices are in the viewBox's space.
+    const stored = storedSubPaths(attrs.subPaths!);
+    if (!stored)
+      return refuse(
+        'viewBox',
+        'the subPaths it scales are not valid',
+        D_EXPECTED,
+      );
+    const scaled = scaleSubPaths(stored, affine!);
+    if (scaled === undefined)
+      return refuse('viewBox', 'gives no finite geometry', VIEW_BOX_EXPECTED);
+    return {
+      attrs: {
+        ...attrs,
+        w: w!,
+        h: h!,
+        subPaths: scaled as unknown as CrystalAttrValue,
+      },
+      problems: [],
+    };
   }
 
   const subPaths = readPathD(d, transform);
@@ -194,6 +228,37 @@ function canonicalHandle(
   const x = finiteCanonical(handle.x);
   const y = finiteCanonical(handle.y);
   return x === undefined || y === undefined ? undefined : { x, y };
+}
+
+/**
+ * `subPaths` through `matrix` at the format's canonical 4 decimals, each vertex keeping its
+ * type; `undefined` when a coordinate is not finite.
+ */
+function scaleSubPaths(
+  subPaths: readonly SubPath[],
+  matrix: Affine2D,
+): SubPath[] | undefined {
+  const out: SubPath[] = [];
+  for (const subPath of subPaths) {
+    const mapped = transformSubPath(subPath, matrix);
+    const vertices: PathVertex[] = [];
+    for (const vertex of mapped.vertices) {
+      const x = finiteCanonical(vertex.x);
+      const y = finiteCanonical(vertex.y);
+      const handleIn = canonicalHandle(vertex.handleIn);
+      const handleOut = canonicalHandle(vertex.handleOut);
+      if (
+        x === undefined ||
+        y === undefined ||
+        handleIn === undefined ||
+        handleOut === undefined
+      )
+        return undefined;
+      vertices.push({ ...vertex, x, y, handleIn, handleOut });
+    }
+    out.push({ ...mapped, vertices });
+  }
+  return out;
 }
 
 /**
@@ -402,11 +467,15 @@ export function printPathData(
 /**
  * Parse side, after `AGENT_DEFAULTS` gave a `d` path SVG's paint: a paint group that ends
  * up exactly at the type's default is left out, as a node read from the workspace leaves
- * it, so the agent view's stated default reads back to the same model.
+ * it, so the agent view's stated default reads back to the same model. A group the node the
+ * writer read (`source`) holds at that same value stays: a workspace node may store its
+ * default explicitly (an icon's `fill={[]}` beside its stroke), and the view reads back to
+ * exactly that node.
  */
 export function withoutTypeDefaultPaints(
   type: NodeType,
   attrs: CrystalAttrs,
+  source?: CrystalAttrs,
 ): CrystalAttrs {
   let out: Record<string, CrystalAttrValue> | undefined;
   for (const attr of PATH_PAINTS) {
@@ -415,7 +484,11 @@ export function withoutTypeDefaultPaints(
     if (
       present.length === 0 ||
       present.length !== Object.keys(defaults).length ||
-      !present.every((member) => sameCanonical(attrs[member], defaults[member]))
+      !present.every((member) =>
+        sameCanonical(attrs[member], defaults[member]),
+      ) ||
+      (source !== undefined &&
+        present.every((member) => sameCanonical(source[member], attrs[member])))
     )
       continue;
     out ??= { ...attrs };

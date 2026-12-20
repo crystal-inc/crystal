@@ -671,6 +671,65 @@ describe('agent session service', () => {
     }
   });
 
+  it('honours Send now pressed before the server answered a steering message', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    setCurrentDoc(doc);
+    const { agent, service } = setup();
+    const sendNow = vi.fn(async () => ({ result: 'requested' as const }));
+    Object.assign(agent, { sendNow });
+    agent.events.mockImplementation(
+      async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+          yield* [];
+        })(),
+    );
+    try {
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Original',
+        editorContext,
+      });
+      let answer!: (value: { turnId: string }) => void;
+      agent.sendMessage.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+      const steering = service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Make it blue',
+        editorContext,
+      });
+      await vi.waitFor(() =>
+        expect(agent.sendMessage).toHaveBeenCalledTimes(2),
+      );
+      // The second Enter arrives while the message is on its way.
+      await service.sendNow!({ sessionId: 's1' });
+      expect(service.getOutgoing?.('s1')?.sendNow).toBe(true);
+      expect(sendNow).not.toHaveBeenCalled();
+      answer({ turnId: 't1' });
+      await steering;
+      expect(sendNow).toHaveBeenCalledExactlyOnceWith({ turnId: 't1' });
+      // Answered: the queue head is named directly.
+      await service.sendNow!({
+        sessionId: 's1',
+        turnId: 't1',
+        messageId: 'm1',
+      });
+      expect(sendNow).toHaveBeenLastCalledWith({
+        turnId: 't1',
+        messageId: 'm1',
+      });
+    } finally {
+      service.dispose();
+      setCurrentDoc(null);
+      await doc.destroy();
+    }
+  });
+
   it('preserves the unavailable-device explanation and falls back when a connected catalogue disappears', async () => {
     const diagnostic = {
       code: 'agent.device-required' as const,

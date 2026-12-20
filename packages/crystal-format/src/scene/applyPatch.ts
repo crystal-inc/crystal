@@ -4,16 +4,19 @@ import {
   hasComponent,
   createStandaloneTextFragment,
   nodeNameProblem,
+  normalizeTransformForWrite,
   type BaseNode,
   type NodeComponents,
   type OptionalComponentKey,
+  type TransformComponent,
 } from '@repo/engine/nodes';
 import type {
   CollectionItem,
   CollectionKey,
   SceneGraphLike,
 } from '@repo/engine/scene';
-import { placeRightOfContent } from '@repo/engine/geometry';
+import { placeRightOfContent, resizeNodeGeometry } from '@repo/engine/geometry';
+import { resizeContainerContents } from '@repo/engine/operations';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
@@ -111,6 +114,19 @@ const COLLECTION_KEYS = new Set<keyof NodeComponents>([
   'effects',
 ]);
 /** Components that change `canAcceptChild`'s answer for a node as a parent or as a child. */
+/**
+ * The attributes that state a node's own box (and the vertices that live in
+ * it): a node whose patch writes one of them decides its box itself, so a
+ * container resized in the same patch leaves it, and what it holds, alone.
+ */
+const BOX_ATTRS: ReadonlySet<string> = new Set([
+  ...ATTR_SPECS.filter((spec) => spec.component === 'transform').map(
+    (spec) => spec.attr,
+  ),
+  'subPaths',
+  'points',
+]);
+
 const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>([
   'instance',
   'componentSet',
@@ -213,6 +229,8 @@ class Writer {
   applied = 0;
   readonly changedTokenPaths = new Set<string>();
   readonly writtenNodes = new Set<string>();
+  /** Nodes this patch adds or whose box it writes: see `prepareBoxOwners`. */
+  private readonly boxOwners = new Set<string>();
   readonly tokenScopeRoots = new Set<string>();
   /**
    * Nodes whose bindings this patch authored: an added node (`null`, every
@@ -576,6 +594,30 @@ class Writer {
     if (nameProblem) problems.push(nameProblem);
     if (problems.length)
       return this.reject(op, 'invalid-attrs', problems.join('; '), op.id);
+    const resizes = ['w', 'h'].some(
+      (key) => key in op.attrs || op.unset.includes(key),
+    );
+    // The box as the graph stores it (rounded, for most types): what a path's
+    // vertices and a container's contents are fitted to.
+    const nextTransform = normalizeTransformForWrite(
+      node.type,
+      built.components.transform,
+    );
+    // A Path's or polyline's vertices live in its box: resizing the box rescales them,
+    // as every editor resize does, unless this op writes the geometry itself.
+    if (resizes && !('subPaths' in op.attrs) && !('points' in op.attrs)) {
+      const resized = resizeNodeGeometry(node, nextTransform);
+      if (resized?.path) built.components.path = resized.path;
+      if (resized?.points) built.components.points = resized.points;
+    }
+    // What the node holds follows its box as an editor resize moves it: a group
+    // scales it, a frame without auto layout reflows it by its constraints.
+    // Read before the node's own box is written.
+    const contents = resizes
+      ? resizeContainerContents(graph, op.id, nextTransform, {
+          ownsBox: (id) => this.boxOwners.has(id),
+        })
+      : null;
     const after = attrsFromComponents(node.type, built.name, built.components);
     // Gaining or losing `of` / `ofSet` changes which creation defaults the text leaves
     // out (an instance's `overrides: []`), so the stored node is reprinted against the
@@ -686,6 +728,7 @@ class Writer {
         graph.updateComponent(op.id, key, next as never);
       }
     }
+    if (contents) this.writeResizedContents(graph, contents);
     this.writtenNodes.add(op.id);
     // A Theme or a slot's source (a swap, a property, a default) moves the
     // Theme chain of everything drawn through this node.
@@ -708,6 +751,26 @@ class Writer {
     )
       this.tokenScopeRoots.add(op.id);
     this.applied += 1;
+  }
+
+  /**
+   * Writes the boxes a container's resize gave what it holds, each as the graph
+   * stores it, with a path's or polyline's vertices rescaled into that box.
+   */
+  private writeResizedContents(
+    graph: SceneGraphLike,
+    contents: ReadonlyMap<string, Partial<TransformComponent>>,
+  ): void {
+    for (const [id, patch] of contents) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const box = normalizeTransformForWrite(node.type, patch);
+      const geometry = resizeNodeGeometry(node, box);
+      graph.updateComponent(id, 'transform', box);
+      if (geometry?.path) graph.updateComponent(id, 'path', geometry.path);
+      if (geometry?.points)
+        graph.updateComponent(id, 'points', geometry.points);
+    }
   }
 
   text(op: Extract<CrystalPatchOp, { op: 'text' }>): void {
@@ -950,6 +1013,24 @@ class Writer {
    * never left its original name, `applyTokenSetRename` reports it as an
    * `engine-error` and skips the final rename outright.
    */
+  /**
+   * Remembers every node the patch adds or whose box a `set` writes, before any
+   * op runs, so a container resized by the same patch leaves such a node as the
+   * patch states it, whichever op comes first: an editor gesture likewise leaves
+   * a node it transforms on its own out of an ancestor's reflow.
+   */
+  prepareBoxOwners(patch: CrystalPatch): void {
+    for (const op of patch) {
+      if (op.op === 'add') this.boxOwners.add(op.node.id);
+      else if (
+        op.op === 'set' &&
+        (Object.keys(op.attrs).some((key) => BOX_ATTRS.has(key)) ||
+          op.unset.some((key) => BOX_ATTRS.has(key)))
+      )
+        this.boxOwners.add(op.id);
+    }
+  }
+
   prepareTokenSetRenames(patch: CrystalPatch): void {
     if (this.scopeRoot() !== null) return;
     const store = this.workspace.tokenStore;
@@ -1407,6 +1488,7 @@ async function applyPatchAttempt(
         ? captureValueSourceResolutions(workspace)
         : null;
       writer.prepareTokenSetRenames(patch);
+      writer.prepareBoxOwners(patch);
     };
     const finish = (): ValueSourceInvalidation | null => {
       // A local theme or reparent changes the context inherited by the subtree, not only its owner.

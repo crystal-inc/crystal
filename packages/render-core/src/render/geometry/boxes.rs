@@ -106,10 +106,7 @@ fn squircle_path(w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
     let ring = box_ring(f64::from(w), f64::from(h));
     let radii = radii.map(f64::from);
     let vertices = round_contour_corners(&ring, &radii, f64::from(smoothing));
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(true, vertices)],
-    };
+    let data = PathData::new(FillRule::NonZero, vec![SubPath::new(true, vertices)]);
     bezier_path(&data, 0.0)
 }
 

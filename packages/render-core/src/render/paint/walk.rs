@@ -16,9 +16,7 @@ use crate::render::images::{draw_image, ImageDraw};
 use crate::render::instances::{draw_instance, subtree_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
-use crate::render::text::{
-    paint_text, paint_text_shadows, text_paint_extent, text_vertical_offset,
-};
+use crate::render::text::{paint_text, paint_text_shadows, text_vertical_offset};
 use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::component_set::has_wrapper;
 use crate::scene::paint_data::BlendMode;
@@ -863,29 +861,28 @@ pub(super) fn prepare_node_scope(
         s
     };
     let [l, t, r, b] = crate::render::effects::painted_outset_per_side(cull_shape);
-    let [bl, bt, br, bb] = if matches!(s.kind, Kind::Text) {
-        text_paint_extent(
-            s.text.as_ref(),
-            eff.w,
-            eff.h,
-            super::occurrence_paragraph(
-                pass.pool,
-                pass.text_layout,
-                pass.overrides,
-                s,
-                (eff.w, eff.h),
-            ),
+    // Where the body PAINTS, not its box: text ink and an authored contour can
+    // both leave the box. The per-tile cull, the retained picture's bounds and
+    // a leaf's blur layer all read this one rect.
+    let [bl, bt, br, bb] = crate::render::paint_extent::body_paint_extent(s, eff.w, eff.h, || {
+        super::occurrence_paragraph(
+            pass.pool,
+            pass.text_layout,
+            pass.overrides,
+            s,
+            (eff.w, eff.h),
         )
-    } else {
-        [0., 0., eff.w, eff.h]
-    };
+    });
     let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
     let fused_blur = if captures_source {
         None
     } else {
         fused_leaf_blur_sigma(s, is_container)
     };
-    let blur_bounds = if !is_container || clips {
+    let blur_bounds = if !is_container {
+        let reach = crate::render::effects::painted_outset(s);
+        Some(Rect::new(bl - reach, bt - reach, br + reach, bb + reach))
+    } else if clips {
         let reach = crate::render::effects::painted_outset(s);
         Some(Rect::new(-reach, -reach, eff.w + reach, eff.h + reach))
     } else {

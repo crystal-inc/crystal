@@ -132,9 +132,9 @@ fn slice_region_walk_budget_is_cumulative_across_independent_roots() {
 fn large_vector_pdf_is_rejected_before_exceeding_export_memory_budget() {
     let mut pool = ShapesPool::new();
     let mut path = base_shape(1, Kind::Path, 0.0, 0.0, 32.0, 32.0);
-    path.path = Some(crate::scene::paint_data::PathData {
-        fill_rule: crate::scene::paint_data::FillRule::NonZero,
-        sub_paths: vec![crate::scene::paint_data::SubPath::new(
+    path.path = Some(crate::scene::paint_data::PathData::new(
+        crate::scene::paint_data::FillRule::NonZero,
+        vec![crate::scene::paint_data::SubPath::new(
             true,
             (0..128)
                 .map(|index| crate::scene::paint_data::PathVertex {
@@ -146,7 +146,7 @@ fn large_vector_pdf_is_rejected_before_exceeding_export_memory_budget() {
                 })
                 .collect(),
         )],
-    });
+    ));
     pool.upsert(path);
 
     assert_eq!(

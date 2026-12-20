@@ -1801,9 +1801,9 @@ mod bounded_walk_tests {
             id: 1,
             kind: Kind::Path,
             visible: true,
-            path: Some(crate::scene::paint_data::PathData {
-                fill_rule: crate::scene::paint_data::FillRule::NonZero,
-                sub_paths: vec![crate::scene::paint_data::SubPath::new(
+            path: Some(crate::scene::paint_data::PathData::new(
+                crate::scene::paint_data::FillRule::NonZero,
+                vec![crate::scene::paint_data::SubPath::new(
                     true,
                     (0..128)
                         .map(|index| crate::scene::paint_data::PathVertex {
@@ -1815,7 +1815,7 @@ mod bounded_walk_tests {
                         })
                         .collect(),
                 )],
-            }),
+            )),
             ..Shape::default()
         });
 

@@ -152,6 +152,8 @@ export interface AgentChatState {
   readonly paused?: boolean;
   readonly connectionLost?: boolean;
   readonly sending: boolean;
+  /** A message waits in the running turn's queue and this session takes Send now. */
+  readonly canSendNow?: boolean;
   readonly draft: string;
   readonly attachments: readonly AiAttachmentRef[];
   /** Whether the composer offers attachments (absent: it does). Local uploads require helper routing. */
@@ -178,7 +180,10 @@ export interface AgentChatActions {
   addPickedFiles(files: readonly PickedFile[]): readonly AiAttachmentRef[];
   attachLink(url: string): void;
   removeAttachment(attachmentId: string): void;
-  send(text: string): Promise<boolean>;
+  /** `delivery: 'now'` asks a running turn to take the message in at once. */
+  send(text: string, delivery?: 'now'): Promise<boolean>;
+  /** Send now: the running turn takes the head of its queue in at once. */
+  sendNow?(): void;
   answerRequest?(
     requestId: string,
     answer: AgentUserAnswer,

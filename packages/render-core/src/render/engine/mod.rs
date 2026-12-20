@@ -980,6 +980,9 @@ mod modifier_invalidation_tests;
 mod direct_paint_tests_metal;
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod contour_overflow_tests_metal;
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod metatile_tests;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]

@@ -635,4 +635,89 @@ describe('readWindow', () => {
       expect(doc.nodes.get('photo')!.attrs.src).toBe(PHOTO);
     });
   });
+
+  describe('agent syntax', () => {
+    const withIcon = (): CrystalDocument => {
+      let doc = build();
+      doc = withNode(doc, {
+        ...node('icon', 'p1', 'focus', 0, 0),
+        type: 'path',
+        attrs: {
+          name: 'icon',
+          x: 0,
+          y: 0,
+          w: 10,
+          h: 10,
+          fill: '#121212',
+          stroke: [],
+          subPaths: [
+            {
+              closed: true,
+              vertices: [
+                { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 10, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 10, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
+              ],
+            },
+          ],
+        },
+      });
+      return doc;
+    };
+
+    it('prints the window in the dialect and budgets on that text', () => {
+      const doc = withIcon();
+      const v1 = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['focus'],
+        maxChars: 100_000,
+      });
+      const agent = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['focus'],
+        maxChars: 100_000,
+        agentSyntax: 'css',
+      });
+      expect(v1.text).toContain('subPaths={');
+      expect(agent.text).not.toContain('subPaths=');
+      expect(agent.text).toContain("d='M0 0L10 0L10 10Z'");
+      expect(agent.text.length).toBeLessThan(v1.text.length);
+      expect(agent.includedIds).toEqual(v1.includedIds);
+      // Read back through the dialect, the window holds what the document holds.
+      const parsed = parse(agent.text, {
+        mode: 'strict',
+        dialect: 'agent',
+        sourceDocuments: [doc],
+      });
+      expect(parsed.ok).toBe(true);
+      expect(parsed.doc.nodes.get('icon')!.attrs.subPaths).toEqual(
+        doc.nodes.get('icon')!.attrs.subPaths,
+      );
+    });
+
+    it('admits a sibling the dialect fits where v1 would not', () => {
+      const doc = withIcon();
+      const agent = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['near'],
+        maxChars: 100_000,
+        agentSyntax: 'css',
+      });
+      const tight = agent.text.length;
+      const v1 = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['near'],
+        maxChars: tight,
+      });
+      const fitted = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['near'],
+        maxChars: tight,
+        agentSyntax: 'css',
+      });
+      expect(fitted.text.length).toBeLessThanOrEqual(tight);
+      expect(fitted.includedIds.has('icon')).toBe(true);
+      expect(v1.includedIds.has('icon')).toBe(false);
+    });
+  });
 });

@@ -292,6 +292,16 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const running =
     (activeTurn !== null && !paused && !stopped) || (latest?.pending ?? false);
   const modelLocked = running || stopping || sending;
+  // Send now: the head of the running turn's queue, or a steering message still on its way.
+  const queuedHead = activeTurn?.pendingMessages?.[0];
+  const sendNowAvailable =
+    session?.model.canSendNow === true &&
+    activeTurn?.phase === 'running' &&
+    !stopped &&
+    !stopping;
+  const canSendNow =
+    sendNowAvailable &&
+    (queuedHead !== undefined || outgoing?.steering === true);
   const retryableTurnId =
     !running &&
     !sending &&
@@ -347,6 +357,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     existingLocalFiles: readonly import('@repo/api-contracts').AgentLocalFile[] = [],
     fileMentions: readonly import('@repo/api-contracts').AgentFileMention[] = [],
     context: AgentEditorContext = editorContext(text),
+    delivery?: 'now',
   ): Promise<boolean> => {
     const trimmed = text.trim();
     if (trimmed.length === 0 || sendingRef.current || (paused && stopping))
@@ -417,6 +428,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           ...(paused && activeTurn
             ? { replacePausedTurnId: activeTurn.turnId }
             : {}),
+          ...(delivery && sendNowAvailable ? { delivery } : {}),
           ...(fileMentions.length ? { fileMentions } : {}),
           ...(existingLocalFiles.length
             ? { localFiles: existingLocalFiles }
@@ -496,6 +508,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       paused,
       connectionLost,
       sending,
+      canSendNow,
       draft,
       attachments,
       attachmentsAvailable,
@@ -532,7 +545,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         setDraft(step.prompt);
         return true;
       },
-      async send(text) {
+      async send(text, delivery) {
         const sentAttachments = attachments;
         // The composer empties now; a refused message comes back into it.
         const submission = composer.beginSubmission(text, sentAttachments);
@@ -541,6 +554,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             readCanvasReferenceLabel(workspace, reference),
           ),
           sentAttachments,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          delivery,
         );
         if (accepted) submission.commit();
         else submission.rollback();
@@ -600,6 +618,19 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           readAttachments().filter((item) => item.id !== attachmentId),
         );
         setDraft((current) => removeDraftAttachment(current, attachmentId));
+      },
+      sendNow() {
+        if (!canSendNow || input.sessionId === null || !service.sendNow) return;
+        void service
+          .sendNow({
+            sessionId: input.sessionId,
+            ...(activeTurn && queuedHead
+              ? { turnId: activeTurn.turnId, messageId: queuedHead.messageId }
+              : {}),
+          })
+          .catch((error: unknown) =>
+            setSubmissionError(agentFailureMessage(error)),
+          );
       },
       stop() {
         if (outgoing && !outgoing.steering) {

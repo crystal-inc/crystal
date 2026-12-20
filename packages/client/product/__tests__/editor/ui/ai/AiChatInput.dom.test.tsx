@@ -471,6 +471,48 @@ describe('AiChatInput', () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it('sends the head of the queue now on Enter in an empty composer while a turn runs', () => {
+    const onSendNow = vi.fn();
+    const onSubmit = vi.fn();
+    const props = {
+      id: 'test-ai-input',
+      onValueChange: vi.fn(),
+      onSubmit,
+      action: 'stop' as const,
+      onStop: vi.fn(),
+      onSendNow,
+    };
+    const { rerender } = render(<AiChatInput {...props} value='' canSendNow />);
+    const input = () => screen.getByRole('textbox', { name: 'Ask AI' });
+
+    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter' });
+    expect(onSendNow).toHaveBeenCalledOnce();
+    // A held key and IME composition never force a message.
+    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter', repeat: true });
+    fireEvent.keyDown(input(), {
+      key: 'Enter',
+      code: 'Enter',
+      isComposing: true,
+    });
+    expect(onSendNow).toHaveBeenCalledOnce();
+
+    // Nothing queued: an empty Enter does nothing.
+    rerender(<AiChatInput {...props} value='' canSendNow={false} />);
+    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter' });
+    expect(onSendNow).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Text still queues on Enter; Cmd/Ctrl+Enter sends it now.
+    rerender(<AiChatInput {...props} value='Make it blue' canSendNow />);
+    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter' });
+    expect(onSubmit).toHaveBeenLastCalledWith('Make it blue');
+    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter', metaKey: true });
+    expect(onSubmit).toHaveBeenLastCalledWith('Make it blue', 'now');
+    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter', ctrlKey: true });
+    expect(onSubmit).toHaveBeenLastCalledWith('Make it blue', 'now');
+    expect(onSendNow).toHaveBeenCalledOnce();
+  });
+
   it('disables both accessible submission controls and refuses programmatic submission', () => {
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} disabled />);

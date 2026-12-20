@@ -246,6 +246,29 @@ function validateInstanceOverrideValue(
   }
 }
 
+/**
+ * One entry of `instanceOverrides.properties` exactly as a snapshot must hold
+ * it: `{ layerPath, property, value }` with a non-empty-string `layerPath`, a
+ * canonical property target (one the property schema resolves) and an
+ * override value that fits it. Throws an `Error` naming `label` otherwise.
+ * Writers that accept an override from outside (the `.crystal` format) run it
+ * so they refuse what the renderer would refuse.
+ */
+export function validateInstanceOverride(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertExactKeys(value, new Set(['layerPath', 'property', 'value']), label);
+  assertArray(value.layerPath, `${label}.layerPath`);
+  value.layerPath.forEach((id, pathIndex) =>
+    assertNonEmptyString(id, `${label}.layerPath[${pathIndex}]`),
+  );
+  validatePropertyTarget(value.property, `${label}.property`);
+  validateInstanceOverrideValue(
+    value.value,
+    `${label}.value`,
+    value.property as unknown as PropertyTarget,
+  );
+}
+
 const COMPONENT_FIELD_KEYS: Record<
   Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
   ReadonlySet<string>
@@ -1297,25 +1320,9 @@ function validateComponentPayload(
         value.properties.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems
       )
         throw new Error(`${label}.properties has too many items`);
-      value.properties.forEach((override, index) => {
-        const overrideLabel = `${label}.properties[${index}]`;
-        assertPlainObject(override, overrideLabel);
-        assertExactKeys(
-          override,
-          new Set(['layerPath', 'property', 'value']),
-          overrideLabel,
-        );
-        assertArray(override.layerPath, `${overrideLabel}.layerPath`);
-        override.layerPath.forEach((id, pathIndex) =>
-          assertNonEmptyString(id, `${overrideLabel}.layerPath[${pathIndex}]`),
-        );
-        validatePropertyTarget(override.property, `${overrideLabel}.property`);
-        validateInstanceOverrideValue(
-          override.value,
-          `${overrideLabel}.value`,
-          override.property as unknown as PropertyTarget,
-        );
-      });
+      value.properties.forEach((override, index) =>
+        validateInstanceOverride(override, `${label}.properties[${index}]`),
+      );
       return;
     case 'componentPropertyDefs':
       return;
