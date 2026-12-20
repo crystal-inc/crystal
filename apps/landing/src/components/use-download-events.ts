@@ -1,5 +1,6 @@
 import { useMountEffect } from '@repo/shared/react';
 import { useRef } from 'react';
+import { browserOptsOut } from '../lib/analytics';
 import {
   downloadReceiptPattern,
   type DownloadArchitecture,
@@ -10,17 +11,22 @@ import {
   sendAnalyticsEvent,
   whenPageFirstVisible,
 } from '../lib/send-analytics-event';
-import { readVisitAttribution } from '../lib/visit-attribution';
-
-function sendDownloadEvent(event: DownloadEvent) {
-  sendAnalyticsEvent('/api/download-events', {
-    ...event,
-    attribution: readVisitAttribution(window.location, document.referrer),
-  });
-}
+import { useVisitAttribution } from './visit-attribution';
 
 export function useDownloadEvents() {
+  const attribution = useVisitAttribution();
   const pageId = useRef<string | null>(null);
+
+  function sendDownloadEvent(event: DownloadEvent) {
+    if (browserOptsOut()) {
+      // Invitation receipts still need to reach the invite API.
+      if (event.event === 'download_clicked' && event.receipt) {
+        sendAnalyticsEvent('/api/download-events', { ...event, optOut: true });
+      }
+      return;
+    }
+    sendAnalyticsEvent('/api/download-events', { ...event, attribution });
+  }
 
   function recordPageView() {
     if (pageId.current === null) {

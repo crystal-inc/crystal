@@ -1,4 +1,4 @@
-import { splitLocale } from '../i18n/locales';
+import { isLocale } from '../i18n/locales';
 import { pageIdPattern } from './download-event';
 import {
   parseVisitAttribution,
@@ -16,9 +16,13 @@ const pathPattern = /^\/[A-Za-z0-9._~\-/]{0,199}$/;
 
 /** Invitation pages carry private receipts: they are never counted. */
 export function isCountedPath(path: string): boolean {
-  if (!pathPattern.test(path)) return false;
-  const { path: unprefixed } = splitLocale(path);
-  return unprefixed !== '/invite' && !unprefixed.startsWith('/invite/');
+  if (!pathPattern.test(path) || path.includes('//')) return false;
+  const segments = path.slice(1).split('/');
+  if (segments.includes('.') || segments.includes('..')) return false;
+  const [first, second] = segments;
+  return (
+    first !== 'invite' && !(first && isLocale(first) && second === 'invite')
+  );
 }
 
 export function parsePageViewEvent(

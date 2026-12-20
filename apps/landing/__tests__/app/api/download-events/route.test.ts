@@ -48,7 +48,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 async function post(body: object, headers?: Record<string, string>) {
   const response = await POST(request(body, headers));
@@ -73,7 +76,6 @@ function expectCapture(
     properties: {
       $process_person_profile: false,
       $geoip_disable: true,
-      page_id: pageId,
       $referring_domain: '$direct',
       acquisition_source: 'direct',
       ...properties,
@@ -200,6 +202,34 @@ describe('POST /api/download-events', () => {
     );
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('leaves no shared page identifier when a download spans UTC midnight', async () => {
+    settings.mockReturnValue({
+      url: posthogUrl,
+      token: 'phc_project',
+      visitorSalt: 's'.repeat(32),
+    });
+    fetchMock.mockResolvedValue(new Response(null));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-19T23:59:59Z'));
+    await post(pageView);
+    vi.setSystemTime(new Date('2026-12-20T00:00:00Z'));
+    await post(click);
+
+    const [before, after] = fetchMock.mock.calls.map(([, init]) =>
+      JSON.parse(String(init?.body)),
+    );
+    expect(before.distinct_id).not.toEqual(after.distinct_id);
+    expect(JSON.stringify([before, after])).not.toContain(pageId);
+  });
+
+  it('honors a browser-only opt-out while forwarding the receipt', async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    await post({ ...click, receipt, optOut: true });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([inviteUrl]);
   });
 
   it('still records receipt attribution when PostHog is disabled or DNT is enabled', async () => {

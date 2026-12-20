@@ -3,23 +3,25 @@
 import { useMountEffect } from '@repo/shared/react';
 import { usePathname } from 'next/navigation';
 import type { JSX } from 'react';
+import { browserOptsOut } from '../lib/analytics';
 import { isCountedPath } from '../lib/page-view-event';
 import { randomUuid } from '../lib/random-uuid';
 import {
   sendAnalyticsEvent,
   whenPageFirstVisible,
 } from '../lib/send-analytics-event';
-import { readVisitAttribution } from '../lib/visit-attribution';
+import { useVisitAttribution } from './visit-attribution';
 
 function PageView(): null {
+  const attribution = useVisitAttribution();
   useMountEffect(() =>
     whenPageFirstVisible(() => {
       const path = window.location.pathname;
-      if (!isCountedPath(path)) return;
+      if (browserOptsOut() || !isCountedPath(path)) return;
       sendAnalyticsEvent('/api/page-views', {
         pageId: randomUuid(),
         path,
-        attribution: readVisitAttribution(window.location, document.referrer),
+        attribution,
       });
     }),
   );

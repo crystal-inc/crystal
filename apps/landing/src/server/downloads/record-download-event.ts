@@ -24,6 +24,7 @@ export async function recordDownloadEvent(
     details.event === 'download_clicked'
       ? await downloadSource(request, details.receipt)
       : undefined;
+  if (details.event === 'download_clicked' && details.optOut) return;
 
   await captureLandingEvent(request, {
     event: details.event,

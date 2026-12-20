@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacDownloadOptions } from '../../src/components/mac-download-options';
+import { VisitAttributionProvider } from '../../src/components/visit-attribution';
 
 const release = {
   appleSilicon: '/arm.dmg',
@@ -180,7 +181,9 @@ describe('MacDownloadOptions', () => {
       .mockResolvedValue(new Response(null));
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
-    render(<MacDownloadOptions {...release} />);
+    render(<MacDownloadOptions {...release} />, {
+      wrapper: VisitAttributionProvider,
+    });
     const chooser = screen.getByText('Choose your Mac version');
     const disclosure = chooser.closest('details');
     expect(disclosure?.open).toBe(false);

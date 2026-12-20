@@ -1,8 +1,10 @@
 import {
   acquisitionSource,
+  campaignTags,
   type VisitAttribution,
 } from '../../lib/visit-attribution';
 import { landingAnalyticsSettings } from './analytics-runtime';
+import { analyticsOptOut } from './analytics-opt-out';
 
 export type LandingCapture = {
   readonly event: string;
@@ -54,11 +56,7 @@ function attributionProperties(attribution: VisitAttribution) {
   return {
     $referring_domain: attribution.referringDomain ?? '$direct',
     acquisition_source: acquisitionSource(attribution),
-    ...(attribution.utmSource ? { utm_source: attribution.utmSource } : {}),
-    ...(attribution.utmMedium ? { utm_medium: attribution.utmMedium } : {}),
-    ...(attribution.utmCampaign
-      ? { utm_campaign: attribution.utmCampaign }
-      : {}),
+    ...campaignTags(attribution),
   };
 }
 
@@ -67,11 +65,7 @@ export async function captureLandingEvent(
   request: Request,
   capture: LandingCapture,
 ): Promise<void> {
-  if (
-    request.headers.get('dnt') === '1' ||
-    request.headers.get('sec-gpc') === '1'
-  )
-    return;
+  if (analyticsOptOut(request)) return;
 
   try {
     const settings = landingAnalyticsSettings();
@@ -101,7 +95,6 @@ export async function captureLandingEvent(
         properties: {
           $process_person_profile: false,
           $geoip_disable: true,
-          page_id: capture.pageId,
           ...attributionProperties(capture.attribution),
           ...(where ? { country: where } : {}),
           ...capture.properties,

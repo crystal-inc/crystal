@@ -61,13 +61,19 @@ first visible view and explicit download clicks. Each carries where the visit
 came from: the referring domain, the UTM tags and one `acquisition_source`
 (`x`, `github`, `hackernews`, a campaign's own tag, `direct`, …), plus the
 visitor's country from Cloudflare. Clicks include installer architecture and
-whether they came from an invitation (`source`). PostHog receives no
-invitation receipts, email addresses, notes, URLs, query strings or IP
-addresses, and nothing is stored on the visitor's device.
+whether they came from an invitation (`source`). For page views the Worker
+builds `$current_url` from the production site origin and the validated
+pathname. It omits the query string and fragment. The referring site is a
+domain only. The Worker excludes IP addresses, invitation receipts, email
+addresses and notes from the PostHog payload.
 
 To count one visitor's pages and download as one funnel, also add
-`ANALYTICS_VISITOR_SALT` as a Secret: at least 32 random characters
-(`openssl rand -hex 32`). The Worker then sends a daily visitor id, an HMAC of
-the UTC day, the address and the user agent, so the same person is someone new
-the next day. Without it every page view is its own visitor and only the
-per-event source is available.
+`ANALYTICS_VISITOR_SALT` as a Secret with at least 32 random characters
+(`openssl rand -hex 32`). The Worker uses that secret as the HMAC key and
+the UTC date, IP address and user agent as inputs. It sends the resulting
+daily ID alone. Without the secret or address it uses a random page ID,
+shared by the download view and its clicks.
+
+Keep `/api/umami` uncached. The Worker redirects script requests to Umami
+only when the request allows analytics. Do Not Track and Global Privacy
+Control also suppress PostHog export.

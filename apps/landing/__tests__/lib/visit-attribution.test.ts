@@ -14,6 +14,15 @@ describe('visit attribution', () => {
     ).toEqual({ referringDomain: 'github.com' });
   });
 
+  it('drops IP literals in the browser and at the Worker boundary', () => {
+    expect(readVisitAttribution(site, 'https://192.0.2.3/private')).toEqual({});
+    expect(parseVisitAttribution({ referringDomain: '192.0.2.3' })).toEqual({});
+    expect(parseVisitAttribution({ referringDomain: '[2001:db8::1]' })).toEqual(
+      {},
+    );
+    expect(parseVisitAttribution({ utmSource: '192.0.2.3' })).toEqual({});
+  });
+
   it('ignores a referrer from the site itself and an empty one', () => {
     expect(
       readVisitAttribution(site, 'https://crystal.design/pricing'),
@@ -48,6 +57,8 @@ describe('visit attribution', () => {
     [{ referringDomain: 'blog.example.com' }, 'blog.example.com'],
     [{ utmSource: 'twitter', referringDomain: 'github.com' }, 'x'],
     [{ utmSource: 'newsletter' }, 'newsletter'],
+    [{ utmSource: 'constructor' }, 'constructor'],
+    [{ utmSource: '__proto__' }, '__proto__'],
   ])('names %o as %s', (attribution, source) => {
     expect(acquisitionSource(attribution)).toBe(source);
   });

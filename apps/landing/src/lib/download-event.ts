@@ -19,6 +19,7 @@ export type DownloadEvent =
       pageId: string;
       architecture: DownloadArchitecture;
       receipt?: string;
+      optOut?: boolean;
       attribution?: VisitAttribution;
     };
 
@@ -39,6 +40,7 @@ export function parseDownloadEvent(
     event,
     pageId,
     architecture,
+    optOut: body.optOut === true,
     attribution,
     receipt:
       typeof receipt === 'string' && downloadReceiptPattern.test(receipt)

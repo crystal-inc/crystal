@@ -61,7 +61,6 @@ describe('POST /api/page-views', () => {
       properties: {
         $process_person_profile: false,
         $geoip_disable: true,
-        page_id: pageId,
         $referring_domain: 'github.com',
         acquisition_source: 'github',
         $current_url: 'https://crystal.design/ja/pricing',
@@ -71,13 +70,20 @@ describe('POST /api/page-views', () => {
     });
   });
 
-  it.each(['/invite', '/ja/invite', '/invite/abc', '/pricing?x=1', 'pricing'])(
-    'refuses %s',
-    async (path) => {
-      expect(await post({ pageId, path })).toBe(400);
-      expect(fetchMock).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    '/invite',
+    '/ja/invite',
+    '/en/invite',
+    '/invite/abc',
+    '/x/../invite',
+    '//',
+    '//other.example/path',
+    '/pricing?x=1',
+    'pricing',
+  ])('refuses %s', async (path) => {
+    expect(await post({ pageId, path })).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it('sends nothing under Do Not Track or Global Privacy Control', async () => {
     expect(await post({ pageId, path: '/' }, { dnt: '1' })).toBe(204);
