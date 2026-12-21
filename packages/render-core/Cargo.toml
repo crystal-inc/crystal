@@ -17,7 +17,7 @@ path = "src/main.rs"
 [dependencies]
 # A document's raster images are PNG, JPEG, GIF or WebP (`webp`); `svg` comes
 # with every published WebP-enabled prebuilt. Only the browser draws through GL.
-skia-safe = { version = "0.158", features = ["textlayout", "svg", "webp"] }
+skia-safe = { version = "0.159", features = ["textlayout", "svg", "webp"] }
 # krilla PDF emitter (Task 5.3: src/export/pdf). Pure-Rust (tiny-skia-path /
 # subsetter / skrifa: NO Skia/C conflict). Pinned; default-features off so we
 # drop `simple-text` (rustybuzz) and keep only raster-images (the emitter draws
