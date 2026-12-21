@@ -29,7 +29,7 @@ export function PostCover({ className }: { className?: string }): JSX.Element {
       className={className ? `post-cover ${className}` : 'post-cover'}
     >
       <GrainFog className='post-cover-fog' settings={COVER_FOG} />
-      <CrystalMark className='post-cover-mark' solid />
+      <CrystalMark className='post-cover-mark' />
       <span className='post-cover-editor' />
     </div>
   );

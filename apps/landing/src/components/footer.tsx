@@ -39,7 +39,7 @@ export function Footer({ locale }: { locale: Locale }): JSX.Element {
         </nav>
         <div className='footer-foot'>
           <LocaleLink aria-label={common.home} className='footer-logo' href='/'>
-            <CrystalMark solid />
+            <CrystalMark shaded />
           </LocaleLink>
           <div className='footer-end'>
             <LocaleSwitcher />
