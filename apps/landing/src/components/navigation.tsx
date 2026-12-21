@@ -31,7 +31,7 @@ export function Navigation({ locale }: { locale: Locale }): JSX.Element {
               className='nav-brand'
               href='/'
             >
-              <CrystalMark className='size-6 flex-none' shaded solid />
+              <CrystalMark className='size-7 flex-none' shaded />
             </LocaleLink>
             <NavLinks />
             <div className='nav-actions'>

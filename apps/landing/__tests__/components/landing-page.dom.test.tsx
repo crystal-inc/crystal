@@ -20,17 +20,16 @@ afterEach(() => {
 });
 
 describe('LandingPage', () => {
-  it('pairs the official solid Crystal mark with the download action in navigation', () => {
+  it('pairs the Crystal mark with the download action in navigation', () => {
     render(<LandingPage locale='en' />);
     const navigation = screen.getByRole('navigation', {
       name: landingCopy.navigationLabel,
     });
     const mark = navigation.querySelector('[data-brand-mark="crystal"]');
 
-    expect(mark?.getAttribute('viewBox')).toBe('-32 -32 452 450');
+    expect(mark?.getAttribute('viewBox')).toBe('-6.75 -6.75 94.5 94.5');
     expect(mark?.querySelectorAll('path')).toHaveLength(2);
     expect(mark?.getAttribute('fill')).toMatch(/^url\(#.+\)$/);
-    expect(mark?.getAttribute('stroke')).toBe('none');
     expect(
       within(navigation).getByRole('link', { name: landingCopy.brandName }),
     ).toBeTruthy();
