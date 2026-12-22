@@ -19,7 +19,11 @@ export const Panel = {
 export { usePanelResize } from './hooks/usePanelResize';
 export { usePanelController } from './hooks/usePanelController';
 export { usePanelContext } from './context/PanelContext';
-export { PanelReveal, usePanelRevealMotion } from './components/Reveal';
+export {
+  PANEL_REVEAL_TRANSITION,
+  PanelReveal,
+  usePanelRevealMotion,
+} from './components/Reveal';
 export type { PanelRevealMotion } from './components/Reveal';
 export { PANEL_RESIZE_HANDLE_THICKNESS } from './components/ResizeHandle';
 export { panelAxis, panelGrowsPositive, clampPanelSize } from './geometry';

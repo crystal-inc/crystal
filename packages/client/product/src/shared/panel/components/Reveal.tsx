@@ -20,6 +20,12 @@ export interface PanelRevealMotion {
   width: MotionValue<number>;
 }
 
+/** How a panel slides open or shut: whatever slides in beside it moves the same way. */
+export const PANEL_REVEAL_TRANSITION = {
+  duration: 0.1,
+  ease: [0.23, 1, 0.32, 1],
+} as const;
+
 /** Resize follows the pointer directly; only opening and closing interpolate. */
 export function usePanelRevealMotion(
   open: boolean,
@@ -64,8 +70,8 @@ export function PanelReveal({
   const { progress, width } = reveal ?? local;
   const reduceMotion = useReducedMotion();
   const transition = {
-    duration: reduceMotion || immediate ? 0 : 0.1,
-    ease: [0.23, 1, 0.32, 1] as const,
+    ...PANEL_REVEAL_TRANSITION,
+    duration: reduceMotion || immediate ? 0 : PANEL_REVEAL_TRANSITION.duration,
   };
   const trackStyle: MotionStyle & { '--panel-reveal': MotionValue<number> } = {
     ...style,
