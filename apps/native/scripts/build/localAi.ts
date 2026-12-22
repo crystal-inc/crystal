@@ -136,7 +136,8 @@ async function stageLocalAi(
   for (const [source, name] of mcpArtifacts) {
     if (source) await cp(source, join(destination, name));
   }
-  if (input.mcpArtifact && (input.targetPlatform ?? 'darwin') === 'darwin') {
+  const platform = input.targetPlatform ?? 'darwin';
+  if (input.mcpArtifact && platform === 'darwin') {
     const launcher = join(destination, 'bin', 'node');
     await mkdir(join(destination, 'bin'));
     await writeFile(
@@ -145,18 +146,15 @@ async function stageLocalAi(
     );
     await chmod(launcher, 0o755);
   }
-  if (env && input.targetPlatform && input.targetPlatform !== 'darwin') {
+  if (env && platform !== 'darwin') {
     await stageDesktopNpm(destination);
-    await stageDesktopProviders(
-      destination,
-      input.targetPlatform,
-      input.targetArch,
-      env,
-    );
+    await stageDesktopProviders(destination, platform, input.targetArch, env);
   }
   return writeHelperManifest(destination, {
     protocolVersion: 1,
-    ...(input.targetPlatform && { targetPlatform: input.targetPlatform }),
+    // The running Mac app can reopen this bundle before restarting after an
+    // update. Its original v1 reader rejects any extra manifest fields.
+    ...(platform !== 'darwin' && { targetPlatform: platform }),
     targetArch: input.targetArch,
     assets: await hashFiles(destination),
   });

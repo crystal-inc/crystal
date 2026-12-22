@@ -99,6 +99,13 @@ pub(crate) struct Prepared {
     viewport: Viewport,
 }
 
+// Apple can create the layer before the window reports its backing scale.
+// Keep the initial Metal viewport until the first surface sync corrects it.
+#[cfg(target_vendor = "apple")]
+fn initial_metal_dpr(scale: Option<f64>, main: bool) -> f32 {
+    scale.unwrap_or(if main { 2.0 } else { 1.0 }) as f32
+}
+
 pub(crate) fn prepare(window: &tauri::WebviewWindow, main: bool) -> Result<Prepared, String> {
     let drawable = if main {
         let size = window.inner_size().map_err(|e| e.to_string())?;
@@ -108,6 +115,9 @@ pub(crate) fn prepare(window: &tauri::WebviewWindow, main: bool) -> Result<Prepa
     };
     let viewport = Viewport {
         scale: 1.0,
+        #[cfg(target_vendor = "apple")]
+        dpr: initial_metal_dpr(window.scale_factor().ok(), main),
+        #[cfg(not(target_vendor = "apple"))]
         dpr: window.scale_factor().map_err(|e| e.to_string())? as f32,
         surface_w: drawable.0 as f32,
         surface_h: drawable.1 as f32,
@@ -673,6 +683,15 @@ pub async fn discard_canvas_derived_resources(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn metal_keeps_the_initial_scale_when_the_window_is_not_ready() {
+        assert_eq!(initial_metal_dpr(None, true), 2.0);
+        assert_eq!(initial_metal_dpr(None, false), 1.0);
+        assert_eq!(initial_metal_dpr(Some(1.0), true), 1.0);
+        assert_eq!(initial_metal_dpr(Some(2.0), false), 2.0);
+    }
 
     #[test]
     #[ignore = "requires a native GPU device"]

@@ -1023,6 +1023,7 @@ pub(crate) fn editor_response_frame(
 mod tests {
     use super::routing_tests::{frame, recording_channel};
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn graceful_shutdown_allows_close_after_eof_beyond_the_old_force_deadline() {

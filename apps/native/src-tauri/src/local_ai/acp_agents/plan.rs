@@ -407,7 +407,7 @@ mod tests {
         )
         .is_ok());
         assert!(parse(
-            &json!({"source":"user","agentId":"acp:a","path":"/a".repeat(1) + &"b".repeat(4094)})
+            &json!({"source":"user","agentId":"acp:a","path":"/a".to_string() + &"b".repeat(4094)})
         )
         .is_ok());
 

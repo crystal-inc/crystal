@@ -55,11 +55,10 @@ pub(super) fn gaussian_image_filter(canvas: &Canvas, sigma: [f32; 2]) -> Option<
     )
 }
 
-/// Rounded rectangle mask blur can produce different edge coverage across
-/// Ganesh backends. Filter the actual fill on those contours, preserving the
-/// one-draw fusion and the same sampling path for tiles and exports.
+/// Keep the analytic mask wherever the backend and device sigma allow it.
 pub(crate) fn apply_solid_blur(canvas: &Canvas, path: &Path, paint: &mut Paint, sigma: f32) {
-    if path.is_rrect().is_none() && transformed_sigma(canvas, [sigma; 2]) <= MASK_MAX_DEVICE_SIGMA {
+    let filter_fill = crate::platform::RRECT_BLUR_NEEDS_IMAGE_FILTER && path.is_rrect().is_some();
+    if !filter_fill && transformed_sigma(canvas, [sigma; 2]) <= MASK_MAX_DEVICE_SIGMA {
         paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sigma, None));
     } else {
         paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2]));
