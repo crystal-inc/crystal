@@ -62,3 +62,13 @@
     pointer-events: auto;
   }
 }
+
+/* The hovered list floats as a card: its rows take the colours rows have on a floating surface. */
+.agent-history-floating {
+  --editor-list-control: var(--app-control-bg);
+  --editor-list-hover: var(--app-row-hover-bg);
+
+  .agent-history-row .agent-history-action[aria-current='page'] {
+    background: var(--app-menu-selected-bg);
+  }
+}

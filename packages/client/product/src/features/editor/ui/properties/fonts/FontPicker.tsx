@@ -6,14 +6,12 @@ import {
   type FontCategory,
 } from '@/features/editor/core/fonts/fontList';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { useHoverIntent } from '@repo/shared/react';
+import { HOVER_INTENT_MS, useHoverIntent } from '@repo/shared/react';
 import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { Check, ChevronDown, Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { fontFamilyWithFallback } from '@repo/renderer';
 import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
-
-const HOVER_INTENT_MS = 120;
 
 interface FontPickerProps {
   value: string;

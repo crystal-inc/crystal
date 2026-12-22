@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HOVER_INTENT_MS } from '@repo/shared/react';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import {
@@ -340,10 +341,14 @@ describe('editor work space', () => {
     expect(toggleHistory.getAttribute('aria-controls')).toBe(list.id);
 
     await user.hover(toggleHistory);
-    expect(toggleHistory.getAttribute('aria-expanded')).toBe('true');
+    await waitFor(() =>
+      expect(toggleHistory.getAttribute('aria-expanded')).toBe('true'),
+    );
     expect(canvasFrame?.contains(chat)).toBe(true);
+    // The hovered list is laid over the chat, outside the canvas frame, so nothing moves.
     const preview = screen.getByRole('navigation', { name: 'Chats' });
     expect(canvasFrame?.contains(preview)).toBe(false);
+    expect(toggleHistory.getAttribute('aria-controls')).toBe(preview.id);
     const current = within(preview).getByRole('button', {
       name: /Account: Emails Review checkout/,
     });
@@ -356,7 +361,11 @@ describe('editor work space', () => {
     );
 
     await user.hover(toggleHistory);
-    fireEvent.click(within(preview).getByRole('button', { name: 'New chat' }));
+    fireEvent.click(
+      within(
+        await screen.findByRole('navigation', { name: 'Chats' }),
+      ).getByRole('button', { name: 'New chat' }),
+    );
     expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
     expect(
       within(chat).getByRole('heading', { name: 'New chat' }),
@@ -401,7 +410,9 @@ describe('editor work space', () => {
     expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
     await user.unhover(toggleHistory);
     await user.hover(toggleHistory);
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
+    expect((await screen.findByRole('navigation', { name: 'Chats' })).id).toBe(
+      toggleHistory.getAttribute('aria-controls'),
+    );
     await user.unhover(toggleHistory);
     expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(toggleHistory);
@@ -425,10 +436,17 @@ describe('editor work space', () => {
     await waitFor(() => expect(newChat.disabled).toBe(false));
     await user.click(newChat);
     const toggle = screen.getByRole('button', { name: 'Show chats' });
+    const settle = () =>
+      act(
+        () =>
+          new Promise((resolve) => setTimeout(resolve, HOVER_INTENT_MS * 2)),
+      );
     fireEvent.pointerOver(toggle, { pointerType: 'mouse', buttons: 1 });
+    await settle();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.pointerOut(toggle);
     fireEvent.pointerOver(toggle, { pointerType: 'touch' });
+    await settle();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     await user.pointer({ target: toggle, keys: '[TouchA]' });
     expect(screen.getByRole('button', { name: 'Hide chats' })).toBe(toggle);

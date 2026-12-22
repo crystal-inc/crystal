@@ -1,9 +1,10 @@
 import '@/styles/index.css';
 import '../../../_setup/clientHost';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { createElement, useRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import { HOVER_INTENT_MS } from '@repo/shared/react';
 import { applyUtilities } from '../../../_setup/applyBrowserUtilities';
 import {
   AGENTS_CHAT_DEFAULT_WIDTH,
@@ -234,7 +235,7 @@ it('matches search spacing, height and colors throughout the chat list', async (
   }
 });
 
-it('lists one local Untitled draft immediately and replaces it on the first send', async () => {
+it('lists one local Untitled draft while it is shown and replaces it on the first send', async () => {
   const { user, first, fake } = await renderHistory();
   const draft = () =>
     screen.getByRole('button', { name: 'Untitled', current: 'page' });
@@ -249,11 +250,16 @@ it('lists one local Untitled draft immediately and replaces it on the first send
   await user.click(create);
   expect((search as HTMLInputElement).value).toBe('');
   expect(draft().closest('section')?.getAttribute('aria-label')).toBe('Today');
+  const listed = draft();
   await user.click(create);
   expect(screen.getAllByRole('button', { name: 'Untitled' })).toHaveLength(1);
+  expect(draft()).toBe(listed);
   expect(fake.service.createSession).not.toHaveBeenCalled();
+  // Another chat drops the unsent one; New chat lists it again, still only once.
   await user.click(screen.getByRole('button', { name: 'Chat 1' }));
-  await user.click(screen.getByRole('button', { name: 'Untitled' }));
+  expect(screen.queryByRole('button', { name: 'Untitled' })).toBeNull();
+  await user.click(create);
+  expect(screen.getAllByRole('button', { name: 'Untitled' })).toHaveLength(1);
   expect(draft()).toBeTruthy();
   await applyUtilities();
   const composer = page.getByRole('textbox', { name: 'Ask AI' });
@@ -445,59 +451,136 @@ async function expectPaneShadow(pane: HTMLElement) {
   expect(shade(right)).toBeLessThan(shade(right + WORK_SURFACE_PANE_INSET - 1));
 }
 
-it('keeps chat in the canvas frame and the list outside it on hover and pin', async () => {
+it('previews the list as a card floating over the chat on hover and pins it beside the chat on click', async () => {
   const chat = await renderOpenChat();
   const frame = chat.closest('[data-work-surface-frame]')!;
   const bounds = chat.getBoundingClientRect();
+  const pane = screen
+    .getByRole('region', { name: 'AI conversation' })
+    .getBoundingClientRect();
   const prompt = screen.getByRole('region', { name: 'AI prompt' });
   const toggle = screen.getByRole('button', { name: 'Show chats' });
   const toggleLeft = toggle.getBoundingClientRect().left;
   const canvas = page.getByText('Canvas', { exact: true });
   const show = page.getByRole('button', { name: 'Show chats' });
-
-  await show.hover();
-  const list = screen.getByRole('navigation', { name: 'Chats' });
-  await applyUtilities();
-  const expectOutside = async () => {
+  const pinned = document.getElementById(
+    toggle.getAttribute('aria-controls')!,
+  )!;
+  /** Settles on the toggle and waits for the card to slide into place. */
+  const peek = async () => {
+    await show.hover();
+    const shown = await screen.findByRole('navigation', { name: 'Chats' });
     await expect
-      .poll(() => list.getBoundingClientRect().width)
-      .toBe(AGENTS_LIST_WIDTH);
-    expect(frame.contains(chat)).toBe(true);
-    expect(frame.contains(list)).toBe(false);
-    expect(frame.getBoundingClientRect().right).toBe(
-      list.getBoundingClientRect().left,
-    );
-    expect(chat.getBoundingClientRect().right).toBe(
-      bounds.right - AGENTS_LIST_WIDTH,
-    );
-    expect(prompt.getBoundingClientRect().width).toBe(456);
-    expect(prompt.getBoundingClientRect().height).toBe(139);
-    expect(toggle.getBoundingClientRect().left).toBe(toggleLeft);
+      .poll(() => shown.getBoundingClientRect().right)
+      .toBe(pane.right);
+    return shown;
   };
-  await expectOutside();
-  await page.getByRole('button', { name: 'New chat' }).hover();
-  expect(list.inert).toBe(false);
-  await canvas.hover();
-  await expect.poll(() => list.getBoundingClientRect().width).toBe(0);
-  expect(list.inert).toBe(true);
 
-  await show.hover();
-  await show.click();
+  // The list peeks only once the pointer has settled on the toggle for the app's hover
+  // intent, then floats over the chat: nothing moves, the toggle included.
+  let entered = 0;
+  let appeared = 0;
+  toggle.addEventListener(
+    'pointerenter',
+    () => {
+      entered = performance.now();
+      const watch = () => {
+        if (toggle.getAttribute('aria-expanded') === 'true')
+          appeared = performance.now();
+        else requestAnimationFrame(watch);
+      };
+      watch();
+    },
+    { once: true },
+  );
+  const preview = await peek();
+  expect(appeared - entered).toBeGreaterThanOrEqual(HOVER_INTENT_MS - 1);
+  await applyUtilities();
+  expect(preview).not.toBe(pinned);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(toggle.getAttribute('aria-controls')).toBe(preview.id);
+  expect(frame.contains(preview)).toBe(false);
+  const covered = preview.getBoundingClientRect();
+  const coveredSearch = within(preview)
+    .getByLabelText('Search chats')
+    .getBoundingClientRect();
+  // It floats over the chat's trailing edge as a card on the chat pane's own corner.
+  expect(covered.width).toBe(AGENTS_LIST_WIDTH);
+  expect(covered.right).toBe(pane.right);
+  expect(covered.top).toBe(pane.top);
+  expect(covered.bottom).toBe(pane.bottom);
+  const card = preview.firstElementChild!;
+  const probe = document.createElement('div');
+  probe.style.boxShadow = 'var(--app-raised-shadow)';
+  frame.parentElement!.append(probe);
+  const raised = getComputedStyle(probe).boxShadow;
+  probe.remove();
+  expect(raised).not.toBe('none');
+  expect(getComputedStyle(card).boxShadow).toBe(raised);
+  expect(getComputedStyle(card).borderRadius).toBe(
+    getComputedStyle(screen.getByRole('region', { name: 'AI conversation' }))
+      .borderTopRightRadius,
+  );
+  expect(chat.getBoundingClientRect().right).toBe(bounds.right);
+  expect(pinned.getBoundingClientRect().width).toBe(0);
+  expect(prompt.getBoundingClientRect().width).toBe(456);
+  expect(toggle.getBoundingClientRect().left).toBe(toggleLeft);
+  // The toggle stays on top of the list it covers, and the pointer moves from it straight
+  // onto the list.
+  const { left, top, bottom } = toggle.getBoundingClientRect();
+  const onToggle = document.elementFromPoint(left + 15, top + 15);
+  expect(onToggle !== null && toggle.contains(onToggle)).toBe(true);
+  const below = document.elementFromPoint(left + 15, bottom + 1);
+  expect(below !== null && preview.contains(below)).toBe(true);
+  // The list is drawn above everything in the chat it covers, the composer included.
+  const corner = document.elementFromPoint(
+    covered.left + 20,
+    covered.bottom - 20,
+  );
+  expect(corner !== null && preview.contains(corner)).toBe(true);
+  await page.getByRole('button', { name: 'New chat' }).hover();
+  expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(preview);
+  // Leaving slides it away, out of reach at once.
   await canvas.hover();
-  await expectOutside();
+  expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+  // Escape puts the preview away under a stationary pointer.
+  await peek();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+
+  // A click pins the list outside the canvas frame, beside the chat.
+  await canvas.hover();
+  await peek();
+  await show.click();
+  await expect
+    .poll(() => chat.getBoundingClientRect().right)
+    .toBe(bounds.right - AGENTS_LIST_WIDTH);
+  await canvas.hover();
+  const list = screen.getByRole('navigation', { name: 'Chats' });
+  expect(list).toBe(pinned);
+  await expect
+    .poll(() => list.getBoundingClientRect().width)
+    .toBe(AGENTS_LIST_WIDTH);
+  expect(frame.contains(chat)).toBe(true);
+  expect(frame.contains(list)).toBe(false);
+  expect(frame.getBoundingClientRect().right).toBe(
+    list.getBoundingClientRect().left,
+  );
+  expect(chat.getBoundingClientRect().right).toBe(
+    bounds.right - AGENTS_LIST_WIDTH,
+  );
+  expect(toggle.getBoundingClientRect().left).toBe(toggleLeft);
+  // Pinned, the search starts at the height it had in the card.
+  expect(
+    within(list).getByLabelText('Search chats').getBoundingClientRect().top,
+  ).toBe(coveredSearch.top);
   await page.getByRole('button', { name: 'Hide chats' }).click();
   await expect
     .poll(() => chat.getBoundingClientRect().right)
     .toBe(bounds.right);
   expect(list.inert).toBe(true);
-
-  // Moving across the replacement icon is still the same visit to the button.
-  await show.hover({ position: { x: 4, y: 15 } });
-  await show.hover();
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  await canvas.hover();
-  await show.hover();
-  await expectOutside();
 });
 
 it('keeps the chat resize handle reachable from both sides of the boundary', async () => {
