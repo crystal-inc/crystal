@@ -146,7 +146,11 @@ export interface AgentChatState {
   readonly selectedModelId: string;
   /** The selected model cannot run until the user acts in the picker (P7): send is disabled. */
   readonly modelNeedsAction: boolean;
-  readonly modelLocked: boolean;
+  /**
+   * A turn runs, stops or a message is on its way, so Resume waits. Never the model picker's
+   * state: a model can be picked at any time and applies to the next message sent.
+   */
+  readonly busy: boolean;
   readonly allowedModelIds?: readonly string[];
   readonly running: boolean;
   readonly paused?: boolean;

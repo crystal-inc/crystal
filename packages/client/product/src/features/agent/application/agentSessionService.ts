@@ -106,6 +106,8 @@ export interface AgentOutgoingMessage {
   readonly stopped?: boolean;
   /** Send now was pressed before the server answered: it is asked for once it has. */
   readonly sendNow?: boolean;
+  /** Sent to queue: it never joins a live turn, but waits for it to end and starts its own. */
+  readonly startsTurn?: boolean;
 }
 
 export interface AgentSessionService {
@@ -142,8 +144,12 @@ export interface AgentSessionService {
       attachmentIds?: readonly string[];
       localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
       fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
-      /** Send now; only for a session whose summary has `model.canSendNow`. */
-      delivery?: 'now';
+      /**
+       * Send now; only for a session whose summary has `model.canSendNow`. Queue: never join a
+       * live turn, but start the next one once it ends (`agentMessageDelivery`); the server holds
+       * it when the session has `model.canQueue`, and this service holds it otherwise.
+       */
+      delivery?: 'now' | 'queue';
     }>,
   ): Promise<Readonly<{ turnId: string }>>;
   /**
@@ -998,12 +1004,28 @@ export function createAgentSessionService(
       await retryPendingStops(sessionId);
       assertMutation(request);
       let replaceTurnId = replacePausedTurnId;
+      if (!sessionModels.has(sessionId)) {
+        for (const session of (
+          await request.api.agent.listSessions({ documentId })
+        ).sessions)
+          sessionModels.set(session.sessionId, session.model);
+        assertMutation(request);
+      }
+      const queued = delivery === 'queue';
+      const serverQueues =
+        queued && sessionModels.get(sessionId)?.canQueue === true;
       const stopped = activeAgentTurn(
         timelines.getSnapshot(sessionId).timeline,
       );
-      if (!replaceTurnId && stopped && stopRequests.has(stopped.turnId)) {
+      if (
+        !replaceTurnId &&
+        stopped &&
+        (stopRequests.has(stopped.turnId) || (queued && !serverQueues))
+      ) {
         // The chat already reads this turn as stopped. A message sent into it
         // before the server ends it would steer a turn that is about to go.
+        // A queued message waits here too when the server cannot hold it: it
+        // must not join the live turn, so it starts the next one instead.
         const end = await waitForAgentTurnEnd(
           timelines,
           sessionId,
@@ -1030,12 +1052,6 @@ export function createAgentSessionService(
           current.pending.length === 0)
       )
         timelines.reset(sessionId);
-      if (!sessionModels.has(sessionId)) {
-        for (const session of (
-          await request.api.agent.listSessions({ documentId })
-        ).sessions)
-          sessionModels.set(session.sessionId, session.model);
-      }
       const ensureAgentEnabled = () =>
         assertDeviceModelEnabled(model ?? sessionModels.get(sessionId));
       ensureAgentEnabled();
@@ -1209,7 +1225,11 @@ export function createAgentSessionService(
       const message: AgentSendMessageInput = {
         sessionId,
         text,
-        ...(sendNowFirst ? { delivery: 'now' as const } : {}),
+        ...(serverQueues
+          ? { delivery: 'queue' as const }
+          : sendNowFirst
+            ? { delivery: 'now' as const }
+            : {}),
         ...(choice ? { model: choice } : {}),
         attachmentIds: [...attachmentIds],
         ...(fileMentions.length ? { fileMentions } : {}),
@@ -1232,6 +1252,7 @@ export function createAgentSessionService(
           : await request.api.agent.sendMessage(message);
       if (request.onDevice && model)
         sessionModels.set(sessionId, {
+          ...sessionModels.get(sessionId),
           id: model.id,
           executionLocation: model.executionLocation,
         });
@@ -1608,6 +1629,7 @@ export function createAgentSessionService(
       const localId = crypto.randomUUID();
       outgoing.set(input.sessionId, {
         localId,
+        ...(input.delivery === 'queue' ? { startsTurn: true } : {}),
         text: input.text,
         attachmentCount:
           (input.attachments?.length ?? 0) ||

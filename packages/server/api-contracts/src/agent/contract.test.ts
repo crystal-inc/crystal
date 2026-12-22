@@ -693,10 +693,10 @@ describe('agent procedures', () => {
       text: 'Make it blue',
       editorContext: { pageId: null, selectedIds: [] },
     };
-    expect(
-      AgentSendMessageInputSchema.parse({ ...message, delivery: 'now' })
-        .delivery,
-    ).toBe('now');
+    for (const delivery of ['now', 'queue'] as const)
+      expect(
+        AgentSendMessageInputSchema.parse({ ...message, delivery }).delivery,
+      ).toBe(delivery);
     expect(
       AgentSendMessageInputSchema.safeParse({ ...message, delivery: 'later' })
         .success,

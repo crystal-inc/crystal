@@ -2,6 +2,7 @@ import {
   AGENT_MAX_SELECTED_IDS,
   AGENT_MESSAGE_MAX_CHARS,
   agentIdOfDeviceAdapter,
+  agentMessageDelivery,
   hasAtMostCodePoints,
   splitCanvasReferences,
   type AgentEditorContext,
@@ -62,6 +63,7 @@ import {
   type AgentChatState,
 } from '../domain/agentChatView';
 import { activeAgentTurn } from '../domain/agentTimeline';
+import { modelSwitchNeedsHandoff } from '../domain/modelSwitchNeedsHandoff';
 import { isAgentOutgoingDelivered } from '../domain/agentOutgoing';
 import {
   agentPromptHistory,
@@ -238,6 +240,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             text: sentMessage.text,
             attachmentCount: sentMessage.attachmentCount,
             steering:
+              !sentMessage.startsTurn &&
               activeTurn !== null &&
               !paused &&
               !stopped &&
@@ -291,7 +294,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     snapshot.connection === 'lost' || deviceConnection === 'lost';
   const running =
     (activeTurn !== null && !paused && !stopped) || (latest?.pending ?? false);
-  const modelLocked = running || stopping || sending;
+  // A turn runs, stops or a message is on its way: Resume waits for it. The model picker never
+  // does: a pick is held here and goes out with the next message sent.
+  const busy = running || stopping || sending;
   // Send now: the head of the running turn's queue, or a steering message still on its way.
   const queuedHead = activeTurn?.pendingMessages?.[0];
   const sendNowAvailable =
@@ -415,7 +420,17 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         refreshSessions();
         input.onOpenSession(started.sessionId);
       } else {
-        const switching = modelChanged && !running;
+        // While a turn runs, a steering message keeps that turn's model and the pick goes
+        // with the next message; a queued one starts its own turn on the pick. A message for
+        // another agent always queues. The composer asks for no other delivery yet.
+        const queued =
+          running &&
+          agentMessageDelivery({
+            switchesAgent:
+              modelChanged &&
+              modelSwitchNeedsHandoff(savedModelId, selectedModelId),
+          }) === 'queue';
+        const switching = modelChanged && (!running || queued);
         const model = switching
           ? available.find((option) => option.id === selectedModelId)
           : undefined;
@@ -428,7 +443,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           ...(paused && activeTurn
             ? { replacePausedTurnId: activeTurn.turnId }
             : {}),
-          ...(delivery && sendNowAvailable ? { delivery } : {}),
+          ...(queued
+            ? { delivery: 'queue' as const }
+            : delivery && sendNowAvailable
+              ? { delivery }
+              : {}),
           ...(fileMentions.length ? { fileMentions } : {}),
           ...(existingLocalFiles.length
             ? { localFiles: existingLocalFiles }
@@ -501,7 +520,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       diagnostics,
       modelCatalogStatus: catalogStatus,
       selectedModelId,
-      modelLocked,
+      busy,
       modelNeedsAction,
       ...(allowedModelIds ? { allowedModelIds } : {}),
       running,
@@ -633,7 +652,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           );
       },
       stop() {
-        if (outgoing && !outgoing.steering) {
+        // Stop is for the live turn while a model switch waits behind it; once that turn
+        // ends, the waiting message starts the next one.
+        const waitingSwitch =
+          sentMessage?.startsTurn === true && activeTurn !== null && !paused;
+        if (outgoing && !outgoing.steering && !waitingSwitch) {
           if (outgoing.stopped) return;
           if (input.sessionId === null) {
             stopDraftRequested.current = true;
@@ -720,8 +743,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         );
       },
       selectModel(modelId) {
-        if (modelId === selectedModelId || modelLocked || sendingRef.current)
-          return;
+        if (modelId === selectedModelId) return;
         const target = available.find((model) => model.id === modelId);
         if (!target) return;
         if (
