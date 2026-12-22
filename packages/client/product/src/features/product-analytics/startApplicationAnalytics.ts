@@ -17,6 +17,7 @@ import {
   createBrowserObservability,
   installBrowserObservability,
 } from '@/features/observability/createBrowserObservability';
+import { receiverPlatform } from './core/receiverPlatform';
 import { AnalyticsOutbox } from './core/analyticsOutbox';
 import {
   createProductAnalytics,
@@ -51,12 +52,14 @@ export function startApplicationAnalytics(
   let nativeDiagnostics:
     ReturnType<typeof createNativeDiagnosticSync> | undefined;
   const store = new AnalyticsOutbox({ name: config.databaseName });
+  const forReceiver = (platform: ProductAnalyticsEvent['platform']) =>
+    receiverPlatform(platform, env.VITE_ANALYTICS_DESKTOP_PLATFORMS === 'true');
   const analytics = createProductAnalytics({
     store,
     permitted: () => privacy?.permits() ?? false,
     deliveryPermitted: () => !!privacy.current(),
     endpoint: env.VITE_API_URL,
-    platform: config.platform,
+    platform: forReceiver(config.platform),
     build: config.build,
     mode: env.VITE_ANALYTICS_MODE,
     replaySessionId: () => browser?.getReplaySessionId() ?? null,
@@ -72,7 +75,15 @@ export function startApplicationAnalytics(
       return createAccountApiClient({
         session,
         userId,
-      }).productAnalytics.record({ events: [...events] }, { signal });
+      }).productAnalytics.record(
+        {
+          events: events.map((event) => ({
+            ...event,
+            platform: forReceiver(event.platform),
+          })),
+        },
+        { signal },
+      );
     },
   });
   const uninstall = installProductAnalytics(analytics);
@@ -192,7 +203,10 @@ export function startApplicationAnalytics(
       };
     },
     info: (info: RuntimeInfo) => {
-      analytics.setRuntimeInfo(info);
+      analytics.setRuntimeInfo({
+        ...info,
+        platform: forReceiver(info.platform),
+      });
       if (info.nativeDiagnostics && !nativeDiagnostics) {
         nativeDiagnostics = createNativeDiagnosticSync({
           host: info.nativeDiagnostics,

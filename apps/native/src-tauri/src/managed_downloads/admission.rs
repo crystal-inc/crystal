@@ -97,6 +97,7 @@ impl Drop for Reservation {
     }
 }
 impl Admission {
+    #[cfg(target_os = "macos")]
     pub fn select(
         &self,
         identity: String,

@@ -770,6 +770,10 @@ trait FrameCycle {
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType;
 
+    fn submit_scene(&mut self) -> bool {
+        true
+    }
+
     fn acquire_presentation(&mut self) -> bool {
         true
     }
@@ -822,6 +826,10 @@ impl FrameCycle for RenderFrameCycle<'_> {
             self.state.set_animation_present_lead_ms(lead_ms);
         }
         self.state.render(budget_ms, clock)
+    }
+
+    fn submit_scene(&mut self) -> bool {
+        self.target.submit_scene(self.ctx)
     }
 
     fn acquire_presentation(&mut self) -> bool {
@@ -882,6 +890,10 @@ fn drive_frame_cycle(
         return PresentAttempt::MissingDrawable;
     }
     let frame_type = cycle.render(budget_ms, clock);
+    if !cycle.submit_scene() {
+        recorder.drawable_missed();
+        return PresentAttempt::MissingDrawable;
+    }
     recorder.render_returned(clock.now_ms());
     if !cycle.acquire_presentation() {
         recorder.drawable_missed();
@@ -978,9 +990,9 @@ fn present_one_frame(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_thread(
-    mut state: RenderState,
-    mut ctx: DirectContext,
-    mut target: Box<dyn FrameTarget>,
+    state: RenderState,
+    ctx: DirectContext,
+    target: Box<dyn FrameTarget>,
     mut resize: ResizeFn,
     budget_ms: f64,
     render_drive: RenderDrivePolicy,
@@ -990,6 +1002,9 @@ pub(crate) fn run_thread(
     control: Arc<RenderHostControl>,
     #[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>,
 ) {
+    // Keep the device owner alive until all Skia resources have dropped,
+    // including on early return and unwind.
+    let (mut target, mut ctx, mut state) = (target, ctx, state);
     let clock = InstantClock::new();
     if render_drive == RenderDrivePolicy::Autonomous {
         // This loop renders on its own thread, back to back while tiles are owed,
@@ -1030,7 +1045,7 @@ pub(crate) fn run_thread(
         .then(|| Arc::new(WarmupGate::new()))
         .filter(|gate| target.start_pipeline_warmup(Arc::clone(gate)));
 
-    loop {
+    while target.terminal_error().is_none() {
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
             // A skipped drawable uses the same interruptible wait as failed acquisition.
             // The terminal pose may have no further animation of its own.
@@ -1130,7 +1145,7 @@ pub(crate) fn run_thread(
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
             },
-            #[cfg(all(target_os = "macos", feature = "metal"))]
+            #[cfg(desktop_zoom_preview)]
             ReceiveStrategy::Block
                 if resource_active
                     && !fresh
@@ -1385,8 +1400,8 @@ pub(crate) fn run_thread(
     drop(export_replies);
     drop(surface_reads);
     drop(state);
-    drop(target);
     drop(ctx);
+    drop(target);
 }
 
 /// Answer the read-backs that CANNOT be answered before the host has a
@@ -1642,6 +1657,7 @@ fn handle(
             height,
             dpr,
         } => state.set_viewport(x, y, scale, width, height, dpr),
+        Msg::Redraw => state.has_background(),
         Msg::ResizeSurface {
             width,
             height,

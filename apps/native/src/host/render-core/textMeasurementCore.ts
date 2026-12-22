@@ -239,22 +239,25 @@ export async function instantiateMeasurementModule(
   const createModule = factory as unknown as (
     arg?: Record<string, unknown>,
   ) => Promise<RenderCoreTextMeasurementExports>;
-  // Measurement must never acquire a surface. The factory is the entire init.
-  return createModule({
-    // Keep this hook synchronous: Emscripten cannot propagate an asynchronously
-    // rejected instantiateWasm callback. Fetch/compile failures reject above.
-    // Every host still receives its own instance, heap and font store.
-    instantiateWasm(
-      imports: WebAssembly.Imports,
-      receiveInstance: (
-        instance: WebAssembly.Instance,
-        module: WebAssembly.Module,
-      ) => void,
-    ) {
-      const instance = new WebAssembly.Instance(wasmModule, imports);
-      receiveInstance(instance, wasmModule);
-      return instance.exports;
-    },
+  // WebView2 rejects synchronous construction of large WASM instances on
+  // the UI thread, even from a compiled module. Emscripten only accepts a
+  // success callback, so propagate asynchronous failures to our caller too.
+  return new Promise<RenderCoreTextMeasurementExports>((resolve, reject) => {
+    const module = createModule({
+      instantiateWasm(
+        imports: WebAssembly.Imports,
+        receiveInstance: (
+          instance: WebAssembly.Instance,
+          module: WebAssembly.Module,
+        ) => void,
+      ) {
+        void WebAssembly.instantiate(wasmModule, imports)
+          .then((instance) => receiveInstance(instance, wasmModule))
+          .catch(reject);
+        return {};
+      },
+    });
+    module.then(resolve, reject);
   });
 }
 

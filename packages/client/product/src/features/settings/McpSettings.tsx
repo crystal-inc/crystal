@@ -15,6 +15,7 @@ import {
   isManualClient,
   manualApp,
   POPULAR_CLIENTS,
+  agentSearch,
 } from '@/features/agent-apps/agentApps';
 import {
   ManualInstructions,
@@ -60,7 +61,7 @@ function ordered(found: readonly McpClientStatus[]) {
 }
 
 /**
- * Crystal in the user's agent apps, any time after onboarding: the apps found on this Mac, the
+ * Crystal in the user's agent apps, any time after onboarding: the apps found on this computer, the
  * popular ones first and the rest behind one click, added on one button or set up by hand.
  */
 export function McpSettings() {
@@ -195,7 +196,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
       severity='error'
       action={{ label: 'Try again', onClick: () => refreshDeviceSetup() }}
     >
-      Couldn’t look for agent apps on this Mac.
+      {agentSearch.failed}
     </InlineNotice>
   ) : null;
 
@@ -208,17 +209,17 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
             aria-live='polite'
             className='border-b border-[var(--dashboard-border-subtle)] py-4 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
           >
-            {search.isError ? 'No apps to show.' : 'Looking for agent apps…'}
+            {search.isError ? 'No apps to show.' : agentSearch.loading}
           </p>
         ) : (
-          <div role='group' aria-label='Agent apps on this Mac'>
+          <div role='group' aria-label={agentSearch.label}>
             {search.data &&
             connections.length === 0 &&
             available.length === 0 &&
             unmanaged.length === 0 ? (
               <p className='border-b border-[var(--dashboard-border-subtle)] py-4 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-                No agent apps on this Mac yet. Install one, like Claude Code or
-                Codex, or add Crystal to any app by hand.
+                {agentSearch.empty} Install one, like Claude Code or Codex, or
+                add Crystal to any app by hand.
               </p>
             ) : null}
             <div className={AGENT_LIST_SCROLL}>

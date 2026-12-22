@@ -1,7 +1,7 @@
 {
   "identifier": "local-library",
-  "description": "Durable local libraries owned by the trusted macOS product webview.",
-  "platforms": ["macOS"],
+  "description": "Durable local libraries owned by the trusted product webview.",
+  "platforms": ["macOS", "windows", "linux"],
   "webviews": ["main"],
   "permissions": [
     "allow-local-close-arm",

@@ -2,13 +2,16 @@
 use super::tile_space::{tile_device_rect, tile_on_screen, viewport_center_tile};
 use super::RenderState;
 use crate::native_api::CameraPose;
+#[cfg(target_os = "macos")]
 use crate::platform::metal::zoom_overview::{
     make_overview, overview_allocation_bytes, ZoomOverview,
 };
 use crate::render::Viewport;
 use crate::tiles::grid::{Tile, TileRange};
 use crate::tiles::pool::TILE_BYTES;
+#[cfg(target_os = "macos")]
 use objc2::runtime::ProtocolObject;
+#[cfg(target_os = "macos")]
 use objc2_metal::{MTLDevice, MTLResource};
 use skia_safe::{
     ClipOp, Color, Contains, FilterMode, Image, Paint, QuickReject, Rect, SamplingOptions, Surface,
@@ -17,14 +20,19 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
+// Metal shares its texture with a second thread. For a Skia-only presenter
+// the image stays on the render thread, so only its pose needs a lease.
+#[cfg(not(target_os = "macos"))]
+type ZoomOverview = CameraPose;
+
 struct WideView {
     image: Image,
-    metal: Arc<ZoomOverview>,
+    overview: Arc<ZoomOverview>,
 }
 
 impl WideView {
     fn rect(&self, view: &Viewport) -> Option<Rect> {
-        let [scale, x, y] = self.metal.projection(CameraPose::from_viewport(*view))?;
+        let [scale, x, y] = self.overview.projection(CameraPose::from_viewport(*view))?;
         Some(Rect::from_xywh(
             -x / scale,
             -y / scale,
@@ -249,14 +257,18 @@ impl RenderState {
             .then(|| CameraPose::from_viewport(self.viewport))
     }
 
+    #[cfg(target_os = "macos")]
     pub(crate) fn zoom_overview(&self) -> Option<Arc<ZoomOverview>> {
         self.zoom_preview
             .wide
             .as_ref()
-            .map(|wide| Arc::clone(&wide.metal))
+            .map(|wide| Arc::clone(&wide.overview))
     }
 
-    pub(crate) fn prepare_idle_zoom_overview(&mut self, device: &ProtocolObject<dyn MTLDevice>) {
+    pub(crate) fn prepare_idle_zoom_overview(
+        &mut self,
+        #[cfg(target_os = "macos")] device: &ProtocolObject<dyn MTLDevice>,
+    ) {
         if !std::mem::take(&mut self.zoom_preview.idle_capture) {
             return;
         }
@@ -283,23 +295,25 @@ impl RenderState {
             (view.surface_w * scale).round().max(1.) as i32,
             (view.surface_h * scale).round().max(1.) as i32,
         );
+        let pose = CameraPose::from_viewport(view);
+        #[cfg(target_os = "macos")]
         let bytes = overview_allocation_bytes(device, size);
+        #[cfg(not(target_os = "macos"))]
+        let bytes = size.0 as usize * size.1 as usize * 4;
         let free = preview_quota(self, interest);
         let Some(remaining) = free.checked_sub(bytes) else {
             return;
         };
         // Charge both the outgoing and incoming textures before allocating.
         self.zoom_preview.set_tile_capacity(remaining);
-        let Some((mut surface, image, metal)) =
-            make_overview(device, &mut self.ctx, CameraPose::from_viewport(view), size)
-        else {
+        #[cfg(target_os = "macos")]
+        let Some((mut surface, image, overview)) = make_overview(device, &mut self.ctx, pose, size) else {
             return;
         };
-        let allocated = metal.texture.allocatedSize();
-        let Some(remaining) = free.checked_sub(allocated) else {
+        #[cfg(not(target_os = "macos"))]
+        let Some(mut surface) = super::alloc_render_target(&mut self.ctx, size.0, size.1) else {
             return;
         };
-        self.zoom_preview.set_tile_capacity(remaining);
         let canvas = surface.canvas();
         canvas.clear(Color::TRANSPARENT);
         canvas.scale((
@@ -321,11 +335,31 @@ impl RenderState {
         }
         // No CPU wait. On desktop, publication of a later ready frame is ordered
         // after this write by the scene command queue. Skia samples on that same queue.
-        let _ = self.ctx.flush_and_submit_surface(&mut surface, None);
+        if self
+            .ctx
+            .flush_and_submit_surface(&mut surface, None)
+            .is_err()
+        {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let allocated = overview.texture.allocatedSize();
+        #[cfg(not(target_os = "macos"))]
+        let (image, overview, allocated) = {
+            // Snapshot only after the final write. Taking an earlier snapshot
+            // would force copy-on-write and publish a blank surface.
+            let image = surface.image_snapshot();
+            let allocated = image.texture_size().max(bytes);
+            (image, Arc::new(pose), allocated)
+        };
+        let Some(remaining) = free.checked_sub(allocated) else {
+            return;
+        };
+        self.zoom_preview.set_tile_capacity(remaining);
         self.zoom_overview_leases
             .0
-            .push((Arc::downgrade(&metal), allocated));
-        self.zoom_preview.wide = Some(WideView { image, metal });
+            .push((Arc::downgrade(&overview), allocated));
+        self.zoom_preview.wide = Some(WideView { image, overview });
         self.sync_tile_pool_target();
     }
 }
@@ -386,7 +420,7 @@ pub(super) fn draw(state: &mut RenderState, vp: &Viewport, sampling: SamplingOpt
     canvas.restore();
 }
 
-#[cfg(all(test, feature = "metal"))]
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod tests {
     use super::*;
     use skia_safe::{Color, FilterMode};
@@ -696,6 +730,7 @@ mod tests {
 
     #[test]
     fn overview_replacements_share_the_tile_quota_with_published_frames() {
+        #[cfg(target_os = "macos")]
         use objc2_metal::MTLResource;
         let vp = Viewport {
             surface_w: 512.,

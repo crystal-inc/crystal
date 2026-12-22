@@ -1,17 +1,17 @@
 //! Where a rendered frame lands. The render loop calls `begin_frame` before
 //! `RenderState::render`, then `acquire_presentation` and `end_frame` after:
-//! the ONLY per-frame platform seam. Both implementors render into the
-//! persistent screen surface `RenderState` holds:
-//!   * `OffscreenTarget` (here): `end_frame` flushes the context. Used by the
-//!     tests and any bench-style headless driver.
-//!   * `LayerTarget` (`platform::metal`): hands the scene off to the desktop
-//!     presentation worker, or acquires and presents a drawable directly.
+//! the per-frame platform seam. Each target renders into the persistent
+//! screen surface held by `RenderState`. Offscreen targets flush that surface.
+//! Metal and Vulkan window targets also present its contents to a drawable.
 //!
 //! The trait is deliberately NOT `Send`: the target is constructed ON the render
 //! thread inside the builder closure (a CAMetalLayer-holding target is !Send).
 //! Only the BUILDER closure crosses the thread boundary (it is `Send + 'static`).
 
-use skia_safe::gpu::DirectContext;
+use skia_safe::{
+    gpu::{self, Budgeted, DirectContext, SurfaceOrigin},
+    AlphaType, ColorType, ImageInfo, Surface,
+};
 
 use crate::render::RenderState;
 
@@ -39,11 +39,17 @@ pub type CameraAdmission = std::sync::Arc<
     dyn Fn(Option<super::PresentedFrameCallback>) -> CameraFrameAdmission + Send + Sync,
 >;
 
-/// Per-frame surface lifecycle. See the module doc for the two implementors.
+/// Per-frame surface lifecycle on the render thread.
 pub trait FrameTarget {
+    /// An unrecoverable device or presentation failure must release pending
+    /// request senders instead of scheduling more frames on a dead device.
+    fn terminal_error(&self) -> Option<&str> {
+        None
+    }
+
     /// Optional work on already presented pixels, only after the renderer has
     /// drained visible work and checked its inbox before going to sleep.
-    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[cfg(desktop_zoom_preview)]
     fn prepare_idle_zoom_overview(&mut self, _state: &mut RenderState) {}
 
     /// Camera input that can reach the presenter even when scene work is busy.
@@ -85,7 +91,13 @@ pub trait FrameTarget {
     /// drawable belongs after scene rendering.
     fn begin_frame(&mut self, ctx: &mut DirectContext, state: &mut RenderState) -> bool;
 
-    /// After `RenderState::render`: submit scene GPU work and acquire capacity
+    /// Submit queued scene work before measuring the wait for the next drawable.
+    /// Backends that submit at a later boundary leave this as a no-op.
+    fn submit_scene(&mut self, _ctx: &mut DirectContext) -> bool {
+        true
+    }
+
+    /// After `RenderState::render`: acquire capacity
     /// for the frame. On screen, that can be a drawable or a separate scene
     /// texture. If acquisition fails, the loop keeps presentation work armed.
     fn acquire_presentation(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
@@ -143,9 +155,33 @@ pub trait FrameTarget {
     }
 }
 
+/// The persistent RGBA canvas shared by native offscreen drivers and resizes.
+pub fn offscreen_surface(
+    skia: &mut gpu::DirectContext,
+    width: i32,
+    height: i32,
+) -> Option<Surface> {
+    let image_info = ImageInfo::new(
+        (width, height),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
+    gpu::surfaces::render_target(
+        skia,
+        Budgeted::Yes,
+        &image_info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        false,
+        None,
+    )
+}
+
 /// Render into the persistent screen surface `RenderState` holds. `begin_frame`
 /// is a no-op (the surface is already current); `end_frame` submits the recorded
-/// GPU work. This is the tests' and the bench's target.
+/// GPU work without requiring a window or swapchain.
 pub struct OffscreenTarget;
 
 #[cfg(all(feature = "metal", any(target_os = "macos", target_os = "ios")))]
@@ -162,14 +198,14 @@ impl OffscreenTarget {
             return None;
         }
         let mut metal = crate::platform::metal::make_context()?;
-        let screen = crate::platform::metal::offscreen_surface(&mut metal.skia, width, height)?;
+        let screen = offscreen_surface(&mut metal.skia, width, height)?;
         Some(super::BuiltTarget {
             ctx: metal.skia,
             screen,
             target: Box::new(crate::platform::metal::TimedOffscreenTarget::new(
                 metal.queue,
             )),
-            resize: Box::new(crate::platform::metal::offscreen_surface),
+            resize: Box::new(offscreen_surface),
         })
     }
 }
@@ -180,7 +216,9 @@ impl FrameTarget for OffscreenTarget {
     }
 
     fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-        let _ = ctx.flush_and_submit();
-        FramePresentOutcome::Presented
+        match ctx.flush_and_submit() {
+            Ok(_) => FramePresentOutcome::Presented,
+            Err(_) => FramePresentOutcome::Failed,
+        }
     }
 }

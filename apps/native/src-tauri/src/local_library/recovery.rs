@@ -33,12 +33,11 @@ fn recovery_directory(database: &Path) -> Result<PathBuf, LocalLibraryError> {
         .join("recovery"))
 }
 fn ensure_directory(path: &Path) -> Result<(), LocalLibraryError> {
-    if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err(LocalLibraryError::InvalidIdentity);
-    }
+    super::filesystem::reject_link(path)?;
     fs::create_dir_all(path)?;
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    #[cfg(unix)]
     fs::File::open(path.parent().ok_or(LocalLibraryError::InvalidIdentity)?)?.sync_all()?;
     Ok(())
 }
@@ -60,9 +59,7 @@ fn copy_path(directory: &Path, id: &str) -> Result<PathBuf, LocalLibraryError> {
     Ok(directory.join(format!("copy-{id}.sqlite3")))
 }
 fn open_readonly(path: &Path) -> Result<Connection, LocalLibraryError> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        return Err(LocalLibraryError::InvalidIdentity);
-    }
+    super::filesystem::reject_link(path)?;
     Ok(Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -126,9 +123,7 @@ pub(super) fn list_at(
     if !directory.exists() {
         return Ok(Vec::new());
     }
-    if fs::symlink_metadata(&directory)?.file_type().is_symlink() {
-        return Err(LocalLibraryError::InvalidIdentity);
-    }
+    super::filesystem::reject_link(&directory)?;
     let mut copies = Vec::new();
     for entry in fs::read_dir(&directory)? {
         let entry = entry?;
@@ -236,9 +231,7 @@ pub(super) fn backup_at(
     let directory = recovery_directory(database)?;
     ensure_directory(&directory)?;
     let lock_path = directory.join("backup.lock");
-    if fs::symlink_metadata(&lock_path).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err(LocalLibraryError::InvalidIdentity);
-    }
+    super::filesystem::reject_link(&lock_path)?;
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -285,15 +278,15 @@ pub(super) fn backup_at(
     hooks.hit("backup-before-verify", &candidate.0);
     let (schema_version, sequence) = verify_library(&destination, identity)?;
     drop(destination);
-    fs::File::open(&candidate.0)?.sync_all()?;
+    super::filesystem::sync_file(&candidate.0)?;
     hooks.hit("backup-before-promote", &candidate.0);
     let promoted = copy_path(&directory, &id)?;
-    fs::rename(&candidate.0, promoted)?;
-    fs::File::open(&directory)?.sync_all()?;
+    super::filesystem::publish(&candidate.0, &promoted)?;
     hooks.hit("backup-after-promote", &directory);
     for older in list_at(database, identity)?.into_iter().skip(3) {
         fs::remove_file(copy_path(&directory, &older.copy_id)?)?;
     }
+    #[cfg(unix)]
     fs::File::open(&directory)?.sync_all()?;
     Ok(RecoveryCopy {
         copy_id: id,
@@ -395,6 +388,7 @@ impl LibraryStore {
         if version < schema::SCHEMA_VERSION {
             restored.upgrade_schema(version)?;
         }
+        #[cfg(unix)]
         fs::File::open(
             restored
                 .path
@@ -413,12 +407,14 @@ pub(super) struct BackupPriority {
 }
 enum BackupCommand {
     Poll,
+    #[cfg(debug_assertions)]
     Barrier(std::sync::mpsc::Sender<()>),
 }
 pub(super) struct BackupWorker {
     sender: Option<std::sync::mpsc::SyncSender<BackupCommand>>,
     worker: Option<thread::JoinHandle<()>>,
     priority: BackupPriority,
+    #[cfg(debug_assertions)]
     hooks: Arc<std::sync::Mutex<TestHooks>>,
     pub last_error: Arc<std::sync::Mutex<Option<LocalLibraryError>>>,
 }
@@ -448,6 +444,7 @@ impl BackupWorker {
                         break;
                     }
                     match command {
+                        #[cfg(debug_assertions)]
                         BackupCommand::Barrier(reply) => {
                             let _ = reply.send(());
                         }
@@ -497,6 +494,7 @@ impl BackupWorker {
             sender: Some(sender),
             worker: Some(worker),
             priority,
+            #[cfg(debug_assertions)]
             hooks,
             last_error,
         })

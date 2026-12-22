@@ -21,9 +21,12 @@ mod thread_priority;
 
 #[cfg(target_os = "macos")]
 pub use camera_gesture::{CameraMotion, CAMERA_EVENT_CLOCK_MARGIN_MS};
+#[cfg(all(feature = "metal", target_os = "macos"))]
+pub(crate) use camera_presentation::CameraOrder;
+#[cfg(desktop_zoom_preview)]
+pub(crate) use camera_presentation::CameraPose;
 pub use camera_presentation::{CameraActivation, CameraPresentation};
-pub(crate) use camera_presentation::{CameraOrder, CameraPose};
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "metal", target_os = "macos"))]
 pub(crate) use thread_priority::mark_render_thread as mark_presentation_thread;
 
 pub use crate::trace::{
@@ -38,8 +41,8 @@ pub use frame_commit::{
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
 pub use frame_target::{
-    CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, FramePresentOutcome, FrameTarget,
-    OffscreenTarget,
+    offscreen_surface, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission,
+    FramePresentOutcome, FrameTarget, OffscreenTarget,
 };
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,

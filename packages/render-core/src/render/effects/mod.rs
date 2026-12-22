@@ -125,6 +125,7 @@ fn shadow_sigma(radius: f32) -> f32 {
 }
 
 pub(crate) mod gaussian;
+pub(crate) mod gaussian_skia;
 
 pub(crate) mod executor;
 

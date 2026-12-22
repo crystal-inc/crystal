@@ -115,6 +115,29 @@ const importLocation = {
 } as const;
 
 describe('importWebPage', () => {
+  it.each([
+    '?access_token=secret',
+    '?%61ccess%5Ftoken=secret',
+    '?X-Amz-Signature=secret',
+    '?code=secret',
+    '#token=secret',
+    '#/callback?refresh_token=secret',
+  ])(
+    'refuses a credential in %s before looking up the server capture target',
+    async (suffix) => {
+      const checkServerCaptureOrigin = vi.fn(async () => 'public' as const);
+      await expect(
+        importWebPage(`https://example.com/${suffix}`, {
+          ...fill,
+          catalog: createFakeWorkspaceCatalog().catalog,
+          location: importLocation,
+          checkServerCaptureOrigin,
+        }),
+      ).rejects.toThrow('without sign-in details');
+      expect(checkServerCaptureOrigin).not.toHaveBeenCalled();
+    },
+  );
+
   it('normalizes the requested address and fills the opened workspace with the captured page', async () => {
     const fake = createFakeWorkspaceCatalog();
     const render = vi.fn(async () => captureResult(sampleTree));

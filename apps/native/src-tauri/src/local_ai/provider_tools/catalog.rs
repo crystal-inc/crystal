@@ -2,18 +2,7 @@
 use super::registry;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Provider {
-    Codex,
-    Claude,
-}
-
-impl Provider {
-    pub fn id(self) -> &'static str {
-        registry::policy(self).id
-    }
-}
+pub use super::super::provider::Provider;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -37,13 +26,7 @@ pub struct Artifact {
     pub installed_bytes: Option<u64>,
 }
 
-pub fn architecture() -> &'static str {
-    if cfg!(target_arch = "aarch64") {
-        "aarch64"
-    } else {
-        "x86_64"
-    }
-}
+pub use crate::local_ai::target::architecture;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Source {
@@ -57,7 +40,9 @@ pub(super) fn current(provider: Provider) -> Artifact {
     source
         .artifacts
         .into_iter()
-        .find(|a| a.provider == provider && a.architecture == architecture())
+        .find(|a| {
+            a.provider == provider && crate::local_ai::target::matches_mac_catalog(&a.architecture)
+        })
         .expect("compiled native artifact")
 }
 impl Artifact {

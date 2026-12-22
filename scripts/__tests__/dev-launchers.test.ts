@@ -62,6 +62,8 @@ for (const mode of ['native', 'web'] as const) {
         'web-dev.ts',
         'dev-stack.ts',
         'dev-processes.ts',
+        'windows-dev-process.ts',
+        'pnpm-invocation.ts',
         'bench-workspaces.ts',
       ]) {
         const path = new URL(name, source);

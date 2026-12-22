@@ -1,9 +1,9 @@
 import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 /**
- * Where CLIs land on a Mac. A GUI app is not given the terminal's PATH, so the usual install
+ * Where desktop CLIs land. A GUI app is not given the terminal's PATH, so the usual install
  * locations are looked in by name, beside whatever PATH this process has. `PATH` entries come
  * first, in order; a folder listed twice is kept once.
  */
@@ -20,9 +20,14 @@ export function commandDirectories(
   };
   return [
     ...new Set([
-      ...(environment.PATH ?? '').split(':').filter(Boolean),
-      '/opt/homebrew/bin',
-      '/usr/local/bin',
+      ...(environment.PATH ?? '')
+        .split(delimiter)
+        .map((path) =>
+          process.platform === 'win32' ? path.replace(/^"(.*)"$/, '$1') : path,
+        )
+        .filter(isAbsolute),
+      ...(process.platform === 'darwin' ? ['/opt/homebrew/bin'] : []),
+      ...(process.platform === 'win32' ? [] : ['/usr/local/bin']),
       join(home, '.local/bin'),
       join(home, 'bin'),
       join(home, '.claude/local'),
@@ -31,8 +36,16 @@ export function commandDirectories(
       join(home, '.volta/bin'),
       join(home, '.cargo/bin'),
       join(home, '.deno/bin'),
-      join(home, 'Library/pnpm'),
-      join(home, '.local/share/pnpm'),
+      ...(process.platform === 'darwin' ? [join(home, 'Library/pnpm')] : []),
+      ...(process.platform === 'win32'
+        ? [
+            join(environment.APPDATA || join(home, 'AppData/Roaming'), 'npm'),
+            join(
+              environment.LOCALAPPDATA || join(home, 'AppData/Local'),
+              'pnpm',
+            ),
+          ]
+        : [join(home, '.local/share/pnpm')]),
       join(home, '.yarn/bin'),
       join(home, '.asdf/shims'),
       join(home, '.local/share/mise/shims'),
@@ -50,10 +63,15 @@ export function commandDirectories(
         join(home, '.local/share/fnm/node-versions'),
         'installation/bin',
       ),
-      ...managed(
-        join(home, 'Library/Application Support/fnm/node-versions'),
-        'installation/bin',
-      ),
+      ...(process.platform === 'darwin'
+        ? managed(
+            join(home, 'Library/Application Support/fnm/node-versions'),
+            'installation/bin',
+          )
+        : []),
+      ...(process.platform === 'linux'
+        ? ['/usr/bin', '/bin', '/snap/bin']
+        : []),
     ]),
   ];
 }

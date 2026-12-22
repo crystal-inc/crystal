@@ -4,6 +4,7 @@
     "security": {
       "capabilities": [
         "local-library",
+        "windows-auth",
         "native-product",
         {
           "identifier": "e2e-main",

@@ -10,7 +10,12 @@ import {
 import { Check } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { alsoIn, ClientMark, CLIENTS } from '@/features/agent-apps/agentApps';
+import {
+  alsoIn,
+  ClientMark,
+  CLIENTS,
+  agentSearch,
+} from '@/features/agent-apps/agentApps';
 import {
   ManualInstructions,
   MANUAL_SETUP_WIDTH,
@@ -41,7 +46,7 @@ const selectable = (status: McpClientStatus) =>
     status.status === 'configured');
 
 /**
- * Crystal in the user's agent apps. It looks for the apps on this Mac, ticks every one it can add
+ * Crystal in the user's agent apps. It looks for the apps on this computer, ticks every one it can add
  * itself to, and adds itself on one click; doing it by hand is the quiet way out, with each app's
  * own command. The choice is recorded for this device.
  */
@@ -143,7 +148,7 @@ export function McpSetupStep({
           severity='error'
           action={{ label: 'Try again', onClick: () => search.refetch() }}
         >
-          Couldn’t look for agent apps on this Mac.
+          {agentSearch.failed}
         </InlineNotice>
       ) : !search.data ? (
         <ClientList label='Looking for agent apps' busy>
@@ -158,11 +163,11 @@ export function McpSetupStep({
           severity='info'
           action={{ label: 'Look again', onClick: () => search.refetch() }}
         >
-          No agent apps on this Mac yet. Install one, like Claude Code or Codex,
-          and look again, or add Crystal to any app by hand.
+          {agentSearch.empty} Install one, like Claude Code or Codex, and look
+          again, or add Crystal to any app by hand.
         </InlineNotice>
       ) : (
-        <ClientList label='Agent apps on this Mac'>
+        <ClientList label={agentSearch.label}>
           {found.map((status, index) => (
             <ClientRow
               key={status.client}
@@ -192,7 +197,7 @@ export function McpSetupStep({
         className='-mt-4 text-center text-[12px] leading-4 text-[var(--onboarding-text-tertiary)]'
       >
         {!search.data && !search.isError
-          ? 'Looking for agent apps on this Mac…'
+          ? agentSearch.loading
           : phase === 'added'
             ? addedSummary(results ?? [])
             : null}

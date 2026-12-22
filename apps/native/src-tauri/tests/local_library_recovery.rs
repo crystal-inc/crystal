@@ -111,7 +111,7 @@ fn leftover_unfinished_legacy_import_marker_does_not_block_copies_or_restore() {
     db.execute_batch("CREATE TABLE migration_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1),source_id TEXT NOT NULL,source_revision TEXT NOT NULL,complete INTEGER NOT NULL DEFAULT 0 CHECK(complete IN (0,1))) STRICT; INSERT INTO migration_meta(singleton,source_id,source_revision) VALUES(1,'source','revision');")
         .unwrap();
     drop(db);
-    let mut reopened = LibraryStore::open(root.path(), identity.clone()).unwrap();
+    let reopened = LibraryStore::open(root.path(), identity.clone()).unwrap();
     let copy = reopened.backup(&identity, DAY).unwrap();
     assert!(reopened
         .list_recovery(&identity)

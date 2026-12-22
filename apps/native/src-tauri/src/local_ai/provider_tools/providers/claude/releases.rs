@@ -45,12 +45,10 @@ pub(crate) fn latest_from<'a>(
         if manifest.version != version {
             return Err(invalid());
         }
-        let platform = if current.architecture == "aarch64" {
-            "darwin-arm64"
-        } else {
-            "darwin-x64"
-        };
-        let binary = manifest.platforms.get(platform).ok_or_else(invalid)?;
+        let arch = crate::local_ai::target::node_architecture(&current.architecture)
+            .ok_or_else(invalid)?;
+        let platform = format!("darwin-{arch}");
+        let binary = manifest.platforms.get(&platform).ok_or_else(invalid)?;
         if binary.binary != "claude" || !valid_hash(&binary.checksum) || !valid_size(binary.size) {
             return Err(invalid());
         }

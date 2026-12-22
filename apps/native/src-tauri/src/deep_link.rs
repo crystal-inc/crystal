@@ -1,25 +1,39 @@
-//! Incoming deep links (`crystal-auth://…`) bring the editor forward.
-//!
-//! The link usually comes from the system browser, at the end of provider
-//! sign-in or from a mailed link. macOS delivers the URL to the running app
-//! without activating it, so without this the browser stays in front and the
-//! app finishes signing in behind it.
+//! Incoming deep links bring the editor forward. Apple delivers the URL to
+//! the existing app. Windows and Linux start another process with the URL.
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
+/// The plugin uses the running bundle identifier for its Windows mutex or
+/// Linux D-Bus name, keeping release, dev slots and E2E worktrees separate.
+/// Its deep-link feature forwards arguments to the configured scheme handler
+/// before this callback. Never re-emit or log the URL or command line.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_single_instance::init(|app, args, _| {
+        // A plain relaunch should also bring the running editor forward.
+        // Auth links already trigger on_open_url and background tests retain focus.
+        if args.len() == 1 && !cfg!(feature = "e2e-runtime") {
+            focus_main_window(app);
+        }
+    })
+}
+
 pub fn focus_main_window_on_open(app: &tauri::App) {
     let handle = app.handle().clone();
-    app.deep_link().on_open_url(move |_event| {
-        let Some(window) = handle.get_webview_window("main") else {
-            return;
-        };
-        // `set_focus` only activates a visible, unminimized window.
-        if let Err(error) = window
-            .unminimize()
-            .and_then(|()| window.show())
-            .and_then(|()| window.set_focus())
-        {
-            eprintln!("[crystal-native] failed to focus the window for a deep link: {error}");
-        }
-    });
+    app.deep_link()
+        .on_open_url(move |_event| focus_main_window(&handle));
+}
+
+fn focus_main_window(handle: &tauri::AppHandle) {
+    let Some(window) = handle.get_webview_window("main") else {
+        return;
+    };
+    // `set_focus` only activates a visible, unminimized window.
+    if let Err(error) = window
+        .unminimize()
+        .and_then(|()| window.show())
+        .and_then(|()| window.set_focus())
+    {
+        eprintln!("[crystal-native] failed to focus the main window: {error}");
+    }
 }

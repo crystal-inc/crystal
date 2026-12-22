@@ -10,13 +10,13 @@ import type {
 export type McpAddress = Pick<McpServerEntry, 'name' | 'url'>;
 
 /**
- * Where one agent app keeps its user-level MCP servers on a Mac, and the entry it reads for a
+ * Where one agent app keeps its user-level MCP servers on this computer, and the entry it reads for a
  * server reached by address. Each fact is checked against the app's own CLI, its documentation,
  * or a maintained catalogue of agent configurations; none is guessed.
  */
 export interface ClientDefinition {
   readonly client: McpSetupClient;
-  /** Present once the client has been installed and run on this Mac. */
+  /** Present once the client has been installed and run on this computer. */
   readonly marker: string;
   readonly path: string;
   readonly format: 'json' | 'toml' | 'yaml';
@@ -89,25 +89,49 @@ function own(
 export interface InstallEvidence {
   readonly apps?: readonly string[];
   readonly commands?: readonly string[];
+  readonly executables?: readonly string[];
   readonly owned?: readonly string[];
   readonly confirmed?: boolean;
+}
+
+/** Electron uses roaming app data on Windows, Application Support on macOS and XDG on Linux. */
+function clientDirectories() {
+  const home = homedir();
+  const config = process.env.XDG_CONFIG_HOME || join(home, '.config');
+  const support =
+    process.platform === 'win32'
+      ? process.env.APPDATA || join(home, 'AppData/Roaming')
+      : process.platform === 'darwin'
+        ? join(home, 'Library/Application Support')
+        : config;
+  return { home, config, support, code: join(support, 'Code/User') };
+}
+
+function codeExecutables(): string[] {
+  if (process.platform === 'linux')
+    return ['/usr/share/code/code', '/snap/bin/code'];
+  if (process.platform !== 'win32') return [];
+  const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData/Local');
+  return [join(local, 'Programs'), process.env.ProgramFiles]
+    .filter((directory): directory is string => !!directory)
+    .map((directory) => join(directory, 'Microsoft VS Code/Code.exe'));
 }
 
 export function installEvidence(): Readonly<
   Record<McpSetupClient, InstallEvidence>
 > {
-  const home = homedir();
-  const extensions = join(
-    home,
-    'Library/Application Support/Code/User/globalStorage',
-  );
+  const { code } = clientDirectories();
+  const extensions = join(code, 'globalStorage');
   return {
     'claude-code': { commands: ['claude'] },
     codex: { apps: ['Codex'], commands: ['codex'] },
     cursor: { apps: ['Grok Build', 'Cursor'], commands: ['cursor'] },
     'claude-desktop': { apps: ['Claude'] },
     // `code` is also what Cursor and others install as their command, so only the app counts.
-    vscode: { apps: ['Visual Studio Code', 'Visual Studio Code - Insiders'] },
+    vscode: {
+      apps: ['Visual Studio Code', 'Visual Studio Code - Insiders'],
+      executables: codeExecutables(),
+    },
     gemini: { commands: ['gemini'] },
     windsurf: { apps: ['Windsurf'], commands: ['windsurf'] },
     antigravity: { apps: ['Antigravity'], commands: ['agy', 'antigravity'] },
@@ -219,20 +243,15 @@ function autohandDefinition(
 }
 
 export function clientDefinitions(): readonly ClientDefinition[] {
-  const home = homedir();
-  const support = join(home, 'Library/Application Support');
+  const { home, config, support, code } = clientDirectories();
   const env = process.env;
-  const config = env.XDG_CONFIG_HOME || join(home, '.config');
   const codexDirectory = env.CODEX_HOME || join(home, '.codex');
   const claudePath = env.CLAUDE_CONFIG_DIR
     ? join(env.CLAUDE_CONFIG_DIR, '.claude.json')
     : join(home, '.claude.json');
   // Cline 4 keeps one file for its extension and CLI; older extensions kept theirs in VS Code.
   const clineHome = join(home, '.cline');
-  const clineExtension = join(
-    support,
-    'Code/User/globalStorage/saoudrizwan.claude-dev',
-  );
+  const clineExtension = join(code, 'globalStorage/saoudrizwan.claude-dev');
   const clineShared = existsSync(clineHome) || !existsSync(clineExtension);
   const opencode = join(config, 'opencode');
   const kilo = join(config, 'kilo');
@@ -277,7 +296,7 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       'claude_desktop_config.json',
       'stdio',
     ),
-    own('vscode', join(support, 'Code/User'), 'mcp.json', typedHttp, {
+    own('vscode', code, 'mcp.json', typedHttp, {
       servers: at('servers'),
     }),
     own('gemini', join(home, '.gemini'), 'settings.json', ({ url }) => ({
@@ -382,9 +401,15 @@ export function clientDefinitions(): readonly ClientDefinition[] {
         httpUrl: url,
       }),
     ),
-    own('zed', join(config, 'zed'), 'settings.json', address, {
-      servers: at('context_servers'),
-    }),
+    own(
+      'zed',
+      process.platform === 'win32' ? join(support, 'Zed') : join(config, 'zed'),
+      'settings.json',
+      address,
+      {
+        servers: at('context_servers'),
+      },
+    ),
     {
       ...own('amp', amp, '', address, { servers: at('amp.mcpServers') }),
       // An existing `settings.jsonc` is the one Amp reads.

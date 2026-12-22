@@ -6,7 +6,7 @@
 
 use skia_safe::{
     canvas::SaveLayerRec, image_filters, BlurStyle, Canvas, FilterMode, ImageFilter, MaskFilter,
-    Matrix, Paint, Rect,
+    Matrix, Paint, Path, Rect,
 };
 
 use crate::scene::paint_data::{BlendMode, EffectKind, Paint as PaintData};
@@ -20,20 +20,22 @@ use super::shadow_sigma;
 const MASK_MAX_DEVICE_SIGMA: f32 = 128.0;
 const IMAGE_MAX_DEVICE_SIGMA: f32 = 400.0;
 
-fn transformed_sigma(canvas: &Canvas, sigma: f32) -> f32 {
+fn transformed_sigma(canvas: &Canvas, [sx, sy]: [f32; 2]) -> f32 {
     let matrix = canvas.local_to_device_as_3x3();
     matrix
-        .map_vector((sigma, 0.0))
+        .map_vector((sx, 0.0))
         .length()
-        .max(matrix.map_vector((0.0, sigma)).length())
+        .max(matrix.map_vector((0.0, sy)).length())
 }
 
-fn gaussian_image_filter(sigma: f32, device_sigma: f32) -> Option<ImageFilter> {
-    if !sigma.is_finite() || !device_sigma.is_finite() || sigma <= 0.0 {
+pub(super) fn gaussian_image_filter(canvas: &Canvas, sigma: [f32; 2]) -> Option<ImageFilter> {
+    let device_sigma = transformed_sigma(canvas, sigma);
+    let [sx, sy] = sigma;
+    if !device_sigma.is_finite() || sigma.iter().any(|s| !s.is_finite() || *s <= 0.0) {
         return None;
     }
     if device_sigma <= IMAGE_MAX_DEVICE_SIGMA {
-        return image_filters::blur((sigma, sigma), None, None, None);
+        return image_filters::blur((sx, sy), None, None, None);
     }
     // The two matrix filters cancel in document space. Between them Skia
     // filters fewer pixels with sigma/downscale; the reconstructed Gaussian
@@ -45,7 +47,7 @@ fn gaussian_image_filter(sigma: f32, device_sigma: f32) -> Option<ImageFilter> {
         FilterMode::Linear,
         None,
     )?;
-    let blurred = image_filters::blur((sigma / downscale, sigma / downscale), None, reduced, None)?;
+    let blurred = image_filters::blur((sx / downscale, sy / downscale), None, reduced, None)?;
     image_filters::matrix_transform(
         &Matrix::scale((downscale, downscale)),
         FilterMode::Linear,
@@ -53,15 +55,14 @@ fn gaussian_image_filter(sigma: f32, device_sigma: f32) -> Option<ImageFilter> {
     )
 }
 
-/// A single-color blurred silhouette: retain Skia's analytic mask path while
-/// it can represent the requested sigma, then use the same Gaussian image
-/// filter as the layered route beyond the mask's device-space limit.
-pub(crate) fn apply_solid_blur(canvas: &Canvas, paint: &mut Paint, sigma: f32) {
-    let device_sigma = transformed_sigma(canvas, sigma);
-    if device_sigma <= MASK_MAX_DEVICE_SIGMA {
+/// Rounded rectangle mask blur can produce different edge coverage across
+/// Ganesh backends. Filter the actual fill on those contours, preserving the
+/// one-draw fusion and the same sampling path for tiles and exports.
+pub(crate) fn apply_solid_blur(canvas: &Canvas, path: &Path, paint: &mut Paint, sigma: f32) {
+    if path.is_rrect().is_none() && transformed_sigma(canvas, [sigma; 2]) <= MASK_MAX_DEVICE_SIGMA {
         paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sigma, None));
     } else {
-        paint.set_image_filter(gaussian_image_filter(sigma, device_sigma));
+        paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2]));
     }
 }
 
@@ -71,8 +72,7 @@ pub(crate) fn apply_solid_blur(canvas: &Canvas, paint: &mut Paint, sigma: f32) {
 /// silhouette times the constant fill color (linearity: blur(c·α) = c·blur(α)). The
 /// walk then skips the per-shape `save_layer` (the measured ~250 ms per-layer
 /// floor on a dense 480-leaf field) and rides the σ on the fill paint. The
-/// analytic mask filter serves ordinary sizes; wider blurs use the image path
-/// so Skia's device-space mask limit cannot change the authored effect.
+/// fill uses the mask or image filter chosen by `apply_solid_blur`.
 /// Shadows are excluded because a layer
 /// blur must blur the shadow too; strokes/gradients because coverage-blur ×
 /// paint is only exact for a constant color. Returns the authored σ when
@@ -139,8 +139,8 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool) -> Option<f32> {
 /// content already beneath the node (`push_background_blur`) rather than
 /// blurring the node's own paint.
 ///
-/// `sigma_cap` (LOCAL units) is the Penpot `EFFECT_BLEED_PX` rule: on the tile
-/// path the bleed margin bounds how far the blur may SAMPLE past the tile
+/// `sigma_cap` (LOCAL units) applies only to scopes still filtered in place.
+/// With no detached source, the margin bounds sampling past the tile
 /// edge, so σ is capped at margin/3; a giant blur renders slightly tighter
 /// but CONTINUOUS instead of seaming at tile boundaries (each side of an edge
 /// would otherwise miss different out-of-margin content). `f32::INFINITY` off
@@ -167,10 +167,7 @@ pub fn push_layer_blurs(
         }
         let sigma = shadow_sigma(effect.radius).min(sigma_cap);
         let mut paint = Paint::default();
-        paint.set_image_filter(gaussian_image_filter(
-            sigma,
-            transformed_sigma(canvas, sigma),
-        ));
+        paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2]));
         let mut rec = SaveLayerRec::default().paint(&paint);
         if let Some(ref b) = bounds {
             rec = rec.bounds(b);
@@ -185,12 +182,12 @@ pub fn push_layer_blurs(
 
 /// The isolated Gaussian operation at this scope. Stacked operations keep their
 /// existing ordered chain until the executor can accept a chain as one program.
-pub(crate) fn single_layer_sigma(shape: &Shape, sigma_cap: f32) -> Option<f32> {
+pub(crate) fn single_layer_sigma(shape: &Shape) -> Option<f32> {
     let mut sigmas = shape
         .effects
         .iter()
         .filter(|e| e.visible && e.kind == EffectKind::Blur && e.radius > 0.0)
-        .map(|e| shadow_sigma(e.radius).min(sigma_cap));
+        .map(|e| shadow_sigma(e.radius));
     let sigma = sigmas.next()?;
     if sigmas.next().is_some() || !sigma.is_finite() || sigma <= 0.0 {
         return None;

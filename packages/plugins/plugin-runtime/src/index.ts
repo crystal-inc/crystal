@@ -105,7 +105,7 @@ export type {
   PluginVmStart,
   PluginVmStopReason,
 } from './vm/PluginVm';
-export { QuickJsWorkerVm } from './web/QuickJsWorkerVm';
+export { QuickJsWorkerVm, waitForPluginWorker } from './web/QuickJsWorkerVm';
 export {
   DEFAULT_PLUGIN_STORAGE_POLICY,
   PluginStorage,

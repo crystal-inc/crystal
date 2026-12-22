@@ -123,6 +123,8 @@ function diagnosticImage(value: unknown): {
 
 export interface NativeBrowserHostOptions {
   readonly externalBrowsers?: ExternalBrowserHost;
+  /** Only shells with an isolated guest browser can run the capture pipeline. */
+  readonly enableCapture?: boolean;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
   readonly normalizeFont?: CaptureHost['normalizeFont'];
 }
@@ -137,7 +139,7 @@ function capturedResult({
   return { ok: true, layerTree, warnings };
 }
 
-/** Hidden page captures over native capture sessions; IPC stays in the composition root. */
+/** System browser links work independently of the optional hidden capture profile. */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
   openExternal: (url: string) => Promise<void> = async () => {
@@ -145,6 +147,25 @@ export function createNativeBrowserHost(
   },
   options: NativeBrowserHostOptions = {},
 ): BrowserHost {
+  const links: BrowserHost = {
+    ...(options.externalBrowsers
+      ? { externalBrowsers: options.externalBrowsers }
+      : {}),
+    async openExternal(url) {
+      await openExternal(normalizeBrowserUrl(url));
+    },
+  };
+  if (options.enableCapture === false)
+    return {
+      ...links,
+      async checkServerCaptureOrigin(origin) {
+        const answer = await invoke('browser_resolve_host', {
+          url: origin,
+          forServerCapture: true,
+        }).catch(() => 'unknown');
+        return answer === 'public' || answer === 'private' ? answer : 'unknown';
+      },
+    };
   const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
   let activeCaptures = 0;
   const captureHost = (sessionId: string) =>
@@ -236,12 +257,7 @@ export function createNativeBrowserHost(
     }
   };
   return {
-    ...(options.externalBrowsers
-      ? { externalBrowsers: options.externalBrowsers }
-      : {}),
-    async openExternal(url) {
-      await openExternal(normalizeBrowserUrl(url));
-    },
+    ...links,
     async resolvePageHost(url) {
       // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
       const answer: unknown = await invoke('browser_resolve_host', {

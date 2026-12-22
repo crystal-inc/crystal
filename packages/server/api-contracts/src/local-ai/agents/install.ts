@@ -1,11 +1,11 @@
 import { z } from 'zod';
+import { LocalFilePathSchema } from '../files';
 import { type AcpAgentId, AcpAgentIdSchema } from './identity';
 
 /** A version is a folder name: no leading dot, no `..`, no separators. */
 export const AGENT_VERSION_PATTERN = /^(?!\.)(?!.*\.\.)[A-Za-z0-9._+-]{1,64}$/;
 
 const AGENT_INSTALL_LIMITS = {
-  path: 4096,
   archive: 2048,
   cmd: 1024,
   package: 214,
@@ -55,12 +55,6 @@ function isContainedCommand(value: string): boolean {
 }
 
 const AgentVersionSchema = z.string().regex(AGENT_VERSION_PATTERN);
-const AbsolutePathSchema = z
-  .string()
-  .startsWith('/')
-  .max(AGENT_INSTALL_LIMITS.path)
-  .refine((value) => !value.includes('\0'));
-
 const LaunchStringSchema = z.string().refine((value) => !value.includes('\0'));
 /** Registry-provided launch settings retained with the installed distribution. */
 export const AgentRegistryLaunchSchema = z
@@ -72,7 +66,8 @@ export const AgentRegistryLaunchSchema = z
     ),
   })
   .refine(
-    (launch) => new TextEncoder().encode(JSON.stringify(launch)).length <= 8 * 1024,
+    (launch) =>
+      new TextEncoder().encode(JSON.stringify(launch)).length <= 8 * 1024,
   );
 export type AgentRegistryLaunch = z.infer<typeof AgentRegistryLaunchSchema>;
 
@@ -86,7 +81,7 @@ export const AgentInstallPlanSchema: z.ZodType<AgentInstallPlan> =
       .object({
         source: z.literal('user'),
         agentId: AcpAgentIdSchema,
-        path: AbsolutePathSchema,
+        path: LocalFilePathSchema,
         version: AgentVersionSchema.optional(),
       })
       .strict(),
@@ -148,7 +143,7 @@ export type AgentInstallPlan =
 /** A prepared agent runnable, as native reports it to the helper. Local only. */
 export const AgentBindingSchema = z
   .object({
-    path: AbsolutePathSchema,
+    path: LocalFilePathSchema,
     runtime: z.enum(['native', 'node']),
     version: z.string().min(1).max(64),
     source: z.enum(['crystal', 'user']),

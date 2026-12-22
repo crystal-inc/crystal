@@ -1887,10 +1887,10 @@ mod tests {
     fn only_pan_reuses_pixels_with_fixed_chrome_or_precision_grid() {
         let pose = |x, scale| CameraPose::new([x, 0., scale, 600., 800., 2.]).unwrap();
         assert!(PanOnly.transform(pose(0., 1.), pose(40., 1.)).is_some());
-        assert!(!PanOnly.transform(pose(0., 1.), pose(40., 2.)).is_some());
+        assert!(PanOnly.transform(pose(0., 1.), pose(40., 2.)).is_none());
         assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 2.)).is_some());
-        assert!(!PanAndZoom.transform(pose(0., 1.), pose(40., 64.)).is_some());
-        assert!(!PanAndZoom.transform(pose(0., 64.), pose(40., 1.)).is_some());
+        assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 64.)).is_none());
+        assert!(PanAndZoom.transform(pose(0., 64.), pose(40., 1.)).is_none());
         assert!(PanAndZoom
             .transform(pose(0., 64.), pose(40., 64.))
             .is_some());

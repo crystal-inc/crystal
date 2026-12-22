@@ -26,14 +26,6 @@ impl Drop for InitializingDirectory {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-fn reject_symlink(path: &Path) -> Result<(), LocalLibraryError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => Err(LocalLibraryError::InvalidIdentity),
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
 pub(super) fn database_path(
     root: &Path,
     identity: &LibraryIdentity,
@@ -43,7 +35,7 @@ pub(super) fn database_path(
     let directory = libraries.join(&identity.library_id);
     let path = directory.join("library.sqlite3");
     for item in [&libraries, &directory, &path] {
-        reject_symlink(item)?;
+        super::filesystem::reject_link(item)?;
     }
     Ok(path)
 }
@@ -56,7 +48,7 @@ pub(super) fn acquire_writer_lock(
         .parent()
         .ok_or(LocalLibraryError::InvalidIdentity)?
         .join("writer.lock");
-    reject_symlink(&path)?;
+    super::filesystem::reject_link(&path)?;
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create(true);
     #[cfg(unix)]
@@ -100,13 +92,14 @@ impl LibraryStore {
             .parent()
             .ok_or(LocalLibraryError::InvalidIdentity)?;
         fs::create_dir_all(libraries)?;
+        #[cfg(unix)]
         fs::File::open(root)?.sync_all()?;
         if directory.exists() {
             return Err(LocalLibraryError::AlreadyExists);
         }
         // A crash during schema creation must not publish a discoverable library.
         let initializing = root.join("initializing-libraries");
-        reject_symlink(&initializing)?;
+        super::filesystem::reject_link(&initializing)?;
         fs::create_dir_all(&initializing)?;
         let staging_path = initializing.join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&staging_path)?;
@@ -149,11 +142,10 @@ impl LibraryStore {
         connection
             .close()
             .map_err(|(_, error)| LocalLibraryError::from(error))?;
-        fs::File::open(&staged_path)?.sync_all()?;
+        super::filesystem::sync_file(&staged_path)?;
+        #[cfg(unix)]
         fs::File::open(&staging.0)?.sync_all()?;
-        fs::rename(&staging.0, directory)?;
-        fs::File::open(libraries)?.sync_all()?;
-        fs::File::open(initializing)?.sync_all()?;
+        super::filesystem::publish(&staging.0, directory)?;
         Self::open(root, identity)
     }
     pub fn open(root: &Path, identity: LibraryIdentity) -> Result<Self, LocalLibraryError> {

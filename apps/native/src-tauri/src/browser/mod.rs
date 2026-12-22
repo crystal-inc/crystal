@@ -1,6 +1,10 @@
 //! Trusted editor control plane for hidden page captures, host lookups and the
 //! system browsers. Capture sessions are plain WebKit views with no Tauri runtime.
 pub mod external_apps;
+#[cfg(desktop)]
+mod public_address;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod server_target;
 mod types;
 pub use types::DocumentRect;
 
@@ -15,15 +19,60 @@ mod host_lookup;
 #[cfg(target_os = "macos")]
 mod profile;
 
-/// Command caller identity AND document origin are required. A label alone is
-/// not authorization if the main document were ever navigated away from Crystal.
-pub(crate) fn trusted_caller(webview: &tauri::Webview) -> Result<(), String> {
+const UNTRUSTED: &str = "Browser controls require the trusted Crystal document";
+
+fn main_document(webview: &tauri::Webview) -> Result<url::Url, String> {
     let url = webview.url().map_err(|e| e.to_string())?;
-    if webview.label() == "main" && url.scheme() == "tauri" && url.host_str() == Some("localhost") {
+    if webview.label() != "main" || !url.username().is_empty() || url.password().is_some() {
+        return Err(UNTRUSTED.into());
+    }
+    Ok(url)
+}
+
+fn require_packaged(url: &url::Url) -> Result<(), String> {
+    // WebView2 maps the bundled custom protocol onto an HTTP(S) origin.
+    // Never admit the Vite server or other loopback documents here.
+    #[cfg(target_os = "windows")]
+    let local = matches!(
+        url.origin().ascii_serialization().as_str(),
+        "http://tauri.localhost" | "https://tauri.localhost"
+    );
+    #[cfg(not(target_os = "windows"))]
+    let local =
+        url.scheme() == "tauri" && url.host_str() == Some("localhost") && url.port().is_none();
+    if local {
         Ok(())
     } else {
-        Err("Browser controls require the trusted Crystal document".into())
+        Err(UNTRUSTED.into())
     }
+}
+
+/// Privileged operations always require the packaged main document.
+pub(crate) fn trusted_caller(webview: &tauri::Webview) -> Result<(), String> {
+    require_packaged(&main_document(webview)?)
+}
+
+/// Only system browser controls, public-origin checks and the MCP relay
+/// also run in the unbundled desktop editor at its configured Vite origin.
+pub(crate) fn editor_document(webview: &tauri::Webview) -> Result<(url::Url, bool), String> {
+    let document = main_document(webview)?;
+    #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "windows")))]
+    {
+        use tauri::Manager;
+        if tauri::is_dev()
+            && matches!(document.scheme(), "http" | "https")
+            && webview
+                .config()
+                .build
+                .dev_url
+                .as_ref()
+                .is_some_and(|url| url.origin() == document.origin())
+        {
+            return Ok((document, true));
+        }
+    }
+    require_packaged(&document)?;
+    Ok((document, false))
 }
 
 #[cfg(target_os = "macos")]
@@ -44,12 +93,22 @@ async fn on_main<T: Send + 'static>(
 /// Whether `url`'s host name resolves on this device (`host_lookup.rs`):
 /// `"resolves"`, `"unresolvable"` (the resolver says the name does not exist)
 /// or `"unknown"`, which includes no answer within its bound. Contacts nothing
-/// but the system resolver, off the main thread.
+/// but the system resolver, off the main thread. With `forServerCapture`,
+/// check instead whether the origin is public enough to send to the service.
+/// An older shell answers "unknown", which never authorizes disclosure.
 #[tauri::command]
 pub async fn browser_resolve_host(
     webview: tauri::Webview,
     url: String,
+    for_server_capture: Option<bool>,
 ) -> Result<&'static str, String> {
+    if for_server_capture == Some(true) {
+        editor_document(&webview)?;
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        return Ok(server_target::classify(&url).await);
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        return Ok("unknown");
+    }
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
     {
@@ -93,7 +152,7 @@ pub async fn capture_session_open(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (url, width, height, pixel_ratio);
-        Err("Page capture is available on macOS".into())
+        Err("capture-session-unsupported".into())
     }
 }
 /// Runs one self-contained closure (`source`, a function expression) on
@@ -118,7 +177,7 @@ pub async fn capture_session_evaluate(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (session_id, source, arg_json, timeout_ms);
-        Err("Page capture is available on macOS".into())
+        Err("capture-session-unsupported".into())
     }
 }
 /// A PNG `data:` URL of a document rect, or `""` when it is unavailable.
@@ -140,7 +199,7 @@ pub async fn capture_session_snapshot(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (session_id, rect);
-        Err("Page capture is available on macOS".into())
+        Err("capture-session-unsupported".into())
     }
 }
 /// One asset of `kind` (`"image" | "font" | "stylesheet"`) as a `data:` URL,
@@ -165,7 +224,7 @@ pub async fn capture_session_fetch(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (session_id, url, kind);
-        Err("Page capture is available on macOS".into())
+        Err("capture-session-unsupported".into())
     }
 }
 /// Closes a capture session. Closing one that is not open does nothing.
@@ -187,7 +246,7 @@ pub async fn capture_session_close(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = session_id;
-        Err("Page capture is available on macOS".into())
+        Err("capture-session-unsupported".into())
     }
 }
 

@@ -91,9 +91,9 @@ impl RenderState {
     /// Zoom-preview pixels share the tile pool's byte budget, so live tiles
     /// shrink by what the preview holds and the two never exceed it together.
     pub(super) fn sync_tile_pool_target(&mut self) {
-        #[cfg(all(target_os = "macos", feature = "metal"))]
+        #[cfg(desktop_zoom_preview)]
         let preview = self.zoom_preview_bytes();
-        #[cfg(not(all(target_os = "macos", feature = "metal")))]
+        #[cfg(not(desktop_zoom_preview))]
         let preview = 0;
         self.textures
             .set_budget_bytes(self.budget.tile_pool_bytes().saturating_sub(preview));

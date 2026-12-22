@@ -1,7 +1,7 @@
 [package]
 name = "crystal-native"
 version = "0.1.0"
-description = "crystal: native macOS + iPadOS shell (Tauri + Metal render-core)"
+description = "Crystal native shell (Tauri with Metal or Vulkan)"
 authors = ["crystal"]
 license = ""
 repository = ""
@@ -22,6 +22,11 @@ members = [
 # leaves a patched fork's alone.
 exclude = ["vendor/rfd", "vendor/wry"]
 resolver = "2"
+
+[workspace.dependencies]
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
+rusqlite_migration = "=2.6.0"
 
 [lib]
 name = "crystal_native_lib"
@@ -62,7 +67,7 @@ url = "2.5.8"
 percent-encoding = "2.3.2"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 tauri = { version = "~2.13.0", features = ["dynamic-acl", "macos-private-api", "protocol-asset"] }
-# The session refresh token lives in the Keychain, never in webview storage.
+# The session refresh token lives in the OS credential store, never in webview storage.
 tauri-plugin-crystal-credentials = { path = "plugins/tauri-plugin-crystal-credentials" }
 tauri-plugin-crystal-dev-profile = { path = "plugins/tauri-plugin-crystal-dev-profile" }
 tauri-plugin-wdio = { version = "=2.0.0-next.1", optional = true }
@@ -79,8 +84,53 @@ tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-opener = "2.7.3"
 raw-window-handle = "0.6"
 
-# render-core consumed as a path dependency (crate name `render-core`), with the
-# `metal` feature so `platform::metal` (LayerTarget, make_context, …) is present.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
+uuid = { workspace = true }
+rusqlite = { workspace = true }
+rusqlite_migration = { workspace = true }
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "process", "io-util", "net"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
+dirs = "7"
+flate2 = "1"
+tar = "0.4"
+time = { version = "0.3", features = ["parsing"] }
+libc = "0.2"
+minidumper = "=0.11.0"
+crash-handler = "=0.8.1"
+crash-context = "=0.8.1"
+sentry = { version = "=0.49.6", default-features = false, features = ["panic", "backtrace", "debug-images"] }
+tempfile = "3"
+tauri-plugin-updater = { version = "~2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
+eventsource-stream = "0.2"
+semver = { version = "1", features = ["serde"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-registry = "0.6.1"
+dunce = "1"
+# The WebSocket handshake carries an authorization subprotocol. Never compile
+# tungstenite's wire-level trace output into the Windows application.
+log = { version = "0.4", features = ["max_level_debug"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Storage_FileSystem", "Win32_UI_HiDpi", "Win32_System_DataExchange", "Win32_System_Ole", "Win32_UI_Shell", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_SystemServices", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Registry"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+gdkx11-sys = "0.19"
+x11 = { version = "2.21", features = ["xlib"] }
+gdkwayland-sys = "0.19"
+wayland-client = { version = "0.31.14", features = ["system"] }
+wayland-protocols = { version = "0.32.12", features = ["client"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+# Forward browser callbacks to the profile that owns the PKCE verifier.
+tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
+render-core = { path = "../../../packages/render-core", features = ["vulkan"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 render-core = { path = "../../../packages/render-core", features = ["metal"] }
 
 objc2 = { version = "0.6.3", default-features = false }
@@ -89,23 +139,14 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSBundle", "NSDictionary", "NSData", "NSProcessInfo", "NSURL", "NSString", "NSError", "NSValue", "NSUUID", "NSURLRequest", "NSKeyValueObserving", "NSNotification", "NSArray", "NSHTTPCookie", "NSDate", "NSNull"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
-liblzma = { version = "0.4.9", features = ["static"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-minidumper = "=0.11.0"
-crash-handler = "=0.8.1"
-crash-context = "=0.8.1"
-sentry = { version = "=0.49.6", default-features = false, features = ["panic", "backtrace", "debug-images"] }
+liblzma = { version = "0.4.9", features = ["static"] }
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "AVAsset", "AVAssetImageGenerator", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
 objc2-core-media = { version = "0.3.2", default-features = false, features = ["CMTime"] }
-uuid = { version = "1", features = ["v4"] }
-rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
-rusqlite_migration = "=2.6.0"
-tempfile = "3"
 base64 = "0.23"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
-libc = "0.2"
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUIDelegate", "WKFrameInfo", "WKSecurityOrigin", "WKOpenPanelParameters", "WKWindowFeatures", "WKDownload", "WKUserScript", "WKUserContentController", "WKContentWorld", "WKScriptMessage", "WKScriptMessageHandlerWithReply", "WKSnapshotConfiguration", "WKHTTPCookieStore"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSButton", "NSColor", "NSControl", "NSColorSampler", "NSColorSpace", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSImageView", "NSCell", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow", "NSScreen", "NSEvent", "NSMenu", "NSGraphicsContext", "NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSOpenPanel", "NSSavePanel"] }
 objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "SCShareableContent", "SCScreenshotManager", "SCStream", "objc2-core-foundation", "objc2-core-graphics"] }
@@ -113,17 +154,7 @@ objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-feature
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["macos-host", "native-host"] }
-tauri-plugin-updater = { version = "~2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
-flate2 = "1"
-tar = "0.4"
 plist = "1.10"
-reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["rt", "time", "sync", "macros", "process", "io-util"] }
-time = { version = "0.3", features = ["parsing"] }
-eventsource-stream = "0.2"
-futures-util = "0.3"
-semver = { version = "1", features = ["serde"] }
 
 # iOS reaches the webview through UIKit instead of AppKit: the injected Metal
 # layer goes under the WKWebView's root `UIView` layer, and the webview subtree
@@ -140,7 +171,7 @@ crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runti
 
 [dev-dependencies]
 tempfile = "3"
-render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }
+render-core = { path = "../../../packages/render-core", features = ["test-seams"] }
 
 # Cargo ignores `[patch]` sections declared by dependencies. Repeat render-core's
 # audited Krilla patch at this native workspace root so native and WASM use the

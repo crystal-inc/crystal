@@ -230,6 +230,8 @@ pub(crate) enum Msg {
         buf: Vec<u8>,
         reply: Reply<i32>,
     },
+    /// An exposed native window lost its contents, even if its size is unchanged.
+    Redraw,
     ResizeSurface {
         width: i32,
         height: i32,

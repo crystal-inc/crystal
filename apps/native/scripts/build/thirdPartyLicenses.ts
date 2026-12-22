@@ -1,16 +1,12 @@
-/**
- * The notices file shipped inside Crystal.app (`Contents/Resources/THIRD_PARTY_LICENSES`).
- * Nothing in the UI shows it. The app distributes:
- * - the Rust crates of its manifest for both macOS targets (render-core and the plugin host
- *   are path dependencies, so their crates are included);
- * - the production npm packages of the native frontend and the bundled MCP server;
- * - the shared bundled software (`@repo/third-party-licenses`) and the Node runtime it
- *   installs (`third-party-notices/`).
- */
+/** Every desktop ships the public MCP relay and uses a pinned Node runtime. */
+import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeThirdPartyLicenses } from '@repo/third-party-licenses';
 
+import { buildInvocation, desktopTarget } from './desktop.ts';
+
+const target = desktopTarget();
 writeThirdPartyLicenses({
   repoRoot: resolve(
     fileURLToPath(import.meta.url),
@@ -22,9 +18,22 @@ writeThirdPartyLicenses({
   ),
   cargo: {
     manifestDirectory: 'apps/native/src-tauri',
-    targets: ['aarch64-apple-darwin', 'x86_64-apple-darwin'],
+    targets: target
+      ? [target]
+      : ['aarch64-apple-darwin', 'x86_64-apple-darwin'],
   },
   pnpmFilters: ['native...', '@crystal/mcp...'],
   noticeDirectories: ['apps/native/third-party-notices'],
+  run:
+    process.platform === 'win32'
+      ? (command, args, cwd) => {
+          const invocation = buildInvocation(command, args);
+          return execFileSync(invocation.executable, invocation.args, {
+            cwd,
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+          });
+        }
+      : undefined,
   destination: 'apps/native/src-tauri/resources/THIRD_PARTY_LICENSES',
 });

@@ -36,6 +36,7 @@ import type {
   LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
+  ProductAnalyticsEvent,
   AcpAgentId,
   AgentCatalog,
   AgentConnectionResult,
@@ -553,6 +554,13 @@ export type SessionCarrier =
   | Readonly<{ kind: 'cookie' }>
   | Readonly<{
       kind: 'bearer';
+      /** Restricted native transport when the webview cannot present an app-scheme origin. */
+      fetchProduct?: typeof fetch;
+      openRealtimeSocket?(url: string, protocols: string[]): WebSocket;
+      fetchAuth?(
+        input: RequestInfo | URL,
+        init?: RequestInit,
+      ): Promise<Response>;
       loadRefreshToken(): Promise<string | null>;
       /** Replaces whatever token was kept before: only the newest one is ever valid. */
       saveRefreshToken(token: string): Promise<void>;
@@ -737,7 +745,10 @@ export interface ClientHost {
     upload(eventId: string, authorization: string): Promise<void>;
   };
 
-  runtimeInfo?: { platform: 'web' | 'macos' | 'ios'; build: string };
+  runtimeInfo?: {
+    platform: Exclude<ProductAnalyticsEvent['platform'], 'unknown'>;
+    build: string;
+  };
   /** Present only when the shell installs its own updates. */
   appUpdates?: AppUpdatesHost;
   registerCloseBarrier?(handlers: CloseBarrierHandlers): Promise<() => void>;
@@ -750,7 +761,7 @@ export interface ClientHost {
   localLibraryIdentity?: LocalLibraryIdentityStore;
   /** Public web product origin for portable sharing URLs; null means unavailable. */
   publicApplicationOrigin?(): string | null;
-  /** Present only when the shell supports isolated embedded browser sessions. */
+  /** System browser links. Hidden page capture requires its own isolated host methods. */
   browser?: BrowserHost;
   /** Absent, a preview fetches its parser from the CDN through the browser's HTTP cache. */
   previewRuntimes?: PreviewRuntimeHost;

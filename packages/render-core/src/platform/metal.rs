@@ -81,32 +81,7 @@ pub fn make_context() -> Option<MetalContext> {
     })
 }
 
-/// Build an offscreen render-target `Surface` on an existing context:
-/// RGBA8888 / Premul / TopLeft, `Budgeted::Yes`. Replaces the
-/// `ImageInfo`+`render_target` tail duplicated across `bench.rs:214-230` and the
-/// golden creation sites.
-pub fn offscreen_surface(
-    skia: &mut gpu::DirectContext,
-    width: i32,
-    height: i32,
-) -> Option<Surface> {
-    let image_info = ImageInfo::new(
-        (width, height),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    gpu::surfaces::render_target(
-        skia,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )
-}
+pub use crate::native_api::offscreen_surface;
 
 /// Run the idle pipeline warm-up (`render::pipeline_warmup`) on a context of
 /// its own over the system-default device, the device every host here uses,

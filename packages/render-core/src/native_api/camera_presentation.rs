@@ -4,6 +4,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(desktop_zoom_preview)]
 use crate::render::Viewport;
 
 #[cfg(target_os = "macos")]
@@ -24,6 +25,7 @@ impl CameraPose {
             .then_some(Self(values))
     }
 
+    #[cfg(desktop_zoom_preview)]
     pub(crate) fn from_viewport(view: Viewport) -> Self {
         Self([
             view.tx,
@@ -68,8 +70,20 @@ impl CameraPose {
         self.0[3..] == other.0[3..]
     }
 
+    /// An overview can also be reused in its original pose. Reprojection
+    /// otherwise rejects a different backing size or DPR.
+    #[cfg(desktop_zoom_preview)]
+    pub(crate) fn projection(&self, destination: Self) -> Option<[f32; 3]> {
+        if destination == *self {
+            Some([1., 0., 0.])
+        } else {
+            destination.projection_from(*self)
+        }
+    }
+
     /// Map a destination device pixel back into the last prepared frame.
     /// The backing size and DPR belong to its resize generation.
+    #[cfg(any(test, desktop_zoom_preview))]
     pub(crate) fn projection_from(self, source: Self) -> Option<[f32; 3]> {
         let [tx, ty, zoom, width, height, dpr] = self.0;
         let [source_tx, source_ty, source_zoom, source_width, source_height, source_dpr] = source.0;
@@ -301,6 +315,7 @@ impl CameraPresentation {
         }
     }
 
+    #[cfg(any(test, all(feature = "metal", target_os = "macos")))]
     pub(crate) fn latest(
         &self,
     ) -> Option<(SnapshotScope, u64, CameraPose, CameraOrder, Option<f64>)> {
@@ -347,12 +362,14 @@ impl CameraPresentation {
             .snapshot_scope()
     }
 
+    #[cfg(any(test, all(feature = "metal", target_os = "macos")))]
     pub(crate) fn ready_output_scope(&self) -> Option<(Option<CameraActivation>, u64)> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         (state.scene_scope.replacements_pending == 0)
             .then_some((state.activation, state.scene_scope.epoch))
     }
 
+    #[cfg(all(feature = "metal", target_os = "macos"))]
     pub(crate) fn attach_presenter(&self) {
         let _ = self.presenter.set(std::thread::current());
     }

@@ -141,7 +141,7 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         .into_iter()
         .map(|tile| {
             let surface = state.textures.get_mut(tile);
-            #[cfg(all(target_os = "macos", feature = "metal"))]
+            #[cfg(desktop_zoom_preview)]
             let surface = {
                 let mut surface = surface;
                 state

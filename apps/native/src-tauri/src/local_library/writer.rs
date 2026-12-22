@@ -4,7 +4,7 @@ use super::{
     RecoveryCopy, WorkspaceWriteReceipt,
 };
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
         mpsc, Arc,
@@ -58,7 +58,7 @@ impl LibraryWriter {
         Self::start(root, identity, false)
     }
     /// False while a restored library has not finished copying its recovery source.
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     pub fn publication_ready(&self, identity: &LibraryIdentity) -> Result<bool, LocalLibraryError> {
         let identity = identity.clone();
         self.request(move |store| {
@@ -385,7 +385,10 @@ impl LibraryWriter {
     }
     #[cfg(debug_assertions)]
     #[doc(hidden)]
-    pub fn test_install_backup_hook(&self, hook: impl Fn(&str, &Path) + Send + Sync + 'static) {
+    pub fn test_install_backup_hook(
+        &self,
+        hook: impl Fn(&str, &std::path::Path) + Send + Sync + 'static,
+    ) {
         self.owner.backups.as_ref().unwrap().install_hook(hook);
     }
 }

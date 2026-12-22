@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   chmod,
   cp,
@@ -9,18 +8,22 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/**
- * The helper scripts and their assets. The Node runtime they run on is not part
- * of the app bundle: the app installs Crystal's published runtime on first
- * launch (`src-tauri/src/local_ai/node_runtime`, built by `nodeRuntime.ts`).
- */
-export interface LocalAiArtifactManifest {
-  readonly protocolVersion: 1;
-  readonly targetArch: 'arm64' | 'x64';
-  readonly assets: Readonly<Record<string, string>>;
+import { desktopHelperTarget } from './desktop.ts';
+import { stageDesktopNpm } from './desktopNpm.ts';
+import { writeHelperManifest, type HelperManifest } from './helperManifest.ts';
+import {
+  catalogArchitecture,
+  readNodeRuntimeCatalog,
+  sha256,
+  type NodeArch,
+} from './nodeRuntime.ts';
+import { stageDesktopProviders } from './providers/desktop.ts';
+
+export function privateServerDirectory(repoRoot: string) {
+  return join(repoRoot, '.private/crystal-server/apps/server');
 }
 
 /**
@@ -28,19 +31,9 @@ export interface LocalAiArtifactManifest {
  * Crystal app shares), as a shell path. The version and the architecture come from the pinned
  * catalog, so the launcher below always names the runtime this build installs.
  */
-async function installedNodePath(targetArch: 'arm64' | 'x64'): Promise<string> {
-  const catalog = JSON.parse(
-    await readFile(
-      fileURLToPath(
-        new URL(
-          '../../src-tauri/src/local_ai/node_runtime/catalog.json',
-          import.meta.url,
-        ),
-      ),
-      'utf8',
-    ),
-  ) as { version: string; artifacts: { architecture: string }[] };
-  const architecture = targetArch === 'arm64' ? 'aarch64' : 'x86_64';
+async function installedNodePath(targetArch: NodeArch): Promise<string> {
+  const catalog = await readNodeRuntimeCatalog();
+  const architecture = catalogArchitecture(targetArch);
   if (!catalog.artifacts.some((a) => a.architecture === architecture))
     throw new Error('NODE_RUNTIME_ARCHITECTURE_MISSING');
   return `$HOME/Library/Application Support/com.crystal.design/runtimes/node/${catalog.version}/${architecture}/bin/node`;
@@ -81,10 +74,9 @@ async function hashFiles(root: string): Promise<Record<string, string>> {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) await visit(path);
       else if (entry.isFile()) {
-        if (entry.name === 'manifest.json' || !isPackaged(path)) continue;
-        hashes[relative(root, path)] = `sha256:${createHash('sha256')
-          .update(await readFile(path))
-          .digest('hex')}`;
+        if (!isPackaged(path)) continue;
+        const name = relative(root, path).split(sep).join('/');
+        hashes[name] = `sha256:${sha256(await readFile(path))}`;
       } else throw new Error('LOCAL_AI_ARTIFACT_SYMLINK_OR_SPECIAL_FILE');
     }
   }
@@ -92,15 +84,25 @@ async function hashFiles(root: string): Promise<Record<string, string>> {
   return hashes;
 }
 
+type LocalAiInput = Readonly<{
+  artifactDirectory: string;
+  mcpArtifact?: string;
+  mcpWorkerArtifact?: string;
+  targetArch: HelperManifest['targetArch'];
+  targetPlatform?: HelperManifest['targetPlatform'];
+  destination: string;
+}>;
+
 export async function prepareLocalAi(
-  input: Readonly<{
-    artifactDirectory: string;
-    mcpArtifact?: string;
-    mcpWorkerArtifact?: string;
-    targetArch: 'arm64' | 'x64';
-    destination: string;
-  }>,
-): Promise<LocalAiArtifactManifest> {
+  input: LocalAiInput,
+): Promise<HelperManifest> {
+  return (await stageLocalAi(input)).manifest;
+}
+
+async function stageLocalAi(
+  input: LocalAiInput,
+  env?: Readonly<Record<string, string | undefined>>,
+) {
   if (
     !(await stat(join(input.artifactDirectory, 'executor.mjs'))).isFile() ||
     !(await stat(join(input.artifactDirectory, 'mcp-shim.mjs'))).isFile() ||
@@ -134,7 +136,7 @@ export async function prepareLocalAi(
   for (const [source, name] of mcpArtifacts) {
     if (source) await cp(source, join(destination, name));
   }
-  if (input.mcpArtifact) {
+  if (input.mcpArtifact && (input.targetPlatform ?? 'darwin') === 'darwin') {
     const launcher = join(destination, 'bin', 'node');
     await mkdir(join(destination, 'bin'));
     await writeFile(
@@ -143,46 +145,80 @@ export async function prepareLocalAi(
     );
     await chmod(launcher, 0o755);
   }
-  const manifest: LocalAiArtifactManifest = {
+  if (env && input.targetPlatform && input.targetPlatform !== 'darwin') {
+    await stageDesktopNpm(destination);
+    await stageDesktopProviders(
+      destination,
+      input.targetPlatform,
+      input.targetArch,
+      env,
+    );
+  }
+  return writeHelperManifest(destination, {
     protocolVersion: 1,
+    ...(input.targetPlatform && { targetPlatform: input.targetPlatform }),
     targetArch: input.targetArch,
     assets: await hashFiles(destination),
-  };
-  await writeFile(
-    join(destination, 'manifest.json'),
-    JSON.stringify(manifest, null, 2),
+  });
+}
+
+/** Desktop MCP owns the one pinned Node runtime. Only a private build may
+ * map this separate executor tree into Tauri's resources. */
+export async function prepareDesktopLocalAi(
+  repoRoot: string,
+  env: Readonly<Record<string, string | undefined>>,
+  targetPlatform: string = process.platform,
+  targetArch: string = process.arch,
+) {
+  if (env.CRYSTAL_BUNDLE_LOCAL_AI !== '1')
+    throw new Error(
+      'Set CRYSTAL_BUNDLE_LOCAL_AI=1 to package the private executor.',
+    );
+  const { platform, arch } = desktopHelperTarget(targetPlatform, targetArch);
+  const server = privateServerDirectory(repoRoot);
+  await stat(join(server, 'scripts/build-local-ai.ts'));
+  const source = `target/crystal-local-ai/${platform}-${arch}/`;
+  const { digest } = await stageLocalAi(
+    {
+      artifactDirectory: join(server, 'dist/local-ai'),
+      destination: join(repoRoot, 'apps/native/src-tauri', source),
+      targetPlatform: platform,
+      targetArch: arch,
+    },
+    env,
   );
-  return manifest;
+  return {
+    resources: { [source]: 'local-ai/' },
+    env: { CRYSTAL_LOCAL_AI_MANIFEST_SHA256: digest },
+  };
 }
 
 const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
-  const repoRoot = resolve(scriptPath, '..', '..', '..', '..', '..');
-  const artifactDirectory = join(
-    repoRoot,
-    '.private',
-    'crystal-server',
-    'apps',
-    'server',
-    'dist',
-    'local-ai',
-  );
-  const destination = join(
-    repoRoot,
-    'apps',
-    'native',
-    'src-tauri',
-    'resources',
-    'local-ai',
-  );
-  prepareLocalAi({
-    artifactDirectory,
-    mcpArtifact: join(repoRoot, 'apps', 'mcp', 'dist', 'mcp.mjs'),
-    mcpWorkerArtifact: join(repoRoot, 'apps', 'mcp', 'dist', 'mcp-worker.mjs'),
-    destination,
-    targetArch: process.arch === 'arm64' ? 'arm64' : 'x64',
-  }).catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  });
+  const repoRoot = resolve(scriptPath, '../../../../..');
+  const [platform = process.platform, arch = process.arch] =
+    process.argv.slice(2);
+  if (platform === 'darwin') {
+    if (arch !== 'arm64' && arch !== 'x64')
+      throw new Error('LOCAL_AI_TARGET_UNSUPPORTED');
+    await prepareLocalAi({
+      artifactDirectory: join(
+        privateServerDirectory(repoRoot),
+        'dist/local-ai',
+      ),
+      mcpArtifact: join(repoRoot, 'apps/mcp/dist/mcp.mjs'),
+      mcpWorkerArtifact: join(repoRoot, 'apps/mcp/dist/mcp-worker.mjs'),
+      destination: join(repoRoot, 'apps/native/src-tauri/resources/local-ai'),
+      targetPlatform: platform,
+      targetArch: arch,
+    });
+  } else {
+    const bundle = await prepareDesktopLocalAi(
+      repoRoot,
+      process.env,
+      platform,
+      arch,
+    );
+    console.log(bundle.env.CRYSTAL_LOCAL_AI_MANIFEST_SHA256);
+  }
 }

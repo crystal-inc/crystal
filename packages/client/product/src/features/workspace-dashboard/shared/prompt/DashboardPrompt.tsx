@@ -30,7 +30,10 @@ import {
 } from '@/features/agent/domain/agentAttachments';
 import { pickAgentAttachmentFiles } from '@/features/agent/application/pickAgentAttachmentFiles';
 import { setPendingEditorPrompt } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
-import { useProductCapability } from '@/features/product-access/useProductAccess';
+import {
+  useDeviceAgentAvailable,
+  useProductCapability,
+} from '@/features/product-access/useProductAccess';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import { TypingGreeting } from './TypingGreeting';
 import {
@@ -62,6 +65,8 @@ export function DashboardPrompt({
   readonly variant?: PromptVariant;
 }) {
   const cloud = useProductCapability('cloud-account');
+  const agentAvailable = useDeviceAgentAvailable();
+  if (!agentAvailable && variant === 'compact') return null;
   const layout = PROMPT_LAYOUT[variant];
   return (
     <div
@@ -74,7 +79,13 @@ export function DashboardPrompt({
       ) : (
         <TypingGreeting {...GREETING_PROPS} lead='Hi,' />
       )}
-      <PromptInput />
+      {agentAvailable ? (
+        <PromptInput />
+      ) : (
+        <p className='text-center text-label text-foreground-muted'>
+          AI agents are unavailable here. Choose New file to start designing.
+        </p>
+      )}
     </div>
   );
 }

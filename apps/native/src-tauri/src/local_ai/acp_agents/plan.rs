@@ -1,6 +1,8 @@
 //! An install plan the helper relays from the ACP registry. Every value is untrusted:
 //! the identifiers are validated newtypes that can only be built by `parse`.
-use crate::local_ai::provider_tools::releases::{valid_hash, MetadataSource};
+#[cfg(target_os = "macos")]
+use crate::local_ai::provider_tools::releases::MetadataSource;
+use crate::local_ai::target::valid_hash;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -11,6 +13,7 @@ const MAX_PATH: usize = 4096;
 const MAX_ARCHIVE: usize = 2048;
 const MAX_CMD: usize = 1024;
 const MAX_PACKAGE: usize = 214;
+#[cfg(target_os = "macos")]
 const MAX_RELEASE_JSON: usize = 1024 * 1024;
 const MAX_REGISTRY_LAUNCH: usize = 8 * 1024;
 
@@ -92,6 +95,7 @@ impl PackageName {
             invalid()
         }
     }
+    #[cfg(target_os = "macos")]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -286,6 +290,7 @@ pub fn parse(value: &Value) -> Result<Plan, String> {
 
 /// What an install is checked against.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(target_os = "macos")]
 pub enum Expected {
     Digest(String),
     Unverified,
@@ -293,6 +298,7 @@ pub enum Expected {
 
 /// `https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>` as the release API
 /// URL for its tag and the asset name.
+#[cfg(target_os = "macos")]
 fn github_release(archive: &url::Url) -> Option<(String, String)> {
     if archive.host_str() != Some("github.com") {
         return None;
@@ -316,6 +322,7 @@ fn github_release(archive: &url::Url) -> Option<(String, String)> {
 /// The digest to verify an archive against (lenient: any failure is `Unverified`).
 /// A passed `sha256` comes from a `parse`-validated plan (lowercase 64-hex); `parse` is
 /// the boundary that refuses anything else.
+#[cfg(target_os = "macos")]
 pub async fn expected_digest(
     archive: &url::Url,
     sha256: Option<&str>,
@@ -346,7 +353,7 @@ pub async fn expected_digest(
     digest.map_or(Expected::Unverified, Expected::Digest)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
     use futures_util::future::BoxFuture;

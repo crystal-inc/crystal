@@ -1,5 +1,12 @@
-//! System URL destinations. The webview receives bundle IDs, never executable paths.
+//! System URL destinations. The webview receives opaque handler IDs, never executable paths.
 use serde::Serialize;
+
+#[cfg(target_os = "linux")]
+#[path = "external_apps/linux.rs"]
+mod platform;
+#[cfg(target_os = "windows")]
+#[path = "external_apps/windows.rs"]
+mod platform;
 
 #[derive(Serialize)]
 pub struct ExternalBrowser {
@@ -10,11 +17,19 @@ pub struct ExternalBrowser {
 }
 
 fn web_url(value: &str) -> Result<String, String> {
-    let url = tauri::Url::parse(value).map_err(|_| "Invalid web address".to_string())?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err("Only HTTP(S) addresses can open in a browser".into());
+    super::types::web_address(value)
+        .map(String::from)
+        .ok_or_else(|| "Enter a full HTTP or HTTPS address without credentials.".into())
+}
+
+/// `web_url` has already normalized the scheme and restricted it to HTTP(S).
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn scheme(url: &str) -> &'static str {
+    if url.starts_with("https:") {
+        "https"
+    } else {
+        "http"
     }
-    Ok(url.to_string())
 }
 
 #[tauri::command]
@@ -22,14 +37,27 @@ pub async fn browser_list_external_apps(
     webview: tauri::Webview,
     url: String,
 ) -> Result<Vec<ExternalBrowser>, String> {
-    super::trusted_caller(&webview)?;
+    super::editor_document(&webview)?;
     let url = web_url(&url)?;
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
         return super::on_main(webview.app_handle(), move || macos::list(&url)).await;
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut browsers: Vec<_> = platform::handlers(scheme(&url))
+                .into_iter()
+                .map(|(browser, _)| browser)
+                .collect();
+            browsers.sort_by_key(|browser| browser.name.to_lowercase());
+            browsers
+        })
+        .await
+        .map_err(|_| "Listing system browsers was cancelled".to_string())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = url;
         Ok(Vec::new())
@@ -42,7 +70,7 @@ pub async fn browser_open_external_app(
     url: String,
     application_id: String,
 ) -> Result<(), String> {
-    super::trusted_caller(&webview)?;
+    super::editor_document(&webview)?;
     let url = web_url(&url)?;
     #[cfg(target_os = "macos")]
     {
@@ -56,7 +84,21 @@ pub async fn browser_open_external_app(
             .await
             .map_err(|_| "Opening the browser was cancelled".to_string())?
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            // Resolve again for this scheme. Neither a stale ID nor an arbitrary
+            // path from IPC can select an unregistered application.
+            let (_, handler) = platform::handlers(scheme(&url))
+                .into_iter()
+                .find(|(browser, _)| browser.id == application_id)
+                .ok_or("This browser is no longer available")?;
+            platform::launch(handler, &url)
+        })
+        .await
+        .map_err(|_| "Opening the browser was cancelled".to_string())?
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = (url, application_id);
         Err("Choosing a system browser is unavailable".into())

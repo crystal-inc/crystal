@@ -3,7 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use super::error::{PluginArtifactStoreCommandError, PluginArtifactStoreError};
+#[cfg(target_vendor = "apple")]
+use super::error::PluginArtifactStoreCommandError;
+use super::error::PluginArtifactStoreError;
 use super::persistence::{read_artifact_bytes, remove_if_exists, write_atomic, write_catalog};
 use super::types::{Catalog, CatalogEntry, GrantState, Installation, Snapshot, Trust, TrustStatus};
 use super::validation::{
@@ -28,6 +30,7 @@ impl PluginArtifactStoreState {
         }
     }
 
+    #[cfg(target_vendor = "apple")]
     pub(crate) async fn read_active(
         &self,
         plugin_id: String,

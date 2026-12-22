@@ -167,7 +167,7 @@ it('shows newly observed external clients in the existing list without adding ca
   ]);
   renderSettings();
   const apps = within(
-    await screen.findByRole('group', { name: 'Agent apps on this Mac' }),
+    await screen.findByRole('group', { name: 'Agent apps on this computer' }),
   );
   expect(await apps.findByRole('heading', { name: 'Example' })).toBeTruthy();
   expect(apps.getByText('Custom MCP client')).toBeTruthy();
@@ -199,7 +199,7 @@ it('shows observations when the local configuration inspection fails', async () 
     await screen.findByRole('heading', { name: 'Claude Code' }),
   ).toBeTruthy();
   expect(
-    await screen.findByText('Couldn’t look for agent apps on this Mac.'),
+    await screen.findByText('Couldn’t look for agent apps on this computer.'),
   ).toBeTruthy();
   expect(
     screen.queryByRole('button', { name: 'Manage Claude Code' }),
@@ -217,7 +217,7 @@ it('disconnects one external agent from its menu and moves it back to Add extern
   );
   renderSettings();
   const apps = within(
-    await screen.findByRole('group', { name: 'Agent apps on this Mac' }),
+    await screen.findByRole('group', { name: 'Agent apps on this computer' }),
   );
   expect(
     await apps.findByRole('heading', { name: 'Custom Client' }),
@@ -329,7 +329,7 @@ it('lists installed connections and offers other apps in a searchable, popularit
   const clientSetup = deviceHost();
   renderSettings();
   const apps = await screen.findByRole('group', {
-    name: 'Agent apps on this Mac',
+    name: 'Agent apps on this computer',
   });
   expect(within(apps).queryByText('Claude Code')).toBeNull();
   expect(within(apps).queryByText('Zed')).toBeNull();
@@ -534,7 +534,7 @@ it('offers manual setup only until an external app is connected', async () => {
   );
   expect(
     within(
-      screen.getByRole('group', { name: 'Agent apps on this Mac' }),
+      screen.getByRole('group', { name: 'Agent apps on this computer' }),
     ).getByRole('button', { name: 'Manage Claude Code' }),
   ).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Manage Claude Code' }));

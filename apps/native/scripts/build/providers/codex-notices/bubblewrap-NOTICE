@@ -1,0 +1,10 @@
+Bubblewrap
+Copyright (C) 2016 Alexander Larsson
+
+The Linux edition includes the standalone bwrap executable from OpenAI Codex,
+built with bubblewrap under the GNU Library General Public License, version 2
+or later (see bubblewrap-COPYING).
+
+Sources and build files for the distributed version
+https://github.com/openai/codex/tree/rust-v0.161.0/codex-rs/vendor/bubblewrap
+https://github.com/openai/codex/tree/rust-v0.161.0/codex-rs/bwrap

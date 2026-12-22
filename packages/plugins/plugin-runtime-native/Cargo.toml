@@ -51,6 +51,11 @@ getrandom = { version = "0.4.3", optional = true }
 [dev-dependencies]
 pretty_assertions = "1"
 
+# QuickJS 0.15 ships no pregenerated bindings for Apple mobile targets.
+# Enable generation only here. The desktop and WASM builds use their pinned bindings.
+[target.'cfg(target_os = "ios")'.dependencies]
+rquickjs-sys = { version = "=0.15.0", features = ["bindgen"] }
+
 # Rust 1.96 stripping can misalign proc-macro dylibs needed by the host build.
 [profile.release.build-override]
 strip = "none"

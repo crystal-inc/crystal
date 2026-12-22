@@ -14,15 +14,14 @@ use objc2_metal::{
     MTLResource, MTLSize, MTLStorageMode, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 use skia_safe::{
-    canvas::SrcRectConstraint,
     gpu::{self, backend_render_targets, backend_textures, mtl, Mipmapped, SurfaceOrigin},
-    AlphaType, Canvas, ClipOp, Color, ColorType, FilterMode, Image, Paint, Picture, Rect, Surface,
+    AlphaType, Canvas, ClipOp, Color, ColorType, Image, Paint, Picture, Rect, Surface,
 };
 use std::{collections::VecDeque, ffi::c_void, ptr::NonNull};
 
 pub(crate) const PAGE_BYTES: usize = 8 * 1024 * 1024;
-pub(crate) const IN_FLIGHT_BYTES: usize = 32 * 1024 * 1024;
-const TEXTURE_EDGE: u32 = 4096;
+pub(crate) use crate::render::effects::gaussian::MAX_FILTER_BYTES as IN_FLIGHT_BYTES;
+use crate::render::effects::gaussian::MAX_FILTER_EDGE as TEXTURE_EDGE;
 
 pub(crate) struct GaussianOutput {
     image: Image,
@@ -35,21 +34,12 @@ pub(crate) struct GaussianOutput {
 impl GaussianOutput {
     pub fn draw(&self, canvas: &Canvas, index: usize, input_origin: [f32; 2], composition: &Paint) {
         assert!(index < self.page.count);
-        let plan = &self.plans[index];
-        let size = plan.output_size();
-        let src = Rect::from_xywh(
-            (index % self.page.columns as usize) as f32 * size[0] as f32,
-            (index / self.page.columns as usize) as f32 * size[1] as f32,
-            size[0] as f32,
-            size[1] as f32,
-        );
-        let mut dst = plan.output_rect();
-        dst.offset((input_origin[0], input_origin[1]));
-        canvas.draw_image_rect_with_sampling_options(
+        let columns = self.page.columns as usize;
+        self.plans[index].draw_output(
+            canvas,
             &self.image,
-            Some((&src, SrcRectConstraint::Strict)),
-            dst,
-            FilterMode::Linear,
+            [(index % columns) as u32, (index / columns) as u32],
+            input_origin,
             composition,
         );
     }
@@ -273,27 +263,11 @@ impl GaussianExecutor {
         )?;
         let mut texture = &source.0;
         let mut previous_size = plan.input;
-        let mut previous_scale = [1.0_f32; 2];
         for (stage_index, (step, destination)) in plan.stages.iter().zip(&stages).enumerate() {
-            let inverse = std::array::from_fn(|i| previous_scale[i] / step.scale[i]);
+            let (inverse, _) = plan.resample(stage_index);
             let offsets: Vec<_> = plans
                 .iter()
-                .map(|source| {
-                    let now = &source.stages[stage_index];
-                    let previous = stage_index
-                        .checked_sub(1)
-                        .map(|i| source.stages[i].origin)
-                        .unwrap_or([0.0; 2]);
-                    std::array::from_fn(|i| {
-                        now.origin[i] * inverse[i]
-                            + if stage_index == 0 && now.scale[i] < 1.0 {
-                                source.anchor[i]
-                            } else {
-                                0.0
-                            }
-                            - previous[i]
-                    })
-                })
+                .map(|source| source.resample(stage_index).1)
                 .collect();
             self.encode_resample(
                 &command,
@@ -306,14 +280,13 @@ impl GaussianExecutor {
             )?;
             texture = destination;
             previous_size = step.size;
-            previous_scale = step.scale;
         }
         self.encode_blur(
             &command,
             texture,
             &temporary,
             plan.output_size(),
-            plan.sigma[0] * previous_scale[0],
+            plan.output_sigma()[0],
             true,
         )?;
         self.encode_blur(
@@ -321,7 +294,7 @@ impl GaussianExecutor {
             &temporary,
             &output,
             plan.output_size(),
-            plan.sigma[1] * previous_scale[1],
+            plan.output_sigma()[1],
             false,
         )?;
         source.1.canvas().clear(Color::TRANSPARENT);

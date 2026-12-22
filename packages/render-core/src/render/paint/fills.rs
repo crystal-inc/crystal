@@ -68,8 +68,8 @@ pub(super) fn draw_shape_fills(
     // only drawable is one normal solid fill (no strokes, no shadows), a layer
     // blur equals a blur of silhouette coverage times its constant color
     // (blur(c·α) = c·blur(α)). It rides the fill paint instead of opening a
-    // per-shape save_layer; the effect helper chooses the mask filter while
-    // Skia can represent its sigma and an image filter for wider blurs.
+    // per-shape save_layer. The effect helper selects the filter by contour
+    // and device sigma.
     body_fused_blur_sigma: Option<f32>,
     programs: ProgramScope,
 ) {
@@ -132,7 +132,7 @@ pub(super) fn draw_shape_fills(
         }
         let mut paint = fill_paint(fill, eff, world_opacity, flatten_gradients, anti_alias);
         if let Some(sigma) = body_fused_blur_sigma {
-            crate::render::effects::apply_solid_blur(canvas, &mut paint, sigma);
+            crate::render::effects::apply_solid_blur(canvas, &path, &mut paint, sigma);
             // The fused blur IS a live filter evaluation: keep the
             // re-filter volume metric (`effect_rebakes`) meaningful across the
             // layered and fused routes.

@@ -1,9 +1,14 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { stopDevProcesses } from './dev-processes.ts';
+import {
+  ensureDevWorkspaceLinks,
+  spawnDevProcess,
+  stopDevProcesses,
+  watchDevProcess,
+} from './dev-processes.ts';
 import {
   describeDevStack,
   devStackEnv,
@@ -14,14 +19,16 @@ import {
 import { prepareBenchWorkspaces } from './bench-workspaces.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const windows = process.platform === 'win32';
 const children: ChildProcess[] = [];
 let stopping = false;
 let nativeAppIdentifier: string | undefined;
 
 function stopNativeApp(): Promise<void> {
+  const identifier = nativeAppIdentifier;
   if (
     process.platform !== 'darwin' ||
-    nativeAppIdentifier === undefined ||
+    identifier === undefined ||
     children.length === 0
   ) {
     return Promise.resolve();
@@ -33,7 +40,7 @@ function stopNativeApp(): Promise<void> {
       'swift',
       [
         resolve(root, 'apps/native/scripts/dev/quit-worktree-app.swift'),
-        nativeAppIdentifier,
+        identifier,
         '--force',
       ],
       {
@@ -79,23 +86,24 @@ function start(
   args: readonly string[],
   env: Readonly<Record<string, string>>,
 ): void {
-  const child = spawn(command, args, {
-    cwd: root,
-    env: { ...process.env, ...env },
-    stdio: 'inherit',
-    detached: true,
+  const child = spawnDevProcess(command, args, root, {
+    ...process.env,
+    ...env,
   });
   children.push(child);
-  child.once('error', (error) => {
-    console.error(`[native:dev] ${error.message}`);
-    stop(1);
-  });
-  child.once('exit', (code, signal) => {
-    if (stopping) return;
-    if (code !== 0 || signal)
-      console.error(`[native:dev] ${command} stopped (${signal ?? code}).`);
-    stop(code ?? 1);
-  });
+  watchDevProcess(
+    child,
+    (error) => {
+      console.error(`[native:dev] ${error.message}`);
+      stop(1);
+    },
+    (code, signal) => {
+      if (stopping) return;
+      if (code !== 0 || signal)
+        console.error(`[native:dev] ${command} stopped (${signal ?? code}).`);
+      stop(code ?? 1);
+    },
+  );
 }
 
 /**
@@ -132,8 +140,14 @@ function backendArgument(args: readonly string[]): Backend {
 }
 
 async function main(): Promise<void> {
-  const backend = backendArgument(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  const backend = backendArgument(args);
   const hosted = backend === 'hosted';
+  if (windows && backend === 'local') {
+    throw new Error(
+      'The private local backend launcher is unavailable on Windows. Use `pnpm native:dev` for the frontend with the dev account.',
+    );
+  }
   if (hosted) {
     const apiUrl = process.env.VITE_API_URL;
     if (!apiUrl || new URL(apiUrl).protocol !== 'https:') {
@@ -143,47 +157,45 @@ async function main(): Promise<void> {
     }
   }
   // Without a server the private checkout is optional (the build skips Local AI without it).
-  const links = spawnSync(
-    'bash',
-    [
-      'scripts/ensure-links.sh',
-      ...(backend === 'none'
-        ? ['--allow-uninitialized', '.private/crystal-server']
-        : []),
-    ],
-    {
-      cwd: root,
-      stdio: 'inherit',
-    },
-  );
-  if (links.error) throw links.error;
-  if (links.status !== 0) throw new Error('Workspace links are not ready.');
+  ensureDevWorkspaceLinks(root, {
+    allowMissingServer:
+      backend === 'none' ||
+      (backend === 'hosted' && process.platform !== 'darwin'),
+  });
 
-  const stack = await resolveLauncherStack(
-    'native',
-    parseSlotArgument(process.argv.slice(2)),
-  );
+  const stack = await resolveLauncherStack('native', parseSlotArgument(args));
+  if (stopping) return;
   const stackEnv = devStackEnv(stack);
-  const configPath = resolve(root, 'apps/native/src-tauri/tauri.conf.json');
-  const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
-    identifier?: unknown;
-  };
-  if (typeof config.identifier !== 'string') {
-    throw new Error('Native Tauri config requires a bundle identifier.');
+  if (process.platform === 'darwin') {
+    const configPath = resolve(root, 'apps/native/src-tauri/tauri.conf.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      identifier?: unknown;
+    };
+    if (typeof config.identifier !== 'string') {
+      throw new Error('Native Tauri config requires a bundle identifier.');
+    }
+    nativeAppIdentifier = nativeDevIdentifier(stack, config.identifier);
   }
-  nativeAppIdentifier = nativeDevIdentifier(stack, config.identifier);
-  console.log(
-    backend === 'hosted'
-      ? `[native:dev:hosted] slot ${stack.slot} · API ${process.env.VITE_API_URL} · frontend :${stack.nativePort} · app "${stack.nativeAppName}". Ctrl+C stops this session.`
-      : backend === 'none'
-        ? `[native:dev] slot ${stack.slot} · no server, signed in to the dev account · frontend :${stack.nativePort} · app "${stack.nativeAppName}". Ctrl+C stops this session.`
-        : `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
-  );
 
-  if (process.argv.includes('--bench-workspaces'))
-    prepareBenchWorkspaces((message) =>
-      console.warn(`[native:dev] ${message}`),
+  if (backend === 'local') {
+    console.log(
+      `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
     );
+  } else {
+    const backendStatus = hosted
+      ? `API ${process.env.VITE_API_URL}`
+      : 'no server, signed in to the dev account';
+    console.log(
+      `[native:dev${hosted ? ':hosted' : ''}] slot ${stack.slot} · ${backendStatus} · frontend :${stack.nativePort} · app "${stack.nativeAppName}". Ctrl+C stops this session.`,
+    );
+  }
+
+  if (args.includes('--bench-workspaces')) {
+    const warn = (message: string) => console.warn(`[native:dev] ${message}`);
+    if (windows)
+      warn('Preparing benchmark workspaces is unavailable on Windows.');
+    else prepareBenchWorkspaces(warn);
+  }
 
   if (backend !== 'local') {
     // Neither mode starts a server: hosted talks to the hosted API, `none` to nobody.

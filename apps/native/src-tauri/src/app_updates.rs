@@ -1,9 +1,6 @@
-//! Automatic macOS updates belong to the application lifetime, not a webview.
+//! Signed desktop updates belong to the application lifetime, not a webview.
 use std::{
-    ffi::CString,
     fs,
-    os::unix::ffi::OsStrExt,
-    path::Path,
     sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -21,7 +18,17 @@ const READY_EVENT: &str = "crystal://app-update-ready";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Default)]
-pub struct UpdateState(Mutex<Option<Version>>);
+pub struct UpdateState(Mutex<Option<Ready>>);
+
+struct Ready {
+    version: Version,
+    // Installing NSIS exits the entire process. Keep a verified installer on
+    // disk until a restart is requested and the local writers have drained.
+    #[cfg(windows)]
+    installer: (tauri_plugin_updater::Update, tempfile::NamedTempFile),
+    #[cfg(windows)]
+    requested: bool,
+}
 
 #[derive(Clone, Copy)]
 enum CheckTrigger {
@@ -65,7 +72,7 @@ pub fn ready(app: &AppHandle) -> Option<String> {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .as_ref()
-        .map(ToString::to_string)
+        .map(|ready| ready.version.to_string())
 }
 
 /// Use the normal exit lifecycle so render and helper processes shut down before relaunch.
@@ -73,6 +80,31 @@ pub fn restart(app: &AppHandle) -> std::result::Result<(), String> {
     if ready(app).is_none() {
         return Err("No installed update is ready to restart".into());
     }
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        if crate::local_close::emit(app, crate::local_close::CloseKind::Update) {
+            return Ok(());
+        }
+        app.state::<std::sync::Arc<crate::local_library::commands::LibraryCommandState>>()
+            .assert_closed()
+            .map_err(|_| "Local files are still open")?;
+    }
+    restart_after_close(app)
+}
+
+pub(crate) fn restart_after_close(app: &AppHandle) -> std::result::Result<(), String> {
+    #[cfg(windows)]
+    {
+        let state = app.state::<UpdateState>();
+        let mut ready = state.0.lock().map_err(|_| "Update state unavailable")?;
+        ready
+            .as_mut()
+            .ok_or("Update no longer available")?
+            .requested = true;
+        drop(ready);
+        app.exit(0);
+    }
+    #[cfg(not(windows))]
     app.request_restart();
     Ok(())
 }
@@ -92,7 +124,58 @@ fn check_due(
         })
 }
 
-fn writable_installed_bundle(executable: &Path) -> bool {
+#[cfg(windows)]
+pub fn install_on_exit(app: &AppHandle) {
+    let Some(ready) = app
+        .state::<UpdateState>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+        .filter(|ready| ready.requested)
+    else {
+        return;
+    };
+    let (update, installer) = ready.installer;
+    // Tauri verifies the detached signature again at install time.
+    let result = fs::read(installer.path())
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| {
+            drop(installer);
+            update.install(bytes).map_err(|error| error.to_string())
+        });
+    if let Err(error) = result {
+        eprintln!("[crystal-native] signed update could not be installed: {error}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn writable_installed_bundle(_executable: &std::path::Path) -> bool {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+    if option_env!("CRYSTAL_SIGNED_UPDATES") != Some("1") {
+        return false;
+    }
+    #[cfg(windows)]
+    return bundle_type() == Some(BundleType::Nsis);
+    // Distribution packages are updated through their package manager.
+    #[cfg(target_os = "linux")]
+    return bundle_type() == Some(BundleType::AppImage)
+        && std::env::var_os("APPIMAGE")
+            .is_some_and(|path| std::path::Path::new(&path).parent().is_some_and(writable));
+}
+
+#[cfg(unix)]
+fn writable(parent: &std::path::Path) -> bool {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let Ok(path) = CString::new(parent.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // Never invoke an administrator prompt during a background update.
+    unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
+}
+
+#[cfg(target_os = "macos")]
+fn writable_installed_bundle(executable: &std::path::Path) -> bool {
     let Some(bundle) = executable
         .ancestors()
         .nth(3)
@@ -100,14 +183,7 @@ fn writable_installed_bundle(executable: &Path) -> bool {
     else {
         return false;
     };
-    let Some(parent) = bundle.parent() else {
-        return false;
-    };
-    let Ok(path) = CString::new(parent.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // Do not invoke the installer's administrator prompt during a background update.
-    unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
+    bundle.parent().is_some_and(writable)
 }
 
 pub fn start(app: &AppHandle) {
@@ -127,6 +203,7 @@ fn installed_or_ready(app: &AppHandle) -> Version {
     let ready = ready.0.lock().unwrap_or_else(|error| error.into_inner());
     ready
         .as_ref()
+        .map(|ready| &ready.version)
         .unwrap_or(&app.package_info().version)
         .clone()
 }
@@ -136,7 +213,7 @@ async fn run(app: &AppHandle) -> Result<()> {
         return Ok(());
     }
     // Share the updater's ring TLS provider, including when startup checking is throttled.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install();
     if let Err(error) = check_and_install(app, CheckTrigger::Startup).await {
         eprintln!("[crystal-native] startup update failed: {error}");
     }
@@ -256,42 +333,77 @@ async fn check_and_install(app: &AppHandle, trigger: CheckTrigger) -> Result<()>
             update.timeout = Some(Duration::from_secs(5 * 60));
             let version = Version::parse(&update.version)?;
             let bytes = update.download(|_, _| {}, || {}).await?;
-            // download() has verified the detached signature. Catalog metadata
-            // comes exclusively from these bytes, never the unsigned raw_json.
-            let expected_version = update.version.clone();
-            let bytes = std::sync::Arc::new(bytes);
-            let catalog_bytes = bytes.clone();
-            let catalog = tauri::async_runtime::spawn_blocking(move || {
-                crate::local_ai::provider_tools::update::catalog_from_verified_archive(
-                    &catalog_bytes,
-                    &expected_version,
-                )
-            })
-            .await;
-            match catalog {
-                Ok(Ok(catalog)) => {
-                    crate::local_ai::provider_tools::ProviderTools::prefetch_verified_update(
-                        app, catalog,
-                    )
+            let ready = prepare_update(app, update, bytes, version.clone()).await?;
+            {
+                let state = app.state::<UpdateState>();
+                let mut slot = state.0.lock().unwrap_or_else(|error| error.into_inner());
+                #[cfg(windows)]
+                if slot.as_ref().is_some_and(|ready| ready.requested) {
+                    return Ok(());
                 }
-                Ok(Err(error)) => {
-                    eprintln!("[crystal-native] optional provider update catalog skipped: {error}")
-                }
-                Err(error) => eprintln!(
-                    "[crystal-native] optional provider update catalog reader stopped: {error}"
-                ),
+                *slot = Some(ready);
             }
-            // Verification finishes before replacing the installed bundle; extraction is off the UI thread.
-            tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice()))
-                .await??;
-            *app.state::<UpdateState>()
-                .0
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()) = Some(version.clone());
             app.emit(READY_EVENT, version.to_string())?;
         }
     }
     Ok(())
+}
+
+// The updater verifies the signature on download and again on install.
+async fn prepare_update(
+    _app: &AppHandle,
+    update: tauri_plugin_updater::Update,
+    bytes: Vec<u8>,
+    version: Version,
+) -> Result<Ready> {
+    #[cfg(windows)]
+    let installer = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<_> {
+        use std::io::Write;
+        let mut file = tempfile::NamedTempFile::new()?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        Ok((update, file))
+    })
+    .await??;
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_os = "macos")]
+        let bytes = prefetch_providers(_app, bytes, update.version.clone()).await;
+        tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice())).await??;
+    }
+    Ok(Ready {
+        version,
+        #[cfg(windows)]
+        installer,
+        #[cfg(windows)]
+        requested: false,
+    })
+}
+
+#[cfg(target_os = "macos")]
+async fn prefetch_providers(
+    app: &AppHandle,
+    bytes: Vec<u8>,
+    expected_version: String,
+) -> std::sync::Arc<Vec<u8>> {
+    use crate::local_ai::provider_tools::{update::catalog_from_verified_archive, ProviderTools};
+    // Catalog metadata comes exclusively from signed bytes, never raw_json.
+    let bytes = std::sync::Arc::new(bytes);
+    let catalog_bytes = bytes.clone();
+    let catalog = tauri::async_runtime::spawn_blocking(move || {
+        catalog_from_verified_archive(&catalog_bytes, &expected_version)
+    })
+    .await;
+    match catalog {
+        Ok(Ok(catalog)) => ProviderTools::prefetch_verified_update(app, catalog),
+        Ok(Err(error)) => {
+            eprintln!("[crystal-native] optional provider update catalog skipped: {error}")
+        }
+        Err(error) => {
+            eprintln!("[crystal-native] optional provider update catalog reader stopped: {error}")
+        }
+    }
+    bytes
 }
 
 #[cfg(test)]

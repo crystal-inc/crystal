@@ -72,6 +72,10 @@ export interface BrowserHost {
   readonly externalBrowsers?: ExternalBrowserHost;
   /** Opens a full HTTP(S) address with the system browser; errors reject. */
   openExternal(url: string): Promise<void>;
+  /** Local privacy check before sending an address to the capture service. */
+  checkServerCaptureOrigin?(
+    origin: string,
+  ): Promise<'public' | 'private' | 'unknown'>;
   /**
    * Captures a fresh, hidden load of a page. Present when the host
    * can. Never rejects: every failure resolves `ok: false`, and `busy` when the host is

@@ -1,3 +1,4 @@
+import { openWorkspaceSocket } from './openWorkspaceSocket';
 import { isWorkspaceSchemaUpgradeOrigin } from '@repo/workspace/migrations';
 import {
   createReconnectBackoff,
@@ -423,15 +424,6 @@ type SeenUpdate = Readonly<{
   stateHash: string;
 }>;
 
-function defaultSocketFactory(
-  endpoint: string,
-  protocols: readonly string[],
-): WorkspaceRealtimeSocket {
-  return new WebSocket(endpoint, [
-    ...protocols,
-  ]) as unknown as WorkspaceRealtimeSocket;
-}
-
 // Statuses a repeated request may resolve (RFC 9110 §15, RFC 6585, RFC 8470).
 const TRANSIENT_REPLAY_HTTP_STATUSES: ReadonlySet<number> = new Set([
   408, 425, 429, 500, 502, 503, 504,
@@ -666,7 +658,7 @@ export function createWorkspaceRealtimeClient(
       'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
     );
   }
-  const createSocket = options.webSocketFactory ?? defaultSocketFactory;
+  const createSocket = options.webSocketFactory ?? openWorkspaceSocket;
   const defaultBackoff = options.scheduleReconnect
     ? null
     : (options.reconnectBackoff ?? createReconnectBackoff());

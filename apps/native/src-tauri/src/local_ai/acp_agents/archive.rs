@@ -4,11 +4,13 @@
 //! inside the root are created, every file with `create_new`, and nothing is ever written
 //! below a path component that is a link. The size and entry count are bounded.
 use super::plan::RelativeCmd;
-use crate::local_ai::downloads::disk::io_error;
+use crate::managed_downloads::disk::io_error;
 use std::fs;
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
+#[cfg(target_os = "macos")]
+use std::os::unix::fs::symlink;
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 const UNSAFE: &str = "LOCAL_AI_AGENT_ARCHIVE_UNSAFE";
@@ -37,6 +39,7 @@ pub struct Limits {
 }
 impl Limits {
     /// Installed size and entry count of a registry agent.
+    #[cfg(target_os = "macos")]
     pub const AGENT: Self = Self {
         max_bytes: 2 * 1024 * 1024 * 1024,
         max_entries: 20_000,
@@ -53,9 +56,12 @@ pub fn sniff(path: &Path) -> Result<Kind, String> {
     match head.as_slice() {
         [0x1f, 0x8b, ..] => Ok(Kind::TarGz),
         [b'P', b'K', 3, 4] => Ok(Kind::Zip),
-        [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe] | [b'#', b'!', ..] => {
+        [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe] if cfg!(target_os = "macos") => {
             Ok(Kind::Executable)
         }
+        [0x7f, b'E', b'L', b'F'] if cfg!(target_os = "linux") => Ok(Kind::Executable),
+        [b'M', b'Z', ..] if cfg!(windows) => Ok(Kind::Executable),
+        [b'#', b'!', ..] if cfg!(unix) => Ok(Kind::Executable),
         _ => Err(UNSUPPORTED.into()),
     }
 }
@@ -71,6 +77,8 @@ pub fn extract(
     fs::create_dir_all(root).map_err(io_error)?;
     let root = fs::canonicalize(root).map_err(io_error)?;
     let mut tree = Tree {
+        #[cfg(not(target_os = "macos"))]
+        target: cmd.as_path().to_owned(),
         root,
         limits,
         entries: 0,
@@ -93,6 +101,11 @@ pub fn extract(
 }
 
 struct Tree {
+    // The pinned desktop distributions contain exactly one known executable.
+    // Refuse alternate streams, Windows device names and side-loaded siblings
+    // before creating any entry, even inside staging.
+    #[cfg(not(target_os = "macos"))]
+    target: PathBuf,
     root: PathBuf,
     limits: Limits,
     entries: usize,
@@ -109,7 +122,9 @@ impl Tree {
 
     /// An entry name as a relative path of normal components. `.` parts are dropped.
     fn clean(name: &Path) -> Result<PathBuf, String> {
-        if name.as_os_str().len() > MAX_ENTRY_PATH || name.as_os_str().as_bytes().contains(&0) {
+        if name.as_os_str().len() > MAX_ENTRY_PATH
+            || name.as_os_str().as_encoded_bytes().contains(&0)
+        {
             return Err(UNSAFE.into());
         }
         let mut clean = PathBuf::new();
@@ -144,6 +159,10 @@ impl Tree {
     }
 
     fn directory(&mut self, relative: &Path) -> Result<(), String> {
+        #[cfg(not(target_os = "macos"))]
+        if !self.target.starts_with(relative) {
+            return Err(UNSAFE.into());
+        }
         self.directories(relative).map(|_| ())
     }
 
@@ -153,20 +172,28 @@ impl Tree {
         executable: bool,
         data: &mut impl Read,
     ) -> Result<(), String> {
+        #[cfg(not(target_os = "macos"))]
+        if self.target != relative {
+            return Err(UNSAFE.into());
+        }
         let name = relative.file_name().ok_or(UNSAFE)?;
         let parent = self.directories(relative.parent().unwrap_or(Path::new("")))?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
         let mode = if executable { 0o755 } else { 0o644 };
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .mode(mode)
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW).mode(mode);
+        #[cfg(windows)]
+        let _ = executable;
+        let mut file = options
             .open(parent.join(name))
             .map_err(|error| match error.kind() {
                 std::io::ErrorKind::AlreadyExists => UNSAFE.to_owned(),
                 _ => io_error(error),
             })?;
         // The process umask may have stripped bits from the creation mode.
+        #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(mode))
             .map_err(io_error)?;
         let remaining = self.limits.max_bytes - self.bytes;
@@ -181,6 +208,12 @@ impl Tree {
     /// A link is kept only when it is relative and can never lead out of the tree. Its target
     /// may climb with leading `..` parts but never after a name, so no chain of links can add
     /// up to an escape (`s -> .` then `t -> s/..`).
+    #[cfg(not(target_os = "macos"))]
+    fn link(&mut self, _: &Path, _: &Path) -> Result<(), String> {
+        Err(UNSAFE.into())
+    }
+
+    #[cfg(target_os = "macos")]
     fn link(&mut self, relative: &Path, target: &Path) -> Result<(), String> {
         let mut depth = relative.components().count().saturating_sub(1);
         let mut climbing = true;
@@ -198,7 +231,7 @@ impl Tree {
         }
         if !has_part
             || target.as_os_str().len() > MAX_ENTRY_PATH
-            || target.as_os_str().as_bytes().contains(&0)
+            || target.as_os_str().as_encoded_bytes().contains(&0)
         {
             return Err(UNSAFE.into());
         }
@@ -301,13 +334,17 @@ fn resolve_command(root: &Path, cmd: &RelativeCmd) -> Result<PathBuf, String> {
     if !metadata.is_file() {
         return Err(MISSING.into());
     }
+    #[cfg(unix)]
     if metadata.permissions().mode() & 0o111 == 0 {
         fs::set_permissions(&resolved, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
+    }
+    if !super::executable::runnable(&resolved) {
+        return Err(UNSUPPORTED.into());
     }
     Ok(resolved)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
     use flate2::{write::GzEncoder, Compression};

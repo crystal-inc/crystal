@@ -78,6 +78,7 @@ function AvailableImportFromWebButton({
     discardPending,
     another,
     triggerRef,
+    publicSitesOnly,
   } = useImportWebPageMutation(location, origin, onImported, disabled);
   const error = failure ? captureErrorMessage(failure) : null;
   // Closing abandons an import in flight: it never opens, and a capture that
@@ -120,7 +121,11 @@ function AvailableImportFromWebButton({
       {open ? (
         <DashboardDialog
           title='Import from website'
-          description='Turn any live page into an editable design.'
+          description={
+            publicSitesOnly
+              ? 'Crystal sends the URL to its servers. Use a public link without private information.'
+              : 'Turn any live page into an editable design.'
+          }
           onClose={handleClose}
         >
           <form
