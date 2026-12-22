@@ -17,7 +17,7 @@ path = "src/main.rs"
 [dependencies]
 # A document's raster images are PNG, JPEG, GIF or WebP (`webp`); `svg` comes
 # with every published WebP-enabled prebuilt. Only the browser draws through GL.
-skia-safe = { version = "0.158", features = ["textlayout", "svg", "webp"] }
+skia-safe = { version = "0.159", features = ["textlayout", "svg", "webp"] }
 # krilla PDF emitter (Task 5.3: src/export/pdf). Pure-Rust (tiny-skia-path /
 # subsetter / skrifa: NO Skia/C conflict). Pinned; default-features off so we
 # drop `simple-text` (rustybuzz) and keep only raster-images (the emitter draws
@@ -35,10 +35,10 @@ imagesize = "0.15.0"
 # Both draw through Skia's Ganesh backend (`gpu::DirectContext`): `gl` implies
 # it, `metal` does not since skia-safe 0.153 (Ganesh and Graphite split).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-skia-safe = { version = "0.158", features = ["gl"] }
+skia-safe = { version = "0.159", features = ["gl"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-skia-safe = { version = "0.158", features = ["ganesh", "metal"] }
+skia-safe = { version = "0.159", features = ["ganesh", "metal"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 ash = { version = "0.38", optional = true }
@@ -111,7 +111,7 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, optional = tr
 # creation moved to src/platform/metal.rs (real deps above); these stay
 # example-local dev-dependencies.
 # Versions/features mirror the upstream skia-safe metal-window example's
-# dev-dependencies (skia-safe-0.158.0/Cargo.toml).
+# dev-dependencies (skia-safe-0.159.0/Cargo.toml).
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 winit = "0.30.2"
 raw-window-handle = "0.6.0"

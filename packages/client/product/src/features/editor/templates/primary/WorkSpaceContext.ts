@@ -51,7 +51,10 @@ export interface WorkSpaceSessionItem {
   readonly paused: boolean;
 }
 
-/** The document's single unsent composer has no server session yet. */
+/**
+ * The document's single unsent composer, listed in the history while it is the chat shown:
+ * it has no server session until its first message is sent.
+ */
 interface DraftChat {
   readonly id: null;
   readonly pendingSessionId?: string;
@@ -144,6 +147,14 @@ const ACTIVE_STATUSES = new Set(['queued', 'running']);
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 
 const NEW_CHAT: WorkSpaceView = { kind: 'new-chat', modelId: null };
+
+/**
+ * Leaving the unsent chat for another drops it from the history; one already sending its
+ * first message stays until its session takes its place.
+ */
+function withoutUnsentDraft(draft: DraftChat | null): DraftChat | null {
+  return draft?.pendingSessionId ? draft : null;
+}
 
 /** A document's presentation as this device last left it. */
 function restoredPresentation(
@@ -293,14 +304,20 @@ export function useWorkSpaceValue({
       },
       newChat(modelId = null) {
         if (!service) return;
-        setDraftChat({
-          id: null,
-          modelId,
-          title: AGENT_SESSION_UNTITLED,
-          createdAt: new Date().toISOString(),
-          running: false,
-        });
-        setView({ kind: 'new-chat', modelId });
+        // One unsent chat at a time: asking for another goes back to it. A draft already
+        // sending its first message is a chat of its own, so a new one replaces it here.
+        const draft =
+          draftChat && !draftChat.pendingSessionId
+            ? draftChat
+            : {
+                id: null,
+                modelId,
+                title: AGENT_SESSION_UNTITLED,
+                createdAt: new Date().toISOString(),
+                running: false as const,
+              };
+        setDraftChat(draft);
+        setView({ kind: 'new-chat', modelId: draft.modelId });
       },
       selectSession(sessionId) {
         if (sessionId === null) {
@@ -309,6 +326,7 @@ export function useWorkSpaceValue({
           return;
         }
         if (!sessions.some((session) => session.id === sessionId)) return;
+        setDraftChat(withoutUnsentDraft);
         setView({ kind: 'chat', sessionId });
       },
       linkDraftSession(sessionId) {
@@ -331,6 +349,7 @@ export function useWorkSpaceValue({
       },
       showSession(sessionId) {
         if (!service) return;
+        setDraftChat(withoutUnsentDraft);
         setView({ kind: 'chat', sessionId });
       },
       startChat(content, modelId, onSettled, options) {

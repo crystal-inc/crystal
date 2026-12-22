@@ -96,7 +96,7 @@ export function InviteConfirmation({ email }: { email: string }) {
             )}
           </div>
         </div>
-        <CrystalMark className={styles.mark} solid />
+        <CrystalMark className={styles.mark} />
         <div>
           <h1
             aria-describedby='invite-confirmation-email'

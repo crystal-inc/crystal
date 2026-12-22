@@ -22,7 +22,7 @@ export function LandingFormScreen({
     >
       <section className={styles.accessBrand} aria-label='Crystal'>
         <LocaleLink href='/' aria-label={copy.home} className={styles.brand}>
-          <CrystalMark solid className={styles.brandMark} />
+          <CrystalMark shaded className={styles.brandMark} />
         </LocaleLink>
       </section>
       <section className={styles.content} aria-label={label}>
