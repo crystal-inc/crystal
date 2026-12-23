@@ -1,5 +1,5 @@
 Name: FreeType
-Version: 2.15.0, bundled in the Skia WebAssembly binaries of skia-bindings 0.158.0
+Version: 2.15.0, bundled in the Skia WebAssembly binaries of skia-bindings 0.159.0
 License: FTL
 Source: https://freetype.org
 
