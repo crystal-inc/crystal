@@ -304,11 +304,12 @@ export function useWorkSpaceValue({
       },
       newChat(modelId = null) {
         if (!service) return;
-        // One unsent chat at a time: asking for another goes back to it. A draft already
-        // sending its first message is a chat of its own, so a new one replaces it here.
-        const draft =
+        // One unsent chat at a time: asking for another goes back to it, on the model asked
+        // for if any. A draft already sending its first message is a chat of its own, so a
+        // new one replaces it here.
+        const draft: DraftChat =
           draftChat && !draftChat.pendingSessionId
-            ? draftChat
+            ? { ...draftChat, modelId: modelId ?? draftChat.modelId }
             : {
                 id: null,
                 modelId,

@@ -84,7 +84,7 @@ function value(): AgentChatContextValue {
       modelCatalogStatus: 'ready',
       selectedModelId: '',
       modelNeedsAction: false,
-      modelLocked: false,
+      busy: false,
       running: false,
       sending: false,
       draft: '',
@@ -327,6 +327,50 @@ describe('AgentChat compounds', () => {
     await userEvent.click(picker);
     expect(screen.getByRole('listbox')).toBeTruthy();
   });
+
+  it.each([
+    ['works', { running: true }],
+    ['sends a message', { sending: true }],
+    ['is paused and stopping', { paused: true }],
+  ] as const)(
+    'keeps the model picker open while the agent %s, for the next message',
+    async (_, busyState) => {
+      const chat = value();
+      const model = (id: string, displayName: string) => ({
+        id,
+        displayName,
+        executionLocation: 'crystal' as const,
+        availability: 'available' as const,
+        vision: true,
+      });
+      render(
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              ...busyState,
+              busy: true,
+              models: [
+                model('crystal:flash', 'Flash'),
+                model('crystal:pro', 'Pro'),
+              ],
+              selectedModelId: 'crystal:flash',
+            },
+          }}
+        >
+          <AgentChat.Composer />
+        </AgentChat.Provider>,
+      );
+      const picker = screen.getByRole('combobox', { name: 'AI model' });
+      expect(picker.getAttribute('aria-disabled')).toBeNull();
+      await userEvent.click(picker);
+      await userEvent.click(screen.getByRole('option', { name: 'Pro' }));
+      expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(
+        'crystal:pro',
+      );
+    },
+  );
 
   it('keeps send enabled when the selected model needs nothing', () => {
     const chat = value();

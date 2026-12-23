@@ -23,6 +23,7 @@ export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
 export * from './agent/contract';
+export * from './agent/message-delivery';
 export * from './agent/hosted-document';
 export * from './agent/context-compaction';
 export * from './agent/device-recovery';
