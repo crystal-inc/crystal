@@ -1,7 +1,7 @@
-diff --git a/dist/chunk-JNB32WES.cjs b/dist/chunk-JNB32WES.cjs
-index 5e0559c24e57ab1373b25f7f15d7204a31662948..e44a9b16ac24b16bcafa13b20dae6cd5270a8a04 100644
---- a/dist/chunk-JNB32WES.cjs
-+++ b/dist/chunk-JNB32WES.cjs
+diff --git a/dist/chunk-KNXQDDAK.cjs b/dist/chunk-KNXQDDAK.cjs
+index fac4f927fcd53aebc8f2bbfdbd9be4944adaf478..f69d2e3670b73040324cccd9e03932506a4a2c5a 100644
+--- a/dist/chunk-KNXQDDAK.cjs
++++ b/dist/chunk-KNXQDDAK.cjs
 @@ -16831,8 +16831,10 @@ function XlsxGrid({
      if (clientX < scrollerRect.left || clientX > scrollerRect.right || clientY < scrollerRect.top || clientY > scrollerRect.bottom) {
        return null;
@@ -37,10 +37,10 @@ index 5e0559c24e57ab1373b25f7f15d7204a31662948..e44a9b16ac24b16bcafa13b20dae6cd5
        originContentX: (_nullishCoalesce(colPrefixSums[colIndex], () => ( 0))) + clampContentOffset(localX - displayRowHeaderWidth - (_nullishCoalesce(colPrefixSums[colIndex], () => ( 0))), displayWidth),
        originContentY: (_nullishCoalesce(rowPrefixSums[rowIndex], () => ( 0))) + clampContentOffset(localY - displayHeaderHeight - (_nullishCoalesce(rowPrefixSums[rowIndex], () => ( 0))), displayHeight)
      };
-diff --git a/dist/chunk-MG5AIJQS.js b/dist/chunk-MG5AIJQS.js
-index 5494835f889efba882d9404c038e047036fac7f9..3e5b4d4a5286d8d05a11133b6925778a7eee634f 100644
---- a/dist/chunk-MG5AIJQS.js
-+++ b/dist/chunk-MG5AIJQS.js
+diff --git a/dist/chunk-RPQFMPJP.js b/dist/chunk-RPQFMPJP.js
+index b3ee33f8919e46a566ab4056a8acda1f22c799d7..f86fd45de93ff9c88a493341a1d7aa8f249d9cb7 100644
+--- a/dist/chunk-RPQFMPJP.js
++++ b/dist/chunk-RPQFMPJP.js
 @@ -16828,8 +16828,10 @@ function XlsxGrid({
      if (clientX < scrollerRect.left || clientX > scrollerRect.right || clientY < scrollerRect.top || clientY > scrollerRect.bottom) {
        return null;
