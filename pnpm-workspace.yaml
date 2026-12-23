@@ -147,8 +147,8 @@ overrides:
 # Each patch is keyed to one exact version. allowUnusedPatches keeps an install
 # (and a Dependabot bump) working when the patched package moves to another
 # version: pnpm then only warns and installs it unpatched. `pnpm verify:patches`
-# (part of `pnpm lint`) fails until the patch is remade for the new version or
-# dropped.
+# (run by CI on every pull request and by `pnpm lint`) fails until the patch is
+# remade for the new version or dropped.
 allowUnusedPatches: true
 
 patchedDependencies:
