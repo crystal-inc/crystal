@@ -32,7 +32,7 @@ function conversationValue(
       modelCatalogStatus: 'ready',
       selectedModelId: '',
       modelNeedsAction: false,
-      modelLocked: false,
+      busy: false,
       running: false,
       sending: false,
       draft: '',

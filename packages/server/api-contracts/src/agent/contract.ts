@@ -243,6 +243,11 @@ export const AgentSessionSummarySchema = z
         canPauseTurn: z.literal(true).optional(),
         /** The server takes `sendNow` and `delivery: 'now'` for this session; absent on older servers. */
         canSendNow: z.literal(true).optional(),
+        /**
+         * The server holds `delivery: 'queue'` messages behind the running turn; absent on older
+         * servers, whose clients hold such a message themselves until the turn ends.
+         */
+        canQueue: z.literal(true).optional(),
       })
       .strict(),
     title: z.string().max(80).nullable(),
@@ -293,8 +298,12 @@ export const AgentSendMessageInputSchema = z
      * `now`: a message that steers a running turn is delivered as soon as the agent can take
      * it in (Send now), not at its next boundary. Send only to a session whose summary has
      * `model.canSendNow`: older servers refuse the field.
+     *
+     * `queue`: a message sent while a turn runs waits for that turn to end and starts the next
+     * one, on its own `model` if it names one (`agentMessageDelivery`). With no running turn it
+     * starts one at once. Send only to a session whose summary has `model.canQueue`.
      */
-    delivery: z.literal('now').optional(),
+    delivery: z.enum(['now', 'queue']).optional(),
   })
   .strict();
 export type AgentSendMessageInput = z.input<typeof AgentSendMessageInputSchema>;

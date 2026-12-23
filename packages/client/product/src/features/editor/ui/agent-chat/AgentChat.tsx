@@ -1138,7 +1138,6 @@ function Composer() {
   } | null>(null);
   const sessionModelId = meta.sessionModelId ?? state.selectedModelId;
   const modelChange =
-    !state.modelLocked &&
     pendingModel?.sessionId === meta.sessionId &&
     pendingModel.from === sessionModelId &&
     pendingModel.previousSelection === state.selectedModelId
@@ -1206,15 +1205,13 @@ function Composer() {
         onSendNow={actions.sendNow}
         action={state.paused ? 'resume' : state.running ? 'stop' : 'send'}
         onStop={actions.stop}
-        onResume={
-          state.sending || state.modelLocked ? undefined : actions.resume
-        }
+        onResume={state.sending || state.busy ? undefined : actions.resume}
         cancelOnDoubleEscape={state.running}
         submitDisabled={
           state.sending ||
           state.selectedModelId === '' ||
           state.modelNeedsAction ||
-          (state.paused && state.modelLocked)
+          (state.paused && state.busy)
         }
         attachments={state.attachments}
         attachmentActions={
@@ -1257,7 +1254,6 @@ function Composer() {
             allowedModelIds={state.allowedModelIds}
             diagnostics={state.diagnostics}
             status={state.modelCatalogStatus}
-            disabled={state.modelLocked}
           />
         }
         surface='chat'

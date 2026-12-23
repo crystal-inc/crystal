@@ -879,15 +879,11 @@ describe('useAgentChatCore', () => {
       attachmentIds: [],
     });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
-    expect(h.result.current.state.modelLocked).toBe(true);
-    act(() => h.result.current.actions.selectModel(next.id));
-    expect(h.result.current.state.selectedModelId).toBe(current.id);
 
     act(() => h.result.current.actions.stop());
     expect(pauseTurn).toHaveBeenCalledWith('t-original');
     h.fake.emit('s-existing', 't-original', { kind: 'turn.paused' });
     await waitFor(() => expect(h.result.current.state.paused).toBe(true));
-    expect(h.result.current.state.modelLocked).toBe(false);
     act(() => h.result.current.actions.selectModel(next.id));
     expect(h.result.current.state.selectedModelId).toBe(next.id);
     expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
@@ -1133,6 +1129,129 @@ describe('useAgentChatCore', () => {
         model: nextModel,
       }),
     );
+    h.fake.service.dispose();
+  });
+
+  it('takes a model picked while the agent works and switches to it on the next message after the turn', async () => {
+    const nextModel = {
+      ...SCRIPTED_MODEL,
+      id: 'other-model',
+      displayName: 'Other',
+    };
+    const h = setup(
+      { sessionId: 's1' },
+      [session('s1')],
+      [SCRIPTED_MODEL, nextModel],
+    );
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(2));
+    h.fake.emit('s1', 't-running', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Make a dashboard',
+      attachmentIds: [],
+    });
+    h.fake.emit('s1', 't-running', { kind: 'turn.started', ordinal: 1 });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+
+    act(() => h.result.current.actions.selectModel(nextModel.id));
+    expect(h.result.current.state.selectedModelId).toBe(nextModel.id);
+    expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
+    // A message sent now steers the running turn, which keeps its model.
+    vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(async () => ({
+      turnId: 't-running',
+    }));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Make it darker')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ model: expect.anything() }),
+    );
+    expect(h.result.current.state.selectedModelId).toBe(nextModel.id);
+
+    h.fake.emit('s1', 't-running', { kind: 'turn.completed' });
+    await waitFor(() => expect(h.result.current.state.running).toBe(false));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Now a footer')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: 's1', model: nextModel }),
+    );
+    h.fake.service.dispose();
+  });
+
+  it('queues a switch to another agent with its model while the turn runs', async () => {
+    const codex = {
+      ...SCRIPTED_MODEL,
+      id: 'device:codex-cli:gpt-6.1-sol',
+      executionLocation: 'device' as const,
+    };
+    const claude = {
+      ...codex,
+      id: 'device:claude-code-cli:sonnet',
+      displayName: 'Claude Sonnet',
+    };
+    const h = setup(
+      { sessionId: 's1' },
+      [
+        {
+          ...session('s1'),
+          model: { id: codex.id, executionLocation: 'device' },
+        },
+      ],
+      [codex, claude],
+    );
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(2));
+    h.fake.emit('s1', 't-running', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Make a dashboard',
+      attachmentIds: [],
+    });
+    h.fake.emit('s1', 't-running', { kind: 'turn.started', ordinal: 1 });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+
+    act(() => h.result.current.actions.selectModel(claude.id));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Over to Claude')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        model: claude,
+        delivery: 'queue',
+      }),
+    );
+    h.fake.service.dispose();
+  });
+
+  it('stops the live turn, not the switch waiting behind it', async () => {
+    const h = setup({ sessionId: 's1' }, [session('s1')]);
+    const cancelOutgoing = vi.fn();
+    const waiting = {
+      localId: 'l1',
+      text: 'Over to Claude',
+      attachmentCount: 0,
+      baselineCount: 0,
+      startsTurn: true,
+    };
+    Object.assign(h.fake.service, {
+      getOutgoing: () => waiting,
+      cancelOutgoing,
+    });
+    h.fake.emit('s1', 't-running', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Make a dashboard',
+      attachmentIds: [],
+    });
+    h.fake.emit('s1', 't-running', { kind: 'turn.started', ordinal: 1 });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+
+    act(() => h.result.current.actions.stop());
+    expect(h.fake.service.cancelTurn).toHaveBeenCalledExactlyOnceWith(
+      't-running',
+    );
+    expect(cancelOutgoing).not.toHaveBeenCalled();
     h.fake.service.dispose();
   });
 

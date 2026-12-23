@@ -375,14 +375,65 @@ function DraftSender() {
     onNewChat: workSpace.newChat,
   });
   return (
-    <button
-      type='button'
-      onClick={() => void chat.actions.send('Build a pricing page')}
-    >
-      Send first message
-    </button>
+    <>
+      <output aria-label='Draft model'>{chat.state.selectedModelId}</output>
+      <button
+        type='button'
+        onClick={() => chat.actions.selectModel(OTHER_MODEL.id)}
+      >
+        Pick other model
+      </button>
+      <button
+        type='button'
+        onClick={() => void chat.actions.send('Build a pricing page')}
+      >
+        Send first message
+      </button>
+    </>
   );
 }
+
+const OTHER_MODEL = {
+  ...SCRIPTED_MODEL,
+  id: 'other-model',
+  displayName: 'Other',
+};
+
+it('picks a model in the unsent chat a second new chat returned to, and sends with it', async () => {
+  const fake = createFakeAgentSessionService({
+    models: [SCRIPTED_MODEL, OTHER_MODEL],
+  });
+  const { user } = await renderWithProductData(
+    <WorkSpaceHarness>
+      <WorkSpaceProbe />
+      <DraftDeliveryProbe />
+    </WorkSpaceHarness>,
+    { agentService: fake.service },
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Can create chat' }).textContent,
+    ).toBe('true'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Probe new chat' }));
+  await user.click(screen.getByRole('button', { name: 'Probe new chat' }));
+  const model = () =>
+    screen.getByRole('status', { name: 'Draft model' }).textContent;
+  await waitFor(() => expect(model()).toBe(SCRIPTED_MODEL.id));
+  await user.click(screen.getByRole('button', { name: 'Pick other model' }));
+  expect(model()).toBe(OTHER_MODEL.id);
+  // Asking for a new chat again returns to it on the model just picked.
+  await user.click(screen.getByRole('button', { name: 'Probe new chat' }));
+  expect(model()).toBe(OTHER_MODEL.id);
+  await user.click(screen.getByRole('button', { name: 'Send first message' }));
+  await waitFor(() =>
+    expect(fake.service.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: expect.objectContaining({ id: OTHER_MODEL.id }),
+      }),
+    ),
+  );
+});
 
 describe('first-message publication ownership', () => {
   it('opens the submitted session while its draft still owns the panel', async () => {

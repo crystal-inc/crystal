@@ -53,7 +53,7 @@ function fixture() {
       modelCatalogStatus: 'ready',
       selectedModelId: '',
       modelNeedsAction: false,
-      modelLocked: false,
+      busy: false,
       running: true,
       sending: false,
       draft: '',
