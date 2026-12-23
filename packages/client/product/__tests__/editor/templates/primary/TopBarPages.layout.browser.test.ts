@@ -93,7 +93,7 @@ it('keeps the tabs as wide as their names through agent activity, and scrolls th
 
     flushSync(() => {
       doc.addPage('Another page');
-      doc.addPage('A page with a longer name');
+      doc.addPage('A longer page name');
     });
     await expect.poll(() => tabs().length).toBe(3);
     // Each as wide as its own name, whatever the others are called.
@@ -122,7 +122,7 @@ it('keeps the tabs as wide as their names through agent activity, and scrolls th
     await page.elementLocator(tabs()[2]!).hover();
     const options = () =>
       strip
-        .querySelector('[aria-label="A page with a longer name options"]')!
+        .querySelector('[aria-label="A longer page name options"]')!
         .getBoundingClientRect();
     expect(boxes()).toEqual(resting);
     await page.elementLocator(tabs()[2]!).click();

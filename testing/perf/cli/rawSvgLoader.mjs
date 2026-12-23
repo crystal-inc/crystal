@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { URL } from 'node:url';
 
-// The real editor imports assets through Vite. Model its cursor text and bundled
-// font URLs when the headless perf runner loads that same editor through Node.
+// The real editor imports assets through Vite. Model its cursor text, bundled
+// font URLs and stylesheets when the headless perf runner loads that same editor
+// through Node.
 const PRODUCTION_ENV = '({DEV:false,PROD:true,MODE:"production"})';
 
 registerHooks({
@@ -33,6 +34,11 @@ registerHooks({
         source: `export default ${JSON.stringify(fontUrl)};`,
         shortCircuit: true,
       };
+    }
+
+    // A stylesheet is imported for its effect on the page, and there is none here.
+    if (url.startsWith('file:') && url.endsWith('.css')) {
+      return { format: 'module', source: 'export {};', shortCircuit: true };
     }
 
     const loaded = nextLoad(url, context);
