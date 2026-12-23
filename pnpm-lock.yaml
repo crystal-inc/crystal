@@ -383,7 +383,6 @@ pnpmfileChecksum: sha256-iyot+kBKAvbNa0v/dM6cWL0tsKCi/gDtjl9sCJW0t10=
 
 patchedDependencies:
   '@extend-ai/react-docx@0.15.5': 3720b495ab46506225f99cf75a1568a57e431fdb415c46e7e8eced834fddc2be
-  '@extend-ai/react-xlsx@0.26.0': 4c70252747223180be4a5e9523ac122334a5ae1aac57c92685b071655bbdc5a4
   wawoff2@2.0.1: 48f287c566ae18707c317ddac4d46f9d8122623a34890f62c7e5970f1daef94f
   yjs@13.6.33: d2651cf8f6639c4d005b7e2e4f09132495a9c2ce9d1c9f935badd815ef18c292
 
@@ -1069,11 +1068,11 @@ importers:
         specifier: 0.15.5
         version: 0.15.5(patch_hash=3720b495ab46506225f99cf75a1568a57e431fdb415c46e7e8eced834fddc2be)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-pptx':
-        specifier: 0.6.5
-        version: 0.6.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.0
+        version: 0.7.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-xlsx':
-        specifier: 0.26.0
-        version: 0.26.0(patch_hash=4c70252747223180be4a5e9523ac122334a5ae1aac57c92685b071655bbdc5a4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.26.1
+        version: 0.26.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@orpc/client':
         specifier: catalog:orpc
         version: 1.17.3
@@ -3093,14 +3092,19 @@ packages:
       react-dom:
         optional: true
 
-  '@extend-ai/react-pptx@0.6.5':
-    resolution: {integrity: sha512-vEc+a4L7/yb1NfBtNi82hMoRajFZ5h67S6gznGOqzTQ23uIwjkmBTEpkq2qCZ27yvxVo1/gVU0FRGXlefFlk+A==}
+  '@extend-ai/react-pptx@0.7.0':
+    resolution: {integrity: sha512-QXzaTl4nmpGIfMQYC3itxPUgCoRlywQvi6BkvOAWKlCYIeXnnXV6OqwPAnafhHjDKeoh5uoJmOSHaIKySHx6yQ==}
     peerDependencies:
       react: '>=18.2 <20'
       react-dom: '>=18.2 <20'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
 
-  '@extend-ai/react-xlsx@0.26.0':
-    resolution: {integrity: sha512-kExlHtro1OedWeFVaxfqn4TOGCgCZqtxTIF+2qfjEWeTWC//S67n53kE7gMdFAr8KzLPk3G1aSUzYfI5cA7Srg==}
+  '@extend-ai/react-xlsx@0.26.1':
+    resolution: {integrity: sha512-FNhZvx2V6923/4SYQgCQ4vNqqMahFIRvrNZlDHcCalpSeuDgikpXB2GHMOm5iQr5ugfYUwzJrNKsPJs3rNydLg==}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
@@ -11455,12 +11459,12 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@extend-ai/react-pptx@0.6.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
+  '@extend-ai/react-pptx@0.7.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    optionalDependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@extend-ai/react-xlsx@0.26.0(patch_hash=4c70252747223180be4a5e9523ac122334a5ae1aac57c92685b071655bbdc5a4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-xlsx@0.26.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       csstype: 3.2.3
       fflate: 0.8.4
