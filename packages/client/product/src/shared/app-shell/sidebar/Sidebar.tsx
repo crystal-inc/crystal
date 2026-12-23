@@ -18,9 +18,12 @@ import type { SidebarPanel } from './useSidebarPanel';
 const COLUMN_INSET =
   'pr-[calc(6px*var(--panel-reveal))] pl-[calc(6px+6px*var(--panel-reveal))]';
 
+/** The band of a sidebar's `head`, under the titlebar. */
+const HEAD_HEIGHT = 58;
+
 /**
  * The navigation of a window, on the shell left of its container and as tall as
- * the window: the `lead` rows, a list that scrolls (`children`), and at its
+ * the window: its `head`, in a band that ends in a line up to the container, the `lead` rows, a list that scrolls (`children`), and at its
  * foot the account, with what folds the sidebar, where it folds, at the end of
  * its row. Folded, it is the same column down to its icons, without the list.
  */
@@ -29,6 +32,7 @@ export function Sidebar({
   label,
   resizeLabel,
   sidebar: { open, setOpen, panel, reveal },
+  head,
   lead,
   account,
   children,
@@ -37,8 +41,10 @@ export function Sidebar({
   label: string;
   resizeLabel: string;
   sidebar: SidebarPanel;
+  /** Whose window it is, where the account heads the sidebar. */
+  head?: ReactNode;
   lead: ReactNode;
-  /** Its foot, where the account does not lead the sidebar (`lead`). */
+  /** Its foot, where the account does not head the sidebar (`head`). */
   account?: ReactNode;
   children?: ReactNode;
 }) {
@@ -58,6 +64,14 @@ export function Sidebar({
           className='pointer-events-none absolute inset-x-0 bottom-0'
           style={{ top: APP_SHELL_BAR_HEIGHT }}
         >
+          {head ? (
+            // As thin as the container's edge, which it runs into over the gutter between them.
+            <div
+              aria-hidden='true'
+              className='absolute left-0 z-10 border-t-[0.5px] border-foreground/10'
+              style={{ top: HEAD_HEIGHT, right: -WORK_SURFACE_GUTTER }}
+            />
+          ) : null}
           <Panel.Provider {...panel}>
             <Panel.ResizeHandle
               label={resizeLabel}
@@ -77,10 +91,20 @@ export function Sidebar({
             style={{ height: APP_SHELL_BAR_HEIGHT }}
             data-tauri-drag-region
           />
+          {head ? (
+            <div
+              className={cn('flex shrink-0 items-center', COLUMN_INSET)}
+              style={{ height: HEAD_HEIGHT }}
+            >
+              {head}
+            </div>
+          ) : null}
           <div
             className={cn(
-              // The first row is level with the title rows of the container beside it.
-              'shrink-0 pt-[5px]',
+              // The first row is level with the title rows of the container beside it, or 12px
+              // under the head's line.
+              'shrink-0',
+              head ? 'pt-3' : 'pt-[5px]',
               SIDEBAR_LIST_CLASS_NAME,
               COLUMN_INSET,
             )}

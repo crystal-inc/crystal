@@ -18,7 +18,7 @@ export function SidebarNotice({
       role={role}
       className={cn(
         'text-caption text-foreground-muted',
-        inSidebar && 'px-2 py-1',
+        inSidebar && 'px-[var(--sidebar-row-inset)] py-1',
         className,
       )}
     >

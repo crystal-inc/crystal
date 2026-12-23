@@ -643,6 +643,14 @@
   --editor-list-label: #a6a6a6;
   --editor-list-control: #efefef;
   --editor-list-hover: #f4f4f4;
+  /* A sidebar's row: its height, what it keeps to its ends and between its icon
+     and its text, the text's weight and colour, and the icon's (the text's own). */
+  --sidebar-row-height: 30px;
+  --sidebar-row-inset: 8px;
+  --sidebar-row-gap: 8px;
+  --sidebar-row-weight: 400;
+  --sidebar-row-text: var(--editor-list-text);
+  --sidebar-row-icon: currentColor;
   --editor-preview-bg: #f8f8f8;
   --app-inverted-bg: #1f1f1f;
   --app-inverted-foreground: #ffffff;
@@ -1087,6 +1095,17 @@
   --notice-surface: var(--dashboard-well);
   --notice-surface-hover: var(--dashboard-control);
   --app-surface-bg: var(--dashboard-raised);
+}
+
+/* The dashboard's window lists places, not files and chats: taller rows, their names dark and a
+   step heavier, their icons quiet. */
+.dashboard-window {
+  --sidebar-row-height: 34px;
+  --sidebar-row-inset: 12px;
+  --sidebar-row-gap: 12px;
+  --sidebar-row-weight: 500;
+  --sidebar-row-text: var(--editor-list-emphasis);
+  --sidebar-row-icon: var(--app-label-muted);
 }
 
 .dark .dashboard-surface {

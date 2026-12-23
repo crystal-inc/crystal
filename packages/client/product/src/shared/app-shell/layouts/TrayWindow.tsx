@@ -6,7 +6,7 @@ import { WORK_SURFACE_GUTTER } from '../metrics';
  * The window of the dashboard and Settings, in the editor's frame: the sidebar and the page's bar
  * (`bar`, a `WindowBar`) on the shell, the page in the container beside them. The container and
  * the sidebar stand where the editor has them, so opening a file moves neither. Colours come from
- * the `.dashboard-surface` scope this frame opens.
+ * the `.dashboard-surface` scope this frame opens, its rows' measures from `.dashboard-window`.
  */
 export function TrayWindow({
   label,
@@ -22,7 +22,7 @@ export function TrayWindow({
   return (
     <AppShell.Frame
       aria-label={label}
-      className='dashboard-surface bg-app-shell'
+      className='dashboard-surface dashboard-window bg-app-shell'
     >
       <AppShell.Main
         aria-label={label}

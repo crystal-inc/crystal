@@ -8,15 +8,7 @@ import { useState } from 'react';
 import { matchesShortcut } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { isApplePlatform } from '@/shared/utils/keyboard';
-import {
-  Clock,
-  Cloud,
-  File,
-  Folder,
-  Group,
-  Home,
-  Search,
-} from '@repo/ui-kit/icons';
+import { Cloud, File, Folder, Group, Home, Search } from '@repo/ui-kit/icons';
 import { type TeamId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { type DashboardRoute } from '@/navigation/routes';
@@ -37,6 +29,7 @@ import {
   SIDEBAR_QUIET_TEXT_CLASS_NAME,
   SIDEBAR_FIELD_CLASS_NAME,
   SIDEBAR_ROW_CLASS_NAME,
+  SIDEBAR_ROW_ICON_CLASS_NAME,
   SIDEBAR_TRAILING_TEXT_CLASS_NAME,
 } from '@/shared/app-shell/sidebar/rowStyles';
 import { Sidebar } from '@/shared/app-shell/sidebar/Sidebar';
@@ -49,6 +42,7 @@ import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { DashboardSearch } from './DashboardSearch';
 import { NewWorkspaceButton } from './NewWorkspaceButton';
+import { SidebarRecents } from './SidebarRecents';
 import { useProjectRoute } from '../projects/queries/useProjectRoute';
 
 /**
@@ -81,15 +75,9 @@ export function DashboardSidebar({
       label='Dashboard navigation'
       resizeLabel='Resize sidebar'
       sidebar={sidebar}
+      head={<AccountMenu appearance='head' />}
       lead={
-        // One step of 16px (with the lead's own 5px and the rows' 6px) over the account, under it
-        // and under the line, so the account stands in the middle of its band.
-        <div className='flex min-w-0 flex-col gap-1.5 pt-[11px]'>
-          <AccountMenu appearance='head' />
-          <div
-            aria-hidden='true'
-            className='my-2.5 h-px shrink-0 bg-foreground/10'
-          />
+        <div className='flex min-w-0 flex-col gap-1.5'>
           <SearchRow />
           <NewWorkspaceButton route={route} appearance='sidebar' />
         </div>
@@ -103,11 +91,9 @@ export function DashboardSidebar({
           active={current && route.screen === 'dashboard'}
           onClick={() => navigate({ screen: 'dashboard' })}
         />
-        <SidebarRow
-          icon={Clock}
-          label='Recents'
+        <SidebarRecents
           active={current && route.screen === 'recents'}
-          onClick={() => navigate({ screen: 'recents' })}
+          cloud={cloud}
         />
         <SidebarRow
           icon={File}
@@ -331,7 +317,12 @@ function ProjectRows({
           </button>
         </SidebarNotice>
       ) : visible.length === 0 ? (
-        <p className={cn('px-2', SIDEBAR_QUIET_TEXT_CLASS_NAME)}>
+        <p
+          className={cn(
+            'px-[var(--sidebar-row-inset)] py-[7px]',
+            SIDEBAR_QUIET_TEXT_CLASS_NAME,
+          )}
+        >
           No projects yet
         </p>
       ) : null}
@@ -354,7 +345,7 @@ function ProjectRows({
               aria-hidden='true'
               size={16}
               strokeWidth={1.5}
-              className='shrink-0'
+              className={SIDEBAR_ROW_ICON_CLASS_NAME}
             />
             <OverflowFadeText
               title={project.name}

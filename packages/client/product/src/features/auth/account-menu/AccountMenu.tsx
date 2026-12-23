@@ -40,10 +40,7 @@ const MENU_TRIGGER_CLASS =
   'flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 /** Taller than the rows it stands over; its mark is centred on their icons, its name on their labels. */
-const HEAD_TRIGGER_CLASS = cn(
-  SIDEBAR_TRIGGER_CLASS,
-  'h-10 gap-[5px] pl-[5px] font-medium',
-);
+const HEAD_TRIGGER_CLASS = cn(SIDEBAR_TRIGGER_CLASS, 'h-10 gap-[9px] pl-[9px]');
 
 function HeadLabel({ children }: { children: string }) {
   return (
