@@ -91,6 +91,11 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # allowUnusedPatches lets a bump of a patched package install it unpatched.
+      # Checked here, before scoping, so every pull request runs it.
+      - name: Verify patched dependencies
+        run: pnpm verify:patches
+
       # The affected set follows package dependencies: a change to engine also
       # tests product. An empty base lists every package.
       - name: List affected packages
