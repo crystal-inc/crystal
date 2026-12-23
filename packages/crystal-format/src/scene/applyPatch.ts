@@ -65,6 +65,11 @@ import {
 /**
  * An agent may never remove a page. Frame or Token Set assignments restrict
  * writes to those grants; omitting both leaves the agent unrestricted.
+ *
+ * It also decides what a `set` of `w` / `h` means. An agent states an edit, so
+ * the resize carries the node's vertices and contents, as in the editor. A
+ * user's patch is a `diff` to a known document (an Undo, an import, a scratch
+ * scene), so it is written exactly: geometry it leaves out is already right.
  */
 export type ApplyAuthority =
   | { readonly kind: 'user' }
@@ -594,9 +599,9 @@ class Writer {
     if (nameProblem) problems.push(nameProblem);
     if (problems.length)
       return this.reject(op, 'invalid-attrs', problems.join('; '), op.id);
-    const resizes = ['w', 'h'].some(
-      (key) => key in op.attrs || op.unset.includes(key),
-    );
+    const resizes =
+      this.authority.kind === 'agent' &&
+      ['w', 'h'].some((key) => key in op.attrs || op.unset.includes(key));
     // The box as the graph stores it (rounded, for most types): what a path's
     // vertices and a container's contents are fitted to.
     const nextTransform = normalizeTransformForWrite(
@@ -725,7 +730,7 @@ class Writer {
       } else if (next === undefined) {
         graph.removeComponent(op.id, key as OptionalComponentKey);
       } else {
-        graph.updateComponent(op.id, key, next as never);
+        this.replaceComponent(graph, node, key, next);
       }
     }
     if (contents) this.writeResizedContents(graph, contents);
@@ -751,6 +756,35 @@ class Writer {
     )
       this.tokenScopeRoots.add(op.id);
     this.applied += 1;
+  }
+
+  /**
+   * Writes a node's rebuilt component whole. `updateComponent` merges, so a
+   * field the component held and `next` does not (an unset `layout`, `skew`,
+   * `crop`) has to be cleared, or it outlives the attribute that stated it.
+   */
+  private replaceComponent(
+    graph: SceneGraphLike,
+    node: BaseNode,
+    key: keyof NodeComponents,
+    next: object,
+  ): void {
+    const dropped = Object.keys(node.components[key] ?? {}).filter(
+      (field) => !(field in next),
+    );
+    if (dropped.length === 0) {
+      graph.updateComponent(node.id, key, next as never);
+    } else if (key === 'transform' || key === 'appearance') {
+      // Required components: a field present as `undefined` is cleared.
+      const cleared = Object.fromEntries(dropped.map((f) => [f, undefined]));
+      graph.updateComponent(node.id, key, { ...cleared, ...next } as never);
+    } else if (key === 'children') {
+      // Not removable while the node holds children; `null` clears its layout.
+      graph.updateComponent(node.id, key, { flexLayout: null, ...next });
+    } else {
+      graph.removeComponent(node.id, key);
+      graph.updateComponent(node.id, key, next as never);
+    }
   }
 
   /**
