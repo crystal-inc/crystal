@@ -9,7 +9,9 @@ import {
   useDismissHoldOwner,
 } from '@/shared/overlays/dismissHold';
 import {
-  CONTROL_ROW_INSET,
+  PANEL_CARD_CLASS,
+  PANEL_CARD_GAP,
+  PANEL_CARD_HEADER_CLASS,
   RIGHT_PANEL_MODULE_RADIUS,
 } from '@/shared/app-shell';
 import { useTokensPanelView } from '@/features/editor/core/tokens';
@@ -58,10 +60,8 @@ interface CanvasTokensModuleProps {
  * cannot be called conditionally. Mounting can.
  *
  * What it shows is the ACTIVE Set's applicable Tokens, so the Set chosen in the
- * settings card beside it is the Set on offer here. It used to merge every
- * participating Set into one list, which made choosing a Set a click that
- * changed nothing a reader could see: the settings card marked a row and the
- * Tokens under it stayed exactly as they were.
+ * settings card beside it is the Set on offer here, never every participating
+ * Set merged into one list.
  *
  * Apply-only still describes what may be APPLIED here, not what may be read. A
  * Reference Set's Tokens are listed (they are what the enabled Sets are built
@@ -125,6 +125,7 @@ export function CanvasTokensModule({
     >
       <FloatingContainer
         as='section'
+        tone='panel'
         aria-labelledby={HEADING_ID}
         radius={RIGHT_PANEL_MODULE_RADIUS}
         // Sized by its content and free to shrink: NOT `flex-1`. Filling the
@@ -135,16 +136,17 @@ export function CanvasTokensModule({
         // whole point: the box IS what they asked for, and a card stopping
         // short of the rule they just dragged reads as the drag not taking.
         className={cn(
-          'pointer-events-auto flex min-h-0 flex-col px-1 py-2',
+          PANEL_CARD_CLASS,
+          'pointer-events-auto min-h-0',
           pinned && 'flex-1',
         )}
       >
-        <div className='flex items-center gap-1 pb-2 pr-1'>
+        <div className={cn(PANEL_CARD_HEADER_CLASS, 'gap-1 pr-3')}>
           <div
             id={HEADING_ID}
             role='heading'
             aria-level={2}
-            className='min-w-0 px-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+            className='min-w-0 truncate'
           >
             Tokens
           </div>
@@ -207,27 +209,27 @@ export function CanvasTokensModule({
           />
         </div>
 
-        <ActiveSetTokens
-          setName={setName}
-          tokens={tokens}
-          applicable={applicable}
-          emptyReason={emptyReason}
-        />
+        <div className='flex min-h-0 flex-1 flex-col px-1'>
+          <ActiveSetTokens
+            setName={setName}
+            tokens={tokens}
+            applicable={applicable}
+            emptyReason={emptyReason}
+          />
+        </div>
       </FloatingContainer>
 
       {settingsOpen && settingsTrigger ? (
-        /* `surface='bare'` is the documented way to keep the overlay's
-         *  positioning and dismissal while the CHILD owns the look, so this
-         *  reads as the same white card as its neighbours, and closing it is a
-         *  click anywhere else. Neutralising the glass through `surfaceStyle`
-         *  would have left a frosted layer under a solid one. */
+        /* `surface='bare'` keeps the overlay's positioning and dismissal while
+         *  the CHILD owns the look, so this reads as the same card as the
+         *  panels beside it, and closing it is a click anywhere else. */
         <Popover
           anchor={settingsTrigger}
           onClose={settingsDismissHold.guard(() => setSettingsOpen(false))}
           placement='right-start'
           // The same distance the modules keep from each other in the column,
           // so the card reads as one more of them rather than a thing pinned on.
-          gap={CONTROL_ROW_INSET}
+          gap={PANEL_CARD_GAP}
           surface='bare'
         >
           <FloatingContainer

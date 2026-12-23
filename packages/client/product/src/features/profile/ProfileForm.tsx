@@ -10,12 +10,13 @@ import {
   SettingsRow,
   SettingsSection,
 } from '@/features/settings/components/SettingsGroup';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
+import { DASHBOARD_PRIMARY_BUTTON_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { profileSaveErrorMessage } from './core/profileErrors';
 import { Avatar } from './avatar/Avatar';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 
 export interface ProfileFormProps {
   readonly profile: Profile;
@@ -61,7 +62,6 @@ export function ProfileForm({
               disabled={isChoosingPhoto || !onChangePhoto}
               onClick={onChangePhoto}
               className={SURFACE_BUTTON_CLASS}
-              style={SURFACE_BUTTON_STYLE}
             >
               Change photo
             </button>
@@ -78,15 +78,16 @@ export function ProfileForm({
                 onDraftChange();
               }}
               disabled={isSaving}
-              className='h-8 w-[260px] max-w-full rounded-[8px] bg-[var(--dashboard-field)] px-3 text-[13px] leading-5 text-[var(--dashboard-text)] outline-none transition-shadow placeholder:text-[var(--dashboard-text-tertiary)] focus:ring-2 focus:ring-[var(--dashboard-text)]/20 disabled:opacity-50'
+              className={cn(FORM_FIELD_CLASS, 'w-[260px] max-w-full')}
             />
-            <button
+            <Button
               type='submit'
+              variant='primary'
               disabled={isSaving || !dirty}
-              className='flex h-8 shrink-0 items-center rounded-[8px] bg-[var(--dashboard-inverse)] px-3 text-[13px] font-medium leading-5 text-[var(--dashboard-on-inverse)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:opacity-40'
+              className={DASHBOARD_PRIMARY_BUTTON_CLASS}
             >
               {isSaving ? 'Saving…' : 'Save changes'}
-            </button>
+            </Button>
           </SettingsRow>
         </SettingsGroup>
         {saveError ? (

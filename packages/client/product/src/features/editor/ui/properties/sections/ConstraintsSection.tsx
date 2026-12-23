@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import type { ReactNode } from 'react';
 import { PropertySelect } from '../components/PropertySelect';
@@ -86,8 +87,7 @@ export function ConstraintsSection({
         <div
           role='group'
           aria-label='Constraints pin'
-          className='relative shrink-0 rounded-md'
-          style={{ width: 56, height: 56, background: 'var(--panel-input-bg)' }}
+          className={`relative size-14 shrink-0 rounded-md ${FIELD_SURFACE_CLASS}`}
         >
           <div className='pointer-events-none absolute inset-0 grid place-items-center text-foreground'>
             <ConstraintsGlyph
@@ -135,7 +135,7 @@ export function ConstraintsSection({
         </div>
 
         {/* Accessible dropdown fallback (full 5-value control incl. scale). */}
-        <Properties.Stack className='flex-1' gap='1.5'>
+        <Properties.Stack className='flex-1'>
           <AxisConstraint
             icon={<HorizontalAxisIcon />}
             ariaLabel='Horizontal'

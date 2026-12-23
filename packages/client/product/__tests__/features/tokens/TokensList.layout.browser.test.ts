@@ -92,9 +92,9 @@ it('lays out the token list and shows the resolved value on each row', async () 
   expect(themeRect.right).toBe(search.getBoundingClientRect().right);
   expect(tokenRect.height).toBe(30);
   expect(themeRect.height).toBe(30);
-  expect(getComputedStyle(list).backgroundColor).toBe(
-    getComputedStyle(search).backgroundColor,
-  );
+  // The view that is on is grey; the search is a field, raised off the list.
+  expect(getComputedStyle(list).backgroundColor).toBe('rgb(239, 239, 239)');
+  expect(getComputedStyle(search).backgroundColor).toBe('rgb(252, 252, 252)');
   expect(first.textContent).toContain('#F2F2F2');
   expect(screen.getByText('#E8E8E8').getBoundingClientRect().right).toBe(
     bounds.right - 18,
@@ -114,7 +114,7 @@ it('lays out the token list and shows the resolved value on each row', async () 
       .backgroundColor,
   ).toBe('rgb(232, 232, 232)');
   expect(getComputedStyle(second.parentElement!).backgroundColor).toBe(
-    getComputedStyle(search).backgroundColor,
+    'rgb(239, 239, 239)',
   );
   await page.getByRole('button', { name: 'chrome', exact: true }).click();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(

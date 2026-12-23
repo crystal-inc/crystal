@@ -1,6 +1,7 @@
 import { Tooltip } from '@repo/ui-kit/overlays';
 import type { Ref } from 'react';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
+import { FIELD_FILL } from '@repo/ui-kit/inputs/fieldSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import type { FieldTokenBinding } from './useFieldTokenBinding';
@@ -16,8 +17,7 @@ const TRAILING_FADE_MASK = edgeFadeMask(
 export type FieldTokenTriggerSurface = 'field' | 'panel';
 
 const SURFACE_BACKGROUND: Record<FieldTokenTriggerSurface, string> = {
-  field:
-    'linear-gradient(var(--panel-input-bg), var(--panel-input-bg)), linear-gradient(var(--panel-bg), var(--panel-bg)), var(--app-surface-bg)',
+  field: `linear-gradient(${FIELD_FILL}, ${FIELD_FILL}), linear-gradient(var(--panel-bg), var(--panel-bg)), var(--app-surface-bg)`,
   panel:
     'linear-gradient(var(--panel-bg), var(--panel-bg)), var(--app-surface-bg)',
 };
@@ -26,22 +26,19 @@ const SURFACE_BACKGROUND: Record<FieldTokenTriggerSurface, string> = {
  * Where the trigger sits. The absolute placements reserve no layout width, so
  * showing or hiding the trigger never moves the field's value.
  *
- * - `value-start`: over the left edge of a right-aligned value cell (the cell
- *   must be `relative`), i.e. just right of the field's label.
+ * - `value-end`: over the right edge of a left-aligned value cell (the cell
+ *   must be `relative`), where the value leaves the field empty.
  * - `after`: just right of a leading element (the element must be `relative`).
  * - `end`: over the right end of a pill the trigger shares (the pill's wrapper
  *   must be `relative`); the caller adds the right inset its pill needs, e.g.
  *   clearing a select's chevron.
- * - `inline`: an ordinary flex item, for a slot the layout already reserves.
  */
-export type FieldTokenTriggerPlacement =
-  'value-start' | 'after' | 'end' | 'inline';
+export type FieldTokenTriggerPlacement = 'value-end' | 'after' | 'end';
 
 const PLACEMENT_CLASS: Record<FieldTokenTriggerPlacement, string> = {
-  'value-start': 'absolute left-0 top-1/2 z-10 -translate-y-1/2',
+  'value-end': 'absolute right-0 top-1/2 z-10 -translate-y-1/2',
   after: 'absolute left-full top-1/2 z-10 ml-1 -translate-y-1/2',
   end: 'absolute top-1/2 z-10 -translate-y-1/2',
-  inline: 'relative',
 };
 
 interface FieldTokenTriggerProps {
@@ -65,8 +62,8 @@ interface FieldTokenTriggerProps {
 }
 
 /**
- * A field's Token binding control: a small glyph button beside the field's
- * label, never the label itself; the label stays the field's scrub handle.
+ * A field's Token binding control: a small glyph button at the field's end,
+ * never the label itself; the label stays the field's scrub handle.
  *
  * It is also the field's binding readout (`Token binding: <field>`, valued
  * with the bound path or `unbound`) whenever no pill stands in for it. While
@@ -78,13 +75,13 @@ export function FieldTokenTrigger({
   triggerRef,
   fieldLabel,
   pinned = false,
-  placement = 'value-start',
+  placement = 'value-end',
   anchor,
   surface = 'field',
   className,
 }: FieldTokenTriggerProps) {
   const bound = binding.boundPath;
-  const fadeAtStart = placement === 'end';
+  const fadeAtStart = placement === 'end' || placement === 'value-end';
   const backgroundMask = fadeAtStart ? LEADING_FADE_MASK : TRAILING_FADE_MASK;
   return (
     <Tooltip

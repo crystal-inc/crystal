@@ -1,5 +1,5 @@
 import { useCallback, type ComponentPropsWithoutRef } from 'react';
-import { Tooltip } from '../overlays/Tooltip';
+import { Tooltip, type TooltipProps } from '../overlays/Tooltip';
 import './OverflowFadeText.css';
 
 /** Measure the text and its viewport separately so only clipped text is faded. */
@@ -8,8 +8,12 @@ export function OverflowFadeText({
   className = '',
   align = 'start',
   title,
+  tooltipPlacement,
   ...props
-}: ComponentPropsWithoutRef<'span'> & { align?: 'start' | 'end' }) {
+}: ComponentPropsWithoutRef<'span'> & {
+  align?: 'start' | 'end';
+  tooltipPlacement?: TooltipProps['placement'];
+}) {
   const measureRef = useCallback((element: HTMLSpanElement | null) => {
     if (!element) return;
     const content = element.firstElementChild;
@@ -38,5 +42,11 @@ export function OverflowFadeText({
       <span>{children}</span>
     </span>
   );
-  return title ? <Tooltip text={title}>{label}</Tooltip> : label;
+  return title ? (
+    <Tooltip text={title} placement={tooltipPlacement}>
+      {label}
+    </Tooltip>
+  ) : (
+    label
+  );
 }

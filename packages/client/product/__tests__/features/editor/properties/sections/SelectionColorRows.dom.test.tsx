@@ -45,7 +45,8 @@ it('keeps only a viewport of color controls mounted and preserves an open picker
   try {
     const mounted = render(content(colors));
     const anchor = await screen.findByRole('button', { name: 'Color 0' });
-    expect(screen.getAllByRole('button').length).toBeLessThan(30);
+    // Two to a row, a 320px viewport of 32px rows and a few kept around it.
+    expect(screen.getAllByRole('button').length).toBeLessThan(50);
     expect(screen.queryByRole('button', { name: 'Color 3019' })).toBeNull();
 
     const last = colors.at(-1)!;
@@ -64,7 +65,7 @@ it('keeps only a viewport of color controls mounted and preserves an open picker
     expect(readOffscreenKey.mock.calls).toHaveLength(0);
 
     const viewport = screen.getByTestId('viewport');
-    viewport.scrollTop = colors.length * 32 - 320;
+    viewport.scrollTop = (colors.length / 2) * 32 - 320;
     vi.useFakeTimers();
     try {
       fireEvent.scroll(viewport);
@@ -76,7 +77,7 @@ it('keeps only a viewport of color controls mounted and preserves an open picker
       vi.useRealTimers();
     }
     expect(screen.getByRole('button', { name: 'Color 0' })).toBe(anchor);
-    expect(screen.getAllByRole('button').length).toBeLessThan(30);
+    expect(screen.getAllByRole('button').length).toBeLessThan(50);
   } finally {
     vi.unstubAllGlobals();
   }

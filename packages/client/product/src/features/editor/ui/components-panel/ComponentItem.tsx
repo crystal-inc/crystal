@@ -52,7 +52,7 @@ export function ComponentItem({
 
   return (
     <li className='min-w-0'>
-      <ContextMenu appearance='inverted'>
+      <ContextMenu>
         <ContextMenu.Trigger>
           <div
             role='button'

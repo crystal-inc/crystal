@@ -51,7 +51,7 @@ export function TextWithLinks({ text }: Readonly<{ text: string }>) {
               href={link.href}
               target='_blank'
               rel='noopener noreferrer'
-              className='underline underline-offset-2 break-words focus-visible:outline-2 focus-visible:outline-foreground'
+              className='underline decoration-current/30 underline-offset-2 break-words hover:decoration-current focus-visible:outline-2 focus-visible:outline-foreground'
             >
               {text.slice(link.start, link.end)}
             </a>

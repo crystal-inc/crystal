@@ -39,6 +39,7 @@ import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvents,
 } from '@/features/agent/domain/agentTimeline';
+import { useEditorLinkNavigation } from '@/features/editor/core/hooks/useEditorLinkNavigation';
 import { RouterProvider } from '@/navigation/RouterProvider';
 
 function ChatRoutes({ children }: { children: ReactNode }) {
@@ -111,6 +112,11 @@ afterEach(() => {
 beforeAll(() => {
   if (!document.elementFromPoint) document.elementFromPoint = () => null;
 });
+
+/** The editor around the chat, as far as its links are concerned. */
+function EditorLinks({ children }: { children: ReactNode }) {
+  return <div onClick={useEditorLinkNavigation()}>{children}</div>;
+}
 
 describe('AgentChat compounds', () => {
   it('renders a pending approval beside its live row, then the recorded cancellation', () => {
@@ -2349,7 +2355,7 @@ describe('AgentChat compounds', () => {
     expect(
       activeTool.querySelector('.agent-chat-current-label')?.textContent,
     ).toBe('Reading page');
-    expect(activeTool.className).toContain('text-title');
+    expect(activeTool.className).toContain('text-body');
     expect(activeTool.className).toContain('text-app-label-muted');
     const doneTool = {
       ...tool,
@@ -2721,7 +2727,7 @@ describe('AgentChat compounds', () => {
     );
     expect(actions.removeAttachment).toHaveBeenCalledWith('link-1');
   });
-  it('opens Pexels externally without toggling search and shows credits only for supported searches', async () => {
+  it('opens Pexels without toggling search and shows credits only for supported searches', async () => {
     const browser = installSystemBrowserFixture();
     onTestFinished(browser.restore);
     const user = userEvent.setup();
@@ -2774,52 +2780,54 @@ describe('AgentChat compounds', () => {
       },
     ];
     render(
-      <AgentChat.Provider
-        value={{
-          ...chat,
-          state: {
-            ...chat.state,
-            turns: [
-              {
-                turnId: 'search-turn',
-                userText: null,
-                attachmentCount: 0,
-                pending: false,
-                phase: 'completed',
-                timing: null,
-                outcome: null,
-                items: [
-                  {
-                    ...search,
-                    key: 'read',
-                    name: 'read',
-                    label: 'Reading page',
-                    photoAttributions: [],
-                  },
-                  search,
-                ],
-              },
-            ],
-          },
-        }}
-      >
-        <AgentChat.Timeline />
-        <section aria-label='Additional image activity'>
-          {nonSearchAttributions.map((item) => (
-            <AgentChat.ToolCard key={item.key} item={item} />
-          ))}
-          <AgentChat.ToolCard
-            item={{
-              ...search,
-              key: 'unrelated-search',
-              label: 'Searched images',
-              detail: 'Search returned a result',
-              photoAttribution: unrelatedPhoto,
-              photoAttributions: [],
-            }}
-          />
-        </section>
-      </AgentChat.Provider>,
+      <EditorLinks>
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              turns: [
+                {
+                  turnId: 'search-turn',
+                  userText: null,
+                  attachmentCount: 0,
+                  pending: false,
+                  phase: 'completed',
+                  timing: null,
+                  outcome: null,
+                  items: [
+                    {
+                      ...search,
+                      key: 'read',
+                      name: 'read',
+                      label: 'Reading page',
+                      photoAttributions: [],
+                    },
+                    search,
+                  ],
+                },
+              ],
+            },
+          }}
+        >
+          <AgentChat.Timeline />
+          <section aria-label='Additional image activity'>
+            {nonSearchAttributions.map((item) => (
+              <AgentChat.ToolCard key={item.key} item={item} />
+            ))}
+            <AgentChat.ToolCard
+              item={{
+                ...search,
+                key: 'unrelated-search',
+                label: 'Searched images',
+                detail: 'Search returned a result',
+                photoAttribution: unrelatedPhoto,
+                photoAttributions: [],
+              }}
+            />
+          </section>
+        </AgentChat.Provider>
+      </EditorLinks>,
     );
     const provider = screen.getByRole('link', { name: 'Pexels' });
     const summary = provider.closest('summary');

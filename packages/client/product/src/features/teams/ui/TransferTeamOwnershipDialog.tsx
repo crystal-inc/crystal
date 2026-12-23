@@ -4,6 +4,7 @@ import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useTeamMembers } from '../queries/useTeamMembers';
 import { useTeamActions } from '../mutations/useTeamActions';
+import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 
 export function TransferTeamOwnershipDialog({
   teamId,
@@ -44,15 +45,14 @@ export function TransferTeamOwnershipDialog({
           Choose an active team member. They become an owner and your role
           changes to member. Your content access stays unchanged.
         </p>
-        <label className='flex flex-col gap-1 text-label'>
-          Find a successor
+        <FormField label='Find a successor'>
           <input
-            className='h-9 rounded-lg bg-app-control px-3'
+            className={FORM_FIELD_CLASS}
             maxLength={TEAM_MEMBER_SEARCH_MAX_LENGTH}
             value={members.search}
             onChange={(event) => members.setSearch(event.target.value)}
           />
-        </label>
+        </FormField>
         {members.isPending ? (
           <p role='status'>Loading eligible members…</p>
         ) : members.isError ? (

@@ -210,7 +210,7 @@ function Group({
   return (
     <section aria-label={label} className='flex flex-col pt-1 first:pt-0'>
       {menu ? (
-        <ContextMenu appearance='inverted'>
+        <ContextMenu>
           <ContextMenu.Trigger>{caption}</ContextMenu.Trigger>
           <ContextMenu.Content>{menu}</ContextMenu.Content>
         </ContextMenu>
@@ -237,7 +237,7 @@ function FolderBranch({
     context.renaming.path === folder.path;
   return (
     <section aria-label={folder.name} className='flex flex-col gap-1'>
-      <ContextMenu appearance='inverted'>
+      <ContextMenu>
         <ContextMenu.Trigger>
           <div
             role='button'

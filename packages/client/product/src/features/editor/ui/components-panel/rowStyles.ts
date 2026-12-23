@@ -1,3 +1,5 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
+
 export const ROW_CLASS =
   'flex h-[30px] w-full min-w-0 cursor-pointer items-center gap-2 rounded-[6px] pr-3 text-left hover:bg-[var(--editor-list-hover)] hover:text-[var(--editor-list-emphasis)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground';
 
@@ -17,8 +19,7 @@ export const CAPTION_CLASS =
 export const CAPTION_ACTION_CLASS =
   'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-app-label-muted opacity-0 transition hover:bg-app-control-hover hover:text-foreground group-hover/caption:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
-export const RENAME_FIELD_CLASS =
-  'h-6 min-w-0 flex-1 rounded-[5px] bg-[var(--panel-input-bg)] px-1.5 text-foreground outline-none ring-1 ring-[var(--accent)]';
+export const RENAME_FIELD_CLASS = `h-6 min-w-0 flex-1 rounded-[5px] px-1.5 text-foreground outline-none ${FIELD_SURFACE_CLASS}`;
 
 export const INDENT_PX = 24;
 export const ROW_INSET_PX = 12;

@@ -21,14 +21,12 @@ import {
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { InspectorContent } from '@/features/editor/templates/primary/Inspector';
-import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { SharedLayers } from '@/features/editor/templates/primary/SharedLayers';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { DocumentPagesDialog } from '@/features/editor/templates/primary/page-tabs/DocumentPagesDialog';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import {
   WorkSpaceContext,
   useWorkSpaceValue,
@@ -430,9 +428,7 @@ function ReadyDocumentEditor({
           <p>Ready {doc.id}</p>
           {children}
           {geometry ? <MeasuredCanvasWorkArea /> : null}
-          <PageTabWorkSurfaceBridge canvasColor='#242424'>
-            <TopBarPages />
-          </PageTabWorkSurfaceBridge>
+          <TopBarPages />
           <PrimaryToolbar />
           <DocumentPagesDialog />
           <EditorCanvases main={<Editor.Canvas />} />
@@ -723,12 +719,7 @@ export function persistedProduct(
   const local = createTestProductServices();
   function RoutedEditor() {
     const doc = useWorkspaceDoc();
-    return (
-      <DocumentEditor doc={doc}>
-        <TopBarWorkspace panelCloseVisible={false} />
-        {children}
-      </DocumentEditor>
-    );
+    return <DocumentEditor doc={doc}>{children}</DocumentEditor>;
   }
   return (
     <ProductApp

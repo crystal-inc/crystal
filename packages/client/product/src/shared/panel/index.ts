@@ -20,8 +20,9 @@ export { usePanelResize } from './hooks/usePanelResize';
 export { usePanelController } from './hooks/usePanelController';
 export { usePanelContext } from './context/PanelContext';
 export {
-  PANEL_REVEAL_TRANSITION,
   PanelReveal,
+  PanelRevealBody,
+  PanelFold,
   usePanelRevealMotion,
 } from './components/Reveal';
 export type { PanelRevealMotion } from './components/Reveal';

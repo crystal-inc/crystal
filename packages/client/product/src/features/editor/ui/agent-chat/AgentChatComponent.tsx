@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import type { ExternalBrowserHost } from '@/platform';
 import { useRef, useState, type ReactNode } from 'react';
 import type { AgentChatAction } from '@repo/api-contracts';
@@ -86,7 +87,7 @@ function AgentChatComponentFrame(props: ComponentProps) {
   const pending = state === 'pending';
   return (
     <div
-      className='ai-chat-component flex w-full flex-col gap-2 rounded-[10px] border border-border bg-app-surface p-3.5 text-label leading-5'
+      className={`ai-chat-component flex w-full flex-col gap-2 rounded-[12px] p-3.5 text-label leading-5 ${FIELD_SURFACE_CLASS}`}
       aria-busy={pending}
     >
       <ComponentView {...props} pending={pending} run={run} />

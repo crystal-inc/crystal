@@ -10,21 +10,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function getFrameParts(container: HTMLElement) {
-  const root = container.querySelector<HTMLElement>(
-    '[data-work-surface-frame]',
-  );
+function getSurface(container: HTMLElement) {
   const surface = container.querySelector<HTMLDivElement>(
     '[data-work-surface-frame-surface]',
   );
-
-  expect(root).not.toBeNull();
   expect(surface).not.toBeNull();
-
-  return {
-    root: root as HTMLElement,
-    surface: surface as HTMLDivElement,
-  };
+  return surface as HTMLDivElement;
 }
 
 describe('AppShell.WorkSurfaceFrame', () => {
@@ -38,8 +29,8 @@ describe('AppShell.WorkSurfaceFrame', () => {
       <AppShell.WorkSurfaceFrame
         leftInset={WORK_SURFACE_GUTTER}
         surfaceRef={surfaceRef}
-        trailing={<span>Chat</span>}
-        trailingWidth={width}
+        leading={<span>Chat</span>}
+        leadingWidth={width}
       />
     );
     const view = render(frame(firstRef));
@@ -51,12 +42,10 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(releaseSecond).toHaveBeenCalledOnce();
   });
 
-  it('forwards separate frame and surface refs and composes children inside the frame', () => {
-    const frameRef = createRef<HTMLDivElement>();
+  it('forwards the surface’s ref and composes children inside it', () => {
     const surfaceRef = createRef<HTMLDivElement>();
     const { container } = render(
       <AppShell.WorkSurfaceFrame
-        frameRef={frameRef}
         leftInset={WORK_SURFACE_GUTTER}
         surfaceRef={surfaceRef}
       >
@@ -65,9 +54,8 @@ describe('AppShell.WorkSurfaceFrame', () => {
         </AppShell.WorkSurface>
       </AppShell.WorkSurfaceFrame>,
     );
-    const { root, surface } = getFrameParts(container);
+    const surface = getSurface(container);
 
-    expect(frameRef.current).toBe(root);
     expect(surfaceRef.current).toBe(surface);
     const workSurface = screen.getByLabelText('Filled work surface');
     expect(surface.contains(workSurface)).toBe(true);
@@ -95,6 +83,7 @@ describe('AppShell.WorkSurfaceFrame', () => {
       '[data-work-surface-decoration]',
     );
 
+    // The gutters beside and below the frame, and its four corners.
     expect(decorations).toHaveLength(7);
     for (const decoration of decorations) {
       expect(decoration.getAttribute('aria-hidden')).toBe('true');

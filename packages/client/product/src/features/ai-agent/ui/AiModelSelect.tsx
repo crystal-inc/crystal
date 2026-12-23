@@ -58,12 +58,7 @@ function providerGroup(
           ]
         : [
             {
-              // The menu is portalled, so the inverted chip mapping goes on the note itself.
-              note: (
-                <span className='command-chip-on-inverted'>
-                  <TerminalFix command={state.fix.command} />
-                </span>
-              ),
+              note: <TerminalFix command={state.fix.command} />,
               options: [],
             },
           ],
@@ -151,7 +146,7 @@ export function AiModelSelect({
     <span
       role={iconLabel ? 'img' : undefined}
       aria-label={iconLabel}
-      className='relative mr-1 flex size-3.5 [&>span:first-child]:size-full'
+      className='relative mr-0.5 flex size-3.5 [&>span:first-child]:size-full'
     >
       {triggerIcon === 'crystal' ? (
         <Cloud aria-hidden='true' size={14} strokeWidth={1.6} />
@@ -221,7 +216,6 @@ export function AiModelSelect({
         appearance='plain'
         selectionLabel='option'
         leadingIcon={leadingIcon}
-        menuSurface='floating'
         menuMinWidth={280}
         className='min-w-0 max-w-56 focus-visible:outline-foreground'
       />

@@ -1,5 +1,6 @@
-import { useNavigation } from '@/navigation/RouterProvider';
-import { DashboardBackButton } from '@/shared/app-shell/controls/DashboardBackButton';
+import { TitlebarTextButton } from '@/shared/app-shell/controls/TitlebarTextButton';
+import { WindowBar } from '@/shared/app-shell/controls/WindowBar';
+import { PlaceTab } from '@/shared/app-shell/tabs/PlaceTab';
 import { NotificationCenter } from '@/features/notifications/ui/NotificationCenter';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { useState, type ReactNode } from 'react';
@@ -12,11 +13,18 @@ import { type ProjectId } from '@repo/workspace';
 import { type DashboardRoute } from '@/navigation/routes';
 import { NewWorkspaceButton } from './NewWorkspaceButton';
 
-const BAR_TITLE_CLASS =
-  'truncate text-[14px] font-semibold leading-8 tracking-[-0.01em] text-[var(--dashboard-text)]';
+/** The page a route names, as the bar's open tab; it also titles the page, which has no other title. */
+function BarPlace({ name }: { name: string }) {
+  return (
+    <>
+      <h1 className='sr-only'>{name}</h1>
+      <PlaceTab name={name} />
+    </>
+  );
+}
 
-/** A project's name, in the bar as Drafts' title is; nothing until the project has loaded. */
-function ProjectBarTitle({
+/** A project's name, in the bar as Drafts' is; nothing until the project has loaded. */
+function ProjectBarPlace({
   projectId,
   linkId,
 }: {
@@ -24,10 +32,10 @@ function ProjectBarTitle({
   linkId?: string;
 }) {
   const project = useProjectSummary(projectId, linkId);
-  return project ? <h1 className={BAR_TITLE_CLASS}>{project.name}</h1> : null;
+  return project ? <BarPlace name={project.name} /> : null;
 }
 
-/** The page a collection route names, shown beside the way back. A project's comes from the project. */
+/** The page a collection route names. A project's comes from the project. */
 const ROUTE_TITLES: Partial<Record<DashboardRoute['screen'], string>> = {
   recents: 'Recents',
   drafts: 'Drafts',
@@ -35,10 +43,9 @@ const ROUTE_TITLES: Partial<Record<DashboardRoute['screen'], string>> = {
 };
 
 /**
- * The sheet's action bar: one row across the top of the content. A route other than the
- * dashboard leads with the way back; the trailing run holds the route's controls and ends on
- * New file, the page's one filled action. It is not a titlebar: the window has none; the empty
- * run between the two ends stays a window drag region because nothing interactive covers it.
+ * The page's action bar, in the window's titlebar: the page as the open tab, away from Home, and
+ * at the end the route's controls, as tall as the tab. They end on New file, the page's one filled
+ * button.
  */
 export function WorkspaceTopBar({
   route,
@@ -47,37 +54,33 @@ export function WorkspaceTopBar({
   route: DashboardRoute;
   actions?: ReactNode;
 }) {
-  const { navigate } = useNavigation();
+  const title = ROUTE_TITLES[route.screen];
   return (
-    <div
+    <WindowBar
       role='toolbar'
       aria-label='Workspace actions'
-      // The design's bar: 32px controls 16px from the tray's top and right
-      // edges, 8px apart.
-      className='flex h-12 shrink-0 items-end gap-2 px-4'
+      // Home has none: the prompt's question titles it.
+      lead={
+        title ? (
+          <BarPlace name={title} />
+        ) : route.screen === 'project' ? (
+          <ProjectBarPlace projectId={route.projectId} linkId={route.linkId} />
+        ) : null
+      }
     >
-      {route.screen !== 'dashboard' ? (
-        <DashboardBackButton
-          onClick={() => navigate({ screen: 'dashboard' })}
-        />
-      ) : null}
-      {ROUTE_TITLES[route.screen] ? (
-        <h1 className={BAR_TITLE_CLASS}>{ROUTE_TITLES[route.screen]}</h1>
-      ) : route.screen === 'project' ? (
-        <ProjectBarTitle projectId={route.projectId} linkId={route.linkId} />
-      ) : null}
-      <div className='min-w-0 flex-1' />
-      {route.screen === 'project' ? (
-        <ProjectShare
-          key={`${route.projectId}:${route.linkId ?? ''}`}
-          projectId={route.projectId}
-          linkId={route.linkId}
-        />
-      ) : null}
-      <NotificationsButton />
-      {actions}
-      <NewWorkspaceButton route={route} />
-    </div>
+      <div className='pointer-events-none ml-auto flex shrink-0 items-center gap-1.5 *:pointer-events-auto'>
+        {route.screen === 'project' ? (
+          <ProjectShare
+            key={`${route.projectId}:${route.linkId ?? ''}`}
+            projectId={route.projectId}
+            linkId={route.linkId}
+          />
+        ) : null}
+        <NotificationsButton />
+        {actions}
+        <NewWorkspaceButton route={route} appearance='bar' />
+      </div>
+    </WindowBar>
   );
 }
 
@@ -100,9 +103,12 @@ export function ProjectShare({
     return null;
   return (
     <>
-      <Button disabled={query.isFetching} onClick={() => setOpen(true)}>
+      <TitlebarTextButton
+        disabled={query.isFetching}
+        onClick={() => setOpen(true)}
+      >
         Share project
-      </Button>
+      </TitlebarTextButton>
       {open ? (
         <ShareDialog
           resource={{ kind: 'project', id: projectId }}
@@ -118,7 +124,9 @@ function NotificationsButton() {
   const [open, setOpen] = useState(false);
   return hosted?.version === 2 ? (
     <>
-      <Button onClick={() => setOpen(true)}>Notifications</Button>
+      <TitlebarTextButton onClick={() => setOpen(true)}>
+        Notifications
+      </TitlebarTextButton>
       {open ? (
         <Dialog
           open

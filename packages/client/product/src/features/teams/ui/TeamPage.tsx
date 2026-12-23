@@ -246,7 +246,7 @@ function TeamLifecycleActions({ teamId }: { teamId: TeamId }) {
           </Button>
         ) : null}
         {details.data.capabilities.canTrash ? (
-          <ContextMenu appearance='toolbar'>
+          <ContextMenu>
             <ContextMenu.ButtonTrigger
               label='More team actions'
               disabled={details.isFetching || mutation.isPending}

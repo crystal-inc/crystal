@@ -49,7 +49,7 @@ O resultado depende do que você selecionou:
 
 O Crystal observa como os filhos já estão organizados e escolhe a direção e o espaçamento correspondentes, então uma fileira de botões vira um layout horizontal e uma pilha de textos vira um vertical.
 
-Para tirar o auto layout, pressione <Kbd keys='⌥ ⇧ A' />, escolha **Remove auto layout** ou clique em **No layout** na seção Layout. Os filhos ficam onde estão e passam a ter posição livre.
+Para tirar o auto layout, pressione <Kbd keys='⌥ ⇧ A' />, escolha **Remove auto layout** ou clique no sinal de menos ao lado de **Auto layout** no painel de propriedades. Os filhos ficam onde estão e passam a ter posição livre.
 
 <Figure
   id='auto-layout-canvas'
@@ -69,7 +69,7 @@ Selecione o frame com auto layout. A seção **Layout** mostra as configuraçõe
 
 | Configuração | O que faz                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Layout mode  | **No layout**, **Vertical layout** ou **Horizontal layout**.                                                                                                             |
+| Direção      | **Vertical layout** ou **Horizontal layout**.                                                                                                                            |
 | Alignment    | Uma grade três por três. Clique em uma célula para posicionar os filhos dentro do frame, por exemplo no canto superior esquerdo ou no centro.                            |
 | Gap          | O espaço entre os filhos. O menu alterna entre um número fixo e **Auto**.                                                                                                |
 | **Spacing**  | Com o gap em **Auto**, como o espaço livre é distribuído: **Between**, **Around** ou **Evenly**.                                                                         |
@@ -124,7 +124,7 @@ Largura e altura têm cada uma um modo de dimensionamento, mostrado nos campos *
 
 Um padrão comum: o card se ajusta ao conteúdo na altura e tem largura fixa, enquanto o texto dentro dele usa **Fill** na largura para quebrar linha na borda do card.
 
-Para manter uma camada em Hug ou Fill dentro de limites, clique em **Min / max size** ao lado dos campos de tamanho e defina **Min W**, **Max W**, **Min H** ou **Max H**. **Lock aspect ratio** mantém largura e altura proporcionais quando você digita uma delas.
+Para manter uma camada em Hug ou Fill dentro de limites, clique em **Min / max size** no título **Layout** e defina **Min W**, **Max W**, **Min H** ou **Max H**. **Lock aspect ratio** mantém largura e altura proporcionais quando você digita uma delas.
 
 ## Tire um filho do fluxo
 
@@ -133,7 +133,7 @@ Para manter uma camada em Hug ou Fill dentro de limites, clique em **Min / max s
 <Steps>
 
 1. Selecione o filho dentro do frame com auto layout.
-2. Clique em **Toggle absolute position** ao lado dos campos de posição.
+2. Marque **Absolute position** na seção Layout.
 3. Mova-o para onde quiser. Os irmãos fecham o espaço que ele deixou.
 
 </Steps>
@@ -196,7 +196,7 @@ layout. Selecione apenas os frames com auto layout e tente de novo.
 
 ### Uma camada ignora o gap e fica por cima dos irmãos
 
-Ela está com a posição absoluta ligada. Selecione-a e clique em **Toggle absolute position** para devolvê-la ao fluxo.
+Ela está com a posição absoluta ligada. Selecione-a e desmarque **Absolute position** para devolvê-la ao fluxo.
 
 ## E agora?
 

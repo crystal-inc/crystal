@@ -38,6 +38,7 @@ import { ProductApp } from '@/ProductApp';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
+import { chooseOption } from '../../_helpers/chooseOption';
 const realtime = vi.hoisted(() => ({ deny: false }));
 vi.mock(
   '@/features/editor/core/workspace/WorkspaceRealtimeProvider',
@@ -385,9 +386,10 @@ it('keeps a new edit invitation pending while resending and canceling a separate
     screen.getByRole('textbox', { name: 'Email address' }),
     'guest@example.test',
   );
-  await f.user.selectOptions(
+  await chooseOption(
+    f.user,
     screen.getByRole('combobox', { name: 'Access' }),
-    'edit',
+    'Can edit',
   );
   await f.user.click(screen.getByRole('button', { name: 'Send invitation' }));
   await screen.findByText('guest@example.test');
@@ -460,9 +462,10 @@ it('copies a signed-in link, reads its replacement and retires the private shari
     return link;
   });
   await screen.findByText('Team administrators');
-  await f.user.selectOptions(
+  await chooseOption(
+    f.user,
     screen.getByRole('combobox', { name: 'Link permission' }),
-    'edit',
+    'Can edit',
   );
   await f.user.click(screen.getByRole('button', { name: 'Save link access' }));
   await waitFor(() =>
@@ -589,9 +592,10 @@ it('shows denied and pending requests without private names or optimistic approv
     return request;
   });
   await screen.findByText(/previous request was declined/);
-  await f.user.selectOptions(
+  await chooseOption(
+    f.user,
     screen.getByRole('combobox', { name: 'Requested access' }),
-    'edit',
+    'Can edit',
   );
   await f.user.click(screen.getByRole('button', { name: 'Request access' }));
   await screen.findByText('Your request for edit access is pending.');

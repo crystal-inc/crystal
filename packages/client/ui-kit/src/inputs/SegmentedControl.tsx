@@ -35,6 +35,9 @@ interface SegmentedControlProps<T extends string> {
 
 const SEGMENT_CLASS =
   'flex h-control min-w-0 flex-1 cursor-pointer items-center justify-center text-control font-medium transition-colors first:rounded-l-md last:rounded-r-md';
+/** The chosen segment: a raised thumb on the track. */
+const ACTIVE_CLASS =
+  'rounded-md bg-[var(--panel-raised-bg)] text-foreground shadow-[var(--app-control-shadow)]';
 const INACTIVE_CLASS =
   'text-foreground-muted hover:bg-[var(--panel-bg)] hover:text-foreground-secondary hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]';
 
@@ -46,11 +49,10 @@ const INACTIVE_CLASS =
  * Style: rounded-md (NOT rounded-full); keep the corners modest so the
  * control reads as part of a structured panel, not a floating button.
  *
- * The end segments carry the track's own corner radius: their outline is
- * drawn by the segment itself, so a square outline inside the rounded,
- * clipped track would get its corners chopped off. The separator is dropped
- * next to the active segment: its outline already draws that edge, and two
- * lines side by side render as one doubled-up rule.
+ * The active segment is a raised thumb with the track's own corner radius, and
+ * the end segments carry that radius too, so a hovered one stays inside the
+ * track. The separator is dropped next to the active segment: its edge already
+ * draws that line, and two side by side render as one doubled-up rule.
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -70,8 +72,10 @@ export function SegmentedControl<T extends string>({
       }
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
-      className={cn('flex overflow-hidden rounded-md', className)}
-      style={{ background: 'var(--panel-input-bg)' }}
+      className={cn(
+        'flex rounded-md bg-[var(--panel-well-bg)] shadow-[var(--app-track-shadow)]',
+        className,
+      )}
     >
       {options.map((option, index) => {
         const active = option.value === value;
@@ -90,9 +94,7 @@ export function SegmentedControl<T extends string>({
             disabled={option.disabled}
             className={cn(
               SEGMENT_CLASS,
-              active
-                ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
-                : INACTIVE_CLASS,
+              active ? ACTIVE_CLASS : INACTIVE_CLASS,
               showSeparator && 'border-l border-[var(--panel-separator)]',
               option.disabled && 'opacity-40',
             )}

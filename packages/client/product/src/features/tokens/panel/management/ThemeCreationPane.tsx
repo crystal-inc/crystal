@@ -17,6 +17,7 @@ import {
 } from '@/shared/app-shell/workSurfaceCard';
 import { membershipOf } from '../../shared/domain/themeMembership';
 import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagement';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 
 /**
  * One type scale and one radius for the whole form: labels are captions, every
@@ -24,10 +25,6 @@ import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagem
  * radius; the radius the panel's action buttons use.
  */
 const FIELD_LABEL = 'text-caption text-app-label-muted';
-
-/** A text field in the panel's standard input fill. */
-const FIELD =
-  'h-[30px] w-full rounded-[12px] bg-[var(--panel-input-bg)] px-2.5 text-label text-foreground outline-none placeholder:text-app-label-faint focus-visible:ring-2 focus-visible:ring-foreground/15 disabled:opacity-60 aria-invalid:ring-2 aria-invalid:ring-danger/40';
 
 /** Name and set membership are saved together; creation does not activate a theme. */
 export function ThemeCreationPane({
@@ -116,7 +113,7 @@ export function ThemeCreationPane({
             setError(null);
           }}
           disabled={saving}
-          className={FIELD}
+          className={FORM_FIELD_CLASS}
           placeholder='e.g. High contrast'
         />
       </label>

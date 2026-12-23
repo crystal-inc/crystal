@@ -10,9 +10,7 @@ import {
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
 import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
-import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
@@ -31,19 +29,6 @@ const baseLayout: FlexLayout = {
   padding: { top: 8, right: 8, bottom: 8, left: 8 },
 };
 
-function SizingAndLayoutControls({
-  selection,
-}: {
-  selection: PropertyPanelSelection;
-}) {
-  return (
-    <>
-      <TransformInputs selection={selection} />
-      <LayoutSection selection={selection} />
-    </>
-  );
-}
-
 async function renderDetails({
   layout = baseLayout,
   flowChildren = 0,
@@ -57,7 +42,7 @@ async function renderDetails({
     <TooltipSizeProvider size='compact'>
       <PropertyPanelSelectionHarness
         ids={['a']}
-        component={sizingControls ? SizingAndLayoutControls : AutoLayoutDetails}
+        component={sizingControls ? LayoutSection : AutoLayoutDetails}
       />
     </TooltipSizeProvider>,
     {

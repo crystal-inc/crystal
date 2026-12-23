@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import type { ParseResult } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 
 interface FolderRenameInputProps {
   /** Tile metrics match the management overview's other rows. */
@@ -163,8 +164,9 @@ export function FolderRenameInput({
           className={cn(
             'w-full border-none text-label text-foreground outline-none',
             appearance === 'tile'
-              ? 'h-[30px] rounded-md bg-app-tile px-2 font-medium'
-              : 'h-5 rounded bg-[var(--panel-input-bg)] px-1',
+              ? 'h-[30px] rounded-md px-2 font-medium'
+              : 'h-5 rounded px-1',
+            FIELD_SURFACE_CLASS,
             error && 'ring-1 ring-[var(--danger)]',
           )}
         />

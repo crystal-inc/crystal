@@ -9,6 +9,7 @@ import {
 } from '@repo/api-contracts/mcp-host/client-setup';
 import { Check } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { alsoIn, ClientMark, CLIENTS } from '@/features/agent-apps/agentApps';
 import {
@@ -415,8 +416,8 @@ function RowState({
       className={cn(
         'flex size-[18px] shrink-0 items-center justify-center rounded-[5px] transition-colors duration-[var(--duration-fast,120ms)]',
         ticked
-          ? 'bg-[var(--onboarding-inverse)] text-[var(--onboarding-on-inverse)]'
-          : 'shadow-[inset_0_0_0_1.5px_var(--onboarding-border-strong,rgb(0_0_0/0.2))]',
+          ? ACTIVE_SURFACE_CLASS
+          : 'shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--onboarding-text)_20%,transparent)]',
       )}
     >
       {ticked ? <Check className='size-3' strokeWidth={2.5} /> : null}

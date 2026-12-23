@@ -99,7 +99,7 @@ Menu trigger icons showing the active sub-tool for a tool group. Shared across t
 
 Each section wires a property hook to Properties layout. Same inputs across all templates.
 
-`TransformInputs`, `FillInputs`, `StrokeInputs`, `TextInputs`, `EffectsInputs`, `AppearanceInputs`, `ArrowheadInputs`, `ImageInputs`, `BackgroundInputs`, `NodeNameInput`, `FramePresetsPanel`, `AlignDistributeSection`
+`AlignDistributeInputs`, `TransformInputs`, `FillInputs`, `StrokeInputs`, `StrokeEndpointInputs`, `TextInputs`, `EffectsInputs`, `AppearanceInputs`, `ImageInputs`, `NodeNameInput`, `FramePresetsPanel`
 
 ## Core Hooks (`core/hooks/`)
 

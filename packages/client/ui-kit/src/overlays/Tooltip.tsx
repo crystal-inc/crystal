@@ -51,6 +51,8 @@ export type TooltipProps = {
   shortcut?: string;
   /** Override the surrounding surface's tooltip size. */
   size?: TooltipSize;
+  /** The side it opens on. Rows of a list open theirs beside the list, clear of the next row. */
+  placement?: 'bottom' | 'right';
   /** Show the hint on hover and focus, or toggle it with a click. */
   triggerOn?: 'hover' | 'click';
   /** Hide the hint while a text input in the trigger has focus. */
@@ -96,6 +98,7 @@ export function Tooltip({
   text,
   shortcut,
   size,
+  placement = 'bottom',
   triggerOn = 'hover',
   hideOnInputFocus = false,
   openOnMouseMove = false,
@@ -145,7 +148,7 @@ export function Tooltip({
       }
       setOpen(next);
     },
-    placement: 'bottom',
+    placement,
     whileElementsMounted: autoUpdate,
     middleware,
   });
@@ -228,7 +231,7 @@ export function Tooltip({
                 visibility: isPositioned ? undefined : 'hidden',
               }}
               className={cn(
-                'z-[60] inline-flex w-max items-baseline border border-transparent bg-[#202020] font-sans font-normal text-white shadow-[0_2px_6px_#0001,0_9px_25px_-8px_#0004] dark:bg-[#ebebeb] dark:text-[#161616] forced-colors:border-[CanvasText]',
+                'z-[1200] inline-flex w-max items-baseline border border-transparent bg-[#202020] font-sans font-normal text-white shadow-[0_2px_6px_#0001,0_9px_25px_-8px_#0004] dark:bg-[#ebebeb] dark:text-[#161616] forced-colors:border-[CanvasText]',
                 clickToOpen ? 'select-text' : 'pointer-events-none',
                 (size ?? inheritedSize) === 'compact'
                   ? 'gap-[7px] rounded-[6px] px-1.5 py-[3px] text-caption leading-[14px]'

@@ -1,6 +1,6 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { Download } from '@repo/ui-kit/icons';
-import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Properties } from '../index';
 import {
   makeDefaultExportSetting,
@@ -11,18 +11,20 @@ import { VideoExportForNode } from './VideoExportControl';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /**
- * Export: one line per setting (scale and format),
- * a `+` in the header for another, and one button underneath that exports them
- * all. With nothing stored the section shows a useful default (PNG @1×);
- * editing that virtual row materializes it in `exportSettings`.
+ * Export: a scale and a format on one line, and the button that exports. With
+ * nothing stored the section shows a useful default (PNG @1×); editing that
+ * virtual row materializes it in `exportSettings`. A layer can hold several
+ * settings (an imported or an older file): each has its line, which can be
+ * removed down to the last, and the button exports them all.
  */
 export function ExportSection({
   selection,
 }: {
   selection: PropertyPanelSelection;
 }) {
-  const { settings, addExport, updateExport, removeExport, runExport } =
-    useExportSettings(selection.targets);
+  const { settings, updateExport, removeExport, runExport } = useExportSettings(
+    selection.targets,
+  );
   const visibleSettings =
     settings.length > 0 ? settings : [makeDefaultExportSetting()];
   // Video exports one node: with several selected there is no video control.
@@ -31,25 +33,22 @@ export function ExportSection({
   const name = selection.nodes.length === 1 ? selection.nodes[0]!.name : null;
 
   return (
-    <Properties.Section
-      label='Export'
-      defaultOpen={false}
-      action={<SectionAddButton label='Add export' onClick={addExport} />}
-    >
-      <Properties.Stack gap='1.5'>
+    <Properties.Section label='Export' defaultOpen={false}>
+      <Properties.Stack>
         {visibleSettings.map((setting, i) => (
           <ExportRow
             key={i}
             setting={setting}
             onUpdate={(patch) => updateExport(i, patch)}
-            onRemove={() => removeExport(i)}
+            onRemove={
+              visibleSettings.length > 1 ? () => removeExport(i) : undefined
+            }
           />
         ))}
         <button
           type='button'
           onClick={() => visibleSettings.forEach(runExport)}
-          className='flex h-control w-full min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-control text-foreground transition-colors hover:bg-surface-hover'
-          style={{ background: 'var(--panel-input-bg)' }}
+          className={`flex h-control w-full min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-control text-foreground transition-colors hover:bg-surface-hover ${FIELD_SURFACE_CLASS}`}
         >
           <Download size={14} className='shrink-0' />
           <OverflowFadeText>

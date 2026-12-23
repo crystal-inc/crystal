@@ -1,7 +1,11 @@
 import { strokeScalarWidth } from '@repo/paint';
 import { Pen, Pencil, StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { useDrawingStroke } from '@/features/editor/core/hooks/useDrawingStroke';
-import { ColorOpacityRow } from '../../values/color/ColorOpacityRow';
+import {
+  ColorOpacityRow,
+  ROW_OPACITY_INPUT,
+} from '../../values/color/ColorOpacityRow';
+import { InspectorHeader } from '../components/InspectorHeader';
 import { Properties } from '../index';
 import { ColorInput, PropertyInput } from '../inputs';
 
@@ -18,13 +22,12 @@ export function DrawingInspector() {
   } = useDrawingStroke();
   const Icon = tool === 'pen' ? Pen : Pencil;
   return (
-    <Properties.Stack gap='0'>
-      <div className='flex h-10 items-center gap-2 border-b border-[var(--panel-separator)] px-3 text-section-label font-medium'>
-        <Icon size={16} className='text-foreground-muted' />
+    <>
+      <InspectorHeader icon={<Icon size={14} />}>
         {tool === 'pen' ? 'Pen' : 'Pencil'}
-      </div>
+      </InspectorHeader>
       <Properties.Section label='Stroke'>
-        <Properties.Stack gap='1.5'>
+        <Properties.Stack>
           <ColorOpacityRow
             color={
               <ColorInput
@@ -45,7 +48,7 @@ export function DrawingInspector() {
                 min={0}
                 max={100}
                 showUnboundTokenPicker={false}
-                className='w-[60px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
+                {...ROW_OPACITY_INPUT}
                 onChange={setOpacityPercent}
               />
             }
@@ -65,6 +68,6 @@ export function DrawingInspector() {
           />
         </Properties.Stack>
       </Properties.Section>
-    </Properties.Stack>
+    </>
   );
 }

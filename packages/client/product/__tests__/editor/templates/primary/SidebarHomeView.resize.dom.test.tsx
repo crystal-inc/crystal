@@ -23,17 +23,18 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { WorkSpaceHarness } from './_workSpaceHarness';
 import type userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { CONTROL_HEIGHT } from '@/shared/app-shell/metrics';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { RouterProvider } from '@/navigation/RouterProvider';
+import { PANEL_CARD_CLOSED_WIDTH } from '@/shared/app-shell';
 import {
   attachSceneGraph,
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useEditorChromeStore } from '@/features/editor/core/stores/editorChrome';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import {
@@ -47,20 +48,21 @@ import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
  * Tokens seeds at its own, taller ceiling: three groups of swatches; Layers
  * borrows the same number.
  */
-const TOKENS_SEED_HEIGHT = 331;
+const TOKENS_SEED_HEIGHT = 327;
 const LAYERS_SEED_HEIGHT = TOKENS_SEED_HEIGHT;
 const DRAG_DELTA = 40;
 
 /**
  * The declared floors a drag has to leave for whatever sits below it, and the
- * clearance the column keeps at its own bottom for the toolbar.
+ * clearance the column keeps from the window's bottom: 80 for the toolbar, and
+ * the container's own 6px margin.
  *
  * Restated here rather than imported on purpose: these are the numbers the
  * arithmetic below is checked AGAINST, and a test that imported them would
  * agree with the source however either of them changed.
  */
-const COLUMN_BOTTOM_INSET = 80;
-const MODULE_MIN_HEIGHT = 68;
+const COLUMN_BOTTOM_INSET = 86;
+const MODULE_MIN_HEIGHT = 74;
 
 function SidebarHarness() {
   return (
@@ -110,13 +112,18 @@ function renderView(options?: {
   });
 }
 
-/** The card a module draws: the region wrapping it is that card's parent. */
+/** The card a module draws. */
 function card(name: string): HTMLElement {
   return screen.getByRole('region', { name });
 }
 
-function regionOf(name: string): HTMLElement {
-  return card(name).parentElement as HTMLElement;
+/** The box that narrows the Layers card to its heading once it is closed. */
+function layersFold(): HTMLElement {
+  return card('Layers').parentElement as HTMLElement;
+}
+
+function layersRegion(): HTMLElement {
+  return layersFold().parentElement as HTMLElement;
 }
 
 /**
@@ -264,6 +271,9 @@ function report(
   act(() => entry!.report());
 }
 
+// The Layers card starts closed; these cases are about its open height.
+beforeEach(() => useEditorChromeStore.getState().update({ layersOpen: true }));
+
 afterEach(() => {
   cleanup();
   useSelectionStore.getState().clearSelection();
@@ -287,20 +297,20 @@ describe('SidebarHomeView: module widths', () => {
         .filter((handle) => handle.ariaOrientation === 'vertical')
         .map((handle) => handle.ariaLabel),
     ).toEqual(['Resize Layers width', 'Resize Tokens width']);
-    expectModuleWidth('Layers', 240);
-    expectModuleWidth('Tokens', 264);
+    expectModuleWidth('Layers', 280);
+    expectModuleWidth('Tokens', 280);
 
     await dragModuleWidth(first.user, 'Tokens', DRAG_DELTA);
-    expectModuleWidth('Tokens', 304);
+    expectModuleWidth('Tokens', 320);
     const outline = rule('Resize Tokens width').querySelector<HTMLElement>(
       '[data-panel-resize-outline]',
     );
-    expect(outline?.style.width).toBe('304px');
-    expect(outline?.style.borderRadius).toBe('12px');
-    expectModuleWidth('Layers', 240);
+    expect(outline?.style.width).toBe('320px');
+    expect(outline?.style.borderRadius).toBe('10px');
+    expectModuleWidth('Layers', 280);
     await dragModuleWidth(first.user, 'Layers', -20);
-    expectModuleWidth('Layers', 220);
-    expectModuleWidth('Tokens', 304);
+    expectModuleWidth('Layers', 260);
+    expectModuleWidth('Tokens', 320);
 
     // Layers is the last card for its first height drag. Unmount immediately
     // after release so the initial pin must survive closing the workspace.
@@ -320,8 +330,8 @@ describe('SidebarHomeView: module widths', () => {
     });
     expect(reopened.doc).not.toBe(first.doc);
     expect(reopened.doc.id).toBe(first.doc.id);
-    expectModuleWidth('Tokens', 304);
-    expectModuleWidth('Layers', 220);
+    expectModuleWidth('Tokens', 320);
+    expectModuleWidth('Layers', 260);
     const pinned = LAYERS_SEED_HEIGHT + DRAG_DELTA;
     expect(card('Layers').style.height).toBe(`${pinned}px`);
     expect(card('Layers').classList.contains('shrink-0')).toBe(false);
@@ -330,12 +340,14 @@ describe('SidebarHomeView: module widths', () => {
     );
 
     await dragModuleWidth(reopened.user, 'Layers', 60);
-    expectModuleWidth('Layers', 280);
+    expectModuleWidth('Layers', 320);
     const toggle = screen.getByRole('button', { name: 'Layers' });
     await reopened.user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.style.height).toBe(`${CONTROL_HEIGHT}px`);
-    expect(regionOf('Layers').style.width).toBe('fit-content');
+    // Closed, the card narrows to its heading; the reader's width is kept.
+    await waitFor(() =>
+      expect(layersFold().style.width).toBe(`${PANEL_CARD_CLOSED_WIDTH}px`),
+    );
     expect(card('Layers').style.height).toBe('');
     expect(
       screen.queryByRole('separator', { name: /^Resize Layers/ }),
@@ -343,8 +355,8 @@ describe('SidebarHomeView: module widths', () => {
 
     await reopened.user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(toggle.style.height).toBe('');
-    expectModuleWidth('Layers', 280);
+    expectModuleWidth('Layers', 320);
+    await waitFor(() => expect(layersFold().style.width).toBe('320px'));
     expect(card('Layers').style.height).toBe(`${pinned}px`);
     expect(rule('Resize Layers').ariaOrientation).toBe('horizontal');
 
@@ -368,37 +380,38 @@ describe('SidebarHomeView: module heights', () => {
     const heading = screen.getByRole('heading', { name: 'Layers' });
     const tree = screen.getByRole('tree');
     const rows = tree.firstElementChild!;
-    report(heading, { height: 34 });
+    report(heading, { height: 28 });
     report(rows, { height: 600 });
-    report(regionOf('Layers'), { height: 638 });
-    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('638');
+    // The heading, the rows and 4px under the last slot.
+    report(layersRegion(), { height: 632 });
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('632');
     await dragRule(user, 'Resize Layers', 40);
     expect(card('Layers').style.height).toBe('');
     await dragRule(user, 'Resize Layers', -300);
-    expect(card('Layers').style.height).toBe('338px');
-    expect(storedHeights()[doc.id]?.layers).toBe(338);
+    expect(card('Layers').style.height).toBe('332px');
+    expect(storedHeights()[doc.id]?.layers).toBe(332);
 
     const graph = doc.getPages()[0]!.sceneGraph;
     act(() => {
       for (const id of graph.getRootIds().slice(2)) graph.removeNode(id);
     });
-    report(rows, { height: 60 });
-    expect(card('Layers').style.height).toBe('98px');
-    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('98');
+    report(rows, { height: 64 });
+    expect(card('Layers').style.height).toBe('96px');
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('96');
     await dragRule(user, 'Resize Layers', 100);
-    expect(card('Layers').style.height).toBe('98px');
+    expect(card('Layers').style.height).toBe('96px');
 
     act(() => graph.removeNode(graph.getRootIds()[1]!));
-    report(rows, { height: 30 });
+    report(rows, { height: 36 });
     expect(card('Layers').style.height).toBe('68px');
     expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('68');
-    expect(storedHeights()[doc.id]?.layers).toBe(338);
+    expect(storedHeights()[doc.id]?.layers).toBe(332);
 
     act(() => {
       for (let i = 0; i < 19; i++) graph.addNode(createTestNode('rect'));
     });
     report(rows, { height: 600 });
-    expect(card('Layers').style.height).toBe('338px');
+    expect(card('Layers').style.height).toBe('332px');
   });
 
   it('moves an untouched shared divider by equal and opposite amounts and persists both heights', async () => {
@@ -436,7 +449,7 @@ describe('SidebarHomeView: module heights', () => {
 
     // A browser reports the card at a height of its own …
     const measured = 112;
-    report(regionOf('Layers'), { height: measured });
+    report(layersRegion(), { height: measured });
     expect(rule('Resize Layers').getAttribute('aria-valuenow')).toBe(
       String(measured),
     );
@@ -465,7 +478,7 @@ describe('SidebarHomeView: module heights', () => {
     act(() => seedTokens(doc));
     expect(heightRuleNames()).toEqual(['Resize Layers', 'Resize Tokens']);
     expect(card('Layers').style.height).toBe('');
-    expect(regionOf('Layers').style.height).toBe('');
+    expect(layersRegion().style.height).toBe('');
     expect(tokensBox().style.maxHeight).toBe(`${TOKENS_SEED_HEIGHT}px`);
     expect(tokensBox().style.minHeight).toBe('160px');
     expect(storedHeights()).toEqual({});
@@ -545,9 +558,9 @@ describe('SidebarHomeView: module heights', () => {
 
     await dragRule(user, 'Resize Layers', DRAG_DELTA);
 
-    // 300 down to the window's bottom, less the 80 the column stops short by,
-    // less the rule's own thickness so all of it stays grabbable: 214. Taken
-    // to the WINDOW it would have been 294, and the last 80px of the card would
+    // 300 down to the window's bottom, less the 86 the column stops short by,
+    // less the rule's own thickness so all of it stays grabbable: 208. Taken
+    // to the WINDOW it would have been 294, and the last 86px of the card would
     // have been drawn over the toolbar.
     expect(card('Layers').style.height).toBe(
       `${room - COLUMN_BOTTOM_INSET - RULE_THICKNESS}px`,
@@ -592,7 +605,7 @@ describe('SidebarHomeView: module heights', () => {
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
     expect(heightRuleNames()).toEqual(['Resize Layers']);
 
-    const room = 760;
+    const room = 762;
     place(regionFor('Resize Layers'), {
       top: window.innerHeight - room,
       height: LAYERS_SEED_HEIGHT,

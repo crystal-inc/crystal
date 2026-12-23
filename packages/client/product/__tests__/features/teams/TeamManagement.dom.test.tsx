@@ -45,6 +45,7 @@ import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
 import type { BrowserAuthSnapshot } from '@/features/auth/authSession';
+import { chooseOption } from '../../_helpers/chooseOption';
 
 const io = vi.hoisted(() => ({ pick: vi.fn(), upload: vi.fn() }));
 vi.mock('@/shared/images/pickAvatarImage', async (importOriginal) => ({
@@ -520,9 +521,10 @@ it('owners manage invitations and administrators can change member access withou
   const form = within(
     await screen.findByRole('form', { name: 'Invite a team member' }),
   );
-  await owner.user.selectOptions(
+  await chooseOption(
+    owner.user,
     form.getByRole('combobox', { name: 'Invitation role' }),
-    'admin',
+    'Admin',
   );
   expect(form.getByText('Can edit all team content')).toBeTruthy();
   expect(
@@ -550,9 +552,10 @@ it('owners manage invitations and administrators can change member access withou
   expect(
     (screen.getByRole('textbox', { name: 'Email' }) as HTMLInputElement).value,
   ).toBe('');
-  await owner.user.selectOptions(
+  await chooseOption(
+    owner.user,
     form.getByRole('combobox', { name: 'Invitation role' }),
-    'member',
+    'Member',
   );
   expect(
     form.getByRole('combobox', { name: 'Default content access' }),
@@ -576,9 +579,10 @@ it('owners manage invitations and administrators can change member access withou
   ).toBeNull();
   expect(adminView.queryByRole('combobox', { name: 'Role' })).toBeNull();
   const alice = within(screen.getByRole('form', { name: 'Manage Alice' }));
-  await admin.user.selectOptions(
+  await chooseOption(
+    admin.user,
     alice.getByRole('combobox', { name: 'Default content access' }),
-    'edit',
+    'Can edit',
   );
   await admin.user.click(alice.getByRole('button', { name: 'Save member' }));
   await waitFor(() =>
@@ -598,9 +602,10 @@ it('promotion to admin has fixed edit access while demotion restores the editabl
   const alice = within(
     await screen.findByRole('form', { name: 'Manage Alice' }),
   );
-  await app.user.selectOptions(
+  await chooseOption(
+    app.user,
     alice.getByRole('combobox', { name: 'Role' }),
-    'admin',
+    'Admin',
   );
   expect(alice.getByText('Can edit (admin)')).toBeTruthy();
   expect(
@@ -609,13 +614,15 @@ it('promotion to admin has fixed edit access while demotion restores the editabl
   await app.user.click(alice.getByRole('button', { name: 'Save member' }));
   await waitFor(() => expect(app.rows[1]!.member.role).toBe('admin'));
   const updated = within(screen.getByRole('form', { name: 'Manage Alice' }));
-  await app.user.selectOptions(
+  await chooseOption(
+    app.user,
     updated.getByRole('combobox', { name: 'Role' }),
-    'member',
+    'Member',
   );
-  await app.user.selectOptions(
+  await chooseOption(
+    app.user,
     updated.getByRole('combobox', { name: 'Default content access' }),
-    'view',
+    'Can view',
   );
   await app.user.click(updated.getByRole('button', { name: 'Save member' }));
   await waitFor(() =>
@@ -742,9 +749,10 @@ it('keeps the old member access after refusal and until the actual retry returns
   const alice = within(
     await screen.findByRole('form', { name: 'Manage Alice' }),
   );
-  await app.user.selectOptions(
+  await chooseOption(
+    app.user,
     alice.getByRole('combobox', { name: 'Default content access' }),
-    'edit',
+    'Can edit',
   );
   await app.user.click(alice.getByRole('button', { name: 'Save member' }));
   await screen.findByText(/team could not be updated/);
@@ -773,10 +781,9 @@ it('keeps the old member access after refusal and until the actual retry returns
     expect(committedAccess()).toBe('edit');
     const current = within(screen.getByRole('form', { name: 'Manage Alice' }));
     expect(
-      current.getByRole<HTMLSelectElement>('combobox', {
-        name: 'Default content access',
-      }).value,
-    ).toBe('edit');
+      current.getByRole('combobox', { name: 'Default content access' })
+        .textContent,
+    ).toBe('Can edit');
     expect(
       current.getByRole<HTMLButtonElement>('button', { name: 'Save member' })
         .disabled,
@@ -794,9 +801,10 @@ it('a refused member change refreshes the team, so a member removed meanwhile go
   const alice = within(
     await screen.findByRole('form', { name: 'Manage Alice' }),
   );
-  await app.user.selectOptions(
+  await chooseOption(
+    app.user,
     alice.getByRole('combobox', { name: 'Default content access' }),
-    'edit',
+    'Can edit',
   );
   await app.user.click(alice.getByRole('button', { name: 'Save member' }));
   await screen.findByText(/team could not be updated/);
@@ -1273,9 +1281,10 @@ it.each(['admin', 'owner'] as const)(
     const before = within(
       await screen.findByRole('form', { name: 'Manage Alice' }),
     );
-    await app.user.selectOptions(
+    await chooseOption(
+      app.user,
       before.getByRole('combobox', { name: 'Role' }),
-      draftedRole,
+      draftedRole === 'admin' ? 'Admin' : 'Owner',
     );
     app.team().role = 'admin';
     app.team().capabilities.canTransfer = false;
@@ -1292,9 +1301,10 @@ it.each(['admin', 'owner'] as const)(
     );
     const alice = within(screen.getByRole('form', { name: 'Manage Alice' }));
     expect(alice.queryByRole('combobox', { name: 'Role' })).toBeNull();
-    await app.user.selectOptions(
+    await chooseOption(
+      app.user,
       alice.getByRole('combobox', { name: 'Default content access' }),
-      'edit',
+      'Can edit',
     );
     await app.user.click(alice.getByRole('button', { name: 'Save member' }));
     await waitFor(() =>
@@ -1338,9 +1348,10 @@ it.each(['remove', 'block'] as const)(
     await app.user.click(screen.getByRole('button', { name: 'Cancel' }));
     const form = screen.getByRole('form', { name: 'Manage Alice' });
     const alice = within(form);
-    await app.user.selectOptions(
+    await chooseOption(
+      app.user,
       alice.getByRole('combobox', { name: 'Default content access' }),
-      'edit',
+      'Can edit',
     );
     await app.user.click(alice.getByRole('button', { name: 'Save member' }));
     await waitFor(() =>

@@ -8,6 +8,8 @@ import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import type { useProviderPreparation } from '../core/hooks/useProviderPreparation';
 import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 
 const progressClassName =
   'block h-1.5 w-full overflow-hidden rounded-full border-0 bg-foreground/10 text-foreground appearance-none [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-foreground/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-foreground [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-foreground';
@@ -116,11 +118,10 @@ export function ProviderConnector<
               {methods.map((option) => (
                 <label
                   key={option.id}
-                  className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'
+                  className={`flex cursor-pointer items-center gap-2 rounded-[8px] p-3 text-label text-foreground has-checked:ring-2 has-checked:ring-foreground/20 ${FIELD_SURFACE_CLASS}`}
                 >
                   <input
                     type='radio'
-                    className='accent-foreground'
                     name={`connection-${provider}`}
                     checked={method === option.id}
                     onChange={() => {
@@ -135,7 +136,7 @@ export function ProviderConnector<
               <label className='flex flex-col gap-2'>
                 {apiKeyLabel}
                 <input
-                  className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-label text-foreground outline-none focus:border-foreground disabled:opacity-50'
+                  className={FORM_FIELD_CLASS}
                   type='password'
                   autoComplete='off'
                   value={apiKey}

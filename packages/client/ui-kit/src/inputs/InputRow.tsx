@@ -1,6 +1,7 @@
 import { type JSX } from 'react';
 import { FieldTooltip } from '../overlays/Tooltip';
 import { cn } from '../utils/cn';
+import { FIELD_SURFACE_CLASS } from './fieldSurface';
 
 interface InputRowProps {
   children: React.ReactNode;
@@ -19,11 +20,12 @@ export function InputRow({
 }: InputRowProps): JSX.Element {
   const row = (
     <div
+      data-field=''
       className={cn(
         'flex items-center gap-1.5 h-control rounded-md px-2 text-control transition-colors',
+        FIELD_SURFACE_CLASS,
         className,
       )}
-      style={{ background: 'var(--panel-input-bg)' }}
     >
       {children}
     </div>

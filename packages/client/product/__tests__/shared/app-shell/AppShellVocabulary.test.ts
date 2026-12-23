@@ -27,15 +27,6 @@ const BAR_HEIGHT_CONSUMERS = [
     properties: ['height'],
   },
   {
-    name: 'shared titlebar controls',
-    sourcePath: join(
-      SOURCE_ROOT,
-      'shared/app-shell/controls/TitlebarControls.tsx',
-    ),
-    moduleSpecifier: '../metrics',
-    properties: ['height'],
-  },
-  {
     name: 'shared AppShell frame',
     sourcePath: join(SOURCE_ROOT, 'shared/app-shell/components/Frame.tsx'),
     moduleSpecifier: '../metrics',

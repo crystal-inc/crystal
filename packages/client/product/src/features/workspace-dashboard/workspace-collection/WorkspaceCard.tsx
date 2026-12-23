@@ -36,7 +36,7 @@ export function WorkspaceCard({
     layout === 'list' ? (
       <a
         {...link}
-        className={`flex h-11 min-w-0 items-center gap-3 rounded-lg px-2 transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${children ? 'pr-12' : ''}`}
+        className={`flex h-11 min-w-0 items-center gap-3 rounded-lg px-3 transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${children ? 'pr-12' : ''}`}
       >
         <WorkspaceListRowContent workspace={workspace} />
       </a>
@@ -64,7 +64,7 @@ export function WorkspaceCard({
         <div
           className={
             layout === 'list'
-              ? 'absolute right-2 top-1/2 z-10 -translate-y-1/2'
+              ? 'absolute right-3 top-1/2 z-10 -translate-y-1/2'
               : 'absolute right-2 top-2 z-10'
           }
         >

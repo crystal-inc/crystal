@@ -16,7 +16,8 @@ const FORMAT_OPTIONS: { value: ExportSetting['format']; label: string }[] = [
 ];
 
 /**
- * One export setting on one line: scale and format, with remove in the gutter.
+ * One export setting on one line: scale and format, with remove in the gutter
+ * where there are others.
  * A vector format has no scale, so its format takes the whole line. The stored
  * `suffix` is kept as it is. It has no field here for now.
  */
@@ -27,21 +28,23 @@ export function ExportRow({
 }: {
   setting: ExportSetting;
   onUpdate: (patch: Partial<ExportSetting>) => void;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   return (
     <Properties.Field
       gutter={
-        <IconButton
-          icon={Minus}
-          variant='compact'
-          tooltip='Remove export'
-          ariaLabel='Remove export'
-          onClick={onRemove}
-        />
+        onRemove ? (
+          <IconButton
+            icon={Minus}
+            variant='compact'
+            tooltip='Remove export'
+            ariaLabel='Remove export'
+            onClick={onRemove}
+          />
+        ) : undefined
       }
     >
-      <div className='flex min-w-0 gap-1.5'>
+      <div className='flex min-w-0 gap-2'>
         {setting.format !== 'svg' && (
           <PropertyInput
             ariaLabel='Scale'

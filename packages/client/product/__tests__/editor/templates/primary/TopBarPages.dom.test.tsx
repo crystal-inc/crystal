@@ -6,8 +6,9 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useEditorChromeStore } from '@/features/editor/core/stores/editorChrome';
 import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
 import {
   renderTopBar,
@@ -16,25 +17,10 @@ import {
   openDocumentPages,
 } from './_topBarPagesHarness';
 
-const bridge = vi.hoisted(() => ({ connected: true }));
-vi.mock(
-  '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge',
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import('@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge')
-    >()),
-    usePageTabWorkSurfaceCandidate: (candidate: boolean) => ({
-      connected: candidate && bridge.connected,
-      canvasColor: '#f7f7f7',
-      candidateRef: undefined,
-    }),
-  }),
-);
 afterEach(() => {
   cleanup();
   useActivePageStore.setState({ activePageId: null });
   usePageGroupCollapseStore.setState({ workspaceId: null, collapsed: {} });
-  bridge.connected = true;
 });
 
 describe('persistent view tabs', () => {
@@ -86,31 +72,24 @@ describe('persistent view tabs', () => {
     expect(first!.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('connects only the active tab to the work surface', async () => {
+  it('shows and hides the header from the open page’s options only', async () => {
     const { user } = await renderTopBar({
       setup: (doc) => void doc.addPage('Page 2'),
     });
-    const first = within(strip()).getByRole('tab', { name: 'Page 1' });
-    const second = within(strip()).getByRole('tab', { name: 'Page 2' });
-    expect(first.dataset.connected).toBe('true');
-    expect(second.dataset.connected).toBe('false');
-    expect(
-      first.parentElement?.style.getPropertyValue('--page-tab-connected-bg'),
-    ).toBe('#f7f7f7');
-    await user.click(second);
-    expect(first.dataset.connected).toBe('false');
-    expect(second.dataset.connected).toBe('true');
-  });
-
-  it('keeps the active tab selected when no adjacent work surface is available', async () => {
-    bridge.connected = false;
-    await renderTopBar();
-    const tab = within(strip()).getByRole('tab', { name: 'Page 1' });
-    expect(tab.getAttribute('aria-selected')).toBe('true');
-    expect(tab.dataset.connected).toBe('false');
-    expect(
-      tab.parentElement?.querySelector('[data-page-tab-shoulder]'),
-    ).toBeNull();
+    const open = () => useEditorChromeStore.getState().headerOpen;
+    const options = (page: string) =>
+      user.click(screen.getByRole('button', { name: `${page} options` }));
+    await options('Page 1');
+    await user.click(screen.getByRole('menuitem', { name: 'Show header' }));
+    expect(open()).toBe(true);
+    await options('Page 1');
+    await user.click(screen.getByRole('menuitem', { name: 'Hide header' }));
+    expect(open()).toBe(false);
+    // The other tabs have no control of their own, only the right-click menu.
+    expect(screen.queryByRole('button', { name: 'Page 2 options' })).toBeNull();
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Page 2' }));
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /header$/ })).toBeNull();
   });
 
   it('renames a page from its tab and updates the document', async () => {
@@ -123,6 +102,27 @@ describe('persistent view tabs', () => {
     expect(
       await within(strip()).findByRole('tab', { name: 'Home' }),
     ).toBeTruthy();
+  });
+
+  it('commits a long inline Page name and restores the named tab', async () => {
+    const { user, doc } = await renderTopBar();
+    await user.dblClick(screen.getByRole('tab', { name: 'Page 1' }));
+
+    const name = screen.getByRole('textbox', { name: 'Page name' });
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    expect(screen.queryByRole('button', { name: 'Close Page 1' })).toBeNull();
+
+    const longName =
+      'A page name long enough to overflow the original tab width';
+    await user.clear(name);
+    await user.type(name, longName);
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(doc.getPages()[0]?.name).toBe(longName));
+    expect(
+      await screen.findByRole('tab', { name: longName, selected: true }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Page name' })).toBeNull();
   });
 
   it('lists only the open document pages, never a page of another file', async () => {

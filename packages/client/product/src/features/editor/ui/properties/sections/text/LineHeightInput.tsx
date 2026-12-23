@@ -70,7 +70,7 @@ export function LineHeightInput({
           placeholder={isMixed ? 'Mixed' : ''}
           {...bindings}
           className={cn(
-            'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-control text-foreground-secondary',
+            'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-left text-control text-foreground-secondary',
             inputClassName,
           )}
         />

@@ -100,9 +100,9 @@ it('opens a real component preview on one click and switches variants locally', 
   expect(dialog.getBoundingClientRect().width).toBe(320);
   expect(dialog.getBoundingClientRect().height).toBe(388);
   expect(dialog.firstElementChild!.getBoundingClientRect().height).toBe(180);
-  expect(getComputedStyle(row).backgroundColor).toBe(
-    getComputedStyle(search).backgroundColor,
-  );
+  // The open row is grey; the search is a field, raised off the list.
+  expect(getComputedStyle(row).backgroundColor).toBe('rgb(239, 239, 239)');
+  expect(getComputedStyle(search).backgroundColor).toBe('rgb(252, 252, 252)');
   expect(button(/^Medium$/).getAttribute('aria-pressed')).toBe('true');
   await waitFor(() =>
     expect(dialog.querySelector('img')?.src).toContain('data:image/svg+xml'),

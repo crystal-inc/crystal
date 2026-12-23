@@ -682,6 +682,7 @@ pub fn run() {
         .on_page_load(|_webview, _payload| {
             #[cfg(target_os = "macos")]
             platform::macos::camera_gesture::on_page_load(_webview, _payload.event());
+            browser::on_page_load(_webview, _payload.event());
         })
         .on_window_event(|_window, _event| {
             #[cfg(target_os = "macos")]
@@ -746,6 +747,15 @@ pub fn run() {
             local_close::local_close_complete,
             browser::external_apps::browser_list_external_apps,
             browser::external_apps::browser_open_external_app,
+            browser::browser_create,
+            browser::browser_update_view,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
+            browser::browser_reload,
+            browser::browser_stop,
+            browser::browser_focus,
+            browser::browser_close,
             browser::browser_resolve_host,
             browser::capture_session_open,
             browser::capture_session_evaluate,

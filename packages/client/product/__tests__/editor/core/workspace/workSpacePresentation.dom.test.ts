@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from 'vitest';
 import {
   createWorkSpacePresentation,
-  restoreAgentsPanels,
+  sentDraftChat,
+  restoreChatOpen,
   restoreWorkSpaceView,
 } from '@/features/editor/core/workspace/workSpacePresentation';
 import {
@@ -11,23 +12,18 @@ import {
 
 afterEach(() => localStorage.clear());
 
-it('restores chat and Agents visibility for the same document without leaking to another library', () => {
+it('restores the chat for the same document without leaking to another library', () => {
   const owner = createWorkSpacePresentation({
     documentKey: 'library-a:doc',
-    listOpen: false,
     chatOpen: false,
     view: { kind: 'new-chat', modelId: null },
   });
   owner.set((current) => ({
     ...current,
-    listOpen: true,
     chatOpen: true,
     view: { kind: 'chat', sessionId: 'selected' },
   }));
-  expect(restoreAgentsPanels('library-a:doc', true)).toEqual({
-    listOpen: true,
-    chatOpen: true,
-  });
+  expect(restoreChatOpen('library-a:doc', true)).toBe(true);
   expect(restoreWorkSpaceView('library-a:doc')).toEqual({
     kind: 'chat',
     sessionId: 'selected',
@@ -36,20 +32,13 @@ it('restores chat and Agents visibility for the same document without leaking to
     kind: 'new-chat',
     modelId: null,
   });
-  expect(restoreAgentsPanels('library-b:doc', true)).toEqual({
-    listOpen: false,
-    chatOpen: false,
-  });
-  expect(restoreAgentsPanels('library-a:doc', false)).toEqual({
-    listOpen: false,
-    chatOpen: false,
-  });
+  expect(restoreChatOpen('library-b:doc', true)).toBe(false);
+  expect(restoreChatOpen('library-a:doc', false)).toBe(false);
 });
 
 it('remembers an empty new chat, excluding transient delivery errors and prompt recovery', () => {
   const owner = createWorkSpacePresentation({
     documentKey: 'doc',
-    listOpen: false,
     chatOpen: true,
     view: { kind: 'chat', sessionId: 'old' },
   });
@@ -68,6 +57,32 @@ it('remembers an empty new chat, excluding transient delivery errors and prompt 
   });
 });
 
+it('gives what the chat shows a tab, and keeps the tabs for the same document', () => {
+  const open = (documentKey: string, chatOpen = false) =>
+    createWorkSpacePresentation({
+      documentKey,
+      chatOpen,
+      view: { kind: 'new-chat', modelId: null },
+    });
+  const owner = open('doc');
+  expect(owner.getOpenChats()).toEqual([]);
+  for (const sessionId of ['a', 'b', 'a'])
+    owner.set((current) => ({
+      ...current,
+      chatOpen: true,
+      view: { kind: 'chat', sessionId },
+    }));
+  owner.set((current) => ({
+    ...current,
+    view: { kind: 'new-chat', modelId: null },
+  }));
+  expect(owner.getOpenChats()).toEqual(['a', 'b', null]);
+  owner.updateOpenChats((ids) => sentDraftChat(ids, 'c'));
+  expect(open('doc').getOpenChats()).toEqual(['a', 'b', 'c']);
+  expect(open('other').getOpenChats()).toEqual([]);
+  expect(open('other', true).getOpenChats()).toEqual([null]);
+});
+
 it('falls back safely when stored preferences are invalid', () => {
   editorStorage.set(`${EDITOR_STORAGE_KEYS.workSpaceView}:doc`, {
     kind: 'chat',
@@ -80,10 +95,15 @@ it('falls back safely when stored preferences are invalid', () => {
     kind: 'new-chat',
     modelId: null,
   });
-  expect(restoreAgentsPanels('doc', true)).toEqual({
-    listOpen: false,
-    chatOpen: false,
-  });
+  expect(restoreChatOpen('doc', true)).toBe(false);
+});
+
+it('reads what 1.0.x saved, whose chat list this editor does not have', () => {
+  const key = `${EDITOR_STORAGE_KEYS.workSpaceView}:agents:doc`;
+  editorStorage.set(key, { listOpen: true, chatOpen: true });
+  expect(restoreChatOpen('doc', true)).toBe(true);
+  editorStorage.set(key, { listOpen: true, chatOpen: false });
+  expect(restoreChatOpen('doc', true)).toBe(false);
 });
 
 it('does not remove another preference when resetting a scoped family', () => {

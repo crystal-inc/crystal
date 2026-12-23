@@ -1,8 +1,5 @@
 import type { ReactNode } from 'react';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
 import {
   ConnectionControls,
   type ConnectionControlsProps,
@@ -54,7 +51,6 @@ export function AgentSettingsRow({
             disabled={action.disabled}
             onClick={action.onClick}
             className={SURFACE_BUTTON_CLASS}
-            style={SURFACE_BUTTON_STYLE}
           >
             {action.label}
           </button>

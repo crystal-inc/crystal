@@ -100,14 +100,14 @@ describe('video export control', () => {
     );
     const { user } = await renderRect();
     expect((screen.getByLabelText('Duration') as HTMLInputElement).value).toBe(
-      '5.0',
+      '5',
     );
     expect(
       screen.getByRole('combobox', { name: 'Frame rate' }).textContent,
     ).toContain('30');
     expect(
       (screen.getByLabelText('Video scale') as HTMLInputElement).value,
-    ).toBe('1.00');
+    ).toBe('1');
     expect(
       screen.getByRole('combobox', { name: 'Export format' }).textContent,
     ).toContain('PNG');
@@ -278,7 +278,7 @@ describe('video export control', () => {
     await user.clear(input);
     await user.type(input, 'abc');
     await user.tab();
-    expect(input.value).toBe('5.0');
+    expect(input.value).toBe('5');
     await user.click(input);
     await waitFor(() => expect(document.activeElement).toBe(input));
     await user.clear(input);
@@ -310,7 +310,7 @@ describe('video export control', () => {
     await user.clear(duration);
     await user.type(duration, '2');
     await user.tab();
-    expect(duration.value).toBe('2.0');
+    expect(duration.value).toBe('2');
     rerender(
       <PropertyPanelSelectionHarness
         ids={['still']}
@@ -331,7 +331,7 @@ describe('video export control', () => {
     );
     expect(
       ((await screen.findByLabelText('Duration')) as HTMLInputElement).value,
-    ).toBe('5.0');
+    ).toBe('5');
   });
 
   it('drops the video control, aborting a run, when its program stops moving', async () => {

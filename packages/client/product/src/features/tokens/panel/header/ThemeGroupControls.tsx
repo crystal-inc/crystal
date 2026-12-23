@@ -1,9 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Popover } from '@repo/ui-kit/containers/Popover';
-import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
-import { ChevronDown, Plus } from '@repo/ui-kit/icons';
+import { Plus } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { Select, SelectTrigger } from '@repo/ui-kit/inputs/Select';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
@@ -225,23 +224,20 @@ export function ThemeGroupControls({
       <ThemeRowFrame label='Themes' labelId={labelId} compact={compact}>
         <div className='flex min-w-0 items-center gap-3'>
           <Tooltip text={layout.summary}>
-            <button
-              type='button'
+            <SelectTrigger
+              appearance='surface'
               aria-label={`Themes: ${layout.summary}`}
               aria-haspopup='dialog'
-              aria-expanded={summaryAnchor !== null}
+              label={layout.summary}
+              chevronSize={10}
+              fadeText={false}
+              disabled={false}
+              open={summaryAnchor !== null}
               onClick={(event) =>
                 setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
               }
-              className='flex h-7 w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
-            >
-              <span className='truncate'>{layout.summary}</span>
-              <ChevronDown
-                aria-hidden='true'
-                size={10}
-                className='ml-auto shrink-0 opacity-60'
-              />
-            </button>
+              className='!h-7 w-24 shrink-0 font-medium'
+            />
           </Tooltip>
           {!actions && addTheme}
         </div>
@@ -251,16 +247,10 @@ export function ThemeGroupControls({
             onClose={() => setSummaryAnchor(null)}
             placement='bottom-start'
             gap={6}
-            surface='bare'
+            aria-label='Themes'
+            className='w-[280px] gap-2 p-2'
           >
-            <div
-              role='dialog'
-              aria-label='Themes'
-              style={PANEL_SURFACE_STYLE}
-              className='flex w-[280px] flex-col gap-2 rounded-[12px] p-2'
-            >
-              {rows}
-            </div>
+            {rows}
           </Popover>
         ) : null}
       </ThemeRowFrame>

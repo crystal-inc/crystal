@@ -1,6 +1,6 @@
 import type { AriaAttributes } from 'react';
 import { type TokenValue, hasSource } from '@repo/engine/tokens';
-import { TokenSelect } from '@/features/editor/ui/values/TokenInput';
+import { Select } from '@repo/ui-kit/inputs/Select';
 
 interface Props extends Pick<
   AriaAttributes,
@@ -20,18 +20,12 @@ export function SelectValueInput({
   const current = hasSource(value) ? value.source : (options[0] ?? '');
 
   return (
-    <TokenSelect
+    <Select
       {...accessibility}
       value={current}
-      onChange={(e) =>
-        onChange({ ...value, source: e.target.value } as TokenValue)
-      }
-    >
-      {options.map((opt) => (
-        <option key={opt} value={opt}>
-          {opt}
-        </option>
-      ))}
-    </TokenSelect>
+      options={options.map((option) => ({ value: option, label: option }))}
+      onChange={(source) => onChange({ ...value, source } as TokenValue)}
+      className='w-full'
+    />
   );
 }

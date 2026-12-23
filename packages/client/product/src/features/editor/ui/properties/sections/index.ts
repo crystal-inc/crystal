@@ -1,7 +1,5 @@
 export { NodeNameInput } from './NodeNameInput';
 export { FramePresetsPanel } from './frame-presets/FramePresetsPanel';
-export { TransformInputs } from './TransformInputs';
-export { ConstraintsSection } from './ConstraintsSection';
 export { LayoutGridSection } from './LayoutGridSection';
 export { FillInputs } from './FillInputs';
 export { StrokeInputs } from './StrokeInputs';
@@ -14,8 +12,6 @@ export { ImageInputs } from './ImageInputs';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';
 export { TokenThemeOverrideField } from './TokenThemeOverrideField';
-export { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 export { LayoutSection } from './LayoutSection';
-export { SizeInputs } from './SizeInputs';
-export { AlignDistributeSection } from './AlignDistributeSection';
+export { AlignDistributeInputs } from './AlignDistributeInputs';
 export { ExportSection } from './ExportSection';

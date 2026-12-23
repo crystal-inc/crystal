@@ -136,7 +136,6 @@ describe('additive property sections and appearance', () => {
     expect((toggle as HTMLButtonElement).disabled).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     // A `+` adds another setting; the default row needs no adding first.
-    expect(screen.getByRole('button', { name: 'Add export' })).toBeTruthy();
     expect(screen.queryByLabelText('Export format')).toBeNull();
 
     await user.click(toggle);
@@ -145,18 +144,12 @@ describe('additive property sections and appearance', () => {
     expect(screen.getByLabelText('Export format')).toBeTruthy();
   });
 
-  it('reveals smoothing below the collapsed row only after expanding corners, then writes its amount', async () => {
+  it('reveals smoothing beside the expand control only after expanding corners, then writes its amount', async () => {
     const { user, doc } = await renderForRect(<AppearanceCornerHarness />, 12);
     expect(
       screen.queryByRole('button', { name: 'Corner smoothing' }),
     ).toBeNull();
     const expand = screen.getByRole('button', { name: 'Per-corner radius' });
-    const collapsedActions = expand.parentElement;
-    expect(collapsedActions?.hasAttribute('data-corner-radius-actions')).toBe(
-      true,
-    );
-    expect(collapsedActions?.children).toHaveLength(1);
-    expect(expand.classList.contains('size-control')).toBe(true);
     await user.click(expand);
 
     // Expanding reveals what each corner is; it does not take away the ability
@@ -165,16 +158,14 @@ describe('additive property sections and appearance', () => {
     expect(screen.getByLabelText('Corner radius top left')).toBeTruthy();
     expect(screen.getByLabelText('Corner radius bottom right')).toBeTruthy();
 
-    // And smoothing arrives at the FOOT of the same gutter the expand control
-    // heads: one column, pinned at both ends.
+    // And smoothing arrives before the control that was pressed, which stays
+    // where it is, at the end of the same field.
     const smoothing = screen.getByRole('button', { name: 'Corner smoothing' });
     const modeButton = screen.getByRole('button', { name: 'Uniform radius' });
     const actionGroup = modeButton.parentElement;
     expect(actionGroup).toBe(smoothing.parentElement);
-    expect(actionGroup?.classList.contains('justify-between')).toBe(true);
-    expect(actionGroup?.children).toHaveLength(2);
-    expect(actionGroup?.firstElementChild).toBe(modeButton);
-    expect(actionGroup?.lastElementChild).toBe(smoothing);
+    expect(actionGroup?.firstElementChild).toBe(smoothing);
+    expect(actionGroup?.lastElementChild).toBe(modeButton);
 
     await user.click(smoothing);
     expect(smoothing.getAttribute('aria-pressed')).toBe('true');
@@ -183,7 +174,6 @@ describe('additive property sections and appearance', () => {
     const amount = screen.getByRole('textbox', {
       name: 'Corner smoothing amount',
     });
-    expect(amount.closest('[data-corner-radius-actions]')).toBeNull();
     await user.click(amount);
     await user.clear(amount);
     await user.type(amount, '60{Enter}');

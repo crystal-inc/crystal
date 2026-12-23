@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { StatusScreenFrame } from '@/shared/app-shell/layouts/StatusScreenFrame';
 import type { AccessLevel, ContentResourceRef } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { ACCESS_LEVEL_OPTIONS } from '@/shared/components/form/accessLevelOptions';
+import { SelectField } from '@/shared/components/form/fields';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useAccessRequestAvailability } from '../queries/useResourceSharing';
 import { useSharingActions } from '../mutations/useSharingActions';
@@ -98,20 +100,13 @@ function RequestAccess({ resource }: { resource: ContentResourceRef }) {
               Your previous request was declined. You can request access again.
             </p>
           ) : null}
-          <label className='flex flex-col gap-1 text-label'>
-            Requested access
-            <select
-              value={level}
-              disabled={actions.isPending || query.isFetching}
-              onChange={(event) =>
-                setLevel(event.target.value === 'edit' ? 'edit' : 'view')
-              }
-              className='h-9 rounded-lg bg-app-control px-3'
-            >
-              <option value='view'>Can view</option>
-              <option value='edit'>Can edit</option>
-            </select>
-          </label>
+          <SelectField
+            label='Requested access'
+            value={level}
+            options={ACCESS_LEVEL_OPTIONS}
+            disabled={actions.isPending || query.isFetching}
+            onChange={setLevel}
+          />
           <p className='text-caption text-foreground-muted'>
             This requests access to this resource only. It does not request team
             membership.

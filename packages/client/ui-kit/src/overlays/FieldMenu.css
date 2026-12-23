@@ -1,0 +1,87 @@
+/* While its menu is out, a field is straight where the two meet. It overrides
+   whatever corners the field was given. */
+[data-menu-side='bottom'],
+[data-field]:has([data-menu-side='bottom']) {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+[data-menu-side='top'],
+[data-field]:has([data-menu-side='top']) {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+.field-menu {
+  --field-menu-radius: var(--field-radius, 6px);
+  display: flex;
+  max-height: inherit;
+  flex-direction: column;
+  overflow: hidden;
+  /* The edge is drawn inside the box, clear of the rows that scroll in it. */
+  padding: 1px;
+  background: var(--app-field-bg);
+  color: var(--foreground);
+  border-radius: var(--field-menu-radius);
+  box-shadow: var(--app-field-menu-shadow);
+}
+
+/* The shadow ends where the field begins, so the two read as one piece. */
+.field-menu[data-side='bottom'] {
+  clip-path: inset(0 -32px -32px);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.field-menu[data-side='top'] {
+  clip-path: inset(-32px -32px 0);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* Wider than its field, it keeps the corner that hangs past it. */
+[data-overhang] > .field-menu[data-side='bottom'][data-align='start'] {
+  border-top-right-radius: var(--field-menu-radius);
+}
+
+[data-overhang] > .field-menu[data-side='bottom'][data-align='end'] {
+  border-top-left-radius: var(--field-menu-radius);
+}
+
+[data-overhang] > .field-menu[data-side='top'][data-align='start'] {
+  border-bottom-right-radius: var(--field-menu-radius);
+}
+
+[data-overhang] > .field-menu[data-side='top'][data-align='end'] {
+  border-bottom-left-radius: var(--field-menu-radius);
+}
+
+/* A row stands 4px inside the menu, its text under the field's own. */
+.field-menu-row {
+  min-height: max(24px, var(--field-height, 28px));
+  padding: 3px 4px 3px calc(var(--field-inset, 8px) - 4px);
+  border-radius: max(4px, calc(var(--field-menu-radius) - 4px));
+  font-size: var(--field-text, 12px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .field-menu[data-side='bottom'] {
+    animation: field-menu-down 160ms var(--motion-ease-out);
+  }
+
+  .field-menu[data-side='top'] {
+    animation: field-menu-up 160ms var(--motion-ease-out);
+  }
+}
+
+@keyframes field-menu-down {
+  from {
+    clip-path: inset(0 -32px 100%);
+  }
+}
+
+@keyframes field-menu-up {
+  from {
+    clip-path: inset(100% -32px 0);
+  }
+}

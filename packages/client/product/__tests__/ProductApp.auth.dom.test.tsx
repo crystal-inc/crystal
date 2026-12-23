@@ -250,7 +250,7 @@ describe('ProductApp behind the auth boundary', () => {
       fireEvent.keyDown(window, { ...keys, repeat: true });
       fireEvent.keyDown(window, keys);
       expect(window.history.length).toBe(historyLength);
-      await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+      await user.click(screen.getByRole('button', { name: 'Close Settings' }));
       expect(window.location.pathname).toBe(path);
     },
   );

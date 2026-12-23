@@ -9,7 +9,7 @@ import {
 import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJsonModal';
 
 /**
- * The Tokens titlebar `⋯` menu owns JSON view. Import/Export live beside
+ * The Tokens panel's `⋯` menu owns JSON view. Import/Export live beside
  * List/Table; Sets and Themes live in the Table.
  * JSON view shows the Set the panel is showing: the Table's Set in Table view;
  * in List view the Set the list is narrowed to, else the Set last authored
@@ -26,7 +26,7 @@ export function TokensMoreMenu() {
       <ContextMenu>
         <ContextMenu.ButtonTrigger
           label='More token options'
-          className='flex h-5 w-5 items-center justify-center rounded-md text-app-label-muted transition-colors hover:bg-app-control-hover hover:text-foreground'
+          className='flex h-6 w-6 items-center justify-center rounded-[6px] text-app-label-muted transition-colors hover:bg-app-control-hover hover:text-foreground'
         >
           <MoreHorizontal aria-hidden size={14} />
         </ContextMenu.ButtonTrigger>

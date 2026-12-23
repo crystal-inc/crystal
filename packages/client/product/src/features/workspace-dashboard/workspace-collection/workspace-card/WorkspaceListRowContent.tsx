@@ -17,17 +17,17 @@ export function WorkspaceListRowContent({
       <WorkspacePreviewImage
         key={theme}
         workspaceId={workspace.id}
-        className='relative h-8 w-12 shrink-0 overflow-hidden rounded-md shadow-[var(--app-contour-shadow)]'
+        className='relative h-8 w-12 shrink-0 overflow-hidden rounded-md [box-shadow:var(--app-card-shadow)]'
         style={{ backgroundColor: workspacePreviewBackgroundColor(theme) }}
         imageClassName='absolute inset-0 size-full object-contain'
       />
       <span
-        className='min-w-0 flex-1 truncate text-section-label font-medium text-foreground'
+        className='min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--editor-list-text)]'
         {...REPLAY_PRIVATE}
       >
         {workspace.name}
       </span>
-      <span className='shrink-0 truncate text-label text-foreground-subtle'>
+      <span className='shrink-0 truncate text-[11px] leading-4 text-[var(--editor-list-label)]'>
         {workspaceLocationLabel(workspace)} · {workspaceDateLabel(workspace)}
       </span>
     </>

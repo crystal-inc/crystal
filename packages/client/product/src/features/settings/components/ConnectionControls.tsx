@@ -1,8 +1,7 @@
 import { MoreHorizontal } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { ConnectionStatusIcon } from '@/shared/components/ConnectionStatusIcon';
-import { DASHBOARD_MENU_CLASS } from '@/features/workspace-dashboard/shared/dashboardMenu';
-import { SettingsSwitch } from './SettingsSwitch';
+import { Switch } from '@/shared/components/Switch';
 
 export interface ConnectionControlsProps {
   status?:
@@ -63,9 +62,9 @@ export function ConnectionControls({
             : StatusIcon && <StatusIcon size={16} aria-hidden='true' />}
         </span>
       ) : null}
-      {toggle ? <SettingsSwitch label={`Enable ${name}`} {...toggle} /> : null}
+      {toggle ? <Switch label={`Enable ${name}`} {...toggle} /> : null}
       {menuActions.length > 0 ? (
-        <ContextMenu appearance='toolbar'>
+        <ContextMenu>
           <ContextMenu.ButtonTrigger
             label={`Manage ${name}`}
             disabled={menuDisabled}
@@ -73,7 +72,7 @@ export function ConnectionControls({
           >
             <MoreHorizontal size={16} aria-hidden='true' />
           </ContextMenu.ButtonTrigger>
-          <ContextMenu.Content className={DASHBOARD_MENU_CLASS}>
+          <ContextMenu.Content>
             {menuActions.map(({ label, onSelect }) => (
               <ContextMenu.Item key={label} onSelect={onSelect}>
                 {label}

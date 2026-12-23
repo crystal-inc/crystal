@@ -111,25 +111,21 @@ describe('StrokeInputs: width commit', () => {
     clearLiveTestScene();
   });
 
-  it('uses the same color and opacity surfaces as Fill', async () => {
+  it('uses the same color and opacity field as Fill', async () => {
     await setupStroke();
 
     const visibility = screen.getByRole('button', { name: 'Hide stroke 1' });
     const remove = screen.getByRole('button', { name: 'Remove stroke 1' });
     const opacity = screen.getByLabelText('Stroke 1 opacity');
     const hex = screen.getByDisplayValue('#000000');
-    const colorSurface = hex.closest('[style*="--panel-input-bg"]');
-    const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
+    const colorSurface = hex.closest('[class*="--app-field-bg"]');
+    const opacitySurface = opacity.closest('[class*="--app-field-bg"]');
 
     expect(visibility.parentElement).toBe(remove.parentElement);
     expect(visibility.querySelector('svg')?.getAttribute('width')).toBe('13');
-    // As Fill: colour and opacity are two surfaces side by side.
+    // As Fill: colour and opacity share one surface.
     expect(colorSurface).toBeTruthy();
-    expect(opacitySurface).toBeTruthy();
-    expect(opacitySurface).not.toBe(colorSurface);
-    expect(
-      opacitySurface && colorSurface?.parentElement?.contains(opacitySurface),
-    ).toBe(true);
+    expect(opacitySurface).toBe(colorSurface);
   });
 
   it('shows the disclosure when strokes exist', async () => {
@@ -143,7 +139,7 @@ describe('StrokeInputs: width commit', () => {
     expect(toggle.nextElementSibling?.contains(add)).toBe(true);
   });
 
-  it("shows the chosen stroke's position and weight, with more options behind the gutter toggle", async () => {
+  it("shows the chosen stroke's position and weight, with more options behind the heading's toggle", async () => {
     const { user } = await setupStroke();
 
     const position = screen.getByRole('combobox', {
@@ -154,18 +150,14 @@ describe('StrokeInputs: width commit', () => {
       name: 'Per-side stroke width',
     });
     const more = screen.getByRole('button', { name: 'More stroke options' });
-    const primaryGutter = more.closest('[style*="--panel-gutter"]');
-    const primaryControls = primaryGutter?.previousElementSibling;
-    const paintGutter = screen
-      .getByRole('button', {
-        name: 'Hide stroke 1',
-      })
-      .closest('[style*="--panel-gutter"]');
+    const add = screen.getByRole('button', { name: 'Add stroke' });
+    const row = position.closest('.grid');
 
-    expect(primaryControls?.contains(position)).toBe(true);
-    expect(primaryControls?.contains(width)).toBe(true);
-    expect(primaryGutter?.contains(perSide)).toBe(true);
-    expect(primaryGutter?.className).toBe(paintGutter?.className);
+    // Two equal fields; the second ends in what splits it into four.
+    expect(row?.children).toHaveLength(2);
+    expect(row?.lastElementChild?.contains(width)).toBe(true);
+    expect(row?.lastElementChild?.contains(perSide)).toBe(true);
+    expect(more.nextElementSibling).toBe(add);
     expect(
       screen.queryByRole('combobox', { name: 'Stroke 1 style' }),
     ).toBeNull();

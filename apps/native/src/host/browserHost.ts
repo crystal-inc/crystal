@@ -7,6 +7,7 @@ import {
   type BrowserCaptureRequest,
   type BrowserCaptureResult,
   type BrowserHost,
+  type BrowserSessionOptions,
   type ExternalBrowserHost,
 } from '@repo/product/platform';
 import {
@@ -20,6 +21,10 @@ import {
   type CaptureHost,
   type CaptureResult,
 } from '@repo/web-capture';
+import {
+  createNativeBrowserSession,
+  type BrowserChannelFactory,
+} from './browserSession';
 import { createAppFontNormalizer } from './fontNormalizerHost';
 import {
   CaptureTooLargeError,
@@ -123,6 +128,8 @@ function diagnosticImage(value: unknown): {
 
 export interface NativeBrowserHostOptions {
   readonly externalBrowsers?: ExternalBrowserHost;
+  /** Event channels to native; without them the host embeds no live page. */
+  readonly channel?: BrowserChannelFactory;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
   readonly normalizeFont?: CaptureHost['normalizeFont'];
 }
@@ -137,7 +144,7 @@ function capturedResult({
   return { ok: true, layerTree, warnings };
 }
 
-/** Hidden page captures over native capture sessions; IPC stays in the composition root. */
+/** Live pages and hidden page captures over native sessions; IPC stays in the composition root. */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
   openExternal: (url: string) => Promise<void> = async () => {
@@ -146,6 +153,7 @@ export function createNativeBrowserHost(
   options: NativeBrowserHostOptions = {},
 ): BrowserHost {
   const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
+  const { channel } = options;
   let activeCaptures = 0;
   const captureHost = (sessionId: string) =>
     createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
@@ -242,6 +250,12 @@ export function createNativeBrowserHost(
     async openExternal(url) {
       await openExternal(normalizeBrowserUrl(url));
     },
+    ...(channel
+      ? {
+          createSession: (session: BrowserSessionOptions) =>
+            createNativeBrowserSession(invoke, channel, session),
+        }
+      : {}),
     async resolvePageHost(url) {
       // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
       const answer: unknown = await invoke('browser_resolve_host', {

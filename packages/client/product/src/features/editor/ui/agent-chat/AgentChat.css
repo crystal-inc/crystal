@@ -1,3 +1,39 @@
+/* A reply reads at the size of the rest of the chat, a step under a document's.
+   Its lines and gaps keep the chat's 4px grid, and its running text is a step
+   lighter than what the reader wrote and what the agent stresses. */
+.agent-chat-message .markdown-content {
+  color: var(--chat-text);
+  font-size: var(--text-body);
+  line-height: 20px;
+}
+
+.agent-chat-message .markdown-content > * + * {
+  margin-top: 12px;
+}
+
+/* Its own font must not make the line it is in taller than the others. */
+.agent-chat-message .markdown-content :not(pre) > code {
+  line-height: 1;
+}
+
+.agent-chat-message .markdown-content li + li {
+  margin-top: 4px;
+}
+
+.agent-chat-message .markdown-content :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 20px;
+}
+
+.agent-chat-message
+  .markdown-content
+  :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-top: 20px;
+}
+
+.agent-chat-message .markdown-content :is(strong, h1, h2, h3, h4, h5, h6) {
+  color: var(--foreground);
+}
+
 /* Dots and connectors belong only to the expanded work log. */
 .agent-chat-activity-items > :not(:last-child) {
   position: relative;

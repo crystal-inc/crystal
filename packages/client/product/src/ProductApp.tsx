@@ -442,7 +442,7 @@ function ProductScreen({
       return (
         <WorkspaceDashboard
           route={settingsHome(route.returnTo)}
-          settings={{ section: route.section, returnTo: route.returnTo }}
+          settings={{ section: route.section }}
         />
       );
   }
@@ -522,7 +522,7 @@ function WorkspaceDashboard({
 }: {
   route: DashboardRoute;
   /** Shows Settings in the window's tray in place of the route's collection. */
-  settings?: { section: SettingsSection; returnTo?: SettingsReturnRoute };
+  settings?: { section: SettingsSection };
 }) {
   const { navigate } = useNavigation();
   const backToDashboard = () => navigate({ screen: 'dashboard' });
@@ -551,9 +551,7 @@ function WorkspaceDashboard({
           route={route}
           actions={<DashboardBarActions route={route} />}
           current={!settings}
-          bar={
-            settings ? <SettingsBar returnTo={settings.returnTo} /> : undefined
-          }
+          bar={settings ? <SettingsBar /> : undefined}
         >
           {settings ? (
             <SettingsPage section={settings.section} />

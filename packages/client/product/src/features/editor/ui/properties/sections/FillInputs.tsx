@@ -104,7 +104,7 @@ function FillSection({
         ) : null
       }
     >
-      <Properties.Stack gap='1'>
+      <Properties.Stack>
         {showMixed ? (
           <MixedPaintRow
             onCollapse={collapseTo}

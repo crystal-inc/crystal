@@ -1,7 +1,4 @@
-import {
-  DASHBOARD_PRIMARY_BUTTON_CLASS,
-  DASHBOARD_PRIMARY_BUTTON_STYLE,
-} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { DASHBOARD_PRIMARY_BUTTON_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import {
   CommittedWorkspaceError,
   CommittedWorkspaceRecovery,
@@ -17,13 +14,16 @@ import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { matchesShortcut } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { isApplePlatform } from '@/shared/utils/keyboard';
-import { ActionTile } from '../shared/ActionTile';
+import { SidebarNotice } from '@/shared/app-shell/sidebar/SidebarNotice';
+import { SidebarRow } from '@/shared/app-shell/sidebar/SidebarRow';
+import { ActionRow } from '../shared/ActionRow';
 
 /**
- * `row` is the sidebar's entry, a quiet row with its shortcut, and `tile` the home screen's quick
- * action: the same action as the bar's button, in each place's own shape.
+ * The same action in each place's own shape: `sidebar` is a row with its
+ * shortcut, `action` the home screen's quick action, `button` the filled button
+ * of a form or an empty project, and `bar` that button as tall as a titlebar's tabs.
  */
-export type NewFileAppearance = 'button' | 'row' | 'tile';
+export type NewFileAppearance = 'button' | 'bar' | 'sidebar' | 'action';
 
 export function NewFileButton({
   disabled,
@@ -39,24 +39,26 @@ export function NewFileButton({
   /** The confirming action of a form: Enter in its fields presses it, and it shows no icon. */
   submit?: boolean;
 }) {
-  if (appearance === 'row')
-    return <NewFileRow disabled={disabled} onClick={onClick} label={label} />;
-  if (appearance === 'tile')
+  if (appearance === 'sidebar')
     return (
-      <ActionTile
-        label={label}
-        description='Start from a blank canvas'
-        disabled={disabled}
-        onClick={onClick}
-      />
+      <SidebarNewFile disabled={disabled} onClick={onClick} label={label} />
     );
+  if (appearance === 'action')
+    return <ActionRow label={label} disabled={disabled} onClick={onClick} />;
   return (
     <Button
       variant='primary'
       type={submit ? 'submit' : 'button'}
-      className={DASHBOARD_PRIMARY_BUTTON_CLASS}
-      style={DASHBOARD_PRIMARY_BUTTON_STYLE}
-      icon={submit ? undefined : <Plus aria-hidden='true' size={16} />}
+      className={
+        appearance === 'bar'
+          ? 'h-[26px] gap-1.5 rounded-[8px] pr-2.5 pl-2 leading-[1.25]'
+          : DASHBOARD_PRIMARY_BUTTON_CLASS
+      }
+      icon={
+        submit ? undefined : (
+          <Plus aria-hidden='true' size={appearance === 'bar' ? 14 : 16} />
+        )
+      }
       disabled={disabled}
       onClick={onClick}
     >
@@ -161,9 +163,7 @@ function HostedProjectFileButton({
           submit={submit}
           appearance={appearance}
         />
-        <p role='status' className='text-caption text-foreground-muted'>
-          Checking project access…
-        </p>
+        <SidebarNotice role='status'>Checking project access…</SidebarNotice>
       </>
     );
   const moved =
@@ -184,22 +184,20 @@ function HostedProjectFileButton({
         appearance={appearance}
       />
       {query.isError ? (
-        <p role='alert' className='text-caption text-foreground-muted'>
+        <SidebarNotice role='alert'>
           Project access could not load.{' '}
           <Button onClick={() => void query.refetch()}>Retry</Button>
-        </p>
+        </SidebarNotice>
       ) : moved ? (
-        <p role='alert' className='text-caption text-foreground-muted'>
+        <SidebarNotice role='alert'>
           This project moved to another team. Choose another project.
-        </p>
+        </SidebarNotice>
       ) : !allowed ? (
-        <p role='status' className='text-caption text-foreground-muted'>
+        <SidebarNotice role='status'>
           Ask a project admin for access to create files here.
-        </p>
+        </SidebarNotice>
       ) : query.isFetching ? (
-        <p role='status' className='text-caption text-foreground-muted'>
-          Checking project access…
-        </p>
+        <SidebarNotice role='status'>Checking project access…</SidebarNotice>
       ) : null}
     </>
   );
@@ -260,9 +258,9 @@ function CreateFileInProject({
           onAnother={() => create.reset()}
         />
       ) : create.isError ? (
-        <p role='alert' className='text-label text-foreground-muted'>
+        <SidebarNotice role='alert' className='text-label'>
           Could not create the file. Try again.
-        </p>
+        </SidebarNotice>
       ) : null}
     </>
   );
@@ -313,19 +311,19 @@ export function PersonalFileButton({
           onAnother={() => create.reset()}
         />
       ) : create.isError ? (
-        <p role='alert' className='text-label text-foreground-muted'>
+        <SidebarNotice role='alert' className='text-label'>
           Could not create the file. Try again.
-        </p>
+        </SidebarNotice>
       ) : null}
     </>
   );
 }
 
 /**
- * The sidebar's New file: a row like its neighbours, with ⌘N (Ctrl+N elsewhere) shown and bound;
- * the shortcut does what the row does, and is ignored while typing in a field.
+ * The sidebar's New file: a row like its neighbours, with ⌘N (Ctrl+N elsewhere) bound to it; the
+ * shortcut does what the row does, and is ignored while typing in a field.
  */
-function NewFileRow({
+function SidebarNewFile({
   disabled,
   onClick,
   label,
@@ -343,24 +341,14 @@ function NewFileRow({
     onClick();
   });
   return (
-    <button
-      type='button'
+    <SidebarRow
+      icon={Plus}
+      label={label}
+      shortcut={apple ? '⌘N' : 'Ctrl N'}
       disabled={disabled}
       onClick={onClick}
       aria-keyshortcuts={apple ? 'Meta+N' : 'Control+N'}
-      className='flex h-8 w-full shrink-0 items-center gap-3 rounded-[6px] px-2 text-left text-[13px] leading-5 text-[var(--dashboard-text-tertiary,var(--foreground-muted))] transition-colors hover:bg-[var(--dashboard-hover,var(--app-control-bg))] hover:text-[var(--dashboard-text,var(--foreground))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:opacity-50'
-    >
-      <Plus
-        aria-hidden='true'
-        size={16}
-        strokeWidth={1.5}
-        className='shrink-0'
-      />
-      <span className='min-w-0 flex-1 truncate'>{label}</span>
-      <kbd className='shrink-0 font-sans text-[11px] font-medium leading-4 text-[var(--dashboard-text-tertiary,var(--foreground-subtle))]'>
-        {apple ? '⌘N' : 'Ctrl N'}
-      </kbd>
-    </button>
+    />
   );
 }
 

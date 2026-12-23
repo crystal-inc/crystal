@@ -4,9 +4,9 @@ import type {
   McpSetupClient,
 } from '@repo/api-contracts/mcp-host/client-setup';
 import { Check, ChevronLeft, Copy, X } from '@repo/ui-kit/icons';
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { SIDEBAR_CAPTION } from '@/shared/app-shell/sidebar/sidebarMetrics';
 import { IconRail, IconRailItem } from '@/shared/components/IconRail';
 import { ClientMark, manualApp } from './agentApps';
 import {
@@ -45,8 +45,7 @@ function AppList({
       <span
         aria-hidden='true'
         className={cn(
-          SIDEBAR_CAPTION,
-          'hidden text-[var(--agent-setup-text-tertiary)] @min-[520px]:flex',
+          'hidden h-6 shrink-0 select-none items-center px-2 text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)] @min-[520px]:flex',
         )}
       >
         Choose an app
@@ -90,7 +89,7 @@ export function ManualInstructions({
   return (
     <div
       className={cn(
-        '@container flex w-full overflow-hidden rounded-2xl bg-[var(--agent-setup-surface)] text-[13px] leading-[18px] text-[var(--agent-setup-text)] shadow-[var(--agent-setup-shadow)]',
+        '@container flex w-full overflow-hidden rounded-[12px] bg-[var(--agent-setup-surface)] text-[13px] leading-[18px] text-[var(--agent-setup-text)] [box-shadow:var(--agent-setup-shadow)]',
         panel
           ? 'max-h-[calc(100dvh-32px)]'
           : 'h-[min(360px,calc(100dvh-var(--agent-setup-clearance,32px)))] min-h-[180px]',
@@ -238,7 +237,7 @@ function ManualInstructionPanel({
       <button
         type='button'
         onClick={copy}
-        className={`mt-auto flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--agent-setup-inverse)] font-medium text-[var(--agent-setup-on-inverse)] hover:opacity-90 ${focusStyle}`}
+        className={`mt-auto flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium hover:opacity-90 ${ACTIVE_SURFACE_CLASS} ${focusStyle}`}
       >
         <Icon aria-hidden='true' size={14} />
         {copied ? 'Copied' : label}

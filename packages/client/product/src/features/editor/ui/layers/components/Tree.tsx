@@ -240,8 +240,8 @@ function LayersTreeContent({
 
                 return (
                   // The slot, not the row, is what the virtualizer measured. The
-                  // row keeps its own `h-7`; the 2px the list used to spend on
-                  // `gap-0.5` lives here, so the drop zone the drag controller
+                  // row keeps its own `h-7`; the 4px between rows
+                  // lives here, so the drop zone the drag controller
                   // reads off `[data-layer-id]` is still the row itself.
                   <div key={key} style={{ height: LAYER_ROW_SLOT_PX }}>
                     {draggable && nodeId !== null ? (

@@ -10,7 +10,7 @@ import { createProductServices } from '@/createProductServices';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { WorkspaceDocumentBindingProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useAiMode } from '@/features/editor/core/hooks/useAiMode';
+import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
 import {
   ProductAccessProvider,
   type ProductRuntimeContext,
@@ -78,7 +78,7 @@ function withLocalAgent(localAgent: platform.LocalAgentHost | undefined) {
 }
 
 function AgentPanelProbe() {
-  const { available } = useAiMode();
+  const available = useAgentPanelAvailable();
   const models = useAgentModels();
   if (!available) return <p role='status'>AI is not available here</p>;
   return (

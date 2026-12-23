@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { CardSectionHeading } from '@/features/editor/templates/primary/CardSectionHeading';
-import { EditorToolBars } from '@/features/editor/templates/primary/EditorToolBars';
+import { EditorToolBar } from '@/features/editor/templates/primary/EditorToolBar';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { AppShellRightPanelSurface } from '@/shared/app-shell/components/RightPanelSurface';
 import { RIGHT_PANEL_MODULE_RADIUS } from '@/shared/app-shell/metrics';
@@ -47,7 +47,7 @@ const properties = renderToStaticMarkup(
 
 const toolbar = renderToStaticMarkup(
   <Toolbar.Provider orientation='horizontal'>
-    <EditorToolBars />
+    <EditorToolBar />
   </Toolbar.Provider>,
 );
 

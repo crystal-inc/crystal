@@ -7,12 +7,14 @@ import {
 } from '@repo/engine/tokens';
 import { toPropertySourceTokenSnapshot } from '@repo/workspace';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { useDraftFieldValidation } from '@repo/ui-kit/hooks';
 import { SourceReferencePicker } from '../SourceReferencePicker';
 import { ValueSourceInput } from '../ValueSourceInput';
 
-/** An absent source follows the color alpha; authoring a source overrides it. */
+/**
+ * The opacity slot of a `ColorOpacityRow` for an authored source. An absent
+ * source follows the color alpha; authoring one overrides it.
+ */
 export function OpacitySourceInput({
   source,
   sceneTarget,
@@ -77,7 +79,7 @@ export function OpacitySourceInput({
 
   if (contract === null) return null;
   return (
-    <InputRow className='w-24 shrink-0 !gap-0.5 !px-2'>
+    <div className='flex w-20 shrink-0 items-center gap-0.5'>
       <SourceReferencePicker
         source={draft?.text ?? source ?? ''}
         sceneTarget={sceneTarget}
@@ -126,6 +128,6 @@ export function OpacitySourceInput({
           className='w-full min-w-0 bg-transparent text-right text-control outline-none'
         />
       </SourceReferencePicker>
-    </InputRow>
+    </div>
   );
 }

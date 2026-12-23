@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Sparks } from '@repo/ui-kit/icons';
+import { ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 /**
- * The field a program fill or effect shows in its stack row: a program tile
- * where a paint row shows its swatch, then the program's name. When the
- * program has knobs the whole field toggles them, with a chevron at its end.
- * `trailing` sits beside the field (a fill's opacity).
+ * The field a program fill or effect shows in its stack row: the program's
+ * name, starting where the other fields' text does. When the program has knobs
+ * its name toggles them, with a chevron after it.
+ * `trailing` closes the field (a fill's opacity).
  */
 export function ProgramRowHeader({
   label,
@@ -29,12 +29,6 @@ export function ProgramRowHeader({
   const content = (
     <>
       <span
-        aria-hidden='true'
-        className='flex size-[18px] shrink-0 items-center justify-center rounded-[4px] bg-foreground/[0.06] text-foreground-secondary'
-      >
-        <Sparks size={12} />
-      </span>
-      <span
         className={cn(
           'min-w-0 flex-1 truncate text-left',
           missing ? 'text-foreground-muted' : 'text-foreground',
@@ -53,23 +47,23 @@ export function ProgramRowHeader({
   );
 
   return (
-    <div className='flex min-w-0 gap-1'>
+    <InputRow className='min-w-0'>
       {expandable ? (
         <button
           type='button'
           aria-expanded={expanded}
           aria-label={`${label} knobs`}
           onClick={onToggle}
-          className='flex min-w-0 flex-1 rounded-md text-left focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:outline-none'
+          className='flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:outline-none'
         >
-          <InputRow className='min-w-0 flex-1 hover:brightness-[0.98]'>
-            {content}
-          </InputRow>
+          {content}
         </button>
       ) : (
-        <InputRow className='min-w-0 flex-1'>{content}</InputRow>
+        <div className='flex min-w-0 flex-1 items-center gap-1.5'>
+          {content}
+        </div>
       )}
       {trailing}
-    </div>
+    </InputRow>
   );
 }

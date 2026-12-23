@@ -11,7 +11,7 @@ interface TokenDraftFieldProps {
   readonly nodeId: string | undefined;
   readonly target: BindingTarget | undefined;
   readonly fieldLabel: string;
-  /** The field's own label element; the Token trigger sits just right of it. */
+  /** The field's own label element; its value starts right after it. */
   readonly label: ReactNode;
   readonly currentValue: TokenValue | null;
   readonly copyText: string | null;
@@ -21,7 +21,7 @@ interface TokenDraftFieldProps {
 
 /**
  * A draft-editor field (its own `<input>`, outside `Input`) with the stage-2
- * binding surfaces: a hover-revealed trigger just right of the label, the bound
+ * binding surfaces: a hover-revealed trigger at the field's end, the bound
  * pill over the idle value, right-click menu, picker and create editor. Line
  * height, letter spacing and the layout min/max limits share it.
  */
@@ -62,6 +62,9 @@ export function TokenDraftField({
           <InputRow className='group group/field'>
             {label}
             <div className='relative flex min-w-0 flex-1 items-center'>
+              {renderInput(
+                pill === null ? 'peer' : 'peer opacity-0 focus:opacity-100',
+              )}
               {pill === null ? (
                 <FieldTokenTrigger
                   binding={field}
@@ -71,11 +74,8 @@ export function TokenDraftField({
                   anchor={anchor}
                 />
               ) : null}
-              {renderInput(
-                pill === null ? 'peer' : 'peer opacity-0 focus:opacity-100',
-              )}
               {pill === null ? null : (
-                <span className='pointer-events-none absolute inset-0 flex items-center justify-end peer-focus:invisible [&>*]:pointer-events-auto'>
+                <span className='pointer-events-none absolute inset-0 flex items-center peer-focus:invisible [&>*]:pointer-events-auto'>
                   <BoundTokenPill
                     path={pill}
                     openLabel={`Token binding: ${fieldLabel}`}

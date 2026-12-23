@@ -33,7 +33,6 @@ import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import {
   COMPONENT_SELECTION_COLOR,
-  CONTAINER_LABEL_ACTIVE_COLOR,
   SIZE_BADGE_FONT_PX,
   SIZE_BADGE_GAP_PX,
 } from '../../config';
@@ -54,6 +53,8 @@ export interface CollectSelectionChromeInputs {
   selectedIds: ReadonlySet<string>;
   /** Screen scale used to decide whether fixed-size corner squares overlap. */
   viewportScale: number;
+  /** The theme's selection accent, `0xRRGGBBAA`: the size badge's ink. */
+  selectionColor: number;
   contourCache?: HoverContourCache;
   dropTargetFrameId: string | null;
   graph: SceneGraphLike;
@@ -102,6 +103,7 @@ function sizeBadge(
   box: ChromeWorldBox,
   named: boolean,
   usesComponentAccent: boolean,
+  selectionColor: number,
 ): FlatChromeLabel | null {
   const request: BoxLabelPlacementRequest = {
     side: named ? CONTAINER_NAME_PLACEMENT.side : 'bottom',
@@ -119,16 +121,16 @@ function sizeBadge(
   // selection is component-family, which is the rule the outline already
   // follows; deciding it here rather than on the wire keeps the badge from
   // being the one label whose colour is chosen somewhere else.
-  const rgb = usesComponentAccent
-    ? COMPONENT_SELECTION_COLOR >>> 8
-    : CONTAINER_LABEL_ACTIVE_COLOR;
+  const accent = usesComponentAccent
+    ? COMPONENT_SELECTION_COLOR
+    : selectionColor;
 
   return {
     ...labelPlacementFields(placement),
     fontSize: SIZE_BADGE_FONT_PX,
-    // 24-bit fill → 0xRRGGBBAA straight, opaque. A dimension readout has no
-    // hover state to dim for, so the alpha is a constant rather than a policy.
-    color: ((rgb << 8) | 0xff) >>> 0,
+    // 0xRRGGBBAA straight, opaque. A dimension readout has no hover state to
+    // dim for, so the alpha is a constant rather than a policy.
+    color: (accent | 0xff) >>> 0,
     text: badgeText(box.width, box.height),
   };
 }
@@ -402,7 +404,12 @@ function collectSelectionChromeCore(
       // to face each other. Eligibility alone decides it: a name hidden by the
       // LOD gate or dropped by collision is still the edge the badge is not on.
       const named = soleNode ? eligibleForLabel(soleNode, graph) : false;
-      const badge = sizeBadge(box, named, combinedAccent);
+      const badge = sizeBadge(
+        box,
+        named,
+        combinedAccent,
+        inputs.selectionColor,
+      );
       if (badge) sizeBadges.push(badge);
     }
   }
@@ -415,6 +422,7 @@ export function collectAggregateSelectionChromeFromSummary(
   summary: SelectionWorldSummary,
   usesComponentAccent: boolean,
   viewportScale: number,
+  selectionColor: number,
 ): CollectedSelectionChrome {
   const box = summary.box;
   const resize = summary.resize;
@@ -445,6 +453,6 @@ export function collectAggregateSelectionChromeFromSummary(
       handleMask,
     },
   ];
-  const badge = sizeBadge(box, false, usesComponentAccent);
+  const badge = sizeBadge(box, false, usesComponentAccent, selectionColor);
   return { selection, sizeBadges: badge ? [badge] : [] };
 }

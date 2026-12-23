@@ -13,14 +13,14 @@ afterEach(() => {
 });
 
 describe('CanvasStateProvider theme', () => {
-  it('feeds the approved selection blue to the renderer in both themes', () => {
+  it('feeds the brand’s blue to the renderer, a lighter step of it on a dark canvas', () => {
     const provider = createStateProvider();
 
     useAppThemeStore.getState().setTheme('light');
-    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
+    expect(provider.getTheme().selectionColor).toBe(0x1336c4ff);
 
     useAppThemeStore.getState().setTheme('dark');
-    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
+    expect(provider.getTheme().selectionColor).toBe(0x6b8affff);
   });
 
   it('updates the live renderer when the saved canvas default changes theme', () => {

@@ -1,16 +1,9 @@
 import { formatShortcutKeys } from '@/shared/utils/keyboard';
 
-interface ShortcutBadgeProps {
-  keys: string[];
-  active?: boolean;
-}
-
-/** Platform-aware shortcut hint shared by toolbar dropdowns and context menus. */
-export function MenuShortcutBadge({ keys, active }: ShortcutBadgeProps) {
+/** Platform-aware shortcut hint at the end of a menu's row. */
+export function MenuShortcutBadge({ keys }: { keys: string[] }) {
   return (
-    <span
-      className={`ml-auto flex items-center gap-0.5 text-caption text-app-label-muted ${active ? 'opacity-80' : ''}`}
-    >
+    <span className='flex items-center gap-0.5'>
       {keys.map((key) => (
         <kbd key={key} className='font-sans'>
           {formatShortcutKeys([key])}

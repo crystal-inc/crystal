@@ -1,4 +1,4 @@
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import { useState } from 'react';
 import {
   render,
@@ -14,6 +14,7 @@ import {
   type SelectProps,
 } from '../../src/inputs/Select';
 import { SelectTrigger } from '../../src/inputs/Select/SelectTrigger';
+import { InputRow } from '../../src/inputs/InputRow';
 
 const FLAT: SelectNode[] = [
   { value: 'normal', label: 'Normal' },
@@ -30,17 +31,13 @@ const NESTED: SelectNode[] = [
 function Harness({
   options,
   initial,
-  menuZIndex,
   menuMinWidth,
-  menuSurface,
   selectionLabel,
   appearance,
 }: {
   options: SelectNode[];
   initial: string;
-  menuZIndex?: number;
   menuMinWidth?: number;
-  menuSurface?: SelectProps['menuSurface'];
   selectionLabel?: SelectProps['selectionLabel'];
   appearance?: SelectProps['appearance'];
 }) {
@@ -51,9 +48,7 @@ function Harness({
       value={value}
       onChange={setValue}
       options={options}
-      menuZIndex={menuZIndex}
       menuMinWidth={menuMinWidth}
-      menuSurface={menuSurface}
       selectionLabel={selectionLabel}
       appearance={appearance}
     />
@@ -63,7 +58,10 @@ function Harness({
 const trigger = () => screen.getByRole('combobox', { name: 'Test' });
 
 describe('Select (custom dropdown)', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   it.each(['single', 'multiple'])(
     'describes validation errors on the %s-value trigger through opening and correction',
@@ -106,7 +104,7 @@ describe('Select (custom dropdown)', () => {
     },
   );
 
-  it('opens the compact single-select panel and closes after an option is picked', async () => {
+  it('opens out of its own field and closes after an option is picked', async () => {
     const user = userEvent.setup();
     render(<Harness options={FLAT} initial='normal' />);
     expect(trigger().textContent).toContain('Normal');
@@ -115,88 +113,106 @@ describe('Select (custom dropdown)', () => {
     const listbox = await screen.findByRole('listbox');
     expect(listbox.hasAttribute('aria-multiselectable')).toBe(false);
     const selected = screen.getByRole('option', { name: 'Normal' });
-    expect(listbox.classList.contains('rounded-md')).toBe(true);
-    expect(listbox.classList.contains('p-1')).toBe(true);
-    expect(listbox.style.background).toBe('var(--panel-bg)');
-    expect(listbox.style.border).toBe('0.5px solid var(--panel-border)');
-    expect(listbox.style.boxShadow).toBe('var(--panel-shadow)');
-    expect(listbox.style.zIndex).toBe('');
-    expect(listbox.classList.contains('z-50')).toBe(true);
-    expect(selected.classList.contains('h-7')).toBe(true);
-    expect(selected.classList.contains('bg-[var(--panel-bg)]')).toBe(true);
-    expect(selected.classList.contains('ring-1')).toBe(true);
-    expect(selected.classList.contains('ring-[var(--panel-border)]')).toBe(
-      true,
-    );
-    expect(selected.classList.contains('bg-[var(--primary)]')).toBe(false);
+    // The field and its menu say where they meet, so both are straight there.
+    expect(trigger().dataset.menuSide).toBe('bottom');
+    const menu = listbox.querySelector('.field-menu[data-side="bottom"]');
+    expect(menu?.contains(selected)).toBe(true);
+    // What is picked says so with a mark at its end, not with a colour.
+    expect(selected.querySelector('svg')).not.toBeNull();
+    expect(
+      screen.getByRole('option', { name: 'Multiply' }).querySelector('svg'),
+    ).toBeNull();
 
     await user.click(screen.getByRole('option', { name: 'Multiply' }));
     expect(trigger().textContent).toContain('Multiply');
     expect(screen.queryByRole('listbox')).toBeNull();
+    expect(trigger().dataset.menuSide).toBeUndefined();
   });
 
-  it('opens a wide portaled menu from a plain trigger at the requested overlay stack', async () => {
+  it('opens a plain trigger at the end of a field out of the whole field', async () => {
     const user = userEvent.setup();
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(
+      1024,
+    );
+    render(
+      <InputRow>
+        <input aria-label='Width' />
+        <Harness options={FLAT} initial='normal' appearance='plain' />
+      </InputRow>,
+    );
+    const field = screen.getByLabelText('Width').parentElement!;
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(100, 100, 120, 24),
+    );
+
+    await user.click(trigger());
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox.querySelector('.field-menu')).not.toBeNull();
+    await waitFor(() => expect(listbox.style.minWidth).toBe('120px'));
+    expect(listbox.style.getPropertyValue('--field-height')).toBe('24px');
+  });
+
+  it('opens a wide portaled menu on a card from a plain trigger', async () => {
+    const user = userEvent.setup();
+    // jsdom lays nothing out: give the menu a window to fit in.
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(
+      1024,
+    );
     const { container } = render(
       <Harness
         options={FLAT}
         initial='normal'
         appearance='plain'
-        menuZIndex={1002}
         menuMinWidth={128}
       />,
     );
 
     expect(trigger().textContent).toContain('Normal');
     expect(trigger().querySelector('svg')).not.toBeNull();
-    expect(trigger().style.backgroundColor).toBe('transparent');
+    expect(trigger().className).not.toMatch(/(^| )bg-/);
     expect(trigger().style.border).toBe('');
     expect(trigger().classList.contains('rounded-md')).toBe(false);
 
     await user.click(trigger());
     const listbox = await screen.findByRole('listbox');
     expect(container.contains(listbox)).toBe(false);
-    expect(listbox.style.zIndex).toBe('1002');
     expect(listbox.style.minWidth).toBe('128px');
+    expect(listbox.querySelector('[data-floating-container]')).not.toBeNull();
+    expect(trigger().dataset.menuSide).toBeUndefined();
   });
 
-  it.each(['panel', 'floating'] as const)(
-    'selects with arrows and Enter, then dismisses with Escape in the %s menu',
-    async (menuSurface) => {
-      const user = userEvent.setup();
-      render(
-        <Harness options={FLAT} initial='normal' menuSurface={menuSurface} />,
-      );
+  it('selects with arrows and Enter, then dismisses with Escape', async () => {
+    const user = userEvent.setup();
+    render(<Harness options={FLAT} initial='normal' />);
 
-      await user.click(trigger());
-      // Opening highlights the CURRENT value, but Floating UI moves that focus
-      // asynchronously: wait for it, or the first arrow key races the open and
-      // is spent landing on the list instead of stepping through it.
-      await waitFor(() =>
-        expect(document.activeElement).toBe(
-          screen.getByRole('option', { name: 'Normal' }),
-        ),
-      );
-      // active starts on the selected option (Normal); step down twice → Screen.
-      await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await user.click(trigger());
+    // Opening highlights the CURRENT value, but Floating UI moves that focus
+    // asynchronously: wait for it, or the first arrow key races the open and
+    // is spent landing on the list instead of stepping through it.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('option', { name: 'Normal' }),
+      ),
+    );
+    // active starts on the selected option (Normal); step down twice → Screen.
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
-      expect(trigger().textContent).toContain('Screen');
-      expect(screen.queryByRole('listbox')).toBeNull();
+    expect(trigger().textContent).toContain('Screen');
+    expect(screen.queryByRole('listbox')).toBeNull();
 
-      await user.click(trigger());
-      const screenOption = await screen.findByRole('option', {
-        name: 'Screen',
-      });
-      await waitFor(() => expect(document.activeElement).toBe(screenOption));
-      await user.keyboard('{ArrowUp}');
-      const multiplyOption = screen.getByRole('option', { name: 'Multiply' });
-      await waitFor(() => expect(document.activeElement).toBe(multiplyOption));
+    await user.click(trigger());
+    const screenOption = await screen.findByRole('option', {
+      name: 'Screen',
+    });
+    await waitFor(() => expect(document.activeElement).toBe(screenOption));
+    await user.keyboard('{ArrowUp}');
+    const multiplyOption = screen.getByRole('option', { name: 'Multiply' });
+    await waitFor(() => expect(document.activeElement).toBe(multiplyOption));
 
-      await user.keyboard('{Escape}');
-      expect(screen.queryByRole('listbox')).toBeNull();
-      expect(trigger().textContent).toContain('Screen');
-    },
-  );
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(trigger().textContent).toContain('Screen');
+  });
 
   it('opens nested groups and can show the selection with or without its group path', async () => {
     const user = userEvent.setup();
@@ -407,7 +423,7 @@ describe('Select trigger and callbacks', () => {
       />,
     );
     expect(trigger().className).toBe(
-      'relative flex h-control items-center text-left text-control transition-colors rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground cursor-pointer',
+      'relative flex h-control items-center text-left text-control transition-colors bg-[var(--app-field-bg)] shadow-[var(--app-control-shadow)] rounded-md pl-2 pr-6 text-foreground-secondary outline-none focus-visible:ring-1 focus-visible:ring-foreground cursor-pointer',
     );
     expect(trigger().querySelector('[data-select-value]')?.className).toBe(
       'truncate',
@@ -417,9 +433,8 @@ describe('Select trigger and callbacks', () => {
         aria-expanded="false"
         aria-haspopup="listbox"
         aria-label="Test"
-        class="relative flex h-control items-center text-left text-control transition-colors rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground cursor-pointer"
+        class="relative flex h-control items-center text-left text-control transition-colors bg-[var(--app-field-bg)] shadow-[var(--app-control-shadow)] rounded-md pl-2 pr-6 text-foreground-secondary outline-none focus-visible:ring-1 focus-visible:ring-foreground cursor-pointer"
         role="combobox"
-        style="background: var(--panel-input-bg);"
         type="button"
         value="normal"
       >
@@ -430,7 +445,7 @@ describe('Select trigger and callbacks', () => {
           Normal
         </span>
         <svg
-          class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-2 text-foreground-muted"
+          class="pointer-events-none absolute top-1/2 -translate-y-1/2 text-app-label-muted right-2"
           color="currentColor"
           fill="none"
           height="10"
@@ -474,7 +489,7 @@ describe('Select trigger and callbacks', () => {
 
     const button = screen.getByRole('combobox');
     expect(button.textContent).toBe('');
-    expect(button.classList.contains('size-7')).toBe(true);
+    expect(button.classList.contains('size-control')).toBe(true);
     expect(button.classList.contains('h-control')).toBe(false);
     expect([...button.querySelectorAll('svg')]).toEqual([
       screen.getByTestId('shield'),
@@ -496,7 +511,6 @@ describe('Select trigger and callbacks', () => {
         trigger='icon'
         value='ask'
         onChange={() => {}}
-        menuSurface='floating'
         options={[
           {
             value: 'ask',

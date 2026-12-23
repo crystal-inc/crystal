@@ -1,54 +1,28 @@
+import { motion, useTransform, type MotionValue } from 'framer-motion';
 import type { WorkspaceRef } from '@repo/workspace';
+import {
+  usePageHeader,
+  useProjectsSidebar,
+} from '@/features/editor/core/hooks/useEditorChrome';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
   AppShell,
   APP_SHELL_BAR_HEIGHT,
   WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_GUTTER,
-  WORK_SURFACE_PANE_INSET,
-  WORK_SURFACE_TRAY_RADIUS,
-  type AppShellContextValue,
 } from '@/shared/app-shell';
 
-import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
-import {
-  EDITOR_BACK_BUTTON_LEADING_OFFSET,
-  EditorBackButton,
-} from '@/features/editor/ui/status/EditorBackButton';
 import { EditorCanvasPlaceholder } from '@/features/editor/ui/status/EditorCanvasPlaceholder';
-import {
-  PageTabConnectedWorkSurfaceFrame,
-  PageTabWorkSurfaceBridge,
-} from './page-tabs/PageTabWorkSurfaceBridge';
+import { PageHeaderRow } from './PageHeader';
+import { OpeningNewChatRow } from './projects-sidebar/NewChatRow';
+import { ProjectsSidebar } from './projects-sidebar/ProjectsSidebar';
+import { useProjectsSidebarPanel } from './projects-sidebar/useProjectsSidebarPanel';
 import { SceneMirrorPreview } from './SceneMirrorPreview';
+import { TitlebarDivider } from './shell/TitlebarDivider';
 import {
   useMountChromeSnapshot,
   useWorkspaceSwitchChrome,
 } from './shell/WorkspaceSwitchChrome';
-
-/** The editor's panes inset before it measures them, and so, here, always. */
-const PANE_INSETS = {
-  top: WORK_SURFACE_PANE_INSET,
-  right: WORK_SURFACE_PANE_INSET,
-  bottom: WORK_SURFACE_PANE_INSET,
-  left: WORK_SURFACE_PANE_INSET,
-};
-
-/** The editor's canvas-titlebar row, as `Layout` sets it. */
-
-/** Nothing on the loading surface opens a panel; the shell only needs a state. */
-const SHELL_STATE: AppShellContextValue['state'] = {
-  leftCollapsed: true,
-  rightCollapsed: true,
-};
-const noop = () => {};
-const SHELL_ACTIONS: AppShellContextValue['actions'] = {
-  toggleLeft: noop,
-  toggleRight: noop,
-  back: noop,
-  forward: noop,
-};
-const SHELL_META = {};
 
 /**
  * The editor while a file opens.
@@ -63,9 +37,9 @@ const SHELL_META = {};
  * renderer paints.
  *
  * The frame and the canvas pane sit on the editor's own shell metrics, so the
- * canvas does not move when the editor arrives. The dashboard stays one click
- * away the whole time: the back button, where the editor's own will be, is the
- * one control.
+ * canvas does not move when the editor arrives. The way out stays one click
+ * away the whole time, where the editor has it: in the projects sidebar, with
+ * the other files.
  */
 export function EditorLoadingSurface({
   onBack,
@@ -79,129 +53,115 @@ export function EditorLoadingSurface({
 }) {
   const chrome = useWorkspaceSwitchChrome();
   const mountTools = useMountChromeSnapshot(chrome?.tools?.row);
+  const { open: sidebarOpen } = useProjectsSidebar();
+  const sidebar = useProjectsSidebarPanel();
+  const { paneInsets } = usePageHeader();
   return (
-    <AppShell.Provider
-      state={SHELL_STATE}
-      actions={SHELL_ACTIONS}
-      meta={SHELL_META}
+    <AppShell.Frame
+      aria-label='Opening file'
+      aria-busy='true'
+      className='bg-app-shell'
     >
-      <AppShell.Frame
-        role='status'
-        aria-label='Opening file'
-        aria-busy='true'
-        className='bg-app-shell'
+      {/* The one line announced; the sidebar beside it is not part of it. */}
+      <p role='status' aria-label='Opening file' className='sr-only'>
+        Opening file
+      </p>
+      <LoadingCanvas
+        workspaceId={workspaceId}
+        reference={reference}
+        leadingWidth={sidebar.reveal.width}
+        paneInsets={paneInsets}
+      />
+      {chrome?.tools ? (
+        <div
+          ref={mountTools}
+          inert
+          className='pointer-events-none absolute z-10 -translate-x-1/2'
+          style={{ left: chrome.tools.center, top: chrome.tools.top }}
+        />
+      ) : null}
+      <AppShell.Main
+        className='pointer-events-none'
+        style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
       >
-        <LoadingCanvas workspaceId={workspaceId} reference={reference} />
-        {chrome?.tools ? (
-          <div
-            ref={mountTools}
-            inert
-            className='pointer-events-none absolute z-10 -translate-x-1/2'
-            style={{ left: chrome.tools.center, top: chrome.tools.top }}
+        <div className='relative flex min-h-0 min-w-0 flex-1'>
+          <ProjectsSidebar
+            workspaceId={workspaceId}
+            sidebar={sidebar}
+            onHome={onBack}
+            actions={<OpeningNewChatRow />}
           />
-        ) : null}
-        <AppShell.Main
-          className='pointer-events-none'
-          style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
-        >
-          <PageTabWorkSurfaceBridge
-            frameCornerRadius={WORK_SURFACE_TRAY_RADIUS}
-            canvasColor={PANE_TRAY_FILL}
-          >
-            <div className='flex min-w-0 flex-1 flex-col'>
-              <AppShell.TopBar>
-                <LoadingTitlebar onBack={onBack} />
-              </AppShell.TopBar>
-              <div className='flex min-h-0 min-w-0 flex-1'>
-                <PageTabConnectedWorkSurfaceFrame
-                  contentInset={PANE_INSETS}
-                  leftInset={WORK_SURFACE_GUTTER}
-                />
-              </div>
+          <TitlebarDivider sidebar={sidebar.reveal} />
+          <div className='flex min-w-0 flex-1 flex-col'>
+            <AppShell.TopBar>
+              <LoadingTitlebar sidebarOpen={sidebarOpen} />
+            </AppShell.TopBar>
+            <div className='flex min-h-0 min-w-0 flex-1'>
+              <AppShell.WorkSurfaceFrame
+                contentInset={paneInsets}
+                header={<PageHeaderRow />}
+                leftInset={WORK_SURFACE_GUTTER}
+              />
             </div>
-          </PageTabWorkSurfaceBridge>
-        </AppShell.Main>
-      </AppShell.Frame>
-    </AppShell.Provider>
+          </div>
+        </div>
+      </AppShell.Main>
+    </AppShell.Frame>
   );
 }
 
 /**
- * The canvas layer under the shell: the panes' tray and, in the one pane, the
- * canvas placeholder, where the editor's canvases will be.
+ * The canvas layer under the shell: the canvas placeholder, in the container
+ * where the editor's canvas will be.
  */
 function LoadingCanvas({
   workspaceId,
   reference,
+  leadingWidth,
+  paneInsets,
 }: {
   readonly workspaceId?: string;
   readonly reference?: WorkspaceRef;
+  readonly leadingWidth: MotionValue<number>;
+  readonly paneInsets: ReturnType<typeof usePageHeader>['paneInsets'];
 }) {
+  const left = useTransform(
+    leadingWidth,
+    (width) => width + WORK_SURFACE_GUTTER,
+  );
   const openingKey =
     workspaceId === undefined
       ? undefined
       : workspaceViewIdentity(workspaceId, reference).key;
   return (
-    <div
+    <motion.div
       aria-hidden='true'
       className='absolute z-0 overflow-hidden'
       style={{
         top: APP_SHELL_BAR_HEIGHT,
-        left: WORK_SURFACE_GUTTER,
+        left,
         right: WORK_SURFACE_GUTTER,
         bottom: WORK_SURFACE_GUTTER,
-        borderRadius: WORK_SURFACE_TRAY_RADIUS,
-        background: PANE_TRAY_FILL,
+        borderRadius: WORK_SURFACE_CORNER_RADIUS,
       }}
     >
-      <div
-        className='absolute overflow-hidden'
-        style={{
-          inset: WORK_SURFACE_PANE_INSET,
-          borderRadius: WORK_SURFACE_CORNER_RADIUS,
-          boxShadow: 'var(--app-split-pane-shadow)',
-        }}
-      >
+      <div className='absolute overflow-hidden' style={paneInsets}>
         <EditorCanvasPlaceholder workspaceId={openingKey}>
           <SceneMirrorPreview workspaceId={workspaceId} reference={reference} />
         </EditorCanvasPlaceholder>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
-/**
- * The canvas titlebar's row with nothing in it but the way back, which sits
- * exactly where the editor's own back button will.
- */
-function LoadingTitlebar({ onBack }: { readonly onBack: () => void }) {
+/** The canvas titlebar's row: what the outgoing file left there. */
+function LoadingTitlebar({ sidebarOpen }: { readonly sidebarOpen: boolean }) {
   const chrome = useWorkspaceSwitchChrome();
   const mount = useMountChromeSnapshot(chrome?.header);
-  if (chrome?.back)
-    return (
-      <>
-        <div
-          ref={mount}
-          className='absolute inset-0 pointer-events-none'
-          inert
-        />
-        <div className='absolute pointer-events-auto' style={chrome.back}>
-          <EditorBackButton onClick={onBack} />
-        </div>
-      </>
-    );
+  // The picture is of the row beside the sidebar as it was: with the sidebar
+  // opened or hidden since, its tabs would stand in the wrong place.
+  if (!chrome || chrome.sidebarOpen !== sidebarOpen) return null;
   return (
-    <div
-      className='pointer-events-none flex h-full min-w-0 flex-1 items-center'
-      data-editor-canvas-titlebar
-      style={{ paddingLeft: WORK_SURFACE_GUTTER }}
-    >
-      <div
-        className='pointer-events-auto flex h-full min-w-0 items-center'
-        style={{ marginLeft: EDITOR_BACK_BUTTON_LEADING_OFFSET }}
-      >
-        <EditorBackButton onClick={onBack} />
-      </div>
-    </div>
+    <div ref={mount} className='absolute inset-0 pointer-events-none' inert />
   );
 }

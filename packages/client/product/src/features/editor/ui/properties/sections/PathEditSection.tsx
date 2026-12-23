@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { useState } from 'react';
 import {
   useEditingPathId,
@@ -6,6 +7,7 @@ import {
 } from '@/features/editor/core/hooks';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
+import { PropertySelect } from '../components/PropertySelect';
 import type { VertexType } from '@repo/engine/nodes';
 import { planContourEdit } from '@repo/engine/operations';
 import type { PathEdit } from '@repo/engine/paths';
@@ -102,27 +104,22 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
       <div className='flex flex-col gap-2'>
         <Properties.Field>
           <div className='flex items-center gap-2'>
-            <span className='text-caption text-foreground-muted w-12'>
+            <span className='w-12 text-control text-foreground-muted'>
               Vertex
             </span>
-            <select
+            <PropertySelect
+              aria-label='Vertex'
               value={sel ? `${sel.si}-${sel.vi}` : ''}
-              onChange={(e) => {
-                const [si, vi] = e.target.value.split('-').map(Number);
+              options={vertexOptions.map((option) => ({
+                value: `${option.si}-${option.vi}`,
+                label: `Vertex ${option.label}`,
+              }))}
+              onChange={(next) => {
+                const [si, vi] = next.split('-').map(Number);
                 setSelectedVertex({ si: si!, vi: vi! });
               }}
-              className='flex-1 h-control text-control rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-foreground text-foreground'
-              style={{ background: 'var(--panel-input-bg)' }}
-            >
-              {vertexOptions.map((opt) => (
-                <option
-                  key={`${opt.si}-${opt.vi}`}
-                  value={`${opt.si}-${opt.vi}`}
-                >
-                  Vertex {opt.label}
-                </option>
-              ))}
-            </select>
+              className='min-w-0 flex-1'
+            />
           </div>
         </Properties.Field>
 
@@ -147,25 +144,20 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
 
             <Properties.Field>
               <div className='flex items-center gap-2'>
-                <span className='text-caption text-foreground-muted w-12'>
+                <span className='w-12 text-control text-foreground-muted'>
                   Type
                 </span>
-                <select
+                <PropertySelect
+                  aria-label='Vertex type'
                   value={currentVertex.vertexType}
-                  onChange={(e) =>
+                  options={VERTEX_TYPES}
+                  onChange={(next) =>
                     updateVertex(sel.si, sel.vi, {
-                      vertexType: e.target.value as VertexType,
+                      vertexType: next as VertexType,
                     })
                   }
-                  className='flex-1 h-control text-control rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-foreground text-foreground'
-                  style={{ background: 'var(--panel-input-bg)' }}
-                >
-                  {VERTEX_TYPES.map((vt) => (
-                    <option key={vt.value} value={vt.value}>
-                      {vt.label}
-                    </option>
-                  ))}
-                </select>
+                  className='min-w-0 flex-1'
+                />
               </div>
             </Properties.Field>
 
@@ -173,8 +165,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
               <button
                 type='button'
                 onClick={() => toggleClosed(sel.si)}
-                className='h-control text-control rounded px-3 transition-colors cursor-pointer hover:bg-surface-hover text-foreground-secondary'
-                style={{ background: 'var(--panel-input-bg)' }}
+                className={`h-control text-control rounded-md px-3 transition-colors cursor-pointer hover:bg-surface-hover text-foreground-secondary ${FIELD_SURFACE_CLASS}`}
               >
                 {currentSubPath.closed ? 'Open path' : 'Close path'}
               </button>
@@ -183,8 +174,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
             <button
               type='button'
               onClick={() => deleteVertex(sel.si, sel.vi)}
-              className='h-control text-control rounded px-3 transition-colors cursor-pointer hover:bg-red-500/20 text-red-400'
-              style={{ background: 'var(--panel-input-bg)' }}
+              className={`h-control text-control rounded-md px-3 transition-colors cursor-pointer hover:bg-surface-hover text-danger ${FIELD_SURFACE_CLASS}`}
             >
               Delete vertex
             </button>

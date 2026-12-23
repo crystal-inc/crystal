@@ -9,6 +9,7 @@ import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSyn
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useMountEffect } from '@repo/shared/react';
 import { AuthBoundary } from '@/features/auth/AuthBoundary';
@@ -289,6 +290,56 @@ describe('AuthBoundary', () => {
     );
 
     expect(screen.getByText('authenticated product')).toBeDefined();
+  });
+
+  it('keeps what was typed while the visitor moves between its screens, until a session opens', async () => {
+    window.history.replaceState(null, '', '/auth/sign-in');
+    const user = userEvent.setup();
+    const { session, publish } = createSession({ status: 'unauthenticated' });
+    renderBoundary(session);
+    const value = (label: string) =>
+      (screen.getByLabelText(label) as HTMLInputElement).value;
+    try {
+      await user.type(screen.getByLabelText('Email'), 'ada@crystal.test');
+      await user.type(screen.getByLabelText('Password'), 'correct horse');
+      await user.click(screen.getByRole('button', { name: 'Sign up' }));
+      await screen.findByRole('button', { name: 'Create account' });
+      expect(value('Email')).toBe('ada@crystal.test');
+      await user.type(screen.getByLabelText('Full name'), 'Ada');
+
+      await user.click(screen.getByRole('button', { name: 'Log in' }));
+      await screen.findByLabelText('Password');
+      expect(value('Email')).toBe('ada@crystal.test');
+      expect(value('Password')).toBe('correct horse');
+
+      // Only in memory: neither the address nor anything kept says it.
+      expect(window.location.href).not.toContain('ada');
+      expect(JSON.stringify(window.history.state)).not.toContain('correct');
+      expect(JSON.stringify({ ...localStorage })).not.toContain('correct');
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('correct');
+
+      act(() =>
+        publish({
+          status: 'authenticated',
+          expiresAt: 1_800_000,
+          refreshAfter: 1_350_000,
+          providers: [],
+          principal: {
+            userId: 'user-1',
+            sessionId: 'session-1',
+            email: 'ada@crystal.test',
+            roles: ['user'],
+          },
+        }),
+      );
+      await screen.findByText('authenticated product');
+      act(() => publish({ status: 'unauthenticated' }));
+      await screen.findByLabelText('Password');
+      expect(value('Email')).toBe('');
+      expect(value('Password')).toBe('');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('offers an explicit retry when session bootstrap fails', () => {

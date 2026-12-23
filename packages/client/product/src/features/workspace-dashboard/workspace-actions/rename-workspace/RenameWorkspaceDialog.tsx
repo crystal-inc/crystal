@@ -5,6 +5,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceSummary } from '@repo/workspace';
 import { useRenameWorkspaceMutation } from '@/features/workspace-catalog';
 import { FormDialog } from '../../shared/form-dialog';
+import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 
 interface RenameWorkspaceDialogProps {
   workspace: WorkspaceSummary;
@@ -63,27 +64,22 @@ export function RenameWorkspaceDialog({
       />
 
       <FormDialog.Body>
-        <label
-          htmlFor={`rename-workspace-${workspace.id}`}
-          className='text-label text-foreground-muted'
-        >
-          File name
-        </label>
-        <input
-          ref={selectName}
-          id={`rename-workspace-${workspace.id}`}
-          autoFocus
-          value={name}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
-          onChange={(event) => {
-            setName(event.target.value);
-            setValidationError(null);
-            if (renameMutation.isError) renameMutation.reset();
-          }}
-          disabled={renameMutation.isPending}
-          className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-foreground disabled:opacity-50'
-        />
+        <FormField label='File name'>
+          <input
+            ref={selectName}
+            autoFocus
+            value={name}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => {
+              setName(event.target.value);
+              setValidationError(null);
+              if (renameMutation.isError) renameMutation.reset();
+            }}
+            disabled={renameMutation.isPending}
+            className={FORM_FIELD_CLASS}
+          />
+        </FormField>
         {error ? (
           <InlineNotice appearance='surface' severity='error' id={errorId}>
             {error}

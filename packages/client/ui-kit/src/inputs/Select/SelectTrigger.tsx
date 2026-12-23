@@ -1,6 +1,7 @@
 import type { ComponentProps, JSX, ReactNode } from 'react';
 import { ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
+import { FIELD_SURFACE_CLASS } from '../fieldSurface';
 import { OverflowFadeText } from '../../layout/OverflowFadeText';
 
 export interface SelectTriggerProps extends Omit<
@@ -26,6 +27,8 @@ export interface SelectTriggerProps extends Omit<
   disabled: boolean;
   /** Whether the menu this trigger opens is open (`aria-expanded`). */
   open: boolean;
+  /** Which side of the field its open menu is joined to, if it is. */
+  menuSide?: 'top' | 'bottom';
   className?: string;
 }
 
@@ -44,6 +47,7 @@ export function SelectTrigger({
   fadeText,
   disabled,
   open,
+  menuSide,
   className,
   style,
   ...referenceProps
@@ -54,6 +58,7 @@ export function SelectTrigger({
       type='button'
       role='combobox'
       data-has-leading-icon={leadingIcon ? '' : undefined}
+      data-menu-side={open ? menuSide : undefined}
       aria-haspopup='listbox'
       aria-expanded={open}
       aria-disabled={disabled || undefined}
@@ -62,23 +67,22 @@ export function SelectTrigger({
         'relative flex h-control items-center text-left text-control transition-colors',
         appearance === 'plain'
           ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
-          : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground',
+          : cn(
+              FIELD_SURFACE_CLASS,
+              'rounded-md pl-2 pr-6 text-foreground-secondary outline-none focus-visible:ring-1 focus-visible:ring-foreground',
+            ),
         disabled ? 'cursor-default' : 'cursor-pointer',
-        iconOnly && 'size-7 shrink-0 justify-center p-0',
+        iconOnly && 'size-control shrink-0 justify-center p-0',
         className,
       )}
-      style={{
-        background:
-          appearance === 'plain' ? 'transparent' : 'var(--panel-input-bg)',
-        ...(iconOnly ? style : undefined),
-      }}
+      style={iconOnly ? style : undefined}
     >
       {leadingIcon ? (
         <span
           className={
             iconOnly
               ? 'flex size-3.5 shrink-0 items-center justify-center'
-              : 'mr-1 flex shrink-0 items-center'
+              : 'mr-1.5 flex min-w-3 shrink-0 items-center text-app-label-muted'
           }
           aria-hidden={iconOnly || undefined}
         >
@@ -99,9 +103,8 @@ export function SelectTrigger({
           size={chevronSize}
           className={cn(
             'pointer-events-none absolute top-1/2 -translate-y-1/2',
-            appearance === 'plain'
-              ? 'right-0 text-app-label-muted'
-              : 'right-2 text-foreground-muted',
+            'text-app-label-muted',
+            appearance === 'plain' ? 'right-0' : 'right-2',
           )}
         />
       )}

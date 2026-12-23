@@ -216,7 +216,7 @@ test('property reads a toggle button through aria-pressed', async () => {
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(),
-    'Toggle absolute position',
+    'Absolute position',
   );
   assert.equal(await absolute.value(), 'false');
   pressed = true;

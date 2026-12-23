@@ -61,7 +61,6 @@ describe('toolbar accessible names', () => {
     expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
     expect(menuButton.getAttribute('aria-expanded')).toBe('true');
     const menu = screen.getByRole('menu', { name: 'Shapes options' });
-    expect(menu.classList.contains('z-50')).toBe(true);
     // A row inside a menu is a menu item, not a bare button: `menu` may only
     // own menu items, and this one is a choice among sub-tools.
     expect(

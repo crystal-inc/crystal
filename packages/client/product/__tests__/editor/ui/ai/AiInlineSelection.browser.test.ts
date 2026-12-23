@@ -127,7 +127,7 @@ it.each(
       const before = await commands.chatReferenceSnapshot();
       await commands.selectChatReference(side);
       const button = host.querySelector(
-        'button[aria-label="Preview photo.png"]',
+        '.chat-inline-node button[aria-label="Preview photo.png"]',
       )!;
       const atom = button.closest('.chat-inline-node')!;
       await expect
@@ -263,13 +263,17 @@ it.each(
         .poll(() => changed.mock.lastCall?.[0])
         .not.toContain('[[attachment:');
       expect(
-        host.querySelector('button[aria-label="Preview photo.png"]'),
+        host.querySelector(
+          '.chat-inline-node button[aria-label="Preview photo.png"]',
+        ),
       ).toBeNull();
       const mod = /Mac/.test(navigator.platform) ? 'Meta' : 'Control';
       await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
       await expect
         .poll(() =>
-          host.querySelector('button[aria-label="Preview photo.png"]'),
+          host.querySelector(
+            '.chat-inline-node button[aria-label="Preview photo.png"]',
+          ),
         )
         .not.toBeNull();
       await userEvent.keyboard('{ArrowRight}{ArrowRight}');

@@ -159,6 +159,7 @@ describe('SelectionChromePreparation', () => {
       collectSelectionChrome({
         selectedIds: new Set(f.ids),
         viewportScale: 1,
+        selectionColor: f.ctx.state.getTheme().selectionColor,
         dropTargetFrameId: null,
         graph: f.graph,
         presence: f.ctx.presence,

@@ -38,7 +38,7 @@ import { act } from '@testing-library/react';
 import type { LocalAiHost, McpClientSetupHost } from '@/platform';
 import type { McpSetupChoice } from '@repo/api-contracts/mcp-host/client-setup';
 import { endDeviceSetupReplay } from '@/features/onboarding/device/useDeviceSetup';
-import { CONTROL_ROW_INSET, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
+import { RIGHT_PANEL_OFFSET } from '@/shared/app-shell';
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), complete: vi.fn() }));
 const analytics = vi.hoisted(() => ({ track: vi.fn(), complete: vi.fn() }));
@@ -256,8 +256,8 @@ describe('in-editor onboarding', () => {
     const zoom = await screen.findByRole('button', {
       name: 'Reset zoom, 100%',
     });
-    expect(zoom.parentElement?.style.top).toBe(`${CONTROL_ROW_INSET}px`);
-    expect(zoom.parentElement?.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(zoom.parentElement?.style.top).toBe(`${RIGHT_PANEL_OFFSET}px`);
+    expect(zoom.parentElement?.style.right).toBe(`${RIGHT_PANEL_OFFSET}px`);
 
     fireEvent.keyDown(window, { key: '+', metaKey: true });
     await waitFor(() =>

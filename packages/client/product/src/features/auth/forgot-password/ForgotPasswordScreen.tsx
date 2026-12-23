@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
+import { useAuthDraft } from '../core/authDraft';
 import type { AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,
@@ -24,7 +25,8 @@ const CONFIRMATION_MESSAGE =
 export function ForgotPasswordScreen() {
   const { navigate } = useNavigation();
   const { forgotPassword } = useAuthActions();
-  const [email, setEmail] = useState('');
+  const { draft, change } = useAuthDraft();
+  const { email = '' } = draft;
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<AuthErrorView | null>(null);
@@ -72,7 +74,7 @@ export function ForgotPasswordScreen() {
           type='email'
           autoComplete='email'
           value={email}
-          onChange={setEmail}
+          onChange={(next) => change({ email: next })}
           disabled={pending}
         />
         {error ? <AuthAlert>{error.message}</AuthAlert> : null}

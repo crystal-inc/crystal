@@ -95,7 +95,7 @@ export function ColorModifierEditor({
             {...bindings}
             aria-invalid={error !== null || undefined}
             className={cn(
-              'w-full bg-[var(--panel-bg)] text-right',
+              'w-full text-right',
               error && 'ring-1 ring-danger/60 focus:ring-danger',
             )}
           />
