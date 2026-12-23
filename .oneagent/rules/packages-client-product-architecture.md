@@ -799,9 +799,8 @@ closes them.
 
 Home, the file lists and Settings use the editor's shell, sidebar and container
 (`features/workspace-dashboard/shell`), so nothing moves between Home and a file.
-The sidebar's head is the account, then Search, New file, Home, **Recents** (its
-arrow unfolds the files last opened, kept on the device), Drafts and the
-projects; it does not fold. The titlebar holds the page's actions (`WindowBar`),
+The sidebar's head is the account, then Search, New file, Home, Recents, Drafts and
+the projects; it does not fold. The titlebar holds the page's actions (`WindowBar`),
 ending on **New file**, and a file list or a project names itself there as a tab.
 Settings opens from the account's menu.
 

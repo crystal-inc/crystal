@@ -8,7 +8,15 @@ import { useState } from 'react';
 import { matchesShortcut } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { isApplePlatform } from '@/shared/utils/keyboard';
-import { Cloud, File, Folder, Group, Home, Search } from '@repo/ui-kit/icons';
+import {
+  Clock,
+  Cloud,
+  File,
+  Folder,
+  Group,
+  Home,
+  Search,
+} from '@repo/ui-kit/icons';
 import { type TeamId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { type DashboardRoute } from '@/navigation/routes';
@@ -41,7 +49,6 @@ import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { DashboardSearch } from './DashboardSearch';
 import { NewWorkspaceButton } from './NewWorkspaceButton';
-import { SidebarRecents } from './SidebarRecents';
 import { useProjectRoute } from '../projects/queries/useProjectRoute';
 
 /**
@@ -75,12 +82,13 @@ export function DashboardSidebar({
       resizeLabel='Resize sidebar'
       sidebar={sidebar}
       lead={
-        // With the lead's own 5px, 28px under the titlebar.
-        <div className='flex min-w-0 flex-col gap-2 pt-[23px]'>
+        // With the lead's own 5px, 22px under the titlebar. The line stands under the account, and
+        // the rows 28px below it, as far apart as the groups.
+        <div className='flex min-w-0 flex-col gap-1.5 pt-[17px]'>
           <AccountMenu appearance='head' />
           <div
             aria-hidden='true'
-            className='mt-2 mb-3 h-px shrink-0 bg-foreground/10'
+            className='mt-0.5 mb-3.5 h-px shrink-0 bg-foreground/10'
           />
           <SearchRow />
           <NewWorkspaceButton route={route} appearance='sidebar' />
@@ -95,9 +103,11 @@ export function DashboardSidebar({
           active={current && route.screen === 'dashboard'}
           onClick={() => navigate({ screen: 'dashboard' })}
         />
-        <SidebarRecents
+        <SidebarRow
+          icon={Clock}
+          label='Recents'
           active={current && route.screen === 'recents'}
-          cloud={cloud}
+          onClick={() => navigate({ screen: 'recents' })}
         />
         <SidebarRow
           icon={File}

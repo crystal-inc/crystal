@@ -61,8 +61,8 @@ export function DashboardPrompt({
   if (variant === 'compact') return <PromptInput />;
   return (
     <div className='flex flex-col items-center'>
-      <PressedCrystalMark className='size-[88px]' />
-      <div className='my-7'>
+      <PressedCrystalMark className='size-[72px]' />
+      <div className='mt-5 mb-7'>
         {cloud ? (
           <ProfileGreeting />
         ) : (

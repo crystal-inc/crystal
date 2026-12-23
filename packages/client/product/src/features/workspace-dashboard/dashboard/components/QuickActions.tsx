@@ -15,15 +15,15 @@ import { ImportMenuPopover, useImportDestination } from './BarImportMenu';
 const HOME_ROUTE = { screen: 'dashboard' } as const;
 
 /**
- * The home screen's ways to start something, above what the person was last working on: each is
- * the same action the sidebar or a file list's bar offers, 8px apart as the sidebar's rows are.
- * Two columns, one over each half of the file cards, so both bands share their edges.
+ * The home screen's other ways to start something, in one quiet row under the prompt: each is
+ * the same action the sidebar or a file list's bar offers. A column of theirs is as wide as a
+ * file card's below, so both bands share their edges.
  */
 export function QuickActions() {
   return (
     <ul
       aria-label='Quick actions'
-      className='grid list-none grid-cols-2 gap-x-4 gap-y-2 p-0'
+      className='grid list-none grid-cols-4 gap-4 p-0'
     >
       <li className='min-w-0'>
         <NewWorkspaceButton route={HOME_ROUTE} appearance='action' />
