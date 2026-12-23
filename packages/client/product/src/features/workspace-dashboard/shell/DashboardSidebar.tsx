@@ -82,13 +82,13 @@ export function DashboardSidebar({
       resizeLabel='Resize sidebar'
       sidebar={sidebar}
       lead={
-        // With the lead's own 5px, 22px under the titlebar. The line stands under the account, and
-        // the rows 28px below it, as far apart as the groups.
-        <div className='flex min-w-0 flex-col gap-1.5 pt-[17px]'>
+        // One step of 16px (with the lead's own 5px and the rows' 6px) over the account, under it
+        // and under the line, so the account stands in the middle of its band.
+        <div className='flex min-w-0 flex-col gap-1.5 pt-[11px]'>
           <AccountMenu appearance='head' />
           <div
             aria-hidden='true'
-            className='mt-0.5 mb-3.5 h-px shrink-0 bg-foreground/10'
+            className='my-2.5 h-px shrink-0 bg-foreground/10'
           />
           <SearchRow />
           <NewWorkspaceButton route={route} appearance='sidebar' />

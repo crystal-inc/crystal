@@ -27,7 +27,7 @@ function DashboardFrame({ children }: { children: ReactNode }) {
   return (
     <div className='flex min-h-0 flex-1 flex-col overflow-y-auto'>
       {/* A little less above than below, which is where the page looks centred. */}
-      <div className='m-auto flex w-full min-w-0 max-w-[880px] shrink-0 flex-col gap-14 px-5 pt-7 pb-14'>
+      <div className='m-auto flex w-full min-w-0 max-w-[880px] shrink-0 flex-col gap-14 px-5 py-7'>
         {children}
       </div>
     </div>
