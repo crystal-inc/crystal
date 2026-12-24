@@ -53,6 +53,8 @@ export interface DomLayer {
     letterSpacing: number;
     textDecoration: string;
     textCase: string;
+    /** A field's line alignment; omitted for `left` and for page text, whose paragraph carries it. */
+    textAlign?: 'left' | 'center' | 'right' | 'justify';
   };
   src?: string;
   imageFit?: 'fill' | 'contain' | 'cover';
@@ -146,6 +148,19 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   const style = document.createElement('style');
   style.textContent = `[${attr}]::before,[${attr}]::after{content:none!important}`;
   const px = (s: string) => Number.parseFloat(s) || 0;
+  // The used alignment of a line: `start` / `end` resolve against the
+  // element's direction, as the browser lays the line out.
+  const textAlignOf = (
+    cs: CSSStyleDeclaration,
+  ): 'left' | 'center' | 'right' | 'justify' => {
+    const align = cs.textAlign.replace(/^-webkit-/, '');
+    const rtl = cs.direction === 'rtl';
+    if (align === 'center' || align === 'right' || align === 'justify')
+      return align;
+    if (align === 'end') return rtl ? 'left' : 'right';
+    if (align === 'start' && rtl) return 'right';
+    return 'left';
+  };
   const textSources = new Map<Node, number>();
   const animatedStackingContexts = new Set<Element>();
   const animatedZIndex = new Set<Element>();
@@ -808,9 +823,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           wrapStrategy,
           paragraphIndent: px(cs.textIndent) * scale,
           wrap: !['nowrap', 'pre'].includes(cs.whiteSpace),
-          textAlign: ['center', 'right', 'justify'].includes(cs.textAlign)
-            ? (cs.textAlign as 'center' | 'right' | 'justify')
-            : 'left',
+          textAlign: textAlignOf(cs),
         }
       : undefined;
 
@@ -1364,6 +1377,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     box: DomLayer['rect'],
     characters: string,
     sourceId: number,
+    textAlign?: 'left' | 'center' | 'right' | 'justify',
   ) => {
     const base = baseline(el, cs, parent);
     const textScale = contentScales.get(parent) ?? 1;
@@ -1426,6 +1440,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         letterSpacing: px(cs.letterSpacing) * textScale,
         textDecoration: cs.textDecorationLine,
         textCase: cs.textTransform,
+        ...(textAlign && textAlign !== 'left' ? { textAlign } : {}),
       },
     });
   };
@@ -1751,15 +1766,16 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         terminal = false;
       if (
         !rendered &&
-        transforms.has(node) &&
+        (transforms.has(node) || layer.clipsContent) &&
         cs.display !== 'contents' &&
         node !== captureRoot
       ) {
-        // A transformed box that paints nothing of its own (0×0, hidden) still moves and
-        // scales everything inside it. It stays as a frame that paints and clips nothing, so
-        // its transform and scale reach its descendants.
+        // A box that paints nothing of its own (0×0, hidden) still moves and scales
+        // everything inside it when transformed, and still cuts it to its own box when its
+        // overflow clips: a collapsed overflow box (a closed side panel, width 0) shows
+        // nothing it holds. It stays as a frame that paints nothing, so its transform, scale
+        // and clip reach its descendants.
         Object.assign(layer, {
-          clipsContent: false,
           background: 'none',
           backgroundColor: 'rgba(0, 0, 0, 0)',
           boxShadow: 'none',
@@ -1893,6 +1909,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
               },
               characters,
               textSourceId(field),
+              // the field lays its one line out by its own alignment
+              textAlignOf(cs),
             );
           }
         }

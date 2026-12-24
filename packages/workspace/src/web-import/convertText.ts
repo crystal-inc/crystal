@@ -29,12 +29,14 @@ function resolveAutoResize(
   node: WebTextNode,
   fontSize: number,
 ): TextComponent['autoResize'] {
-  if (node.text.measured) return 'auto-width';
   const { lineHeight, textAlign } = node.text;
+  const leftAligned = textAlign === undefined || textAlign === 'left';
+  // A measured line hugs its glyphs, unless it is aligned in a wider box
+  // (a field's value): that box is what the alignment is measured against.
+  if (node.text.measured && leftAligned) return 'auto-width';
   const lineHeightPx = effectiveLineHeightPx(fontSize, lineHeight);
   // `< 1.6 ×` line box ⇒ effectively a single line (slack covers tight padding).
   const singleLine = lineHeightPx > 0 && node.rect.height < lineHeightPx * 1.6;
-  const leftAligned = textAlign === undefined || textAlign === 'left';
   return singleLine && leftAligned ? 'auto-width' : 'auto-height';
 }
 

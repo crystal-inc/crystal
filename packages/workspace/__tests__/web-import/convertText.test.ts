@@ -148,6 +148,23 @@ describe('convertText autoResize (font-substitution sizing)', () => {
     expect(c.autoResize).toBe('auto-height');
   });
 
+  it('a measured line aligned right keeps the box it is aligned in', () => {
+    // A field's value is measured as one line across the field's width.
+    const c = convertText(
+      textNode(
+        {
+          characters: '420',
+          measured: true,
+          fontSize: 12,
+          lineHeight: { unit: 'px', value: 16 },
+          textAlign: 'right',
+        },
+        { width: 60, height: 16 },
+      ),
+    );
+    expect(c.autoResize).toBe('auto-height');
+  });
+
   it('multi-line aligned left → auto-height (keep the captured column width)', () => {
     // box 80px tall at a 20px line box ⇒ ~4 lines.
     const c = convertText(

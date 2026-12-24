@@ -183,6 +183,54 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
     expect(text('hunter2')).toBeUndefined();
     expect(text('Line one')).toBeTruthy();
   });
+
+  it('keeps the alignment a text field gives its text', async () => {
+    const page = await openPage(`<body style="margin:0">
+      <input value="420" style="width:80px;height:24px;font:12px Arial;text-align:right">
+      <input value="Centre" style="width:80px;height:24px;font:12px Arial;text-align:center">
+      <input value="End" style="width:80px;height:24px;font:12px Arial;text-align:end">
+      <input value="Start" style="width:80px;height:24px;font:12px Arial">
+    </body>`);
+    const snap = await evaluateClosure(page, captureDomSnapshot, base);
+    const align = (chars: string) =>
+      snap.layers.find((l) => l.kind === 'text' && l.text?.characters === chars)
+        ?.text?.textAlign ?? 'left';
+    expect(['420', 'Centre', 'End', 'Start'].map(align)).toEqual([
+      'right',
+      'center',
+      'right',
+      'left',
+    ]);
+  });
+
+  it('keeps the clip of a box that paints nothing itself', async () => {
+    // A collapsed overflow box (width 0) hides what it holds; a hidden one
+    // still cuts its visible content to its own box.
+    const page = await openPage(`<body style="margin:0">
+      <div style="display:flex">
+        <div style="width:0;height:40px;overflow:hidden;flex-shrink:0">
+          <div style="display:flex"><div id="collapsed" style="width:30px;height:30px;flex-shrink:0;background:#f00"></div></div>
+        </div>
+      </div>
+      <div style="visibility:hidden;width:40px;height:40px;overflow:hidden">
+        <div id="hidden" style="visibility:visible;width:80px;height:80px;background:#00f"></div>
+      </div>
+    </body>`);
+    const snap = await evaluateClosure(page, captureDomSnapshot, base);
+    const clipAbove = (color: string) => {
+      let layer = snap.layers.find(
+        (l) => l.backgroundColor === color && l.kind === 'frame',
+      );
+      while (layer && layer.parent >= 0) {
+        layer = snap.layers[layer.parent];
+        if (layer?.clipsContent) return layer.rect.width;
+      }
+      return null;
+    };
+    expect([clipAbove('rgb(255, 0, 0)'), clipAbove('rgb(0, 0, 255)')]).toEqual([
+      0, 40,
+    ]);
+  });
 });
 
 const SVG_DOCUMENT = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
