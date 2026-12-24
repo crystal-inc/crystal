@@ -97,15 +97,10 @@ async function stageCodex(
     await verifyExecutable(join(root, program), platform, arch);
   const notices = join(root, 'notices');
   await mkdir(notices);
-  for (const name of [
-    'LICENSE',
-    'NOTICE',
-    'ratatui-LICENSE',
-    'ripgrep-LICENSE',
-    ...(windows
-      ? []
-      : ['bubblewrap-COPYING', 'bubblewrap-NOTICE', 'zsh-LICENCE']),
-  ])
+  // The npm archives only ship notices for the excluded voice runtime.
+  // Linux also bundles bwrap and zsh. Provide corresponding bwrap sources
+  // alongside Linux releases, in addition to the license texts below.
+  for (const name of windows ? ['NOTICE'] : ['NOTICE', 'NOTICE-linux.txt'])
     await copyFile(
       new URL(`./codex-notices/${name}`, import.meta.url),
       join(notices, name),
