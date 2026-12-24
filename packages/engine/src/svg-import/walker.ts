@@ -8,6 +8,7 @@ import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { resolvePaintValue } from './convertPaint';
 import type { SubPath } from '../nodes/types';
 import { convertPathD } from './convertPath';
+import svgpath from 'svgpath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
@@ -235,6 +236,7 @@ function resolveStrokes(
   style: ResolvedStyle,
   defs: Map<string, INode>,
   elementBox: { width: number; height: number },
+  drawingScale: number,
 ): Stroke[] {
   const paint = resolvePaintValue(
     style.stroke,
@@ -247,7 +249,7 @@ function resolveStrokes(
     ? [
         {
           paint,
-          weight: uniformValue(style.strokeWidth),
+          weight: uniformValue(style.strokeWidth * drawingScale),
           opacity: 1,
           position: 'center',
           visible: true,
@@ -281,9 +283,43 @@ function pathNodeFromD(
     transform,
     path: localized,
     fills: { fills: resolveFills(style, defs, elementBox) },
-    strokes: { strokes: resolveStrokes(style, defs, elementBox) },
+    strokes: {
+      strokes: resolveStrokes(
+        style,
+        defs,
+        elementBox,
+        style.nonScalingStroke ? 1 : transformLinearScale(transformStr),
+      ),
+    },
     ...(effects.length > 0 ? { effects: { effects } } : {}),
   });
+}
+
+/**
+ * How much the transform scales a length: the square root of its area factor.
+ * `stroke-width` is in the element's user units, so the stroke is drawn
+ * scaled by the same transform the geometry is baked through (the viewBox
+ * mapping included). Under a non-uniform scale SVG draws an anisotropic pen,
+ * which a uniform weight cannot express; the geometric mean is the width
+ * that keeps the stroke's painted area.
+ */
+function transformLinearScale(transformStr: string): number {
+  if (!transformStr) return 1;
+  const points: [number, number][] = [];
+  svgpath('M0 0L1 0L0 1')
+    .transform(transformStr)
+    .abs()
+    .iterate((segment) => {
+      points.push([Number(segment[1]), Number(segment[2])]);
+    });
+  const [origin, xAxis, yAxis] = points;
+  if (!origin || !xAxis || !yAxis) return 1;
+  const ux = xAxis[0] - origin[0];
+  const uy = xAxis[1] - origin[1];
+  const vx = yAxis[0] - origin[0];
+  const vy = yAxis[1] - origin[1];
+  const scale = Math.sqrt(Math.abs(ux * vy - uy * vx));
+  return Number.isFinite(scale) ? scale : 1;
 }
 
 function composeTransform(outer: string, inner: string): string {
