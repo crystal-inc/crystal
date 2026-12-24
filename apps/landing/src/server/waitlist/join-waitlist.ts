@@ -5,8 +5,9 @@ import { signupSystem } from '../../lib/visitor-client';
 import { parseVisitDetails } from '../../lib/visit-details';
 import { finishAnalyticsWork } from '../analytics/analytics-runtime';
 import { captureLandingEvent } from '../analytics/capture-landing-event';
+import { confirmSignup } from './confirm-signup';
 import { saveDesktopSignup, type WaitlistArch } from './desktop-waitlist';
-import { waitlistBindings } from './waitlist-runtime';
+import { finishAfterAnswer, waitlistBindings } from './waitlist-runtime';
 
 const emailSchema = z.string().trim().toLowerCase().max(254).email();
 
@@ -27,10 +28,10 @@ async function save(
       key: request.headers.get('cf-connecting-ip') ?? 'unknown',
     });
     if (!success) return 'rate_limited';
-    return await saveDesktopSignup(bindings.database, {
-      ...signup,
-      email: parsed.data,
-    });
+    const saved = { ...signup, email: parsed.data };
+    const outcome = await saveDesktopSignup(bindings.database, saved);
+    if (outcome === 'created') finishAfterAnswer(confirmSignup(request, saved));
+    return outcome;
   } catch (error) {
     // The error's kind alone: a database's message can quote what it was given.
     console.error({
@@ -42,8 +43,9 @@ async function save(
 }
 
 /**
- * Adds the visitor to the waitlist with the system they joined from, and
- * counts a new signup or a failure, never with the email. A repeated signup
+ * Adds the visitor to the waitlist with the system they joined from, emails
+ * someone new a confirmation, and counts a new signup or a failure, never with
+ * the email. A repeated signup
  * reads the same to the visitor, so the form never tells who is on the list.
  */
 export async function joinWaitlist(

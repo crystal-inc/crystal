@@ -4,7 +4,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '../../../../src/app/api/waitlist/route';
 
-const { bindings, settings, waitUntil } = vi.hoisted(() => ({
+const { api, bindings, settings, waitUntil } = vi.hoisted(() => ({
+  api: vi.fn(),
   bindings: vi.fn(),
   settings: vi.fn(),
   waitUntil: vi.fn<(promise: Promise<void>) => void>(),
@@ -12,6 +13,10 @@ const { bindings, settings, waitUntil } = vi.hoisted(() => ({
 
 vi.mock('../../../../src/server/waitlist/waitlist-runtime', () => ({
   waitlistBindings: bindings,
+  finishAfterAnswer: waitUntil,
+}));
+vi.mock('../../../../src/server/http/landing-api-runtime', () => ({
+  landingApiSettings: api,
 }));
 vi.mock('../../../../src/server/analytics/analytics-runtime', () => ({
   landingAnalyticsSettings: settings,
@@ -100,7 +105,7 @@ async function signUp(
     }),
   );
   expect(response.headers.get('cache-control')).toBe('no-store');
-  await waitUntil.mock.lastCall?.[0];
+  await Promise.all(waitUntil.mock.calls.map(([work]) => work));
   return { status: response.status, body: await response.json() };
 }
 
@@ -173,6 +178,43 @@ describe('POST /api/waitlist', () => {
     expect(rows()).toEqual([
       { email, os: 'windows', arch: 'x64', locale: 'en' },
     ]);
+  });
+
+  describe('the confirmation email', () => {
+    const confirmations = () =>
+      fetchMock.mock.calls
+        .filter(([url]) => String(url).endsWith('/waitlist/confirmation'))
+        .map(([, init]) => JSON.parse(String(init?.body)));
+    beforeEach(() => {
+      api.mockReturnValue({ origin: 'https://api.crystal.design', key: 'key' });
+      settings.mockReturnValue(undefined);
+    });
+
+    it('goes once to a new signup, in its language', async () => {
+      await signUp({ email: ' Designer@Example.com', locale: 'ja', pageId });
+      await signUp({ email, locale: 'es', pageId });
+      expect(confirmations()).toEqual([
+        { email, locale: 'ja', system: 'windows' },
+      ]);
+    });
+
+    it.each([MAC, IPHONE])('names no system for %s', async (agent) => {
+      await signUp({ email, pageId }, { 'user-agent': agent });
+      expect(confirmations()).toEqual([{ email, locale: 'en' }]);
+    });
+
+    it.each([
+      () => Promise.resolve(new Response(null, { status: 503 })),
+      () => Promise.reject(new Error(`could not reach ${email}`)),
+    ])('leaves the signup standing when it fails', async (answer) => {
+      fetchMock.mockImplementation(answer);
+      expect(await signUp({ email, pageId })).toEqual(JOINED);
+      expect(rows()).toHaveLength(1);
+      expect(console.error).toHaveBeenCalledOnce();
+      expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
+        'example.com',
+      );
+    });
   });
 
   it('counts a new signup once, without the email', async () => {

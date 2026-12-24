@@ -8,7 +8,8 @@ import {
   isInviteReservation,
 } from '../lib/access-invite';
 import { postJson, responseErrorCode } from '../lib/post-json';
-import { useCopy } from '../i18n/locale-context';
+import { useCopy, useLocale } from '../i18n/locale-context';
+import type { Locale } from '../i18n/locales';
 import { useLocationHash } from './use-location-hash';
 import { InviteConfirmation } from './invite-confirmation';
 import styles from './landing-form-screen.module.css';
@@ -24,13 +25,14 @@ type Submission =
 
 function postInvite(
   operation: 'reserve' | 'redeem',
-  body: { token: string; email?: string },
+  body: { token: string; email?: string; locale?: Locale },
 ) {
   return postJson(`/api/access-invites/${operation}`, body);
 }
 
 function ReservationForm({ token }: { token: string }) {
   const copy = useCopy().invite;
+  const locale = useLocale();
   const [reservation, setReservation] = useState<Reservation>({
     phase: 'loading',
   });
@@ -102,7 +104,11 @@ function ReservationForm({ token }: { token: string }) {
 
     redeemPending.current = true;
     setSubmission({ phase: 'submitting' });
-    const { ok, value } = await postInvite('redeem', { token, email });
+    const { ok, value } = await postInvite('redeem', {
+      token,
+      email,
+      locale,
+    });
     redeemPending.current = false;
     if (ok && isInviteAcceptance(value)) {
       expiry.current = null;

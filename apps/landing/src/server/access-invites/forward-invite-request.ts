@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 
+import { isLocale } from '../../i18n/locales';
 import {
   inviteTokenPattern,
   isInviteAcceptance,
@@ -38,7 +39,7 @@ export async function forwardInviteRequest(
   const body = await readSameOriginJsonObject(request, MAX_BODY_BYTES);
   if (!body.ok) return json({ error: body.code }, body.status);
 
-  const { token, email } = body.value;
+  const { token, email, locale } = body.value;
   if (typeof token !== 'string' || !inviteTokenPattern.test(token)) {
     return json({ error: 'INVITE_UNAVAILABLE' }, 410);
   }
@@ -53,6 +54,7 @@ export async function forwardInviteRequest(
       operation === 'redeem'
         ? { token, browserSession, email }
         : { token, browserSession },
+      isLocale(locale) ? locale : undefined,
     );
     if (!response) return unavailable();
 
