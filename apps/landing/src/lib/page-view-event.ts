@@ -1,15 +1,9 @@
 import { isLocale } from '../i18n/locales';
-import { pageIdPattern } from './download-event';
-import {
-  parseVisitAttribution,
-  type VisitAttribution,
-} from './visit-attribution';
+import { parseVisitDetails, type VisitDetails } from './visit-details';
 
-export type PageViewEvent = {
-  readonly pageId: string;
+export type PageViewEvent = VisitDetails & {
   /** The page's path alone: never its query or fragment. */
   readonly path: string;
-  readonly attribution: VisitAttribution;
 };
 
 const pathPattern = /^\/[A-Za-z0-9._~\-/]{0,199}$/;
@@ -28,8 +22,9 @@ export function isCountedPath(path: string): boolean {
 export function parsePageViewEvent(
   body: Record<string, unknown>,
 ): PageViewEvent | undefined {
-  const { pageId, path } = body;
-  if (typeof pageId !== 'string' || !pageIdPattern.test(pageId)) return;
+  const { path } = body;
+  const visit = parseVisitDetails(body);
+  if (!visit) return;
   if (typeof path !== 'string' || !isCountedPath(path)) return;
-  return { pageId, path, attribution: parseVisitAttribution(body.attribution) };
+  return { ...visit, path };
 }

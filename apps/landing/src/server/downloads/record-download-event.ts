@@ -1,4 +1,5 @@
 import type { DownloadEvent } from '../../lib/download-event';
+import type { VisitDetails } from '../../lib/visit-details';
 import { requestInviteApi } from '../access-invites/request-invite-api';
 import { captureLandingEvent } from '../analytics/capture-landing-event';
 
@@ -16,7 +17,7 @@ async function downloadSource(request: Request, receipt: string | undefined) {
 
 export async function recordDownloadEvent(
   request: Request,
-  details: DownloadEvent,
+  details: DownloadEvent & VisitDetails,
 ) {
   // Keep the event time at receipt even if verification delays the click capture.
   const timestamp = new Date().toISOString();
@@ -29,11 +30,12 @@ export async function recordDownloadEvent(
   await captureLandingEvent(request, {
     event: details.event,
     pageId: details.pageId,
-    attribution: details.attribution ?? {},
+    attribution: details.attribution,
+    locale: details.locale,
     timestamp,
     properties:
       details.event === 'download_clicked'
         ? { architecture: details.architecture, source }
-        : {},
+        : { view: details.view },
   });
 }

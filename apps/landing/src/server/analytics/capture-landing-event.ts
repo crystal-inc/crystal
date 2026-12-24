@@ -3,15 +3,15 @@ import {
   campaignTags,
   type VisitAttribution,
 } from '../../lib/visit-attribution';
+import type { VisitDetails } from '../../lib/visit-details';
+import { visitorClient } from '../../lib/visitor-client';
 import { landingAnalyticsSettings } from './analytics-runtime';
 import { analyticsOptOut } from './analytics-opt-out';
 import { automatedClient } from './automated-client';
 
-export type LandingCapture = {
+/** Without a salt, the visit's `pageId` stands for the visitor. */
+export type LandingCapture = VisitDetails & {
   readonly event: string;
-  /** The page view's random id: the visitor when no salt is configured. */
-  readonly pageId: string;
-  readonly attribution: VisitAttribution;
   readonly properties?: Readonly<Record<string, unknown>>;
   readonly timestamp?: string;
 };
@@ -97,6 +97,8 @@ export async function captureLandingEvent(
           $process_person_profile: false,
           $geoip_disable: true,
           ...attributionProperties(capture.attribution),
+          ...visitorClient(request.headers),
+          ...(capture.locale ? { locale: capture.locale } : {}),
           ...(where ? { country: where } : {}),
           ...capture.properties,
         },

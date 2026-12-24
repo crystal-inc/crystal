@@ -1,6 +1,7 @@
 import { LocaleLink } from '../i18n/locale-link';
 import type { JSX } from 'react';
 import { DownloadLink } from './download-link';
+import { OutboundLink } from './outbound-link';
 
 /**
  * One header link by its destination: the download counts its clicks, the
@@ -29,15 +30,19 @@ export function NavAnchor({
         {label}
       </LocaleLink>
     );
-  const external = href.startsWith('http');
+  if (href.startsWith('http'))
+    return (
+      <OutboundLink
+        className={className}
+        href={href}
+        onClick={onNavigate}
+        placement='navigation'
+      >
+        {label}
+      </OutboundLink>
+    );
   return (
-    <a
-      className={className}
-      href={href}
-      onClick={onNavigate}
-      rel={external ? 'noopener' : undefined}
-      target={external ? '_blank' : undefined}
-    >
+    <a className={className} href={href} onClick={onNavigate}>
       {label}
     </a>
   );

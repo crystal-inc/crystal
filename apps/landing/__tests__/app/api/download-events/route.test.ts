@@ -80,6 +80,9 @@ function expectCapture(
       $geoip_disable: true,
       $referring_domain: '$direct',
       acquisition_source: 'direct',
+      $os: 'Mac OS X',
+      $browser: 'Safari',
+      $device_type: 'Desktop',
       ...properties,
     },
   });
@@ -90,7 +93,13 @@ describe('POST /api/download-events', () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
     await post({ ...pageView, receipt, email: 'person@example.com' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expectCapture('download_page_viewed', {});
+    expectCapture('download_page_viewed', { view: 'download' });
+  });
+
+  it('tells the waitlist view apart, in the page’s language', async () => {
+    fetchMock.mockResolvedValue(new Response(null));
+    await post({ ...pageView, view: 'waitlist', locale: 'ja' });
+    expectCapture('download_page_viewed', { view: 'waitlist', locale: 'ja' });
   });
 
   it('records a valid receipt and sends only anonymous click properties to PostHog', async () => {

@@ -6,6 +6,7 @@ import { HeroPreview } from './hero-preview';
 import { AppleMark, GitHubMark } from './brand-marks';
 import { DownloadLink } from './download-link';
 import { TitleWords } from './title-words';
+import { OutboundLink } from './outbound-link';
 
 export function Hero({ locale }: { locale: Locale }): JSX.Element {
   const landingCopy = getCopy(locale);
@@ -27,15 +28,14 @@ export function Hero({ locale }: { locale: Locale }): JSX.Element {
               <AppleMark className='action-mark' />
               {copy.primaryAction}
             </DownloadLink>
-            <a
+            <OutboundLink
               className='hero-secondary hero-action inline-flex items-center justify-center rounded-full font-medium text-ink'
               href={landingCopy.sourceHref}
-              rel='noopener'
-              target='_blank'
+              placement='hero'
             >
               <GitHubMark className='action-mark' />
               {copy.secondaryAction}
-            </a>
+            </OutboundLink>
           </div>
           <BlogNews className='hero-news' locale={locale} />
         </div>

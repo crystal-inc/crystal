@@ -5,6 +5,7 @@ import type { Locale } from '../i18n/locales';
 import { CrystalMark } from './crystal-mark';
 import { DownloadLink } from './download-link';
 import { LocaleSwitcher } from './locale-switcher';
+import { OutboundLink } from './outbound-link';
 
 type FooterLink = {
   readonly label: string;
@@ -59,12 +60,12 @@ function FooterAnchor({ link }: { link: FooterLink }): JSX.Element {
   }
   if (link.external) {
     return (
-      <a href={link.href} rel='noopener' target='_blank'>
+      <OutboundLink href={link.href} placement='footer'>
         {link.label}
         <span aria-hidden='true' className='footer-external'>
           ↗
         </span>
-      </a>
+      </OutboundLink>
     );
   }
   return (
