@@ -64,10 +64,8 @@ installers, or, on Windows and Linux, the waitlist. The server picks the view
 from the user agent; `?for=waitlist` and `?for=mac` override it for the links
 between the two. Only the words and the action differ.
 
-`POST /api/waitlist` saves the email, system, processor and language to D1.
-The system is the one they joined from, so it can also be a Mac or a phone. A
-repeated signup keeps one row and gets the same answer. To run it locally,
-create the tables once:
+`POST /api/waitlist` saves the email, the visitor's system, processor and
+language to D1, one row per email. To run it locally, create the tables once:
 
 ```bash
 pnpm --filter=landing exec cf d1 migrations apply 7f2105cc-0f34-4748-a38e-1e192d7cfa55 --dir db/migrations --local
