@@ -6,7 +6,7 @@ import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 
 interface FolderRenameInputProps {
   /** Tile metrics match the management overview's other rows. */
-  appearance?: 'default' | 'tile';
+  appearance?: 'default' | 'panel';
   /** The folder's current dot-path (e.g. `"brand"` or `"brand.tone"`). */
   currentPath: string;
   /**
@@ -109,7 +109,7 @@ export function FolderRenameInput({
     <div
       className={cn(
         'flex w-full flex-col text-label',
-        appearance === 'tile' ? 'gap-1' : 'gap-0.5 pr-3 py-1',
+        appearance === 'panel' ? 'gap-1' : 'gap-0.5 pr-3 py-1',
       )}
     >
       <label className='flex'>
@@ -163,8 +163,8 @@ export function FolderRenameInput({
           }}
           className={cn(
             'w-full border-none text-label text-foreground outline-none',
-            appearance === 'tile'
-              ? 'h-[30px] rounded-md px-2 font-medium'
+            appearance === 'panel'
+              ? 'h-[30px] rounded-[8px] px-2'
               : 'h-5 rounded px-1',
             FIELD_SURFACE_CLASS,
             error && 'ring-1 ring-[var(--danger)]',

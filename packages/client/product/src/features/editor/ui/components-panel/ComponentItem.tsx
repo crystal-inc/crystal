@@ -8,12 +8,12 @@ import { ComponentPreview } from './ComponentPreview';
 import type { DocumentComponentEntry } from '@/features/editor/core/components/documentComponents';
 import { useComponentDrag, type ComponentDropTarget } from './useComponentDrag';
 import { RenameField } from './RenameField';
+import { ROW_ACTIVE_CLASS } from './rowStyles';
 import {
-  ROW_ACTIVE_CLASS,
-  ROW_CLASS,
-  ROW_COUNT_CLASS,
-  ROW_ICON_CLASS,
-} from './rowStyles';
+  FILE_PANEL_ICON_CLASS,
+  FILE_PANEL_ROW_CLASS,
+  FILE_PANEL_TRAILING_CLASS,
+} from '@/shared/app-shell/filePanelRows';
 
 export interface ComponentItemActions {
   /** Go to the main component. */
@@ -73,12 +73,12 @@ export function ComponentItem({
             }}
             style={{ paddingLeft: indent }}
             className={cn(
-              ROW_CLASS,
+              FILE_PANEL_ROW_CLASS,
               (active || trigger !== null) && ROW_ACTIVE_CLASS,
               drag.ghost && 'opacity-50',
             )}
           >
-            <span className={ROW_ICON_CLASS}>
+            <span className={FILE_PANEL_ICON_CLASS}>
               <Component aria-hidden size={16} strokeWidth={1.5} />
             </span>
             {renaming ? (
@@ -96,7 +96,9 @@ export function ComponentItem({
                 <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
                   {entry.label}
                 </span>
-                <span className={ROW_COUNT_CLASS}>{entry.usageCount}</span>
+                <span className={FILE_PANEL_TRAILING_CLASS}>
+                  {entry.usageCount}
+                </span>
               </>
             )}
           </div>
@@ -132,7 +134,7 @@ export function ComponentItem({
               className='pointer-events-none fixed z-[70] flex h-7 max-w-56 items-center gap-2 rounded-[6px] bg-app-surface px-2 opacity-95 shadow-[0_0_1px_rgb(0_0_0/0.16),0_8px_24px_-4px_rgb(0_0_0/0.24)]'
               style={{ left: drag.ghost.x + 8, top: drag.ghost.y + 8 }}
             >
-              <span className={ROW_ICON_CLASS}>
+              <span className={FILE_PANEL_ICON_CLASS}>
                 <Component aria-hidden size={16} strokeWidth={1.5} />
               </span>
               <span className='truncate text-[13px] font-[450] text-foreground'>

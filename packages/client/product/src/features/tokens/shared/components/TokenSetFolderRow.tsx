@@ -1,6 +1,10 @@
 import { ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
+  FILE_PANEL_ROW_CLASS,
+  FILE_PANEL_TEXT_CLASS,
+} from '@/shared/app-shell/filePanelRows';
+import {
   tokenSetRowIndent,
   type TokenSetRowAppearance,
 } from './tokenSetRowStyles';
@@ -34,10 +38,9 @@ export function TokenSetFolderRow({
       onClick={onToggle}
       style={{ paddingLeft: tokenSetRowIndent(level, appearance) }}
       className={cn(
-        'flex w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-app-menu transition-colors hover:bg-app-control-hover hover:text-foreground',
-        appearance === 'tile'
-          ? 'h-[30px] text-label font-medium'
-          : 'py-1 text-section-label',
+        appearance === 'panel'
+          ? [FILE_PANEL_ROW_CLASS, FILE_PANEL_TEXT_CLASS]
+          : 'flex w-full cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-section-label text-app-menu transition-colors hover:bg-app-control-hover hover:text-foreground',
       )}
     >
       <span className='truncate flex-1 text-left'>{label}</span>

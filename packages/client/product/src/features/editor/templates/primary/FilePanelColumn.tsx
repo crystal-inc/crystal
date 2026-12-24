@@ -40,7 +40,7 @@ export function FilePanelColumn({
           ) : null
         }
       />
-      <div className='flex min-h-0 flex-1 flex-col pt-2'>
+      <div className='flex min-h-0 flex-1 flex-col pt-3'>
         {filePanelView === 'components' ? (
           <WorkSpaceComponentsForFile />
         ) : (

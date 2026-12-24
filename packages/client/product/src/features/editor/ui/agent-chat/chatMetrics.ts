@@ -1,7 +1,8 @@
 /**
- * The chat's two vertical lines. Boxes (the reader's messages, the composer)
- * stand as far from the column's edges as the cards over the canvas do from
- * theirs; every text, in a box or not, starts and ends 12px further in.
+ * The chat's two vertical lines. The composer stands as far from the column's
+ * edges as the cards over the canvas do from theirs, and its text 12px further
+ * in. The timeline keeps to that inner line on both sides: texts start on it,
+ * and the reader's messages end on it, clear of the scrollbar.
  */
 export const CHAT_BOX_INSET = 8;
 export const CHAT_BOX_PADDING = 12;

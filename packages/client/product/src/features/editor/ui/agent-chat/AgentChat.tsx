@@ -606,12 +606,9 @@ function UserMessage({
   attachmentCount,
   localFiles = [],
   fileMentions,
-  nested = false,
 }: {
   text: string;
   attachmentCount: number;
-  /** Inside the work log, which clips what reaches past it. */
-  nested?: boolean;
   localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
 }) {
@@ -620,11 +617,7 @@ function UserMessage({
   return (
     <div
       className='ml-auto flex min-w-0 max-w-[88%] flex-col gap-1.5 rounded-[10px] bg-[var(--app-well-bg)] py-2 text-body leading-5 text-foreground'
-      style={{
-        paddingInline: CHAT_BOX_PADDING,
-        // Its box reaches past the texts, so its own text ends where they do.
-        marginRight: nested ? 0 : -CHAT_BOX_PADDING,
-      }}
+      style={{ paddingInline: CHAT_BOX_PADDING }}
     >
       <AgentUserMessageText
         text={text}
@@ -690,7 +683,6 @@ function Item({
           attachmentCount={item.attachmentCount}
           localFiles={item.localFiles}
           fileMentions={item.fileMentions}
-          nested={timeline}
         />
       );
     case 'text': {

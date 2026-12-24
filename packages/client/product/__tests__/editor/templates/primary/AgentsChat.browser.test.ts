@@ -375,7 +375,7 @@ it('ends a sent message over the prompt under it in a short conversation', async
   const bubble = text.closest('.ml-auto')!;
   await expect
     .poll(() => pane.right - bubble.getBoundingClientRect().right)
-    .toBe(CHAT_BOX_INSET);
+    .toBe(CHAT_TEXT_INSET);
   // WebKit, the app's own engine, keeps the scrollbar's place only for this.
   expect(getComputedStyle(log.parentElement!).overflowY).toBe('scroll');
 });

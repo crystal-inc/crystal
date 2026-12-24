@@ -19,13 +19,6 @@ interface SegmentedControlProps<T extends string> {
   value: T | null;
   onChange: (value: T) => void;
   options: readonly SegmentedControlOption<T>[];
-  /** An action at the end of the track, separate from its selectable values. */
-  trailingAction?: {
-    content: ReactNode;
-    onClick: () => void;
-    ariaLabel?: string;
-    disabled?: boolean;
-  };
   className?: string;
   /** Names the track as a `group` of related choices. */
   ariaLabel?: string;
@@ -58,7 +51,6 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   options,
-  trailingAction,
   className,
   ariaLabel,
   ariaDescribedBy,
@@ -117,24 +109,6 @@ export function SegmentedControl<T extends string>({
           button
         );
       })}
-      {trailingAction ? (
-        <button
-          type='button'
-          aria-label={trailingAction.ariaLabel}
-          onClick={trailingAction.onClick}
-          disabled={trailingAction.disabled}
-          className={cn(
-            SEGMENT_CLASS,
-            INACTIVE_CLASS,
-            options.length > 0 &&
-              options.at(-1)?.value !== value &&
-              'border-l border-[var(--panel-separator)]',
-            trailingAction.disabled && 'opacity-40',
-          )}
-        >
-          {trailingAction.content}
-        </button>
-      ) : null}
     </div>
   );
 }

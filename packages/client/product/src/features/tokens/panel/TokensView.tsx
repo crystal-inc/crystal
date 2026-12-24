@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { Settings2 } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
+import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useTokenSets,
   useTokensPanelView,
 } from '@/features/editor/core/tokens';
+import { HEADER_ICON_BUTTON_CLASS_NAME } from '@/shared/app-shell/controls/headerButton';
+import { FILE_PANEL_INSET_CLASS } from '@/shared/app-shell/filePanelRows';
 import { TokensEmptyState } from './empty/TokensEmptyState';
 import { TokenEditorPopover } from './editor/TokenEditorPopover';
 import { useTokenEditor } from './editor/useTokenEditor';
-import { AddTokenButton } from './header/AddTokenButton';
 import { ThemeGroupControls } from './header/ThemeGroupControls';
 import { TokenSearchRow } from './header/TokenSearchRow';
 import { TokensViewSwitch } from './header/TokensViewSwitch';
 import { TokensFileActions } from './header/TokensFileActions';
-import { HEADER_ICON_BUTTON_CLASS } from './header/headerButtonStyles';
 import { TokenListPane } from './list/TokenListPane';
 import { useTokenPanelActions } from './list/useTokenPanelActions';
 import { TableHeaderRow } from './table/TableHeaderRow';
@@ -40,8 +41,6 @@ export function TokensView() {
 
   const themeControls = (
     <ThemeGroupControls
-      compact
-      tokenAction={hasTokens ? <AddTokenButton onCreate={createToken} /> : null}
       beforeThemeChange={editor.close}
       onCreateTheme={(groupId) =>
         void navigate(() => panelView.openThemeCreation(groupId))
@@ -65,7 +64,12 @@ export function TokensView() {
         />
       ) : (
         <>
-          <div className='flex shrink-0 flex-col gap-1 pr-1.5 pl-3'>
+          <div
+            className={cn(
+              'flex shrink-0 flex-col gap-2',
+              FILE_PANEL_INSET_CLASS,
+            )}
+          >
             <div className='flex items-center justify-between gap-3'>
               {hasTokens ? (
                 <TokensViewSwitch
@@ -82,7 +86,7 @@ export function TokensView() {
               <div
                 role='group'
                 aria-label='Token tools'
-                className='flex shrink-0 items-center'
+                className='flex shrink-0 items-center gap-1'
               >
                 <Tooltip label='Manage sets & themes'>
                   <button
@@ -91,7 +95,7 @@ export function TokensView() {
                     onClick={() =>
                       void navigate(() => panelView.openManagement())
                     }
-                    className={HEADER_ICON_BUTTON_CLASS}
+                    className={HEADER_ICON_BUTTON_CLASS_NAME}
                   >
                     <Settings2 aria-hidden='true' size={14} strokeWidth={1.5} />
                   </button>
@@ -100,11 +104,14 @@ export function TokensView() {
               </div>
             </div>
             {hasTokens ? (
-              <TokenSearchRow
-                query={query}
-                onQueryChange={setQuery}
-                action={themeControls}
-              />
+              <>
+                <TokenSearchRow
+                  query={query}
+                  onQueryChange={setQuery}
+                  onCreate={createToken}
+                />
+                {themeControls}
+              </>
             ) : null}
             {hasTokens && table ? (
               <TableHeaderRow beforeGroupChange={editor.close} />
@@ -116,11 +123,10 @@ export function TokensView() {
             ) : (
               <section
                 aria-label='Tokens'
-                className={
-                  hasTokens
-                    ? 'mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto pt-2 pr-1.5 pb-3 pl-3 [scrollbar-width:none]'
-                    : 'flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 pt-1'
-                }
+                className={cn(
+                  'flex min-h-0 flex-1 flex-col overflow-y-auto pt-4 pb-3 [scrollbar-width:none]',
+                  FILE_PANEL_INSET_CLASS,
+                )}
               >
                 {hasTokens ? (
                   <TokenListPane

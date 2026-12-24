@@ -82,12 +82,12 @@ it('opens a real component preview on one click and switches variants locally', 
   const search = screen
     .getByRole('searchbox', { name: 'Search components' })
     .closest('label')!;
-  expect(search.getBoundingClientRect().width).toBe(322);
-  expect(row.getBoundingClientRect().top - panel.top).toBe(106);
+  expect(search.getBoundingClientRect().width).toBe(316);
+  expect(row.getBoundingClientRect().top - panel.top).toBe(107);
   expect(row.getBoundingClientRect().height).toBe(30);
   expect(
     screen.getByText('Button').getBoundingClientRect().left - panel.left,
-  ).toBe(72);
+  ).toBe(68);
   const undoDepth = doc.undo.undoStackLength;
   await page.getByRole('button', { name: /^Button/ }).click();
   const dialog = await screen.findByRole('dialog', {
@@ -95,13 +95,15 @@ it('opens a real component preview on one click and switches variants locally', 
   });
   await applyUtilities();
   await waitFor(() =>
-    expect(dialog.getBoundingClientRect().left - panel.left).toBe(358),
+    expect(dialog.getBoundingClientRect().left - panel.left).toBe(352),
   );
   expect(dialog.getBoundingClientRect().width).toBe(320);
   expect(dialog.getBoundingClientRect().height).toBe(388);
   expect(dialog.firstElementChild!.getBoundingClientRect().height).toBe(180);
   // The open row is grey; the search is a field, raised off the list.
-  expect(getComputedStyle(row).backgroundColor).toBe('rgb(239, 239, 239)');
+  await waitFor(() =>
+    expect(getComputedStyle(row).backgroundColor).toBe('rgb(239, 239, 239)'),
+  );
   expect(getComputedStyle(search).backgroundColor).toBe('rgb(252, 252, 252)');
   expect(button(/^Medium$/).getAttribute('aria-pressed')).toBe('true');
   await waitFor(() =>
@@ -113,8 +115,11 @@ it('opens a real component preview on one click and switches variants locally', 
     expect(getComputedStyle(button(/^Medium$/)).backgroundColor).not.toBe(
       getComputedStyle(track).backgroundColor,
     );
-    expect(getComputedStyle(button(/^Medium$/)).color).toBe(
-      getComputedStyle(row).color,
+    // The row fades to the dark theme's colour, the variant takes it at once.
+    await waitFor(() =>
+      expect(getComputedStyle(row).color).toBe(
+        getComputedStyle(button(/^Medium$/)).color,
+      ),
     );
   } finally {
     document.documentElement.classList.remove('dark');

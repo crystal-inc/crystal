@@ -6,6 +6,7 @@ import {
   useTokenSetFilter,
   useTokensPanelView,
 } from '@/features/editor/core/tokens';
+import { HEADER_ICON_BUTTON_CLASS_NAME } from '@/shared/app-shell/controls/headerButton';
 import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJsonModal';
 
 /**
@@ -26,7 +27,7 @@ export function TokensMoreMenu() {
       <ContextMenu>
         <ContextMenu.ButtonTrigger
           label='More token options'
-          className='flex h-6 w-6 items-center justify-center rounded-[6px] text-app-label-muted transition-colors hover:bg-app-control-hover hover:text-foreground'
+          className={HEADER_ICON_BUTTON_CLASS_NAME}
         >
           <MoreHorizontal aria-hidden size={14} />
         </ContextMenu.ButtonTrigger>

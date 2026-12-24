@@ -32,7 +32,7 @@ export function TokenGroupHeading(props: TokenGroupHeadingProps) {
       className={
         inline
           ? 'min-w-0 max-w-[48%] opacity-0 group-hover/type:opacity-100 group-focus-within/type:opacity-100 focus-within:opacity-100'
-          : 'px-3 py-1'
+          : 'px-2 py-0.5'
       }
     >
       {renaming && soleSetId !== null ? (
