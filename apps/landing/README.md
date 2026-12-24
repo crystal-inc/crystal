@@ -65,7 +65,8 @@ from the user agent; `?for=waitlist` and `?for=mac` override it for the links
 between the two. Only the words and the action differ.
 
 `POST /api/waitlist` saves the email, the visitor's system, processor and
-language to D1, one row per email. To run it locally, create the tables once:
+language to D1, one row per email, and has Crystal's server email a new signup a
+confirmation (`LANDING_API_KEY`; without it none is sent). To run it locally, create the tables once:
 
 ```bash
 pnpm --filter=landing exec cf d1 migrations apply 7f2105cc-0f34-4748-a38e-1e192d7cfa55 --dir db/migrations --local

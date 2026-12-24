@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import type { WaitlistDatabase } from './desktop-waitlist';
 
 type WaitlistLimiter = {
@@ -13,4 +13,9 @@ export function waitlistBindings():
     WAITLIST_LIMITER?: WaitlistLimiter;
   };
   if (database && limiter) return { database, limiter };
+}
+
+/** Lets work outlive the visitor's answer. */
+export function finishAfterAnswer(work: Promise<void>) {
+  waitUntil(work);
 }
