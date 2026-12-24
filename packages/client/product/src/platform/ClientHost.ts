@@ -724,6 +724,17 @@ export interface PreviewRuntimeHost {
 export interface ClientHost {
   /** Raw native envelopes remain in the shell; the shared product sees metadata only. */
   nativeDiagnostics?: {
+    /** One-shot metadata from the previous editor page, scoped to diagnostic consent. */
+    syncWebContentDiagnostic?(
+      receipt: {
+        generation: string;
+        expiresAt: number;
+      } | null,
+    ): Promise<{
+      eventId: string;
+      timestamp: number;
+      memoryLimit: boolean;
+    } | null>;
     setIdentity(authorization: string | null): Promise<void>;
     setPrivacyPolicy(policy: {
       allowed: boolean;

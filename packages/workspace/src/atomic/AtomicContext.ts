@@ -34,7 +34,9 @@ export class AtomicContext {
   private historyScope: AtomicHistoryScope | null = null;
   private releaseGeometryOrigin: (() => void) | null = null;
   /** Releases the store's outbound hold: the action leaves as one batch. */
-  private releaseOutbound: (() => void) | null = null;
+  private releaseOutbound: ReturnType<
+    WorkspaceDoc['holdOutboundForAtomic']
+  > | null = null;
   private readonly beforeRollback: (() => void) | null;
 
   constructor(
@@ -83,7 +85,8 @@ export class AtomicContext {
       this.baselineUndoStackLen = this.doc.undo.undoStackLength;
       this.networkBuffer.open();
       networkOpened = true;
-      this.releaseOutbound = this.doc.holdOutboundForAtomic?.() ?? null;
+      this.releaseOutbound =
+        this.doc.holdOutboundForAtomic?.(this.historyScope) ?? null;
       devTrace('atomic-context.open.end', () => ({
         contextId: this.debugId,
         label: this.label,
@@ -215,10 +218,10 @@ export class AtomicContext {
     });
     if (reconcileUntrackedMetadata) step(reconcileUntrackedMetadata);
     step(() => this.networkBuffer.discard());
-    // The action's writes and their compensation leave together, as one
-    // batch whose net effect is the rollback.
+    // A compact inverse may now be stale: a peer could have written the
+    // same field while the action was held. Withdraw the action locally.
     step(() => {
-      this.releaseOutbound?.();
+      this.releaseOutbound?.('rollback');
       this.releaseOutbound = null;
     });
     step(() => this.releaseGeometryOrigin?.());

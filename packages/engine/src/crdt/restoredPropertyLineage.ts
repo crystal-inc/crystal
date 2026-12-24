@@ -1,4 +1,4 @@
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 
 /**
  * Which earlier map write a history restoration re-instated.
@@ -11,9 +11,11 @@ import type * as Y from 'yjs';
  * to recognise a restoration of the exact write it certified, while an
  * independent write of the same value stays unrelated.
  *
- * Writes are named by their Yjs coordinate (`client:clock`), never by the
- * `Y.Item` object: Yjs merges collected neighbouring items into one struct,
- * so an object key would silently lose its entry.
+ * Writes are named by their Yjs coordinate (the immutable client + clock of
+ * `Y.ID`), never by the `Y.Item` object: Yjs merges collected neighbouring
+ * items into one struct, so an object key would silently lose its entry. The
+ * numbers are looked up as they are: a commit links every transform value it
+ * writes, and naming each write with a string costs more than the link.
  *
  * Owner: one table pair per `Y.Doc` (weakly held, released with it). Only the
  * keys a caller opts in record lineage (the transform scalars a provenance
@@ -32,28 +34,35 @@ const MAX_LINKS = 8192;
  * the whole backlog on every write.
  */
 class BoundedLinks {
-  private readonly links = new Map<string, string>();
-  private readonly order: string[] = [];
+  /** client → clock → the linked write. */
+  private readonly links = new Map<number, Map<number, Y.ID>>();
+  private readonly order: Y.ID[] = [];
   private next = 0;
 
-  get(from: string): string | undefined {
-    return this.links.get(from);
+  get(from: Y.ID): Y.ID | undefined {
+    return this.links.get(from.client)?.get(from.clock);
   }
 
-  link(from: string, to: string): void {
-    if (from === to) return;
-    if (this.links.has(from)) {
-      this.links.set(from, to);
-      return;
+  link(from: Y.ID, to: Y.ID): void {
+    if (Y.compareIDs(from, to)) return;
+    if (!this.links.get(from.client)?.has(from.clock)) {
+      if (this.order.length < MAX_LINKS) {
+        this.order.push(from);
+      } else {
+        this.forget(this.order[this.next]!);
+        this.order[this.next] = from;
+        this.next = (this.next + 1) % MAX_LINKS;
+      }
     }
-    if (this.order.length < MAX_LINKS) {
-      this.order.push(from);
-    } else {
-      this.links.delete(this.order[this.next]!);
-      this.order[this.next] = from;
-      this.next = (this.next + 1) % MAX_LINKS;
-    }
-    this.links.set(from, to);
+    let ofClient = this.links.get(from.client);
+    if (!ofClient) this.links.set(from.client, (ofClient = new Map()));
+    ofClient.set(from.clock, to);
+  }
+
+  private forget(from: Y.ID): void {
+    const ofClient = this.links.get(from.client);
+    if (ofClient?.delete(from.clock) && ofClient.size === 0)
+      this.links.delete(from.client);
   }
 }
 
@@ -83,35 +92,27 @@ export function noteDisplacedWrite(
   write: Y.Item,
   previous: Y.Item,
 ): void {
-  lineageOf(doc).displaced.link(
-    writeCoordinate(write.id),
-    writeCoordinate(previous.id),
-  );
+  lineageOf(doc).displaced.link(write.id, previous.id);
 }
 
 /** The write `write` displaced, as recorded when its step was captured. */
 export function displacedWriteOf(
   doc: Y.Doc,
   write: Y.Item | undefined,
-): string | undefined {
-  return write
-    ? lineages.get(doc)?.displaced.get(writeCoordinate(write.id))
-    : undefined;
+): Y.ID | undefined {
+  return write ? lineages.get(doc)?.displaced.get(write.id) : undefined;
 }
 
 /** Record that `restoring` re-instated the write named `original`. */
 export function noteRestoredWrite(
   doc: Y.Doc,
   restoring: Y.Item,
-  original: string,
+  original: Y.ID,
 ): void {
-  lineageOf(doc).restored.link(writeCoordinate(restoring.id), original);
+  lineageOf(doc).restored.link(restoring.id, original);
 }
 
-/** The write `coordinate` restored, when a history restoration wrote it. */
-export function restoredWriteOf(
-  doc: Y.Doc,
-  coordinate: string,
-): string | undefined {
-  return lineages.get(doc)?.restored.get(coordinate);
+/** The write `write` restored, when a history restoration wrote it. */
+export function restoredWriteOf(doc: Y.Doc, write: Y.ID): Y.ID | undefined {
+  return lineages.get(doc)?.restored.get(write);
 }

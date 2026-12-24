@@ -12,7 +12,9 @@ mod types;
 mod writer;
 pub use error::LocalLibraryError;
 pub use store::LibraryStore;
-pub use types::{CompareExchangeResult, RecoveryCopy, StoredValue, WorkspaceReservation};
+pub use types::{
+    CompareExchangeResult, JournalSize, RecoveryCopy, StoredValue, WorkspaceReservation,
+};
 pub use types::{LibraryDiagnostics, LibraryIdentity, LoadedStream, WorkspaceWriteReceipt};
 pub use writer::LibraryWriter;
 

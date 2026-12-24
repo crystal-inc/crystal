@@ -248,19 +248,31 @@ impl LibraryWriter {
         self.notify_backup();
         Ok(())
     }
-    pub fn assert_document_published(
+    pub fn admit_document(
         &self,
         identity: &LibraryIdentity,
         stream: &str,
-    ) -> Result<(), LocalLibraryError> {
+    ) -> Result<i64, LocalLibraryError> {
         let identity = identity.clone();
         let stream = stream.to_owned();
-        self.request(move|store|{
+        self.request(move |store| {
             store.require_binding(&identity)?;
             super::types::validate_id(&stream)?;
-            let published:bool=store.connection.query_row("SELECT EXISTS(SELECT 1 FROM workspace_reservations r JOIN streams s ON s.stream_id=r.workspace_id WHERE r.workspace_id=?1 AND r.state='published' AND s.head_sequence>0)",[stream],|row|row.get(0))?;
-            if !published {return Err(LocalLibraryError::MissingStream);}
-            Ok(())
+            // SQLite can read length(BLOB) from its header. A card should
+            // never materialize a large journal just to decide if it fits.
+            let bytes = store.connection.query_row(
+                "SELECT COALESCE(length(s.checkpoint), 0) +
+                    (SELECT COALESCE(SUM(length(j.update_bytes)), 0)
+                     FROM journal_updates j WHERE j.stream_id=s.stream_id)
+                 FROM workspace_reservations r JOIN streams s ON s.stream_id=r.workspace_id
+                 WHERE r.workspace_id=?1 AND r.state='published' AND s.head_sequence>0",
+                [stream],
+                |row| row.get::<_, i64>(0),
+            );
+            match bytes {
+                Err(rusqlite::Error::QueryReturnedNoRows) => Err(LocalLibraryError::MissingStream),
+                result => Ok(result?),
+            }
         })
     }
     pub fn reserve_document(
@@ -315,6 +327,15 @@ impl LibraryWriter {
         let identity = identity.clone();
         let stream = stream.to_owned();
         self.request(move |store| store.load(&identity, &stream))
+    }
+    pub fn journal_size(
+        &self,
+        identity: &LibraryIdentity,
+        stream: &str,
+    ) -> Result<super::JournalSize, LocalLibraryError> {
+        let identity = identity.clone();
+        let stream = stream.to_owned();
+        self.request(move |store| store.journal_size(&identity, &stream))
     }
     pub fn checkpoint(
         &self,

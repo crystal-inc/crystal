@@ -624,7 +624,7 @@ impl Registry {
         pool.writers.remove(library);
         Ok(())
     }
-    pub fn close(&self, view: &str, handle: &str) -> Result<(), LocalLibraryError> {
+    pub fn take_lease(&self, view: &str, handle: &str) -> Result<Option<Lease>, LocalLibraryError> {
         validate_id(handle)?;
         let removed = {
             let mut leases = self.leases.lock().map_err(|_| LocalLibraryError::Io)?;
@@ -633,10 +633,7 @@ impl Registry {
             }
             leases.remove(handle)
         };
-        if let Some(lease) = removed {
-            lease.writer.flush(&lease.identity)?;
-        }
-        Ok(())
+        Ok(removed)
     }
 }
 fn open_index(root: &Path) -> Result<Connection, LocalLibraryError> {

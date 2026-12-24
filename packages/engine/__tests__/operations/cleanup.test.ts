@@ -8,6 +8,22 @@ import {
 import { setPlainTextOnYFragment } from '../../src/nodes/text/plainText';
 
 describe('shouldCleanupNode', () => {
+  it.each(['line', 'arrow'] as const)(
+    'keeps axis-aligned %s segments with length',
+    (type) => {
+      const cleanup = (width: number, height: number) =>
+        shouldCleanupNode(
+          createNode(type, {
+            transform: { x: 0, y: 0, width, height, rotation: 0 },
+          }),
+        );
+      expect(cleanup(14, 0)).toBe(false);
+      expect(cleanup(0, 14)).toBe(false);
+      expect(cleanup(0, 0)).toBe(true);
+      expect(() => cleanup(-1, 14)).toThrow(/non-negative/);
+    },
+  );
+
   it('true when height <= 0', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 0, rotation: 0 },

@@ -10,7 +10,11 @@ import {
   WorkspaceDocProvider,
   WorkspaceDocumentBindingProvider,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { OpenedWorkspace, WorkspaceDocumentService } from './types';
+import {
+  LocalWorkspaceOpenError,
+  type OpenedWorkspace,
+  type WorkspaceDocumentService,
+} from './types';
 export function LocalWorkspaceRuntime({
   reference,
   service,
@@ -95,7 +99,13 @@ function LocalWorkspaceAcquisition({
     return <OpenOwnLibrary />;
   if (result instanceof Error)
     return showLocalLibraryRecovery && reference.origin.kind === 'local' ? (
-      <LocalLibraryRecovery origin={reference.origin} retry={retry} />
+      <LocalLibraryRecovery
+        origin={reference.origin}
+        scope={
+          result instanceof LocalWorkspaceOpenError ? result.scope : 'file'
+        }
+        retry={retry}
+      />
     ) : failed ? (
       failed(result, retry)
     ) : (

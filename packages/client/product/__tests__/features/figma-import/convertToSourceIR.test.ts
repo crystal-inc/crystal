@@ -61,6 +61,8 @@ const geometryEnvironment: GeometryProjectionEnvironment = {
 
 describe('convertFigmaTreeToSourceIR', () => {
   it('emits ordered pages, shares image bytes and reports skipped layers across canvases', () => {
+    const zip = zipImages();
+    const read = vi.spyOn(zip, 'get');
     const ir = convertFigmaTreeToSourceIR(
       [
         canvas('Page A', [
@@ -76,10 +78,11 @@ describe('convertFigmaTreeToSourceIR', () => {
         ]),
       ],
       [],
-      zipImages(),
+      zip,
       new Map(),
     );
 
+    expect(read).toHaveBeenCalledTimes(1);
     expect(ir.pages.map((page) => page.meta.name)).toEqual([
       'Page A',
       'Page B',
@@ -105,9 +108,7 @@ describe('convertFigmaTreeToSourceIR', () => {
     ] as const) {
       const imageNode = page.nodes.find((node) => node.name === name)!;
       expect(imageNode.type, name).toBe('image');
-      expect(imageNode.components.image?.src, name).toMatch(
-        /^data:image\/png;base64,/,
-      );
+      expect(imageNode.components.image?.src, name).toBe(hash);
       expect([...page.imageNodeAssets], name).toEqual([[imageNode.id, hash]]);
     }
 

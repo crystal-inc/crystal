@@ -14,7 +14,10 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom, Write},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 use tauri_plugin_crystal_credentials::{LocalLibraryIdentity, LocalLibraryIdentityStore};
 use uuid::Uuid;
@@ -71,6 +74,7 @@ struct RunHandle {
 }
 pub struct LibraryCommandState {
     registry: Arc<Registry>,
+    main_page: AtomicU64,
     backend: url::Url,
     transfers: Mutex<HashMap<String, Transfer>>,
     loads: Mutex<HashMap<String, Load>>,
@@ -160,6 +164,7 @@ impl LibraryCommandState {
         }
         Ok(Self {
             registry: Arc::new(Registry::new(profile)),
+            main_page: AtomicU64::new(0),
             backend,
             transfers: Mutex::new(HashMap::new()),
             loads: Mutex::new(HashMap::new()),
@@ -459,26 +464,76 @@ impl LibraryCommandState {
         }
         Ok(())
     }
-    pub fn close(&self, view: &str, handle: &str) -> Result<(), LocalLibraryError> {
-        // Closing a retired handle can release only that view's already-owned lease.
-        self.registry.close(view, handle)?;
-        let transfers = {
-            let mut all = self.transfers.lock().map_err(|_| LocalLibraryError::Io)?;
-            let ids: Vec<_> = all
-                .iter()
-                .filter(|(_, value)| value.handle == handle)
-                .map(|(id, _)| id.clone())
-                .collect();
-            ids.into_iter()
-                .filter_map(|id| all.remove(&id))
-                .collect::<Vec<_>>()
+    // A replacement page has the same Tauri label. Detach exactly the old
+    // leases before reloading, then flush writers off the UI thread.
+    pub fn retire_main_page(self: &Arc<Self>) -> impl FnOnce() + Send + 'static {
+        let retired: Vec<_> = {
+            let mut leases = self
+                .registry
+                .leases
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            self.main_page.fetch_add(1, Ordering::AcqRel);
+            leases
+                .extract_if(|_, lease| lease.view == "main")
+                .map(|(_, lease)| lease)
+                .collect()
         };
+        let state = self.clone();
+        move || {
+            for lease in retired {
+                let _ = state.release_lease(lease);
+            }
+        }
+    }
+
+    fn finish_open(
+        &self,
+        view: &str,
+        page: u64,
+        opened: OpenedLibrary,
+    ) -> Result<OpenedLibrary, LocalLibraryError> {
+        if view == "main" && self.main_page.load(Ordering::Acquire) != page {
+            self.close(view, &opened.handle_id)?;
+            return Err(LocalLibraryError::HandleRetired);
+        }
+        Ok(opened)
+    }
+
+    pub fn close(&self, view: &str, handle: &str) -> Result<(), LocalLibraryError> {
+        if let Some(lease) = self.registry.take_lease(view, handle)? {
+            self.release_lease(lease)?;
+        }
+        Ok(())
+    }
+    fn release_lease(&self, lease: Lease) -> Result<(), LocalLibraryError> {
+        let transfers: Vec<_> = self
+            .transfers
+            .lock()
+            .map_err(|_| LocalLibraryError::Io)?
+            .extract_if(|_, value| value.handle == lease.handle)
+            .collect();
         drop(transfers);
         self.loads
             .lock()
             .map_err(|_| LocalLibraryError::Io)?
-            .retain(|_, value| value.handle != handle);
-        Ok(())
+            .retain(|_, value| value.handle != lease.handle);
+        lease.writer.flush(&lease.identity)
+    }
+    // Check under the destination lock. A load or transfer that started
+    // before close must not publish a new resource after cleanup.
+    fn require_handle(&self, handle: &str) -> Result<(), LocalLibraryError> {
+        if self
+            .registry
+            .leases
+            .lock()
+            .map_err(|_| LocalLibraryError::Io)?
+            .contains_key(handle)
+        {
+            Ok(())
+        } else {
+            Err(LocalLibraryError::HandleRetired)
+        }
     }
     pub fn path_for_reveal(&self, view: &str, handle: &str) -> Result<PathBuf, LocalLibraryError> {
         Ok(self.registry.lease(view, handle)?.path)
@@ -526,6 +581,7 @@ impl LibraryCommandState {
             path,
         };
         let mut transfers = self.transfers.lock().map_err(|_| LocalLibraryError::Io)?;
+        self.require_handle(&lease.handle)?;
         if transfers.len() >= 4 {
             return Err(LocalLibraryError::ResourceLimit);
         }
@@ -539,6 +595,7 @@ impl LibraryCommandState {
             .ok_or(LocalLibraryError::ResourceLimit)?;
         let id = Uuid::new_v4().to_string();
         let mut loads = self.loads.lock().map_err(|_| LocalLibraryError::Io)?;
+        self.require_handle(handle)?;
         let existing: usize = loads.values().map(|value| value.bytes).sum();
         if loads.len() >= 4
             || bytes > MAX_LOAD_BYTES
@@ -864,11 +921,25 @@ impl LibraryCommandState {
                 &[],
             ),
             "document_admission" => {
-                lease.writer.assert_document_published(
-                    &lease.identity,
-                    wire::text(&header, "streamId", 128)?,
-                )?;
-                encode_frame(&json!({"kind":"ok"}), &[])
+                let bytes = lease
+                    .writer
+                    .admit_document(&lease.identity, wire::text(&header, "streamId", 128)?)?;
+                encode_frame(&json!({"kind":"ok","documentBytes":bytes.to_string()}), &[])
+            }
+            "journal_size" => {
+                let size = lease
+                    .writer
+                    .journal_size(&lease.identity, wire::text(&header, "streamId", 128)?)?;
+                encode_frame(
+                    &json!({
+                        "kind":"ok",
+                        "checkpointBytes":size.checkpoint_bytes.to_string(),
+                        "updateCount":size.update_count.to_string(),
+                        "updateBytes":size.update_bytes.to_string(),
+                        "largestUpdateBytes":size.largest_update_bytes.to_string(),
+                    }),
+                    &[],
+                )
             }
             "flush" => {
                 lease.writer.flush(&lease.identity)?;
@@ -1000,8 +1071,11 @@ pub async fn local_library_restore_copy(
 ) -> Result<OpenedLibrary, LocalLibraryError> {
     let state = state.inner().clone();
     let view = webview.label().to_owned();
+    let page = state.main_page.load(Ordering::Acquire);
     tauri::async_runtime::spawn_blocking(move || {
-        state.restore_recovery(&view, &account_id, &library_id, &copy_id, &attempt_id)
+        let opened =
+            state.restore_recovery(&view, &account_id, &library_id, &copy_id, &attempt_id)?;
+        state.finish_open(&view, page, opened)
     })
     .await
     .map_err(|_| LocalLibraryError::Io)?
@@ -1069,8 +1143,10 @@ pub async fn local_library_open(
 ) -> Result<OpenedLibrary, LocalLibraryError> {
     let state = state.inner().clone();
     let view = webview.label().to_owned();
+    let page = state.main_page.load(Ordering::Acquire);
     tauri::async_runtime::spawn_blocking(move || {
-        state.open(&view, &account_id, library_id.as_deref())
+        let opened = state.open(&view, &account_id, library_id.as_deref())?;
+        state.finish_open(&view, page, opened)
     })
     .await
     .map_err(|_| LocalLibraryError::WriterClosed)?

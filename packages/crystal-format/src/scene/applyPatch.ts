@@ -106,6 +106,8 @@ export interface ApplyOptions {
    * the same document and result as an unsliced apply.
    */
   readonly slices?: WriteSlices;
+  /** Stage a file's resources in the same atomic as its nodes, also on a repaired attempt. */
+  readonly stageImportResources?: () => Promise<void>;
 }
 
 const COLLECTION_KEYS = new Set<keyof NodeComponents>([
@@ -1555,30 +1557,37 @@ async function applyPatchAttempt(
     };
     const writeSlice = patchSliceWriter(writer, patch);
     const { slices } = options;
+    const write = slices
+      ? async () => {
+          begin();
+          await writeInSlices(slices, writeSlice);
+          writer.placeUnpositionedRoots();
+          // Resolving what the patch wrote takes a turn of its own.
+          await slices.yield();
+          const invalidation = finish();
+          if (invalidation)
+            await reconcileValueSourcesInSlices(
+              workspace,
+              invalidation,
+              slices,
+            );
+        }
+      : () => {
+          begin();
+          writeSlice(() => true);
+          writer.placeUnpositionedRoots();
+          const invalidation = finish();
+          if (invalidation) reconcileValueSources(workspace, invalidation);
+        };
+    const stage = options.stageImportResources;
     await workspace.atomic(
       options.label,
-      slices
+      stage
         ? async () => {
-            begin();
-            await writeInSlices(slices, writeSlice);
-            writer.placeUnpositionedRoots();
-            // Resolving what the patch wrote takes a turn of its own.
-            await slices.yield();
-            const invalidation = finish();
-            if (invalidation)
-              await reconcileValueSourcesInSlices(
-                workspace,
-                invalidation,
-                slices,
-              );
+            await stage();
+            return write();
           }
-        : () => {
-            begin();
-            writeSlice(() => true);
-            writer.placeUnpositionedRoots();
-            const invalidation = finish();
-            if (invalidation) reconcileValueSources(workspace, invalidation);
-          },
+        : write,
     );
   } catch (error) {
     // A refused declared binding is repairable input only after the whole write

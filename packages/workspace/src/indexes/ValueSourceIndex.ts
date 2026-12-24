@@ -56,6 +56,8 @@ export class ValueSourceIndex {
   private consumersByKey = new Map<string, IndexedConsumer>();
   private consumerKeysByNode = new Map<string, Set<string>>();
   private readonly diagnostics: PropertySourceDiagnostics | undefined;
+  private readonly graphs = new Map<string, SceneGraphLike>();
+  private sceneRevision = 0;
 
   constructor(diagnostics?: PropertySourceDiagnostics) {
     this.diagnostics = diagnostics;
@@ -131,7 +133,21 @@ export class ValueSourceIndex {
     return this.consumersByKey.get(consumerAddressKey(address))?.source;
   }
 
+  /**
+   * Moves with every scene change that can alter how a binding resolves, on any
+   * page and from any writer: everything except a node's own `transform`, which
+   * resolution never reads. `null` while a page's graph is not a complete
+   * projection of its records, because a rejected batch fires no hooks.
+   */
+  getResolutionRevision(): number | null {
+    for (const graph of this.graphs.values())
+      if (graph.hasCompleteShadowProjection?.() === false) return null;
+    return this.sceneRevision;
+  }
+
   clear(): void {
+    this.sceneRevision++;
+    this.graphs.clear();
     this.consumersByPath.clear();
     this.consumersByKey.clear();
     this.consumerKeysByNode.clear();
@@ -140,6 +156,7 @@ export class ValueSourceIndex {
   /** Full rebuild for a page: scan all nodes in the graph. */
   rebuildPage(pageId: string, graph: SceneGraphLike): void {
     this.removePage(pageId);
+    this.graphs.set(pageId, graph);
     for (const [, node] of graph.getAllNodes()) {
       this.reconcileConsumersForNode(pageId, node);
     }
@@ -147,6 +164,8 @@ export class ValueSourceIndex {
 
   /** Remove all entries for a page (when page is deleted). */
   removePage(pageId: string): void {
+    this.sceneRevision++;
+    this.graphs.delete(pageId);
     for (const address of this.getAllConsumers()) {
       if (address.pageId !== pageId) continue;
       this.untrackConsumer(consumerAddressKey(address));
@@ -163,12 +182,21 @@ export class ValueSourceIndex {
   ): NodeLifecycleHooks {
     return {
       onNodeAdded: (node) => {
+        this.sceneRevision++;
         this.reconcileConsumersForNode(pageId, node);
       },
       onNodeRemoved: (nodeId) => {
+        this.sceneRevision++;
         this.untrackNode(pageId, nodeId);
       },
+      onNodeMetadataChanged: () => {
+        this.sceneRevision++;
+      },
+      onNodeReparented: () => {
+        this.sceneRevision++;
+      },
       onComponentChanged: (nodeId, componentKey) => {
+        if (componentKey !== 'transform') this.sceneRevision++;
         if (
           componentKey !== 'valueSources' &&
           componentKey !== 'instanceOverrides'

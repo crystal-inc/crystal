@@ -79,9 +79,8 @@ export class CrystalImportError extends Error {
     this.userMessage = messageForCode(
       {
         container: 'This is not a valid .crystal file. Try exporting it again.',
-        // The same copy a refused container always had.
         'too-large':
-          'This is not a valid .crystal file. Try exporting it again.',
+          'This .crystal file exceeds the import limit. Try exporting fewer pages or smaller assets.',
         parse: 'This .crystal file contains invalid design data.',
       },
       code,

@@ -1,11 +1,16 @@
+import {
+  canReplicateForPreview,
+  type PreviewDocumentSize,
+} from '../automaticPreviewBudget';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspacePreviewCheckpointScheduler } from './WorkspacePreviewCheckpointScheduler';
 export { workspacePreviewCheckpoint } from '../generation/workspacePreviewCheckpoint';
 
-type LifecycleWorkspace = Pick<
-  WorkspaceDoc,
-  'captureSnapshot' | 'getUserPages' | 'getRevision' | 'subscribeRevision'
->;
+type LifecycleWorkspace = PreviewDocumentSize &
+  Pick<
+    WorkspaceDoc,
+    'captureSnapshot' | 'getUserPages' | 'getRevision' | 'subscribeRevision'
+  >;
 
 export interface ConnectWorkspacePreviewLifecycleOptions {
   workspace: LifecycleWorkspace;
@@ -18,6 +23,8 @@ export interface ConnectWorkspacePreviewLifecycleOptions {
 export function connectWorkspacePreviewLifecycle(
   options: ConnectWorkspacePreviewLifecycleOptions,
 ): () => void {
+  if (!canReplicateForPreview(options.workspace))
+    return () => options.scheduler.dispose();
   const document = options.document ?? globalThis.document;
   const window = options.window ?? globalThis.window;
 

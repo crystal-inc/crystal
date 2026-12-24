@@ -12,6 +12,7 @@ import {
   InstanceTreeMemo,
   resolveInstanceTreeResult,
   type ComponentIndexReader,
+  type ResolveInstanceTreeInput,
   type ResolveInstanceTreeResult,
   type SceneGraphLike,
 } from '../../src/scene';
@@ -96,6 +97,7 @@ function resolve(
   components: ComponentIndexReader,
   memo?: InstanceTreeMemo<ResolveInstanceTreeResult>,
   limit?: number,
+  read: Partial<ResolveInstanceTreeInput> = {},
 ) {
   const workBudget =
     limit === undefined ? undefined : createInstanceTreeWorkBudget(limit);
@@ -104,10 +106,18 @@ function resolve(
     graph,
     components,
     instanceId: 'instance',
-    memo,
+    memo: memo?.pass(),
     workBudget,
+    ...read,
   });
   return { result, remaining: workBudget?.remaining };
+}
+
+function layerWidth(result: ResolveInstanceTreeResult, layer: string): number {
+  if (result.status !== 'resolved') throw new Error('unresolved');
+  return result.tree.layers.find(
+    ({ layerPath }) => layerPath[0] === componentLayerId(layer),
+  )!.node.components.transform.width;
 }
 
 /** A view that hands out a fresh copy of every node, unchanged. */
@@ -177,6 +187,72 @@ describe('InstanceTreeMemo', () => {
     expect(labelText(resolve(graph, components(graph), memo).result)).toBe(
       'Edited',
     );
+  });
+
+  it('lays out again when a text its projection measured was edited in place', () => {
+    const { graph, components } = fixture();
+    graph.updateComponent('instance', 'instanceOverrides', { properties: [] });
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    // The size of a text follows its content, as a hug text's does.
+    const projectLayoutNode = (node: BaseNode): BaseNode =>
+      node.components.text === undefined
+        ? node
+        : {
+            ...node,
+            components: {
+              ...node.components,
+              transform: {
+                ...node.components.transform,
+                width: readPlainText(node.components.text.doc).length,
+              },
+            },
+          };
+    const labelWidth = () =>
+      layerWidth(
+        resolve(graph, components(graph), memo, undefined, {
+          projectLayoutNode,
+        }).result,
+        'label',
+      );
+    expect(labelWidth()).toBe('Base'.length);
+    graph.editTextBody('label', (body) => body.setPlainText('Longer label'));
+    expect(labelWidth()).toBe('Longer label'.length);
+  });
+
+  it('keeps local work remembered across scans wider than the memo', () => {
+    const { graph, components } = fixture();
+    const ids = Array.from({ length: 1000 }, (_, index) => `copy-${index}`);
+    graph.batchUpdate(() => {
+      for (const id of ids) {
+        const copy = createTestNode('frame', {
+          transform: { x: 0, y: 0, width: 120, height: 60, rotation: 0 },
+          instance: { componentSetId: 'set', variantId: 'variant' },
+        });
+        copy.id = id;
+        graph.addNode(copy, null);
+      }
+    });
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const scan = (scanned: readonly string[]) => {
+      const pass = memo.pass();
+      return scanned.map(
+        (instanceId) =>
+          resolve(graph, components(graph), undefined, undefined, {
+            instanceId,
+            memo: pass,
+          }).result,
+      );
+    };
+    // Off the front of the page, where a scan would remember them itself.
+    const local = ids.slice(-16);
+    const remembered = scan(local);
+    for (let round = 0; round < 3; round += 1) scan(ids);
+    expect(scan(local).map((tree, i) => tree === remembered[i])).toEqual(
+      local.map(() => true),
+    );
+    // What a scan resolves unremembered is still the tree of the moment.
+    graph.updateComponent('body', 'transform', { width: 70 });
+    for (const result of scan(ids)) expect(layerWidth(result, 'body')).toBe(70);
   });
 
   it('does not build the body of a text node the walk only read', () => {

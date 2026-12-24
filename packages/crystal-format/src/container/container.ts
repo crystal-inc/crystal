@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { sha256 } from '@repo/shared';
+import { IMPORT_ARCHIVE_LIMITS, sha256 } from '@repo/shared';
 import type {
   WorkspaceFontMetadata,
   WorkspaceFontResource,
@@ -215,11 +215,14 @@ export type UnpackFailure = {
 export interface UnpackOptions {
   /** Overrides `MAX_ENTRY_BYTES` for this call: tests use this to exercise the cap cheaply. */
   readonly maxEntryBytes?: number;
+  /** Only the file importer opts in. Keep v1 exports and other readers within their existing contract. */
+  readonly forImport?: boolean;
 }
 
 function unpackChecked(
   bytes: Uint8Array,
   maxEntryBytes: number,
+  forImport: boolean,
 ):
   | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
   | UnpackFailure
@@ -227,10 +230,25 @@ function unpackChecked(
   let entries: Record<string, Uint8Array>;
   let oversized: string | null = null;
   try {
-    const fits = entrySizeBudget(maxEntryBytes, MAX_CONTAINER_BYTES);
+    const fits = entrySizeBudget(
+      maxEntryBytes,
+      forImport
+        ? IMPORT_ARCHIVE_LIMITS.maxTotalExpandedBytes
+        : MAX_CONTAINER_BYTES,
+    );
     entries = unzipSync(bytes, {
       filter: (entry) => {
-        if (fits(entry.originalSize)) return true;
+        // Apply the ratio guard to newly admitted large entries. Highly
+        // repetitive designs that fit the released v1 reader remain valid.
+        if (oversized !== null) return false;
+        if (
+          fits(entry.originalSize) &&
+          (!forImport ||
+            entry.originalSize <= MAX_ENTRY_BYTES ||
+            entry.originalSize <=
+              entry.size * IMPORT_ARCHIVE_LIMITS.maxCompressionRatio)
+        )
+          return true;
         oversized ??= entry.name;
         return false;
       },
@@ -341,11 +359,15 @@ export function unpack(
 ):
   | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
   | UnpackFailure {
-  if (bytes.byteLength > MAX_CONTAINER_BYTES) {
+  const forImport = options?.forImport === true;
+  const inputLimit = forImport
+    ? IMPORT_ARCHIVE_LIMITS.maxInputBytes
+    : MAX_CONTAINER_BYTES;
+  if (bytes.byteLength > inputLimit) {
     return {
       ok: false,
       reason: 'too-large',
-      error: `container exceeds ${MAX_CONTAINER_BYTES} bytes`,
+      error: `container exceeds ${inputLimit} bytes`,
     };
   }
   // Structural guarantee of the `{ ok: false }` contract: every step below reads an
@@ -356,7 +378,11 @@ export function unpack(
   try {
     const result = unpackChecked(
       bytes,
-      options?.maxEntryBytes ?? MAX_ENTRY_BYTES,
+      options?.maxEntryBytes ??
+        (forImport
+          ? IMPORT_ARCHIVE_LIMITS.maxEntryExpandedBytes
+          : MAX_ENTRY_BYTES),
+      forImport,
     );
     return result.ok || 'reason' in result
       ? result

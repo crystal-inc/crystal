@@ -1,3 +1,4 @@
+import type { ClientHost } from '@/platform/ClientHost';
 import { trackProduct } from '@/features/product-analytics/core/productAnalytics';
 import {
   REPLAY_MASK_TEXT_SELECTOR,
@@ -123,6 +124,49 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
     }
   };
 
+  const enqueueDiagnostic = async (
+    event: object,
+    source: DiagnosticCollectionIdentity,
+  ) => {
+    await delivery?.capture(
+      redactDiagnostic(
+        { ...event, user: { id: source.subjectId } },
+        config.release,
+        config.appOrigin ?? globalThis.location?.origin ?? 'tauri://localhost',
+        config.environment,
+      ),
+      source,
+    );
+    void delivery?.flush();
+  };
+
+  let host: ClientHost['nativeDiagnostics'];
+  // Before the first receipt the new page doesn't yet know who owns the
+  // incident. Never consume it during that initial, unauthenticated interval.
+  const syncWebContent = async () => {
+    if (!delivery || !host?.syncWebContentDiagnostic || disposed) return;
+    const source = diagnosticCollection;
+    const stamp = diagnosticCollectionEpoch;
+    const incident = await host.syncWebContentDiagnostic(
+      source
+        ? { generation: source.generation, expiresAt: source.expiresAt }
+        : null,
+    );
+    if (!incident || !source || disposed || stamp !== diagnosticCollectionEpoch)
+      return;
+    const type = incident.memoryLimit
+      ? 'WebContentMemoryLimitExceeded'
+      : 'WebContentProcessTerminated';
+    await enqueueDiagnostic(
+      {
+        event_id: incident.eventId,
+        timestamp: incident.timestamp / 1000,
+        exception: { values: [{ type }] },
+      },
+      source,
+    );
+  };
+
   // Sentry parses exceptions, while our durable transport exclusively owns network delivery.
   // No default session/breadcrumb integrations or SDK client-report requests can bypass admission.
   if (remote && config.sentryDsn && config.reserve) {
@@ -158,18 +202,7 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
           source &&
           stamp.epoch === diagnosticCollectionEpoch
         ) {
-          await delivery?.capture(
-            redactDiagnostic(
-              { ...event, user: { id: source.subjectId } },
-              config.release,
-              config.appOrigin ??
-                globalThis.location?.origin ??
-                'tauri://localhost',
-              config.environment,
-            ),
-            source,
-          );
-          void delivery?.flush();
+          await enqueueDiagnostic(event, source);
         }
         // The durable sanitized outbox owns delivery; SDK RAM acceptance is no ACK.
         return null;
@@ -415,15 +448,21 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
       retirePostHog();
       delivery?.pause();
     },
+    setNativeDiagnostics(next: ClientHost['nativeDiagnostics']) {
+      host = next;
+      if (diagnosticCollection) void syncWebContent().catch(() => {});
+    },
     setDiagnosticCollectionIdentity(next: DiagnosticCollectionIdentity | null) {
-      if (
+      const changed =
         !next ||
         next.subjectId !== diagnosticCollection?.subjectId ||
-        next.generation !== diagnosticCollection.generation
-      )
-        diagnosticCollectionEpoch++;
+        next.generation !== diagnosticCollection.generation;
+      const updated =
+        changed || next.expiresAt !== diagnosticCollection?.expiresAt;
+      if (changed) diagnosticCollectionEpoch++;
       diagnosticCollection = next ? { ...next } : null;
       delivery?.setCollectionIdentity(diagnosticCollection);
+      if (updated) void syncWebContent().catch(() => {});
     },
     setPrivacyPolicy(
       next: {

@@ -1,24 +1,17 @@
 import { PenpotImportError } from './PenpotImportError';
 import JSZip, { type JSZipObject } from 'jszip';
-import { Inflate } from 'pako';
+import { openImportZip, type ImportZipLimits } from '@/shared/importZip';
+import { IMPORT_ARCHIVE_LIMITS } from '@repo/shared';
 
-export interface PenpotImportLimits {
-  readonly maxInputBytes: number;
-  readonly maxEntries: number;
-  readonly maxEntryExpandedBytes: number;
-  readonly maxTotalExpandedBytes: number;
-  readonly maxCompressionRatio: number;
+export interface PenpotImportLimits extends ImportZipLimits {
   readonly maxFiles: number;
   readonly maxPagesPerFile: number;
   readonly maxShapesPerPage: number;
 }
 
 export const DEFAULT_PENPOT_IMPORT_LIMITS: Readonly<PenpotImportLimits> = {
-  maxInputBytes: 256 * 1024 * 1024,
+  ...IMPORT_ARCHIVE_LIMITS,
   maxEntries: 40_000,
-  maxEntryExpandedBytes: 64 * 1024 * 1024,
-  maxTotalExpandedBytes: 512 * 1024 * 1024,
-  maxCompressionRatio: 200,
   maxFiles: 64,
   maxPagesPerFile: 1_000,
   maxShapesPerPage: 10_001,
@@ -167,191 +160,6 @@ function stringArray(value: unknown, label: string): readonly string[] {
   return value;
 }
 
-function centralDirectorySizes(entry: JSZipObject): {
-  compressed?: number;
-  expanded?: number;
-} {
-  const data = (
-    entry as unknown as {
-      _data?: { compressedSize?: number; uncompressedSize?: number };
-    }
-  )._data;
-  return { compressed: data?.compressedSize, expanded: data?.uncompressedSize };
-}
-
-interface AdvertisedEntrySize {
-  readonly compressed: number | undefined;
-  readonly expanded: number;
-}
-
-interface LoadedCompressedEntry {
-  readonly compressedSize: number;
-  readonly uncompressedSize: number;
-  readonly compressedContent: Uint8Array | ArrayBuffer | string;
-  readonly compression: { readonly magic: string };
-}
-
-function loadedCompressedEntry(entry: JSZipObject): LoadedCompressedEntry {
-  const data = (entry as unknown as { _data?: unknown })._data;
-  if (
-    !data ||
-    typeof data !== 'object' ||
-    typeof (data as LoadedCompressedEntry).compressedSize !== 'number' ||
-    typeof (data as LoadedCompressedEntry).uncompressedSize !== 'number' ||
-    typeof (data as LoadedCompressedEntry).compression?.magic !== 'string' ||
-    !('compressedContent' in data)
-  ) {
-    throw importError(`cannot safely stream ZIP entry ${entry.name}`);
-  }
-  return data as LoadedCompressedEntry;
-}
-
-function bytesOf(value: Uint8Array | ArrayBuffer | string): Uint8Array {
-  if (value instanceof Uint8Array) return value;
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  const bytes = new Uint8Array(value.length);
-  for (let index = 0; index < value.length; index++)
-    bytes[index] = value.charCodeAt(index) & 0xff;
-  return bytes;
-}
-
-function concatBytes(
-  chunks: readonly Uint8Array[],
-  length: number,
-): Uint8Array {
-  const output = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    output.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return output;
-}
-
-function inflateEntryBounded(
-  entry: JSZipObject,
-  declared: AdvertisedEntrySize,
-  limits: PenpotImportLimits,
-  ledger: { expandedBytes: number },
-): Uint8Array {
-  const data = loadedCompressedEntry(entry);
-  const compressed = bytesOf(data.compressedContent);
-  const priorTotal = ledger.expandedBytes - declared.expanded;
-  let expanded = 0;
-  const chunks: Uint8Array[] = [];
-  const accept = (chunk: Uint8Array): void => {
-    expanded += chunk.length;
-    if (expanded > limits.maxEntryExpandedBytes) {
-      throw budgetError(`entry ${entry.name} exceeds the expanded-size limit`);
-    }
-    if (priorTotal + expanded > limits.maxTotalExpandedBytes) {
-      throw budgetError('ZIP expanded-size total exceeds the limit');
-    }
-    if (
-      compressed.length > 0 &&
-      expanded / compressed.length > limits.maxCompressionRatio
-    ) {
-      throw budgetError(
-        `entry ${entry.name} exceeds the compression-ratio limit`,
-      );
-    }
-    chunks.push(chunk);
-  };
-
-  if (data.compression.magic === '\x00\x00') {
-    accept(compressed);
-  } else if (data.compression.magic === '\x08\x00') {
-    const inflater = new Inflate({ raw: true, chunkSize: 64 * 1024 });
-    let endStatus: number | undefined;
-    inflater.onData = (chunk) => accept(bytesOf(chunk));
-    inflater.onEnd = (status) => {
-      endStatus = status;
-    };
-    inflater.push(compressed, true);
-    if (inflater.err !== 0 || endStatus !== 0) {
-      throw importError(`${entry.name} has invalid deflate data`);
-    }
-  } else {
-    throw importError(`unsupported ZIP compression for ${entry.name}`);
-  }
-
-  if (expanded !== declared.expanded || expanded !== data.uncompressedSize) {
-    throw importError(`${entry.name} expanded-size mismatch`);
-  }
-
-  ledger.expandedBytes = priorTotal + expanded;
-  return concatBytes(chunks, expanded);
-}
-
-async function readJson(
-  entry: JSZipObject,
-  advertised: ReadonlyMap<string, AdvertisedEntrySize>,
-  limits: PenpotImportLimits,
-  ledger: { expandedBytes: number },
-): Promise<unknown> {
-  const declared = advertised.get(entry.name);
-  if (!declared) {
-    throw importError(`cannot safely stream ZIP entry ${entry.name}`);
-  }
-  const bytes = inflateEntryBounded(entry, declared, limits, ledger);
-  if (bytes.length > limits.maxEntryExpandedBytes) {
-    throw budgetError(`entry ${entry.name} exceeds the expanded-size limit`);
-  }
-  if (ledger.expandedBytes > limits.maxTotalExpandedBytes) {
-    throw budgetError('ZIP expanded-size total exceeds the limit');
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
-  } catch {
-    throw importError(`${entry.name} does not contain valid JSON`);
-  }
-}
-
-function validateEntries(
-  zip: JSZip,
-  limits: PenpotImportLimits,
-): {
-  advertised: ReadonlyMap<string, AdvertisedEntrySize>;
-  ledger: { expandedBytes: number };
-} {
-  const entries = Object.values(zip.files);
-  if (entries.length > limits.maxEntries) {
-    throw budgetError('too many ZIP entries');
-  }
-  const advertised = new Map<string, AdvertisedEntrySize>();
-  const ledger = { expandedBytes: 0 };
-  for (const entry of entries) {
-    if (entry.dir) continue;
-    if (
-      entry.name.startsWith('/') ||
-      entry.name.includes('\\') ||
-      entry.name.split('/').includes('..')
-    ) {
-      throw importError(`unsafe archive path ${JSON.stringify(entry.name)}`);
-    }
-    const { compressed, expanded } = centralDirectorySizes(entry);
-    if (expanded === undefined) continue;
-    advertised.set(entry.name, { compressed, expanded });
-    if (expanded > limits.maxEntryExpandedBytes) {
-      throw budgetError(`entry ${entry.name} exceeds the expanded-size limit`);
-    }
-    ledger.expandedBytes += expanded;
-    if (ledger.expandedBytes > limits.maxTotalExpandedBytes) {
-      throw budgetError('ZIP expanded-size total exceeds the limit');
-    }
-    if (
-      compressed !== undefined &&
-      compressed > 0 &&
-      expanded / compressed > limits.maxCompressionRatio
-    ) {
-      throw budgetError(
-        `entry ${entry.name} exceeds the compression-ratio limit`,
-      );
-    }
-  }
-  return { advertised, ledger };
-}
-
 function parseManifest(
   value: unknown,
   limits: PenpotImportLimits,
@@ -469,23 +277,25 @@ export async function parsePenpotFile(
       { cause },
     );
   });
-  const { advertised, ledger } = validateEntries(zip, limits);
+  const archive = openImportZip(zip, limits, importError, budgetError);
+  const readJson = (entry: JSZipObject): unknown => {
+    const bytes = archive.read(entry);
+    try {
+      return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    } catch {
+      throw importError(`${entry.name} does not contain valid JSON`);
+    }
+  };
   const manifestEntry = zip.file('manifest.json');
   if (!manifestEntry) throw importError('manifest.json is missing');
-  const manifest = parseManifest(
-    await readJson(manifestEntry, advertised, limits, ledger),
-    limits,
-  );
+  const manifest = parseManifest(readJson(manifestEntry), limits);
 
   const files: ParsedPenpotDocument[] = [];
   for (const manifestFile of manifest.files) {
     const metadataPath = `files/${manifestFile.id}.json`;
     const metadataEntry = zip.file(metadataPath);
     if (!metadataEntry) throw importError(`${metadataPath} is missing`);
-    const metadata = record(
-      await readJson(metadataEntry, advertised, limits, ledger),
-      metadataPath,
-    );
+    const metadata = record(readJson(metadataEntry), metadataPath);
     if (metadata.id !== manifestFile.id) {
       throw importError(
         `file id ${String(metadata.id)} does not match archive path ${manifestFile.id}`,
@@ -513,10 +323,7 @@ export async function parsePenpotFile(
     const pages: ParsedPenpotPage[] = [];
     for (const { entry, match } of pageEntries) {
       const pathPageId = uuid(match[1]!, 'page archive path id');
-      const page = record(
-        await readJson(entry, advertised, limits, ledger),
-        entry.name,
-      );
+      const page = record(readJson(entry), entry.name);
       const pageId = uuid(
         stringField(page, 'id', entry.name),
         `${entry.name}.id`,
@@ -554,13 +361,7 @@ export async function parsePenpotFile(
         if (seenShapeIds.has(shapeId))
           throw importError(`duplicate shape id ${shapeId}`);
         seenShapeIds.add(shapeId);
-        shapes.push(
-          parseShape(
-            await readJson(shapeEntry.entry, advertised, limits, ledger),
-            shapeId,
-            pageId,
-          ),
-        );
+        shapes.push(parseShape(readJson(shapeEntry.entry), shapeId, pageId));
       }
       const byId = new Map(shapes.map((shape) => [shape.id, shape]));
       const roots = shapes.filter((shape) => shape.parentId === shape.id);

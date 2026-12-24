@@ -7,7 +7,7 @@ import {
 import { useKeyDown } from '@repo/shared/react';
 import { useCallback, useRef } from 'react';
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
-import { awaitWorkspaceActionsIdle } from './workspaceActions';
+import { runCanvasHistory } from '../operations/runCanvasHistory';
 
 const UNDO: KeyCombo = { key: 'z', modifiers: ['ctrl'] };
 const REDO: readonly KeyCombo[] = [
@@ -32,28 +32,27 @@ export function useUndoKeyboard(
   history?: { undo(): Promise<void>; redo(): Promise<void> },
 ): void {
   const historyPending = useRef(false);
-  const runAfterInteractionSettlement = useCallback(
-    (action: () => Promise<void>) => {
+  const run = useCallback(
+    (action: 'undo' | 'redo') => {
       // Presses arriving while one is still settling are DROPPED, deliberately,
       // and not queued. Under lag the canvas has not visibly moved yet, so
       // someone pressing twenty times has seen nothing come back: queueing
       // would answer with twenty steps at once, far past what they were asking
       // to reach. One press, one step they can see, is the honest response.
       if (historyPending.current) return;
-      const engine = history ? null : getCurrentCanvasEngine();
       historyPending.current = true;
-      engine?.cancelPendingImagePastes?.();
       const operation = history
-        ? action()
-        : awaitWorkspaceActionsIdle(doc)
-            .then(() => engine?.beginReset())
-            .then(action);
+        ? history[action]()
+        : runCanvasHistory({
+            document: doc,
+            engine: getCurrentCanvasEngine(),
+            action,
+          });
       void operation
         .catch((error: unknown) => {
           console.error('[product] history settlement failed', error);
         })
         .finally(() => {
-          engine?.endReset();
           historyPending.current = false;
         });
     },
@@ -64,19 +63,12 @@ export function useUndoKeyboard(
     useCallback(
       (e: KeyboardEvent) => {
         if (isInputOwnedEvent(e)) return;
-        if (matchesShortcut(e, UNDO)) {
-          e.preventDefault();
-          runAfterInteractionSettlement(() =>
-            history ? history.undo() : doc.undo.undoAsync(),
-          );
-        } else if (REDO.some((combo) => matchesShortcut(e, combo))) {
-          e.preventDefault();
-          runAfterInteractionSettlement(() =>
-            history ? history.redo() : doc.undo.redoAsync(),
-          );
-        }
+        const undo = matchesShortcut(e, UNDO);
+        if (!undo && !REDO.some((combo) => matchesShortcut(e, combo))) return;
+        e.preventDefault();
+        run(undo ? 'undo' : 'redo');
       },
-      [doc, history, runAfterInteractionSettlement],
+      [run],
     ),
   );
 }

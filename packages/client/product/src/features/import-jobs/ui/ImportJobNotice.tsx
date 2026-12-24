@@ -16,12 +16,20 @@ export function ImportJobNotice() {
     importJob(doc.id),
   );
   if (!job || job.status === 'importing') return null;
-  return <ImportFailure key={doc.id} documentId={doc.id} />;
+  return (
+    <ImportFailure key={doc.id} documentId={doc.id} message={job.message} />
+  );
 }
 
-function ImportFailure({ documentId }: { documentId: string }) {
+function ImportFailure({
+  documentId,
+  message,
+}: {
+  documentId: string;
+  message: string;
+}) {
   useMountEffect(() => {
-    const toast = notifyRetryableFailure('Import failed', {
+    const toast = notifyRetryableFailure(message, {
       id: `import:${documentId}`,
       placement: 'canvas',
       button: {

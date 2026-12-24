@@ -3,29 +3,22 @@ import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
 import { Inflate } from 'pako';
 import { Decompress as ZstdDecompress } from 'fzstd';
 import JSZip from 'jszip';
+import { openImportZip, type ImportZipLimits } from '@/shared/importZip';
+import { IMPORT_ARCHIVE_LIMITS } from '@repo/shared';
 
+export type FigImages = Pick<ReadonlyMap<string, Uint8Array>, 'get'>;
 export interface ParsedFigFile {
   nodeChanges: FigmaNodeChange[];
   blobs: FigmaBlob[];
-  zipImages: Map<string, Uint8Array>; // hash → image bytes from ZIP images/ folder
+  zipImages: FigImages; // hash → image bytes from ZIP images/ folder
 }
 
-export interface FigImportLimits {
-  maxInputBytes: number;
-  maxEntries: number;
-  maxEntryExpandedBytes: number;
-  maxTotalExpandedBytes: number;
-  maxCompressionRatio: number;
-}
+export type FigImportLimits = ImportZipLimits;
 
-export const DEFAULT_FIG_IMPORT_LIMITS: Readonly<FigImportLimits> =
-  Object.freeze({
-    maxInputBytes: 256 * 1024 * 1024,
-    maxEntries: 20_000,
-    maxEntryExpandedBytes: 64 * 1024 * 1024,
-    maxTotalExpandedBytes: 512 * 1024 * 1024,
-    maxCompressionRatio: 200,
-  });
+export const DEFAULT_FIG_IMPORT_LIMITS: Readonly<FigImportLimits> = {
+  ...IMPORT_ARCHIVE_LIMITS,
+  maxEntries: 20_000,
+};
 
 export interface FigImportBudgetLedger {
   expandedBytes: number;
@@ -528,7 +521,7 @@ function parseFigKiwiArchive(buffer: Uint8Array): Uint8Array[] {
 
 interface ExtractResult {
   archiveBytes: Uint8Array;
-  zipImages: Map<string, Uint8Array>;
+  zipImages: FigImages;
 }
 
 async function extractFromFile(
@@ -537,7 +530,6 @@ async function extractFromFile(
   ledger: FigImportBudgetLedger,
 ): Promise<ExtractResult> {
   const bytes = new Uint8Array(buffer);
-  const zipImages = new Map<string, Uint8Array>();
 
   // Check if ZIP (modern .fig format)
   if (bytes.length >= 2 && ((bytes[0] << 8) | bytes[1]) === ZIP_SIGNATURE) {
@@ -546,79 +538,32 @@ async function extractFromFile(
         cause,
       });
     });
-    const entries = Object.values(zip.files);
-    if (entries.length > limits.maxEntries)
-      throw budgetError('too many ZIP entries');
-    const advertisedEntries = new Set<string>();
-    for (const entry of entries) {
-      if (entry.dir) continue;
-      const data = (
-        entry as unknown as {
-          _data?: { compressedSize?: number; uncompressedSize?: number };
-        }
-      )._data;
-      const compressed = data?.compressedSize;
-      const expanded = data?.uncompressedSize;
-      if (typeof expanded === 'number') {
-        advertisedEntries.add(entry.name);
-        if (expanded > limits.maxEntryExpandedBytes)
-          throw budgetError(
-            `entry ${entry.name} exceeds the expanded-size limit`,
-          );
-        ledger.expandedBytes += expanded;
-        if (ledger.expandedBytes > limits.maxTotalExpandedBytes)
-          throw budgetError('ZIP expanded-size total exceeds the limit');
-        if (
-          typeof compressed === 'number' &&
-          compressed > 0 &&
-          expanded / compressed > limits.maxCompressionRatio
-        ) {
-          throw budgetError(
-            `entry ${entry.name} exceeds the compression-ratio limit`,
-          );
-        }
-      }
-    }
-
-    // Extract images from images/ folder
-    for (const [name, entry] of Object.entries(zip.files)) {
-      if (name.startsWith('images/') && !entry.dir) {
-        const hash = name.replace('images/', '');
-        const data = await entry.async('uint8array');
-        if (!advertisedEntries.has(name))
-          accountExpanded(data.length, limits, ledger, `entry ${name}`);
-        zipImages.set(hash, data);
-      }
-    }
-
-    // Try canvas.fig first
+    const archive = openImportZip(
+      zip,
+      limits,
+      (detail) => new FigImportError('invalid-archive', detail),
+      budgetError,
+    );
+    ledger.expandedBytes = archive.expandedBytes;
+    // Many .fig archives carry unused images. Inflate only references the
+    // converter actually encounters, without copying the entire ZIP's images.
+    const zipImages: FigImages = {
+      get(hash) {
+        const entry = zip.file(`images/${hash}`);
+        return entry ? archive.read(entry) : undefined;
+      },
+    };
     const figEntry = zip.file('canvas.fig');
-    if (figEntry) {
-      const archiveBytes = await figEntry.async('uint8array');
-      if (!advertisedEntries.has('canvas.fig'))
-        accountExpanded(
-          archiveBytes.length,
-          limits,
-          ledger,
-          'entry canvas.fig',
-        );
-      return { archiveBytes, zipImages };
-    }
-
-    // Try any file with fig-kiwi prelude
-    for (const name of Object.keys(zip.files)) {
-      if (zip.files[name].dir) continue;
-      const data = await zip.files[name].async('uint8array');
-      if (!advertisedEntries.has(name))
-        accountExpanded(data.length, limits, ledger, `entry ${name}`);
-      const pre = String.fromCharCode(
-        ...data.slice(0, FIG_KIWI_PRELUDE.length),
-      );
-      if (pre === FIG_KIWI_PRELUDE) {
+    if (figEntry) return { archiveBytes: archive.read(figEntry), zipImages };
+    for (const entry of Object.values(zip.files)) {
+      if (entry.dir) continue;
+      const data = archive.read(entry);
+      if (
+        String.fromCharCode(...data.subarray(0, FIG_KIWI_PRELUDE.length)) ===
+        FIG_KIWI_PRELUDE
+      )
         return { archiveBytes: data, zipImages };
-      }
     }
-
     throw new FigImportError(
       'missing-canvas',
       'Invalid .fig file: no canvas data found in ZIP',
@@ -630,7 +575,7 @@ async function extractFromFile(
     ...bytes.slice(0, FIG_KIWI_PRELUDE.length),
   );
   if (prelude === FIG_KIWI_PRELUDE) {
-    return { archiveBytes: bytes, zipImages };
+    return { archiveBytes: bytes, zipImages: new Map() };
   }
 
   throw new FigImportError(

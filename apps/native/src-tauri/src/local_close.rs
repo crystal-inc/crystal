@@ -36,6 +36,13 @@ impl CloseGate {
         self.0.lock().is_ok_and(|state| state.pending.is_some())
     }
 
+    // A replacement frontend can adopt the outstanding close ticket on arm.
+    pub(crate) fn retire_page(&self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.owner = None;
+        }
+    }
+
     pub fn arm(&self) -> Result<Armed, String> {
         let mut state = self.0.lock().map_err(|_| "Close owner unavailable")?;
         let owner = Uuid::new_v4().to_string();

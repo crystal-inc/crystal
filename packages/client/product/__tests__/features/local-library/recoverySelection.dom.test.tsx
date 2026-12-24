@@ -18,7 +18,7 @@ it('requires an explicit verified copy selection and never replaces the original
       <LocalLibraryRecoveryView
         origin={{ kind: 'local', accountId: 'account', libraryId: 'original' }}
         recovery={{ listCopies, restoreCopy: vi.fn(), reveal: vi.fn() }}
-        retry={() => {}}
+        onBack={() => {}}
         restore={restore}
       />
     </QueryClientProvider>,
@@ -32,6 +32,6 @@ it('requires an explicit verified copy selection and never replaces the original
   fireEvent.click(radio);
   expect(open.hasAttribute('disabled')).toBe(false);
   fireEvent.click(open);
-  expect(restore).toHaveBeenCalledWith('copy-verified', expect.any(String));
+  expect(restore).toHaveBeenCalledWith('copy-verified');
   expect(screen.getByText(/original files have been kept/i)).not.toBeNull();
 });

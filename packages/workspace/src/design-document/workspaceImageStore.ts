@@ -21,6 +21,8 @@ export interface WorkspaceImageStore {
    * updates go before any update that references them does.
    */
   put(key: string, bytes: Uint8Array): void;
+  /** A durable store can drain a batch before the next import batch arrives. */
+  flush?(): Promise<void>;
   /** Bytes from wherever the store can reach them; `null` when nowhere has them. */
   load(key: string): Promise<Uint8Array | null>;
 }

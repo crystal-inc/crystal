@@ -445,6 +445,24 @@ function resolutionLens(options: ValueSourcePropagationOptions) {
   };
 }
 
+/** Everything a check of a clean binding reads: the scenes and the Tokens. */
+function diagnosticInputs(doc: ValueSourceWorkspace): string | null {
+  const scenes = doc.valueSourceIndex.getResolutionRevision();
+  return scenes === null ? null : `${scenes}:${doc.tokenStore.getVersion()}`;
+}
+
+/**
+ * Bring Property diagnostics up to date after an undo or redo. When neither a
+ * scene nor a Token changed since every binding was last checked (undoing a
+ * move, or the later entries of one rolled-back action), no binding is visited.
+ */
+export function refreshPropertySourceDiagnostics(
+  doc: ValueSourceWorkspace,
+): void {
+  if (doc.propertySourceDiagnostics.holdsFor(diagnosticInputs(doc))) return;
+  reconcileAllPropertySourceDiagnostics(doc);
+}
+
 /**
  * Recompute runtime-only Property diagnostics after undo/redo changes Token
  * participation or cascade order. This is deliberately read-only: Yjs has
@@ -456,6 +474,8 @@ export function reconcileAllPropertySourceDiagnostics(
   doc: ValueSourceWorkspace,
 ): void {
   const store = doc.tokenStore;
+  // Read first: a page this check loads makes the next one start over.
+  const inputs = diagnosticInputs(doc);
   for (const address of doc.valueSourceIndex.getAllConsumers()) {
     const page = doc.getPage(address.pageId);
     const source = doc.valueSourceIndex.getSource(address);
@@ -553,6 +573,7 @@ export function reconcileAllPropertySourceDiagnostics(
         staleValueDiagnostic(address),
       );
   }
+  doc.propertySourceDiagnostics.markChecked(inputs);
 }
 
 /**

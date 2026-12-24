@@ -110,6 +110,7 @@ interface LiveEngine {
     RenderCoreCanvasEngine['getTextLayoutMetricsProvider']
   >;
   readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
+  readonly pendingMovePreview?: RenderCoreCanvasEngine['pendingMovePreview'];
   markDirty(source?: WakeSource): void;
   setProgramAnimation?: RenderCoreCanvasEngine['setProgramAnimation'];
   invalidateLocalSceneChange: RenderCoreCanvasEngine['invalidateLocalSceneChange'];
@@ -473,6 +474,7 @@ export function useCanvasEngine(
       const port: CanvasEngineResetPort = {
         id: `canvas-engine-${nextCanvasEngineId++}`,
         autoLayoutPreview: live.autoLayoutPreview,
+        pendingMovePreview: live.pendingMovePreview,
         containerLabels: live.containerLabels,
         sceneReveal: live.sceneReveal,
         landings: live.landings,

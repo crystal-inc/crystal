@@ -76,6 +76,13 @@ export function applyAssetRestore(
 ): readonly string[] {
   for (const [key, bytes] of bundle.images) workspace.addImage(key, bytes);
   for (const font of bundle.fonts) workspace.addFont(font);
+  return recordMissingAssets(workspace, plan);
+}
+
+export function recordMissingAssets(
+  workspace: WorkspaceDoc,
+  plan?: AssetRestorePlan,
+): readonly string[] {
   if (!plan) return [];
   workspace.recordImportedImagePlaceholders(new Set(plan.missing), 'required');
   workspace.recordImportedImagePlaceholders(new Set(plan.linked), 'linked');

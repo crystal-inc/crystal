@@ -9,6 +9,7 @@ import {
 } from '@repo/shared';
 import type {
   FigmaBlob,
+  FigImages,
   FigmaGUID,
   FigmaNodeChange as NodeChange,
 } from './parseFigFile';
@@ -485,10 +486,30 @@ function resolveCornerRadius(nc: NodeChange): CornerRadius {
   return uniformValue(nc.cornerRadius ?? 0);
 }
 
+type ImageSources = (key: string | number) => string | undefined;
+
+/** Resolve each ZIP hash or legacy blob index once across all imported pages.
+ * Only the registered keys survive a lookup, never a second set of image bytes. */
+export function figImageSources(
+  zip: FigImages,
+  blobs: FigmaBlob[],
+  register: (bytes: Uint8Array) => string,
+): ImageSources {
+  const sources = new Map<string | number, string>();
+  return (key) => {
+    const known = sources.get(key);
+    if (known !== undefined) return known;
+    const bytes = typeof key === 'string' ? zip.get(key) : blobs[key]?.bytes;
+    if (!bytes) return undefined;
+    const src = register(bytes);
+    sources.set(key, src);
+    return src;
+  };
+}
+
 function resolveImageSrc(
   nc: NodeChange,
-  blobs: FigmaBlob[],
-  zipImages: Map<string, Uint8Array>,
+  images: ImageSources,
   push?: PushWarning,
 ): ImageComponent | null {
   const imgPaint =
@@ -497,23 +518,13 @@ function resolveImageSrc(
   const fit = convertImageFit(imgPaint.imageScaleMode);
   const extras = convertImageCropTile(imgPaint, fit, push);
 
-  // Try ZIP images first (modern .fig format): match by image hash
-  if (imgPaint.image?.hash) {
-    const hashHex = bytesToHex(imgPaint.image.hash);
-    const imgBytes = zipImages.get(hashHex);
-    if (imgBytes) {
-      return { src: encodeImageDataUrl(imgBytes), fit, ...extras };
-    }
-  }
-
-  // Fallback to kiwi blobs (older format)
+  // Prefer modern ZIP images, falling back to legacy kiwi blobs.
+  const hash = imgPaint.image?.hash;
   const blobIndex = imgPaint.image?.dataBlob;
-  if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
-    const blob = blobs[blobIndex];
-    if (blob?.bytes) {
-      return { src: encodeImageDataUrl(blob.bytes), fit, ...extras };
-    }
-  }
+  const src =
+    (hash && images(bytesToHex(hash))) ??
+    (blobIndex != null && blobIndex >= 0 ? images(blobIndex) : undefined);
+  if (src !== undefined) return { src, fit, ...extras };
 
   // The paint references an image, but its bytes are absent from the payload
   // (no matching hash in the zip images, no valid blob). The layer still imports
@@ -532,7 +543,7 @@ function processNode(
   parentWorldOffset: { x: number; y: number },
   parentFigmaType: string | null,
   blobs: FigmaBlob[],
-  zipImages: Map<string, Uint8Array>,
+  images: ImageSources,
   allNodes: BaseNode[],
   guidMap: Map<string, string>,
   ncMap: Map<string, NodeChange>,
@@ -684,8 +695,7 @@ function processNode(
               ? (paint) =>
                   resolveImageSrc(
                     { ...nc, fillPaints: [paint] },
-                    blobs,
-                    zipImages,
+                    images,
                     pushForNode,
                   )?.src ?? null
               : undefined,
@@ -754,18 +764,14 @@ function processNode(
       nc,
       pushForNode,
       (paint) =>
-        resolveImageSrc(
-          { ...nc, fillPaints: [paint] },
-          blobs,
-          zipImages,
-          pushForNode,
-        )?.src ?? null,
+        resolveImageSrc({ ...nc, fillPaints: [paint] }, images, pushForNode)
+          ?.src ?? null,
     );
   }
 
   // Image
   if (nodeType === 'image') {
-    const resolved = resolveImageSrc(nc, blobs, zipImages, pushForNode);
+    const resolved = resolveImageSrc(nc, images, pushForNode);
     if (resolved) {
       node.components.image = resolved;
     }
@@ -869,7 +875,7 @@ function processNode(
         childWorldOffset,
         treeNode.type,
         blobs,
-        zipImages,
+        images,
         allNodes,
         guidMap,
         ncMap,
@@ -961,11 +967,12 @@ function processNode(
 export function convertFigmaTree(
   canvasChildren: FigmaTreeNode[],
   blobs: FigmaBlob[],
-  zipImages: Map<string, Uint8Array>,
+  zipImages: FigImages,
   componentLibrary: Map<string, FigmaTreeNode> = new Map(),
   /** Lossy-import collector. Defaults to a no-op so unit tests that don't care
    *  about warnings can call with the original argument list. */
   push: PushWarning = () => {},
+  images: ImageSources = figImageSources(zipImages, blobs, encodeImageDataUrl),
 ): ConvertResult {
   const nodes: BaseNode[] = [];
   const rootIds: string[] = [];
@@ -982,7 +989,7 @@ export function convertFigmaTree(
       { x: 0, y: 0 },
       null,
       blobs,
-      zipImages,
+      images,
       nodes,
       guidMap,
       ncMap,

@@ -323,6 +323,11 @@ Agent writes update the shared document as they arrive. They preserve the user's
 redo branch and stay outside canvas history throughout live delivery and replay,
 including when a large edit arrives in parts. The same rule applies on device and
 on the server. Canonical commits retain their author for activity and animation.
+Every canvas undo and redo runs through `runCanvasHistory`: pending edits and
+gestures settle, input freezes, history writes. Undoing or redoing a move of
+`HISTORY_PREVIEW_MIN_MOVED` or more elements shows them in place first
+(`pendingMovePreview` in `@repo/renderer`), because writing that many blocks the
+canvas for longer than a frame.
 
 The agent writes the document live through canonical server commands. Each tool
 call has a card in the chat and each write appears on the canvas through realtime.

@@ -1,11 +1,10 @@
 import JSZip from 'jszip';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
-import { uniformValue } from '@repo/shared';
+import { IMPORT_ARCHIVE_LIMITS, uniformValue } from '@repo/shared';
 import {
   collectAssets,
   fromWorkspace,
-  MAX_ENTRY_BYTES,
   pack,
   print,
 } from '@repo/crystal-format';
@@ -188,8 +187,17 @@ export function removeZipEntry(zip: Uint8Array, entryName: string): Uint8Array {
   return out;
 }
 
-export function oversizedCrystalArchive(): Promise<Uint8Array> {
+export async function oversizedCrystalArchive(): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file('design.crystal', new Uint8Array(MAX_ENTRY_BYTES + 1));
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  zip.file('design.crystal', 'small');
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  // Advertise an oversized entry without allocating hundreds of MiB in a test.
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const directory = view.getUint32(bytes.length - 22 + 16, true);
+  view.setUint32(
+    directory + 24,
+    IMPORT_ARCHIVE_LIMITS.maxEntryExpandedBytes + 1,
+    true,
+  );
+  return bytes;
 }

@@ -5,8 +5,9 @@ import checkpointWorkerUrl from './checkpoint.worker.ts?worker&url';
 const DEV_WORKER_MODULE = './checkpoint.worker.ts';
 
 /** The worker owns these loaded persisted buffers; the live Y.Doc is never captured. */
-export const compactInWorker: CompactJournal = (prefix) =>
+export const compactInWorker: CompactJournal = (prefix, signal) =>
   new Promise((resolve, reject) => {
+    signal.throwIfAborted();
     const worker = createSameOriginModuleWorker(
       new URL(
         import.meta.env.DEV ? DEV_WORKER_MODULE : checkpointWorkerUrl,
@@ -18,12 +19,15 @@ export const compactInWorker: CompactJournal = (prefix) =>
       () => finish(new Error('CHECKPOINT_WORKER_TIMEOUT')),
       30_000,
     );
-    function finish(error: Error | null, snapshot?: Uint8Array) {
+    function finish(error: unknown, snapshot?: Uint8Array) {
       clearTimeout(timeout);
       worker.terminate();
       if (error) reject(error);
       else if (snapshot) resolve(snapshot);
     }
+    signal.addEventListener('abort', () => finish(signal.reason), {
+      once: true,
+    });
     worker.onmessage = (
       event: MessageEvent<{ snapshot?: Uint8Array; error?: string }>,
     ) => {

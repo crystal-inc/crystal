@@ -1,6 +1,6 @@
 import type {
   ComponentIndexReader,
-  InstanceTreeMemo,
+  InstanceTreeMemoPass,
   ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
 
@@ -10,6 +10,6 @@ export interface ComponentWireResolution {
   readonly components: ComponentIndexReader;
   /** Instances whose exact page-qualified source disappeared this frame. */
   readonly blockedInstanceIds?: ReadonlySet<string>;
-  /** Resolutions shared with the canvas's other readers. */
-  readonly memo?: InstanceTreeMemo<ResolveInstanceTreeResult>;
+  /** Resolutions shared with the canvas's other readers: this batch's pass. */
+  readonly memo?: InstanceTreeMemoPass<ResolveInstanceTreeResult>;
 }

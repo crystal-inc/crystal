@@ -116,7 +116,7 @@ They participate in atomic insertion, geometry and cleanup while only primary
 roots are returned for selection. Invalid companion ordering/source space is
 rejected before mutation. Resources stay document-owned in the transfer port.
 
-Scene Geometry, the spatial index and the serializer resolve the same component instances. They share one `InstanceTreeMemo` (`SharedEngineContext.instanceTrees`, cleared when the binding rebinds its graph, disposed with the engine): each still resolves against its own view (pinned staged reads, the settled scene, the effective one) and reuses a tree only where its reads answer the same there (see the engine README).
+Scene Geometry, the spatial index and the serializer resolve the same component instances. They share one `InstanceTreeMemo` (`SharedEngineContext.instanceTrees`, cleared when the binding rebinds its graph, disposed with the engine): each still resolves against its own view (pinned staged reads, the settled scene, the effective one) and reuses a tree only where its reads answer the same there. Each operation reads through one `instanceTrees.pass()`, so a page-wide sweep remembers only its first reads and leaves the rest of the memo to local work (see the engine README).
 
 ## Editor chrome
 
@@ -169,6 +169,8 @@ The angle is quantised to 5° and the 36 resulting strings are cached. That buys
 ## Live edits and presence
 
 Gestures publish ephemeral previews; graph mutations belong to explicit commit paths. `PresenceProvider` accepts optional typed collaborator, local view, authored gesture/scene preview, and text selection capabilities so existing local-only providers remain compatible. Remote collaborators are scoped to the active Page and identified by connection/view. Generic keyed records, AI/plugin-local owners, and per-user canvas preferences are never automatically broadcast.
+
+`RenderCoreCanvasEngine.pendingMovePreview` shows where a large move lands before the write that lands it, for a write that blocks this thread (undoing a move of thousands of elements). It publishes the translation through the channel a drag previews with, for this view alone, and resolves once the canvas shows that frame without this thread: when the native render thread holds it (`RenderCoreHost.awaitSubmittedFrame`), or when the browser has composited it. The caller writes, then releases it, in the order a drag commits. It shows the exact outcome or nothing: elements that move apart, a position a preview would round, and a place decided by auto layout or a fitting group are left to the write.
 
 `createAuthoredLocalScenePublisher` wraps explicitly opted-in authored owners and exports their overrides, ghosts, hides, reparents, and reorders. Node, scene, layout, duplicate, and staged path sessions publish complete preview frames; the optional `beginAuthoredCommit` scope identifies the actual terminal document action. Remote previews project into the shared `LocalScene` without changing the canonical graph. Body serialization, chrome, geometry, and pointing read its effective transforms and hierarchy; pointing excludes decorative ghost identities, local edits take precedence, and ordered collaborator snapshots resolve competing remote edits.
 

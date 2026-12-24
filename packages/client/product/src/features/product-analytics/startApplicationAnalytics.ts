@@ -49,6 +49,7 @@ export function startApplicationAnalytics(
     Awaited<ReturnType<typeof createBrowserObservability>> | undefined;
   let stopBrowser: (() => Promise<void>) | undefined;
   let stopAuth: (() => void) | undefined;
+  let diagnosticsHost: ClientHost['nativeDiagnostics'];
   let nativeDiagnostics:
     ReturnType<typeof createNativeDiagnosticSync> | undefined;
   const store = new AnalyticsOutbox({ name: config.databaseName });
@@ -208,6 +209,8 @@ export function startApplicationAnalytics(
         platform: forReceiver(info.platform),
       });
       if (info.nativeDiagnostics && !nativeDiagnostics) {
+        diagnosticsHost = info.nativeDiagnostics;
+        browser?.setNativeDiagnostics(diagnosticsHost);
         nativeDiagnostics = createNativeDiagnosticSync({
           host: info.nativeDiagnostics,
           session: () => session,
@@ -353,6 +356,7 @@ export function startApplicationAnalytics(
         return;
       }
       browser = client;
+      if (diagnosticsHost) browser.setNativeDiagnostics(diagnosticsHost);
       updateBrowser(undefined, false);
       stopBrowser = installBrowserObservability(client);
       reconcile();

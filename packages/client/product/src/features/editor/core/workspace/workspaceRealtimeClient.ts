@@ -94,10 +94,8 @@ const MAX_STATE_VECTOR_BYTES = 2_000_000;
 const MAX_WEBSOCKET_UPDATE_CHARACTERS = 2_000_000;
 const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;
 /**
- * The largest update a held atomic action is merged into. Production servers
- * refuse a staged update over their document limit (128 MiB by default, read
- * from upload capabilities), so half of it keeps a merged action sendable; an
- * action that wrote more leaves as consecutive records of at most this size.
+ * Keep the size of held updates independent of the server document limit.
+ * Large actions leave as consecutive records, without merging the entire file.
  * Without a staged transport the bound is what fits one inline frame.
  */
 const MAX_HELD_UPDATE_BYTES = 64 * 1024 * 1024;

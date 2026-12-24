@@ -74,6 +74,8 @@ export interface LifecycleStep {
 }
 
 export interface TextStep {
+  /** A local replacement supersedes earlier edits of the whole body. */
+  readonly replacesBody?: boolean;
   readonly kind: 'text';
   /** The text body entity. */
   readonly entity: HistoryEntityPath;

@@ -106,3 +106,22 @@ it('can retire an unexposed provider whose hydration failed, without flushing or
   expect(journal.append).not.toHaveBeenCalled();
   doc.destroy();
 });
+
+it.each(['commit', 'rollback'] as const)(
+  'restores the edit limit after import %s',
+  async (outcome) => {
+    const { provider, doc } = fixture();
+    await provider.whenSynced();
+    const mib = 1024 * 1024;
+    expect(() => provider.beginImportResources()).toThrow();
+    provider.beginAtomic('import');
+    expect(() => provider.assertCanCaptureBytes(65 * mib)).toThrow();
+    provider.beginImportResources();
+    expect(() => provider.assertCanCaptureBytes(256 * mib)).not.toThrow();
+    expect(() => provider.assertCanCaptureBytes(256 * mib + 1)).toThrow();
+    await provider.finishAtomic('import', outcome);
+    expect(() => provider.assertCanCaptureBytes(65 * mib)).toThrow();
+    await provider.destroy();
+    doc.destroy();
+  },
+);

@@ -13,6 +13,8 @@ mod native_crash;
 mod native_crash_delivery;
 #[cfg(desktop)]
 mod native_crash_host;
+#[cfg(desktop)]
+mod web_content;
 #[cfg(target_os = "macos")]
 pub fn initialize_native_crash() -> Option<impl std::any::Any> {
     native_crash_host::initialize()
@@ -418,7 +420,11 @@ pub fn run() {
         .manage(app_updates::UpdateState::default());
 
     #[cfg(desktop)]
-    let builder = builder.manage(local_close::CloseGate::default());
+    let builder = builder
+        .manage(local_close::CloseGate::default())
+        .manage(web_content::Recovery::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(web_content::on_termination);
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
@@ -675,6 +681,8 @@ pub fn run() {
                 }
             }
             let main = app.get_webview_window("main").expect("main window");
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            web_content::install(&main)?;
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             if tauri_plugin_crystal_e2e_runtime::background_input() {
                 // Tauri show() calls makeKeyAndOrderFront. Keep the window in
@@ -890,6 +898,8 @@ pub fn run() {
             native_crash_host::native_crash_set_identity,
             #[cfg(desktop)]
             native_crash_host::native_crash_set_privacy_policy,
+            #[cfg(desktop)]
+            web_content::sync_web_content_diagnostic,
             #[cfg(desktop)]
             native_crash_host::native_crash_pending,
             #[cfg(desktop)]

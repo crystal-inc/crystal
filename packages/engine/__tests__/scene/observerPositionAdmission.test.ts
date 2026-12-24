@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { buildNodeYMap } from '../../src/scene/nodeWrites';
-import { scanEvents } from '../../src/scene/observerBatch';
+import { copyChangeFacts, scanEvents } from '../../src/scene/observerBatch';
 import { rebuildShadow } from '../../src/scene/shadow';
 import {
   SYS_NAME,
@@ -64,6 +64,69 @@ describe('local position event admission', () => {
       });
       expect(publications).toBe(1);
     } finally {
+      f.doc.destroy();
+    }
+  });
+
+  it('names an ordinary real XY transaction in causal facts without decoding previous values', () => {
+    const f = fixture();
+    let publications = 0;
+    f.nodes.observeDeep((events) => {
+      const keys = events.map((event) => vi.spyOn(event, 'keys', 'get'));
+      const changes = events.map((event) => vi.spyOn(event, 'changes', 'get'));
+      try {
+        expect(copyChangeFacts(events, f.nodes)).toEqual([
+          {
+            kind: 'field',
+            nodeId: f.node.id,
+            component: 'transform',
+            field: 'y',
+            replaced: true,
+          },
+          {
+            kind: 'field',
+            nodeId: f.node.id,
+            component: 'transform',
+            field: 'x',
+            replaced: true,
+          },
+        ]);
+        for (const getter of [...keys, ...changes])
+          expect(getter).not.toHaveBeenCalled();
+      } finally {
+        for (const getter of [...keys, ...changes]) getter.mockRestore();
+      }
+      publications++;
+    });
+    try {
+      f.doc.transact(() => {
+        f.raw.set(TRANSFORM_Y, 23);
+        f.raw.set(TRANSFORM_X, 17);
+      });
+      expect(publications).toBe(1);
+    } finally {
+      f.doc.destroy();
+    }
+  });
+
+  it('reports no fact for a remote coordinate write that lost its conflict', () => {
+    const f = fixture();
+    const peer = new Y.Doc();
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(f.doc));
+    f.raw.set(TRANSFORM_X, 17);
+    peer.getMap<Y.Map<unknown>>('nodes').get(f.node.id)!.set(TRANSFORM_X, 29);
+    const [winner, loser] =
+      f.doc.clientID > peer.clientID ? [f.doc, peer] : [peer, f.doc];
+    const nodes = winner.getMap<Y.Map<unknown>>('nodes');
+    const published: unknown[] = [];
+    nodes.observeDeep((events) => {
+      published.push(copyChangeFacts(events, nodes));
+    });
+    try {
+      Y.applyUpdate(winner, Y.encodeStateAsUpdate(loser));
+      expect(published).toEqual([[]]);
+    } finally {
+      peer.destroy();
       f.doc.destroy();
     }
   });

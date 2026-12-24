@@ -1075,6 +1075,8 @@ dependencies = [
  "uuid",
  "wayland-client",
  "wayland-protocols",
+ "webkit2gtk",
+ "webview2-com",
  "windows-registry",
  "windows-sys 0.61.2",
  "x11",

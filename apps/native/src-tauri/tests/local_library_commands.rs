@@ -294,6 +294,31 @@ fn keyed_reads_are_one_snapshot_and_stream_large_batches_through_owned_frames() 
     state.close("main", &lease.handle_id).unwrap();
 }
 #[test]
+fn journal_size_answers_for_an_unpublished_stream_without_its_content() {
+    let root = TempDir::new().unwrap();
+    let profile = LibraryProfile::new(
+        root.path().join("app"),
+        root.path().join("production"),
+        Some("journal-size".into()),
+    )
+    .unwrap();
+    let state = LibraryCommandState::new(profile, "https://api.example.test".into()).unwrap();
+    state.test_verify("account-a", "epoch").unwrap();
+    let library = state.open("main", "account-a", None).unwrap();
+    state
+        .test_reserve(&library.handle_id, "document-one")
+        .unwrap();
+    state.execute("main",json!({"handleId":library.handle_id,"operation":"append","streamId":"document-one","operationId":"populate"}),vec![0,0]).unwrap();
+    let response = state.execute("main",json!({"handleId":library.handle_id,"operation":"journal_size","streamId":"document-one"}),vec![]).unwrap();
+    let (header, bytes) = decode_frame(&response).unwrap();
+    assert_eq!(
+        header,
+        json!({"kind":"ok","checkpointBytes":"0","updateCount":"1","updateBytes":"2","largestUpdateBytes":"2"})
+    );
+    assert!(bytes.is_empty());
+    state.close("main", &library.handle_id).unwrap();
+}
+#[test]
 fn document_admission_never_seeds_unknown_or_private_import_streams() {
     let root = TempDir::new().unwrap();
     let profile = LibraryProfile::new(
@@ -314,7 +339,11 @@ fn document_admission_never_seeds_unknown_or_private_import_streams() {
     for stage in ["populated", "published"] {
         state.execute("main",json!({"handleId":library.handle_id,"operation":"reservation_mark","reservation":reservation,"state":stage}),vec![]).unwrap();
     }
-    state.execute("main", check(), vec![]).unwrap();
+    let response = state.execute("main", check(), vec![]).unwrap();
+    let (header, bytes) = decode_frame(&response).unwrap();
+    assert_eq!(header["kind"], "ok");
+    assert_eq!(header["documentBytes"], "2");
+    assert!(bytes.is_empty());
     state.close("main", &library.handle_id).unwrap();
 }
 
@@ -393,4 +422,39 @@ fn large_migration_publication_checks_the_head_at_final_commit() {
         }
     }
     state.close("main", &handle.handle_id).unwrap();
+}
+
+#[test]
+fn replacing_a_dead_page_reclaims_loads_without_closing_the_replacement() {
+    let root = TempDir::new().unwrap();
+    let profile = LibraryProfile::new(
+        root.path().join("app"),
+        root.path().join("prod"),
+        Some("recovery".into()),
+    )
+    .unwrap();
+    let state = std::sync::Arc::new(
+        LibraryCommandState::new(profile, "https://api.example.test".into()).unwrap(),
+    );
+    state.test_verify("account-a", "epoch-a").unwrap();
+    let other = state.open("other", "account-a", None).unwrap();
+    let setup = state.open("main", "account-a", None).unwrap();
+    state
+        .test_reserve(&setup.handle_id, "document-one")
+        .unwrap();
+    state.execute("main",json!({"handleId":setup.handle_id, "operation":"append","streamId":"document-one","operationId":"entry"}), vec![3;256]).unwrap();
+    state.close("main", &setup.handle_id).unwrap();
+    for _ in 0..6 {
+        let old = state.open("main", "account-a", None).unwrap();
+        state.execute("main",json!({"handleId":old.handle_id, "operation":"load_start", "streamId":"document-one"}),vec![]).unwrap();
+        let cleanup = state.retire_main_page();
+        let new = state.open("main", "account-a", None).unwrap();
+        cleanup();
+        assert!(state.path_for_reveal("main", &old.handle_id).is_err());
+        assert!(state.path_for_reveal("main", &new.handle_id).is_ok());
+        assert!(state.path_for_reveal("other", &other.handle_id).is_ok());
+        state.close("main", &new.handle_id).unwrap();
+    }
+    state.close("other", &other.handle_id).unwrap();
+    state.assert_closed().unwrap();
 }
