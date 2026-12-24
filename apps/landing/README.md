@@ -35,8 +35,11 @@ Never send form email addresses to analytics.
 
 ## Analytics
 
-The Worker forwards page views (`/api/page-views`) and download views and
-clicks (`/api/download-events`) to PostHog. `VisitAttributionProvider` reads
+The Worker forwards page views (`/api/page-views`), download views and clicks
+(`/api/download-events`) and clicks on download, waitlist, GitHub and X links
+(`/api/click-events`) to PostHog, and counts waitlist signups and failures
+itself. `src/lib/visitor-client.ts` names the visitor's system and browser on
+every event. `VisitAttributionProvider` reads
 the referring domain and approved UTM tags on entry and keeps them in the
 root layout for client-side navigation. A new document starts a new visit.
 The browser writes no analytics cookies or persistent storage.
@@ -49,6 +52,21 @@ Both PostHog and Umami exclude invitation pages and honor Do Not Track and
 Global Privacy Control. The Worker checks privacy headers before redirecting
 `/api/umami` to the tracker. Umami's before-send filter checks each navigation.
 Verifying an invitation receipt on download works independently of analytics.
+
+## Waitlist
+
+`/download` is one page with two views (`src/lib/download-view.ts`): the Mac
+installers, or, on Windows and Linux, the waitlist. The server picks the view
+from the user agent; `?for=waitlist` and `?for=mac` override it for the links
+between the two. Only the words and the action differ.
+
+`POST /api/waitlist` saves the email, system, processor and language to D1
+(`db/migrations`, see `CLOUDFLARE.md`). A repeated signup keeps one row and
+gets the same answer. To run it locally, create the tables once:
+
+```bash
+pnpm --filter=landing exec cf d1 migrations apply 7f2105cc-0f34-4748-a38e-1e192d7cfa55 --dir db/migrations --local
+```
 
 ## Languages
 

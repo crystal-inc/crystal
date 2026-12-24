@@ -129,6 +129,15 @@ jobs:
       - name: Verify generated Worker configuration
         run: pnpm --filter=landing verify:cloudflare:built --mode dev
 
+      # Before the deploy, so the new Worker never meets a missing table. The id
+      # is this deployment's in cloudflare.config.ts (verify:landing-deploy).
+      - name: Apply waitlist database migrations
+        working-directory: apps/landing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec cf d1 migrations apply ee2f253e-3e0f-4643-9181-a63899e34d80 --dir db/migrations
+
       - name: Deploy Worker
         working-directory: apps/landing
         env:
@@ -171,6 +180,15 @@ jobs:
 
       - name: Build landing for Workers
         run: pnpm --filter=landing build:vinext
+
+      # Before the deploy, so the new Worker never meets a missing table. The id
+      # is this deployment's in cloudflare.config.ts (verify:landing-deploy).
+      - name: Apply waitlist database migrations
+        working-directory: apps/landing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec cf d1 migrations apply 7f2105cc-0f34-4748-a38e-1e192d7cfa55 --dir db/migrations
 
       - name: Deploy Worker
         working-directory: apps/landing
