@@ -3,22 +3,14 @@
 import type { JSX } from 'react';
 import { useCopy } from '../i18n/locale-context';
 import { LocaleLink } from '../i18n/locale-link';
-import { downloadReceiptPattern } from '../lib/download-event';
 import { MAC_DOWNLOAD_PATH } from '../lib/download-view';
-import { useLocationHash } from './use-location-hash';
+import { useDownloadViewHref } from './use-download-view-href';
 
-/** From the waitlist to the Mac's installers, with an invitation's receipt. */
+/** From the waitlist to the Mac's installers. */
 export function MacDownloadLink(): JSX.Element {
   const copy = useCopy();
-  const receipt = useLocationHash();
   return (
-    <LocaleLink
-      href={
-        receipt && downloadReceiptPattern.test(receipt)
-          ? `${MAC_DOWNLOAD_PATH}#${receipt}`
-          : MAC_DOWNLOAD_PATH
-      }
-    >
+    <LocaleLink href={useDownloadViewHref(MAC_DOWNLOAD_PATH)}>
       {copy.pricing.downloadAction}
     </LocaleLink>
   );

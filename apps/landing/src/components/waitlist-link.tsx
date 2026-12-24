@@ -6,6 +6,7 @@ import { LocaleLink } from '../i18n/locale-link';
 import type { WaitlistPlacement } from '../lib/click-event';
 import { WAITLIST_PATH } from '../lib/download-view';
 import { useClickEvents } from './use-click-events';
+import { useDownloadViewHref } from './use-download-view-href';
 
 /** "On Windows or Linux? Join the waitlist": the question and its link. */
 export function WaitlistLink({
@@ -15,12 +16,13 @@ export function WaitlistLink({
 }): JSX.Element {
   const copy = useCopy().waitlist;
   const recordClick = useClickEvents();
+  const href = useDownloadViewHref(WAITLIST_PATH);
   return (
     <>
       {copy.linkLead}{' '}
       <LocaleLink
         className='waitlist-link'
-        href={WAITLIST_PATH}
+        href={href}
         onClick={() =>
           recordClick({ event: 'waitlist_link_clicked', placement })
         }

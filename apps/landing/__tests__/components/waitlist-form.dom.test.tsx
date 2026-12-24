@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MacDownloadLink } from '../../src/components/mac-download-link';
@@ -40,7 +41,10 @@ it('joins with the processor and the page view it happened in', async () => {
   vi.stubGlobal('navigator', {
     userAgentData: {
       platform: 'Windows',
-      getHighEntropyValues: async () => ({ architecture: 'arm' }),
+      getHighEntropyValues: async () => ({
+        architecture: 'arm',
+        bitness: '64',
+      }),
     },
   });
   answer.mockResolvedValue(Response.json({ status: 'joined' }));
@@ -69,6 +73,31 @@ it('joins with the processor and the page view it happened in', async () => {
       optOut: false,
     },
   ]);
+});
+
+it('keeps the email out of the address before the page is ready', () => {
+  document.body.innerHTML = renderToString(<WaitlistForm />);
+  const form = document.querySelector('form')!;
+  expect(form.method).toBe('post');
+  expect(form.querySelector('button')!.disabled).toBe(true);
+  document.body.innerHTML = '';
+});
+
+it('leaves out a 32-bit processor', async () => {
+  vi.stubGlobal('navigator', {
+    userAgentData: {
+      platform: 'Windows',
+      getHighEntropyValues: async () => ({
+        architecture: 'x86',
+        bitness: '32',
+      }),
+    },
+  });
+  answer.mockResolvedValue(Response.json({ status: 'joined' }));
+  render(<WaitlistForm />);
+  await submit('ola@studio.com');
+  await screen.findByRole('status');
+  expect(sent('/api/waitlist')[0]).not.toHaveProperty('arch');
 });
 
 it('still joins where the browser hides the processor', async () => {
@@ -141,13 +170,21 @@ it('asks for a valid email before sending anything', async () => {
   expect(sent('/api/waitlist')).toHaveLength(0);
 });
 
-it('keeps an invitation’s receipt on the way to the Mac download', () => {
+it('keeps an invitation’s receipt between the two views', () => {
   const receipt = 'a'.repeat(64);
   window.history.replaceState(null, '', `/download#${receipt}`);
-  render(<MacDownloadLink />);
-  expect(screen.getByRole('link').getAttribute('href')).toBe(
-    `/download?for=mac#${receipt}`,
+  render(
+    <>
+      <MacDownloadLink />
+      <WaitlistLink placement='download-page' />
+    </>,
   );
+  expect(
+    screen.getAllByRole('link').map((link) => link.getAttribute('href')),
+  ).toEqual([
+    `/download?for=mac#${receipt}`,
+    `/download?for=waitlist#${receipt}`,
+  ]);
 });
 
 it('counts a click to the waitlist by its place', async () => {

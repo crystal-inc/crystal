@@ -142,6 +142,14 @@ describe('POST /api/waitlist', () => {
     expect(rows()).toEqual(filled);
   });
 
+  it('adds a processor the first browser did not tell', async () => {
+    await signUp({ email, pageId });
+    await signUp({ email, arch: 'x64', pageId });
+    expect(rows()).toEqual([
+      { email, os: 'windows', arch: 'x64', locale: 'en' },
+    ]);
+  });
+
   it('counts a new signup once, without the email', async () => {
     await signUp({ email, arch: 'x64', locale: 'ja', pageId });
     await signUp({ email, arch: 'x64', locale: 'ja', pageId });

@@ -51,6 +51,15 @@
   box-shadow: inset 0 0 0 1px #b42318;
 }
 
+.waitlist-field[data-invalid='true']:focus-within {
+  box-shadow: inset 0 0 0 2px #b42318;
+}
+
+/* Forced colors drop the shadows above and draw this outline. */
+.waitlist-field:focus-within {
+  outline: 2px solid transparent;
+}
+
 .waitlist-field input {
   min-width: 0;
   height: 100%;
@@ -89,7 +98,7 @@
   }
 }
 
-.waitlist-field button:disabled {
+.waitlist-form[aria-busy='true'] button {
   cursor: wait;
   opacity: 0.6;
 }

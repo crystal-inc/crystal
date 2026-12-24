@@ -23,11 +23,14 @@ export type DesktopSignup = {
 const INSERT = `INSERT INTO desktop_waitlist (email, os, arch, locale)
 VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`;
 
-/** Someone who joined from a Mac or a phone may come back on their computer. */
-const COMPLETE = `UPDATE desktop_waitlist SET os = ?, arch = ?
-WHERE email = ? AND os IS NULL`;
+/**
+ * Someone who joined from a Mac or a phone may come back on their computer, or
+ * in a browser that tells the processor. What is known already stays.
+ */
+const COMPLETE = `UPDATE desktop_waitlist SET os = ?1, arch = ?2
+WHERE email = ?3 AND (os IS NULL OR (os = ?1 AND arch IS NULL))`;
 
-/** Saves a signup; a repeated one keeps its row and adds only a system it lacked. */
+/** Saves a signup; a repeated one keeps its row and adds only what it lacked. */
 export async function saveDesktopSignup(
   database: WaitlistDatabase,
   { email, os, arch, locale }: DesktopSignup,

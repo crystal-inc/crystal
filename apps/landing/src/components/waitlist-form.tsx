@@ -4,17 +4,16 @@ import { useRef, useState, type FormEvent, type JSX } from 'react';
 import { format } from '../content/i18n/copy-type';
 import { useCopy } from '../i18n/locale-context';
 import { browserOptsOut } from '../lib/analytics';
-import { processorFamily } from '../lib/browser-info';
+import { processorArch } from '../lib/browser-info';
 import { postJson, responseErrorCode } from '../lib/post-json';
 import { useDownloadPageView } from './use-download-events';
+import { useHydrated } from './use-hydrated';
 import { useVisitDetails } from './use-visit-details';
 
 type Signup =
   | { phase: 'idle' | 'submitting' }
   | { phase: 'joined'; email: string }
   | { phase: 'invalid' | 'failed'; message: string };
-
-const ARCH = { arm: 'arm64', x86: 'x64' } as const;
 
 function JoinedMark(): JSX.Element {
   return (
@@ -43,6 +42,7 @@ export function WaitlistForm(): JSX.Element {
   const recordPageView = useDownloadPageView('waitlist');
   const [signup, setSignup] = useState<Signup>({ phase: 'idle' });
   const pending = useRef(false);
+  const hydrated = useHydrated();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,10 +57,10 @@ export function WaitlistForm(): JSX.Element {
 
     pending.current = true;
     setSignup({ phase: 'submitting' });
-    const family = await processorFamily(navigator);
+    const arch = await processorArch(navigator);
     const { ok, value } = await postJson('/api/waitlist', {
       email,
-      ...(family ? { arch: ARCH[family] } : {}),
+      ...(arch ? { arch } : {}),
       pageId: recordPageView(),
       ...visit,
       optOut: browserOptsOut(),
@@ -100,6 +100,9 @@ export function WaitlistForm(): JSX.Element {
     <form
       aria-busy={submitting}
       className='waitlist-form'
+      // The browser's own submit, before ours is attached, would otherwise
+      // put the email in the address. The button waits for ours too.
+      method='post'
       noValidate
       onSubmit={submit}
     >
@@ -119,7 +122,7 @@ export function WaitlistForm(): JSX.Element {
         />
         <button
           className='hero-primary hero-action rounded-full font-medium text-white'
-          disabled={submitting}
+          disabled={!hydrated || submitting}
           type='submit'
         >
           {submitting ? copy.joining : copy.join}
