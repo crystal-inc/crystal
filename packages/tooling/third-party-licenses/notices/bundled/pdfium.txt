@@ -1,5 +1,5 @@
 Name: PDFium
-Version: compiled into @embedpdf/engine-runtime-wasm32 3.6.0, the PDF preview engine
+Version: compiled into @embedpdf/engine-runtime-wasm32, the PDF preview engine
 License: BSD-3-Clause AND Apache-2.0
 Source: https://pdfium.googlesource.com/pdfium
 
