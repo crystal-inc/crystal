@@ -26,7 +26,7 @@ import type { TokenSetRowAppearance } from './tokenSetRowStyles';
 interface TokenSetListProps {
   registerFlush?: (flush: () => Promise<boolean>) => () => void;
   beforeEdit?: () => Promise<boolean>;
-  /** Management uses the same tiles and control metrics as the main view. */
+  /** `panel`: flush rows, as the Tokens panel's own list. */
   appearance?: TokenSetRowAppearance;
   activeSetId: string | null;
   /**

@@ -16,9 +16,7 @@ import {
   projectSceneGeometry,
   type GeometryProjectionEnvironment,
 } from '@repo/renderer/geometry-projection';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
 import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
-import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { createDefaultStroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 
@@ -34,19 +32,6 @@ const environment: GeometryProjectionEnvironment = {
   createStages: createDefaultGeometryStages,
 };
 
-function CurrentFlexControls({
-  selection,
-}: {
-  selection: PropertyPanelSelection;
-}) {
-  return (
-    <>
-      <TransformInputs selection={selection} />
-      <LayoutSection selection={selection} />
-    </>
-  );
-}
-
 afterEach(() => {
   cleanup();
   clearLiveTestScene();
@@ -57,7 +42,7 @@ describe('current Flex basic authoring', () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['frame']}
-        component={CurrentFlexControls}
+        component={LayoutSection}
       />,
       {
         setup: (workspace) => {
@@ -134,7 +119,7 @@ describe('current Flex basic authoring', () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['frame']}
-        component={CurrentFlexControls}
+        component={LayoutSection}
       />,
       {
         setup: (workspace) => {
@@ -159,7 +144,7 @@ describe('current Flex basic authoring', () => {
     );
     const graph = doc.getPages()[0]!.sceneGraph;
 
-    await user.click(screen.getByRole('button', { name: 'Horizontal layout' }));
+    await user.click(screen.getByRole('button', { name: 'Add auto layout' }));
     await waitFor(() => {
       expect(graph.getNode('frame')?.components.children?.flexLayout).toEqual({
         mode: 'flex',
@@ -321,7 +306,7 @@ describe('current Flex basic authoring', () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['child']}
-        component={CurrentFlexControls}
+        component={LayoutSection}
       />,
       {
         setup: (workspace) => {
@@ -386,7 +371,7 @@ describe('current Flex basic authoring', () => {
       encodeNativeSceneSnapshot(graph, ['frame']),
     );
     await user.click(
-      screen.getByRole('button', { name: 'Toggle absolute position' }),
+      screen.getByRole('checkbox', { name: 'Absolute position' }),
     );
 
     await waitFor(() => {
@@ -425,7 +410,7 @@ describe('current Flex basic authoring', () => {
       encodeNativeSceneSnapshot(graph, ['frame']),
     );
     await user.click(
-      screen.getByRole('button', { name: 'Toggle absolute position' }),
+      screen.getByRole('checkbox', { name: 'Absolute position' }),
     );
 
     await waitFor(() => {

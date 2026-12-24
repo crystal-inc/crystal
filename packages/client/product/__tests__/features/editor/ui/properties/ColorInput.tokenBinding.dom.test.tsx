@@ -65,7 +65,7 @@ function seed(doc: WorkspaceDoc) {
 
 function ColorField() {
   return (
-    <div data-app-shell-right-panel-surface>
+    <div data-inspector-column>
       <PropertyPanelSelectionHarness
         ids={['color-rect']}
         component={FillInputs}
@@ -103,7 +103,7 @@ it('keeps the real color picker on a connected anchor while trying token values'
   expect(screen.getByRole('dialog', { name: 'Color picker' })).toBe(picker);
   expect(anchors.elements.at(-1)?.isConnected).toBe(true);
   expect(
-    anchors.elements.at(-1)?.closest('[data-app-shell-right-panel-surface]'),
+    anchors.elements.at(-1)?.closest('[data-inspector-column]'),
   ).not.toBeNull();
   await user.click(within(picker).getByRole('button', { name: 'color.blue' }));
   await waitFor(() =>

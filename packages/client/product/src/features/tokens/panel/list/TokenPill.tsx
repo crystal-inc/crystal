@@ -3,6 +3,10 @@ import { X } from '@repo/ui-kit/icons';
 import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
+import {
+  FILE_PANEL_ICON_CLASS,
+  FILE_PANEL_TRAILING_CLASS,
+} from '@/shared/app-shell/filePanelRows';
 import { getLeafName } from '../../shared/domain/pathUtils';
 import type { EffectiveTokenEntry } from '../domain/effectiveTokens';
 import { resolvePillPress } from '../domain/pillGesture';
@@ -99,7 +103,7 @@ export function TokenPill({
       <ContextMenu.Trigger className='flex min-w-0'>
         <span
           className={cn(
-            'group/token flex h-[30px] min-w-0 flex-1 items-center rounded-[6px] text-[var(--editor-list-text)]',
+            'group/token flex h-[30px] min-w-0 flex-1 items-center rounded-[8px] transition-colors',
             applied || editing
               ? 'bg-[var(--editor-list-control)]'
               : 'hover:bg-[var(--editor-list-hover)]',
@@ -115,20 +119,21 @@ export function TokenPill({
               aria-describedby={description === '' ? undefined : descriptionId}
               onClick={onClick}
               className={cn(
-                'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[inherit] px-3 text-left',
+                'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[inherit] px-2 text-left',
                 FOCUS_RING_CLASS,
               )}
             >
-              <span className='grid size-4 shrink-0 place-items-center'>
+              <span className={FILE_PANEL_ICON_CLASS}>
                 <TokenPreviewIcon preview={preview} />
               </span>
-              <span className='min-w-0 flex-1 truncate tracking-[-0.07px] group-hover/token:text-[var(--editor-list-emphasis)]'>
+              <span className='min-w-0 flex-1 truncate group-hover/token:text-[var(--editor-list-emphasis)]'>
                 {getLeafName(entry.token.path)}
               </span>
               {value !== null && (
                 <span
                   aria-hidden='true'
                   className={cn(
+                    FILE_PANEL_TRAILING_CLASS,
                     'max-w-[45%] truncate text-right',
                     unresolved && 'text-danger',
                   )}

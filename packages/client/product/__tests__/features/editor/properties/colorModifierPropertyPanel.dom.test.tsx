@@ -238,27 +238,24 @@ describe('Fill row layout', () => {
     },
   );
 
-  it('shows separate color and opacity fields and binds opacity from the picker', async () => {
+  it('shows the color and its opacity in one field and binds opacity from the picker', async () => {
     const s = await setupPlainFill();
 
     const hex = screen.getByRole('textbox', {
       name: 'Hex color: Fill 1 color',
     });
     expect(hex).toBe(screen.getByDisplayValue('#D9D9D9'));
-    expect(hex.classList.contains('text-right')).toBe(true);
-    expect(hex.classList.contains('text-left')).toBe(false);
+    expect(hex.classList.contains('text-left')).toBe(true);
     expect(hex.classList.contains('text-control')).toBe(true);
     expect(hex.classList.contains('tracking-wide')).toBe(true);
     expect(hex.classList.contains('font-mono')).toBe(false);
 
     const opacity = screen.getByRole('textbox', { name: 'Fill 1 opacity' });
-    const colorSurface = hex.closest('[style*="--panel-input-bg"]');
-    const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
+    const colorSurface = hex.closest('[class*="--app-field-bg"]');
+    const opacitySurface = opacity.closest('[class*="--app-field-bg"]');
 
     expect(colorSurface).toBeTruthy();
-    expect(opacitySurface).toBeTruthy();
-    expect(opacitySurface).not.toBe(colorSurface);
-    expect(colorSurface?.parentElement?.contains(opacitySurface)).toBe(true);
+    expect(opacitySurface).toBe(colorSurface);
     expect(
       colorSurface?.parentElement?.querySelector('[aria-hidden="true"].w-px'),
     ).toBeNull();
@@ -311,8 +308,8 @@ describe('Fill row opacity integration', () => {
     await openColorPicker(s);
 
     const picker = screen.getByRole('dialog', { name: 'Color picker' });
-    expect(picker.style.width).toBe('264px');
-    expect(picker.style.borderRadius).toBe('12px');
+    expect(picker.style.width).toBe('280px');
+    expect(picker.style.borderRadius).toBe('10px');
     expect(readFillPaint(s).color.a).toBe(0.5);
     expect(readFillOpacity(s)).toBe(0.8);
 

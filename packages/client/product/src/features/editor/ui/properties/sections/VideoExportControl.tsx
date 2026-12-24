@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { Download } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
@@ -30,7 +31,7 @@ export function VideoExportControl({
   if (!video.available) return null;
   const { size, probeKey } = video;
   return (
-    <Properties.Stack gap='1.5'>
+    <Properties.Stack>
       {probeKey && size && (
         <VideoEncodeProbe
           key={probeKey}
@@ -42,7 +43,7 @@ export function VideoExportControl({
         />
       )}
       <Properties.Field>
-        <div className='flex min-w-0 gap-1.5'>
+        <div className='flex min-w-0 gap-2'>
           <PropertyInput
             ariaLabel='Duration'
             value={video.durationS}
@@ -99,8 +100,7 @@ export function VideoExportControl({
         type='button'
         disabled={!video.running && !video.canStart}
         onClick={video.running ? video.cancel : () => void video.start()}
-        className={BUTTON_CLASS}
-        style={{ background: 'var(--panel-input-bg)' }}
+        className={`${BUTTON_CLASS} ${FIELD_SURFACE_CLASS}`}
       >
         {!video.running && <Download size={14} className='shrink-0' />}
         <span className='truncate'>

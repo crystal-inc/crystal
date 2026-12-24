@@ -148,7 +148,6 @@ export function LocalLibraryRecoveryView({
                 <input
                   type='radio'
                   name='recovery-copy'
-                  className='accent-foreground'
                   checked={selected === copy.copyId}
                   onChange={() => setSelected(copy.copyId)}
                 />

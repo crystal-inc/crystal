@@ -5,14 +5,15 @@ import { cn } from '../utils/cn';
 /**
  * The look of an action on a section header: a small square icon button, muted
  * until hovered, with a subtle hover background, and ALWAYS visible, never
- * hover-gated.
+ * hover-gated. It is as wide as the panel's gutter, so a header's actions and
+ * the buttons beside the rows below them share one column.
  *
  * Exported because `+` is not the only such action. A section-header control
  * that is not an add button (the instance menu's three dots) has to read as the
  * sibling of one, and a second copy of the string is a second thing to retune.
  */
 export const SECTION_HEADER_ACTION_CLASS =
-  'flex items-center justify-center w-5 h-5 rounded-md cursor-pointer text-app-label-muted hover:text-foreground hover:bg-surface-hover transition-colors';
+  'flex shrink-0 items-center justify-center size-[var(--panel-gutter,20px)] rounded-md cursor-pointer text-app-label-muted hover:text-foreground hover:bg-surface-hover transition-colors';
 
 interface SectionAddButtonProps {
   /** Click handler. The event is forwarded so callers that anchor a popover to

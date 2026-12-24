@@ -2,7 +2,7 @@ import { PropertiesSection } from './components/Section';
 import { PropertiesGrid } from './components/Grid';
 import { PropertiesStack } from './components/Stack';
 import { PropertiesRow } from './components/Row';
-import { PropertiesSplitFields } from './components/SplitFields';
+import { PropertiesCheckbox } from './components/Checkbox';
 import { PropertiesField } from './components/Field';
 import { PropertiesDivider } from './components/Divider';
 import { PropertiesEmptyState } from './components/EmptyState';
@@ -14,7 +14,7 @@ export const Properties = {
   Stack: PropertiesStack,
   Row: PropertiesRow,
   Field: PropertiesField,
-  SplitFields: PropertiesSplitFields,
+  Checkbox: PropertiesCheckbox,
   Divider: PropertiesDivider,
   EmptyState: PropertiesEmptyState,
   Label: PropertiesLabel,

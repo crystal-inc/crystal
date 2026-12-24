@@ -1,9 +1,10 @@
-import { Tooltip } from '@repo/ui-kit/overlays';
-import { createStrokeEndpointRow } from './createStrokeEndpointRow';
+import {
+  StrokeEndpointInputs,
+  SwapEndpointsButton,
+} from './StrokeEndpointInputs';
 import { useEndpoints } from '../hooks/useEndpoints';
-import type { SplitFieldRow } from '../components/SplitFields';
 import { sideValueAt, uniformValue, type Side } from '@repo/shared';
-import { useState, type JSX } from 'react';
+import { useState, type JSX, type ReactNode } from 'react';
 import {
   strokeScalarWidth,
   type Stroke,
@@ -14,10 +15,10 @@ import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { PanelToggleButton } from '../components/PanelToggleButton';
 import { PropertySelect } from '../components/PropertySelect';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { FIELD_WITH_END_INPUT, FieldWithEnd } from '../components/FieldWithEnd';
 import {
   StrokeWidthIcon,
   SquareDashedBottom,
@@ -102,10 +103,8 @@ export function StrokeInputs({
     clearAll,
   } = useStroke(selection.targets);
   const nodeId = selection.bindingNodeId ?? '';
-  const endpointRow = createStrokeEndpointRow(
-    selection,
-    useEndpoints(selection.targets),
-  );
+  const endpoints = useEndpoints(selection.targets);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // Which stroke the settings below the list describe. Clamped on read, so a
   // removed stroke falls back to the last remaining one without an effect.
@@ -125,21 +124,33 @@ export function StrokeInputs({
       empty={!hasContent}
       action={
         selection.targets.length >= 1 ? (
-          <SectionAddButton
-            label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
-            onClick={
-              mixed
-                ? () => collapseTo(DEFAULT_STROKE_PAINT, 1)
-                : () => {
-                    addStroke();
-                    setChosenIndex(strokes.length);
-                  }
-            }
-          />
+          <div className='flex items-center gap-1'>
+            <SwapEndpointsButton selection={selection} endpoints={endpoints} />
+            {active && !showMixed ? (
+              <PanelToggleButton
+                active={advancedOpen}
+                label='More stroke options'
+                tooltipSize='compact'
+                icon={<SlidersHorizontal size={14} />}
+                onClick={() => setAdvancedOpen((open) => !open)}
+              />
+            ) : null}
+            <SectionAddButton
+              label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
+              onClick={
+                mixed
+                  ? () => collapseTo(DEFAULT_STROKE_PAINT, 1)
+                  : () => {
+                      addStroke();
+                      setChosenIndex(strokes.length);
+                    }
+              }
+            />
+          </div>
         ) : null
       }
     >
-      <Properties.Stack gap='2'>
+      <Properties.Stack>
         {showMixed ? (
           <MixedPaintRow
             onCollapse={collapseTo}
@@ -147,8 +158,8 @@ export function StrokeInputs({
             onPickerOpenChange={setCollapsing}
           />
         ) : (
-          <Properties.Stack gap='2'>
-            <Properties.Stack gap='1'>
+          <Properties.Stack>
+            <Properties.Stack>
               {/* Index key (deliberately NOT `referenceId ?? i`): same reasoning
                 as FillInputs: a stroke gains a `referenceId` mid-session on the
                 first bind / colour modifier from the OPEN picker, and a
@@ -179,7 +190,13 @@ export function StrokeInputs({
                 nodeId={nodeId}
                 stroke={active}
                 supportsPerSide={supportsPerSide}
-                endpointRow={endpointRow}
+                advancedOpen={advancedOpen}
+                endpoints={
+                  <StrokeEndpointInputs
+                    selection={selection}
+                    endpoints={endpoints}
+                  />
+                }
                 onWidthChange={(width) =>
                   updateStroke(activeIndex, { weight: uniformValue(width) })
                 }
@@ -196,8 +213,8 @@ export function StrokeInputs({
             )}
           </Properties.Stack>
         )}
-        {(showMixed || !active) && endpointRow && (
-          <Properties.SplitFields rows={[endpointRow]} />
+        {(showMixed || !active) && (
+          <StrokeEndpointInputs selection={selection} endpoints={endpoints} />
         )}
       </Properties.Stack>
     </Properties.Section>
@@ -288,7 +305,7 @@ function LabelledControl({
   children,
 }: {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <div className='flex min-w-0 flex-col gap-1'>
@@ -299,15 +316,17 @@ function LabelledControl({
 }
 
 /**
- * The chosen stroke's settings: position and weight up front, per-side widths
- * and the rest (style, dash, blend) one toggle away in the gutter.
+ * The chosen stroke's settings, two to a row: position and weight up front, the
+ * four widths once the weight field is split, and the rest (style, dash, blend)
+ * once the section's heading opens it.
  */
 function StrokeSettings({
   index,
   nodeId,
   stroke,
   supportsPerSide,
-  endpointRow,
+  advancedOpen,
+  endpoints,
   onWidthChange,
   onSideChange,
   onToggleWeightMode,
@@ -320,7 +339,9 @@ function StrokeSettings({
   stroke: Stroke;
   /** Rect-only: offer the uniform↔per-side width toggle + the 4-side grid. */
   supportsPerSide: boolean;
-  endpointRow?: SplitFieldRow;
+  advancedOpen: boolean;
+  /** The path's ends, for a stroke that has them. */
+  endpoints: ReactNode;
   onWidthChange: (width: number) => void;
   onSideChange: (side: Side, value: number) => void;
   onToggleWeightMode: () => void;
@@ -329,7 +350,6 @@ function StrokeSettings({
   onPatch: (patch: Partial<Stroke>) => void;
 }) {
   const strokeKey = useStableTargetKey(stroke.referenceId);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const widthTarget: BindingTarget = {
     kind: 'stroke',
     strokeKey,
@@ -374,89 +394,52 @@ function StrokeSettings({
     }
   };
 
-  // Rows without gutter buttons reserve the same gutter, so their columns line
-  // up with the position / weight row above them.
-  const gutterSpacer = (
-    <>
-      <span aria-hidden className='size-5' />
-      {supportsPerSide && <span aria-hidden className='size-5' />}
-    </>
-  );
-
   return (
-    <Properties.Stack gap='1.5'>
-      <Properties.SplitFields
-        rows={[
-          {
-            id: 'stroke-settings',
-            left: (
-              <PropertySelect
-                aria-label={`Stroke ${position} position`}
-                leadingIcon={
-                  <SquareDashedBottom
-                    size={12}
-                    className='text-foreground-muted'
-                  />
+    <Properties.Stack>
+      <Properties.Grid>
+        <PropertySelect
+          aria-label={`Stroke ${position} position`}
+          leadingIcon={
+            <SquareDashedBottom size={12} className='text-foreground-muted' />
+          }
+          value={stroke.position}
+          onChange={(v) => onPositionChange(v as Stroke['position'])}
+          options={POSITION_OPTIONS}
+          className='min-w-0 w-full'
+        />
+        <FieldWithEnd
+          end={
+            supportsPerSide ? (
+              <PanelToggleButton
+                active={perSide}
+                label={
+                  perSide ? 'Uniform stroke width' : 'Per-side stroke width'
                 }
-                value={stroke.position}
-                onChange={(v) => onPositionChange(v as Stroke['position'])}
-                options={POSITION_OPTIONS}
-                className='min-w-0 w-full'
+                tooltipSize='compact'
+                icon={perSide ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
+                onClick={onToggleWeightMode}
               />
-            ),
-            right: showPerSide ? (
-              <InputRow className='text-app-label-muted'>Per side</InputRow>
-            ) : (
-              <PropertyInput
-                nodeId={nodeId}
-                target={widthTarget}
-                label={<StrokeWidthIcon />}
-                ariaLabel={`Stroke ${position} width`}
-                labelTooltip='Stroke width'
-                value={strokeScalarWidth(stroke.weight)}
-                onChange={onWidthChange}
-                min={0}
-              />
-            ),
-            gutter: (
-              <>
-                <IconButton
-                  icon={SlidersHorizontal}
-                  variant='compact'
-                  size={14}
-                  tooltip='More stroke options'
-                  ariaLabel='More stroke options'
-                  ariaPressed={advancedOpen}
-                  onClick={() => setAdvancedOpen((open) => !open)}
-                />
-                {supportsPerSide ? (
-                  <Tooltip
-                    label={
-                      perSide ? 'Uniform stroke width' : 'Per-side stroke width'
-                    }
-                    size='compact'
-                  >
-                    <button
-                      type='button'
-                      onClick={onToggleWeightMode}
-                      aria-label={
-                        perSide
-                          ? 'Uniform stroke width'
-                          : 'Per-side stroke width'
-                      }
-                      aria-pressed={perSide}
-                      className='flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground'
-                    >
-                      {perSide ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
-                    </button>
-                  </Tooltip>
-                ) : null}
-              </>
-            ),
-          },
-          ...(endpointRow ? [endpointRow] : []),
-        ]}
-      />
+            ) : null
+          }
+        >
+          {showPerSide ? (
+            <span className='text-control text-app-label-muted'>Per side</span>
+          ) : (
+            <PropertyInput
+              nodeId={nodeId}
+              target={widthTarget}
+              label={<StrokeWidthIcon />}
+              ariaLabel={`Stroke ${position} width`}
+              labelTooltip='Stroke width'
+              value={strokeScalarWidth(stroke.weight)}
+              onChange={onWidthChange}
+              min={0}
+              {...FIELD_WITH_END_INPUT}
+            />
+          )}
+        </FieldWithEnd>
+      </Properties.Grid>
+      {endpoints}
       {showPerSide && (
         <Properties.Grid>
           {STROKE_SIDES.map(({ side, Icon }) => (
@@ -475,60 +458,56 @@ function StrokeSettings({
         </Properties.Grid>
       )}
       {advancedOpen && (
-        <Properties.Field gutter={gutterSpacer}>
-          <div className='grid min-w-0 grid-cols-2 gap-1.5'>
-            <LabelledControl label='Style'>
-              <PropertySelect
-                aria-label={`Stroke ${position} style`}
-                value={dashStyle}
-                onChange={(v) => onDashStyleChange(v as DashStyle)}
-                options={DASH_STYLE_OPTIONS}
-                className='min-w-0 w-full'
-              />
-            </LabelledControl>
-            <LabelledControl label='Blend'>
-              <PropertySelect
-                aria-label={`Stroke ${position} blend mode`}
-                value={stroke.blendMode ?? 'normal'}
-                onChange={(v) => onBlendModeChange(v as BlendMode)}
-                options={BLEND_OPTIONS}
-                className='min-w-0 w-full'
-              />
-            </LabelledControl>
-          </div>
-        </Properties.Field>
+        <Properties.Grid>
+          <LabelledControl label='Style'>
+            <PropertySelect
+              aria-label={`Stroke ${position} style`}
+              value={dashStyle}
+              onChange={(v) => onDashStyleChange(v as DashStyle)}
+              options={DASH_STYLE_OPTIONS}
+              className='min-w-0 w-full'
+            />
+          </LabelledControl>
+          <LabelledControl label='Blend'>
+            <PropertySelect
+              aria-label={`Stroke ${position} blend mode`}
+              value={stroke.blendMode ?? 'normal'}
+              onChange={(v) => onBlendModeChange(v as BlendMode)}
+              options={BLEND_OPTIONS}
+              className='min-w-0 w-full'
+            />
+          </LabelledControl>
+        </Properties.Grid>
       )}
       {advancedOpen && dashStyle === 'custom' && (
-        <Properties.Field gutter={gutterSpacer}>
-          <div className='grid min-w-0 grid-cols-3 gap-1.5'>
-            <PropertyInput
-              nodeId={nodeId}
-              label='Dash'
-              ariaLabel={`Stroke ${position} dash length`}
-              labelTooltip='Dash length'
-              value={dashLen}
-              onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
-              min={0}
-            />
-            <PropertyInput
-              nodeId={nodeId}
-              label='Gap'
-              ariaLabel={`Stroke ${position} dash gap`}
-              labelTooltip='Dash gap'
-              value={dashGap}
-              onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
-              min={0}
-            />
-            <PropertyInput
-              nodeId={nodeId}
-              label='Offset'
-              ariaLabel={`Stroke ${position} dash offset`}
-              labelTooltip='Dash offset'
-              value={dashOffset}
-              onChange={(o) => onPatch({ dashOffset: o })}
-            />
-          </div>
-        </Properties.Field>
+        <Properties.Grid columns={3}>
+          <PropertyInput
+            nodeId={nodeId}
+            label='Dash'
+            ariaLabel={`Stroke ${position} dash length`}
+            labelTooltip='Dash length'
+            value={dashLen}
+            onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
+            min={0}
+          />
+          <PropertyInput
+            nodeId={nodeId}
+            label='Gap'
+            ariaLabel={`Stroke ${position} dash gap`}
+            labelTooltip='Dash gap'
+            value={dashGap}
+            onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
+            min={0}
+          />
+          <PropertyInput
+            nodeId={nodeId}
+            label='Offset'
+            ariaLabel={`Stroke ${position} dash offset`}
+            labelTooltip='Dash offset'
+            value={dashOffset}
+            onChange={(o) => onPatch({ dashOffset: o })}
+          />
+        </Properties.Grid>
       )}
     </Properties.Stack>
   );

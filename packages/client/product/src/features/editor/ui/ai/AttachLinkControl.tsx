@@ -4,6 +4,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { normalizeLinkInput } from '@/features/agent/domain/agentAttachments';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 
 export function AttachLinkControl({
   onAttach,
@@ -68,7 +69,7 @@ export function AttachLinkControl({
                   setValue(event.target.value);
                   setInvalid(false);
                 }}
-                className='h-9 min-w-0 w-full rounded-md bg-[var(--panel-input-bg)] px-3 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+                className={FORM_FIELD_CLASS}
               />
             </label>
             {invalid ? (

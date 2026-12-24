@@ -19,7 +19,6 @@ export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';
 export { usePageCanvasBackground } from './usePageCanvasBackground';
-export { useNodeLocation } from './useNodeLocation';
 export { usePageGroupActions, usePageStrip } from './usePageGroups';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
 export {
@@ -29,7 +28,6 @@ export {
 } from './useWorkspace';
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
-export { useAiMode } from './useAiMode';
 export { useCanvasAccessibility } from './useCanvasAccessibility';
 export {
   useInstanceOverrideRows,

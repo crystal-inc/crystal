@@ -214,7 +214,7 @@ describe('PropertiesPanel: instance descendant', () => {
         ]),
       );
       expect((screen.getByLabelText('Gap') as HTMLInputElement).value).toBe(
-        '31.00',
+        '31',
       );
     });
 

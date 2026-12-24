@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
@@ -57,7 +58,6 @@ import {
   AgentChatMarker as Marker,
   AgentChatToolRow,
 } from './AgentChatToolRow';
-import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { AgentChatWork } from './AgentChatWork';
 import { AgentModelSwitchDialog } from './AgentModelSwitchDialog';
 import { modelSwitchNeedsHandoff } from '@/features/agent/domain/modelSwitchNeedsHandoff';
@@ -78,6 +78,12 @@ import {
   type AgentChatToolGroup as AgentChatToolGroupView,
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
+import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  CHAT_BOX_PADDING,
+  CHAT_SCROLLBAR_WIDTH,
+  CHAT_TEXT_INSET,
+} from './chatMetrics';
 import './AgentChat.css';
 
 const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
@@ -149,7 +155,10 @@ function Timeline() {
         maskImage: TIMELINE_FADE_MASK,
         WebkitMaskImage: TIMELINE_FADE_MASK,
       }}
-      className='min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground'
+      // The scrollbar's width is always taken, so the texts end on one line however short the
+      // conversation: WebKit keeps it for `scroll` and ignores the gutter, Chromium the reverse
+      // where its scrollbars lie over the page.
+      className='min-h-0 flex-1 overflow-y-scroll overscroll-contain [scrollbar-gutter:stable] select-text selection:bg-foreground/15 selection:text-foreground'
     >
       <ol
         ref={listRef}
@@ -157,7 +166,11 @@ function Timeline() {
         aria-label='Agent conversation'
         {...REPLAY_PRIVATE}
         aria-live='polite'
-        className='flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7'
+        className='flex flex-col gap-8 pt-5 pb-6'
+        style={{
+          paddingLeft: CHAT_TEXT_INSET,
+          paddingRight: CHAT_TEXT_INSET - CHAT_SCROLLBAR_WIDTH,
+        }}
       >
         {state.turns.map((turn) => (
           <li key={turn.turnId}>
@@ -170,7 +183,7 @@ function Timeline() {
         {state.loading ? (
           <li
             role='status'
-            className='text-title leading-6 text-app-label-muted'
+            className='text-label leading-5 text-app-label-muted'
           >
             <span className='agent-chat-current-label'>
               Loading conversation…
@@ -255,10 +268,7 @@ function Turn({
     (heldLabel ?? (!currentInStandaloneTool && activity.current?.label));
   return (
     <MessageReveals value={reveals}>
-      <article
-        data-agent-turn={turn.turnId}
-        className='flex flex-col gap-[18px]'
-      >
+      <article data-agent-turn={turn.turnId} className='flex flex-col gap-4'>
         {turn.userText !== null ? (
           <UserMessage
             text={turn.userText}
@@ -267,7 +277,7 @@ function Turn({
             fileMentions={turn.fileMentions}
           />
         ) : null}
-        <div className='flex min-w-0 flex-col gap-1.5 empty:hidden'>
+        <div className='flex min-w-0 flex-col gap-2 empty:hidden'>
           <AgentChatWork
             hasWork={activity.work.length > 0}
             phase={turn.phase}
@@ -277,10 +287,7 @@ function Turn({
           >
             {blocks.map((block) =>
               block.kind === 'request' ? (
-                <div
-                  key={block.key}
-                  className='flex min-w-0 flex-col gap-[18px]'
-                >
+                <div key={block.key} className='flex min-w-0 flex-col gap-4'>
                   <Item item={block} />
                   {block.key === currentRequestKey && activity.current ? (
                     <AgentChatActivity
@@ -330,7 +337,12 @@ function Turn({
           {turn.outcome ? (
             <p
               role={turn.outcome.severity === 'error' ? 'alert' : undefined}
-              className='min-w-0 text-title leading-6 text-foreground'
+              className={cn(
+                'min-w-0 leading-5',
+                turn.outcome.severity === 'error'
+                  ? 'text-body text-[var(--chat-text)]'
+                  : 'text-label text-app-label-muted',
+              )}
             >
               <TextWithLinks text={turn.outcome.message} />
             </p>
@@ -603,7 +615,10 @@ function UserMessage({
   const { meta } = useAgentChatContext();
   const renderFileMention = meta.renderFileMention;
   return (
-    <div className='ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground'>
+    <div
+      className='ml-auto flex min-w-0 max-w-[88%] flex-col gap-1.5 rounded-[10px] bg-[var(--app-well-bg)] py-2 text-body leading-5 text-foreground'
+      style={{ paddingInline: CHAT_BOX_PADDING }}
+    >
       <AgentUserMessageText
         text={text}
         mentions={fileMentions}
@@ -673,7 +688,7 @@ function Item({
     case 'text': {
       const reveal = reveals?.get(item.key);
       return (
-        <div className='min-w-0 text-title leading-6 text-foreground'>
+        <div className='agent-chat-message min-w-0'>
           <AgentChatMessage
             content={item.text}
             streaming={item.streaming}
@@ -747,7 +762,7 @@ function ChildCard({
   return (
     <details
       aria-label={label}
-      className={`relative min-w-0 text-title text-app-label-muted ${timeline ? 'pl-7 leading-5' : 'leading-6'}`}
+      className={`relative min-w-0 text-body leading-5 text-app-label-muted ${timeline ? 'pl-7' : ''}`}
     >
       <summary
         className={`relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden ${timeline ? 'py-0.5 hover:bg-app-control-hover' : 'w-fit max-w-full'}`}
@@ -764,7 +779,9 @@ function ChildCard({
           className={timeline ? 'ml-auto shrink-0' : 'shrink-0'}
         />
       </summary>
-      <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
+      <div
+        className={`mt-2 rounded-[12px] px-3 py-2 text-label leading-5 text-foreground-secondary ${FIELD_SURFACE_CLASS}`}
+      >
         {!timeline && item.status === 'failed' && item.statusLabel ? (
           <p>
             <TextWithLinks text={item.statusLabel} />
@@ -1016,12 +1033,14 @@ function PhotoCredits({
               : null;
           return (
             <li key={url + ':' + index}>
-              <ExternalBrowserLink
+              <a
                 href={url}
+                target='_blank'
+                rel='noopener noreferrer'
                 className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
               >
                 by {credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}
-              </ExternalBrowserLink>
+              </a>
               {thumbnail?.success ? (
                 <PexelsThumbnail
                   key={thumbnail.data}
@@ -1036,12 +1055,14 @@ function PhotoCredits({
       {credits.some((photo) => photo.provider === 'pexels') ? (
         <p className='text-label leading-5 text-app-label-muted'>
           Free for commercial use ·{' '}
-          <ExternalBrowserLink
+          <a
             href='https://www.pexels.com/license/'
+            target='_blank'
+            rel='noopener noreferrer'
             className='underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
           >
             Pexels License
-          </ExternalBrowserLink>
+          </a>
         </p>
       ) : null}
     </>
@@ -1088,7 +1109,7 @@ function LookThumbnail({
 }
 
 const TURN_ACTION_CLASS =
-  'flex w-fit cursor-pointer items-center gap-1.5 rounded-[8px] text-title leading-6 text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground';
+  'flex w-fit cursor-pointer items-center gap-1.5 rounded-[8px] text-label leading-5 text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground';
 
 function TurnActions({ turn }: { turn: AgentChatTurnView }) {
   const { actions, meta } = useAgentChatContext();

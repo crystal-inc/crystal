@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
 
 interface PropertiesFieldProps {
   /** The row's inputs: fill the content zone and stop at an existing gutter. */
@@ -19,12 +20,11 @@ interface PropertiesFieldProps {
 /**
  * A property row split into a CONTENT zone (inputs) and a right GUTTER that
  * holds only auxiliary buttons, so the side buttons line up in one column down
- * the panel when they are present.
+ * the panel, under the section headers' own actions, when they are present.
  *
- * A SECOND button grows the gutter by one more slot (+ the gap), and the flex-1
- * content shrinks by exactly that, so a two-button row's input is a touch
- * narrower, and every two-button row matches every other because the gutter
- * buttons are all one footprint (`size-5`).
+ * A SECOND button grows the gutter by one more slot, and the flex-1 content
+ * shrinks by exactly that, so every two-button row matches every other: the
+ * gutter buttons are all one footprint (`--panel-gutter`).
  * - **With button(s)** → a flex row `[content flex-1][gutter]`.
  * - **Without** → the content spans the full row and no empty gutter is added.
  */
@@ -37,12 +37,10 @@ export function PropertiesField({
     return <div className={className}>{children}</div>;
   }
   return (
-    <div className={`flex items-center gap-1.5 ${className ?? ''}`}>
+    <div className={cn('flex items-center gap-1', className)}>
       <div className='min-w-0 flex-1'>{children}</div>
-      {/* `[&>button]:size-5` normalises every gutter button to one footprint, so
-          "two buttons" is the same width in every section (fill = corner). */}
       <div
-        className='flex shrink-0 items-center justify-end gap-0.5 [&>button]:size-5'
+        className={PROPERTIES_GUTTER_CLASS}
         style={{ minWidth: 'var(--panel-gutter)' }}
       >
         {gutter}
@@ -50,3 +48,13 @@ export function PropertiesField({
     </div>
   );
 }
+
+/** Every gutter button: one footprint, one icon size, one strength. */
+const GUTTER_BUTTON_CLASS =
+  '[&>button]:size-[var(--panel-gutter)] [&>button]:text-foreground-secondary [&>button>svg]:size-3.5 [&>fieldset>button]:size-[var(--panel-gutter)] [&>fieldset>button]:text-foreground-secondary [&>fieldset>button>svg]:size-3.5';
+
+/**
+ * The gutter column. It runs 4px into the panel's side padding, so a button's
+ * icon, not its hover tile, ends on the line the fields end on.
+ */
+const PROPERTIES_GUTTER_CLASS = `-mr-1 flex shrink-0 items-center justify-end ${GUTTER_BUTTON_CLASS}`;

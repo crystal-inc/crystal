@@ -9,7 +9,7 @@ export const COMMENT_CARD_CLASS =
   'dashboard-surface pointer-events-auto absolute rounded-[12px]';
 export const COMMENT_CARD_STYLE: CSSProperties = {
   background: 'var(--dashboard-raised)',
-  boxShadow: 'var(--dashboard-shadow-raised)',
+  boxShadow: 'var(--floating-shadow)',
   color: 'var(--dashboard-text)',
 };
 

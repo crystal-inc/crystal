@@ -7,11 +7,9 @@ import {
 } from 'react';
 import { Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  DashboardDialog,
-  DASHBOARD_FIELD_CLASS,
-} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 
 const RESULTS_FADE_MASK = edgeFadeMask(
   'to bottom',
@@ -89,14 +87,14 @@ export function AgentCatalogDialog({
         <Search
           aria-hidden='true'
           size={16}
-          className='pointer-events-none absolute top-2.5 left-3 text-[var(--dashboard-text-tertiary)]'
+          className='pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--dashboard-text-tertiary)]'
         />
         <input
           type='search'
           ref={searchField}
           aria-label='Search agents'
           placeholder='Search agents'
-          className={cn(DASHBOARD_FIELD_CLASS, 'pl-9')}
+          className={cn(FORM_FIELD_CLASS, 'pl-9')}
           value={search}
           onChange={(event) => setSearch(event.currentTarget.value)}
         />

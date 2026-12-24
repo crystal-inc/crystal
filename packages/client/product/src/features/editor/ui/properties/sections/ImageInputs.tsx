@@ -59,7 +59,7 @@ export function ImageInputs({
 
   return (
     <Properties.Section label='Image'>
-      <Properties.Stack gap='2'>
+      <Properties.Stack>
         <div className='flex flex-col gap-2'>
           <button
             type='button'

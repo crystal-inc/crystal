@@ -123,7 +123,7 @@ export function ComponentPreview({
                           </span>
                         ),
                       }))}
-                      className='h-[30px] min-w-0 flex-1 rounded-[8px] p-0.5 [--panel-input-bg:var(--app-shell-bg)] [&>button]:h-full [&>button]:rounded-[6px] [&>button]:px-1 [&>button]:text-[12px] [&>button]:font-normal [&>button]:transition-none [&>button]:text-[var(--editor-list-text)] [&>button[aria-pressed=true]]:bg-[var(--app-split-tray-bg)] [&>button[aria-pressed=true]]:font-medium [&>button[aria-pressed=true]]:text-[var(--editor-list-emphasis)] [&>button[aria-pressed=true]]:[box-shadow:var(--app-split-pane-shadow)]'
+                      className='h-[30px] min-w-0 flex-1 rounded-[8px] p-0.5 bg-[var(--app-shell-bg)] shadow-none [&>button]:h-full [&>button]:rounded-[6px] [&>button]:px-1 [&>button]:text-[12px] [&>button]:font-normal [&>button]:transition-none [&>button]:text-[var(--editor-list-text)] [&>button[aria-pressed=true]]:bg-[var(--app-split-tray-bg)] [&>button[aria-pressed=true]]:font-medium [&>button[aria-pressed=true]]:text-[var(--editor-list-emphasis)] [&>button[aria-pressed=true]]:[box-shadow:var(--app-split-pane-shadow)]'
                     />
                   ) : (
                     <Select
@@ -131,7 +131,6 @@ export function ComponentPreview({
                       aria-label={name}
                       options={options}
                       onChange={onChange}
-                      menuZIndex={60}
                       className='min-w-0 flex-1'
                     />
                   )}

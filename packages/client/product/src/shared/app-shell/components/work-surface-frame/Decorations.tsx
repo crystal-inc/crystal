@@ -6,14 +6,17 @@ import {
 } from './styles';
 
 interface WorkSurfaceDecorationsProps {
-  /** The frame's outer corner radius; see `AppShellWorkSurfaceFrame`. */
-  cornerRadius: number;
   leftInset: number;
   topInset: number;
 }
 
+const SHELL_COLOR = 'var(--app-shell-bg)';
+
+/**
+ * The shell painted over the full-window canvas around the frame: the gutters
+ * at its sides and below it, and what its rounded corners leave of them.
+ */
 export function WorkSurfaceDecorations({
-  cornerRadius,
   leftInset,
   topInset,
 }: WorkSurfaceDecorationsProps) {
@@ -29,7 +32,7 @@ export function WorkSurfaceDecorations({
             bottom: 0,
             left: 0,
             width: leftInset,
-            backgroundColor: 'var(--app-shell-bg)',
+            backgroundColor: SHELL_COLOR,
           }}
         />
       ) : null}
@@ -42,7 +45,7 @@ export function WorkSurfaceDecorations({
           right: 0,
           bottom: 0,
           width: WORK_SURFACE_GUTTER,
-          backgroundColor: 'var(--app-shell-bg)',
+          backgroundColor: SHELL_COLOR,
         }}
       />
       <div
@@ -50,52 +53,51 @@ export function WorkSurfaceDecorations({
         data-work-surface-decoration='gutter-bottom'
         style={{
           ...decorationStyle,
+          left: 0,
           right: 0,
           bottom: 0,
-          left: 0,
           height: WORK_SURFACE_GUTTER,
-          backgroundColor: 'var(--app-shell-bg)',
+          backgroundColor: SHELL_COLOR,
         }}
       />
-
       <div
         aria-hidden='true'
         data-work-surface-decoration='corner-top-left'
         style={{
-          ...cornerMaskStyle(cornerRadius),
+          ...cornerMaskStyle,
           top: topInset,
           left: leftInset,
-          backgroundImage: inverseCornerGradient('bottom right', cornerRadius),
+          backgroundImage: inverseCornerGradient('bottom right'),
         }}
       />
       <div
         aria-hidden='true'
         data-work-surface-decoration='corner-top-right'
         style={{
-          ...cornerMaskStyle(cornerRadius),
+          ...cornerMaskStyle,
           top: topInset,
           right: WORK_SURFACE_GUTTER,
-          backgroundImage: inverseCornerGradient('bottom left', cornerRadius),
+          backgroundImage: inverseCornerGradient('bottom left'),
         }}
       />
       <div
         aria-hidden='true'
         data-work-surface-decoration='corner-bottom-left'
         style={{
-          ...cornerMaskStyle(cornerRadius),
+          ...cornerMaskStyle,
           bottom: WORK_SURFACE_GUTTER,
           left: leftInset,
-          backgroundImage: inverseCornerGradient('top right', cornerRadius),
+          backgroundImage: inverseCornerGradient('top right'),
         }}
       />
       <div
         aria-hidden='true'
         data-work-surface-decoration='corner-bottom-right'
         style={{
-          ...cornerMaskStyle(cornerRadius),
-          right: WORK_SURFACE_GUTTER,
+          ...cornerMaskStyle,
           bottom: WORK_SURFACE_GUTTER,
-          backgroundImage: inverseCornerGradient('top left', cornerRadius),
+          right: WORK_SURFACE_GUTTER,
+          backgroundImage: inverseCornerGradient('top left'),
         }}
       />
     </>

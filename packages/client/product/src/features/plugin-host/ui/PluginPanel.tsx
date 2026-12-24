@@ -9,6 +9,7 @@ import {
 } from './context/PluginPanelContext';
 import { PluginIframe } from './PluginIframe';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 
 function InstallConfirmation() {
   const { state, actions } = usePluginPanel();
@@ -201,7 +202,7 @@ function PluginPanelRoot() {
             placeholder='https://…'
             aria-label='Plugin HTTPS URL'
             disabled={state.pendingInstall !== null}
-            className='h-7 min-w-0 flex-1 rounded-md border border-border bg-[var(--panel-input-bg)] px-2 text-label text-foreground'
+            className={`${FORM_FIELD_CLASS} flex-1`}
           />
           <Button
             variant='default'

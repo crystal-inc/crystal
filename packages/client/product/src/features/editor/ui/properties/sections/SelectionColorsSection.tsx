@@ -1,22 +1,16 @@
-import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useMemo, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { generateId } from '@repo/shared';
-import {
-  ColorSwatch,
-  effectiveSolidOpacity,
-  normalizeSolidOpacity,
-} from '@repo/ui-kit/color';
+import { effectiveSolidOpacity } from '@repo/ui-kit/color';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { rgbaToHex } from '@repo/paint';
 import {
   selectionColorOccurrenceMatches,
   type SelectionColor,
 } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
+import { editOfSelectionColor } from '@/features/editor/core/operations/selection-colors/editOfSelectionColor';
 import { useSelectionColors } from '../hooks/useSelectionColors';
 import { Properties } from '../index';
-import { PropertyInput } from '../inputs';
 import {
   EditorColorPickerPopover,
   FULL_PAINT_PICKER,
@@ -28,7 +22,13 @@ import {
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { selectionColorStopId } from '@/features/editor/core/operations/selection-colors/selectionColorStopId';
+import { SelectionColorField } from './SelectionColorField';
 import { SelectionColorRows } from './SelectionColorRows';
+
+/** How many colors a selection shows before the reader asks for the rest. */
+const FOLDED_COLORS = 6;
+/** As many as would stand in the place of the line that hides them. */
+const COLORS_PER_ROW = 2;
 
 interface OpenColor {
   readonly entry: SelectionColor;
@@ -69,6 +69,7 @@ function SelectionColorsContent({
   binding: ReturnType<typeof useSelectionColors>;
 }) {
   const [open, setOpen] = useState<OpenColor | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const nextKey = useRef(0);
   const rows = useRef<HTMLDivElement>(null);
   const interactionBase = useRef<{
@@ -120,14 +121,17 @@ function SelectionColorsContent({
           opacity: open.opacity,
         })
     : binding.colors;
+  const foldable = colors.length > FOLDED_COLORS + COLORS_PER_ROW;
+  const shownColors =
+    foldable && !showAll ? colors.slice(0, FOLDED_COLORS) : colors;
   return (
     <Properties.Section label='Selection colors'>
       <div ref={rows} aria-busy={binding.pending}>
         <SelectionColorRows
-          colors={colors}
+          colors={shownColors}
           pinnedIndex={
             open
-              ? Math.max(0, Math.min(open.rowIndex, colors.length - 1))
+              ? Math.max(0, Math.min(open.rowIndex, shownColors.length - 1))
               : null
           }
         >
@@ -139,99 +143,43 @@ function SelectionColorsContent({
                 ? rgbaToHex(entry.paint.color).slice(1).toUpperCase()
                 : 'Gradient');
             const opacity =
-              entry.paint.type === 'solid' && entry.boundPath === null
+              entry.paint.type === 'solid'
                 ? effectiveSolidOpacity(entry.paint.color, entry.opacity)
                 : entry.opacity;
-            const changeOpacity = (value: number) => {
-              if (!canEdit) return;
-              if (entry.paint.type !== 'solid' || entry.boundPath !== null)
-                binding.change(entry, entry.paint, value / 100);
-              else {
-                const normalized = normalizeSolidOpacity(
-                  entry.paint.color,
-                  value / 100,
-                );
-                binding.change(
-                  entry,
-                  { ...entry.paint, color: normalized.color },
-                  normalized.opacity,
-                );
-              }
-            };
             return (
-              <Properties.Field key={entry.key}>
-                <div
-                  role='group'
-                  aria-label={`Selection color ${index + 1}`}
-                  aria-disabled={!canEdit || undefined}
-                  className='grid min-w-0 grid-cols-[minmax(0,1fr)_64px]'
-                >
-                  <InputRow className='min-w-0 mr-2'>
-                    <span
-                      className='inline-flex'
-                      data-selection-color-picker-trigger
-                    >
-                      <ColorSwatch
-                        paint={entry.paint}
-                        size={18}
-                        appearance='flat'
-                        ariaLabel={`Edit selection color ${label}`}
-                        onClick={(event) => {
-                          if (event.currentTarget instanceof HTMLElement)
-                            show(
-                              entry,
-                              event.currentTarget,
-                              entry.boundPath ? 'tokens' : 'paint',
-                            );
-                        }}
-                      />
-                    </span>
-                    <OverflowFadeText
-                      title={entry.boundPath ?? label}
-                      className='flex-1 text-control text-foreground-secondary'
-                    >
-                      {label}
-                    </OverflowFadeText>
-                    {entry.paint.type === 'solid' &&
-                      entry.occurrences.length > 0 && (
-                        <button
-                          type='button'
-                          className='flex size-5 shrink-0 items-center justify-center text-foreground-muted hover:text-foreground'
-                          aria-label={`Apply token to selection color ${label}`}
-                          data-selection-color-picker-trigger
-                          onClick={(event) =>
-                            show(entry, event.currentTarget, 'tokens')
-                          }
-                        >
-                          <SelectPoint3d size={13} />
-                        </button>
-                      )}
-                  </InputRow>
-                  <div className='min-w-0 border-l border-[var(--panel-separator)] pl-2'>
-                    <PropertyInput
-                      value={Math.round(opacity * 100)}
-                      ariaLabel={`Selection color ${label} opacity`}
-                      labelTooltip='Opacity'
-                      suffix='%'
-                      min={0}
-                      max={100}
-                      onChange={changeOpacity}
-                      editBinding={{
-                        begin: () => {
-                          if (canEdit) binding.begin(entry);
-                        },
-                        write: changeOpacity,
-                        end: binding.end,
-                        cancel: binding.cancel,
-                      }}
-                    />
-                  </div>
-                </div>
-              </Properties.Field>
+              <SelectionColorField
+                key={entry.key}
+                index={index}
+                paint={entry.paint}
+                label={label}
+                bound={entry.boundPath !== null}
+                opacity={opacity}
+                disabled={!canEdit}
+                offersTokens={
+                  entry.boundPath === null &&
+                  entry.paint.type === 'solid' &&
+                  entry.occurrences.length > 0
+                }
+                onOpen={(anchor, tab) =>
+                  show(entry, anchor, entry.boundPath ? 'tokens' : tab)
+                }
+              />
             );
           }}
         </SelectionColorRows>
       </div>
+      {foldable && (
+        <button
+          type='button'
+          aria-expanded={showAll}
+          className='mt-2 flex h-6 items-center rounded-md text-control text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+          onClick={() => setShowAll(!showAll)}
+        >
+          {showAll
+            ? 'Show fewer'
+            : `Show ${colors.length - FOLDED_COLORS} more`}
+        </button>
+      )}
       {open && (
         <EditorColorPickerPopover
           key={open.key}
@@ -253,7 +201,12 @@ function SelectionColorsContent({
                 : null;
             return !trigger || !rows.current?.contains(trigger);
           }}
-          onChange={(paint, opacity) => {
+          onChange={(picked, pickedOpacity) => {
+            const { paint, opacity } = editOfSelectionColor(
+              open.entry,
+              picked,
+              pickedOpacity,
+            );
             if (paint.type === 'image' || paint.type === 'program') return;
             setOpen((current) =>
               current ? { ...current, paint, opacity } : null,

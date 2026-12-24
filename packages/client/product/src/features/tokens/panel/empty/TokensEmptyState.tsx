@@ -45,18 +45,16 @@ export function TokensEmptyState({
   return (
     <section
       aria-label='Get started with tokens'
-      className='flex flex-col gap-4 px-[18px] pt-1'
+      className='flex flex-col gap-4'
     >
-      <div className='flex max-w-[340px] flex-col gap-1.5'>
-        <h3 className='text-title font-medium text-foreground'>
-          No tokens yet
-        </h3>
+      <div className='flex max-w-[340px] flex-col gap-1'>
+        <h3 className='text-body font-medium text-foreground'>No tokens yet</h3>
         <p className='text-label leading-5 text-app-label-muted'>
           Tokens are named values (colours, spacing, typography) that you reuse
           across the design and change in one place.
         </p>
       </div>
-      <div className='flex flex-wrap items-center gap-2 pt-1'>
+      <div className='flex flex-wrap gap-2 [&>button]:grow'>
         <button
           type='button'
           className={WORK_SURFACE_PRIMARY_ACTION_CLASS}

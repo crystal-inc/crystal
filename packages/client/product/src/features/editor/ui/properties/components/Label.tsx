@@ -14,7 +14,7 @@ export function PropertiesLabel({
   htmlFor,
   ...ariaAttributes
 }: PropertiesLabelProps) {
-  const classes = cn('text-property-label text-app-label-muted', className);
+  const classes = cn('text-control text-app-label-muted', className);
   return htmlFor ? (
     <label className={classes} htmlFor={htmlFor} {...ariaAttributes}>
       {children}

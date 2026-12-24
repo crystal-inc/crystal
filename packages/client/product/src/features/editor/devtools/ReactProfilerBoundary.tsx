@@ -19,8 +19,7 @@ export type ReactProfilerBoundaryId =
   | 'inspector-appearance'
   | 'canvas'
   | 'toolbar'
-  | 'toolbar-tools'
-  | 'toolbar-actions';
+  | 'toolbar-tools';
 
 interface ReactProfilerBoundaryProps {
   id: ReactProfilerBoundaryId;

@@ -20,18 +20,22 @@ function setup() {
     shiftKey: false,
     preventDefault: vi.fn(),
   });
-  const navigation = { openExternal: vi.fn(async () => undefined) };
+  const navigation = {
+    openExternal: vi.fn(async () => undefined),
+    openInApp: vi.fn(() => true),
+  };
   return { anchor, event, navigation };
 }
 
-it('opens every web link in the system browser, whatever its target or modifier', async () => {
+it('opens a web link inside the app, and outside it with Cmd or Ctrl held', async () => {
   const { anchor, event, navigation } = setup();
   const click = event();
   await navigateEditorLink(click, navigation);
   expect(click.preventDefault).toHaveBeenCalledOnce();
-  expect(navigation.openExternal).toHaveBeenLastCalledWith(
+  expect(navigation.openInApp).toHaveBeenCalledExactlyOnceWith(
     'https://example.com/preview',
   );
+  expect(navigation.openExternal).not.toHaveBeenCalled();
 
   anchor.removeAttribute('target');
   for (const [modifier, url] of [
@@ -44,7 +48,22 @@ it('opens every web link in the system browser, whatever its target or modifier'
     expect(modifiedClick.preventDefault, modifier).toHaveBeenCalledOnce();
     expect(navigation.openExternal, modifier).toHaveBeenLastCalledWith(url);
   }
-  expect(navigation.openExternal).toHaveBeenCalledTimes(3);
+  expect(navigation.openInApp).toHaveBeenCalledOnce();
+});
+
+it('opens a link outside where the app shows no page, or a modal would cover it', async () => {
+  const { anchor, event, navigation } = setup();
+  navigation.openInApp.mockReturnValueOnce(false);
+  await navigateEditorLink(event(), navigation);
+  expect(navigation.openExternal).toHaveBeenCalledOnce();
+
+  const modal = document.createElement('div');
+  modal.setAttribute('aria-modal', 'true');
+  document.body.append(modal);
+  modal.append(anchor);
+  await navigateEditorLink(event(), navigation);
+  expect(navigation.openExternal).toHaveBeenCalledTimes(2);
+  expect(navigation.openInApp).toHaveBeenCalledOnce();
 });
 
 it('leaves internal routes, non-web destinations, downloads and handled clicks alone', async () => {
@@ -73,11 +92,12 @@ it('leaves internal routes, non-web destinations, downloads and handled clicks a
   await navigateEditorLink(handledClick, navigation);
   expect(handledClick.preventDefault).not.toHaveBeenCalled();
   expect(navigation.openExternal).not.toHaveBeenCalled();
+  expect(navigation.openInApp).not.toHaveBeenCalled();
 });
 
 it('reports a failed system browser opening', async () => {
   const { event, navigation } = setup();
-  const click = event();
+  const click = { ...event(), metaKey: true };
   navigation.openExternal.mockRejectedValueOnce(new Error('unavailable'));
   await expect(navigateEditorLink(click, navigation)).rejects.toThrow(
     'unavailable',

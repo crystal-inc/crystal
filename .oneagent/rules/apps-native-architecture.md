@@ -58,9 +58,13 @@ Workspace previews are the exception that proves where the rule stops. The owner
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives (`Msg::ExportRegion` exists for exactly that), not to leave the application without previews.
 
+## Browser tabs
+
+On macOS the editor can show live pages beside a design. `src-tauri/src/browser/view.rs` owns one `WKWebView` per tab, laid over the editor's own webview, with no app IPC, app schemes or injected scripts. `src/host/browserSession.ts` drives it through the `browser_*` commands, which only the app's main webview may call (`permissions/native-product.toml`), and mirrors its state from a channel. The product says where the page sits, which of the container's rounded corners it reaches (`BrowserViewFrame`) and which parts of the editor's UI lie over it (`BrowserViewOcclusion`), so menus and dialogs stay above the page. A session ends with its tab, and a reload of the editor closes every page.
+
 ## Page capture
 
-Web links open in the system browser; the app has no browser view of its own. On macOS, `src-tauri/src/browser/` owns a hidden capture profile (`profile.rs`, no app IPC) and the capture sessions that load a page for the agent's `browser` tool and **Import from web**.
+On macOS, `src-tauri/src/browser/` also owns a hidden capture profile (`profile.rs`, no app IPC) and the capture sessions that load a page for the agent's `browser` tool and **Import from web**.
 
 Page capture runs the same `capturePage` pipeline as the server's **Import from web** (`@repo/web-capture`), through `@repo/web-capture/hosts/webview` (`createWebViewCaptureHost`, given this app's Tauri `invoke`) over one hidden capture session:
 

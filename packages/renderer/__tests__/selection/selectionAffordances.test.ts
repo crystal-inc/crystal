@@ -140,6 +140,7 @@ describe('resolveSelectionAffordances', () => {
 
     const drawing = collectSelectionChrome({
       viewportScale: 1,
+      selectionColor: 0x1336c4ff,
       selectedIds,
       dropTargetFrameId: null,
       graph,
@@ -195,6 +196,7 @@ describe('resolveSelectionAffordances', () => {
 
     const drawing = collectSelectionChrome({
       viewportScale: 1,
+      selectionColor: 0x1336c4ff,
       selectedIds,
       dropTargetFrameId: null,
       graph,
@@ -265,6 +267,7 @@ describe('resolveSelectionAffordances', () => {
 
     const drawing = collectSelectionChrome({
       viewportScale: 1,
+      selectionColor: 0x1336c4ff,
       selectedIds,
       dropTargetFrameId: null,
       graph,
@@ -331,6 +334,7 @@ describe('resolveSelectionAffordances', () => {
 
       const drawing = collectSelectionChrome({
         viewportScale: 1,
+        selectionColor: 0x1336c4ff,
         selectedIds,
         dropTargetFrameId: null,
         graph,

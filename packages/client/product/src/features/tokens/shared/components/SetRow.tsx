@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { FILE_PANEL_TEXT_CLASS } from '@/shared/app-shell/filePanelRows';
 import { FolderRenameInput } from './FolderRenameInput';
 import { SetRowControlView, type SetRowControl } from './SetRowControl';
 import {
@@ -96,14 +97,21 @@ export function SetRow({
       // single voice.
       className={cn(
         'flex min-w-0 flex-1 cursor-pointer items-center gap-2 pr-3 text-left transition-colors',
-        appearance === 'tile'
-          ? 'h-[30px] rounded-md text-label font-medium'
-          : 'py-1.5 text-section-label',
-        selected ? 'text-foreground' : 'text-app-menu hover:text-foreground',
+        appearance === 'panel'
+          ? [
+              'h-[30px] rounded-[8px] hover:text-[var(--editor-list-emphasis)]',
+              FILE_PANEL_TEXT_CLASS,
+            ]
+          : [
+              'py-1.5 text-section-label',
+              selected
+                ? 'text-foreground'
+                : 'text-app-menu hover:text-foreground',
+            ],
       )}
       onClick={onClick}
     >
-      {draggable && appearance !== 'tile' && (
+      {draggable && appearance !== 'panel' && (
         <span
           className='shrink-0 opacity-0 group-hover:opacity-60 text-[var(--foreground-muted)] -ml-1'
           aria-hidden
@@ -137,18 +145,20 @@ export function SetRow({
     // whether or not it happens to be the one selected.
     <div
       className={cn(
-        'group relative flex w-full items-center rounded-md transition-colors',
-        appearance === 'tile'
-          ? 'bg-app-tile hover:bg-app-control-hover'
-          : selected
-            ? 'bg-app-menu-selected'
-            : 'hover:bg-app-control-hover',
-        dimmed && 'opacity-60',
+        'group relative flex w-full items-center transition-colors',
+        // In the panel an off set still opens, so only its status says it is off.
+        appearance === 'panel'
+          ? 'rounded-[8px] hover:bg-[var(--editor-list-hover)]'
+          : [
+              'rounded-md',
+              selected ? 'bg-app-menu-selected' : 'hover:bg-app-control-hover',
+              dimmed && 'opacity-60',
+            ],
       )}
     >
       {menu ? menu(nameButton) : nameButton}
       {control && (
-        <div className={cn('shrink-0', appearance !== 'tile' && 'pr-2')}>
+        <div className={cn('shrink-0', appearance !== 'panel' && 'pr-2')}>
           <SetRowControlView
             control={control}
             setName={name}

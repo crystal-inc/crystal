@@ -9,9 +9,15 @@ import {
   type ReactNode,
   type ReactElement,
 } from 'react';
-import { OverlayPortal, Tooltip, useOverlay } from '@repo/ui-kit/overlays';
+import {
+  capHeightOnly,
+  MENU_LAYER_CLASS_NAME,
+  MenuCard,
+  OverlayPortal,
+  Tooltip,
+  useOverlay,
+} from '@repo/ui-kit/overlays';
 import { ChevronDown } from '@repo/ui-kit/icons';
-import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { formatShortcutKeys } from '@/shared/utils/keyboard';
 import { useToolbarContext } from '../context/ToolbarContext';
@@ -19,8 +25,7 @@ import { useLongPress } from '../hooks/useLongPress';
 import { SelectionBubble } from './SelectionBubble';
 import {
   TOOLBAR_MENU_GAP,
-  TOOLBAR_SURFACE_PADDING_CLASS_NAME,
-  TOOLBAR_SURFACE_RADIUS,
+  TOOLBAR_SELECTED_INK_CLASS_NAME,
   TOOLBAR_SURFACE_VERTICAL_INSET,
   toolbarControlGeometryClassName,
 } from '../metrics';
@@ -152,6 +157,7 @@ function ToolbarMenuRoot({
     placement: overlayPlacement,
     role: 'menu',
     gap: overlayGap,
+    applySize: capHeightOnly,
   });
 
   const handleClick = () => {
@@ -183,7 +189,7 @@ function ToolbarMenuRoot({
         toolbarControlGeometryClassName(isCompact, isUnifiedHorizontal),
         active
           ? isUnifiedHorizontal
-            ? 'text-white'
+            ? TOOLBAR_SELECTED_INK_CLASS_NAME
             : 'text-primary [&_svg]:fill-current'
           : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
         className,
@@ -200,20 +206,20 @@ function ToolbarMenuRoot({
       aria-expanded={open}
       onClick={handleChevronClick}
       className={cn(
-        'flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300',
+        'flex items-center justify-center -ml-1 cursor-pointer transition-[width,height,color] duration-300',
         isCompact
-          ? 'h-5 w-3.5'
+          ? 'mr-0.5 h-5 w-3.5'
           : isUnifiedHorizontal
-            ? 'h-10 w-[18px]'
-            : 'h-8 w-3.5',
+            ? 'h-9 w-[22px] pr-2'
+            : 'mr-0.5 h-8 w-3.5',
         active
           ? isUnifiedHorizontal
-            ? 'text-white'
+            ? TOOLBAR_SELECTED_INK_CLASS_NAME
             : 'text-primary/60'
           : 'text-foreground-muted hover:text-foreground',
       )}
     >
-      <ChevronDown size={isCompact ? 9 : 10} />
+      <ChevronDown size={isCompact ? 9 : isUnifiedHorizontal ? 12 : 10} />
     </button>
   );
 
@@ -254,33 +260,21 @@ function ToolbarMenuRoot({
         )}
       </div>
 
-      {/* Dropdown: portaled to body and rendered on the shared opaque app surface. */}
+      {/* Dropdown: portaled to body, on the card every menu has. */}
       {open && (
         <OverlayPortal nodeId={nodeId}>
           <div
             ref={setFloating}
-            className='z-50 outline-none'
-            style={{
-              ...floatingStyles,
-              borderRadius: TOOLBAR_SURFACE_RADIUS,
-              boxShadow: 'var(--floating-shadow)',
-            }}
+            className={MENU_LAYER_CLASS_NAME}
+            style={floatingStyles}
             {...getFloatingProps()}
             aria-label={label ? `${label} options` : undefined}
             data-toolbar-menu-align={overlayAlignment}
             data-toolbar-menu-gap={overlayGap}
           >
-            <FloatingContainer
-              elevated={false}
-              radius={TOOLBAR_SURFACE_RADIUS}
-              data-toolbar-menu-surface
-              className={cn(
-                'flex min-w-40 flex-col gap-0.5',
-                TOOLBAR_SURFACE_PADDING_CLASS_NAME,
-              )}
-            >
+            <MenuCard data-toolbar-menu-surface className='min-w-40'>
               <MenuContext value={{ closeMenu }}>{items}</MenuContext>
-            </FloatingContainer>
+            </MenuCard>
           </div>
         </OverlayPortal>
       )}

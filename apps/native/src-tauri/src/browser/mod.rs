@@ -1,8 +1,12 @@
-//! Trusted editor control plane for hidden page captures, host lookups and the
-//! system browsers. Capture sessions are plain WebKit views with no Tauri runtime.
+//! Trusted editor control plane for the browser beside a page, hidden page
+//! captures, host lookups and the system browsers. Guests and capture sessions
+//! are plain WebKit views with no Tauri runtime.
 pub mod external_apps;
 mod types;
-pub use types::DocumentRect;
+use tauri::ipc::Channel;
+pub use types::{
+    BrowserEvent, BrowserOcclusion, BrowserOcclusionKind, BrowserRect, BrowserState, DocumentRect,
+};
 
 #[cfg(target_os = "macos")]
 mod asset_fetch;
@@ -14,6 +18,8 @@ mod capture_session;
 mod host_lookup;
 #[cfg(target_os = "macos")]
 mod profile;
+#[cfg(target_os = "macos")]
+mod view;
 
 /// Command caller identity AND document origin are required. A label alone is
 /// not authorization if the main document were ever navigated away from Crystal.
@@ -40,6 +46,96 @@ async fn on_main<T: Send + 'static>(
         .await
         .map_err(|_| "Browser main-thread operation was cancelled".to_string())?
 }
+
+#[tauri::command]
+pub async fn browser_create(
+    webview: tauri::Webview,
+    id: String,
+    initial_url: Option<String>,
+    on_event: Channel<BrowserEvent>,
+) -> Result<(), String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let app = webview.app_handle().clone();
+        let owner = app.clone();
+        return on_main(&app, move || {
+            view::create(&owner, id, initial_url, on_event)
+        })
+        .await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, initial_url, on_event);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
+#[tauri::command]
+pub async fn browser_update_view(
+    webview: tauri::Webview,
+    id: String,
+    rect: BrowserRect,
+    visible: bool,
+    occlusions: Vec<BrowserOcclusion>,
+) -> Result<(), String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        return on_main(webview.app_handle(), move || {
+            view::update_view(&id, rect, visible, &occlusions)
+        })
+        .await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, rect, visible, occlusions);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
+#[tauri::command]
+pub async fn browser_navigate(
+    webview: tauri::Webview,
+    id: String,
+    url: String,
+) -> Result<(), String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        return on_main(webview.app_handle(), move || view::navigate(&id, &url)).await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, url);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
+macro_rules! browser_action {
+    ($name:ident, $action:literal) => {
+        #[tauri::command]
+        pub async fn $name(webview: tauri::Webview, id: String) -> Result<(), String> {
+            trusted_caller(&webview)?;
+            #[cfg(target_os = "macos")]
+            {
+                use tauri::Manager;
+                return on_main(webview.app_handle(), move || view::action(&id, $action)).await;
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = id;
+                Err("Embedded browsing is available on macOS".into())
+            }
+        }
+    };
+}
+browser_action!(browser_back, "back");
+browser_action!(browser_forward, "forward");
+browser_action!(browser_reload, "reload");
+browser_action!(browser_stop, "stop");
+browser_action!(browser_focus, "focus");
+browser_action!(browser_close, "close");
 
 /// Whether `url`'s host name resolves on this device (`host_lookup.rs`):
 /// `"resolves"`, `"unresolvable"` (the resolver says the name does not exist)
@@ -210,11 +306,25 @@ async fn session_call(
         .unwrap_or_else(|_| Err("capture-session-closed".into()))
 }
 
+/// The editor's document started loading: the one that opened these pages, and
+/// could place or close them, is gone.
+pub fn on_page_load(webview: &tauri::Webview, event: tauri::webview::PageLoadEvent) {
+    if webview.label() != "main" || !matches!(event, tauri::webview::PageLoadEvent::Started) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let _ = webview.app_handle().run_on_main_thread(view::shutdown);
+    }
+}
+
 pub fn shutdown(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     {
         let _ = app.run_on_main_thread(|| {
             capture_session::shutdown();
+            view::shutdown();
             profile::shutdown();
         });
     }

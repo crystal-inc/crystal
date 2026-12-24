@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { useState } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
@@ -88,7 +89,7 @@ export function EffectRow({
 
   return (
     <div role='group' aria-label={`Effect ${position}`}>
-      <Properties.Stack gap='1.5'>
+      <Properties.Stack>
         <Properties.Field
           gutter={
             <>
@@ -115,7 +116,7 @@ export function EffectRow({
             </>
           }
         >
-          <div className='flex min-w-0 items-center gap-1.5'>
+          <div className='flex min-w-0 items-center gap-2'>
             <Tooltip label='Effect settings' size='compact'>
               <button
                 type='button'
@@ -124,12 +125,9 @@ export function EffectRow({
                 value={EFFECT_PRESENTATION[effect.type].label}
                 onClick={() => setExpanded((value) => !value)}
                 className={cn(
-                  'flex size-control shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:text-foreground',
-                  expanded && PANEL_TOGGLE_ACTIVE_CLASS,
+                  'flex size-control shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-secondary transition-colors hover:text-foreground',
+                  expanded ? PANEL_TOGGLE_ACTIVE_CLASS : FIELD_SURFACE_CLASS,
                 )}
-                style={
-                  expanded ? undefined : { background: 'var(--panel-input-bg)' }
-                }
               >
                 <SlidersHorizontal size={14} />
               </button>

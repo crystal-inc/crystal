@@ -1,4 +1,12 @@
-import { Plus, Search } from '@repo/ui-kit/icons';
+import { Plus } from '@repo/ui-kit/icons';
+import {
+  MENU_LABEL_CLASS_NAME,
+  MENU_NOTE_CLASS_NAME,
+  MENU_SEPARATOR_CLASS_NAME,
+  MenuRow,
+  MenuSearch,
+} from '@repo/ui-kit/overlays';
+import { cn } from '@repo/ui-kit/utils/cn';
 import type { SceneTarget } from '@repo/engine/scene';
 import type { TokenType } from '@repo/engine/tokens';
 import type { PickerAccepts } from '../domain/pickerGroups';
@@ -21,9 +29,6 @@ export interface TokenPickerBodyProps {
   readonly onCreateFromValue?: () => void;
 }
 
-const ACTION =
-  'flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-label text-foreground-secondary outline-none hover:bg-[var(--panel-input-bg)] hover:text-foreground focus-visible:bg-[var(--panel-input-bg)]';
-
 /**
  * The picker's contents without its surface, so the floating picker and the
  * colour picker's Tokens tab are one list (spec §5.4).
@@ -42,37 +47,23 @@ export function TokenPickerBody({
   );
   return (
     <div className='flex flex-col'>
-      <div className='flex h-7 items-center gap-1.5 rounded-md bg-[var(--panel-input-bg)] px-2'>
-        <Search
-          aria-hidden='true'
-          size={12}
-          strokeWidth={1.5}
-          className='shrink-0 text-app-label-muted'
-        />
-        <input
-          type='search'
-          aria-label='Search tokens'
-          autoComplete='off'
-          autoFocus
-          placeholder='Search tokens'
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className='min-w-0 flex-1 bg-transparent text-label text-foreground outline-none placeholder:text-app-label-muted'
-        />
-      </div>
+      <MenuSearch
+        type='search'
+        aria-label='Search tokens'
+        autoFocus
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
 
       <div className='mt-1 max-h-[240px] overflow-y-auto'>
         {groups.length === 0 ? (
-          <p className='px-2 py-3 text-center text-caption text-app-label-muted'>
+          <p className={cn(MENU_NOTE_CLASS_NAME, 'py-3 text-center')}>
             No matching tokens
           </p>
         ) : (
           groups.map((group) => (
             <div key={group.setId} role='group' aria-label={group.setName}>
-              <div
-                aria-hidden='true'
-                className='px-2 pb-0.5 pt-1.5 text-caption text-app-label-muted'
-              >
+              <div aria-hidden='true' className={MENU_LABEL_CLASS_NAME}>
                 {group.setName}
               </div>
               {group.tokens.map(({ path, token }) => (
@@ -91,23 +82,20 @@ export function TokenPickerBody({
       </div>
 
       {currentPath !== null || onCreateFromValue ? (
-        <div className='mt-1 border-t-[0.5px] border-[var(--panel-separator)] pt-1'>
+        <>
+          <div aria-hidden='true' className={MENU_SEPARATOR_CLASS_NAME} />
           {currentPath !== null ? (
-            <button type='button' className={ACTION} onClick={onDetach}>
-              Detach
-            </button>
+            <MenuRow onClick={onDetach}>Detach</MenuRow>
           ) : null}
           {onCreateFromValue ? (
-            <button
-              type='button'
-              className={ACTION}
+            <MenuRow
+              icon={<Plus strokeWidth={1.5} />}
               onClick={onCreateFromValue}
             >
-              <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
               Create token from this value
-            </button>
+            </MenuRow>
           ) : null}
-        </div>
+        </>
       ) : null}
     </div>
   );

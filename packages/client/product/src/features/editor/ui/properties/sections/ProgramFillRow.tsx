@@ -6,6 +6,7 @@ import type {
 } from '@/features/editor/core/utils/programInputsAcross';
 import { Eye, EyeOff, Minus } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { ROW_OPACITY_INPUT } from '../../values/color/ColorOpacityRow';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { ProgramInputs } from '../inputs/ProgramInputs';
@@ -84,7 +85,7 @@ export function ProgramFillRow({
               min={0}
               max={100}
               showUnboundTokenPicker={false}
-              className='w-[52px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
+              {...ROW_OPACITY_INPUT}
             />
           }
         />

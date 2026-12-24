@@ -15,7 +15,10 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ORPCError } from '@orpc/client';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
-import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
+import {
+  ImportFromWebButton,
+  type WebImportTriggerProps,
+} from '@/features/web-import/ui/ImportFromWebButton';
 import { sampleTree } from '@repo/workspace/web-import/testing';
 import * as platform from '@/platform';
 import {
@@ -75,6 +78,14 @@ function captureResult(
     warnings,
     metrics: { captureMs: 10, viewportWidth: 1440 },
   };
+}
+
+function Trigger(props: WebImportTriggerProps) {
+  return (
+    <button type='button' {...props}>
+      Import from website
+    </button>
+  );
 }
 
 async function openModal() {
@@ -152,7 +163,11 @@ describe('ImportFromWebButton', () => {
     );
     const onImported = vi.fn();
     renderButton(
-      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+      <ImportFromWebButton
+        onImported={onImported}
+        location={importLocation}
+        Trigger={Trigger}
+      />,
     );
     const user = await openModal();
     const dialog = screen.getByRole('dialog', { name: 'Import from website' });
@@ -218,7 +233,11 @@ describe('ImportFromWebButton', () => {
     });
     const onImported = vi.fn();
     renderButton(
-      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+      <ImportFromWebButton
+        onImported={onImported}
+        location={importLocation}
+        Trigger={Trigger}
+      />,
     );
     await typeAndImport('https://example.com');
 
@@ -238,7 +257,11 @@ describe('ImportFromWebButton', () => {
     renderWebLayers.mockRejectedValue(new ORPCError('UNSAFE_URL'));
     const onImported = vi.fn();
     renderButton(
-      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+      <ImportFromWebButton
+        onImported={onImported}
+        location={importLocation}
+        Trigger={Trigger}
+      />,
     );
     await typeAndImport('https://blocked.example');
 
@@ -257,7 +280,11 @@ it('V2 web import creates its file on the original scoped API before any capture
   );
   const calls = vi.fn();
   const view = renderButton(
-    <ImportFromWebButton location={importLocation} onImported={calls} />,
+    <ImportFromWebButton
+      location={importLocation}
+      onImported={calls}
+      Trigger={Trigger}
+    />,
     fixture.runtime,
   );
   try {

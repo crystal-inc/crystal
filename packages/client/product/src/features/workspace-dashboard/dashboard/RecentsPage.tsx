@@ -1,5 +1,5 @@
 import { useCatalogNavigation } from '@/features/workspace-catalog';
-import { useAllRecentWorkspaces } from './queries/useAllRecentWorkspaces';
+import { useAllRecentWorkspaces } from '../shared/useAllRecentWorkspaces';
 import { CollectionPage } from '../workspace-collection/collection-page';
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionEmpty } from '../workspace-collection/CollectionEmpty';

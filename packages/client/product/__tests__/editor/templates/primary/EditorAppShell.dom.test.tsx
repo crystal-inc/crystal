@@ -9,7 +9,8 @@ import {
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEditorChromeStore } from '@/features/editor/core/stores/editorChrome';
 import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import {
@@ -120,6 +121,11 @@ vi.mock('@/features/editor/core/hooks', () => ({
   }),
 }));
 
+// The header names what is selected; these tests open no real document.
+vi.mock('@/features/editor/core/hooks/useSelectionName', () => ({
+  useSelectionName: () => null,
+}));
+
 vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/navigation/RouterProvider')>()),
   useNavigation,
@@ -147,7 +153,7 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
 
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
-  TokensTitlebarActions: () => null,
+  TokensPanelActions: () => null,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
@@ -156,10 +162,6 @@ vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
 
 vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
   TopBarResources: () => null,
-}));
-
-vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
-  TopBarWorkspace: () => null,
 }));
 
 vi.mock('@/features/editor/core/hooks/useEditorLinkNavigation', () => ({
@@ -188,6 +190,10 @@ function PrimaryLayout({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+beforeEach(() => {
+  useEditorChromeStore.getState().update({ headerOpen: true });
+});
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -209,10 +215,9 @@ describe('primary editor AppShell composition', () => {
 
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    const loadingStatus = screen.getByRole('status', {
-      name: 'Opening file',
-    });
-    expect(loadingStatus.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('status', { name: 'Opening file' })).toBeTruthy();
+    const surface = screen.getByRole('region', { name: 'Opening file' });
+    expect(surface.getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByText('Loading...')).toBeNull();
   });
 
@@ -269,16 +274,6 @@ describe('primary editor AppShell composition', () => {
   it('routes workspace panel actions through the shared shell controller', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
-
-    for (const name of ['Tokens', 'Components']) {
-      const toggle = screen.getByRole('button', { name });
-      expect(toggle.classList.contains('hover:bg-app-control-hover')).toBe(
-        true,
-      );
-      expect(
-        toggle.classList.contains('aria-pressed:hover:bg-app-control-hover'),
-      ).toBe(true);
-    }
 
     const tokens = screen.getByRole('button', { name: 'Tokens' });
     expect(tokens.getAttribute('aria-pressed')).toBe('false');
@@ -346,14 +341,12 @@ describe('primary editor AppShell composition', () => {
       surface?.contains(screen.getByRole('region', { name: 'Layers' })),
     ).toBe(true);
 
-    const titlebar = within(main).getByRole('banner', {
-      name: 'Editor titlebar',
-    });
-    await user.click(within(titlebar).getByRole('button', { name: 'Tokens' }));
+    expect(surface?.querySelector('[data-page-header]')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(screen.getByRole('button', { name: 'Close Tokens' })).toBeTruthy();
   });
 
-  it('overlays the inspector and keeps editor-only right controls available', () => {
+  it('overlays the inspector and keeps the view controls in the page header', async () => {
     useViewportStore.getState().setViewport({ scale: 1 });
     const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -362,17 +355,16 @@ describe('primary editor AppShell composition', () => {
       name: 'Inspector',
     });
     const main = screen.getByRole('main');
-    const inspectorSurface = container.querySelector<HTMLElement>(
-      '[data-app-shell-right-panel-surface]',
-    );
 
     expect(main.contains(inspector)).toBe(false);
     expect(shell.contains(inspector)).toBe(true);
-    expect(inspectorSurface?.classList.contains('relative')).toBe(true);
-    expect(inspectorSurface?.classList.contains('h-fit')).toBe(true);
-    expect(inspectorSurface?.classList.contains('max-h-full')).toBe(true);
-    expect(inspectorSurface?.classList.contains('h-full')).toBe(false);
-    expect(screen.queryByRole('button', { name: /view options/ })).toBeNull();
+    const header = container.querySelector<HTMLElement>('[data-page-header]')!;
+    expect(
+      within(header).getByRole('button', { name: 'Open view options, 100%' }),
+    ).toBeTruthy();
+    expect(
+      within(header).getByRole('switch', { name: 'Live mode' }),
+    ).toBeTruthy();
   });
 
   it('uses one shared workspace resize handle with workspace limits', async () => {
@@ -415,8 +407,9 @@ describe('primary editor AppShell composition', () => {
     })[0];
 
     fireEvent.pointerDown(resizeHandle, { clientX: 340, pointerId: 1 });
-    fireEvent.pointerMove(resizeHandle, { clientX: 380, pointerId: 1 });
-    fireEvent.pointerUp(resizeHandle, { clientX: 380, pointerId: 1 });
+    // It stands right of the canvas: dragging its edge left widens it.
+    fireEvent.pointerMove(resizeHandle, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 300, pointerId: 1 });
 
     expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('380');
   });
@@ -452,13 +445,13 @@ describe('primary editor AppShell composition', () => {
     const resizeHandle = within(inspector).getByRole('separator', {
       name: 'Resize panel',
     });
-    // The handle and the card share one box that hugs the card, so the edge is
-    // as tall as the panel; the box does not clip, so the handle's invisible
+    // The handle and the card share one box that hugs it, so the edge is as
+    // tall as the column; the box does not clip, so the handle's invisible
     // proximity target can still straddle the surface edge toward the canvas.
-    const card = resizeHandle.parentElement!;
-    expect(card.parentElement).toBe(inspector);
-    expect(card.hasAttribute('data-inspector-card')).toBe(true);
-    expect(card.className).not.toMatch(/overflow-(hidden|clip)/);
+    const column = resizeHandle.parentElement!;
+    expect(inspector.contains(column)).toBe(true);
+    expect(column.hasAttribute('data-inspector-column')).toBe(true);
+    expect(column.className).not.toMatch(/overflow-(hidden|clip)/);
     // Only the card takes the pointer: the canvas below a short inspector
     // stays clickable.
     expect(inspector.classList.contains('pointer-events-none')).toBe(true);
@@ -466,7 +459,7 @@ describe('primary editor AppShell composition', () => {
     fireEvent.pointerDown(resizeHandle, { clientX: 300, pointerId: 1 });
     fireEvent.pointerMove(resizeHandle, { clientX: 240, pointerId: 1 });
     fireEvent.pointerUp(resizeHandle, { clientX: 240, pointerId: 1 });
-    expect(resizeHandle.getAttribute('aria-valuenow')).toBe('324');
+    expect(resizeHandle.getAttribute('aria-valuenow')).toBe('340');
 
     inspectorContent.current = 'default';
     view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
@@ -480,7 +473,7 @@ describe('primary editor AppShell composition', () => {
       within(screen.getByRole('complementary', { name: 'Inspector' }))
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
-    ).toBe('324');
+    ).toBe('340');
   });
 
   it('leaves visibility unpersisted when Tokens close or the selection clears', async () => {

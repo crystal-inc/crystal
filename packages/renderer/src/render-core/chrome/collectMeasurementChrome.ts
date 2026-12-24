@@ -15,15 +15,14 @@ import type {
   FlatChromeSelection,
   FlatMeasureLine,
 } from './encodeChrome';
+import { labelPlate } from './labelPlate';
 import {
   CONTAINER_LABEL_LINE_BOX_EM,
   EQUAL_SPACING_LABEL_GAP_PX,
   MEASURE_COLOR,
   MEASURE_LABEL_GAP_PX,
-  MEASURE_LABEL_INK,
   MEASURE_LABEL_PILL_PAD_X_PX,
   MEASURE_LABEL_PILL_PAD_Y_PX,
-  MEASURE_LABEL_PILL_RADIUS_PX,
   SNAP_GUIDE_COLOR,
 } from '../../config';
 
@@ -88,13 +87,7 @@ export function measurementChrome(
   const measureLabels: FlatChromeLabel[] = [];
   const gapPx = equalMark ? EQUAL_SPACING_LABEL_GAP_PX : MEASURE_LABEL_GAP_PX;
   const accent = equalMark ? SNAP_GUIDE_COLOR : MEASURE_COLOR;
-  const pill = {
-    background: accent,
-    border: accent,
-    padXPx: MEASURE_LABEL_PILL_PAD_X_PX,
-    padYPx: MEASURE_LABEL_PILL_PAD_Y_PX,
-    radiusPx: MEASURE_LABEL_PILL_RADIUS_PX,
-  };
+  const plateStyle = labelPlate(accent);
   const halfPlatePx =
     (MEASURE_FONT_PX * CONTAINER_LABEL_LINE_BOX_EM) / 2 +
     MEASURE_LABEL_PILL_PAD_Y_PX;
@@ -152,8 +145,7 @@ export function measurementChrome(
       tangentX: 1,
       tangentY: 0,
       fontSize: MEASURE_FONT_PX,
-      color: MEASURE_LABEL_INK,
-      pill,
+      ...plateStyle,
       // A gap's number is drawn whenever its line is: there are only a few,
       // each sized in screen pixels, so none hides with container names at low
       // zoom.

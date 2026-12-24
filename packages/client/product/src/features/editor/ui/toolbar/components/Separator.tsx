@@ -12,7 +12,7 @@ export function ToolbarSeparator() {
       data-toolbar-separator
       className={
         isUnifiedHorizontal
-          ? 'mx-1.5 h-8 w-px'
+          ? 'mx-1 h-7 w-px'
           : isHorizontal
             ? 'mx-1 h-7 w-px'
             : 'my-1 h-px w-7'

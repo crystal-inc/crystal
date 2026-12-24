@@ -87,8 +87,8 @@ describe('canvas auto-layout command', () => {
 
     fireEvent.contextMenu(screen.getByText('canvas surface'));
     expect(
-      screen.getByRole('menu').hasAttribute('data-floating-container'),
-    ).toBe(true);
+      screen.getByRole('menu').querySelector('[data-floating-container]'),
+    ).not.toBeNull();
     await user.click(screen.getByRole('menuitem', { name: 'Add auto layout' }));
     await waitFor(() =>
       expect(graph.getNode('shape')?.parentId).not.toBeNull(),

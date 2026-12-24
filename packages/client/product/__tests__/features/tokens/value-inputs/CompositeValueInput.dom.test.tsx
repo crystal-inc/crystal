@@ -4,6 +4,7 @@ import { cleanup, screen } from '@testing-library/react';
 import type { TokenValue } from '@repo/engine/tokens';
 import { ValueInputSwitch } from '@/features/tokens/shared/components/ValueInputSwitch';
 import { renderWithDoc } from '../../../_test-utils';
+import { chooseOption } from '../../../_helpers/chooseOption';
 
 afterEach(cleanup);
 
@@ -34,9 +35,9 @@ it('displays a referenced enum part and lets the user replace it with a literal 
     screen.getByRole('button', { name: 'Show advanced typography options' }),
   );
   const input = screen.getByRole('combobox', { name: 'Text case' });
-  expect(input).toHaveProperty('value', '{case.upper}');
-  await user.selectOptions(input, 'lower');
-  expect(input).toHaveProperty('value', 'lower');
+  expect(input.textContent).toBe('{case.upper}');
+  await chooseOption(user, input, 'lower');
+  expect(input.textContent).toBe('lower');
   expect(
     screen.getByRole('status', { name: 'Authored typography' }).textContent,
   ).toContain('"textCase":"lower"');

@@ -151,7 +151,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
       surface.className = 'dashboard-surface';
       document.body.append(surface);
       try {
-        for (const token of ['--dashboard-raised', '--dashboard-shadow'])
+        for (const token of ['--dashboard-raised', '--app-card-shadow'])
           expect(
             getComputedStyle(surface).getPropertyValue(token).trim(),
           ).not.toBe('');

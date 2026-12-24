@@ -18,7 +18,8 @@
   max-inline-size: min(10.5em, calc(100% - 0.25rem));
   border-radius: 0.375em;
   padding-inline: 0.375em;
-  background: color-mix(in srgb, var(--app-label-faint) 10%, transparent);
+  background: var(--app-surface-bg);
+  box-shadow: var(--app-control-shadow);
   font-size: 0.875em;
   line-height: 1.4;
   vertical-align: -2px;
@@ -30,4 +31,5 @@
 .ProseMirror-selectednode .chat-inline-canvas-reference {
   color: var(--text-selection-foreground);
   background: transparent;
+  box-shadow: none;
 }

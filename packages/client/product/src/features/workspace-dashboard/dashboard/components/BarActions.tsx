@@ -6,12 +6,12 @@ import { useProjectSummary } from '../../projects/queries/useProjectSummary';
 import { DashboardImportMenu } from './BarImportMenu';
 
 /**
- * The route's own controls in the sheet's action bar: how files are shown on every screen that
- * lists them, and Import on every page (into the open project, else into Drafts as from Home) so
- * moving between pages never adds or removes a control in the corner.
+ * The route's own controls in the bar: Import (into the open project, else into Drafts), before it
+ * on a page that lists files how they are shown. Home shows its files one way only.
  */
 export function DashboardBarActions({ route }: { route: DashboardRoute }) {
-  const listsFiles = route.screen !== 'team-settings';
+  const listsFiles =
+    route.screen !== 'team-settings' && route.screen !== 'dashboard';
   return (
     <>
       {listsFiles ? <CollectionViewToggle /> : null}

@@ -43,8 +43,7 @@ function ProfileSettingsSurface() {
     throw new Error('Expected the Profile settings route');
   }
   return (
-    <TrayWindow label='Settings' sidebar={null}>
-      <SettingsBar returnTo={route.returnTo} />
+    <TrayWindow label='Settings' sidebar={null} bar={<SettingsBar />}>
       <SettingsPage section={route.section} />
     </TrayWindow>
   );

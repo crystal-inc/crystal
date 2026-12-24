@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
+import { SIDEBAR_DEFAULT_WIDTH } from '@/shared/app-shell/sidebar/useSidebarPanel';
 import { MainCanvasLoadingPlaceholder } from '@/features/editor/templates/primary/MainCanvasLoadingPlaceholder';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { APP_SHELL_BAR_HEIGHT, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
@@ -17,6 +18,10 @@ import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspac
 
 // Main's saved view of the file, as the editor space would hand it over.
 const savedViews = vi.hoisted(() => new Map<string, unknown>());
+// Account authentication is covered by ProductApp.
+vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
+  AccountMenu: () => null,
+}));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
   useEditorSpace: () => ({
     persistenceEnabled: true,
@@ -217,13 +222,16 @@ describe('EditorLoadingSurface', () => {
     }
   });
 
-  it('announces loading once and keeps only the way back available', async () => {
+  it('announces loading once and keeps the ways out available', async () => {
     const onBack = vi.fn();
     render(<EditorLoadingSurface onBack={onBack} />);
 
-    const surface = screen.getByRole('status', { name: 'Opening file' });
-    // The canvas pane is decoration under the single loading announcement.
-    expect(screen.getAllByRole('status')).toEqual([surface]);
+    const surface = screen.getByRole('region', { name: 'Opening file' });
+    expect(surface.getAttribute('aria-busy')).toBe('true');
+    // The canvas pane is decoration beside the single loading announcement.
+    expect(screen.getAllByRole('status')).toEqual([
+      screen.getByRole('status', { name: 'Opening file' }),
+    ]);
     expect(screen.queryByRole('toolbar')).toBeNull();
     expect(
       screen.queryByRole('group', { name: 'Workspace actions' }),
@@ -232,15 +240,24 @@ describe('EditorLoadingSurface', () => {
     expect(screen.queryByText('Share')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show inspector' })).toBeNull();
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
-    expect(Array.from(surface.querySelectorAll('button'))).toEqual([back]);
+    expect(
+      Array.from(surface.querySelectorAll('button')).filter(
+        (button) => !button.closest('[inert]'),
+      ),
+    ).toEqual([back, screen.getByRole('button', { name: 'Collapse sidebar' })]);
+    expect(screen.getByRole('navigation', { name: 'Projects' })).toBeTruthy();
 
     const workSurface = [...surface.querySelectorAll<HTMLElement>('div')].find(
       (element) => element.style.top === `${APP_SHELL_BAR_HEIGHT}px`,
     );
 
     expect(workSurface).toBeDefined();
-    expect(workSurface!.style.left).toBe(`${WORK_SURFACE_GUTTER}px`);
+    // Where the container will be: past the sidebar, one gutter from each edge.
+    expect(workSurface!.style.left).toBe(
+      `${SIDEBAR_DEFAULT_WIDTH + WORK_SURFACE_GUTTER}px`,
+    );
     expect(workSurface!.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(workSurface!.style.bottom).toBe(`${WORK_SURFACE_GUTTER}px`);
 
     await userEvent.click(back);
     expect(onBack).toHaveBeenCalledOnce();

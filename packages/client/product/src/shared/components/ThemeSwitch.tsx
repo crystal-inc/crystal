@@ -1,5 +1,5 @@
-import type { CSSProperties } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { SEGMENT_TRACK_CLASS, segmentClass } from '@/shared/styles/segments';
 import { useAppThemeStore, type ThemePreference } from '@/shared/stores/theme';
 
 const OPTIONS: readonly {
@@ -24,48 +24,15 @@ const OPTIONS: readonly {
   },
 ];
 
-/**
- * The colours a ThemeSwitch is drawn in, named by role: the track, the selected thumb and its
- * shadow, and the ink of the selected and the quiet options. Each surface that shows the switch
- * maps its own palette onto these.
- */
-export interface ThemeSwitchPalette {
-  readonly track: string;
-  readonly thumb: string;
-  readonly shadow: string;
-  readonly ink: string;
-  readonly inkMuted: string;
-}
-
-/**
- * The design's ThemeSwitch: a 32px segmented control choosing Light, Dark or the system's
- * appearance; the one appearance preference, wherever it is offered.
- */
-export function ThemeSwitch({
-  palette,
-  className,
-}: {
-  readonly palette: ThemeSwitchPalette;
-  readonly className?: string;
-}) {
+/** Chooses Light, Dark or the system's appearance; the one appearance preference, wherever it is offered. */
+export function ThemeSwitch({ className }: { readonly className?: string }) {
   const preference = useAppThemeStore((state) => state.preference);
   const setPreference = useAppThemeStore((state) => state.setPreference);
-  const style = {
-    '--theme-switch-track': palette.track,
-    '--theme-switch-thumb': palette.thumb,
-    '--theme-switch-shadow': palette.shadow,
-    '--theme-switch-ink': palette.ink,
-    '--theme-switch-ink-muted': palette.inkMuted,
-  } as CSSProperties;
   return (
     <div
       role='radiogroup'
       aria-label='Appearance'
-      className={cn(
-        'flex h-8 items-center rounded-lg bg-[var(--theme-switch-track)] p-0.5',
-        className,
-      )}
-      style={style}
+      className={cn(SEGMENT_TRACK_CLASS, className)}
     >
       {OPTIONS.map((option) => {
         const active = option.value === preference;
@@ -77,12 +44,7 @@ export function ThemeSwitch({
             aria-checked={active}
             aria-label={option.label}
             onClick={() => setPreference(option.value)}
-            className={cn(
-              'flex size-7 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--theme-switch-ink)]',
-              active
-                ? 'bg-[var(--theme-switch-thumb)] text-[var(--theme-switch-ink)] shadow-[var(--theme-switch-shadow)]'
-                : 'text-[var(--theme-switch-ink-muted)] hover:text-[var(--theme-switch-ink)]',
-            )}
+            className={segmentClass(active)}
           >
             <svg
               viewBox='0 0 16 16'

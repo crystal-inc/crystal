@@ -3,8 +3,22 @@ import type { TeamId } from '@repo/workspace';
 import { teamDisplayName } from './teamLabels';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { ContextMenu } from '@repo/ui-kit/overlays';
-import { Check, ChevronDown, Folder, Plus } from '@repo/ui-kit/icons';
+import {
+  ContextMenu,
+  MENU_LABEL_CLASS_NAME,
+  MENU_NOTE_CLASS_NAME,
+} from '@repo/ui-kit/overlays';
+import {
+  Check,
+  ChevronDown,
+  Folder,
+  Group,
+  Plus,
+  User,
+} from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { SIDEBAR_ROW_CLASS_NAME } from '@/shared/app-shell/sidebar/rowStyles';
+import { SidebarNotice } from '@/shared/app-shell/sidebar/SidebarNotice';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { CreateTeamDialog } from './CreateTeamDialog';
 import { useTeamSelection } from '../queries/useTeamSelection';
@@ -38,39 +52,47 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
     : selectedTeamId
       ? 'Team'
       : 'Personal';
+  const TeamIcon = selectedTeamId ? Group : User;
   const blocked =
     selection.isPending || selection.isError || selection.isSelecting;
   return (
     <div className='min-w-0'>
-      <ContextMenu appearance='toolbar'>
+      <ContextMenu>
         <ContextMenu.ButtonTrigger
           label={`Switch team: ${selection.isPending ? 'Loading teams…' : name}`}
           disabled={selection.isSelecting}
-          className='flex h-9 min-w-0 max-w-full items-center gap-1 rounded-lg px-2 text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+          className={cn(
+            SIDEBAR_ROW_CLASS_NAME,
+            'aria-expanded:bg-[var(--editor-list-hover)]',
+          )}
         >
-          <span className='min-w-0 truncate text-title font-semibold text-foreground'>
+          <TeamIcon
+            aria-hidden='true'
+            size={16}
+            strokeWidth={1.5}
+            className='shrink-0'
+          />
+          <span className='min-w-0 flex-1 truncate'>
             {selection.isPending ? 'Loading teams…' : name}
           </span>
           <ChevronDown
-            size={14}
             aria-hidden='true'
-            className='shrink-0 text-foreground-muted'
+            size={14}
+            className='shrink-0 text-[var(--editor-list-label)]'
           />
         </ContextMenu.ButtonTrigger>
-        <ContextMenu.Content className='w-72 max-w-[calc(100vw-24px)] max-h-[calc(100dvh-48px)] overflow-y-auto'>
-          <p className='px-3 pb-2 pt-1 text-caption font-medium text-foreground-muted'>
-            Switch team
-          </p>
+        <ContextMenu.Content className='w-72 max-w-[calc(100vw-24px)]'>
+          <p className={MENU_LABEL_CLASS_NAME}>Switch team</p>
           <ContextMenu.Item
             onSelect={selection.selectPersonalSpace}
             disabled={blocked}
-            icon={<Folder size={14} />}
+            icon={<Folder strokeWidth={1.5} />}
             shortcut={!selectedTeamId ? <Check size={14} /> : undefined}
           >
             {!selectedTeamId ? 'Personal (current)' : 'Personal'}
           </ContextMenu.Item>
           <ContextMenu.Separator />
-          <p className='px-3 py-2 text-caption font-medium text-foreground-muted'>
+          <p className={MENU_LABEL_CLASS_NAME}>
             {shared ? 'Your teams' : hosted ? 'Connected projects' : 'Teams'}
           </p>
           {selection.teams.map((team) => (
@@ -90,7 +112,7 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
           {!selection.isPending &&
           !selection.isError &&
           selection.teams.length === 0 ? (
-            <p className='px-3 pb-3 text-caption text-foreground-muted'>
+            <p className={MENU_NOTE_CLASS_NAME}>
               {shared
                 ? 'Create a team to bring your projects and people together.'
                 : 'No local projects yet.'}
@@ -98,7 +120,7 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
           ) : null}
           <ContextMenu.Separator />
           <ContextMenu.Item
-            icon={<Plus size={14} />}
+            icon={<Plus strokeWidth={1.5} />}
             onSelect={() =>
               canCreateTeam ? setCreating(true) : setUnavailable(true)
             }
@@ -106,29 +128,27 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
             Create team
           </ContextMenu.Item>
           {!canCreateTeam ? (
-            <p className='px-3 py-2 text-caption text-foreground-muted'>
+            <p className={MENU_NOTE_CLASS_NAME}>
               Team sharing is not enabled for this workspace.
             </p>
           ) : null}
         </ContextMenu.Content>
       </ContextMenu>
       {selection.isSelecting ? (
-        <p role='status' className='px-2 text-caption text-foreground-muted'>
-          Opening file…
-        </p>
+        <SidebarNotice role='status'>Opening file…</SidebarNotice>
       ) : null}
       {selection.isError ? (
-        <p role='alert' className='px-2 text-caption text-foreground-muted'>
+        <SidebarNotice role='alert'>
           Workspaces could not load.{' '}
           <button type='button' className='underline' onClick={selection.retry}>
             Try again
           </button>
-        </p>
+        </SidebarNotice>
       ) : null}
       {selection.selectionError ? (
-        <p role='alert' className='px-2 text-caption text-foreground-muted'>
+        <SidebarNotice role='alert'>
           Could not open that workspace. Try again.
-        </p>
+        </SidebarNotice>
       ) : null}
       {creating && canCreateTeam ? (
         <CreateTeamDialog onClose={() => setCreating(false)} />

@@ -5,6 +5,14 @@ import type { AgentCanvasRun } from '../application/agentCanvasActivity';
 
 const EMPTY: readonly AgentCanvasRun[] = [];
 
+/** Whether the agent of `sessionId` is writing to the canvas. */
+export function hasSessionRun(
+  runs: readonly AgentCanvasRun[],
+  sessionId: string,
+): boolean {
+  return runs.some((run) => run.taskSessionId === sessionId);
+}
+
 /** Page and task chrome borrow the document's live run state. */
 export function useAgentCanvasRuns(
   document: WorkspaceDoc,

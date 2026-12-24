@@ -1,9 +1,6 @@
 import { useRef, useState } from 'react';
 import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import type { TokenType } from '@repo/engine/tokens';
-import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
-import { ChevronLeft } from '@repo/ui-kit/icons';
-import { Tooltip } from '@repo/ui-kit/overlays';
 import {
   useActiveTokenSet,
   useTokenSets,
@@ -11,7 +8,7 @@ import {
   useTokenThemeGroups,
   useTokensPanelView,
 } from '@/features/editor/core/tokens';
-import { AddTokenButton } from '../header/AddTokenButton';
+import { BackHeading } from '../header/BackHeading';
 import { TokenSearchRow } from '../header/TokenSearchRow';
 import type { TokenEditorController } from '../editor/useTokenEditor';
 import { TokenTable, type NewRowRequest } from '../table/grid/TokenTable';
@@ -121,7 +118,7 @@ export function TokensManagementView({
   return (
     <section
       aria-label='Manage'
-      className='flex min-h-0 flex-1 flex-col overflow-y-auto pb-3'
+      className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 [scrollbar-width:none]'
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.stopPropagation();
@@ -129,24 +126,11 @@ export function TokensManagementView({
         }
       }}
     >
-      <div className='flex shrink-0 items-center gap-1 px-[18px] pt-1 pb-4'>
-        {/* Pulled left by its own padding so the chevron's ink, not its
-            hit area, sits on the panel's 18px column. */}
-        <Tooltip label={selected ? 'Back to Manage' : 'Back to tokens'}>
-          <ToolIconButton
-            icon={
-              <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
-            }
-            showIndicator={false}
-            className='-ml-1.5 h-6 w-6 shrink-0 rounded-[7px]'
-            aria-label={selected ? 'Back to Manage' : 'Back to tokens'}
-            onClick={() => void back()}
-          />
-        </Tooltip>
-        <h2 className='min-w-0 truncate text-title font-medium text-foreground'>
-          {title}
-        </h2>
-      </div>
+      <BackHeading
+        title={title}
+        backLabel={selected ? 'Back to Manage' : 'Back to tokens'}
+        onBack={() => void back()}
+      />
       {selected?.kind === 'create-theme' ? (
         <ThemeCreationPane
           key={selected.id}
@@ -162,24 +146,18 @@ export function TokensManagementView({
         />
       ) : set ? (
         <>
-          <p className='px-[18px] pb-2 text-caption text-app-label-muted'>
+          <p className='text-caption text-app-label-muted'>
             Used by:{' '}
             {setUsers.length > 0
               ? setUsers.map((candidate) => candidate.name).join(', ')
               : 'No themes'}
           </p>
-          <div className='px-[18px] pb-2'>
-            <TokenSearchRow
-              query={query}
-              onQueryChange={setQuery}
-              action={
-                <AddTokenButton
-                  onCreate={(anchor, trigger) => addRow(null, anchor, trigger)}
-                />
-              }
-            />
-          </div>
-          <div className='min-h-0 overflow-auto px-[18px]'>
+          <TokenSearchRow
+            query={query}
+            onQueryChange={setQuery}
+            onCreate={(anchor, trigger) => void addRow(null, anchor, trigger)}
+          />
+          <div className='min-h-0 overflow-auto'>
             <TokenTable
               key={set.id}
               setId={set.id}

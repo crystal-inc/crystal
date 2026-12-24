@@ -2,10 +2,7 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { ChangeEmailDialog } from '@/features/auth/email-change/ChangeEmailDialog';
 import { DeleteAccountDialog } from '@/features/auth/account-deletion/DeleteAccountDialog';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import {
   SettingsGroup,
@@ -40,7 +37,6 @@ export function AccountSettings() {
                 type='button'
                 onClick={() => setChangingEmail(true)}
                 className={SURFACE_BUTTON_CLASS}
-                style={SURFACE_BUTTON_STYLE}
               >
                 Change email
               </button>
@@ -78,7 +74,6 @@ export function AccountDangerZone() {
               disabled={!profile || isLoading || !!error}
               onClick={() => setDeleting(true)}
               className={`${SURFACE_BUTTON_CLASS} !text-[var(--dashboard-danger)]`}
-              style={SURFACE_BUTTON_STYLE}
             >
               Delete account
             </button>

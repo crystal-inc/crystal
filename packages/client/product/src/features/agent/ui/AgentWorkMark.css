@@ -1,0 +1,4 @@
+/* In a row that names the agent, the colour its work has on the canvas. */
+.agent-work-mark .agent-work-indicator {
+  --agent-color: var(--selection);
+}

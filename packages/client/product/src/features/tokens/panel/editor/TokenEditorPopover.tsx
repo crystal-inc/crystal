@@ -40,14 +40,12 @@ import { TokenTypeGrid } from './TokenTypeGrid';
 import { DraftValidationContext } from '@repo/ui-kit/hooks';
 import { TokenEditScope } from './TokenEditScope';
 import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
+import { TOKEN_INPUT_CLASS } from '@/features/editor/ui/values/TokenInput';
 
 const FIELD_LABEL = 'text-[12px] leading-[18px] text-[var(--editor-list-text)]';
-const INPUT =
-  'h-[30px] w-full rounded-[6px] bg-[var(--panel-input-bg)] px-2 text-[12px] text-foreground outline-none';
+const INPUT = `${TOKEN_INPUT_CLASS} w-full`;
 /** Where the editor opens when its trigger had no rect to hang it on. */
 const FALLBACK_ANCHOR = { x: 72, y: 72 };
-/** Above the editor's own layer, so the Set menu is never drawn under it. */
-const NESTED_MENU_Z_INDEX = 60;
 
 interface TokenEditorPopoverProps {
   readonly target: TokenEditorTarget;
@@ -263,7 +261,8 @@ export function TokenEditorPopover({
             </button>
           </div>
 
-          <div className='flex flex-col gap-2 px-2.5 pb-3'>
+          {/* Every field here is as tall as the shell's own controls. */}
+          <div className='flex flex-col gap-2 px-2.5 pb-3 [--spacing-control:30px]'>
             {draft.resolutionError ? (
               <InlineNotice appearance='surface' severity='error'>
                 {draft.resolutionError}
@@ -384,7 +383,6 @@ export function TokenEditorPopover({
                       value: candidate.id,
                       label: candidate.name,
                     }))}
-                    menuZIndex={NESTED_MENU_Z_INDEX}
                     className='w-full'
                     aria-label='Set'
                   />

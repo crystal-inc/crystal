@@ -47,6 +47,7 @@ export function Avatar({
   profile,
   size,
   className = '',
+  quiet = false,
   alt = 'Profile picture',
 }: {
   profile: Pick<
@@ -55,6 +56,8 @@ export function Avatar({
   >;
   size: number;
   className?: string;
+  /** Initials in the grey of the text beside them, not the account's own colour. */
+  quiet?: boolean;
   alt?: string;
 }) {
   const fallback = (profile.displayName || profile.email).slice(0, 2);
@@ -65,11 +68,13 @@ export function Avatar({
       style={{
         width: size,
         height: size,
-        backgroundColor: avatarColor(profile.email),
+        backgroundColor: quiet
+          ? 'var(--app-menu-selected-bg)'
+          : avatarColor(profile.email),
         // Below the label size's comfortable circle, the initials shrink with it.
         fontSize: size < 26 ? Math.round(size * 0.45) : undefined,
       }}
-      className={`flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full text-label font-medium uppercase text-[var(--avatar-foreground)] ${className}`}
+      className={`flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full text-label font-medium uppercase ${quiet ? 'text-[var(--editor-list-text)]' : 'text-[var(--avatar-foreground)]'} ${className}`}
     >
       {profile.managedAvatarId ? (
         <ManagedImage

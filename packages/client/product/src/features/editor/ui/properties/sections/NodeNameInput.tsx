@@ -14,7 +14,6 @@ import {
 } from '@repo/engine/nodes';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Tooltip } from '@repo/ui-kit/overlays';
-import { useNodeLocation } from '@/features/editor/core/hooks';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
@@ -23,6 +22,7 @@ import {
 } from '@/features/editor/core/operations/component-nodes/removeComponent';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
+import { InspectorHeader } from '../components/InspectorHeader';
 import { PanelToggleButton } from '../components/PanelToggleButton';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
@@ -31,10 +31,7 @@ import { useEditSelection } from '../hooks/useEditSelection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { InstanceOptionsMenu } from '../instance-menu';
 
-/** Selected-node header: the node-type icon, the name with its location
- *  (page › ancestors) underneath, and the component actions. The name and the
- *  actions keep the section heading's sizes; the icon and the location are
- *  fitted to them. */
+/** What heads the inspector of one layer: its type and name, and the component actions. */
 export function NodeNameInput({
   selection,
 }: {
@@ -42,16 +39,7 @@ export function NodeNameInput({
 }) {
   const resolved = selection.targets[0];
   const nodeName = resolved?.node.name;
-  // A layer inside an instance has no place in the graph of its own; it is
-  // located by the instance that renders it.
   const rootInstance = resolved?.rootInstance;
-  const parentLocation = useNodeLocation(
-    rootInstance?.id ??
-      (resolved?.target.kind === 'node' ? resolved.target.nodeId : undefined),
-  );
-  const location = [parentLocation, rootInstance?.name]
-    .filter(Boolean)
-    .join(' › ');
   const edit = useEditSelection(selection.targets);
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -62,53 +50,13 @@ export function NodeNameInput({
     requestAnimationFrame(() => inputRef.current?.select());
   };
 
-  // Sticky at the top of the panel's scroller, on the panel's own surface, so
-  // the selection's name and actions stay in view while its sections scroll.
   return (
-    <div
-      className='sticky top-0 z-10 flex shrink-0 items-center gap-2.5 px-3 pt-2 pb-2'
-      style={{ background: 'var(--floating-bg)' }}
-    >
-      <NodeTypeIcon type={resolved.node.type} />
-      <div className='flex min-w-0 flex-1 flex-col'>
-        <PropertyDecisionBoundary
-          availability={selection.property(PROPERTY_TARGET.name)}
-        >
-          {isEditing ? (
-            <NameInput
-              inputRef={inputRef}
-              name={nodeName}
-              onCommit={(next) => {
-                edit('Rename node', ({ target }) =>
-                  createSetPropertyIntent(target, PROPERTY_TARGET.name, next),
-                );
-                setIsEditing(false);
-              }}
-            />
-          ) : (
-            <button
-              type='button'
-              aria-label='Rename selected layer'
-              onClick={handleStartEdit}
-              className="relative w-full min-w-0 cursor-text text-left text-section-label font-medium leading-tight text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
-            >
-              <OverflowFadeText>{nodeName}</OverflowFadeText>
-            </button>
-          )}
-        </PropertyDecisionBoundary>
-        {location && (
-          <OverflowFadeText className='text-caption text-app-label-muted'>
-            {location}
-          </OverflowFadeText>
-        )}
-      </div>
-
-      {(resolved?.rootInstance || resolved?.target.kind === 'node') && (
-        <div className='flex shrink-0 items-center gap-1'>
-          {resolved?.rootInstance && (
-            <InstanceOptionsMenu targets={[resolved.target]} />
-          )}
-          {resolved?.target.kind === 'node' && (
+    <InspectorHeader
+      icon={<NodeTypeIcon type={resolved.node.type} />}
+      actions={
+        <>
+          {rootInstance && <InstanceOptionsMenu targets={[resolved.target]} />}
+          {resolved.target.kind === 'node' && (
             <ComponentToggle
               nodeId={resolved.target.nodeId as NodeId}
               isComponent={
@@ -117,9 +65,35 @@ export function NodeNameInput({
               }
             />
           )}
-        </div>
-      )}
-    </div>
+        </>
+      }
+    >
+      <PropertyDecisionBoundary
+        availability={selection.property(PROPERTY_TARGET.name)}
+      >
+        {isEditing ? (
+          <NameInput
+            inputRef={inputRef}
+            name={nodeName}
+            onCommit={(next) => {
+              edit('Rename node', ({ target }) =>
+                createSetPropertyIntent(target, PROPERTY_TARGET.name, next),
+              );
+              setIsEditing(false);
+            }}
+          />
+        ) : (
+          <button
+            type='button'
+            aria-label='Rename selected layer'
+            onClick={handleStartEdit}
+            className="relative min-w-0 cursor-text text-left after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
+          >
+            <OverflowFadeText>{nodeName}</OverflowFadeText>
+          </button>
+        )}
+      </PropertyDecisionBoundary>
+    </InspectorHeader>
   );
 }
 
@@ -129,8 +103,8 @@ function NodeTypeIcon({ type }: { type: NodeType }) {
 
   return (
     <Tooltip label={getNodeDefaultsDefinition(type).name} size='compact'>
-      <span role='img' className='flex shrink-0 text-app-label-muted'>
-        <Icon size={20} aria-hidden='true' />
+      <span role='img' className='flex'>
+        <Icon size={14} aria-hidden='true' />
       </span>
     </Tooltip>
   );
@@ -215,7 +189,7 @@ function NameInput({
       aria-label='Node name'
       maxLength={MAX_NODE_NAME_LENGTH}
       {...bindings}
-      className='w-full min-w-0 bg-transparent border-none text-section-label font-medium leading-tight text-foreground focus:outline-none'
+      className='w-full min-w-0 border-none bg-transparent font-medium text-foreground focus:outline-none'
     />
   );
 }

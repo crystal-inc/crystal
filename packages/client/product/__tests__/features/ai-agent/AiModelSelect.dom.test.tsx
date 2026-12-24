@@ -388,9 +388,6 @@ it('shows the terminal fix of a signed-out agent and checks it again on open', a
   expect(list.getByText('gemini')).toBeTruthy();
   expect(list.getByRole('button', { name: 'Copy command' })).toBeTruthy();
   expect(list.queryByRole('option', { name: 'Reconnect' })).toBeNull();
-  expect(
-    list.getByText('gemini').closest('.command-chip-on-inverted'),
-  ).not.toBeNull();
   await waitFor(() =>
     expect(connectAgent).toHaveBeenCalledExactlyOnceWith(
       'acp:gemini',
@@ -611,8 +608,8 @@ it('keeps today’s 8 px between the icon and the label, with or without the dot
     />,
   );
   const plain = within(trigger()).getByLabelText('AI Crystal');
-  expect(plain.classList.contains('mr-1')).toBe(true);
-  expect(plain.parentElement!.classList.contains('mr-1')).toBe(true);
+  expect(plain.classList.contains('mr-0.5')).toBe(true);
+  expect(plain.parentElement!.classList.contains('mr-1.5')).toBe(true);
   rerender(
     <AiModelSelect
       status='ready'
@@ -625,8 +622,8 @@ it('keeps today’s 8 px between the icon and the label, with or without the dot
   const wrapper = within(trigger()).getByLabelText('Claude Code');
   expect(wrapper.querySelector('svg[fill="currentColor"]')).toBeTruthy();
   expect(wrapper.contains(dot(trigger()))).toBe(true);
-  expect(wrapper.classList.contains('mr-1')).toBe(true);
-  expect(wrapper.parentElement!.classList.contains('mr-1')).toBe(true);
+  expect(wrapper.classList.contains('mr-0.5')).toBe(true);
+  expect(wrapper.parentElement!.classList.contains('mr-1.5')).toBe(true);
 });
 
 it('shows the monitor when nothing is selected but models exist', async () => {

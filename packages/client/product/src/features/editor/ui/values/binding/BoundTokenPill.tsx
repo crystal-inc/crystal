@@ -1,6 +1,7 @@
 import { Tooltip } from '@repo/ui-kit/overlays';
 import type { CSSProperties, Ref } from 'react';
 import { SelectPoint3d, X } from '@repo/ui-kit/icons';
+import { FIELD_FILL } from '@repo/ui-kit/inputs/fieldSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useNodeHasUnresolvedBinding } from '@/features/editor/core/tokens';
 import { UNRESOLVED_EDGE_STYLE } from '@/features/tokens/panel/list/PillPreviewParts';
@@ -8,8 +9,8 @@ import { getLeafName } from '@/features/tokens/shared/domain/pathUtils';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 
 /**
- * What the pill sits on. `field`: inside a value field that already paints
- * `--panel-input-bg`, so the pill needs a stronger tint to read. `panel`: on
+ * What the pill sits on. `field`: inside a value field, which paints its own
+ * fill, so the pill needs a stronger tint to read. `panel`: on
  * the panel itself (a section header), where it takes the List pill's
  * `--panel-input-bg` family (spec §5.2 / §4.3).
  */
@@ -24,13 +25,13 @@ const PILL_BACKGROUND_CLASS: Record<BoundTokenPillSurface, string> = {
 /**
  * The OPAQUE colour the pill paints over its surface, as stacked layers, so the
  * detach overlay can hide the leaf text beneath it: the pill's tint, over the
- * field's `--panel-input-bg` (field only), over `--panel-bg`.
+ * field's own fill (field only), over `--panel-bg`.
  */
 const layer = (color: string) => `linear-gradient(${color}, ${color})`;
 const OVERLAY_BACKGROUND: Record<BoundTokenPillSurface, string> = {
   field: [
     layer('color-mix(in srgb, var(--foreground) 8%, transparent)'),
-    layer('var(--panel-input-bg)'),
+    layer(FIELD_FILL),
     'var(--panel-bg)',
   ].join(', '),
   panel: [layer('var(--panel-input-bg)'), 'var(--panel-bg)'].join(', '),

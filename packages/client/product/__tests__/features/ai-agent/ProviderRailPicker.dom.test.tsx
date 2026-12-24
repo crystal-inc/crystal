@@ -222,7 +222,7 @@ it('starts the provider pane with its model list and checks the selected model',
 it('changes only the pane on a tile click, then picks a model and closes', async () => {
   const { user, onChange } = await renderPicker([claude, codex, gemini]);
   await user.click(trigger());
-  expect(popover().classList.contains('h-60')).toBe(true);
+  expect(popover().querySelector('.h-60')?.contains(rail())).toBe(true);
   expect(rail().classList.contains('overflow-y-auto')).toBe(true);
   expect(
     within(popover())

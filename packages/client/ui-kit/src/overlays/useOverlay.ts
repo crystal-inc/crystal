@@ -63,6 +63,8 @@ export interface UseOverlayOptions {
   role?: 'menu' | 'listbox' | 'dialog' | 'tooltip';
   gap?: number;
   viewportPadding?: number;
+  /** Joined to the anchor (see `overlayMiddleware`). */
+  attached?: boolean;
   /** Custom sizing for a surface that owns its scroll behaviour (see `overlayMiddleware`). */
   applySize?: SizeOptions['apply'];
   /** Defaults: escapeKey true, outsidePress true. */
@@ -93,14 +95,15 @@ export function useOverlay({
   role = 'dialog',
   gap,
   viewportPadding,
+  attached,
   applySize,
   dismiss,
   followEveryFrame = false,
 }: UseOverlayOptions): UseOverlayReturn {
   const nodeId = useFloatingNodeId();
   const middleware = useMemo(
-    () => overlayMiddleware({ gap, viewportPadding, applySize }),
-    [gap, viewportPadding, applySize],
+    () => overlayMiddleware({ gap, viewportPadding, attached, applySize }),
+    [gap, viewportPadding, attached, applySize],
   );
 
   const floating = useFloating({

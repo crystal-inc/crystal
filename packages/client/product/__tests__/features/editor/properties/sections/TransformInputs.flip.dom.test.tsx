@@ -124,7 +124,7 @@ describe('TransformInputs flip buttons', () => {
     expect(screen.queryByLabelText('Height')).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'Clip content' })).toBeNull();
     expect(
-      screen.queryByRole('button', { name: 'Vertical layout' }),
+      screen.queryByRole('button', { name: 'Add auto layout' }),
     ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Rotate 90°' }));

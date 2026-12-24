@@ -18,29 +18,36 @@ interface Vertex extends Point {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-/** One closed shape of the mark (an `M` then cubic `C`s) as Path vertices, scaled by `k`. */
+/** One closed shape of the mark (absolute `M`, `C` and `L` commands) as Path vertices, scaled by `k`. */
 function markShape(d: string, k: number) {
-  const numbers = (d.match(/-?\d*\.?\d+/g) ?? []).map(Number);
-  const point = (i: number): Point => ({
-    x: round((numbers[i] ?? 0) * k),
-    y: round((numbers[i + 1] ?? 0) * k),
-  });
   const offset = (to: Point, from: Point): Point => ({
     x: round(to.x - from.x),
     y: round(to.y - from.y),
   });
-  const vertex = (at: Point, handleIn: Point | null): Vertex => ({
-    ...at,
-    handleIn,
-    handleOut: null,
-    vertexType: 'asymmetric',
-  });
-  const vertices = [vertex(point(0), null)];
-  for (let i = 2; i + 5 < numbers.length; i += 6) {
-    const previous = vertices[vertices.length - 1];
-    const end = point(i + 4);
-    if (previous) previous.handleOut = offset(point(i), previous);
-    vertices.push(vertex(end, offset(point(i + 2), end)));
+  const vertices: Vertex[] = [];
+  const add = (at: Point, handleIn: Point | null) =>
+    vertices.push({
+      ...at,
+      handleIn,
+      handleOut: null,
+      vertexType: 'asymmetric',
+    });
+  for (const [, command, args = ''] of d.matchAll(/([A-Z])([^A-Z]*)/g)) {
+    const numbers = (args.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+    const point = (i: number): Point => ({
+      x: round((numbers[i] ?? 0) * k),
+      y: round((numbers[i + 1] ?? 0) * k),
+    });
+    if (command === 'C') {
+      for (let i = 0; i + 5 < numbers.length; i += 6) {
+        const previous = vertices.at(-1);
+        const end = point(i + 4);
+        if (previous) previous.handleOut = offset(point(i), previous);
+        add(end, offset(point(i + 2), end));
+      }
+    } else {
+      for (let i = 0; i + 1 < numbers.length; i += 2) add(point(i), null);
+    }
   }
   // The last point repeats the first: its incoming handle belongs to the start.
   const closing = vertices.pop();

@@ -12,12 +12,8 @@ import { CornerRadiusFields } from './CornerRadiusInputs';
 import { TokenThemeOverrideField } from './TokenThemeOverrideField';
 
 /**
- * Appearance, as in Figma: opacity and corner radius side by side, the corner
- * controls in that row's gutter and the four corners / smoothing beneath, then
- * the node's Token Theme override.
- *
- * A row with nothing beside it takes the WHOLE width. That falls out of
- * `Properties.Field`, which spans its row when it has no gutter.
+ * Appearance: opacity and corner radius side by side, the four corners and the
+ * smoothing beneath, then the node's Token Theme override across both columns.
  */
 export function AppearanceInputs({
   selection,
@@ -102,7 +98,7 @@ export function AppearanceInputs({
             leading={opacityField}
           />
         ) : (
-          <Properties.Field>{opacityField}</Properties.Field>
+          <Properties.Grid>{opacityField}</Properties.Grid>
         )}
 
         {/* TODO(blend-mode-ui): the blend-mode control is not offered here.

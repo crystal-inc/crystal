@@ -1,10 +1,10 @@
 import { Download, Upload } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { HEADER_ICON_BUTTON_CLASS_NAME } from '@/shared/app-shell/controls/headerButton';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { useTokenImportFlow } from '../../shared/hooks';
 import { exportTokens } from '../../shared/operations/importExport';
-import { HEADER_ICON_BUTTON_CLASS } from './headerButtonStyles';
 
 /** Whole-document file actions, shared by the List and Table header. */
 export function TokensFileActions() {
@@ -18,7 +18,7 @@ export function TokensFileActions() {
           type='button'
           aria-label='Import tokens'
           onClick={importFlow.begin}
-          className={HEADER_ICON_BUTTON_CLASS}
+          className={HEADER_ICON_BUTTON_CLASS_NAME}
         >
           <Download aria-hidden='true' size={14} strokeWidth={1.5} />
         </button>
@@ -30,7 +30,7 @@ export function TokensFileActions() {
           onClick={() =>
             void runNotifiedAction('export tokens', () => exportTokens(doc))
           }
-          className={HEADER_ICON_BUTTON_CLASS}
+          className={HEADER_ICON_BUTTON_CLASS_NAME}
         >
           <Upload aria-hidden='true' size={14} strokeWidth={1.5} />
         </button>

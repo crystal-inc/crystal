@@ -18,6 +18,7 @@ import {
 } from '@repo/engine/testing';
 import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import { resolveAutoLayoutCanvasState } from '../../../src/render-core/chrome/autoLayoutCanvasState';
+import { MEASURE_LABEL_INK } from '../../../src/config';
 import { makeHarness } from '../../interactions/_selectionHarness';
 
 function fixture(layout: Partial<FlexLayout> = {}, count = 3) {
@@ -335,7 +336,12 @@ describe('contextual Auto Layout chrome', () => {
     );
     expect(paddingMarks).not.toHaveLength(0);
     expect(paddingMarks.every((mark) => mark.color === accent)).toBe(true);
-    expect(padding.labels.map((label) => label.color)).toEqual([accent]);
+    // The value stands on a plate of its hatch's colour, not in the hatch.
+    expect(padding.labels).toHaveLength(1);
+    expect(padding.labels[0]).toMatchObject({
+      color: MEASURE_LABEL_INK,
+      pill: { background: accent },
+    });
 
     const topKnob = f.collect(120, 6);
     expect(topKnob.labels.map((label) => label.text)).toEqual(['12']);

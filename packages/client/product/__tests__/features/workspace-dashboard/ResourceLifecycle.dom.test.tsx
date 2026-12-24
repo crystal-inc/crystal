@@ -46,6 +46,7 @@ import { createResourceLinkContext } from '@/features/workspace-catalog/resource
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { FullProductAccess } from '../product-access/_fullProductAccess';
 import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
+import { chooseOption } from '../../_helpers/chooseOption';
 beforeEach(() => {
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
@@ -265,11 +266,11 @@ it('shows gained and lost access, then requires explicit confirmation of a refre
     }
     return { id: 'file' };
   });
-  expect(screen.getByRole('option', { name: 'Personal Drafts' })).toBeTruthy();
+  await f.user.click(screen.getByRole('combobox', { name: 'Destination' }));
+  await screen.findByRole('option', { name: 'Personal Drafts' });
   expect(screen.queryByRole('option', { name: /Read only/ })).toBeNull();
-  await f.user.selectOptions(
-    screen.getByRole('combobox', { name: 'Destination' }),
-    'project:project',
+  await f.user.click(
+    screen.getByRole('option', { name: 'Design team / Design project' }),
   );
   await f.user.click(screen.getByRole('button', { name: 'Preview transfer' }));
   expect(
@@ -321,9 +322,10 @@ it('retired pending previews cannot show old access or invoke completion', async
         resolve = r;
       }),
   );
-  await f.user.selectOptions(
+  await chooseOption(
+    f.user,
     screen.getByRole('combobox', { name: 'Destination' }),
-    'project:project',
+    'Design team / Design project',
   );
   await f.user.click(screen.getByRole('button', { name: 'Preview transfer' }));
   await waitFor(() => expect(resolve).toBeTypeOf('function'));
@@ -464,14 +466,16 @@ it('project settings submit description, policy and generated position with meta
     ).toBe(true),
   );
   await f.user.type(description, 'A product project');
-  await f.user.selectOptions(
+  await chooseOption(
+    f.user,
     await screen.findByRole('combobox', { name: 'Project position' }),
-    'after:before',
+    'After Before',
   );
   expect(screen.queryByRole('textbox', { name: 'Sort order' })).toBeNull();
-  await f.user.selectOptions(
+  await chooseOption(
+    f.user,
     screen.getByRole('combobox', { name: 'Team default access' }),
-    'invited-only',
+    'Invited only',
   );
   await f.user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(close).toHaveBeenCalled());
@@ -603,20 +607,21 @@ it('transfer merges shared empty projects with member projects once and labels g
     authorizationVersion: 'shared-v1',
   }));
   f.handlers.set('catalog/transfers/commit', () => ({ id: 'file' }));
-  await f.user.selectOptions(
+  await f.user.click(
     await screen.findByRole('combobox', { name: 'Destination' }),
-    'project:empty',
   );
   expect(
-    screen.getAllByRole('option', { name: 'Design team / Member project' }),
+    await screen.findAllByRole('option', {
+      name: 'Design team / Member project',
+    }),
   ).toHaveLength(1);
-  expect(
-    screen.getByRole('option', { name: 'Guest empty project' }),
-  ).toBeTruthy();
-  expect(screen.queryByText(/secret-team/)).toBeNull();
   expect(
     screen.queryByRole('option', { name: 'Read only project' }),
   ).toBeNull();
+  await f.user.click(
+    screen.getByRole('option', { name: 'Guest empty project' }),
+  );
+  expect(screen.queryByText(/secret-team/)).toBeNull();
   await f.user.click(screen.getByRole('button', { name: 'Preview transfer' }));
   await screen.findByText('Team administrators will gain access');
   await f.user.click(screen.getByRole('button', { name: 'Confirm transfer' }));
@@ -967,7 +972,11 @@ it.each([
     );
     pending = false;
     await act(async () => release(project));
-    await screen.findByRole('option', { name: 'Linked destination' });
+    await waitFor(() =>
+      expect(
+        screen.getByRole('combobox', { name: 'Destination' }).textContent,
+      ).toBe('Linked destination'),
+    );
     expect(screen.queryByText(/hidden-team/)).toBeNull();
     await f.user.click(
       screen.getByRole('button', { name: 'Preview transfer' }),
@@ -2186,9 +2195,10 @@ it('project Share keeps the acquired dialog through its own committed link-save 
     await screen.findByRole('button', { name: 'Share project' }),
   );
   await screen.findByRole('dialog', { name: 'Share' });
-  await f.user.selectOptions(
+  await chooseOption(
+    f.user,
     await screen.findByRole('combobox', { name: 'Link permission' }),
-    'edit',
+    'Can edit',
   );
   await f.user.click(screen.getByRole('button', { name: 'Save link access' }));
   await waitFor(() =>
@@ -2300,13 +2310,14 @@ it.each([
       expect(
         screen
           .getByRole('combobox', { name: 'Project position' })
-          .hasAttribute('disabled'),
+          .hasAttribute('aria-disabled'),
       ).toBe(false),
     );
     if (kind !== 'metadata-only')
-      await f.user.selectOptions(
+      await chooseOption(
+        f.user,
         screen.getByRole('combobox', { name: 'Project position' }),
-        'after:before',
+        'After Before',
       );
     if (kind === 'missing neighbour')
       rows = rows.filter((p) => p.id !== 'before');
@@ -2376,9 +2387,10 @@ it.each([false, true])(
         ? capabilities
         : Object.fromEntries(Object.keys(capabilities).map((k) => [k, false])),
     }));
-    await f.user.selectOptions(
+    await chooseOption(
+      f.user,
       await screen.findByRole('combobox', { name: 'Team default access' }),
-      'invited-only',
+      'Invited only',
     );
     await f.user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());

@@ -50,25 +50,22 @@ function BrowserMenu({
     ]);
   };
   return (
-    <ContextMenu appearance='inverted'>
+    <ContextMenu>
       <ContextMenu.ButtonTrigger
         label='Open in another browser'
         disabled={disabled}
-        className='flex h-[31px] w-7 items-center justify-center rounded-r-[7px] border-l border-app-inverted-foreground/15 bg-app-inverted text-app-inverted-foreground hover:brightness-110 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-foreground'
+        className='flex h-8 w-7 items-center justify-center rounded-r-lg border-l border-current/15 hover:opacity-80 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-foreground'
       >
         <ChevronDown size={13} aria-hidden='true' />
       </ContextMenu.ButtonTrigger>
       <ContextMenu.Content className='min-w-[220px]'>
-        <ContextMenu.Item
-          icon={<CrystalMark solid />}
-          onSelect={onOpenInCrystal}
-        >
+        <ContextMenu.Item icon={<CrystalMark />} onSelect={onOpenInCrystal}>
           Crystal
         </ContextMenu.Item>
         {children}
         <ContextMenu.Separator />
         <ContextMenu.Item
-          icon={<Copy size={14} />}
+          icon={<Copy strokeWidth={1.5} />}
           onSelect={() => void run(copyLink)}
         >
           Copy link
@@ -99,7 +96,7 @@ function InstalledBrowserMenu({
                   className='size-4 object-contain'
                 />
               ) : (
-                <Globe size={14} />
+                <Globe strokeWidth={1.5} />
               )
             }
             onSelect={() =>

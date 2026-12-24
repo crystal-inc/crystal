@@ -33,11 +33,7 @@ import { setPendingEditorPrompt } from '@/features/editor/core/pending-prompt/pe
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import { TypingGreeting } from './TypingGreeting';
-import {
-  CrystalMark,
-  embossedMarkStyle,
-} from '@/shared/components/CrystalMark';
-import { useAppThemeStore } from '@/shared/stores/theme';
+import { PressedCrystalMark } from '@/shared/components/CrystalMark';
 
 /**
  * The dashboard's one loud element: a greeting and the same prompt the editor's AI panel has.
@@ -55,25 +51,24 @@ export function DashboardPrompt({
   variant = 'home',
 }: {
   /**
-   * `home`: the dashboard's greeting, with the full mark above it. `compact`: the same prompt at
-   * the head of a collection page (no greeting, a smaller mark) so starting a file is one step
-   * away everywhere without the home screen's ceremony.
+   * `home`: under the mark and the greeting. `compact`: the prompt alone, at the head of a
+   * collection page, so starting a file is one step away everywhere without the home screen's
+   * ceremony.
    */
   readonly variant?: PromptVariant;
 }) {
   const cloud = useProductCapability('cloud-account');
-  const layout = PROMPT_LAYOUT[variant];
+  if (variant === 'compact') return <PromptInput />;
   return (
-    <div
-      className='relative isolate flex flex-col items-center gap-5'
-      style={{ paddingTop: layout.rise }}
-    >
-      <PromptMark layout={layout} />
-      {variant === 'compact' ? null : cloud ? (
-        <ProfileGreeting />
-      ) : (
-        <TypingGreeting {...GREETING_PROPS} lead='Hi,' />
-      )}
+    <div className='flex flex-col items-center'>
+      <PressedCrystalMark className='size-[72px]' />
+      <div className='mt-5 mb-7'>
+        {cloud ? (
+          <ProfileGreeting />
+        ) : (
+          <TypingGreeting {...GREETING_PROPS} lead='Hi,' />
+        )}
+      </div>
       <PromptInput />
     </div>
   );
@@ -83,62 +78,9 @@ export type PromptVariant = 'home' | 'compact';
 
 const GREETING_PROPS = {
   className:
-    'text-center text-[24px] font-semibold leading-8 tracking-[-0.025em] text-[var(--dashboard-text-tertiary)]',
+    'text-center text-[26px] font-medium leading-9 tracking-[-0.5px] text-[var(--editor-list-text)]',
 } as const;
 const PROMPT_PLACEHOLDER = 'Describe a screen, a flow or an idea…';
-
-/**
- * The Crystal mark pressed into the surface, rising from behind the prompt: the prompt card covers
- * its lower part and it fades out into it, so it reads as depth rather than as a logo.
- * Same emboss as the empty canvas intro, so the two surfaces share one treatment.
- */
-/**
- * The mark is drawn far larger than the room it gets, so the prompt cuts it roughly in half: it
- * reads as part of the surface rather than as a logo sitting above the heading.
- */
-interface PromptLayout {
-  /** How large the mark is drawn. */
-  readonly size: number;
-  /** How much room the mark gets above the greeting (or the prompt, when there is none). */
-  readonly rise: number;
-  /** What sits between that room and the prompt: the greeting line and its gap, or nothing. */
-  readonly between: number;
-  /** A short, steep fade: the mark stays whole until just above the prompt. */
-  readonly fade: number;
-}
-
-const PROMPT_LAYOUT: Record<PromptVariant, PromptLayout> = {
-  home: { size: 340, rise: 160, between: 32 + 20, fade: 40 },
-  compact: { size: 200, rise: 100, between: 0, fade: 32 },
-};
-
-function PromptMark({ layout }: { layout: PromptLayout }) {
-  const theme = useAppThemeStore((state) => state.theme);
-  return (
-    <div
-      aria-hidden='true'
-      className='pointer-events-none absolute inset-x-0 top-0 -z-10 flex items-start justify-center overflow-hidden'
-      style={{
-        height: layout.rise + layout.between,
-        // A gentle fade in from the top, then a short, steep one into the prompt.
-        maskImage: `linear-gradient(to bottom, transparent 0%, black 45%, black calc(100% - ${layout.fade}px), transparent 100%)`,
-      }}
-    >
-      <CrystalMark
-        solid
-        className='shrink-0'
-        style={{
-          ...embossedMarkStyle(theme),
-          // The dashboard's own wells are lighter in dark, so the mark keeps to their quieter value.
-          color: 'var(--dashboard-mark)',
-          width: layout.size,
-          height: layout.size,
-          marginTop: 8,
-        }}
-      />
-    </div>
-  );
-}
 
 function ProfileGreeting() {
   const { data: profile } = useProfileData();
@@ -252,7 +194,7 @@ function PromptInput() {
     );
 
   return (
-    <div className='flex w-full max-w-[720px] flex-col gap-2'>
+    <div className='mx-auto flex w-full max-w-[840px] flex-col gap-2'>
       <AiNotices
         scope='dashboard-ai-prompt-notice'
         notices={notices}
