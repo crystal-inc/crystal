@@ -274,6 +274,20 @@ describe('native page capture', () => {
     },
   );
 
+  it.each([
+    ['navigation-failed:network', /could not be reached/],
+    ['navigation-failed:404', /HTTP 404/],
+    ['navigation-failed:unsupported', /not a web page/],
+  ])(
+    'says why a page could not load (%s) instead of a bare failed capture',
+    async (cause, message) => {
+      const native = captureTransport(() => Promise.reject(cause));
+      const result = await native.host.capturePage!(REQUEST);
+      expect(result).toMatchObject({ ok: false, error: 'capture-failed' });
+      expect(result.ok ? '' : result.message).toMatch(message);
+    },
+  );
+
   it('refuses an invalid address or an over-budget viewport before opening a session', async () => {
     const native = captureTransport();
     await expect(

@@ -65,6 +65,33 @@ const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
   'navigation-failed:timeout': 'capture-timeout',
 };
 
+/**
+ * A refused `capture_session_open` as a failure. Load failures keep the `capture-failed`
+ * code (the vocabulary shipped clients read) but say why the page did not load, so the
+ * user or agent can tell an address nothing answers at from a page that broke the capture.
+ */
+function openFailure(cause: unknown): BrowserCaptureFailure {
+  if (typeof cause !== 'string') return captureFailure('capture-failed');
+  const known = OPEN_FAILURES[cause];
+  if (known) return captureFailure(known);
+  const loadFailed = (message: string): BrowserCaptureFailure => ({
+    ok: false,
+    error: 'capture-failed',
+    message,
+  });
+  if (cause === 'navigation-failed:network')
+    return loadFailed(
+      'The page could not be reached: nothing answered at this address, or the connection failed.',
+    );
+  if (cause === 'navigation-failed:unsupported')
+    return loadFailed(
+      'This address answered with something that is not a web page.',
+    );
+  const status = /^navigation-failed:(\d{3})$/.exec(cause)?.[1];
+  if (status) return loadFailed(`The page answered HTTP ${status}.`);
+  return captureFailure('capture-failed');
+}
+
 function hasCause(
   error: unknown,
   type: abstract new (...args: never[]) => Error,
@@ -210,10 +237,7 @@ export function createNativeBrowserHost(
         sessionId = await invoke('capture_session_open', { url, ...viewport });
       } catch (cause) {
         free();
-        return captureFailure(
-          (typeof cause === 'string' && OPEN_FAILURES[cause]) ||
-            'capture-failed',
-        );
+        return openFailure(cause);
       }
       if (typeof sessionId !== 'string') {
         free();
