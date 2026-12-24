@@ -735,9 +735,9 @@ impl LayerTarget {
 
 impl crate::native_api::FrameTarget for LayerTarget {
     #[cfg(target_os = "macos")]
-    fn prepare_idle_zoom_overview(&mut self, state: &mut crate::render::RenderState) {
+    fn prepare_idle_zoom_overview(&mut self, state: &mut crate::render::RenderState) -> bool {
         let (Some(camera), Some(pose)) = (&self.camera, state.idle_zoom_overview_pose()) else {
-            return;
+            return false;
         };
         // Native wheel events can precede their queued editor messages.
         if camera
@@ -745,9 +745,20 @@ impl crate::native_api::FrameTarget for LayerTarget {
             .latest()
             .is_some_and(|(_, _, latest, order, _)| order.native_tail || latest != pose)
         {
-            return;
+            return false;
         }
-        autoreleasepool(|_| state.prepare_idle_zoom_overview(&self.queue.device()));
+        autoreleasepool(|_| {
+            let previous = state.zoom_overview();
+            let more = state.prepare_idle_zoom_overview(&self.queue.device());
+            if let Some(overview) = state.zoom_overview().filter(|next| {
+                previous
+                    .as_ref()
+                    .is_none_or(|old| !std::sync::Arc::ptr_eq(old, next))
+            }) {
+                camera.publish_idle_overview(&self.queue, state, pose, overview);
+            }
+            more
+        })
     }
 
     #[cfg(target_os = "macos")]

@@ -27,7 +27,7 @@ use crate::native_api::{
 use crate::render::background::{camera_grid, pixel_grid_presence};
 use crate::render::{BackgroundState, RenderState};
 
-use super::{encode_copy, present_observed, SendLayer};
+use super::{encode_copy, present_observed, zoom_overview::ZoomOverview, SendLayer};
 
 // Leave the scene renderer the first refresh. Once a second refresh is at
 // risk, a camera update can use completed pixels while the scene catches up.
@@ -45,9 +45,10 @@ struct Texture(Retained<ProtocolObject<dyn MTLTexture>>);
 unsafe impl Send for Texture {}
 unsafe impl Sync for Texture {}
 
+#[derive(Clone)]
 struct ReadyFrame {
     texture: Arc<Texture>,
-    overview: Option<Arc<super::zoom_overview::ZoomOverview>>,
+    overview: Option<Arc<ZoomOverview>>,
     snapshot: SceneSnapshot,
     background: Option<BackgroundState>,
     fixed_chrome: bool,
@@ -114,6 +115,17 @@ struct SceneSnapshot {
 }
 
 impl SceneSnapshot {
+    fn capture(scope: OutputScope, ordinal: u64, pose: CameraPose, state: &RenderState) -> Self {
+        let (intent, event_ms) = state.screen_capture_camera_stamp(scope.0);
+        Self {
+            scope,
+            ordinal,
+            pose,
+            order: CameraOrder::exact(intent),
+            event_ms,
+        }
+    }
+
     fn precedes_native_position(self, pose: CameraPose, through_ms: Option<f64>) -> bool {
         self.pose != pose
             && through_ms
@@ -451,11 +463,66 @@ struct Shared {
     pipeline: OnceLock<Option<ProjectionPipeline>>,
 }
 
+enum ScenePublication {
+    Frame(Arc<ReadyFrame>),
+    IdleOverview(SceneSnapshot, Arc<ZoomOverview>),
+}
+
 #[derive(Default)]
 struct PublishedFrames {
     ready: Option<Arc<ReadyFrame>>,
+    // The marker and scene-copy callbacks can arrive in either order. While
+    // waiting for the copy, the renderer alone decides whether to keep the image.
+    idle_overview: Option<(SceneSnapshot, Weak<ZoomOverview>)>,
     output: OutputHistory,
     retired_through: u64,
+}
+
+impl PublishedFrames {
+    fn publish(&mut self, publication: &ScenePublication) -> Option<Arc<ReadyFrame>> {
+        let retired = match publication {
+            ScenePublication::Frame(frame) => {
+                if self
+                    .ready
+                    .as_ref()
+                    .is_some_and(|ready| ready.snapshot.ordinal >= frame.snapshot.ordinal)
+                {
+                    return None;
+                }
+                self.ready.replace(Arc::clone(frame))
+            }
+            ScenePublication::IdleOverview(snapshot, overview) => {
+                if self
+                    .idle_overview
+                    .as_ref()
+                    .is_some_and(|(newer, _)| newer.ordinal > snapshot.ordinal)
+                {
+                    return None;
+                }
+                self.idle_overview = Some((*snapshot, Arc::downgrade(overview)));
+                None
+            }
+        };
+        self.attach_idle_overview();
+        retired
+    }
+
+    fn attach_idle_overview(&mut self) {
+        let Some(frame) = &mut self.ready else {
+            return;
+        };
+        let Some((snapshot, overview)) = self
+            .idle_overview
+            .take_if(|(snapshot, _)| snapshot.ordinal <= frame.snapshot.ordinal)
+        else {
+            return;
+        };
+        if let Some(overview) = overview.upgrade().filter(|_| frame.snapshot == snapshot) {
+            // In-flight drawables keep their original texture leases. The
+            // scene identity, display observer and output history stay intact.
+            Arc::make_mut(frame).overview = Some(overview);
+        }
+    }
 }
 
 struct OutputCandidate {
@@ -642,6 +709,7 @@ impl CameraPresenter {
         let retired = {
             let mut frames = self.shared.frames.lock().unwrap_or_else(|e| e.into_inner());
             frames.retired_through = self.ordinal;
+            frames.idle_overview = None;
             frames.ready.take()
         };
         let snapshots = {
@@ -726,19 +794,17 @@ impl CameraPresenter {
             return None;
         }
         let (view, background, fixed_chrome) = state.screen_capture_camera();
-        let (intent, event_ms) = state.screen_capture_camera_stamp(scope.0);
         Some(PreparedScene {
             command,
             frame: ReadyFrame {
                 texture,
                 overview: state.zoom_overview(),
-                snapshot: SceneSnapshot {
+                snapshot: SceneSnapshot::capture(
                     scope,
                     ordinal,
-                    pose: CameraPose::from_viewport(view),
-                    order: CameraOrder::exact(intent),
-                    event_ms,
-                },
+                    CameraPose::from_viewport(view),
+                    state,
+                ),
                 background,
                 fixed_chrome,
                 observer: None,
@@ -754,7 +820,37 @@ impl CameraPresenter {
         let PreparedScene { command, mut frame } = copy;
         frame.observer =
             observer.map(|observer| Arc::new(SceneObserver(Mutex::new(Some(observer)))));
-        let frame = Arc::new(frame);
+        self.publish_on_completion(&command, ScenePublication::Frame(Arc::new(frame)));
+    }
+
+    /// Skia has submitted the idle write on the scene queue. Only a completed
+    /// marker on that queue makes the texture safe for the presentation queue.
+    pub(super) fn publish_idle_overview(
+        &self,
+        queue: &ProtocolObject<dyn MTLCommandQueue>,
+        state: &RenderState,
+        pose: CameraPose,
+        overview: Arc<ZoomOverview>,
+    ) {
+        let Some(scope) = self.shared.camera.ready_output_scope() else {
+            return;
+        };
+        let snapshot = SceneSnapshot::capture(scope, self.ordinal, pose, state);
+        let Some(command) = queue.commandBuffer() else {
+            return;
+        };
+        self.publish_on_completion(&command, ScenePublication::IdleOverview(snapshot, overview));
+    }
+
+    fn publish_on_completion(
+        &self,
+        command: &ProtocolObject<dyn MTLCommandBuffer>,
+        publication: ScenePublication,
+    ) {
+        let snapshot = match &publication {
+            ScenePublication::Frame(frame) => frame.snapshot,
+            ScenePublication::IdleOverview(snapshot, _) => *snapshot,
+        };
         let shared = Arc::clone(&self.shared);
         let on_complete = block2::RcBlock::new(
             move |command: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
@@ -764,16 +860,12 @@ impl CameraPresenter {
                 }
                 let retired = {
                     let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
-                    if frame.snapshot.ordinal <= frames.retired_through
-                        || shared.camera.ready_output_scope() != Some(frame.snapshot.scope)
-                        || frames
-                            .ready
-                            .as_ref()
-                            .is_some_and(|ready| ready.snapshot.ordinal >= frame.snapshot.ordinal)
+                    if snapshot.ordinal <= frames.retired_through
+                        || shared.camera.ready_output_scope() != Some(snapshot.scope)
                     {
                         return;
                     }
-                    frames.ready.replace(Arc::clone(&frame))
+                    frames.publish(&publication)
                 };
                 drop(retired);
                 shared.camera.wake();
@@ -1045,6 +1137,97 @@ mod tests {
     use ProjectionMode::{PanAndZoom, PanOnly, Unavailable};
 
     const SCOPE: OutputScope = (Some((1, 21)), 0);
+
+    #[test]
+    fn idle_overview_joins_only_its_completed_scene_without_resubmitting_it() {
+        use crate::platform::metal::{make_context, zoom_overview::make_overview};
+        let Some(mut metal) = make_context() else {
+            return;
+        };
+        let shared = Arc::new(Shared::default());
+        shared.camera.activate(SCOPE.0);
+        let presenter = CameraPresenter {
+            shared: Arc::clone(&shared),
+            ordinal: 1,
+            active_frame: None,
+        };
+        let scene = snapshot(1, 1, 0.);
+        let wide = [0., 0., 0.25, 16., 16., 1.];
+        let (mut surface, _, overview) = make_overview(
+            &metal.device,
+            &mut metal.skia,
+            CameraPose::new(wide).unwrap(),
+            (16, 16),
+        )
+        .unwrap();
+        let frame = Arc::new(ReadyFrame {
+            texture: TextureShape::of(&overview.texture)
+                .allocate(&metal.device)
+                .unwrap(),
+            overview: None,
+            snapshot: scene,
+            background: Some(BackgroundState {
+                bg_color: 0xffffff,
+                dot_color: 0,
+                pattern: crate::render::background::BackgroundPattern::Plain,
+            }),
+            fixed_chrome: false,
+            observer: None,
+        });
+        let copy = ScenePublication::Frame(Arc::clone(&frame));
+        let idle = |stamp| ScenePublication::IdleOverview(stamp, Arc::clone(&overview));
+        {
+            let mut frames = shared.frames.lock().unwrap();
+            frames.publish(&copy);
+            let exact = frames.output.submit(FrameOutput::exact(scene, None));
+            frames.output.complete(exact, true);
+        }
+        surface.canvas().clear(skia_safe::Color::GREEN);
+        metal
+            .skia
+            .flush_and_submit_surface(&mut surface, None)
+            .unwrap();
+        let marker = metal.queue.commandBuffer().unwrap();
+        presenter.publish_on_completion(&marker, idle(scene));
+        marker.waitUntilCompleted();
+        assert_eq!(marker.status(), MTLCommandBufferStatus::Completed);
+        assert!(shared.candidate(true).is_none());
+        shared.camera.offer(SCOPE.0.unwrap(), 2, 0, wide);
+        let projected = shared
+            .candidate(true)
+            .expect("projection without a new scene");
+        assert!(projected.projection.is_some());
+        assert_eq!(projected.source.snapshot, scene);
+        assert!(Arc::ptr_eq(
+            projected.source.overview.as_ref().unwrap(),
+            &overview
+        ));
+        assert!(
+            frame.overview.is_none(),
+            "an existing GPU lease is unchanged"
+        );
+
+        // A callback that wins the race must wait for its own scene copy.
+        let mut frames = PublishedFrames::default();
+        frames.publish(&idle(scene));
+        assert!(frames.ready.is_none());
+        frames.publish(&copy);
+        assert!(frames.ready.unwrap().overview.is_some());
+        for stale in [
+            snapshot(0, 1, 0.),
+            snapshot(1, 2, 0.),
+            snapshot(1, 1, 10.),
+            SceneSnapshot {
+                scope: (SCOPE.0, 1),
+                ..scene
+            },
+        ] {
+            let mut frames = PublishedFrames::default();
+            frames.publish(&copy);
+            frames.publish(&idle(stale));
+            assert!(frames.ready.unwrap().overview.is_none());
+        }
+    }
 
     #[test]
     fn zoom_projection_composites_only_uncovered_scene_pixels_over_the_current_background() {

@@ -1647,13 +1647,12 @@ impl RenderState {
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
         for tile in ghosts {
             #[cfg(desktop_zoom_preview)]
-            let factor = state.bake_factors[&tile];
-            #[cfg(desktop_zoom_preview)]
             {
-                let mut retired = drop_tile(state, tile);
-                state.zoom_preview.retire(tile, factor, retired.as_mut());
+                let factor = state.bake_factors[&tile];
+                if super::zoom_preview::retire(state, tile, factor) {
+                    continue;
+                }
             }
-            #[cfg(not(desktop_zoom_preview))]
             drop_tile(state, tile);
         }
         // Retirements and released overview frames move the live pool's share.

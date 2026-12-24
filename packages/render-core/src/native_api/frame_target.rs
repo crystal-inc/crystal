@@ -47,10 +47,12 @@ pub trait FrameTarget {
         None
     }
 
-    /// Optional work on already presented pixels, only after the renderer has
-    /// drained visible work and checked its inbox before going to sleep.
+    /// Advance one idle slice after visible work drains. Return true only if
+    /// another slice can run after checking the inbox again.
     #[cfg(desktop_zoom_preview)]
-    fn prepare_idle_zoom_overview(&mut self, _state: &mut RenderState) {}
+    fn prepare_idle_zoom_overview(&mut self, _state: &mut RenderState) -> bool {
+        false
+    }
 
     /// Camera input that can reach the presenter even when scene work is busy.
     fn camera_presentation(&self) -> Option<std::sync::Arc<super::CameraPresentation>> {

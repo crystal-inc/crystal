@@ -196,8 +196,8 @@ impl FrameTarget for WindowTarget {
         self.failure.is_none()
     }
 
-    fn prepare_idle_zoom_overview(&mut self, state: &mut RenderState) {
-        state.prepare_idle_zoom_overview();
+    fn prepare_idle_zoom_overview(&mut self, state: &mut RenderState) -> bool {
+        state.prepare_idle_zoom_overview()
     }
 
     fn supports_gpu_timing(&self) -> bool {

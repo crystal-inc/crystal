@@ -34,7 +34,7 @@ thread_local! {
 }
 
 const METATILE_UNITS_PER_SLICE: usize = 1_024;
-const METATILE_SAVE_LAYERS_PER_SLICE: u32 = 8;
+pub(super) const REGION_SAVE_LAYERS_PER_SLICE: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct MetatilePaintKey {
@@ -531,7 +531,7 @@ pub(super) fn paint_tile_batch_with_effects(
         fast_mode,
         Some(&plan),
         0..METATILE_UNITS_PER_SLICE,
-        METATILE_SAVE_LAYERS_PER_SLICE,
+        REGION_SAVE_LAYERS_PER_SLICE,
         false,
     );
     if next_unit < plan.unit_count() {
@@ -589,7 +589,7 @@ pub(super) fn continue_metatile_with_effects(
             fast_mode,
             Some(&job.plan),
             job.next_unit..job.next_unit.saturating_add(METATILE_UNITS_PER_SLICE),
-            METATILE_SAVE_LAYERS_PER_SLICE,
+            REGION_SAVE_LAYERS_PER_SLICE,
             false,
             ctx,
             executor,
@@ -622,7 +622,7 @@ pub(super) fn continue_metatile_with_effects(
         fast_mode,
         Some(&job.plan),
         job.next_unit..job.next_unit.saturating_add(METATILE_UNITS_PER_SLICE),
-        METATILE_SAVE_LAYERS_PER_SLICE,
+        REGION_SAVE_LAYERS_PER_SLICE,
         false,
     );
     if job.next_unit < job.plan.unit_count() {
@@ -2184,7 +2184,7 @@ fn paint_filtered_batch(
         fast_mode,
         Some(&plan),
         0..METATILE_UNITS_PER_SLICE,
-        METATILE_SAVE_LAYERS_PER_SLICE,
+        REGION_SAVE_LAYERS_PER_SLICE,
         false,
         ctx,
         executor,
