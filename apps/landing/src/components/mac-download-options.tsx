@@ -7,6 +7,7 @@ import { useDownloadEvents } from './use-download-events';
 import { format } from '../content/i18n/copy-type';
 import { useCopy, useLocale } from '../i18n/locale-context';
 import { localizePath } from '../i18n/locales';
+import { isMac, processorFamily, type BrowserInfo } from '../lib/browser-info';
 import { AppleMark } from './brand-marks';
 import downloadStyles from './mac-download-options.module.css';
 
@@ -19,40 +20,12 @@ const SECONDARY =
 type Chip = 'appleSilicon' | 'intel';
 type Device = Chip | 'mac' | 'other';
 
-type BrowserInfo = Navigator & {
-  userAgentData?: {
-    platform: string;
-    getHighEntropyValues?: (
-      hints: string[],
-    ) => Promise<{ architecture?: string }>;
-  };
-};
-
-function isMac(browser: BrowserInfo): boolean {
-  if (browser.userAgentData?.platform) {
-    return browser.userAgentData.platform === 'macOS';
-  }
-  // iPadOS can report a desktop macOS user agent.
-  return (
-    /\bMacintosh\b/.test(browser.userAgent) &&
-    !/\bMobile\b/.test(browser.userAgent) &&
-    browser.maxTouchPoints <= 1
-  );
-}
-
 async function detectDevice(browser: BrowserInfo): Promise<Device> {
   if (!isMac(browser)) return 'other';
-
-  try {
-    const details = await browser.userAgentData?.getHighEntropyValues?.([
-      'architecture',
-    ]);
-    if (details?.architecture === 'arm') return 'appleSilicon';
-    if (details?.architecture === 'x86') return 'intel';
-  } catch {
-    // Browser settings can withhold architecture. Manual selection stays available.
-  }
-  return 'mac';
+  // Manual selection stays available when the browser withholds the chip.
+  const family = await processorFamily(browser);
+  if (family === 'arm') return 'appleSilicon';
+  return family === 'x86' ? 'intel' : 'mac';
 }
 
 export function MacDownloadOptions({

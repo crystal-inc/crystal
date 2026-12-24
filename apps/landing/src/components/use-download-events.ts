@@ -5,19 +5,18 @@ import {
   downloadReceiptPattern,
   type DownloadArchitecture,
   type DownloadEvent,
+  type DownloadView,
 } from '../lib/download-event';
 import { randomUuid } from '../lib/random-uuid';
 import {
   sendAnalyticsEvent,
   whenPageFirstVisible,
 } from '../lib/send-analytics-event';
-import { useVisitAttribution } from './visit-attribution';
+import { useVisitDetails } from './use-visit-details';
 
-export function useDownloadEvents() {
-  const attribution = useVisitAttribution();
-  const pageId = useRef<string | null>(null);
-
-  function sendDownloadEvent(event: DownloadEvent) {
+function useSendDownloadEvent() {
+  const visit = useVisitDetails();
+  return (event: DownloadEvent & { pageId: string }) => {
     if (browserOptsOut()) {
       // Invitation receipts still need to reach the invite API.
       if (event.event === 'download_clicked' && event.receipt) {
@@ -25,25 +24,37 @@ export function useDownloadEvents() {
       }
       return;
     }
-    sendAnalyticsEvent('/api/download-events', { ...event, attribution });
-  }
+    sendAnalyticsEvent('/api/download-events', { ...event, ...visit });
+  };
+}
+
+/**
+ * Counts /download once, the first time it is visible. Returns the view's
+ * page id, which joins what the visitor does there to it.
+ */
+export function useDownloadPageView(view: DownloadView): () => string {
+  const send = useSendDownloadEvent();
+  const pageId = useRef<string | null>(null);
 
   function recordPageView() {
     if (pageId.current === null) {
       pageId.current = randomUuid();
-      sendDownloadEvent({
-        event: 'download_page_viewed',
-        pageId: pageId.current,
-      });
+      send({ event: 'download_page_viewed', view, pageId: pageId.current });
     }
     return pageId.current;
   }
 
   useMountEffect(() => whenPageFirstVisible(recordPageView));
+  return recordPageView;
+}
+
+export function useDownloadEvents() {
+  const send = useSendDownloadEvent();
+  const recordPageView = useDownloadPageView('download');
 
   return (architecture: DownloadArchitecture) => {
     const receipt = window.location.hash.slice(1);
-    sendDownloadEvent({
+    send({
       event: 'download_clicked',
       pageId: recordPageView(),
       architecture,

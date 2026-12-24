@@ -51,8 +51,8 @@ export default async function RootLayout({
         <VisitAttributionProvider>
           <LocaleProvider copy={getCopy(locale)} locale={locale}>
             {children}
+            <PageViewAnalytics />
           </LocaleProvider>
-          <PageViewAnalytics />
         </VisitAttributionProvider>
         <UmamiAnalytics />
       </body>

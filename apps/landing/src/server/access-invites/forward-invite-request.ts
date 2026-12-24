@@ -1,11 +1,11 @@
 import type { NextRequest } from 'next/server';
 
 import {
-  inviteErrorCode,
   inviteTokenPattern,
   isInviteAcceptance,
   isInviteReservation,
 } from '../../lib/access-invite';
+import { responseErrorCode } from '../../lib/post-json';
 import { readSameOriginJsonObject } from '../http/read-json-object-request';
 import { readInviteSession } from './browser-session';
 import { requestInviteApi } from './request-invite-api';
@@ -65,7 +65,7 @@ export async function forwardInviteRequest(
         return json({ status: 'accepted' });
       }
     }
-    const code = inviteErrorCode(value);
+    const code = responseErrorCode(value);
     if (code === 'INVITE_UNAVAILABLE' && response.status === 410) {
       return json({ error: code }, 410);
     }

@@ -1,14 +1,15 @@
 'use client';
 
 import { useMountEffect } from '@repo/shared/react';
-import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
-  inviteErrorCode,
   inviteTokenPattern,
   isInviteAcceptance,
   isInviteReservation,
 } from '../lib/access-invite';
+import { postJson, responseErrorCode } from '../lib/post-json';
 import { useCopy } from '../i18n/locale-context';
+import { useLocationHash } from './use-location-hash';
 import { InviteConfirmation } from './invite-confirmation';
 import styles from './landing-form-screen.module.css';
 
@@ -21,31 +22,11 @@ type Submission =
   | { phase: 'accepted'; email: string }
   | { phase: 'invalid' | 'retry'; message: string };
 
-function subscribeToInviteLink(onChange: () => void) {
-  window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
-}
-
-function readInviteLink() {
-  return window.location.hash.slice(1);
-}
-
-async function postInvite(
+function postInvite(
   operation: 'reserve' | 'redeem',
   body: { token: string; email?: string },
 ) {
-  try {
-    const response = await fetch(`/api/access-invites/${operation}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const value: unknown = await response.json();
-    return { ok: response.ok, value };
-  } catch {
-    return { ok: false, value: null };
-  }
+  return postJson(`/api/access-invites/${operation}`, body);
 }
 
 function ReservationForm({ token }: { token: string }) {
@@ -84,7 +65,7 @@ function ReservationForm({ token }: { token: string }) {
     } else {
       setReservation({
         phase:
-          inviteErrorCode(value) === 'INVITE_UNAVAILABLE'
+          responseErrorCode(value) === 'INVITE_UNAVAILABLE'
             ? 'unavailable'
             : 'retry',
       });
@@ -128,7 +109,7 @@ function ReservationForm({ token }: { token: string }) {
       setSubmission({ phase: 'accepted', email: email.trim() });
       return;
     }
-    const code = inviteErrorCode(value);
+    const code = responseErrorCode(value);
     if (code === 'INVITE_UNAVAILABLE' || Date.now() >= reservation.expiresAt) {
       setReservation({ phase: 'unavailable' });
     } else if (code === 'INVALID_EMAIL') {
@@ -260,11 +241,7 @@ function UnavailableInvite() {
 }
 
 export function AccessInviteForm() {
-  const token = useSyncExternalStore(
-    subscribeToInviteLink,
-    readInviteLink,
-    () => null,
-  );
+  const token = useLocationHash();
   if (token === null) return <LoadingInvite />;
   if (!inviteTokenPattern.test(token)) return <UnavailableInvite />;
   return <ReservationForm key={token} token={token} />;

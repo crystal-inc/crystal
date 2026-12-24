@@ -56,17 +56,27 @@ assert.equal(packageJson.devDependencies.wrangler, undefined);
 // Every Worker the landing deploys as, by the Vite mode cloudflare.config.ts
 // is evaluated in. Production is the default build; every other deployment
 // differs only in what makes it a separate deployment: its Worker, its
-// hostname and its API.
+// hostname, its API and its waitlist.
 const DEPLOYMENTS = {
   production: {
     name: 'crystal-landing',
     hostname: 'crystal.design',
     apiOrigin: 'https://api.crystal.design',
+    waitlist: {
+      name: 'crystal-waitlist',
+      id: '7f2105cc-0f34-4748-a38e-1e192d7cfa55',
+      limiter: '7301',
+    },
   },
   dev: {
     name: 'crystal-landing-dev',
     hostname: 'dev.crystal.design',
     apiOrigin: 'https://dev-api.crystal.design',
+    waitlist: {
+      name: 'crystal-waitlist-dev',
+      id: 'ee2f253e-3e0f-4643-9181-a63899e34d80',
+      limiter: '7302',
+    },
   },
 };
 
@@ -102,11 +112,21 @@ function assertDeployment(worker, expected) {
   assert.equal(worker.workersDev, false);
   assert.equal(worker.previewUrls, false);
   assert.deepEqual(worker.observability, { enabled: true });
-  // The landing keeps no data of its own: its only bindings are its assets
-  // and its API. Secrets (LANDING_API_KEY) are set in Cloudflare, never here.
+  // The landing's own data is its waitlist alone, in this deployment's
+  // database. Secrets (LANDING_API_KEY) are set in Cloudflare, never here.
   assert.deepEqual(worker.env, {
     ASSETS: { type: 'assets' },
     API_PUBLIC_ORIGIN: { type: 'text', value: expected.apiOrigin },
+    WAITLIST_DB: {
+      type: 'd1',
+      id: expected.waitlist.id,
+      name: expected.waitlist.name,
+    },
+    WAITLIST_LIMITER: {
+      type: 'rate-limit',
+      namespace: expected.waitlist.limiter,
+      simple: { limit: 10, period: 60 },
+    },
   });
 }
 

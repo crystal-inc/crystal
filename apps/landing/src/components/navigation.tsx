@@ -8,6 +8,7 @@ import { DownloadLink } from './download-link';
 import { NavLinks } from './nav-links';
 import { NavMenu } from './nav-menu';
 import { SiteHeader } from './site-header';
+import { OutboundLink } from './outbound-link';
 
 /** The page's header, which stays at the top while the page scrolls under it. */
 export function Navigation({ locale }: { locale: Locale }): JSX.Element {
@@ -35,15 +36,14 @@ export function Navigation({ locale }: { locale: Locale }): JSX.Element {
             </LocaleLink>
             <NavLinks />
             <div className='nav-actions'>
-              <a
+              <OutboundLink
                 className='hero-secondary nav-action inline-flex items-center justify-center rounded-full font-medium text-ink'
                 href={landingCopy.sourceHref}
-                rel='noopener'
-                target='_blank'
+                placement='navigation'
               >
                 <GitHubMark className='action-mark' />
                 {landingCopy.sourceAction}
-              </a>
+              </OutboundLink>
               <DownloadLink
                 className='hero-primary nav-action inline-flex cursor-pointer items-center justify-center rounded-full font-medium text-white'
                 placement='navigation'

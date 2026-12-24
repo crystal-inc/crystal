@@ -150,13 +150,18 @@ describe('LandingPage', () => {
       within(section)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual([copy.action]);
+    ).toEqual([copy.action, landingCopy.waitlist.join]);
     expect(
       within(section)
         .getByRole('link', { name: copy.action })
         .getAttribute('href'),
     ).toBe('/download');
-    expect(within(section).getByText(copy.windowsNote)).toBeTruthy();
+    expect(within(section).getByText(/On Windows or Linux\?/)).toBeTruthy();
+    expect(
+      within(section)
+        .getByRole('link', { name: 'Join the waitlist' })
+        .getAttribute('href'),
+    ).toBe('/download?for=waitlist');
     expect(
       within(section).getByRole('heading', { level: 2, name: copy.title }),
     ).toBeTruthy();

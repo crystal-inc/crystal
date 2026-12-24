@@ -19,6 +19,7 @@ export async function POST(request: Request): Promise<Response> {
       event: '$pageview',
       pageId: view.pageId,
       attribution: view.attribution,
+      locale: view.locale,
       properties: {
         $current_url: new URL(view.path, site).href,
         $host: site.host,

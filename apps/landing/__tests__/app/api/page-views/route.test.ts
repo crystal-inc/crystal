@@ -51,6 +51,7 @@ describe('POST /api/page-views', () => {
       await post({
         pageId,
         path: '/ja/pricing',
+        locale: 'ja',
         attribution: { referringDomain: 'github.com' },
       }),
     ).toBe(204);
@@ -68,6 +69,10 @@ describe('POST /api/page-views', () => {
         $current_url: 'https://crystal.design/ja/pricing',
         $host: 'crystal.design',
         $pathname: '/ja/pricing',
+        $os: 'Mac OS X',
+        $browser: 'Safari',
+        $device_type: 'Desktop',
+        locale: 'ja',
       },
     });
   });

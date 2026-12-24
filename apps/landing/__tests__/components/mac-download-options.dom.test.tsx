@@ -125,8 +125,10 @@ describe('MacDownloadOptions', () => {
     expect(capture).toEqual([
       {
         event: 'download_page_viewed',
+        view: 'download',
         pageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         attribution: {},
+        locale: 'en',
       },
     ]);
     const pageId = capture[0].pageId;
@@ -157,6 +159,7 @@ describe('MacDownloadOptions', () => {
         architecture: 'aarch64',
         receipt,
         attribution: {},
+        locale: 'en',
       },
       {
         event: 'download_clicked',
@@ -164,6 +167,7 @@ describe('MacDownloadOptions', () => {
         architecture: 'x86_64',
         receipt,
         attribution: {},
+        locale: 'en',
       },
     ]);
   });
@@ -204,6 +208,7 @@ describe('MacDownloadOptions', () => {
       pageId: expect.any(String),
       architecture: 'x86_64',
       attribution: { utmSource: 'github' },
+      locale: 'en',
     });
   });
 });
