@@ -17,10 +17,7 @@ import {
   User,
 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  SIDEBAR_ROW_CLASS_NAME,
-  SIDEBAR_ROW_ICON_CLASS_NAME,
-} from '@/shared/app-shell/sidebar/rowStyles';
+import { SIDEBAR_ROW_CLASS_NAME } from '@/shared/app-shell/sidebar/rowStyles';
 import { SidebarNotice } from '@/shared/app-shell/sidebar/SidebarNotice';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { CreateTeamDialog } from './CreateTeamDialog';
@@ -73,7 +70,7 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
             aria-hidden='true'
             size={16}
             strokeWidth={1.5}
-            className={SIDEBAR_ROW_ICON_CLASS_NAME}
+            className='shrink-0'
           />
           <span className='min-w-0 flex-1 truncate'>
             {selection.isPending ? 'Loading teams…' : name}

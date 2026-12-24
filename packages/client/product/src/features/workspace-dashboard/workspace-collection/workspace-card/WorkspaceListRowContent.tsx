@@ -22,7 +22,7 @@ export function WorkspaceListRowContent({
         imageClassName='absolute inset-0 size-full object-contain'
       />
       <span
-        className='min-w-0 flex-1 truncate text-[13px] leading-5 font-medium text-[var(--editor-list-emphasis)]'
+        className='min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--editor-list-text)]'
         {...REPLAY_PRIVATE}
       >
         {workspace.name}

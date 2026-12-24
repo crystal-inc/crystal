@@ -8,7 +8,15 @@ import { useState } from 'react';
 import { matchesShortcut } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { isApplePlatform } from '@/shared/utils/keyboard';
-import { Cloud, File, Folder, Group, Home, Search } from '@repo/ui-kit/icons';
+import {
+  Clock,
+  Cloud,
+  File,
+  Folder,
+  Group,
+  Home,
+  Search,
+} from '@repo/ui-kit/icons';
 import { type TeamId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { type DashboardRoute } from '@/navigation/routes';
@@ -29,7 +37,6 @@ import {
   SIDEBAR_QUIET_TEXT_CLASS_NAME,
   SIDEBAR_FIELD_CLASS_NAME,
   SIDEBAR_ROW_CLASS_NAME,
-  SIDEBAR_ROW_ICON_CLASS_NAME,
   SIDEBAR_TRAILING_TEXT_CLASS_NAME,
 } from '@/shared/app-shell/sidebar/rowStyles';
 import { Sidebar } from '@/shared/app-shell/sidebar/Sidebar';
@@ -42,7 +49,6 @@ import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { DashboardSearch } from './DashboardSearch';
 import { NewWorkspaceButton } from './NewWorkspaceButton';
-import { SidebarRecents } from './SidebarRecents';
 import { useProjectRoute } from '../projects/queries/useProjectRoute';
 
 /**
@@ -77,7 +83,7 @@ export function DashboardSidebar({
       sidebar={sidebar}
       head={<AccountMenu appearance='head' />}
       lead={
-        <div className='flex min-w-0 flex-col gap-1.5'>
+        <div className='flex min-w-0 flex-col gap-1'>
           <SearchRow />
           <NewWorkspaceButton route={route} appearance='sidebar' />
         </div>
@@ -91,9 +97,11 @@ export function DashboardSidebar({
           active={current && route.screen === 'dashboard'}
           onClick={() => navigate({ screen: 'dashboard' })}
         />
-        <SidebarRecents
+        <SidebarRow
+          icon={Clock}
+          label='Recents'
           active={current && route.screen === 'recents'}
-          cloud={cloud}
+          onClick={() => navigate({ screen: 'recents' })}
         />
         <SidebarRow
           icon={File}
@@ -319,7 +327,7 @@ function ProjectRows({
       ) : visible.length === 0 ? (
         <p
           className={cn(
-            'px-[var(--sidebar-row-inset)] py-[7px]',
+            'px-[var(--sidebar-row-inset)] py-1.5',
             SIDEBAR_QUIET_TEXT_CLASS_NAME,
           )}
         >
@@ -345,7 +353,7 @@ function ProjectRows({
               aria-hidden='true'
               size={16}
               strokeWidth={1.5}
-              className={SIDEBAR_ROW_ICON_CLASS_NAME}
+              className='shrink-0'
             />
             <OverflowFadeText
               title={project.name}

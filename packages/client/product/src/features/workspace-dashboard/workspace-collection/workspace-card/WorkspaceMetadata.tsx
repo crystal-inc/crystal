@@ -10,7 +10,7 @@ export function WorkspaceMetadata({
   return (
     <div className='mt-1.5 flex min-w-0 flex-col px-3'>
       <p
-        className='truncate text-[13px] leading-[18px] font-medium text-[var(--editor-list-emphasis)]'
+        className='truncate text-[13px] leading-[18px] text-[var(--editor-list-text)]'
         {...REPLAY_PRIVATE}
       >
         {workspace.name}

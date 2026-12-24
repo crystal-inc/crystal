@@ -3,7 +3,6 @@ import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   SIDEBAR_ROW_CLASS_NAME,
-  SIDEBAR_ROW_ICON_CLASS_NAME,
   SIDEBAR_TRAILING_TEXT_CLASS_NAME,
 } from './rowStyles';
 import { useSidebar } from './SidebarContext';
@@ -51,7 +50,7 @@ export function SidebarRow({
           aria-hidden='true'
           size={16}
           strokeWidth={1.5}
-          className={SIDEBAR_ROW_ICON_CLASS_NAME}
+          className='shrink-0'
         />
         <span className='min-w-0 flex-1 overflow-hidden whitespace-nowrap'>
           {label}
