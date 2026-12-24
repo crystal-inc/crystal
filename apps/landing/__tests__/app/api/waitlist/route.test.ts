@@ -24,6 +24,12 @@ const LINUX =
   'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0';
 const MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15';
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
+const ANDROID =
+  'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+const CHROMEBOOK =
+  'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 const pageId = 'f07ac6ec-223f-4fc9-b1ad-298dee40d411';
 const email = 'designer@example.com';
 const fetchMock = vi.fn<typeof fetch>();
@@ -46,6 +52,7 @@ function d1(sqlite: DatabaseSync) {
   };
 }
 
+const migrations = join(process.cwd(), 'db/migrations');
 let sqlite: DatabaseSync;
 const rows = () =>
   sqlite
@@ -57,7 +64,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   sqlite = new DatabaseSync(':memory:');
-  const migrations = join(process.cwd(), 'db/migrations');
   for (const file of readdirSync(migrations).sort())
     sqlite.exec(readFileSync(join(migrations, file), 'utf8'));
   limit.mockResolvedValue({ success: true });
@@ -119,11 +125,15 @@ describe('POST /api/waitlist', () => {
   });
 
   it.each([
-    [LINUX, 'linux', 'x64'],
-    [MAC, null, null],
-  ])('reads the system from %s', async (agent, os, arch) => {
+    [LINUX, 'linux'],
+    [MAC, 'macos'],
+    [IPHONE, 'ios'],
+    [ANDROID, 'android'],
+    [CHROMEBOOK, 'chromeos'],
+    ['Mozilla/5.0 (PlayStation 5)', 'other'],
+  ])('saves the system named by %s', async (agent, os) => {
     await signUp({ email, arch: 'x64', pageId }, { 'user-agent': agent });
-    expect(rows()).toEqual([{ email, os, arch, locale: 'en' }]);
+    expect(rows()).toEqual([{ email, os, arch: 'x64', locale: 'en' }]);
   });
 
   it('keeps one row for one person and answers the same', async () => {
@@ -138,8 +148,23 @@ describe('POST /api/waitlist', () => {
     ).toEqual(JOINED);
     const filled = [{ email, os: 'windows', arch: 'x64', locale: 'en' }];
     expect(rows()).toEqual(filled);
-    await signUp({ email, arch: 'arm64', pageId }, { 'user-agent': LINUX });
+    for (const agent of [LINUX, MAC, IPHONE])
+      await signUp({ email, arch: 'arm64', pageId }, { 'user-agent': agent });
     expect(rows()).toEqual(filled);
+  });
+
+  it('keeps the people already waiting when it starts saving every system', () => {
+    const before = new DatabaseSync(':memory:');
+    const apply = (file: string) =>
+      before.exec(readFileSync(join(migrations, file), 'utf8'));
+    apply('003_create_desktop_waitlist.sql');
+    before.exec(`INSERT INTO desktop_waitlist (email, os, arch, locale)
+      VALUES ('a@example.com', 'windows', 'x64', 'en'), ('b@example.com', NULL, NULL, 'ja')`);
+    const all = () => before.prepare('SELECT * FROM desktop_waitlist').all();
+    const waiting = all();
+    apply('004_desktop_waitlist_every_system.sql');
+    expect(all()).toEqual(waiting);
+    before.close();
   });
 
   it('adds a processor the first browser did not tell', async () => {

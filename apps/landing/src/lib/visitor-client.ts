@@ -5,6 +5,19 @@ export type OperatingSystem =
 /** The systems without a Crystal build yet: /download is their waitlist. */
 export type WaitlistSystem = 'windows' | 'linux';
 
+/** Every system by the name the waitlist saves it under. */
+const SAVED_SYSTEMS = {
+  Windows: 'windows',
+  Linux: 'linux',
+  'Mac OS X': 'macos',
+  iOS: 'ios',
+  Android: 'android',
+  'Chrome OS': 'chromeos',
+} as const satisfies Record<OperatingSystem, string>;
+
+/** The system someone joins the waitlist from; `other` is one we cannot name. */
+export type SignupSystem = (typeof SAVED_SYSTEMS)[OperatingSystem] | 'other';
+
 type Named<T extends string> = readonly (readonly [RegExp, T])[];
 
 /** In order: Android and Chrome OS also name Linux, iOS also names Mac OS X. */
@@ -60,7 +73,11 @@ export function visitorClient(headers: Headers): Record<string, string> {
 
 /** The system the visitor would wait for, when their browser names one. */
 export function waitlistSystem(headers: Headers): WaitlistSystem | undefined {
+  const system = signupSystem(headers);
+  if (system === 'windows' || system === 'linux') return system;
+}
+
+export function signupSystem(headers: Headers): SignupSystem {
   const system = operatingSystem(headers.get('user-agent') ?? '');
-  if (system === 'Windows') return 'windows';
-  if (system === 'Linux') return 'linux';
+  return system ? SAVED_SYSTEMS[system] : 'other';
 }

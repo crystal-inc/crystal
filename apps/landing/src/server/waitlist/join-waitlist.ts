@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DEFAULT_LOCALE } from '../../i18n/locales';
 import { randomUuid } from '../../lib/random-uuid';
-import { waitlistSystem } from '../../lib/visitor-client';
+import { signupSystem } from '../../lib/visitor-client';
 import { parseVisitDetails } from '../../lib/visit-details';
 import { finishAnalyticsWork } from '../analytics/analytics-runtime';
 import { captureLandingEvent } from '../analytics/capture-landing-event';
@@ -42,7 +42,7 @@ async function save(
 }
 
 /**
- * Adds the visitor to the waitlist for the system their browser names, and
+ * Adds the visitor to the waitlist with the system they joined from, and
  * counts a new signup or a failure, never with the email. A repeated signup
  * reads the same to the visitor, so the form never tells who is on the list.
  */
@@ -54,12 +54,9 @@ export async function joinWaitlist(
     pageId: randomUuid(),
     attribution: {},
   };
-  const os = waitlistSystem(request.headers);
-  // A Mac's processor says nothing about the computer they wait for.
+  const os = signupSystem(request.headers);
   const arch: WaitlistArch | undefined =
-    os && (body.arch === 'x64' || body.arch === 'arm64')
-      ? body.arch
-      : undefined;
+    body.arch === 'x64' || body.arch === 'arm64' ? body.arch : undefined;
   const outcome = await save(request, body.email, {
     os,
     arch,
