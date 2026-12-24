@@ -1,5 +1,5 @@
 import type { Locale } from '../../i18n/locales';
-import type { WaitlistSystem } from '../../lib/visitor-client';
+import type { SignupSystem } from '../../lib/visitor-client';
 
 /** The part of Cloudflare's D1 the waitlist uses. */
 export type WaitlistDatabase = {
@@ -15,7 +15,8 @@ export type WaitlistArch = 'x64' | 'arm64';
 export type DesktopSignup = {
   /** Trimmed and in lower case: one person is one row. */
   readonly email: string;
-  readonly os?: WaitlistSystem;
+  /** What they joined from: a Mac or a phone too. */
+  readonly os: SignupSystem;
   readonly arch?: WaitlistArch;
   readonly locale: Locale;
 };
@@ -25,10 +26,14 @@ VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`;
 
 /**
  * Someone who joined from a Mac or a phone may come back on their computer, or
- * in a browser that tells the processor. What is known already stays.
+ * in a browser that tells the processor. A known Windows or Linux stays.
  */
 const COMPLETE = `UPDATE desktop_waitlist SET os = ?1, arch = ?2
-WHERE email = ?3 AND (os IS NULL OR (os = ?1 AND arch IS NULL))`;
+WHERE email = ?3 AND (
+  os IS NULL
+  OR (os = ?1 AND arch IS NULL)
+  OR (?1 IN ('windows', 'linux') AND os NOT IN ('windows', 'linux'))
+)`;
 
 /** Saves a signup; a repeated one keeps its row and adds only what it lacked. */
 export async function saveDesktopSignup(
@@ -44,8 +49,7 @@ export async function saveDesktopSignup(
     return result.meta.changes;
   };
 
-  if (await run(INSERT, email, os ?? null, arch ?? null, locale))
-    return 'created';
-  if (os) await run(COMPLETE, os, arch ?? null, email);
+  if (await run(INSERT, email, os, arch ?? null, locale)) return 'created';
+  await run(COMPLETE, os, arch ?? null, email);
   return 'existing';
 }

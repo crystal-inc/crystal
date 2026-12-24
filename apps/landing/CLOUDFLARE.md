@@ -44,7 +44,9 @@ People waiting for Crystal on Windows or Linux are rows of `desktop_waitlist` in
 
 `waitlist_subscribers` and `newsletter_subscriptions` in the same database hold the earlier waitlist and newsletter. Nothing reads or writes them.
 
-To see how many people wait for each system (needs `cf auth login`):
+`os` is the system they joined from (`SignupSystem` in `src/lib/visitor-client.ts`), so it can also be a Mac or a phone; joining again from Windows or Linux replaces those.
+
+To see how many people joined from each system (needs `cf auth login`):
 
 ```bash
 pnpm --filter=landing exec cf d1 query 7f2105cc-0f34-4748-a38e-1e192d7cfa55 --sql "SELECT os, count(*) AS people FROM desktop_waitlist GROUP BY os"
