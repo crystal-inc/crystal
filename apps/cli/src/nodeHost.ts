@@ -36,6 +36,15 @@ export interface NodeHost extends LinkHost {
   close(): Promise<void>;
 }
 
+/**
+ * `script`, doing nothing in a document or frame of another site: only pages of
+ * this machine, and of the host the project's own `url` names, get it.
+ */
+export function onOwnPages(script: string, url: string): string {
+  const own = JSON.stringify(new URL(url).hostname);
+  return `if (location.hostname === ${own} || /^(localhost|127(\\.\\d+){3}|\\[::1\\])$/.test(location.hostname)) {\n${script}\n}`;
+}
+
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Ends a run command with everything it started, and waits until all of it is gone. */
@@ -183,7 +192,7 @@ export function createNodeHost(dir: string, config: ProjectConfig): NodeHost {
       await browser
     ).newPage({ viewport: { width: viewport.w, height: viewport.h } });
     try {
-      await page.addInitScript(script);
+      await page.addInitScript(onOwnPages(script, url));
       await page.goto(url, { waitUntil: 'networkidle' });
       // esbuild names functions it compiles; the page has no such helper
       await page.evaluate('globalThis.__name = (f) => f');
