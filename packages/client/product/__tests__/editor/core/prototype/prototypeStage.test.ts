@@ -50,6 +50,44 @@ describe('composePrototypeStage', () => {
     ]);
   });
 
+  it('measures the screens and overlays it places, and keeps the stored box of one it cannot', () => {
+    const laidOut = (id: string) =>
+      id === 'home'
+        ? { width: 400, height: 1200 }
+        : id === 'sheet'
+          ? { width: 300, height: 500 }
+          : null;
+    const pushed = sceneWith(navigateTo('next', timed('push', 'down')));
+    const leaving = clickPrototype(
+      startPrototype(pushed, 'home', 0)!,
+      pushed,
+      'go',
+      0,
+    );
+    // The screen going out is the taller one, once laid out.
+    expect(
+      composePrototypeStage(leaving, pushed, 50, laidOut)!.stage.height,
+    ).toBe(1200);
+    expect(
+      composePrototypeStage(
+        advancePrototype(leaving, pushed, 1000),
+        pushed,
+        1000,
+        laidOut,
+      )!.stage.height,
+    ).toBe(900);
+
+    const covered = sceneWith(openOverlay('sheet', { position: 'bottom' }));
+    const open = clickPrototype(
+      startPrototype(covered, 'home', 0)!,
+      covered,
+      'go',
+      0,
+    );
+    const frame = composePrototypeStage(open, covered, 0, laidOut);
+    expect(layer(frame, 'sheet')).toMatchObject({ x: 50, y: 700 });
+  });
+
   it('dissolves the incoming screen over the outgoing one', () => {
     const s = sceneWith(navigateTo('next', timed('dissolve')));
     const state = clickPrototype(startPrototype(s, 'home', 0)!, s, 'go', 0);

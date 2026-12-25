@@ -5,7 +5,9 @@ import userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createTestNode } from '@repo/engine/testing';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { createInstanceNode } from '@repo/engine/nodes';
+import { componentLayerId, nodeSceneTarget } from '@repo/engine/scene';
 import type { CanvasPlaySession } from '@repo/renderer';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -225,5 +227,105 @@ describe('the prototype player', () => {
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual(['home']);
+  });
+});
+
+/**
+ * A screen's stored box can lag its layout: the canvas keeps the layout of
+ * received and agent-made content off the document, and an instance takes its
+ * size from its component.
+ */
+describe('the stage is as large as the screen is laid out', () => {
+  const stage = () =>
+    localScene.getEffectiveNode(PROTOTYPE_STAGE_ID)!.components.transform;
+  const layOut = (id: string, height: number) =>
+    localScene
+      .forOwner('test-geometry', { role: 'derived-background' })
+      .replaceOverride(id, { transform: { height } });
+
+  it('a frame that hugs its content', () => {
+    layOut('home', 1600);
+    playPrototype('home');
+    expect(stage()).toMatchObject({ width: 390, height: 1600 });
+  });
+
+  it('follows layout that settles while it plays, and then rests', async () => {
+    playPrototype('home');
+    expect(stage().height).toBe(844);
+    layOut('home', 1600);
+    await vi.waitFor(() => expect(stage().height).toBe(1600));
+    const drawn = vi.fn();
+    const stop = localScene.subscribe(drawn);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(drawn).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('an instance of a component that hugs, reached from another screen', () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const add = (id: string, components: object, parent?: string) =>
+      graph.addNode({ ...createTestNode('frame', components), id }, parent);
+    const box = (height: number) => ({
+      x: 0,
+      y: 0,
+      width: 390,
+      height,
+      rotation: 0,
+    });
+    add('set', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    add(
+      'variant',
+      {
+        transform: box(844),
+        componentVariant: { coordinates: {} },
+        children: {
+          clipContent: true,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+      },
+      'set',
+    );
+    add(
+      'content',
+      {
+        transform: box(1600),
+        componentLayer: { id: componentLayerId('content') },
+      },
+      'variant',
+    );
+    graph.addNode({
+      ...createInstanceNode({
+        transform: { ...box(844), x: 1000 },
+        componentSetId: 'set',
+        variantId: 'variant',
+      }),
+      id: 'detail',
+    });
+    graph.updateComponent('home', 'prototype', {
+      interactions: [
+        {
+          id: 'go',
+          trigger: { kind: 'click' },
+          action: {
+            kind: 'navigate',
+            frameId: 'detail',
+            transition: { kind: 'instant', durationMs: 0, easing: 'linear' },
+          },
+        },
+      ],
+    });
+    playPrototype('home');
+    session!.onClick('home');
+    expect(localScene.getEffectiveChildIds(PROTOTYPE_STAGE_ID)).toEqual([
+      'detail',
+    ]);
+    expect(stage()).toMatchObject({ width: 390, height: 1600 });
   });
 });

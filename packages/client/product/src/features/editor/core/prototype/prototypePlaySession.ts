@@ -17,8 +17,14 @@ import {
   startPrototype,
   type PrototypePlayerState,
 } from './prototypePlayer';
-import { composePrototypeStage } from './prototypeStage';
-import { PrototypeStagePresenter } from './prototypeStagePresenter';
+import {
+  composePrototypeStage,
+  type PrototypeScreenSize,
+} from './prototypeStage';
+import {
+  PROTOTYPE_PLAYER_OWNER,
+  PrototypeStagePresenter,
+} from './prototypeStagePresenter';
 import type { PrototypeScene } from './prototypeTypes';
 
 /** Time and scheduling, injected so a test can drive the session by hand. */
@@ -69,6 +75,8 @@ export interface PrototypePlayDeps {
   readonly measureHotspots?: (
     nodeIds: readonly string[],
   ) => readonly PrototypeHotspot[];
+  /** The size a screen is laid out at; without it the stored box is used. */
+  readonly measureScreen?: (frameId: string) => PrototypeScreenSize | null;
 }
 
 const NO_HOTSPOTS: readonly PrototypeHotspot[] = [];
@@ -77,16 +85,20 @@ const NO_HOTSPOTS: readonly PrototypeHotspot[] = [];
  * One play of a flow on the main canvas: the player state, driven by clicks
  * routed from the canvas and by the clock, drawn every time it changes through
  * the stage presenter. It schedules itself only while something is pending —
- * one animation frame per transition frame, one timer for the next
- * after-delay — so an idle prototype costs nothing. Nothing it does writes
- * the document; `exit` leaves the canvas and the camera as they were.
+ * one animation frame per transition frame or layout that settled under it,
+ * one timer for the next after-delay — so an idle prototype costs nothing.
+ * Nothing it does writes the document; `exit` leaves the canvas and the camera
+ * as they were.
  */
 export class PrototypePlaySession {
   private state: PrototypePlayerState;
   private readonly presenter: PrototypeStagePresenter;
   private cancelScheduled: (() => void) | null = null;
+  /** The scheduled render is the next animation frame's, not a timer's. */
+  private frameScheduled = false;
   private readonly releasePointer: () => void;
   private readonly unsubscribeScene: () => void;
+  private readonly unsubscribeLayout: () => void;
   private readonly restoreCamera: () => void;
   private ended = false;
   private view: PrototypePlayView | null = null;
@@ -111,6 +123,10 @@ export class PrototypePlaySession {
         'interaction',
     });
     this.unsubscribeScene = deps.scene.subscribeAll(() => this.render());
+    // Layout settles in the canvas's own frame, after the document changed.
+    this.unsubscribeLayout = deps.localScene.subscribe(({ owner }) => {
+      if (owner !== PROTOTYPE_PLAYER_OWNER) this.renderNextFrame();
+    });
     this.render();
   }
 
@@ -176,6 +192,7 @@ export class PrototypePlaySession {
     this.cancelScheduled?.();
     this.cancelScheduled = null;
     this.unsubscribeScene();
+    this.unsubscribeLayout();
     this.releasePointer();
     this.presenter.dispose();
     if (restoreCamera) this.restoreCamera();
@@ -185,22 +202,33 @@ export class PrototypePlaySession {
     if (this.ended) return;
     this.cancelScheduled?.();
     this.cancelScheduled = null;
+    this.frameScheduled = false;
     const now = this.deps.clock.now();
     this.state = advancePrototype(this.state, this.deps.scene, now);
-    const frame = composePrototypeStage(this.state, this.deps.scene, now);
+    const frame = composePrototypeStage(
+      this.state,
+      this.deps.scene,
+      now,
+      this.deps.measureScreen,
+    );
     if (!frame) return this.endItself();
     this.presenter.present(frame);
     this.publishView();
-    if (this.state.transition) {
-      this.cancelScheduled = this.deps.clock.requestFrame(() => this.render());
-      return;
-    }
+    if (this.state.transition) return this.renderNextFrame();
     const wake = nextPrototypeWakeAt(this.state);
     if (wake !== null)
       this.cancelScheduled = this.deps.clock.setTimer(
         () => this.render(),
         Math.max(0, wake - now),
       );
+  }
+
+  /** Render in the next animation frame; it takes over a pending timer. */
+  private renderNextFrame(): void {
+    if (this.ended || this.frameScheduled) return;
+    this.cancelScheduled?.();
+    this.frameScheduled = true;
+    this.cancelScheduled = this.deps.clock.requestFrame(() => this.render());
   }
 
   private publishView(): void {

@@ -7,11 +7,15 @@ import {
   subscribeCurrentCanvasEngine,
 } from '../engine/currentCanvasEngine';
 import { getCurrentDoc } from '../engine/currentDoc';
+import { findScenePage } from '../engine/scenePage';
 import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
 } from '../engine/currentLocalScene';
-import { onMainCanvasCovered } from '../workspace/currentMainCanvasSession';
+import {
+  mainCanvasSession,
+  onMainCanvasCovered,
+} from '../workspace/currentMainCanvasSession';
 import { zoomToNodes } from '../operations/viewport/zoomToNodes';
 import {
   sceneSelectionNodeIds,
@@ -24,6 +28,7 @@ import {
   resolvePrototypeFlow,
   type PrototypeFlow,
 } from './prototypeFlow';
+import { measurePrototypeScreen } from './measurePrototypeScreen';
 import { measurePrototypeHotspots } from './prototypeHotspots';
 import {
   PrototypePlaySession,
@@ -95,6 +100,7 @@ export function playPrototype(flowStartId?: string): boolean {
   const play = getCurrentCanvasEngine()?.play;
   const doc = getCurrentDoc();
   if (!graph || !localScene || !play || !doc) return false;
+  const page = findScenePage(doc, graph);
   const selectionAtStart = sceneSelectionTargets(
     ports.selection.getState().selection,
   );
@@ -116,7 +122,7 @@ export function playPrototype(flowStartId?: string): boolean {
   );
   const camera: PrototypeCamera = {
     fit: (frameId) => {
-      zoomToNodes(doc, [frameId], ports);
+      zoomToNodes(doc, [frameId], ports, mainCanvasSession.read()?.session);
       return () => ports.viewport.getState().animateTo(viewAtStart);
     },
   };
@@ -136,6 +142,19 @@ export function playPrototype(flowStartId?: string): boolean {
     onDeadClick: () => usePrototypePlayStore.getState().flashHotspots(),
     measureHotspots: (nodeIds) =>
       measurePrototypeHotspots(nodeIds, effectiveSceneGraph(graph, localScene)),
+    measureScreen: (frameId) =>
+      page
+        ? measurePrototypeScreen(frameId, {
+            pageId: page.id,
+            graph,
+            localScene,
+            components: doc.componentIndex,
+            textMetrics:
+              mainCanvasSession
+                .read()
+                ?.session.getTextLayoutMetricsProvider() ?? null,
+          })
+        : null,
   };
   // Presenting is switched on before the session starts (it clears the
   // selection and holds the tool), and must never outlive a failed start.

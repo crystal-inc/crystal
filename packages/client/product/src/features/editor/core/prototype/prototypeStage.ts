@@ -3,7 +3,7 @@ import type {
   PrototypeActiveTransition,
   PrototypePlayerState,
 } from './prototypePlayer';
-import type { PrototypeDirection } from '@repo/engine/nodes';
+import type { BaseNode, PrototypeDirection } from '@repo/engine/nodes';
 import type { PrototypeScene } from './prototypeTypes';
 
 /**
@@ -18,6 +18,8 @@ export interface PrototypeStageRect {
   readonly width: number;
   readonly height: number;
 }
+
+export type PrototypeScreenSize = Pick<PrototypeStageRect, 'width' | 'height'>;
 
 export interface PrototypeStageNodeLayer {
   readonly kind: 'node';
@@ -53,11 +55,18 @@ const DIRECTION_VECTOR: Record<PrototypeDirection, readonly [number, number]> =
     down: [0, 1],
   };
 
+/**
+ * `measure` answers the size a screen is laid out at; where it has no answer
+ * the stored box stands in.
+ */
 export function composePrototypeStage(
   state: PrototypePlayerState,
   scene: PrototypeScene,
   now: number,
+  measure?: (frameId: string) => PrototypeScreenSize | null,
 ): PrototypeStageFrame | null {
+  const sizeOf = (node: BaseNode): PrototypeScreenSize =>
+    measure?.(node.id) ?? node.components.transform;
   const flowStart = scene.getNode(state.flowStartId);
   const screen = scene.getNode(state.screen.frameId);
   if (!flowStart || !screen) return null;
@@ -69,12 +78,13 @@ export function composePrototypeStage(
       ? scene.getNode(transition.fromScreenId)
       : undefined;
 
-  const size = screen.components.transform;
+  const size = sizeOf(screen);
+  const outgoingSize = outgoing && sizeOf(outgoing);
   const stage: PrototypeStageRect = {
     x: flowStart.components.transform.x,
     y: flowStart.components.transform.y,
-    width: Math.max(size.width, outgoing?.components.transform.width ?? 0),
-    height: Math.max(size.height, outgoing?.components.transform.height ?? 0),
+    width: Math.max(size.width, outgoingSize?.width ?? 0),
+    height: Math.max(size.height, outgoingSize?.height ?? 0),
   };
 
   const layers: PrototypeStageLayer[] = [];
@@ -114,7 +124,7 @@ export function composePrototypeStage(
       transition?.target === 'overlay' && transition.seq === overlay.seq
         ? transition
         : null;
-    const { width, height } = node.components.transform;
+    const { width, height } = sizeOf(node);
     const x = (stage.width - width) / 2;
     const y =
       overlay.position === 'top'
