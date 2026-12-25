@@ -1,8 +1,7 @@
-import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import type { Item, Report } from '@repo/code-link/check';
+import type { Item } from '@repo/code-link/check';
+import type { Contract } from '@repo/code-link/contract';
 import type { AgentTask } from '@repo/code-link/sync';
-import { getClientHost } from '@/platform';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { startAgentTask } from '@/features/agent/application/agentTask';
@@ -10,12 +9,16 @@ import {
   analyzeLiveProject,
   linkPrefix,
 } from '../application/analyzeLiveProject';
-import { createProjectLink } from '../application/projectLink';
+import type { ProjectLink } from '../application/projectLink';
 import {
   applyDesignToCode,
   compareProject,
   followCode,
+  keepCode,
+  keepDesign,
+  LinkedDesignMissingError,
   readContract,
+  type FollowedCode,
 } from '../application/projectChanges';
 import { connectToPage } from '../application/connectToPage';
 import { isVariantOf, makeLive } from '../application/makeLive';
@@ -24,16 +27,8 @@ import {
   useCodeLinkStore,
   type CodeLinkState,
 } from './codeLinkStore';
+import { currentOpenFile, type ProjectRun } from './openFile';
 import type { CodeProjectTarget } from './useCodeLink';
-
-/** A conflict settled for one side: the other side's move is dropped. */
-function settled(report: Report, item: Item, keep: 'design' | 'code'): Report {
-  const only: Item = {
-    ...item,
-    verdict: keep === 'design' ? 'design-ahead' : 'code-ahead',
-  };
-  return { ...report, items: [only], tokens: [], violations: [only] };
-}
 
 /** The brief an agent gets for design changes no constant expresses. */
 export function agentBrief(name: string, tasks: readonly AgentTask[]): string {
@@ -50,11 +45,65 @@ export function agentBrief(name: string, tasks: readonly AgentTask[]): string {
   ].join('\n');
 }
 
+const sameAttribute = (
+  a: { node: string; attr: string },
+  b: { node: string; attr: string },
+) => a.node === b.node && a.attr === b.attr;
+
+/** The project's own copy of the contract: another session may have moved it on. */
+async function savedContract(link: ProjectLink): Promise<Contract> {
+  const contract = await readContract(link);
+  if (!contract) throw new Error('Analyze the running project first.');
+  return contract;
+}
+
+function linkedState({
+  contract,
+  changes,
+}: FollowedCode): Partial<CodeLinkState> {
+  return { contract, changes, live: changes.live };
+}
+
+function failed(error: unknown): Partial<CodeLinkState> {
+  const message = error instanceof Error ? error.message : String(error);
+  notify(message, { severity: 'error', durationMs: 10_000 });
+  return {
+    error: message,
+    // nothing of a link to another file is offered here, so this one can connect
+    ...(error instanceof LinkedDesignMissingError
+      ? {
+          contract: null,
+          changes: null,
+          live: null,
+          agentTasks: [],
+          keptDesign: [],
+        }
+      : {}),
+  };
+}
+
+function notifyStale(stale: readonly string[]): void {
+  if (stale.length)
+    notify(
+      `${stale.join(', ')} changed in the project meanwhile and was left as it is.`,
+      { severity: 'warning' },
+    );
+}
+
+function notifyOutdated(): void {
+  notify(
+    'The canvas or the code changed since this comparison, so nothing was written. The list shows how they compare now.',
+    { severity: 'warning', durationMs: 10_000 },
+  );
+}
+
 export interface ProjectChangesApi extends CodeLinkState {
   check(): Promise<void>;
   applyToCode(): Promise<void>;
   followCode(): Promise<void>;
   resolve(item: Item, keep: 'design' | 'code'): Promise<void>;
+  /** calls off what is running for this project; what it already wrote stays */
+  cancel(): void;
   askAgent(): Promise<void>;
   /** design first: connect the project to a page of this file */
   connect(pageId: string): Promise<void>;
@@ -75,150 +124,129 @@ export function useProjectChanges(
   const update = useCodeLinkStore((s) => s.update);
   const agents = useOptionalAgentSessionService();
 
-  const context = useCallback(async () => {
-    const doc = getCurrentDoc();
-    if (!doc || doc.id !== target.workspaceId)
-      throw new Error('Open the project’s file first.');
-    const host = getClientHost();
-    const link = createProjectLink(
-      { workspaceId: target.workspaceId, projectId: target.projectId },
-      host.localAi?.codeProject?.bind(host.localAi),
-      host.browser,
-    );
-    const contract =
-      useCodeLinkStore.getState().links[key]?.contract ??
-      (await readContract(link));
-    return { doc, link, contract };
-  }, [key, target.projectId, target.workspaceId]);
+  const run = async (
+    work: NonNullable<CodeLinkState['work']>,
+    body: (run: ProjectRun) => Promise<Partial<CodeLinkState>>,
+  ) => {
+    const file = currentOpenFile(target.workspaceId);
+    if (!file || useCodeLinkStore.getState().links[key]?.work) return;
+    const current = file.startRun(target.projectId);
+    update(key, { work, error: null });
+    let outcome: Partial<CodeLinkState>;
+    try {
+      outcome = await body(current);
+    } catch (error) {
+      outcome = current.signal.aborted ? {} : failed(error);
+    }
+    if (!file.signal.aborted) update(key, { ...outcome, work: null });
+  };
 
-  const linkedContext = useCallback(async () => {
-    const { doc, link, contract } = await context();
-    if (!contract) throw new Error('Analyze the running project first.');
-    return { doc, link, contract };
-  }, [context]);
-
-  const run = useCallback(
-    async (
-      work: NonNullable<CodeLinkState['work']>,
-      body: () => Promise<Partial<CodeLinkState>>,
-    ) => {
-      if (useCodeLinkStore.getState().links[key]?.work) return;
-      update(key, { work, error: null });
-      try {
-        update(key, { ...(await body()), work: null });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        update(key, { work: null, error: message });
-        notify(message, { severity: 'error', durationMs: 10_000 });
-      }
-    },
-    [key, update],
-  );
-
-  const check = useCallback(
-    () =>
-      run('checking', async () => {
-        const current = await context();
-        const { doc, link } = current;
-        if (
-          !current.contract &&
-          doc.getPage(`${linkPrefix(target.projectId)}live`)
-        ) {
-          throw new Error(
-            'This file already contains a live page for this project. Connect that page to restore its live contract.',
-          );
-        }
-        const contract =
-          current.contract ??
-          (
-            await analyzeLiveProject({
-              doc,
-              link,
-              projectId: target.projectId,
-              name: target.name,
-            })
-          ).contract;
-        const changes = await compareProject(doc, link, contract);
-        return { contract, changes, live: changes.live };
-      }),
-    [context, run, target.name, target.projectId],
-  );
-
-  const applyWith = useCallback(
-    async (report: Report) => {
-      const { doc, link, contract } = await linkedContext();
-      const changes = useCodeLinkStore.getState().links[key]?.changes;
-      if (!changes) throw new Error('Check the project first.');
-      const outcome = await applyDesignToCode(doc, link, contract, {
-        ...changes,
-        report,
-      });
-      if (outcome.stale.length)
-        notify(
-          `${outcome.stale.join(', ')} changed in the project meanwhile and was left as it is.`,
-          { severity: 'warning' },
+  const check = () =>
+    run('checking', async ({ doc, link: open }) => {
+      const link = open();
+      const saved = await readContract(link);
+      if (!saved && doc.getPage(`${linkPrefix(target.projectId)}live`))
+        throw new Error(
+          'This file already contains a live page for this project. Connect that page to restore its live contract.',
         );
-      const after = await compareProject(doc, link, outcome.contract);
-      return {
-        contract: outcome.contract,
-        changes: after,
-        agentTasks: outcome.plan.agent,
-        live: after.live,
-      };
-    },
-    [linkedContext, key],
-  );
+      const contract =
+        saved ??
+        (
+          await analyzeLiveProject({
+            doc,
+            link,
+            projectId: target.projectId,
+            name: target.name,
+          })
+        ).contract;
+      const changes = await compareProject(doc, link, contract);
+      return { contract, changes, live: changes.live };
+    });
 
-  const followWith = useCallback(
-    async (report: Report) => {
-      const { doc, link, contract } = await linkedContext();
-      const changes = useCodeLinkStore.getState().links[key]?.changes;
-      if (!changes) throw new Error('Check the project first.');
-      const next = await followCode(doc, link, contract, {
-        ...changes,
-        report,
-      });
-      const after = await compareProject(doc, link, next);
-      return { contract: next, changes: after, live: after.live };
-    },
-    [linkedContext, key],
-  );
+  const keep = async (
+    { doc, link: open }: ProjectRun,
+    item: Item,
+    side: 'design' | 'code',
+  ): Promise<Partial<CodeLinkState>> => {
+    const { keptDesign, agentTasks } =
+      useCodeLinkStore.getState().links[key] ?? IDLE_LINK;
+    const others = keptDesign.filter((i) => !sameAttribute(i, item));
+    const link = open();
+    const contract = await savedContract(link);
+    if (side === 'code') {
+      const followed = await keepCode(doc, link, contract, item);
+      if (!followed.settled.length) notifyOutdated();
+      return {
+        ...linkedState(followed),
+        keptDesign: others,
+        agentTasks: agentTasks.filter((t) => !sameAttribute(t, item)),
+      };
+    }
+    const decided = [...others, item];
+    const outcome = await keepDesign(doc, link, contract, decided);
+    const { plan, settled, stale } = outcome;
+    notifyStale(stale);
+    if (!settled.some((i) => sameAttribute(i, item))) notifyOutdated();
+    else if (plan.agent.some((t) => sameAttribute(t, item)))
+      notify(
+        plan.conflicts.length
+          ? 'The code is unchanged: the same constant decides other conflicts. Keep the design there too, or ask an agent to make this change.'
+          : 'The code is unchanged: no single constant can make this change. Ask an agent to make it.',
+        { severity: 'warning', durationMs: 10_000 },
+      );
+    return {
+      ...linkedState(outcome),
+      keptDesign: settled.filter((i) =>
+        plan.agent.some((t) => sameAttribute(t, i)),
+      ),
+      agentTasks: [
+        ...agentTasks.filter((t) => !decided.some((i) => sameAttribute(i, t))),
+        ...plan.agent,
+      ],
+    };
+  };
 
   return {
     ...state,
     check,
+    cancel: () =>
+      currentOpenFile(target.workspaceId)?.cancelRun(target.projectId),
     applyToCode: () =>
-      run('applying', async () =>
-        applyWith(useCodeLinkStore.getState().links[key]!.changes!.report),
-      ),
-    followCode: () =>
-      run('following', async () =>
-        followWith(useCodeLinkStore.getState().links[key]!.changes!.report),
-      ),
-    resolve: (item, keep) =>
-      run(keep === 'design' ? 'applying' : 'following', async () => {
-        const report = useCodeLinkStore.getState().links[key]!.changes!.report;
-        return keep === 'design'
-          ? applyWith(settled(report, item, 'design'))
-          : followWith(settled(report, item, 'code'));
-      }),
-    connect: (pageId) =>
-      run('connecting', async () => {
-        const doc = getCurrentDoc();
-        if (!doc || doc.id !== target.workspaceId)
-          throw new Error('Open the project’s file first.');
-        const host = getClientHost();
-        const link = createProjectLink(
-          { workspaceId: target.workspaceId, projectId: target.projectId },
-          host.localAi?.codeProject?.bind(host.localAi),
-          host.browser,
+      run('applying', async ({ doc, link: open }) => {
+        const link = open();
+        const outcome = await applyDesignToCode(
+          doc,
+          link,
+          await savedContract(link),
         );
+        const { plan, stale } = outcome;
+        notifyStale(stale);
+        if (plan.conflicts.length)
+          notify(
+            `${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? ' was' : 's were'} left as ${plan.conflicts.length === 1 ? 'it is' : 'they are'}. Settle each one with Keep design or Keep code.`,
+            { severity: 'warning', durationMs: 10_000 },
+          );
+        return { ...linkedState(outcome), agentTasks: plan.agent };
+      }),
+    followCode: () =>
+      run('following', async ({ doc, link: open }) => {
+        const link = open();
+        return linkedState(
+          await followCode(doc, link, await savedContract(link)),
+        );
+      }),
+    resolve: (item, side) =>
+      run(side === 'design' ? 'applying' : 'following', (current) =>
+        keep(current, item, side),
+      ),
+    connect: (pageId) =>
+      run('connecting', async ({ doc, link }) => {
         const outcome = await connectToPage({
           doc,
           pageId,
           projectId: target.projectId,
           projectName: target.name,
-          link,
+          link: link(),
         });
         if (outcome.kind === 'missing')
           return {
@@ -264,28 +292,27 @@ export function useProjectChanges(
       );
     },
     makeLive: (pageId) =>
-      run('making-live', async () => {
-        const { doc, link, contract } = await linkedContext();
-        const outcome = await makeLive(doc, link, contract, pageId);
-        if (outcome.plan.conflicts.length)
+      run('making-live', async ({ doc, link: open }) => {
+        const link = open();
+        const outcome = await makeLive(
+          doc,
+          link,
+          await savedContract(link),
+          pageId,
+        );
+        const { changes, contract, plan, stale } = outcome;
+        if (!changes)
           throw new Error(
-            'The code changed the same values meanwhile. Compare with code and settle the conflicts first.',
+            'The code changed the same values meanwhile, so nothing was written. Compare with code and settle the conflicts first.',
           );
-        if (outcome.stale.length)
-          notify(
-            `${outcome.stale.join(', ')} changed in the project meanwhile and was left as it is.`,
-            { severity: 'warning' },
-          );
+        notifyStale(stale);
         notify(
-          `The code now shows this page: ${outcome.plan.edits.length} value${outcome.plan.edits.length === 1 ? '' : 's'} written. The linked page follows it.`,
+          `The code now shows this page: ${plan.edits.length} value${plan.edits.length === 1 ? '' : 's'} written. The linked page follows it.`,
           { severity: 'info' },
         );
-        const after = await compareProject(doc, link, outcome.contract);
         return {
-          contract: outcome.contract,
-          changes: after,
-          live: after.live,
-          agentTasks: outcome.plan.agent,
+          ...linkedState({ contract, changes }),
+          agentTasks: plan.agent,
         };
       }),
     askAgent: () =>

@@ -84,4 +84,53 @@ describe('variants and Make live', () => {
       ).toEqual([]);
     },
   );
+
+  it('writes nothing while the code changed the same value as the variant', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `code-link-${crypto.randomUUID()}`,
+    });
+    const project = fakeProject();
+    const opened = await analyzeLiveProject({
+      doc,
+      projectId: 'p1',
+      name: 'Pricing',
+      link: project,
+    });
+    const variantId = doc.duplicatePage(opened.pageId, 'Pricing, renamed');
+    const before = fromWorkspace(doc);
+    const cards = [...before.nodes.values()].filter(
+      (n) =>
+        n.pageId === variantId &&
+        ['Starter', 'Studio'].includes(
+          (n.attrs.props as { name?: string } | undefined)?.name ?? '',
+        ),
+    );
+    expect(cards).toHaveLength(2);
+    const after = cards.reduce(
+      (d, card, i) =>
+        withNode(d, {
+          ...card,
+          attrs: { ...card.attrs, props: { name: ['Solo', 'Team'][i] } },
+        }),
+      before,
+    );
+    await applyPatch(doc, diff(before, after), {
+      label: 'Rename plans',
+      authority: { kind: 'user' },
+    });
+    project.files.set(
+      'src/app.js',
+      project.files.get('src/app.js')!.replace("'Starter'", "'Basic'"),
+    );
+    const code = project.files.get('src/app.js');
+
+    const outcome = await makeLive(
+      doc,
+      project,
+      (await readContract(project))!,
+      variantId,
+    );
+    expect(outcome.plan.conflicts).toHaveLength(1);
+    expect(project.files.get('src/app.js')).toBe(code);
+  });
 });

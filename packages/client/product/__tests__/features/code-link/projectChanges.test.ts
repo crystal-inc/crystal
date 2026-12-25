@@ -6,6 +6,7 @@ import {
   applyDesignToCode,
   compareProject,
   followCode,
+  keepDesign,
   readContract,
 } from '@/features/code-link/application/projectChanges';
 import { fakeProject } from './_fakeProject';
@@ -48,6 +49,18 @@ async function setToken(
   });
 }
 
+/** What a developer does meanwhile: writes another value into the code. */
+function edit(
+  project: { files: Map<string, string> },
+  from: string,
+  to: string,
+) {
+  project.files.set(
+    'src/app.js',
+    project.files.get('src/app.js')!.replace(from, to),
+  );
+}
+
 describe('a linked project', () => {
   it('keeps its contract next to the code, naming its page and project', async () => {
     const { project, opened } = await linked();
@@ -75,12 +88,7 @@ describe('a linked project', () => {
     expect(
       changes.report.tokens.find((t) => t.path === 'color.accent')?.verdict,
     ).toBe('design-ahead');
-    const outcome = await applyDesignToCode(
-      doc,
-      project,
-      opened.contract,
-      changes,
-    );
+    const outcome = await applyDesignToCode(doc, project, opened.contract);
     expect(outcome.plan.agent).toEqual([]);
     expect(project.files.get('src/app.js')).toContain("accent: '#e8590c'");
     const after = await compareProject(doc, project, outcome.contract);
@@ -98,7 +106,7 @@ describe('a linked project', () => {
     expect(
       changes.report.violations.every((v) => v.verdict === 'code-ahead'),
     ).toBe(true);
-    const next = await followCode(doc, project, opened.contract, changes);
+    const { contract: next } = await followCode(doc, project, opened.contract);
     expect(doc.undo.peekUndoLabel()).toBe('Follow code changes');
     const token = fromWorkspace(doc)
       .tokenSets.flatMap((s) => s.tokens)
@@ -106,6 +114,97 @@ describe('a linked project', () => {
     expect((token?.value as { source?: string }).source).toBe('22px');
     const after = await compareProject(doc, project, next);
     expect(after.report.violations).toEqual([]);
+  });
+
+  it('writes what is safe while a conflict waits for a person', async () => {
+    const { doc, project, opened } = await linked();
+    await setToken(doc, 'color.accent', '#e8590c');
+    await setToken(doc, 'size.radius', '22px');
+    edit(project, "accent: '#5b3df5'", "accent: '#1c7ed6'");
+    const outcome = await applyDesignToCode(doc, project, opened.contract);
+    expect(project.files.get('src/app.js')).toContain('radius: 22');
+    expect(project.files.get('src/app.js')).toContain("accent: '#1c7ed6'");
+    expect(outcome.plan.conflicts.length).toBeGreaterThan(0);
+    const after = await compareProject(doc, project, outcome.contract);
+    expect(after.report.violations.map((v) => v.verdict)).toEqual(
+      outcome.plan.conflicts.map(() => 'conflict'),
+    );
+  });
+
+  it('never replaces a canvas edit made after the comparison on screen', async () => {
+    const { doc, project, opened } = await linked();
+    edit(project, 'radius: 14', 'radius: 22');
+    await compareProject(doc, project, opened.contract); // what the person reads
+    await setToken(doc, 'size.radius', '30px');
+    await followCode(doc, project, opened.contract);
+    const token = fromWorkspace(doc)
+      .tokenSets.flatMap((s) => s.tokens)
+      .find((t) => t.path === 'size.radius');
+    expect((token?.value as { source?: string }).source).toBe('30px');
+  });
+
+  it('says so when the linked page is not in this file, instead of reporting agreement', async () => {
+    const { project, opened } = await linked();
+    const other = await WorkspaceTesting.open({
+      workspaceId: `code-link-${crypto.randomUUID()}`,
+    });
+    edit(project, 'radius: 14', 'radius: 22');
+    await expect(
+      compareProject(other, project, opened.contract),
+    ).rejects.toThrow('not in this file');
+    // a contract written by the command line names no page
+    const { link: _link, ...unnamed } = opened.contract;
+    await expect(compareProject(other, project, unnamed)).rejects.toThrow(
+      'not in this file',
+    );
+  });
+});
+
+describe('a conflict on a constant that paints several layers', () => {
+  async function accentConflict() {
+    const { doc, project, opened } = await linked();
+    await setToken(doc, 'color.accent', '#e8590c');
+    edit(project, "accent: '#5b3df5'", "accent: '#1c7ed6'");
+    const { report } = await compareProject(doc, project, opened.contract);
+    const conflicts = report.items.filter((i) => i.verdict === 'conflict');
+    expect(conflicts).toHaveLength(2);
+    return { doc, project, contract: opened.contract, conflicts };
+  }
+
+  it('is not written for the layers nobody decided on', async () => {
+    const { doc, project, contract, conflicts } = await accentConflict();
+    const outcome = await keepDesign(doc, project, contract, [conflicts[0]!]);
+    expect(project.files.get('src/app.js')).toContain("accent: '#1c7ed6'");
+    // the person hears why: the decision is work for an agent as it stands
+    expect(outcome.plan.agent.map((t) => t.node)).toEqual([conflicts[0]!.node]);
+    expect(outcome.plan.conflicts.map((c) => c.node)).toEqual([
+      conflicts[1]!.node,
+    ]);
+  });
+
+  it('is written once every layer it paints was settled for the design', async () => {
+    const { doc, project, contract, conflicts } = await accentConflict();
+    const outcome = await keepDesign(doc, project, contract, conflicts);
+    expect(project.files.get('src/app.js')).toContain("accent: '#e8590c'");
+    expect(outcome.plan.agent).toEqual([]);
+    expect(
+      (await compareProject(doc, project, outcome.contract)).report.violations,
+    ).toEqual([]);
+  });
+
+  it('carries out nothing but the decision', async () => {
+    const { doc, project, contract, conflicts } = await accentConflict();
+    await setToken(doc, 'size.radius', '22px');
+    await keepDesign(doc, project, contract, conflicts);
+    expect(project.files.get('src/app.js')).toContain('radius: 14');
+  });
+
+  it('is not settled by a decision about values that changed since', async () => {
+    const { doc, project, contract, conflicts } = await accentConflict();
+    edit(project, "accent: '#1c7ed6'", "accent: '#2f9e44'");
+    const outcome = await keepDesign(doc, project, contract, conflicts);
+    expect(outcome.settled).toEqual([]);
+    expect(project.files.get('src/app.js')).toContain("accent: '#2f9e44'");
   });
 });
 

@@ -11,8 +11,8 @@ import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
   applyDesignToCode,
-  compareProject,
   followCode,
+  type ProjectChanges,
 } from './projectChanges';
 import type { ProjectLink } from './projectLink';
 
@@ -72,6 +72,8 @@ export interface MakeLiveOutcome {
   readonly plan: SyncPlan;
   /** the contract, still on the linked page, now agreed with the code the variant made */
   readonly contract: Contract;
+  /** the linked page against that code; null when a conflict kept it from being written */
+  readonly changes: ProjectChanges | null;
   readonly stale: readonly string[];
 }
 
@@ -92,21 +94,18 @@ export async function makeLive(
     link: { ...contract.link!, pageId: variantPageId },
   };
 
-  // the variant → the code
-  const written = await applyDesignToCode(
-    doc,
-    link,
-    onVariant,
-    await compareProject(doc, link, onVariant),
-  );
+  // the variant → the code, or nothing at all while both changed the same value
+  const written = await applyDesignToCode(doc, link, onVariant, {
+    conflicts: 'refuse',
+  });
   if (written.plan.conflicts.length)
-    return { plan: written.plan, contract, stale: written.stale };
+    return {
+      plan: written.plan,
+      contract,
+      changes: null,
+      stale: written.stale,
+    };
   // the linked page follows the code; its contract is the one the project keeps
-  const next = await followCode(
-    doc,
-    link,
-    contract,
-    await compareProject(doc, link, contract),
-  );
-  return { plan: written.plan, contract: next, stale: written.stale };
+  const followed = await followCode(doc, link, contract);
+  return { ...followed, plan: written.plan, stale: written.stale };
 }

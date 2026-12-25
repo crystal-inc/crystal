@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Contract } from '@repo/code-link/contract';
+import type { Item } from '@repo/code-link/check';
 import type { AgentTask } from '@repo/code-link/sync';
 import type { Instrumented } from '@repo/code-link/channel';
 import type { Match } from '@repo/code-link/connect';
@@ -28,6 +29,11 @@ export interface CodeLinkState {
   readonly changes: ProjectChanges | null;
   /** design changes no constant expresses: work for an agent */
   readonly agentTasks: readonly AgentTask[];
+  /**
+   * conflicts settled for the design that the code does not show yet: a
+   * constant shared by several layers is written once all of them are settled
+   */
+  readonly keptDesign: readonly Item[];
   readonly work: CodeLinkWork;
   /** the project's running copy on the live channel, which a live tab follows */
   readonly live: { readonly url: string; readonly inst: Instrumented } | null;
@@ -47,6 +53,7 @@ export const IDLE_LINK: CodeLinkState = {
   contract: null,
   changes: null,
   agentTasks: [],
+  keptDesign: [],
   work: null,
   live: null,
   missing: null,
@@ -55,11 +62,13 @@ export const IDLE_LINK: CodeLinkState = {
 /**
  * Code link per project of this session: whether it is open in the design,
  * the contract it keeps and how the canvas and the code compare. Keyed by
- * `workspaceId/projectId`.
+ * `workspaceId/projectId`, and held only while that file is open (`openFile`
+ * forgets it): the project keeps the contract, and the rest is compared again.
  */
 export const useCodeLinkStore = create<{
   links: Readonly<Record<string, CodeLinkState>>;
   update(key: string, patch: Partial<CodeLinkState>): void;
+  forget(workspaceId: string): void;
 }>((set) => ({
   links: {},
   update: (key, patch) =>
@@ -68,5 +77,13 @@ export const useCodeLinkStore = create<{
         ...s.links,
         [key]: { ...(s.links[key] ?? IDLE_LINK), ...patch },
       },
+    })),
+  forget: (workspaceId) =>
+    set((s) => ({
+      links: Object.fromEntries(
+        Object.entries(s.links).filter(
+          ([key]) => !key.startsWith(`${workspaceId}/`),
+        ),
+      ),
     })),
 }));

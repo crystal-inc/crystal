@@ -191,6 +191,11 @@ function ProjectRow({
               : 'Make this page live'}
           </Button>
         ) : null}
+        {changes.work && changes.work !== 'asking' ? (
+          <Button variant='ghost' onClick={() => changes.cancel()}>
+            Cancel
+          </Button>
+        ) : null}
         {changes.live ? (
           <Button
             variant='ghost'

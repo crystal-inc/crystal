@@ -1055,9 +1055,17 @@ connect a design to a running project.
 - **The Code view** (the file's Code panel, right of the canvas): compares the live canvas with a fresh copy
   of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
   each row with its deciding line. **Apply to code** writes the constants;
-  **Follow code** updates the canvas as one undo step (`Follow code changes`);
-  a conflict is settled per row; changes no constant expresses become one
-  agent brief.
+  **Follow code** updates the canvas as one undo step (`Follow code changes`).
+  Both compare again first, so an edit made after the list was read is never
+  overwritten. Changes no constant expresses become one agent brief.
+- **Conflicts** are settled per row and hold back only their own constant:
+  Apply to code writes the rest and says how many conflicts are left. **Keep
+  design** never changes a layer nobody decided on: a constant that decides
+  several layers is written once the design is kept for all of them, and until
+  then the row is listed as work for an agent. **Make this page live** writes
+  nothing at all while there is a conflict.
+- **A project linked to a page of another file** is refused with an error
+  (`LinkedDesignMissingError`); the project can then be connected to a page here.
 - **Variants and Make live**: a duplicate of the linked page is a variant
   (most of its layers pair with the linked page's, by name and type, then by
   place). **Make this page live** writes the variant's changes into the
@@ -1071,8 +1079,13 @@ connect a design to a running project.
   selected linked layer, each attribute's deciding line and reach — Constant,
   Token, Shared or Layout.
 
-State lives in `core/codeLinkStore` (per `workspaceId/projectId`, this
-session) behind `useCodeLink`, `useProjectChanges` and `useLayerSource`. The
+State lives in `core/codeLinkStore` (per `workspaceId/projectId`) behind
+`useCodeLink`, `useProjectChanges` and `useLayerSource`. `core/openFile` owns
+what a file's projects hold: their runs, private copies (a folder and a dev
+server on the device) and store entries end when the editor leaves the file, and
+**Cancel** ends one run. A run waits for a free hidden page and leaves one to
+the rest of the app; a page the device could not open leaves its value
+unmeasured (`CaptureBusyError`) and never counts against the program. The
 source importer runs in the shared editor. Live analysis requires a host with
 the local helper and frame sessions.
 

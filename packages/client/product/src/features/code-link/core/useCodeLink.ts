@@ -1,10 +1,7 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { getClientHost } from '@/platform';
-import {
-  getCurrentDoc,
-  subscribeCurrentDoc,
-} from '@/features/editor/core/engine/currentDoc';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useEditorNavigationIntent } from '@/features/editor/core/hooks/useEditorNavigationIntent';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -23,6 +20,7 @@ import {
   useCodeLinkStore,
   type CodeLinkState,
 } from './codeLinkStore';
+import { currentOpenFile } from './openFile';
 
 export interface CodeProjectTarget {
   readonly workspaceId: string;
@@ -68,12 +66,11 @@ export function useOpenSourceProject() {
     ) => {
       const key = `${target.workspaceId}/${target.projectId}`;
       if (useCodeLinkStore.getState().links[key]?.phase === 'running') return;
-      if (getCurrentDoc() !== doc || doc.id !== target.workspaceId) return;
-      let leftDocument = false;
-      const stopWatching = subscribeCurrentDoc(() => {
-        leftDocument ||= getCurrentDoc() !== doc;
-      });
-      const active = () => !leftDocument && getCurrentDoc() === doc;
+      if (getCurrentDoc() !== doc) return;
+      const file = currentOpenFile(target.workspaceId);
+      if (!file) return;
+      const { signal } = file;
+      const active = () => !signal.aborted;
       const stillHere = captureNavigation();
       update(key, {
         phase: 'running',
@@ -93,17 +90,23 @@ export function useOpenSourceProject() {
           readSources: folder
             ? folder.readSources
             : () =>
-                readProjectSources(target, localAi?.codeProject?.bind(localAi)),
+                readProjectSources(
+                  target,
+                  localAi?.codeProject?.bind(localAi),
+                  signal,
+                ),
           isCurrent: active,
           confirmRefresh,
-          onStep: (step) => update(key, { step }),
+          onStep: (step) => {
+            if (active()) update(key, { step });
+          },
         });
+        if (!active()) return;
         if (!design.pages.length) {
           update(key, { phase: 'linked', step: null });
           return;
         }
         update(key, { phase: 'linked', step: null, design });
-        if (!active()) return;
         if (folder) rememberBrowserFolder(doc, target.projectId, folder);
         const count = design.pages.length;
         notify(
@@ -115,12 +118,10 @@ export function useOpenSourceProject() {
         const first = design.pages[0];
         if (first && stillHere()) openPage(first.pageId, first.title);
       } catch (error) {
+        if (!active()) return;
         const message = error instanceof Error ? error.message : String(error);
         update(key, { phase: 'failed', step: null, error: message });
-        if (active())
-          notify(message, { severity: 'error', durationMs: 10_000 });
-      } finally {
-        stopWatching();
+        notify(message, { severity: 'error', durationMs: 10_000 });
       }
     },
     [openPage, captureNavigation, doc, update],
