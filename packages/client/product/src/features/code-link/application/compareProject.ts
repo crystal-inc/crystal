@@ -17,6 +17,8 @@ import type { ProjectLink } from './projectLink';
 export interface ProjectChanges {
   readonly report: Report;
   readonly sources: ReadonlyMap<string, string>;
+  /** the file as `report` read it (`WorkspaceDoc.getRevision`) */
+  readonly revision: string;
   /** the running copy the comparison was made on: the project's live channel */
   readonly live: { readonly url: string; readonly inst: Instrumented };
 }
@@ -68,11 +70,14 @@ function held(
   contract: Contract,
   frame: Report['frame'],
   sources: ReadonlyMap<string, string>,
-): Report {
+): Pick<ProjectChanges, 'report' | 'revision'> {
   // the page may have been deleted while the program ran
   assertDesignInFile(doc, contract);
   const design = designClaims(fromWorkspace(doc), contract);
-  return check(contract, design, frame, sources);
+  return {
+    report: check(contract, design, frame, sources),
+    revision: doc.getRevision(),
+  };
 }
 
 export async function compareProject(
@@ -88,14 +93,14 @@ export async function compareProject(
     live.url,
     pageScript(live.inst.meta, new Map()),
   );
-  return { report: held(doc, contract, frame, sources), sources, live };
+  return { ...held(doc, contract, frame, sources), sources, live };
 }
 
 /** The same code held to `contract` and the canvas as they are now; nothing runs again. */
 export function checkedAgain(
   doc: WorkspaceDoc,
   contract: Contract,
-  { report, sources, live }: ProjectChanges,
+  { report, sources, live }: Omit<ProjectChanges, 'revision'>,
 ): ProjectChanges {
-  return { report: held(doc, contract, report.frame, sources), sources, live };
+  return { ...held(doc, contract, report.frame, sources), sources, live };
 }

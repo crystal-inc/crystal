@@ -24,7 +24,9 @@ import {
   type CodeProjectTarget,
 } from '../core/useCodeLink';
 import { useFileProjects } from '../core/useFileProjects';
+import { useChangedSince } from '../core/useChangedSince';
 import { useProjectChanges } from '../core/useProjectChanges';
+import type { ProjectChanges } from '../application/compareProject';
 import { taskKey, type Conflict } from '../application/decisions';
 import { attributeName, valueText } from './attributeText';
 
@@ -320,12 +322,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
     tokenMoves.length +
     changes.notCarried.length +
     changes.agentTasks.length;
-  if (total === 0)
-    return (
-      <p className='text-label text-foreground-muted'>
-        The canvas and the code agree. {report.items.length} properties checked.
-      </p>
-    );
+  if (total === 0) return <NothingDiffers changes={changes.changes!} />;
   return (
     <div className='flex flex-col gap-3'>
       {tokenMoves.length ? (
@@ -435,6 +432,22 @@ function Differences({ target }: { target: CodeProjectTarget }) {
         </Group>
       ) : null}
     </div>
+  );
+}
+
+/** That nothing differed, as long as the file is the one that was compared. */
+function NothingDiffers({
+  changes: { report, revision },
+}: {
+  changes: ProjectChanges;
+}) {
+  const changed = useChangedSince(useWorkspaceDoc(), revision);
+  return (
+    <p className='text-label text-foreground-muted'>
+      {changed
+        ? 'This file changed after the last comparison. Compare with the running project to see whether something differs now.'
+        : `At the last comparison nothing differed in what Crystal compares: text, colors, corner radius, sizes and spacing. ${report.items.length} properties checked.`}
+    </p>
   );
 }
 

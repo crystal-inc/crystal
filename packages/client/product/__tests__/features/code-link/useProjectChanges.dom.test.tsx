@@ -688,6 +688,31 @@ describe('a change of the design that nothing compares', () => {
   });
 });
 
+it.each<
+  [
+    string,
+    (
+      hook: Awaited<ReturnType<typeof accentChanged>>['hook'],
+      variant: string,
+    ) => Promise<void>,
+  ]
+>([
+  ['Compare', (hook) => hook.current.check()],
+  ['Apply to code', (hook) => hook.current.applyToCode()],
+  ['Follow code', (hook) => hook.current.followCode()],
+  ['Make live', (hook, variant) => hook.current.makeLive(variant)],
+])(
+  'the comparison after %s is about the file as it is then, not as it is edited later',
+  async (_, run) => {
+    const { hook, doc, project, variant, code } = await accentChanged();
+    project.files.set('src/app.js', code().replace('radius: 14', 'radius: 22'));
+    await act(() => run(hook, variant));
+    expect(hook.current.changes!.revision).toBe(doc.getRevision());
+    await setToken(doc, 'color.accent', '#2f9e44');
+    expect(hook.current.changes!.revision).not.toBe(doc.getRevision());
+  },
+);
+
 describe('a written constant that is used elsewhere too', () => {
   const paths: [
     string,

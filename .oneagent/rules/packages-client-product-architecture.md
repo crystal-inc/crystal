@@ -1085,8 +1085,11 @@ connect a design to a running project.
   the page does not show it is named with those places (`alsoUsedBy`).
 - **Not carried**: a change of the design that nothing compares (`notCarried`: a
   hidden or deleted layer, a border) has a list of its own, with nothing to
-  settle. The view says that the canvas and the code agree only when that list,
-  the differences and the work for an agent are all empty.
+  settle. With that list, the differences and the work for an agent all empty the
+  view says that nothing differed at the last comparison in what Crystal compares:
+  text, colors, corner radius, sizes and spacing. It never says more than that: a
+  shadow, a rotation or a part the code gained is not looked at. Once the file
+  changes (`ProjectChanges.revision`) it says that the comparison is out of date.
 - **Conflicts** are settled per row, on a layer or on a token (which settles it
   for every layer that shows it), and hold back only their own value: Apply to
   code writes the rest and says how many are left. Neither **Keep design** nor

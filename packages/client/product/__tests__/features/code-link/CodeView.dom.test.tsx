@@ -70,26 +70,35 @@ async function panel(
     useCodeLinkStore.getState().update(`${doc.id}/p1`, {
       changes: {
         report: { items: [CHECKED], tokens, violations: [], notCarried },
+        revision: doc.getRevision(),
       } as never,
       notCarried,
       agentTasks,
     }),
   );
+  return doc;
 }
 
-const agrees = () => screen.queryByText(/The canvas and the code agree/);
+const NOTHING_DIFFERED =
+  'At the last comparison nothing differed in what Crystal compares: text, colors, corner radius, sizes and spacing. 1 properties checked.';
+const agrees = () => screen.queryByText(NOTHING_DIFFERED);
 
 describe('how the canvas and the code compare', () => {
-  it('is that they agree only when nothing is left on any list', async () => {
-    await panel({});
+  it('is that nothing compared differed, until the file changes', async () => {
+    const doc = await panel({});
     expect(agrees()).toBeTruthy();
+    act(() => void doc.addPage('Another page'));
+    expect(agrees()).toBeNull();
+    expect(
+      screen.getByText(/This file changed after the last comparison/),
+    ).toBeTruthy();
   });
 
   it.each([
     ['a change nothing compares', { notCarried: [HIDDEN] }],
     ['work for an agent', { agentTasks: [TASK] }],
     ['a token that differs', { tokens: [TOKEN] }],
-  ])('is not that they agree with %s', async (_, outcome) => {
+  ])('is not that nothing differed with %s', async (_, outcome) => {
     await panel(outcome);
     expect(agrees()).toBeNull();
   });
