@@ -7,21 +7,14 @@
  * code that decides it, and each group settles in one action.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
 import type { Item } from '@repo/code-link/check';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Loader2 } from '@repo/ui-kit/icons';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { usePages } from '@/features/editor/core/hooks/usePage';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { ProjectFolderButton } from './ProjectFolderButton';
-import {
-  pageProjectData,
-  pageSourceProject,
-  type SourceProject,
-} from '../application/sourceLocations';
 import {
   liveAnalysisAvailable,
   useCodeLink,
@@ -29,51 +22,21 @@ import {
   useOpenSourceProject,
   type CodeProjectTarget,
 } from '../core/useCodeLink';
+import { useFileProjects } from '../core/useFileProjects';
 import { useProjectChanges } from '../core/useProjectChanges';
 
 export function CodeView() {
   const doc = useWorkspaceDoc();
-  const projects = useWorkspaceProjects(doc.id);
-  const { pages } = usePages();
+  const { projects, attach, error } = useFileProjects(doc);
   const open = useOpenSourceProject();
-  useSyncExternalStore(
-    useCallback((notify) => doc.pluginData.subscribe(notify), [doc]),
-    useCallback(
-      () =>
-        JSON.stringify(
-          doc.getPages().map(({ id }) => pageProjectData(doc, id)),
-        ),
-      [doc],
-    ),
-  );
-  const visible = new Map<
-    string,
-    { project: SourceProject; pages: Array<{ id: string; name: string }> }
-  >();
-  for (const project of projects.projects)
-    visible.set(project.id, {
-      project: {
-        projectId: project.id,
-        name: project.name,
-        origin: 'attached',
-      },
-      pages: [],
-    });
-  for (const page of pages) {
-    const project = pageSourceProject(doc, page.id);
-    if (!project) continue;
-    const row = visible.get(project.projectId) ?? { project, pages: [] };
-    row.pages.push(page);
-    visible.set(project.projectId, row);
-  }
   return (
     <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3'>
       <div className='flex gap-1'>
-        {projects.available ? (
+        {attach ? (
           <Button
             variant='ghost'
-            disabled={projects.pending}
-            onClick={() => void projects.pickProject()}
+            disabled={attach.pending}
+            onClick={() => void attach.pick()}
           >
             Attach project
           </Button>
@@ -92,15 +55,13 @@ export function CodeView() {
           }
         />
       </div>
-      {projects.error ? (
-        <p className='text-label text-destructive'>{projects.error}</p>
-      ) : null}
-      {visible.size === 0 ? (
+      {error ? <p className='text-label text-destructive'>{error}</p> : null}
+      {projects.length === 0 ? (
         <p className='text-label text-foreground-muted'>
           Choose a project folder to import its web screens as editable layers.
         </p>
       ) : null}
-      {[...visible.values()].map(({ project, pages: screens }) => (
+      {projects.map(({ project, attached, screens }) => (
         <ProjectRow
           key={project.projectId}
           target={{
@@ -109,7 +70,7 @@ export function CodeView() {
             name: project.name,
           }}
           folder={project.origin === 'folder'}
-          attached={projects.projects.some((p) => p.id === project.projectId)}
+          attached={attached}
           screens={screens}
         />
       ))}

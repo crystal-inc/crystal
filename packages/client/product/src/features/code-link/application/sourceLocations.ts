@@ -93,7 +93,7 @@ function parseProject(
   }
 }
 
-export function pageProjectData(doc: WorkspaceDoc, pageId: string) {
+function pageProjectData(doc: WorkspaceDoc, pageId: string) {
   return doc.pluginData.readShared(pageId, NAMESPACE, 'project');
 }
 
