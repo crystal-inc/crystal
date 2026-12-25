@@ -48,7 +48,10 @@ export class LinkedDesignMissingError extends Error {
   }
 }
 
-function assertDesignInFile(doc: WorkspaceDoc, contract: Contract): void {
+export function assertDesignInFile(
+  doc: WorkspaceDoc,
+  contract: Contract,
+): void {
   const pageId = contract.link?.pageId;
   if (pageId) {
     if (!doc.getPage(pageId)) throw new LinkedDesignMissingError();
@@ -57,6 +60,19 @@ function assertDesignInFile(doc: WorkspaceDoc, contract: Contract): void {
   const { nodes } = fromWorkspace(doc);
   if (!Object.keys(contract.nodes).some((id) => nodes.has(id)))
     throw new LinkedDesignMissingError();
+}
+
+/** What the canvas says now, against what the program of `sources` shows. */
+function held(
+  doc: WorkspaceDoc,
+  contract: Contract,
+  frame: Report['frame'],
+  sources: ReadonlyMap<string, string>,
+): Report {
+  // the page may have been deleted while the program ran
+  assertDesignInFile(doc, contract);
+  const design = designClaims(fromWorkspace(doc), contract);
+  return check(contract, design, frame, sources);
 }
 
 export async function compareProject(
@@ -72,16 +88,7 @@ export async function compareProject(
     live.url,
     pageScript(live.inst.meta, new Map()),
   );
-  return {
-    report: check(
-      contract,
-      designClaims(fromWorkspace(doc), contract),
-      frame,
-      sources,
-    ),
-    sources,
-    live,
-  };
+  return { report: held(doc, contract, frame, sources), sources, live };
 }
 
 /** The same code held to `contract` and the canvas as they are now; nothing runs again. */
@@ -90,14 +97,5 @@ export function checkedAgain(
   contract: Contract,
   { report, sources, live }: ProjectChanges,
 ): ProjectChanges {
-  return {
-    report: check(
-      contract,
-      designClaims(fromWorkspace(doc), contract),
-      report.frame,
-      sources,
-    ),
-    sources,
-    live,
-  };
+  return { report: held(doc, contract, report.frame, sources), sources, live };
 }

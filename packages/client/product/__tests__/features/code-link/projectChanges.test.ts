@@ -17,11 +17,10 @@ import { readContract } from '@/features/code-link/application/savedLink';
 import { makeLive } from '@/features/code-link/application/makeLive';
 import { fakeProject } from './_fakeProject';
 
-async function linked() {
+async function linked(project = fakeProject()) {
   const doc = await WorkspaceTesting.open({
     workspaceId: `code-link-${crypto.randomUUID()}`,
   });
-  const project = fakeProject();
   const opened = await analyzeLiveProject({
     doc,
     projectId: 'p1',
@@ -241,6 +240,8 @@ describe('a change is tried on a private copy before it is written', () => {
         const { doc, project, opened } = await linked();
         await setToken(doc, 'color.accent', '#e8590c');
         return {
+          doc,
+          pageId: opened.pageId,
           project,
           write: () => applyDesignToCode(doc, project, opened.contract),
         };
@@ -251,6 +252,8 @@ describe('a change is tried on a private copy before it is written', () => {
       async () => {
         const { doc, project, contract, conflicts } = await accentConflict();
         return {
+          doc,
+          pageId: contract.link!.pageId,
           project,
           write: () =>
             keepDesign(doc, project, contract, keep('design', conflicts)),
@@ -264,6 +267,8 @@ describe('a change is tried on a private copy before it is written', () => {
         const variant = doc.duplicatePage(opened.pageId, 'Orange');
         await setToken(doc, 'color.accent', '#e8590c');
         return {
+          doc,
+          pageId: variant,
           project,
           write: () => makeLive(doc, project, opened.contract, variant),
         };
@@ -271,6 +276,9 @@ describe('a change is tried on a private copy before it is written', () => {
     ],
   ];
   interface Tried {
+    readonly doc: Awaited<ReturnType<typeof linked>>['doc'];
+    /** the page whose values are written */
+    readonly pageId: string;
     readonly project: ReturnType<typeof fakeProject>;
     write(): Promise<Pick<WrittenPlan, 'plan' | 'refused'>>;
   }
@@ -317,6 +325,98 @@ describe('a change is tried on a private copy before it is written', () => {
       expect(project.files).toEqual(before);
     },
   );
+
+  /** Does `edit` while the change is being tried, after the project was compared. */
+  function meanwhile(
+    project: Tried['project'],
+    edit: () => Promise<void> | void,
+  ) {
+    const capture = project.capture.bind(project);
+    let looks = 0;
+    project.capture = async (url, script) => {
+      const frame = await capture(url, script);
+      if (++looks === 2) await edit();
+      return frame;
+    };
+  }
+
+  const setAccent = (source: string) => (tried: Tried) =>
+    setToken(tried.doc, 'color.accent', source);
+  const changes: [string, (tried: Tried) => Promise<void> | void][] = [
+    ['was undone', setAccent('#5b3df5')],
+    ['became another one', setAccent('#2f9e44')],
+    ['went with its page', ({ doc, pageId }) => doc.removePage(pageId)],
+  ];
+  it.each(
+    paths.flatMap(([path, prepare]) =>
+      changes.map(([what, change]) => [path, what, prepare, change] as const),
+    ),
+  )(
+    '%s writes nothing when the value on the canvas %s meanwhile',
+    async (_path, _what, prepare, change) => {
+      const tried = await prepare();
+      const { project, write } = tried;
+      const before = new Map(project.files);
+      meanwhile(project, () => change(tried));
+      await expect(write()).rejects.toThrow(
+        /so nothing was written|not in this file|was deleted/,
+      );
+      expect(project.files).toEqual(before);
+    },
+  );
+
+  it('Make live writes nothing when the page that would follow was deleted meanwhile', async () => {
+    const { doc, project, opened } = await linked();
+    const variant = doc.duplicatePage(opened.pageId, 'Orange');
+    await setToken(doc, 'color.accent', '#e8590c');
+    const before = new Map(project.files);
+    meanwhile(project, () => doc.removePage(opened.pageId));
+    await expect(
+      makeLive(doc, project, opened.contract, variant),
+    ).rejects.toThrow('not in this file');
+    expect(project.files).toEqual(before);
+  });
+
+  it.each(paths)(
+    '%s goes on when something else on the canvas changed meanwhile',
+    async (_, prepare) => {
+      const { doc, project, write } = await prepare();
+      meanwhile(project, () => setToken(doc, 'size.radius', '22px'));
+      await write();
+      expect(project.files.get('src/app.js')).toContain("accent: '#e8590c'");
+      expect(project.files.get('src/app.js')).toContain('radius: 14');
+    },
+  );
+
+  it('writes no file of a change when a developer saved one of them meanwhile', async () => {
+    const { doc, project, opened } = await linked(
+      fakeProject([
+        ['src/accent.js', "const accent = '#5b3df5';"],
+        [
+          'src/app.js',
+          `const theme = { surface: '#ffffff', accent, radius: 14, fontSize: 18 };
+const plans = [{ name: 'Starter' }, { name: 'Studio' }];
+return { theme, plans };`,
+        ],
+      ]),
+    );
+    await setToken(doc, 'color.accent', '#e8590c');
+    await setToken(doc, 'size.radius', '22px');
+    const code = project.files.get('src/app.js')!;
+    meanwhile(project, () => {
+      project.files.set('src/app.js', `// a note\n${code}`);
+    });
+    const outcome = await applyDesignToCode(doc, project, opened.contract);
+    expect(outcome.stale).toEqual(['src/app.js']);
+    // what was carried out: nothing
+    expect(outcome.plan.edits).toEqual([]);
+    expect(project.files.get('src/accent.js')).toContain('#5b3df5');
+    expect(project.files.get('src/app.js')).toBe(`// a note\n${code}`);
+    // and it is still there to apply
+    await applyDesignToCode(doc, project, outcome.contract);
+    expect(project.files.get('src/accent.js')).toContain('#e8590c');
+    expect(project.files.get('src/app.js')).toContain('radius: 22');
+  });
 });
 
 it('protects an unfamiliar or unreadable saved contract from fresh live analysis', async () => {

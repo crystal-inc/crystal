@@ -98,18 +98,21 @@ export async function makeLive(
   variantPageId: string,
 ): Promise<MakeLiveOutcome> {
   const onVariant = variantContract(doc, contract, variantPageId);
+  /** The variant is held to the code like a linked page; without it, that is not what is missing. */
+  const whileThere = <T>(work: Promise<T>): Promise<T> =>
+    work.catch((error: unknown) => {
+      throw doc.getPage(variantPageId)
+        ? error
+        : new Error('The page was deleted while it was being made live.');
+    });
 
   // the variant → the code, or nothing at all while both changed the same value
-  const compared = await compareProject(doc, link, onVariant);
+  const compared = await whileThere(compareProject(doc, link, onVariant));
   const plan = planDesignToCode(onVariant, compared.report, compared.sources);
   if (plan.conflicts.length)
     return { plan, refused: [], contract, changes: null, stale: [] };
-  const { after: _after, ...written } = await writePlan(
-    doc,
-    link,
-    onVariant,
-    compared,
-    plan,
+  const { after: _after, ...written } = await whileThere(
+    writePlan(doc, link, onVariant, compared, plan, contract),
   );
   // The linked page follows the code, and only then is the contract saved, still
   // about that page. Stopped before that, the project keeps the contract it had

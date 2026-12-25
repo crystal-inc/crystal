@@ -16,8 +16,17 @@ const rgb = (hex: string) => {
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 };
 
-export function fakeProject(): ProjectLink & { files: Map<string, string> } {
-  const files = new Map([['src/app.js', THEME]]);
+/** The program of a copy: its scripts, one after another. */
+const program = (copy: ReadonlyMap<string, string>) =>
+  [...copy]
+    .filter(([path]) => path.endsWith('.js'))
+    .map(([, text]) => text)
+    .join('\n');
+
+export function fakeProject(
+  scripts: readonly (readonly [string, string])[] = [['src/app.js', THEME]],
+): ProjectLink & { files: Map<string, string> } {
+  const files = new Map(scripts);
   const copies = new Map<string, Map<string, string>>();
   let n = 0;
   return {
@@ -41,7 +50,7 @@ export function fakeProject(): ProjectLink & { files: Map<string, string> } {
     async start(overrides) {
       const copy = new Map(files);
       for (const [f, t] of overrides) copy.set(f, t);
-      new Function(copy.get('src/app.js')!);
+      new Function(program(copy));
       const url = `copy:${++n}`;
       copies.set(url, copy);
       return url;
@@ -52,9 +61,7 @@ export function fakeProject(): ProjectLink & { files: Map<string, string> } {
         /globalThis\.__crystalLit = (\{.*?\});/.exec(script)?.[1] ?? '{}',
       );
       try {
-        const { theme, plans } = new Function(
-          copies.get(url)!.get('src/app.js')!,
-        )() as {
+        const { theme, plans } = new Function(program(copies.get(url)!))() as {
           theme: {
             surface: string;
             accent: string;

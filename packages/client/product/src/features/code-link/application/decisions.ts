@@ -37,6 +37,10 @@ export const keyOf = (
 export const taskKey = (t: AgentTask): string =>
   t.token ? tokenKey(t.token) : keyOf(t);
 
+/** Every attribute and token of a report, by what it is about. */
+export const rowsOf = (report: Report): Map<string, Conflict> =>
+  new Map([...report.items, ...report.tokens].map((c) => [keyOf(c), c]));
+
 /** The conflicts of `report` on the attributes that show the token. */
 function drawnBy(contract: Contract, report: Report, path: string): Item[] {
   const bound = new Set(
@@ -69,15 +73,13 @@ export function standing(
   report: Report,
   decisions: readonly Decision[],
 ): Decision[] {
-  const now = new Map(
-    [...report.items, ...report.tokens]
-      .filter((c) => c.verdict === 'conflict')
-      .map((c) => [keyOf(c), c]),
-  );
+  const now = rowsOf(report);
   return decisions.filter(({ on }) => {
     const current = now.get(keyOf(on));
     return (
-      current && same(current.design, on.design) && same(current.code, on.code)
+      current?.verdict === 'conflict' &&
+      same(current.design, on.design) &&
+      same(current.code, on.code)
     );
   });
 }
@@ -129,9 +131,7 @@ export function agentTasks(
   decisions: readonly Decision[],
   planned: readonly AgentTask[] = [],
 ): AgentTask[] {
-  const rows = new Map<string, Conflict>(
-    [...report.items, ...report.tokens].map((c) => [keyOf(c), c]),
-  );
+  const rows = rowsOf(report);
   // the canvas may have no layer that shows a token any more: then the token says it
   const asked = planned.filter((t) =>
     [rows.get(keyOf(t)), rows.get(taskKey(t))].some(
