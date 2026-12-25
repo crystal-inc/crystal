@@ -45,26 +45,38 @@ export class CodeOpenError extends Error {
   }
 }
 
+/**
+ * Whether the service itself answers. Any program may hold the port, so an answer counts only when
+ * it is this service's own status.
+ */
 export async function codeOpenAvailable(
   signal?: AbortSignal,
 ): Promise<boolean> {
-  try {
-    const response = await fetch(`${SERVICE}/health`, { signal });
-    return response.ok;
-  } catch {
-    return false;
-  }
+  return (await codeOpenStatus(signal)) !== null;
 }
 
+/** What the service is doing; `null` when it does not answer, or something else does. */
 export async function codeOpenStatus(
   signal?: AbortSignal,
 ): Promise<CodeOpenStatus | null> {
   try {
     const response = await fetch(`${SERVICE}/status`, { signal });
-    return response.ok ? ((await response.json()) as CodeOpenStatus) : null;
+    const answer: unknown = response.ok ? await response.json() : null;
+    return isStatus(answer) ? answer : null;
   } catch {
     return null;
   }
+}
+
+function isStatus(value: unknown): value is CodeOpenStatus {
+  if (typeof value !== 'object' || value === null) return false;
+  const status = value as Partial<Record<keyof CodeOpenStatus, unknown>>;
+  return (
+    typeof status.busy === 'boolean' &&
+    typeof status.step === 'string' &&
+    typeof status.seconds === 'number' &&
+    (status.project === null || typeof status.project === 'string')
+  );
 }
 
 /** `null` when the person closed the folder dialog. */

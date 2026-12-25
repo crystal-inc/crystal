@@ -1,15 +1,11 @@
-import { useRef, useState } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { Code } from '@repo/ui-kit/icons';
 import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
 import { notifyFailure } from '@/shared/notifyFailure';
-import {
-  codeOpenAvailable,
-  codeOpenStatus,
-  openCodeProject,
-} from './codeOpenService';
+import { codeOpenStatus, openCodeProject } from './codeOpenService';
+import { useCodeOpenAvailable } from './queries/useCodeOpenAvailable';
 
 interface OpenCodeProjectButtonProps {
   /** The page's `.crystal` import flow: an opened project arrives as one. */
@@ -25,21 +21,8 @@ export function OpenCodeProjectButton({
   importer,
   disabled = false,
 }: OpenCodeProjectButtonProps) {
-  const [available, setAvailable] = useState(false);
+  const available = useCodeOpenAvailable();
   const [step, setStep] = useState<string | null>(null);
-  const mounted = useRef(true);
-
-  useMountEffect(() => {
-    mounted.current = true;
-    const abort = new AbortController();
-    void codeOpenAvailable(abort.signal).then((ok) => {
-      if (mounted.current) setAvailable(ok);
-    });
-    return () => {
-      mounted.current = false;
-      abort.abort();
-    };
-  });
 
   if (!available) return null;
 
@@ -48,7 +31,7 @@ export function OpenCodeProjectButton({
     // The service reports what it is doing while the one request is open.
     const poll = window.setInterval(() => {
       void codeOpenStatus().then((status) => {
-        if (mounted.current && status?.busy)
+        if (status?.busy)
           setStep(`${describe(status.step)} ${status.seconds}s`);
       });
     }, 1000);
@@ -67,7 +50,7 @@ export function OpenCodeProjectButton({
       notifyFailure(error, 'The code project could not be opened.');
     } finally {
       window.clearInterval(poll);
-      if (mounted.current) setStep(null);
+      setStep(null);
     }
   };
 
