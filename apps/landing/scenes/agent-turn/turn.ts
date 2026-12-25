@@ -26,6 +26,7 @@ import {
   frameFraction,
   frameKeyframes,
 } from '../kit/chrome/insert-reveal';
+import { mountAgentWork } from '../kit/chrome/agent-work';
 import type { SceneDefinition } from '../kit/runtime/clock';
 import {
   between,
@@ -126,7 +127,13 @@ export function createAgentTurn(doc: Document): SceneDefinition {
   const root = doc.documentElement;
   const win = required<HTMLElement>(doc, '.window');
   const prompt = win.dataset.prompt ?? '';
-  const title = required<HTMLElement>(doc, '[data-chat-title]');
+  const titles = Array.from(
+    doc.querySelectorAll<HTMLElement>('[data-chat-title]'),
+  );
+  const draft = titles[0]?.textContent ?? '';
+  const chatRow = required<HTMLElement>(doc, '[data-chat-row]');
+  const fileRow = required<HTMLElement>(doc, '[data-file-row]');
+  const agentWork = mountAgentWork(doc);
   const composer = required<HTMLElement>(
     doc,
     '[data-stage="empty"] .ProseMirror p',
@@ -268,8 +275,10 @@ export function createAgentTurn(doc: Document): SceneDefinition {
     if (stage === shown) return;
     shown = stage;
     root.dataset.stage = stage;
-    title.textContent =
-      stage === 'empty' ? 'New chat' : (win.dataset.title ?? '');
+    const title = stage === 'empty' ? draft : (win.dataset.title ?? '');
+    titles.forEach((el) => {
+      el.textContent = title;
+    });
     // As the editor's timeline does, keep the newest message in view.
     const scroller = stages
       .get(stage)
@@ -313,6 +322,13 @@ export function createAgentTurn(doc: Document): SceneDefinition {
       if (root.dataset.mode !== mode) root.dataset.mode = mode;
       // The chat waits, empty, behind the closed panel for the next loop.
       show(mode === 'chat' ? stageAt(t) : 'empty');
+      // The sidebar marks what is open: the chat or, with it closed, the file.
+      chatRow.hidden = mode === 'mcp';
+      if (mode === 'mcp') fileRow.setAttribute('aria-current', 'page');
+      else fileRow.removeAttribute('aria-current');
+      agentWork(
+        between(t, times.sent, times.done) || between(t, mcp.read, mcp.done),
+      );
 
       // The first character lands at `typing`, one more every TYPE_MS after.
       const text =

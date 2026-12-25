@@ -19,7 +19,7 @@ Crystal 启动后打开的就是仪表盘。它的侧边栏包含：
 
 - **New file**：在你当前查看的位置新建文件。
 - **Search**：按名称查找任意文件或项目。
-- **Home**：包含 **Start something** 快捷入口和你最近打开的文件。
+- **Home**：包含新建内容的快捷入口和你最近打开的文件。
 - **Recents**：你打开过的所有文件，最新的在前。
 - **Drafts**：你自己的、尚未归入项目的文件，旁边显示数量。
 - **Projects**：你的项目，后面是 **New project**。
@@ -43,7 +43,7 @@ Crystal 会创建一个空文件并打开它。从 **Home**、**Recents** 和 **
 
 <Steps>
 
-1. 点击侧边栏 **Projects** 列表末尾的 **New project**，或 **Home** 中 **Start something** 下的 **New project** 卡片。
+1. 点击侧边栏 **Projects** 列表末尾的 **New project**，或 **Home** 中的 **New project**。
 2. 为项目命名。
 3. 打开项目并点击 **New file**，或右键点击已有文件的卡片，选择 **Move…**。
 
@@ -69,24 +69,21 @@ Crystal 会创建一个空文件并打开它。从 **Home**、**Recents** 和 **
 
 ## 在编辑器中处理文件
 
-文件名位于编辑器左上角。如果文件属于某个项目，项目名会显示在前面，例如 `Website / Landing redesign`。
+当前打开的文件显示为左侧边栏 **Projects** 下的一行，它的聊天列在下方。你的其他文件也在那里：点击某个文件即可打开，点击 **Projects** 旁的加号可以新建文件。
 
-点击文件名即可打开文件菜单。菜单上半部分让你跳转到其他文件：最近打开的四个文件、**New file**，以及 **Projects** 下的 **Drafts** 和你的各个项目。下半部分则作用于当前打开的文件。
+要打开文件菜单，把指针移到该文件所在的行，点击 **…** 按钮。
 
 <Figure
   id='file-menu'
-  alt='文件菜单的下半部分，包含 New file、Pages…、Rename file 和 Export .crystal。'
-  caption='文件菜单。点击编辑器顶部的文件名即可打开。'
+  alt='侧边栏中当前打开文件所在的行，菜单已打开，显示 Pages…、Rename file 和 Export .crystal。'
+  caption='文件菜单。在侧边栏中把指针移到文件所在的行，点击 … 即可打开。'
 />
 
 | 菜单项              | 作用                                        |
 | ------------------- | ------------------------------------------- |
-| **New file**        | 在当前文件旁新建一个文件并打开它。          |
 | **Pages…**          | 打开 **Pages** 窗口，列出文件中的所有页面。 |
 | **Rename file**     | 把文件名变成可输入的字段。                  |
 | **Export .crystal** | 把整个文件保存为 `.crystal` 文件。          |
-
-要更快地重命名文件，双击文件名即可。
 
 ## 页面
 
@@ -115,9 +112,11 @@ Crystal 会创建一个空文件并打开它。从 **Home**、**Recents** 和 **
 
 <Figure
   id='page-menu'
-  alt='当前页面标签打开了选项菜单，显示 Rename 和 Delete page。'
+  alt='当前页面标签打开了选项菜单，显示 Show header、Rename 和 Delete page。'
   caption='当前标签有自己的选项菜单。'
 />
+
+同一菜单中的 **Show header** 会在画布上方添加一行，其中有 **Live mode** 开关和缩放。
 
 ### 调整页面顺序
 

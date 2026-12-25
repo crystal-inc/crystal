@@ -227,8 +227,8 @@ scenes/
     build.mjs        author-time helpers: render product components, compile the
                      product stylesheet, bundle the page script, write the page
     runtime/         the page script: clock, timeline helpers, host bridge, preview
-    chrome/          editor pieces scenes share: the agent's canvas presence,
-                     and captures/ of the titlebar and Agents button
+    chrome/          editor pieces scenes share: the window (sidebar,
+                     titlebar, canvas card) and the agent's canvas presence
   <id>/
     build.mjs        builds the scene with the kit
     scene.ts         the page script's entry
@@ -282,9 +282,11 @@ With the dev server running:
   (every element's attributes and text, every animation's time) is exactly the
   same: Chromium repaints a moved anti-aliased edge a little differently.
 
-The hero's window (`hero-editor`) is the editor as it draws one canvas pane:
-the titlebar's active tab runs into the white work-surface tray, and the canvas
-pane sits 6px inside it. Layers fading with `opacity` are promoted from the
+Every scene stands in the same window, `renderWindow` in
+`scenes/kit/chrome/window.jsx`: the product's own sidebar, titlebar, chat and
+page tabs rendered with made-up files, and the white canvas card 6px off the
+window's right and bottom edges. When the app shell changes, change it there
+and rebuild every scene. Layers fading with `opacity` are promoted from the
 start (`will-change: opacity`), or they raster differently after the fade.
 The window is 16:10 at every size, and the sky behind it (`hero-stage.tsx`) is
 measured from the window's foot in window heights, so the two scale as one.

@@ -44,7 +44,7 @@ export const pt: Copy = {
       primaryAction: 'Baixar para Mac',
       secondaryAction: 'Dê uma estrela no GitHub',
       editorAlt:
-        'O editor do Crystal: um agente desenvolve uma identidade de marca no canvas, dos moodboards a uma landing page e suas aplicações',
+        'O editor do Crystal: um agente desenha uma landing page no canvas, depois a versão mobile e mais três variações do hero',
     },
   },
   agentSection: {

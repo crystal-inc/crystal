@@ -116,6 +116,25 @@ function grow(box, by) {
   };
 }
 
+/**
+ * An open file as every figure starts from: no tour, and the Projects sidebar
+ * folded away.
+ */
+async function prepareEditor(page) {
+  await page
+    .getByRole('tab', { name: 'Layout', exact: true })
+    .waitFor({ timeout: 90000 });
+  await page.waitForTimeout(1500);
+  const tour = page.getByRole('button', { name: 'Skip tour' });
+  if (await tour.count()) await tour.first().click();
+  const collapse = page.getByRole('button', { name: 'Collapse sidebar' });
+  if (await collapse.count()) await collapse.first().click();
+  await page.waitForTimeout(800);
+}
+
+/** The canvas between the Layers card and the inspector, in CSS pixels. */
+const CANVAS = { x: 300, y: 48, width: 840, height: 760 };
+
 /** What a figure's `run` is given: the page and the editor's moves. */
 function helpers(page, sharp) {
   const box = async (locator) => {
@@ -128,13 +147,24 @@ function helpers(page, sharp) {
     union: boxUnion,
     grow,
     box,
+    /** Open or close the Layers card. */
+    async layers(open) {
+      const heading = page.getByRole('button', { name: 'Layers', exact: true });
+      if ((await heading.getAttribute('aria-expanded')) === String(open))
+        return;
+      await heading.click();
+      await page.waitForTimeout(500);
+    },
     /** Open a page by its tab, at 100% with nothing selected. */
     async onPage(name) {
-      // A sidebar left open by an earlier figure moves the canvas.
-      const hide = page.getByRole('button', { name: 'Hide sidebar' });
-      if (await hide.count()) await hide.click();
+      // A column left open by an earlier figure narrows the canvas.
+      const close = page.getByRole('button', {
+        name: /^Close (Tokens|Components)$/,
+      });
+      if (await close.count()) await close.first().click();
       await page.getByRole('tab', { name, exact: true }).click();
       await page.waitForTimeout(800);
+      await self.layers(true);
       await page.keyboard.press('Escape');
       await page.mouse.click(700, 760);
       await page.keyboard.press('Meta+0');
@@ -155,57 +185,81 @@ function helpers(page, sharp) {
       await page.locator(`[data-layer-id="${id}"] > [role="treeitem"]`).click();
       await page.waitForTimeout(600);
     },
-    /** Open a left sidebar panel by its title-bar button; its top `height`. */
-    async sidebar(name, height) {
+    /** Open the Tokens or Components column from the title bar; its top `height`. */
+    async column(name, height) {
       await page.getByRole('button', { name, exact: true }).first().click();
       await page.waitForTimeout(1000);
-      const panel = await box(page.locator(`section[aria-label="${name}"]`));
-      return { ...panel, height: Math.min(height, panel.height) };
+      const column = await box(page.locator(`section[aria-label="${name}"]`));
+      return { ...column, height: Math.min(height, column.height) };
     },
-    /** The top of the right panel, `height` CSS pixels of it. */
+    /** The inspector's card, opened up to everything it holds. */
+    async inspector() {
+      const more = page.getByRole('button', { name: 'Show all properties' });
+      if (await more.count()) {
+        await more.click();
+        await page.waitForTimeout(400);
+      }
+      return page.locator('[data-properties-panel]');
+    },
+    /** The top of the inspector, `height` CSS pixels of it. */
     async panel(height) {
-      const panel = await box(
-        page.locator('div[class*="last:border-b-0"]').first().locator('..'),
-      );
+      const panel = await box(await self.inspector());
       return { ...panel, height: Math.min(height, panel.height) };
     },
-    /** A property section in the right panel, by its title. */
-    section(title) {
-      return page.locator('div[class*="last:border-b-0"]').filter({
-        has: page.locator('button span', { hasText: new RegExp(`^${title}$`) }),
-      });
+    /** A property section of the inspector, by its title. */
+    async section(title) {
+      const panel = await self.inspector();
+      return panel
+        .locator('div:has(> [data-section-body])')
+        .filter({
+          has: page.locator('button > span', {
+            hasText: new RegExp(`^${title}$`),
+          }),
+        })
+        .last();
+    },
+    /** A section's box, with the card's own margin around it. */
+    async sectionBox(title) {
+      return grow(await box(await self.section(title)), [6, 0, 6, 0]);
     },
     /**
      * The selection's box on the canvas, in CSS pixels: the extent of the
-     * selection outline's blue in a capture of the canvas area (the panels
+     * selection outline in a capture of the canvas area (the panels
      * and the page tabs left out). The outline is drawn on the canvas, not
      * in the DOM, so it is found where a reader sees it.
      */
-    async selection(area = { x: 270, y: 48, width: 870, height: 760 }) {
+    async selection(area = CANVAS) {
       const png = await page.screenshot({ clip: area });
       const { data, info } = await sharp(png)
         .raw()
         .toBuffer({ resolveWithObject: true });
-      let left = Infinity;
-      let top = Infinity;
-      let right = -1;
-      let bottom = -1;
+      const rows = new Array(info.height).fill(0);
+      const columns = new Array(info.width).fill(0);
+      const near = (value, target) => Math.abs(value - target) < 16;
       for (let y = 0; y < info.height; y += 1)
         for (let x = 0; x < info.width; x += 1) {
           const i = (y * info.width + x) * info.channels;
           const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-          // The selection accent, or a component's purple, not a design's
-          // own blues.
-          const accent = b > 230 && r < 50 && g > 130 && g < 180;
-          const component = b > 230 && r > 120 && r < 180 && g < 110;
+          // The selection colour (`--selection`), or a component's purple.
+          const accent = near(r, 0x13) && near(g, 0x36) && near(b, 0xc4);
+          const component = near(r, 0x97) && near(g, 0x47) && near(b, 0xff);
           if (accent || component) {
-            left = Math.min(left, x);
-            right = Math.max(right, x);
-            top = Math.min(top, y);
-            bottom = Math.max(bottom, y);
+            rows[y] += 1;
+            columns[x] += 1;
           }
         }
-      if (right < 0) throw new Error('No selection outline on the canvas.');
+      // An edge runs the selection's length; its name and size, in the same
+      // colour, do not.
+      const extent = (counts) => {
+        const least = Math.max(...counts) / 3;
+        if (least === 0) throw new Error('No selection outline on the canvas.');
+        return [
+          counts.findIndex((count) => count > least),
+          counts.findLastIndex((count) => count > least),
+        ];
+      };
+      const [top, bottom] = extent(rows);
+      const [left, right] = extent(columns);
       const scale = info.width / area.width;
       return {
         x: area.x + left / scale,
@@ -224,7 +278,7 @@ function helpers(page, sharp) {
     },
     /** Scroll the selection to the middle of the canvas area, and box it. */
     async centred() {
-      const area = { x: 270, y: 48, width: 870, height: 760 };
+      const area = CANVAS;
       // Twice: a selection partly under a panel measures short the first time.
       for (let pass = 0; pass < 2; pass += 1) {
         const box = await self.selection();
@@ -254,12 +308,9 @@ async function main() {
   });
   const page = await context.newPage();
   await signIn(page);
-  if (FILE) {
-    await page.goto(FILE);
-    await page
-      .getByRole('tab', { name: 'Layout', exact: true })
-      .waitFor({ timeout: 90000 });
-  } else await importExample(page, await packExample());
+  if (FILE) await page.goto(FILE);
+  else await importExample(page, await packExample());
+  await prepareEditor(page);
   const editor = page.url();
   console.log(`editor  ${editor}`);
 
@@ -273,7 +324,10 @@ async function main() {
   );
   const failed = [];
   for (const figure of chosen) {
-    if (page.url() !== editor) await page.goto(editor);
+    if (page.url() !== editor) {
+      await page.goto(editor);
+      await prepareEditor(page);
+    }
     await page.keyboard.press('Escape');
     try {
       const clip = await figure.run(tools);

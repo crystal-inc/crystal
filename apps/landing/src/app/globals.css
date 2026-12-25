@@ -513,7 +513,7 @@ html {
   /* A macOS window: a hairline edge round the whole of it. */
   border: 1px solid rgb(10 10 13 / 12%);
   border-radius: 16px;
-  background: #f2f2f2;
+  background: #fafafa;
   /* Lifted off the stage it stands on, in the stage's own deep blue. */
   box-shadow:
     0 2px 6px rgb(10 31 122 / 10%),
@@ -542,7 +542,7 @@ html {
      terminal's black. */
   border: 1px solid var(--editor-edge);
   border-radius: 16px;
-  background: #f2f2f2;
+  background: #fafafa;
   box-shadow:
     0 2px 6px rgb(10 31 122 / 10%),
     0 24px 64px rgb(10 31 122 / 28%);

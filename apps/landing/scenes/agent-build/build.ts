@@ -3,7 +3,7 @@
  * page arrives in three edits (the frame and its nav, the hero, the plans) as
  * the editor shows what the agent inserts, each layer joining the Layers tree
  * as it lands, under the agent's working frame. It reviews the page; then the
- * Pro plan card is selected, and the Properties panel shows what it is: an
+ * Pro plan card is selected, and the inspector shows what it is: an
  * instance of the Plan card component, its Pro variant, in auto layout.
  *
  * Every state is a function of scene time.
@@ -19,6 +19,7 @@ import {
   frameFraction,
   frameKeyframes,
 } from '../kit/chrome/insert-reveal';
+import { mountAgentWork } from '../kit/chrome/agent-work';
 import type { SceneDefinition } from '../kit/runtime/clock';
 import { between, keyframesAt, presence } from '../kit/runtime/timeline';
 
@@ -30,7 +31,7 @@ const DESIGN_IN = 900;
 const BUILT = DESIGN_IN + buildMs(BAND_FOOT) + 300;
 /** The agent looks the page over once it is built. */
 const REVIEW_AT = BUILT + 150;
-/** Then the Pro card is selected, and the Properties panel shows it. */
+/** Then the Pro card is selected, and the inspector shows it. */
 const SELECT_AT = REVIEW_AT + AGENT_CANVAS_SCAN_MS.review + 350;
 const LEAVING = SELECT_AT + 5200;
 const AGENT_BUILD_DURATION = LEAVING + LEAVE_MS + 350;
@@ -51,6 +52,8 @@ export function createAgentBuild(doc: Document): SceneDefinition {
   const label = required<HTMLElement>(doc, '.design-label');
   const selection = required<HTMLElement>(doc, '.selection');
   const inspector = required<HTMLElement>(doc, '.inspector');
+  const canvasCard = required<HTMLElement>(doc, '[data-canvas-card]');
+  const agentWork = mountAgentWork(doc);
   // The tree after each edit (the editor's own, build.mjs), shown from the
   // moment that edit's layers appear, then the tree with the card selected.
   const trees = BAND_FOOT.map((_, edit) => ({
@@ -115,6 +118,7 @@ export function createAgentBuild(doc: Document): SceneDefinition {
           : 0,
       );
       win.toggleAttribute('data-working', between(t, DESIGN_IN, BUILT));
+      agentWork(between(t, DESIGN_IN, SELECT_AT));
 
       // The layers join the tree as each edit lands, as the editor lists them.
       const picked = between(t, SELECT_AT, LEAVING);
@@ -124,7 +128,9 @@ export function createAgentBuild(doc: Document): SceneDefinition {
       for (const { tree } of trees) tree.hidden = tree !== current?.tree;
       selected.hidden = !picked;
 
-      // The selection, and the Properties panel the editor shows for it.
+      // The selection, and the inspector the editor shows for it where the
+      // canvas's own card stood.
+      canvasCard.hidden = picked;
       selection.toggleAttribute('data-shown', picked);
       const panel = picked
         ? easeOut((t - SELECT_AT) / INSERTED_CONTENT_FADE_MS)

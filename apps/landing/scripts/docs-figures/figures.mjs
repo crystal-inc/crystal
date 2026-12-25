@@ -33,7 +33,7 @@ export const FIGURES = [
     async run(editor) {
       await editor.onPage('Layout');
       await editor.select('card');
-      return editor.box(editor.section('Layout'));
+      return editor.sectionBox('Layout');
     },
   },
   {
@@ -41,13 +41,12 @@ export const FIGURES = [
     async run(editor) {
       await editor.onPage('Layout');
       await editor.select('card');
-      const section = editor.section('Layout');
+      const panel = await editor.sectionBox('Layout');
       await editor.page
         .getByRole('combobox', { name: 'Height sizing' })
         .click();
       await editor.page.waitForTimeout(400);
       const menu = editor.page.getByRole('listbox').last();
-      const panel = await editor.box(section);
       const both = editor.union(panel, await editor.box(menu));
       return { ...both, width: panel.x + panel.width - both.x };
     },
@@ -75,7 +74,7 @@ export const FIGURES = [
     id: 'components-panel',
     async run(editor) {
       await editor.onPage('Components');
-      return editor.sidebar('Components', 210);
+      return editor.column('Components', 290);
     },
   },
 
@@ -85,7 +84,7 @@ export const FIGURES = [
     async run(editor) {
       await editor.onPage('Tokens');
       await editor.select('tcard');
-      return editor.box(editor.section('Fill'));
+      return editor.sectionBox('Fill');
     },
   },
   {
@@ -93,7 +92,7 @@ export const FIGURES = [
     async run(editor) {
       await editor.onPage('Tokens');
       await editor.select('tcard');
-      return editor.box(editor.section('Appearance'));
+      return editor.sectionBox('Appearance');
     },
   },
 
@@ -101,7 +100,7 @@ export const FIGURES = [
     id: 'tokens-panel',
     async run(editor) {
       await editor.onPage('Tokens');
-      return editor.sidebar('Tokens', 470);
+      return editor.column('Tokens', 495);
     },
   },
 
@@ -111,7 +110,7 @@ export const FIGURES = [
     async run(editor) {
       await editor.onPage('Programs');
       await editor.select('hero');
-      return editor.box(editor.section('Fill'));
+      return editor.sectionBox('Fill');
     },
   },
   {
@@ -120,9 +119,9 @@ export const FIGURES = [
       await editor.onPage('Programs');
       await editor.select('hero');
       // The program's inputs open under its fill row.
-      await editor.section('Fill').getByText('Aurora').click();
+      await (await editor.section('Fill')).getByText('Aurora').click();
       await editor.page.waitForTimeout(600);
-      return editor.box(editor.section('Fill'));
+      return editor.sectionBox('Fill');
     },
   },
   {
@@ -210,6 +209,8 @@ export const FIGURES = [
     id: 'page-menu',
     async run(editor) {
       await editor.onPage('Layout');
+      // The open Layers card would show cut off behind the menu.
+      await editor.layers(false);
       await editor.page.getByRole('button', { name: 'Layout options' }).click();
       await editor.page.waitForTimeout(500);
       return editor.grow(
@@ -226,20 +227,25 @@ export const FIGURES = [
   {
     id: 'file-menu',
     async run(editor) {
+      const { page } = editor;
       await editor.onPage('Layout');
-      await editor.page
-        .getByRole('button', { name: 'Example', exact: true })
-        .click();
-      await editor.page.waitForTimeout(500);
-      // The file's own actions; the Recent list above them is the account's.
-      const menu = await editor.box(editor.page.getByRole('menu').last());
-      const first = await editor.box(
-        editor.page.getByRole('menuitem', { name: /New file/ }),
-      );
-      return editor.grow(
-        { ...menu, y: first.y - 8, height: menu.y + menu.height - first.y + 8 },
-        12,
-      );
+      await page.getByRole('button', { name: 'Expand sidebar' }).click();
+      await page.waitForTimeout(600);
+      // The open file's row is the one that folds its chats.
+      const file = page.getByRole('button', {
+        name: 'Example',
+        exact: true,
+        expanded: true,
+      });
+      // The row's own buttons come with the pointer.
+      await file.hover();
+      await page.getByRole('button', { name: 'File options' }).first().click();
+      await page.waitForTimeout(500);
+      const row = await editor.box(file);
+      const menu = await editor.box(page.getByRole('menu').last());
+      const both = editor.grow(editor.union(row, menu), [8, 12, 12, 12]);
+      await page.mouse.move(menu.x + menu.width / 2, menu.y + menu.height + 80);
+      return both;
     },
   },
 
@@ -247,7 +253,7 @@ export const FIGURES = [
     id: 'import-menu',
     async run(editor) {
       const { page } = editor;
-      await page.getByRole('button', { name: 'Go to dashboard' }).click();
+      await page.goto(new URL('/', page.url()).href);
       const button = page.getByRole('button', { name: 'Import' }).first();
       await button.click();
       await page.waitForTimeout(500);
@@ -255,7 +261,7 @@ export const FIGURES = [
         page.getByText('Into Drafts').locator('xpath=..'),
       );
       // The menu alone: the buttons around Import would be cut mid-word.
-      return editor.grow(menu, 12);
+      return editor.grow(menu, [5, 12, 12, 12]);
     },
   },
 
@@ -265,17 +271,21 @@ export const FIGURES = [
     async run(editor) {
       await editor.onPage('Layout');
       await editor.select('card');
-      const section = editor.section('Export');
+      // It starts closed.
+      const panel = await editor.inspector();
+      const heading = panel.getByRole('button', {
+        name: 'Export',
+        exact: true,
+      });
+      if ((await heading.getAttribute('aria-expanded')) !== 'true')
+        await heading.click();
+      await editor.page.waitForTimeout(400);
+      // Opened, it runs past the card's end.
+      await editor.inspector();
+      const section = await editor.section('Export');
       await section.scrollIntoViewIfNeeded();
-      if ((await editor.box(section)).height < 60) {
-        await section.getByRole('button').first().click();
-        await editor.page.waitForTimeout(300);
-      }
-      if (!(await section.getByRole('button', { name: /^Export / }).count())) {
-        await editor.page.getByRole('button', { name: 'Add export' }).click();
-        await editor.page.waitForTimeout(400);
-      }
-      return editor.box(section);
+      await editor.page.waitForTimeout(400);
+      return editor.sectionBox('Export');
     },
   },
 ];
