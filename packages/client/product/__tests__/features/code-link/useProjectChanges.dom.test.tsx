@@ -6,6 +6,7 @@ import {
   diff,
   fromWorkspace,
   withNode,
+  withoutNode,
 } from '@repo/crystal-format';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -83,21 +84,16 @@ const projectOf = (doc: WorkspaceDoc) =>
     }),
   ).result;
 
-/** The designer and a developer give the accent, which paints two buttons, different colours. */
-async function accentConflict() {
-  const project = fakeProject();
-  installDevice(project);
-  const doc = await openFile();
-  const hook = projectOf(doc);
-  await act(() => hook.current.check());
+/** What a designer does on the canvas: gives a token another value. */
+async function setToken(doc: WorkspaceDoc, path: string, source: string) {
   const before = fromWorkspace(doc);
   const after = {
     ...before,
     tokenSets: before.tokenSets.map((set) => ({
       ...set,
       tokens: set.tokens.map((t) =>
-        t.path === 'color.accent'
-          ? { ...t, value: { ...t.value, source: '#e8590c' } as typeof t.value }
+        t.path === path
+          ? { ...t, value: { ...t.value, source } as typeof t.value }
           : t,
       ),
     })),
@@ -106,6 +102,16 @@ async function accentConflict() {
     label: 'Edit token',
     authority: { kind: 'user' },
   });
+}
+
+/** The designer and a developer give the accent, which paints two buttons, different colours. */
+async function accentConflict() {
+  const project = fakeProject();
+  installDevice(project);
+  const doc = await openFile();
+  const hook = projectOf(doc);
+  await act(() => hook.current.check());
+  await setToken(doc, 'color.accent', '#e8590c');
   const code = () => project.files.get('src/app.js')!;
   project.files.set('src/app.js', code().replace('#5b3df5', '#1c7ed6'));
   await act(() => hook.current.check());
@@ -262,6 +268,53 @@ describe('work for an agent', () => {
     await act(() => hook.current.check());
     expect(hook.current.agentTasks).toEqual([]);
   });
+
+  it.each([
+    ['color.accent', '#e8590c', '#2f9e44'],
+    ['size.radius', '22px', '30px'],
+  ])(
+    'is listed for %s when its change was refused and no layer on the canvas shows it',
+    async (path, wanted, other) => {
+      const project = fakeProject();
+      installDevice(project);
+      const doc = await openFile();
+      const hook = projectOf(doc);
+      await act(() => hook.current.check());
+      const { bindings, nodes } = hook.current.contract!;
+      const before = fromWorkspace(doc);
+      const without = bindings
+        .filter((b) => b.token === path)
+        .flatMap((b) => [b.node, nodes[b.node]!.master ?? b.node])
+        .reduce(withoutNode, before);
+      await applyPatch(doc, diff(before, without), {
+        label: 'Delete',
+        authority: { kind: 'user' },
+      });
+      await setToken(doc, path, wanted);
+      const capture = project.capture.bind(project);
+      vi.spyOn(project, 'capture').mockImplementation(async (url, script) => {
+        const frame = await capture(url, script);
+        const changed = frame.nodes.some(
+          (n) => n.paint.fill === 'rgb(232, 89, 12)' || n.paint.radius === 22,
+        );
+        return changed
+          ? { ...frame, nodes: frame.nodes.filter((n) => n.text !== 'Studio') }
+          : frame;
+      });
+      const code = project.files.get('src/app.js');
+
+      await act(() => hook.current.check());
+      await act(() => hook.current.applyToCode());
+      expect(project.files.get('src/app.js')).toBe(code);
+      expect(hook.current.agentTasks.map((t) => t.token)).toEqual([path]);
+      expect(hook.current.agentTasks[0]!.why).toContain('also removed');
+
+      // it is about that value: another one is tried again
+      await setToken(doc, path, other);
+      await act(() => hook.current.check());
+      expect(hook.current.agentTasks).toEqual([]);
+    },
+  );
 
   it('is handed over with the values the canvas shows then', async () => {
     const started = vi

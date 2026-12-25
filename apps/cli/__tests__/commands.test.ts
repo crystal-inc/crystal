@@ -1,6 +1,7 @@
 import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import type { LinkHost } from '@repo/code-link/link';
 import { CaptureBusyError } from '@repo/code-link/probe';
 import { applyProject, followProject, init } from '../src/commands';
 import { replaceFiles } from '../src/project';
@@ -32,12 +33,10 @@ it('writes a design change into the constant that decides it', async () => {
   expect(await readFile(code, 'utf8')).toContain("accent: '#e8590c'");
 });
 
-it('does not write a change that does something else too, and says what', async () => {
-  const { dir, code, design, replaceIn } = await linkedProject();
-  await replaceIn(design, '#5b3df5', '#e8590c');
-  const before = await readFile(code, 'utf8');
+/** The program loses a card as soon as its accent is orange. */
+function losingStudio(dir: string): LinkHost {
   const host = pricingHost(dir);
-  const { exitCode, lines } = await applyProject(dir, {
+  return {
     ...host,
     async capture(url, script) {
       const frame = await host.capture(url, script);
@@ -48,10 +47,30 @@ it('does not write a change that does something else too, and says what', async 
         ? { ...frame, nodes: frame.nodes.filter((n) => n.text !== 'Studio') }
         : frame;
     },
-  });
+  };
+}
+
+it('does not write a change that does something else too, and says what', async () => {
+  const { dir, code, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const before = await readFile(code, 'utf8');
+  const { exitCode, lines } = await applyProject(dir, losingStudio(dir));
   expect(await readFile(code, 'utf8')).toBe(before);
   expect(exitCode).toBe(1);
   expect(lines.join('\n')).toContain('also removed');
+});
+
+it('hands a refused token to an agent when no layer of the design shows it', async () => {
+  const { dir, code, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const text = await readFile(design, 'utf8');
+  const rest = text.split('\n').filter((l) => !l.includes('name="button"'));
+  await writeFile(design, rest.join('\n'));
+  const before = await readFile(code, 'utf8');
+  const { exitCode, lines } = await applyProject(dir, losingStudio(dir));
+  expect(await readFile(code, 'utf8')).toBe(before);
+  expect(exitCode).toBe(1);
+  expect(lines.join('\n')).toContain('agent token color.accent');
 });
 
 it('writes nothing when the changed copy could not be looked at', async () => {

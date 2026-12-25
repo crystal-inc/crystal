@@ -113,6 +113,11 @@ export function keptForDesign(
   };
 }
 
+/** Whether the design still wants `value`; a layer has a size as a number, its token as `22px`. */
+const asksFor = ({ design }: Conflict, value: AgentTask['to']): boolean =>
+  same(design, value) ||
+  (typeof value === 'number' && same(parseFloat(String(design)), value));
+
 /**
  * The design's changes no constant can make, as the canvas and the code compare
  * in `changes`. `planned` is work known from before, such as an edit a private
@@ -124,11 +129,15 @@ export function agentTasks(
   decisions: readonly Decision[],
   planned: readonly AgentTask[] = [],
 ): AgentTask[] {
-  const items = new Map(report.items.map((i) => [keyOf(i), i]));
-  const asked = planned.filter((t) => {
-    const item = items.get(keyOf(t));
-    return item && differs(item) && same(item.design, t.to);
-  });
+  const rows = new Map<string, Conflict>(
+    [...report.items, ...report.tokens].map((c) => [keyOf(c), c]),
+  );
+  // the canvas may have no layer that shows a token any more: then the token says it
+  const asked = planned.filter((t) =>
+    [rows.get(keyOf(t)), rows.get(taskKey(t))].some(
+      (row) => row && differs(row) && asksFor(row, t.to),
+    ),
+  );
   const known = new Set(asked.map(taskKey));
   const { agent } = planDesignToCode(
     contract,
