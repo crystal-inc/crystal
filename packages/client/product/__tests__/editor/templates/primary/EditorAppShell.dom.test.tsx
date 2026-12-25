@@ -11,6 +11,12 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { MANY_CONNECTIONS } from '@/features/editor/ui/prototype/PrototypeConnectionLayer';
 import { useEditorChromeStore } from '@/features/editor/core/stores/editorChrome';
 import { usePropertiesPanelModeStore } from '@/features/editor/core/stores/propertiesPanelMode';
 import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/primary/Layout';
@@ -262,6 +268,33 @@ describe('primary editor AppShell composition', () => {
       expect(chip.nextElementSibling).toBe(screen.getByText('Editor toolbar'));
     } finally {
       act(() => usePropertiesPanelModeStore.setState({ mode: 'design' }));
+    }
+  });
+
+  it('notes that connections are left out above the toolbar too, not under it', () => {
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i <= MANY_CONNECTIONS; i++) {
+      const screenId = `screen-${i}`;
+      graph.addNode({ ...createTestNode('frame'), id: screenId });
+      graph.updateComponent(screenId, 'prototype', {
+        interactions: [
+          { id: 'i1', trigger: { kind: 'click' }, action: { kind: 'back' } },
+        ],
+      });
+    }
+    const detach = attachSceneGraph(graph);
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+    act(() => usePropertiesPanelModeStore.setState({ mode: 'prototype' }));
+    try {
+      const note = screen.getByText(/^Many connections/);
+      expect(note.parentElement).toBe(
+        screen.getByText('Editor toolbar').parentElement,
+      );
+    } finally {
+      act(() => {
+        usePropertiesPanelModeStore.setState({ mode: 'design' });
+        detach();
+      });
     }
   });
 

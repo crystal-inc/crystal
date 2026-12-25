@@ -92,6 +92,7 @@ import {
   useWorkspaceSwitchChrome,
 } from './shell/WorkspaceSwitchChrome';
 import { PrototypeModeChip } from '@/features/editor/ui/editor/canvas/PrototypeModeChip';
+import { ManyConnectionsNote } from '@/features/editor/ui/prototype/ManyConnectionsNote';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
@@ -466,6 +467,7 @@ function PrimaryEditorBody({
                           ref={toolsRef}
                           className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'
                         >
+                          <ManyConnectionsNote />
                           <PrototypeModeChip />
                           <PrimaryToolbar
                             key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}

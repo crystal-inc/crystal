@@ -206,18 +206,6 @@ function ConnectionGraphSurface({
           }
         />
       ))}
-      {many && (
-        <div
-          role='status'
-          className='absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md px-2 py-1 text-caption font-medium'
-          style={{
-            background: 'var(--prototype)',
-            color: 'var(--prototype-foreground)',
-          }}
-        >
-          Many connections — showing the selection&apos;s only
-        </div>
-      )}
       {dropMenu && (
         <ConnectDropMenu
           x={dropMenu.x}
