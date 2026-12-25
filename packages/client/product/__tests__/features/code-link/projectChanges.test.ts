@@ -419,15 +419,24 @@ return { theme, plans };`,
   });
 });
 
-it('protects an unfamiliar or unreadable saved contract from fresh live analysis', async () => {
-  const link = fakeProject();
-  link.files.set('.crystal/contract.json', '{"version":2}');
-  await expect(readContract(link)).rejects.toThrow('unsupported');
-  link.files.set('.crystal/contract.json', 'bad data');
-  await expect(readContract(link)).rejects.toThrow('invalid');
+it.each([
+  ['an older version', '{"version":1}', 'made by an older version of Crystal'],
+  ['a newer version', '{"version":3}', 'made by a newer version of Crystal'],
+  ['no version', '{}', 'made by an older version of Crystal'],
+  ['a damaged file', 'bad data', 'is damaged'],
+])(
+  'protects a saved contract of %s from fresh live analysis',
+  async (_, saved, why) => {
+    const link = fakeProject();
+    link.files.set('.crystal/contract.json', saved);
+    await expect(readContract(link)).rejects.toThrow(why);
+  },
+);
+
+it('does not take an incomplete list of sources for a project without a contract', async () => {
   await expect(
     readContract({
-      ...link,
+      ...fakeProject(),
       readSources: async () => ({ truncated: true, sources: new Map() }),
     }),
   ).rejects.toThrow('incomplete');

@@ -73,6 +73,42 @@ describe('a design the project already keeps', () => {
   });
 });
 
+describe('a link of a version this one cannot read', () => {
+  const OLD = '{"version":1,"link":{"pageId":"any"}}';
+
+  it('is not replaced by analyzing the project again', async () => {
+    const project = fakeProject();
+    project.files.set(DESIGN_PATH, OWN);
+    project.files.set(CONTRACT_PATH, OLD);
+    await expect(analyze(await openDoc(), project)).rejects.toThrow(
+      'already has a design',
+    );
+    expect(project.files.get(CONTRACT_PATH)).toBe(OLD);
+  });
+
+  it.each([false, true])(
+    'is made again only when the person agrees: %s',
+    async (agreed) => {
+      const doc = await openDoc();
+      const { pageId } = await analyze(doc, fakeProject());
+      const project = fakeProject();
+      project.files.set(DESIGN_PATH, OWN);
+      project.files.set(CONTRACT_PATH, OLD);
+      const confirmReplace = vi.fn(async () => agreed);
+      await connectToPage({
+        doc,
+        pageId,
+        projectId: 'p2',
+        projectName: 'Pricing site',
+        link: project,
+        confirmReplace,
+      });
+      expect(confirmReplace).toHaveBeenCalledOnce();
+      expect(project.files.get(CONTRACT_PATH) === OLD).toBe(!agreed);
+    },
+  );
+});
+
 it('does not report a link whose files the project refused', async () => {
   const doc = await openDoc();
   const { pageId } = await analyze(doc, fakeProject());
