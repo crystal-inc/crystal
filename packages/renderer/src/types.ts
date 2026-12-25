@@ -106,7 +106,10 @@ export interface CanvasStateProvider {
    * edited: no editor chrome is drawn. Absent means never.
    */
   isPresenting?(): boolean;
-  /** Editor command ownership; pointer events remain local to the canvas. */
+  /**
+   * Editor command ownership; pointer events remain local to the canvas. A
+   * host answers false while it presents the canvas.
+   */
   acceptsCommands?(): boolean;
   /** Capture a document/page operation owner before async input. Null rejects new input from a retired view. */
   captureOperationState?(options?: {

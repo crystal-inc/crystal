@@ -21,11 +21,11 @@ import { useSampledTokenEditor } from './useSampledTokenEditor';
 export function useToolShortcuts() {
   const space = useEditorSpace()?.space;
   const localCanvas = useOptionalCanvasSession();
-  const getCanvas = useCallback(
-    () =>
-      space ? space.getFocusedCanvasSession() : (localCanvas ?? undefined),
-    [space, localCanvas],
-  );
+  const getCanvas = useCallback(() => {
+    // A played prototype is not being edited: no canvas for a key to act on.
+    if (useToolStore.getState().presenting) return null;
+    return space ? space.getFocusedCanvasSession() : (localCanvas ?? undefined);
+  }, [space, localCanvas]);
   const { setTool, setSubTool } = useActiveTool();
   const { editor, createFromSample } = useSampledTokenEditor();
   const cancelRef = useRef<(() => void) | null>(null);
@@ -68,8 +68,6 @@ export function useToolShortcuts() {
     useCallback(
       (e: KeyboardEvent) => {
         if (isInputOwnedEvent(e) || e.repeat || e.isComposing) return;
-        // A played prototype is not being edited: no tool or action keys.
-        if (useToolStore.getState().presenting) return;
         if (matchesShortcut(e, { key: 'i' })) {
           e.preventDefault();
           if (!hasColorSamplingShortcutScope()) sample();

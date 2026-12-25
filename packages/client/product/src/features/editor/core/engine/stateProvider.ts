@@ -237,7 +237,11 @@ export function createStateProvider(
   devTrace('state-provider.created', () => ({ providerId }));
   const provider: AppCanvasStateProvider = {
     isEditable: () => isWorkspaceEditable(getDocument()),
-    acceptsCommands: options.acceptsCommands,
+    // The one gate every editing key, clipboard event, drop and history step
+    // asks: a played canvas takes none of them.
+    acceptsCommands: () =>
+      !useToolStore.getState().presenting &&
+      (options.acceptsCommands?.() ?? true),
     captureOperationState: (options) => {
       if (binding && !binding.isCurrent()) return null;
       if (!binding && !options?.snapshotSelection) return provider;

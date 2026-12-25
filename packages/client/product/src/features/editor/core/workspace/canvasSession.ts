@@ -117,7 +117,12 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   let rendererOwner: object | null = null;
   let disposeMountedRenderer: (() => void) | null = null;
   const runHistory = async (action: () => Promise<void>): Promise<void> => {
-    if (!isCurrent() || !isWorkspaceEditable(options.document)) return;
+    if (
+      !isCurrent() ||
+      !isWorkspaceEditable(options.document) ||
+      session.state.acceptsCommands?.() === false
+    )
+      return;
     const target = engine;
     try {
       // The image read occupies the workspace queue until it can settle.
@@ -145,7 +150,8 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     },
     handleKeydown: (event) => {
       if (isInputOwnedEvent(event) || !isCurrent()) return;
-      handleSelectionShortcut(event, binding);
+      if (session.state.acceptsCommands?.() !== false)
+        handleSelectionShortcut(event, binding);
       handleZoomShortcut(event, session);
     },
   };

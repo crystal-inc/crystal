@@ -11,6 +11,7 @@ import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
 } from '../engine/currentLocalScene';
+import { onMainCanvasCovered } from '../workspace/currentMainCanvasSession';
 import { zoomToNodes } from '../operations/viewport/zoomToNodes';
 import {
   sceneSelectionNodeIds,
@@ -38,9 +39,10 @@ import { isPrototypeScreen, type PrototypeScene } from './prototypeTypes';
  * running `PrototypePlaySession` and wires it to the editor — the page graph,
  * the canvas's LocalScene and play port, the camera, the tool store's
  * presenting switch and the HUD's store. A play ends on Exit / Esc, on Show
- * in editor, when the page or the canvas changes underneath it, or when its
- * flow start goes away. Switching flows swaps the session and keeps the play:
- * the camera and the selection still go back to what they were before Play.
+ * in editor, when a browser tab covers the canvas, when the page or the canvas
+ * changes underneath it, or when its flow start goes away. Switching flows
+ * swaps the session and keeps the play: the camera and the selection still go
+ * back to what they were before Play.
  */
 
 export const NOTHING_TO_PLAY_MESSAGE =
@@ -68,9 +70,10 @@ let running: {
 } | null = null;
 
 /**
- * Why a play ends. Only the user's own exit puts camera and selection back;
- * Show in editor leaves the camera on the screen it selects; a forced end
- * (the page, graph or canvas changed) leaves both to whatever replaced them.
+ * Why a play ends. Only an exit (the user's own, or a browser tab opened over
+ * the unchanged canvas) puts camera and selection back; Show in editor leaves
+ * the camera on the screen it selects; a forced end (the page, graph or canvas
+ * changed) leaves both to whatever replaced them.
  */
 type StopReason = 'exit' | 'show-in-editor' | 'context-changed';
 
@@ -164,6 +167,8 @@ export function playPrototype(flowStartId?: string): boolean {
   const unsubscribeEngine = subscribeCurrentCanvasEngine(() => {
     if (getCurrentCanvasEngine() !== engineAtStart) changed();
   });
+  // Covered, the canvas shows nothing to play and its keys belong elsewhere.
+  const unsubscribeCovered = onMainCanvasCovered(() => stopPrototype());
   running = {
     session,
     deps,
@@ -172,6 +177,7 @@ export function playPrototype(flowStartId?: string): boolean {
       unsubscribeGraph();
       unsubscribeLocalScene();
       unsubscribeEngine();
+      unsubscribeCovered();
     },
     restoreSelection,
   };
