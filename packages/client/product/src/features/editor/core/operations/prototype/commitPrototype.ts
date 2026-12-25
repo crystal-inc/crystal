@@ -121,8 +121,9 @@ export type PrototypeWritesPlan<T> =
  * Read the node an edit addresses, plan its next prototype with `next`, and
  * commit the changed fields as ONE labelled workspace action through property
  * intents. The engine's property decision is the only editability rule: a
- * slice, an instance layer or a locked node is refused there and nothing is
- * written.
+ * slice or an instance layer is refused there and nothing is written. A lock
+ * guards only the canvas, so a gesture there asks
+ * {@link canEditPrototypeOnCanvas} first.
  */
 export function commitPrototype<T>(
   label: string,

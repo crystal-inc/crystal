@@ -429,6 +429,71 @@ describe('PrototypeConnectionLayer', () => {
     ).toHaveLength(1);
   });
 
+  it('holding Delete removes the interaction and never reaches its layer', async () => {
+    const user = userEvent.setup();
+    const { graph } = await open();
+    prototypeMode();
+    act(() =>
+      graph.updateComponent('button', 'prototype', {
+        interactions: [
+          { id: 'i1', trigger: { kind: 'click' }, action: { kind: 'back' } },
+        ],
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    const reached: boolean[] = [];
+    const record = (event: KeyboardEvent) => reached.push(event.repeat);
+    window.addEventListener('keydown', record);
+    try {
+      const press = (repeat: boolean) =>
+        fireEvent.keyDown(document.body, { key: 'Delete', repeat });
+      press(false);
+      press(true);
+      await waitFor(() =>
+        expect(graph.getNode('button')!.components.prototype).toBeUndefined(),
+      );
+      press(true);
+      expect(reached).toEqual([]);
+      // A new press is the layer's again.
+      fireEvent.keyUp(document.body, { key: 'Delete' });
+      press(false);
+      press(true);
+      expect(reached).toEqual([false, true]);
+    } finally {
+      window.removeEventListener('keydown', record);
+    }
+  });
+
+  it('does not pick a locked layer by its noodle, nor edit one locked since', async () => {
+    const user = userEvent.setup();
+    const { graph, state } = await open();
+    prototypeMode();
+    const back = {
+      interactions: [
+        {
+          id: 'i1',
+          trigger: { kind: 'click' as const },
+          action: { kind: 'back' as const },
+        },
+      ],
+    };
+    act(() => graph.updateComponent('locked', 'prototype', back));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(state.selection.getState().selection.targets.size).toBe(0);
+    expect(usePrototypeFocusStore.getState().focused).toBeNull();
+
+    act(() => graph.updateComponent('locked', 'appearance', { locked: false }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(state.selection.getState().selection.targets.size).toBe(1);
+    // Locked by its screen, from the Layers panel or by someone else.
+    act(() => graph.updateComponent('home', 'appearance', { locked: true }));
+    await user.keyboard('{Delete}');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      graph.getNode('locked')!.components.prototype!.interactions,
+    ).toHaveLength(1);
+  });
+
   it('draws a Start flag that selects its screen', async () => {
     const user = userEvent.setup();
     const { graph, state } = await open();
@@ -450,6 +515,16 @@ describe('PrototypeConnectionLayer', () => {
     ).toMatchObject({
       nodeId: 'home',
     });
+
+    // A locked screen is not picked on the canvas, by its flag either.
+    act(() => {
+      state.selection.getState().clearSelection();
+      graph.updateComponent('home', 'appearance', { locked: true });
+    });
+    await user.click(
+      screen.getByRole('button', { name: "Select Onboarding's start screen" }),
+    );
+    expect(state.selection.getState().selection.targets.size).toBe(0);
   });
 
   it('zoomed out, merges the connections between two screens into one counted link', async () => {

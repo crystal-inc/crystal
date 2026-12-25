@@ -43,7 +43,7 @@ export interface PrototypeInteractions {
   /** The single concrete layer edited here; `undefined` for any other selection. */
   readonly nodeId: string | undefined;
   readonly interactions: readonly PrototypeInteraction[];
-  /** The engine lets this edit reach the layer (not a slice, locked or an instance layer). */
+  /** The engine lets this edit reach the layer (not a slice or an instance layer); a lock guards only the canvas. */
   readonly editable: boolean;
   /**
    * The single target is a layer INSIDE an instance. The player runs only what
