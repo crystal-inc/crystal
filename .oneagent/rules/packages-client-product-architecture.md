@@ -143,6 +143,7 @@ interface ClientHost {
   sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
+  codeOpen?: CodeOpenHost; // macOS-only, a separate local service that opens a code project as a file
   /** Page capture, and `createSession` where the shell can show a live page. */
   browser?: BrowserHost;
 }
@@ -231,6 +232,9 @@ workspace-preview     # offscreen preview baking (has its own README)
 workspace-surface     # the WorkspaceSurface implementation
 figma-import          # .fig file import
 crystal-file          # .crystal export and import
+code-link             # the design ⇄ code contract of a code project: Open in design,
+                        Connect to this page, the Code view, live app, provenance
+code-open             # "Open code project": a project folder's screens as a new file
 web-import            # the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
 import-jobs           # the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
@@ -736,9 +740,9 @@ stays readable by 1.0.0.
 
 **The titlebar** stands on the shell, above the container. The chats the reader
 has opened are tabs over the chat (`TopBarChats`), the pages tabs over the canvas
-(`TopBarPages`), each strip starting where its column does; **Components** and
-**Tokens** (`TopBarFilePanels`) end it, each opening its panel as a column right
-of the canvas (`FilePanelColumn`). A tab is as wide as its name, the open one a
+(`TopBarPages`), each strip starting where its column does; **Code**, **Components**
+and **Tokens** (`TopBarFilePanels`) end it, each opening its panel as a column
+right of the canvas (`FilePanelColumn`). A tab is as wide as its name, the open one a
 white pill with the strip's only close or options control, and a strip out of
 room scrolls and fades at its ends (`shared/scroll/connectScrollFade`).
 
@@ -1036,6 +1040,100 @@ without saving a partial video.
 The finished file is held in memory before it is saved, about 300 MB in the worst
 case (60 s). Limitation: stateful fills draw their first state at every frame, so
 motion driven by pointer or state is absent from the video.
+
+## Code link
+
+`features/code-link` opens web project sources as editable pages and can also
+connect a design to a running project.
+
+- **Open in design** reads an attached project's sources. **Import folder**
+  reads files selected on the device. The editor lays out the supported static
+  markup and CSS and stores native layers with source file, range and line.
+  Select a layer and choose **View source** to read the matching source.
+  The Code panel lists screens and reports unresolved runtime expressions.
+- **Refresh from source** updates the imported pages. Reopening preserves canvas
+  edits. Refresh asks before replacing edited pages and can be undone.
+- **Analyze running project** uses private project copies through
+  `ClientHost.localAi.codeProject` and `ClientHost.browser.openFrameSession`.
+  It derives property bindings on a separate page. This path keeps
+  `.crystal/design.crystal` and `.crystal/contract.json` in the project
+  (`savedLink`). A design the project already has without a contract about this
+  page is its own: analyzing refuses before it runs anything. So is one whose
+  contract this version cannot read (`readContract` of the package says why);
+  connecting the project to a page makes a new one.
+- **Connect to this page** (design first): the active page is the spec and is
+  never rewritten. While the running project misses part of it, the Code view
+  lists what is missing and **Ask an agent to build it** hands the brief to
+  an agent of the file; once it shows the page, the page — its own layer ids
+  and token names — is bound to the literals that decide it. Connecting asks
+  before the page replaces a design the project already keeps.
+- **The Code view** (the file's Code panel, right of the canvas): compares the live canvas with a fresh copy
+  of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
+  each row with its deciding line. **Apply to code** writes the constants;
+  every change is first tried on a private copy (`verifyPlan`, through
+  `writePlan`, the only way a plan reaches the project's files): one that does
+  something else as well is not written and becomes work for an agent, with what
+  the copy showed, and nothing is written when the copy could not be looked at,
+  when the canvas no longer asks for those values, or when a developer saved one
+  of the files meanwhile. A run that ends after it wrote the code drops the
+  comparison and names the files;
+  **Follow code** updates the canvas as one undo step (`Follow code changes`).
+  Both compare again first, so an edit made after the list was read is never
+  overwritten. Follow code writes nothing for a layer the canvas no longer shows
+  (its card was deleted, detached or swapped) or a value it does not set (the size
+  of a layer inside a component); it says how many changes that were, and they stay
+  listed. Changes no constant expresses become one agent brief; the list
+  comes from the comparison on screen, the brief from the canvas as it is when
+  the agent is asked. A constant that was written and that style rules use where
+  the page does not show it is named with those places (`alsoUsedBy`).
+- **Not carried**: a change of the design that nothing compares (`notCarried`: a
+  hidden, deleted or added layer, a border, a shadow, a layer styled inside one
+  instance) has a list of its own, by layer, with nothing to settle. With that
+  list, the differences and the work for an agent all empty the view says that at the last comparison the linked layers
+  had the same text, colors, corner radius, sizes and spacing, and never more than
+  that. A layer added only in the code is found when the project is linked again.
+  Once the file changes (`ProjectChanges.revision`) the view says that the
+  comparison is out of date.
+- **Conflicts** are settled per row, on a layer or on a token (which settles it
+  for every layer that shows it), and hold back only their own value: Apply to
+  code writes the rest and says how many are left. Neither **Keep design** nor
+  **Keep code** ever changes a layer nobody decided on. A value several layers
+  share (a constant in the code, a token or a component on the canvas) changes
+  once all of them are settled the same way; until then the decision is kept
+  (`application/decisions`) and its row says that it waits. A layer that shows a
+  token follows through the token and stays bound to it; one given a value of
+  its own is work for an agent and never changes the token. **Make this page
+  live** writes nothing at all while there is a conflict.
+- **A project linked to a page of another file** is refused with an error
+  (`LinkedDesignMissingError`); the project can then be connected to a page here.
+- **Variants and Make live**: a duplicate of the linked page is a variant
+  (most of its layers pair with the linked page's, `application/variantIds`). A
+  pair writes one layer's values into the other's constants, so layers pair by
+  name and type; several of one name by what they say, and the ones left over by
+  their order only while as many are left on both sides; a renamed one by its
+  place only while nothing was added or removed beside it. A layer without a pair
+  is never written and is listed as not matched, not as deleted. **Make this page live** writes the variant's
+  changes into the constants that decide them, then the linked page follows the
+  code as one undo step — the file keeps both pages, the contract stays on the
+  linked page, and design, variant and code agree. Changes no constant expresses
+  become agent work, as in Apply to code. The variant's own contract is never
+  saved: stopped halfway, the project is still linked to its page, and the code
+  reads as ahead of it.
+- **Show live app**: opens the project's private copy in the system browser.
+  Nothing is written to the project until Apply to code.
+- **Provenance**: the properties panel's **Code** section shows, for a
+  selected linked layer, each attribute's deciding line and reach — Constant,
+  Token, Shared or Layout.
+
+State lives in `core/codeLinkStore` (per `workspaceId/projectId`) behind
+`useCodeLink`, `useProjectChanges` and `useLayerSource`. `core/openFile` owns
+what a file's projects hold: their runs, private copies (a folder and a dev
+server on the device) and store entries end when the editor leaves the file, and
+**Cancel** ends one run. A run waits for a free hidden page and leaves one to
+the rest of the app; a page the device could not open leaves its value
+unmeasured (`CaptureBusyError`) and never counts against the program. The
+source importer runs in the shared editor. Live analysis requires a host with
+the local helper and frame sessions.
 
 ## Comments
 

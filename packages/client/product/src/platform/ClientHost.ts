@@ -76,6 +76,45 @@ export interface LocalAiSetupState {
   installingPercent: number | null;
 }
 
+export interface CodeOpenSummary {
+  readonly name: string;
+  readonly technology: string;
+  /** Screens in the returned document. */
+  readonly screens: number;
+  /** Screens the project declares. */
+  readonly found: number;
+  /** Screens whose own component drew. */
+  readonly opened: number;
+  /** Opened screens left out of this document because it would be too large. */
+  readonly left: number;
+  readonly layers: number;
+  readonly seconds: number;
+}
+
+export interface CodeOpenStatus {
+  readonly busy: boolean;
+  readonly step: string;
+  readonly project: string | null;
+  readonly seconds: number;
+}
+
+export interface OpenedCodeProject {
+  readonly file: File;
+  readonly summary: CodeOpenSummary;
+}
+
+/**
+ * The service on this device that opens a code project: it shows the system's folder dialog, reads
+ * and runs the project's code without the project's own server, and answers with the screens as a
+ * `.crystal` file.
+ */
+export interface CodeOpenHost {
+  /** What the service is doing; `null` while it does not run. */
+  status(signal?: AbortSignal): Promise<CodeOpenStatus | null>;
+  /** `null` when the person closed the folder dialog. A failure carries a `userMessage`. */
+  open(signal?: AbortSignal): Promise<OpenedCodeProject | null>;
+}
+
 export interface LocalAiHost {
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
   localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
@@ -120,7 +159,7 @@ export interface LocalAiHost {
     input: import('@repo/api-contracts').CodeProjectLocalInput,
     operationId: string,
     signal?: AbortSignal,
-  ): Promise<import('@repo/api-contracts').CodeProjectResult>;
+  ): Promise<import('@repo/api-contracts').CodeProjectLocalResult>;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
   /** The current setup issues at once, then every change; resolves to the unsubscribe. */
@@ -790,6 +829,8 @@ export interface ClientHost {
   localAi?: LocalAiHost;
   /** Only the macOS app runs the design agent on the device, through the same helper. */
   localAgent?: LocalAgentHost;
+  /** Present where a code project can be opened as a file through a service on the device. */
+  codeOpen?: CodeOpenHost;
   /** Local MCP started and owned by the desktop shell. */
   mcp?: {
     readonly relayOrigin: string;

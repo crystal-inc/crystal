@@ -50,6 +50,7 @@ export function useConfirmDialog({ hold }: UseConfirmDialogOptions = {}) {
   const host = hold ?? contextHold;
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
+  const goneRef = useRef(false);
 
   const settle = useCallback((next: Pending | null, ok: boolean) => {
     const current = pendingRef.current;
@@ -62,6 +63,7 @@ export function useConfirmDialog({ hold }: UseConfirmDialogOptions = {}) {
   const confirm = useCallback(
     (options: ConfirmOptions): Promise<boolean> =>
       new Promise((resolve) => {
+        if (goneRef.current) return resolve(false);
         const release = host?.hold() ?? (() => {});
         settle({ options, resolve, release }, false);
       }),
@@ -70,13 +72,18 @@ export function useConfirmDialog({ hold }: UseConfirmDialogOptions = {}) {
 
   const close = useCallback((ok: boolean) => settle(null, ok), [settle]);
 
-  // An unmounted asker can no longer be answered: resolve it as a "no" and
-  // let go of its host rather than leave that host unclosable.
-  useMountEffect(() => () => {
-    const current = pendingRef.current;
-    pendingRef.current = null;
-    current?.release();
-    current?.resolve(false);
+  // An unmounted asker can no longer be answered: resolve it as a "no", now or
+  // when a longer task asks later, and let go of its host rather than leave
+  // that host unclosable.
+  useMountEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+      const current = pendingRef.current;
+      pendingRef.current = null;
+      current?.release();
+      current?.resolve(false);
+    };
   });
 
   const element = pending ? (

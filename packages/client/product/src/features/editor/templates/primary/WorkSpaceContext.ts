@@ -75,7 +75,7 @@ interface OpenChat {
 }
 
 /** What the open file's own panel shows, docked right of the canvas. */
-type FilePanelView = 'tokens' | 'components';
+type FilePanelView = 'tokens' | 'components' | 'code';
 
 export interface WorkSpaceValue {
   /** The open file's panel, whichever view it shows. */
@@ -84,6 +84,8 @@ export interface WorkSpaceValue {
   readonly tokensOpen: boolean;
   /** The Components panel, in the Tokens panel's place. */
   readonly componentsOpen: boolean;
+  /** The Code panel, in the same place: the file's code projects. */
+  readonly codeOpen: boolean;
   readonly filePanelView: FilePanelView;
   /** The chat, docked left of the canvas. */
   readonly chatOpen: boolean;
@@ -120,6 +122,8 @@ export interface WorkSpaceValue {
   showTokens(): void;
   /** Toggle the Components panel. */
   showComponents(): void;
+  /** Toggle the Code panel. */
+  showCode(): void;
   reset(): void;
 }
 
@@ -279,6 +283,7 @@ export function useWorkSpaceValue({
       filePanelOpen: open,
       tokensOpen: open && filePanelView === 'tokens',
       componentsOpen: open && filePanelView === 'components',
+      codeOpen: open && filePanelView === 'code',
       filePanelView,
       chatOpen: chatOpen && !!service,
       view,
@@ -449,6 +454,10 @@ export function useWorkSpaceValue({
         observeFeature('tool.components');
         setFilePanelView('components');
         if (!open || filePanelView === 'components') toggle();
+      },
+      showCode() {
+        setFilePanelView('code');
+        if (!open || filePanelView === 'code') toggle();
       },
       reset() {
         setDraftChat(null);

@@ -1,5 +1,6 @@
 import { DrawingInspector } from '@/features/editor/ui/properties/sections/DrawingInspector';
 import { CanvasPropertyEditScope } from '../../core/workspace/CanvasPropertyEditScope';
+import { CodeSourceSection } from '@/features/code-link/ui/CodeSourceSection';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
 import {
@@ -171,6 +172,15 @@ function SelectionInspector({
         >
           {`${targets.length} layers`}
         </InspectorHeader>
+      )}
+      {singleTarget && (
+        <CodeSourceSection
+          nodeId={
+            selection.nodeIds.length === 1
+              ? (selection.nodeIds[0] ?? null)
+              : null
+          }
+        />
       )}
       {showPathEdit && <PathEditSection />}
       {has('transform') && (

@@ -1,0 +1,96 @@
+---
+name: "@crystal/cli architecture"
+description: "Architecture and API docs for @crystal/cli"
+globs: "apps/cli/**"
+applyTo: "apps/cli/**"
+paths:
+  - "apps/cli/**"
+---
+
+# crystal (command line)
+
+The design ⇄ code contract of any project, as one command. It runs the
+project with its own command, finds which literal in the code decides which
+visible property (`@repo/code-link`), and keeps the design in `.crystal/`
+next to the code agreed with it in both directions.
+
+```bash
+crystal init   [dir] --run "<command with {port}>"   # map the program, write .crystal/
+crystal check  [dir]                                 # who is ahead; exits 1 when they differ
+crystal apply  [dir]                                 # design → code, where a constant decides
+crystal follow [dir]                                 # code → design
+crystal connect [dir] [--stack "<stack>"]            # design first (below)
+```
+
+**Design first.** When `.crystal/design.crystal` came before the code,
+`connect` runs the program and finds every design layer in what it shows (by
+text, colour and box — the code carries no ids). While anything is missing it
+prints a brief for whoever writes the code and exits `1`, so any agent can do
+the round: pipe `crystal connect --stack "React + Vite"` into a coding agent. Once the
+program shows the design, it binds the design as it is — its ids and token
+names — to the literals that now decide it, and the contract starts agreed.
+The design file is never rewritten.
+
+`--run` is the command that serves the program, with `{port}` for the port it
+listens on, e.g. `npm run dev -- --port {port} --strictPort`. It is kept in
+`.crystal/crystal.json` (`run`, optional `url` and `viewport`), so `check` in
+CI needs no arguments.
+
+What lives in `.crystal/`:
+
+| File             | What                                                                              |
+| ---------------- | --------------------------------------------------------------------------------- |
+| `crystal.json`   | how the project runs                                                              |
+| `design.crystal` | the design, in canonical `.crystal` text — the same file the app opens and saves  |
+| `contract.json`  | the last state design and code agreed on, every binding and the live-channel tier |
+
+`check` exits `0` when the linked layers have the same text, colors, corner
+radius, sizes and spacing in the design and the code, `1` with a report when
+either side moved (each difference names the deciding line), `2` on a usage or run
+error. A layer added only in the code is found when the project is linked again.
+`apply` exits `1` when part of the design change is not one constant and needs an
+agent (it lists those changes).
+
+A change of the design that nothing compares (a hidden, deleted or added layer, a
+border, a shadow, a layer styled inside one instance) is listed by both as not
+carried to the code. It never changes the exit code: no line of code settles it,
+so CI would not pass again.
+
+A contract this version cannot read (made by another version, or damaged) is
+refused before the project runs (exit `2`); `connect` makes a new one from the
+design.
+
+`apply` tries every change on a private copy before it writes it. A change that
+does something else as well is not written and is listed for an agent with what
+the copy showed; when the copy could not be looked at, nothing is written. A
+written constant that style rules use where the page does not show it is listed
+with those places.
+
+`follow` writes nothing for a layer the design no longer shows (its card was
+deleted, detached or swapped) or a value it does not set (the size of a layer
+inside a component). It says how many changes of the code that were, and `check`
+keeps listing them.
+
+A command only replaces the text it worked from. When a source or the design is
+saved while the project is being compared, `apply` and `follow` write nothing
+and name the file (exit `2`). `init` never replaces a design that is already
+there: `connect` starts from it. Sources and the design must be UTF-8: a file
+in another encoding is named and refused (exit `2`), never converted.
+
+## Ownership
+
+- `src/project.ts` — the project folder: sources by `@repo/code-link/projectFiles` (the rule the app's helper uses too), config and state files.
+- `src/nodeHost.ts` — the Node `LinkHost`: private copies in a temporary folder (dependencies symlinked, never copied), the project's own run command on a free port, Chromium capture. The project folder is never changed by a run. Closing the host, also on Ctrl-C, ends the run command with everything it started and removes the copy.
+- `src/commands.ts` — the five commands over any `LinkHost`.
+- `src/main.ts` — arguments and exit codes.
+
+Every comparison runs the program on the live channel at the contract's
+`channelTier`, the same copy the app compares and follows live.
+
+## Testing
+
+```bash
+pnpm --filter @crystal/cli test
+pnpm --filter @crystal/cli check-types
+pnpm --filter @crystal/cli lint
+```

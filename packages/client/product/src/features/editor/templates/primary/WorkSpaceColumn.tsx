@@ -19,8 +19,8 @@ const COLUMN_LINE = '1px solid var(--app-hairline)';
 
 /**
  * A column INSIDE the canvas's own container (the work surface frame's leading
- * and trailing columns): the chat left of the canvas, the open file's Tokens or
- * Components right of it. The container's outline and corners wrap them all as
+ * and trailing columns): the chat left of the canvas, the open file's Tokens,
+ * Components or Code right of it. The container's outline and corners wrap them all as
  * one surface, and a line divides each column from the canvas.
  */
 export function WorkSpaceColumn({

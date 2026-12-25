@@ -23,6 +23,7 @@ import {
   type CodeProjectResult,
   type LocalAiAssignmentFence,
   CodeProjectLocalInputSchema,
+  CodeProjectLocalResultSchema,
   CodeProjectResultSchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
@@ -589,20 +590,23 @@ export function createNativeLocalAiHost(
       const identitySignal = identityLifetime.signal;
       const entry = projectWorkspaces.get(workspaceId);
       const request = CodeProjectLocalInputSchema.parse(input);
-      const result = CodeProjectResultSchema.parse(
-        await invoke('local_code_project', {
-          workspaceId,
-          input: request,
-          operationId,
-        }).catch((error: unknown) => {
-          throw error instanceof Error
-            ? error
-            : new Error(
-                typeof error === 'string'
-                  ? error
-                  : 'storage-failed: local project request failed',
-              );
-        }),
+      // a project request, or a code-link control (sources, a private copy)
+      const work = invoke('local_code_project', {
+        workspaceId,
+        input: request,
+        operationId,
+      }).catch((error: unknown) => {
+        throw error instanceof Error
+          ? error
+          : new Error(
+              typeof error === 'string'
+                ? error
+                : 'storage-failed: local project request failed',
+            );
+      });
+      // the device has no way to call a request off, so its caller stops waiting
+      const result = CodeProjectLocalResultSchema.parse(
+        await (signal ? untilAborted(work, signal) : work),
       );
       signal?.throwIfAborted();
       available();
@@ -610,7 +614,7 @@ export function createNativeLocalAiHost(
         await openProjectPreview(
           workspaceId,
           request.projectId,
-          result,
+          CodeProjectResultSchema.parse(result),
           ownerId,
           identitySignal,
           entry,

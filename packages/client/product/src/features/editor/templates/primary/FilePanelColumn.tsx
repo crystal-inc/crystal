@@ -1,4 +1,5 @@
 import { useCanvasTokensActions } from '@/features/editor/core/hooks/useCanvasTokens';
+import { CodeView } from '@/features/code-link/ui/CodeView';
 import { TokensPanelActions } from '@/features/tokens/panel';
 import type { PanelContextValue, PanelRevealMotion } from '@/shared/panel';
 import { WorkSpaceColumn, WorkSpaceColumnHeader } from './WorkSpaceColumn';
@@ -6,7 +7,13 @@ import { WorkSpaceComponentsForFile } from './WorkSpaceComponents';
 import { useWorkSpace } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 
-/** The open file's Tokens or Components, right of the canvas. */
+const TITLES = {
+  tokens: 'Tokens',
+  components: 'Components',
+  code: 'Code',
+} as const;
+
+/** The open file's Tokens, Components or Code, right of the canvas. */
 export function FilePanelColumn({
   panel,
   reveal,
@@ -16,7 +23,7 @@ export function FilePanelColumn({
 }) {
   const { filePanelOpen, filePanelView } = useWorkSpace();
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
-  const title = filePanelView === 'components' ? 'Components' : 'Tokens';
+  const title = TITLES[filePanelView];
   return (
     <WorkSpaceColumn
       label={title}
@@ -43,6 +50,8 @@ export function FilePanelColumn({
       <div className='flex min-h-0 flex-1 flex-col pt-3'>
         {filePanelView === 'components' ? (
           <WorkSpaceComponentsForFile />
+        ) : filePanelView === 'code' ? (
+          <CodeView />
         ) : (
           <WorkSpaceTokens />
         )}

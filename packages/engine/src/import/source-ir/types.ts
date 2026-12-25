@@ -88,6 +88,8 @@ export interface SourceImportPage {
    * MUST resolve in {@link SourceImportIR.assets}.
    */
   readonly imageNodeAssets: ReadonlyMap<string, string>;
+  /** `nodeId → file:offset`: where a node's element is written in the project's code, when the source declared it. */
+  readonly codeRefs?: ReadonlyMap<string, string>;
 }
 
 /** Per-page metadata. The concrete doc page id is allocated at finalize (5.9). */
