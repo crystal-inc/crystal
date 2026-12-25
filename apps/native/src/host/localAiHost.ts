@@ -591,20 +591,22 @@ export function createNativeLocalAiHost(
       const entry = projectWorkspaces.get(workspaceId);
       const request = CodeProjectLocalInputSchema.parse(input);
       // a project request, or a code-link control (sources, a private copy)
+      const work = invoke('local_code_project', {
+        workspaceId,
+        input: request,
+        operationId,
+      }).catch((error: unknown) => {
+        throw error instanceof Error
+          ? error
+          : new Error(
+              typeof error === 'string'
+                ? error
+                : 'storage-failed: local project request failed',
+            );
+      });
+      // the device has no way to call a request off, so its caller stops waiting
       const result = CodeProjectLocalResultSchema.parse(
-        await invoke('local_code_project', {
-          workspaceId,
-          input: request,
-          operationId,
-        }).catch((error: unknown) => {
-          throw error instanceof Error
-            ? error
-            : new Error(
-                typeof error === 'string'
-                  ? error
-                  : 'storage-failed: local project request failed',
-              );
-        }),
+        await (signal ? untilAborted(work, signal) : work),
       );
       signal?.throwIfAborted();
       available();
