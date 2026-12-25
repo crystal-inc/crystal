@@ -127,6 +127,30 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
     }
   });
 
+  it('3. nor when the re-creation was one action that left nothing, which undo passes over', async () => {
+    const { yjs, history, ruleDifferences } = await play([
+      { kind: 'local', edit: { kind: 'remove', target: 'n0' } },
+      {
+        kind: 'atomic',
+        edits: [
+          { kind: 'addText', id: 'n1', text: 'a' },
+          { kind: 'remove', target: 'n1' },
+        ],
+      },
+      { kind: 'undo' },
+    ]);
+    try {
+      // Both reach the removal of the frame; Yjs brings it back empty.
+      expect(transform(yjs, 'n0')).toBeDefined();
+      expect(transform(yjs, 'n1')).toBeUndefined();
+      expect(transform(history, 'n0')).toBeDefined();
+      expect(transform(history, 'n1')).toMatchObject({ width: 40, height: 30 });
+      expect(ruleDifferences).toBe(1);
+    } finally {
+      await destroyWorlds(yjs, history);
+    }
+  });
+
   it('4. undoing a delete restores the node exactly, despite a peer writing into it meanwhile', async () => {
     const { yjs, history } = await play([
       peerMove('n2', 99),
