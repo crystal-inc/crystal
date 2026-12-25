@@ -61,6 +61,8 @@ export {
 } from './core/effectiveTransform';
 // Read-only projection of committed graph + LocalScene overlay.
 export { effectiveSceneGraph } from './rendering/helpers/effectiveSceneGraph';
+// The same, with settled layout only: no gesture, preview or player layer.
+export { settledSceneGraph } from './systems/SpatialIndexSystem';
 // The shared owner of canvas wheel math.
 export {
   wheelToViewport,
@@ -287,6 +289,10 @@ export {
   ProgramInteractionHandler,
   PROGRAM_INTERACTION_KEY,
 } from './interactions/handlers/ProgramInteractionHandler';
+export {
+  PlayInteractionHandler,
+  type CanvasPlaySession,
+} from './interactions/handlers/PlayInteractionHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export {

@@ -15,6 +15,7 @@ import {
 import { SidebarHomeView } from './SidebarHomeView';
 import { PrimaryToolbar } from './Toolbar';
 import { CanvasColumn } from './CanvasColumn';
+import { HiddenWhilePlaying } from './HiddenWhilePlaying';
 import { PageHeader } from './PageHeader';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import {
@@ -90,6 +91,8 @@ import {
   useWorkspaceChromeCapture,
   useWorkspaceSwitchChrome,
 } from './shell/WorkspaceSwitchChrome';
+import { PrototypeModeChip } from '@/features/editor/ui/editor/canvas/PrototypeModeChip';
+import { ManyConnectionsNote } from '@/features/editor/ui/prototype/ManyConnectionsNote';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
@@ -444,9 +447,11 @@ function PrimaryEditorBody({
                       {showEmptyCanvasIntro && canvasLoaded ? (
                         <EmptyCanvasIntro />
                       ) : null}
-                      <div className='pointer-events-none absolute inset-0'>
-                        <SidebarHomeView />
-                      </div>
+                      <HiddenWhilePlaying>
+                        <div className='pointer-events-none absolute inset-0'>
+                          <SidebarHomeView />
+                        </div>
+                      </HiddenWhilePlaying>
                       {/* A rail over the whole surface, so the toolbar keeps the
                             canvas's centre whichever panel opens beside it. The
                             rail ignores the pointer, and the cluster takes it
@@ -462,6 +467,8 @@ function PrimaryEditorBody({
                           ref={toolsRef}
                           className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'
                         >
+                          <ManyConnectionsNote />
+                          <PrototypeModeChip />
                           <PrimaryToolbar
                             key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
                           />
@@ -491,7 +498,9 @@ function PrimaryEditorBody({
             bottom: WORK_SURFACE_GUTTER + canvasChrome.bottom,
           }}
         >
-          <CanvasColumn panel={inspectorPanel} inspecting={inspecting} />
+          <HiddenWhilePlaying>
+            <CanvasColumn panel={inspectorPanel} inspecting={inspecting} />
+          </HiddenWhilePlaying>
         </motion.div>
 
         {/* Last, and in the shell rather than in the canvas layer: this is

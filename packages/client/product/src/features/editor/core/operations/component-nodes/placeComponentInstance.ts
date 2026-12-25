@@ -7,6 +7,7 @@ import {
   type CanvasViewStatePorts,
 } from '@/features/editor/core/engine/canvasStateBinding';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
+import { useToolStore } from '@/features/editor/core/stores/tools';
 import { createInstance } from './createInstance';
 
 /** Where a new instance goes: the middle of the visible canvas, or under a pointer. */
@@ -22,14 +23,16 @@ export type InstancePlacement =
  * Place an instance of a component set, centred on the placement point, on
  * the canvas's current page: from the preview, context menu or a drop.
  *
- * Returns null when a pointer placement is not over the visible canvas (the
- * drop missed it), so the caller can treat it as a cancelled drag.
+ * Returns null while a prototype plays on the canvas, or when a pointer
+ * placement is not over the visible canvas (the drop missed it), so the caller
+ * can treat it as a cancelled drag.
  */
 export async function placeComponentInstance(
   componentSetId: string,
   placement: InstancePlacement,
   ports: CanvasViewStatePorts = mainCanvasViewState,
 ): Promise<OperationResult<{ instanceId: NodeId }> | null> {
+  if (useToolStore.getState().presenting) return null;
   const size = ports.viewportSize.getState();
   const visible = getCanvasVisibleRect(ports.viewportSize);
   if (visible.width === 0 || visible.height === 0) return null;

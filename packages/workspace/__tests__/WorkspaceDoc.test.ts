@@ -74,7 +74,7 @@ describe('WorkspaceDoc', () => {
   it('seeds the current document and tracks new pages through rename and removal', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     try {
-      expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(6);
+      expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(7);
       expect(doc.ydoc.share.has('canvasBackground')).toBe(false);
       expect(doc.getPages()).toHaveLength(1);
       expect(doc.tokenStore.getSets().size).toBe(0);
@@ -197,7 +197,7 @@ describe('WorkspaceDoc', () => {
 
   it('rejects legacy Token roots even when they forge the current version', async () => {
     const source = new Y.Doc();
-    source.getMap<unknown>('meta').set('storeVersion', 6);
+    source.getMap<unknown>('meta').set('storeVersion', 7);
     source.getMap<unknown>('pluginData').set('schemaVersion', 1);
     source.getMap<unknown>('sets').set('legacy', true);
     const diagnostic = await WorkspaceTesting.inspectUpdateGate(

@@ -27,38 +27,38 @@ export interface SceneManifestEntry {
 export const SCENE_MANIFEST: Readonly<Record<string, SceneManifestEntry>> = {
   'mixed-1506': {
     nodeCount: 1506,
-    sha256: 'e3574adb70b8f6f8867f31ae4b769866abbe287b1cd5ea93f1059418c759ae7a',
+    sha256: '04ec0670e21d40daed3618282979c0d74675908c161905c0fceda23aa3c14b62',
   },
   'mixed-4506': {
     nodeCount: 4506,
-    sha256: '98367f57149ad2ede5d0aed4d057abe1d655c2421e837d0b5a1cc57cbd9e36c7',
+    sha256: 'b18687b9926bd2e1ffd3cbdcd99fc6a0bfe0f1e06d1846798a789a633ccdbf9d',
   },
   'mixed-15006': {
     nodeCount: 15006,
-    sha256: 'd11c035baf0074443545ae5bf9696c23ca81d292522ffb1f49688daecdc9531b',
+    sha256: 'a2bebbf0bad13c9e157b76f07713b3d0ab66d1768a7cc36645e4f95561608ee8',
   },
   'selection-mixed-10000': {
     nodeCount: 10000,
-    sha256: 'd6dfbd82171d26d8d6c6dc228f818d125c6132412edbee06918d777f1c774bc6',
+    sha256: 'd364bb1141225e397c363a364240cb839415e5cbdfc571e4b77c444a8a0d9808',
   },
   'selection-mixed-1000': {
     nodeCount: 1000,
-    sha256: '5f28aff4a9740fd461f1cf9341e9ef84043eb661cf7bde4b356e6bc54ae8ea59',
+    sha256: '5416f9f04afdeecdc11425415e2d9e335fe5c2077ea20b3e1ba131e9702fbb72',
   },
   'selection-plain-1000': {
     nodeCount: 1000,
-    sha256: '8d8dfadae7cd20c122f03e61108018067ff8945195f8a4601c533ab504e353ab',
+    sha256: 'e3ab20327a8f1d783d2c871aa6f887db413e6cedb1ee27298fb496b055d67ed4',
   },
   'selection-auto-layout-1000': {
     nodeCount: 1000,
-    sha256: 'a79c57b385b7a7970f81517ebafaa9a2f1271d382584a430e87e84703af9add4',
+    sha256: '997b3287bb1ec2d01116036ff7d26940f1ea51655a4dbecca2e053e9fa2c92a3',
   },
   'selection-instances-1000': {
     nodeCount: 1000,
-    sha256: '0fc6011bf0150262b1169832be4e8fabec277519b60d5a5b12be44cd882b50d1',
+    sha256: '99084547188dd9493ca2a376369810ffd075222e84eb39ebc9fed288bd463759',
   },
   'programs-51': {
     nodeCount: 51,
-    sha256: '1e757c5c182eba478b1a8cc091bd2c1b37f51859a3e62d8f4e43b5f6d1a0c670',
+    sha256: '19194d6ef0a58d91a846df9d32ae2a0957f14b0935462a8ea761fd314f5dfa4e',
   },
 };

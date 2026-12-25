@@ -136,7 +136,7 @@ it('durably upgrades on normal open before linking transport and preserves pendi
         'meta',
         'storeVersion',
       ),
-    ).toBe(6);
+    ).toBe(7);
     expect(stored.stored.pending).toEqual(rig.pending);
   } finally {
     await stored.persistence.destroy();
@@ -256,7 +256,7 @@ async function storedVersion(database: string) {
     await stored.persistence.destroy();
   }
 }
-it('upgrades a stored schema-5 compact workspace with only the programs step', async () => {
+it('upgrades a stored schema-5 compact workspace with the programs and prototype steps', async () => {
   const rig = await seed(5);
   const link = linkCounter();
   const publish = vi.spyOn(CompactPersistence.prototype, 'publishUpgrade');
@@ -275,7 +275,7 @@ it('upgrades a stored schema-5 compact workspace with only the programs step', a
     await doc.destroy();
   }
   expect(await storedVersion(rig.database)).toEqual({
-    version: 6,
+    version: 7,
     pending: rig.pending,
   });
   const reopened = await WorkspaceDoc.open({
@@ -323,7 +323,7 @@ it('converges when an interrupted schema-5 compact upgrade is retried', async ()
     await retried.destroy();
   }
   expect(await storedVersion(rig.database)).toEqual({
-    version: 6,
+    version: 7,
     pending: rig.pending,
   });
 });

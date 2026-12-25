@@ -1,5 +1,6 @@
 import { componentFieldTarget } from '@repo/engine/nodes';
 import { AUTO_LAYOUT_PROPERTY_TARGETS } from '@/features/editor/core/operations/autoLayoutPropertyTargets';
+import { PROTOTYPE_PROPERTY_TARGETS } from '@/features/editor/core/operations/prototype/prototypePropertyTargets';
 
 /**
  * Canonical Product-side property addresses shared by inspector metadata,
@@ -80,6 +81,7 @@ export const PROPERTY_TARGET = {
     subPaths: componentFieldTarget('path', ['subPaths']),
   },
   exportSettings: componentFieldTarget('exportSettings', ['settings']),
+  prototype: PROTOTYPE_PROPERTY_TARGETS,
   instance: {
     componentSetId: componentFieldTarget('instance', ['componentSetId']),
     variantId: componentFieldTarget('instance', ['variantId']),

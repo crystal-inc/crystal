@@ -133,13 +133,38 @@ export async function runWorkspaceAction<T>(
     .value;
 }
 
+/** One action's exact undo item: to amend it, or to take it back whole. */
+export interface WorkspaceActionReceipt extends HistoryReceipt {
+  /**
+   * Undo the action and leave nothing to redo. False, with nothing changed,
+   * when it is no longer the newest one: undoing would reach other work.
+   */
+  withdraw(): Promise<boolean>;
+}
+
+async function withdrawAction(
+  doc: WorkspaceDoc,
+  origin: object,
+): Promise<boolean> {
+  // With nothing in flight the undo runs at once, on the entry just checked.
+  if (
+    (pendingActions.get(doc)?.size ?? 0) > 0 ||
+    doc.undo.undoEntries().at(-1)?.meta.get('origin') !== origin
+  )
+    return false;
+  const undone = doc.undo.undoAsync();
+  doc.undo.clearRedo();
+  await undone;
+  return true;
+}
+
 /** Run one action and identify its exact undo item for a later amendment. */
 export async function runWorkspaceActionWithReceipt<T>(
   doc: WorkspaceDoc,
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
   captureSelection?: () => SelectionSnapshot,
-): Promise<{ readonly value: T; readonly receipt: HistoryReceipt }> {
+): Promise<{ readonly value: T; readonly receipt: WorkspaceActionReceipt }> {
   const result = await executeWorkspaceAction(
     doc,
     label,
@@ -148,7 +173,10 @@ export async function runWorkspaceActionWithReceipt<T>(
   );
   return {
     value: result.value,
-    receipt: doc.createHistoryReceipt(result.origin),
+    receipt: {
+      amend: doc.createHistoryReceipt(result.origin).amend,
+      withdraw: () => withdrawAction(doc, result.origin),
+    },
   };
 }
 

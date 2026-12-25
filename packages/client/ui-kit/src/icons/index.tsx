@@ -50,6 +50,7 @@ import {
   Eye as IconoirEye,
   EyeClosed as IconoirEyeClosed,
   Flip as IconoirFlip,
+  WhiteFlag as IconoirWhiteFlag,
   Folder as IconoirFolder,
   FrameAltEmpty as IconoirFrameAltEmpty,
   Group as IconoirGroup,
@@ -400,6 +401,7 @@ export const Pencil = createIcon(IconoirEditPencil, 'Pencil');
 export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
 export const PageEdit = createIcon(IconoirPageEdit, 'PageEdit');
 export const PickElement = createIcon(IconoirSelectWindow, 'PickElement');
+export const Flag = createIcon(IconoirWhiteFlag, 'Flag');
 export const Pin = createIcon(IconoirPin, 'Pin');
 export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
 export const Play = createIcon(IconoirPlay, 'Play');

@@ -1297,7 +1297,7 @@ describe('InteractionLayer', () => {
     const layer = createLayer();
     layer.register(handler);
     layer.initAll(ctx as never);
-    layer.setMode('eyedropper');
+    layer.enterMode('eyedropper');
     handler.activate(vi.fn(), cancelled);
     expect(cancelled).not.toHaveBeenCalled();
     // Observe the Escape dispatch after activation has reset its prior session.

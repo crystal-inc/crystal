@@ -118,6 +118,22 @@ const leafEdit: fc.Arbitrary<Edit> = fc.oneof(
   },
   {
     arbitrary: fc.record({
+      kind: fc.constant('prototype' as const),
+      target: ref,
+      frame: ref,
+      flow: fc.option(fc.constantFrom('Main', 'Onboarding'), { nil: null }),
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('removePrototype' as const),
+      target: ref,
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
       kind: fc.constant('addFill' as const),
       target: ref,
       color: fc.integer({ min: 0, max: 10 }),
@@ -251,6 +267,7 @@ const remoteEdit: fc.Arbitrary<Edit> = leafEdit.filter((e) =>
     'type',
     'bold',
     'cornerRadius',
+    'prototype',
   ].includes(e.kind),
 );
 

@@ -258,7 +258,7 @@ export function FlipGateSpikeScreen() {
           getPageIds: () => doc!.getPages().map(({ id }) => id),
           scene: (pageId) => doc!.getPage(pageId)!.sceneGraph,
         });
-        return { amend: ({ apply }) => apply() };
+        return { amend: ({ apply }) => apply(), withdraw: async () => false };
       },
       commitEditIntents: async () => undefined,
       commitEphemeral: (fn) => fn(),

@@ -60,7 +60,7 @@ it('keeps live canvas selection out of the local copy until the user edits the d
     baseText: 'Use ',
   };
   draft.setText('Use ' + pill);
-  draft.restoreFailedPrompt('Earlier request');
+  draft.prependText('Earlier request');
   expect(draft.store.getState().text).toBe('Earlier request\nUse ' + pill);
 
   const otherInstance = createAgentComposerDrafts('account');

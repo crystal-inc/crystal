@@ -7,6 +7,12 @@ import { revealComponent } from '@/features/editor/core/operations/component-nod
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useToolStore } from '@/features/editor/core/stores/tools';
+import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
+import {
+  createMainCanvasSession,
+  registerMainCanvasSession,
+} from '@/features/editor/core/workspace/canvasSession';
 import { openEditorDoc } from '../../../../_editorDoc';
 
 const cleanups: Array<() => void> = [];
@@ -92,6 +98,68 @@ describe('placeComponentInstance', () => {
         clientY: 240,
       }),
     ).toBeNull();
+  });
+});
+
+describe('placeComponentInstance while the canvas is not being edited', () => {
+  /** The canvas as the editor mounts it, in the space its tabs share. */
+  async function mounted() {
+    const opened = await component();
+    const canvas = new AbortController();
+    const space = createEditorSpace();
+    const release = registerMainCanvasSession(
+      space,
+      createMainCanvasSession(
+        opened.doc,
+        canvas.signal,
+        () => space.getFocusedCanvasSession()?.main === true,
+      ),
+    );
+    cleanups.push(() => {
+      useToolStore.getState().setPresenting(false);
+      release();
+      canvas.abort();
+    });
+    return { ...opened, space, signal: canvas.signal };
+  }
+
+  it.each([
+    ['Insert and the preview', { kind: 'center' }],
+    ['a drop', { kind: 'pointer', clientX: 450, clientY: 240 }],
+  ] as const)(
+    '%s adds nothing to the played canvas, and works again after it',
+    async (_, placement) => {
+      const { graph, setId } = await mounted();
+      const before = graph.getAllNodes().size;
+
+      useToolStore.getState().setPresenting(true);
+      expect(await placeComponentInstance(setId, placement)).toBeNull();
+      expect(graph.getAllNodes().size).toBe(before);
+
+      useToolStore.getState().setPresenting(false);
+      expect((await placeComponentInstance(setId, placement))?.ok).toBe(true);
+      expect(graph.getAllNodes().size).toBe(before + 1);
+    },
+  );
+
+  it('still inserts with a browser tab in front of the canvas', async () => {
+    const { graph, setId, space, signal } = await mounted();
+    space.register({
+      descriptor: {
+        viewId: 'browser',
+        paneId: 'main',
+        resource: { kind: 'browser', key: 'tab' },
+      },
+      signal,
+      commands: {},
+      release: () => {},
+    });
+    space.focus('browser');
+    const before = graph.getAllNodes().size;
+    expect((await placeComponentInstance(setId, { kind: 'center' }))?.ok).toBe(
+      true,
+    );
+    expect(graph.getAllNodes().size).toBe(before + 1);
   });
 });
 

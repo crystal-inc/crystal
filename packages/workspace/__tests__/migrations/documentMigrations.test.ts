@@ -232,17 +232,29 @@ describe('document migration chain', () => {
 });
 
 describe('registered workspace migrations', () => {
-  it('reach schema 6 from the shipped baseline in both formats', () => {
-    expect(CURRENT_WORKSPACE_SCHEMA_VERSION).toBe(6);
-    for (const [registry, id] of [
-      [WORKSPACE_YJS_MIGRATIONS, 'yjs-006-programs'],
-      [WORKSPACE_COMPACT_MIGRATIONS, 'compact-006-programs'],
+  it('reach schema 7 from both shipped schemas in both formats', () => {
+    expect(CURRENT_WORKSPACE_SCHEMA_VERSION).toBe(7);
+    for (const [registry, programs, prototype] of [
+      [WORKSPACE_YJS_MIGRATIONS, 'yjs-006-programs', 'yjs-007-prototype'],
+      [
+        WORKSPACE_COMPACT_MIGRATIONS,
+        'compact-006-programs',
+        'compact-007-prototype',
+      ],
     ] as const) {
       expect(registry.minimumVersion).toBe(5);
       expect(registry.currentVersion).toBe(CURRENT_WORKSPACE_SCHEMA_VERSION);
-      expect(planMigration(5, registry).map((step) => step.id)).toEqual([id]);
-      expect(planMigration(6, registry)).toEqual([]);
-      for (const version of [4, 7])
+      // Stable 1.0.0 and 1.0.1.
+      expect(planMigration(5, registry).map((step) => step.id)).toEqual([
+        programs,
+        prototype,
+      ]);
+      // Stable 1.0.8.
+      expect(planMigration(6, registry).map((step) => step.id)).toEqual([
+        prototype,
+      ]);
+      expect(planMigration(7, registry)).toEqual([]);
+      for (const version of [4, 8])
         expect(() => planMigration(version, registry)).toThrow(
           expect.objectContaining({ code: 'UNSUPPORTED_DOCUMENT_VERSION' }),
         );

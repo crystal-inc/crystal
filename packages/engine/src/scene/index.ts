@@ -271,6 +271,11 @@ export {
   type InstanceOverridePathScope,
 } from './instanceOverrideStorage';
 export {
+  isOwnPrototypeOverride,
+  ownPrototype,
+  withOwnPrototype,
+} from './ownPrototype';
+export {
   propertyOverrideValuesEqual,
   materializePropertyOverrideOnNode,
   propertyTargetKey,

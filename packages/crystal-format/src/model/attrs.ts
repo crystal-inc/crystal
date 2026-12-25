@@ -35,6 +35,7 @@ import { createCacheScope, perCornerValue, uniformValue } from '@repo/shared';
 import { behaviorSpec } from './behaviorAttr';
 import { instanceOverridesSpec } from './instanceOverridesAttr';
 import { sameDocumentJson } from './canonical';
+import { prototypeSpec } from './prototypeAttr';
 import {
   BLEND_MODE_NAMES,
   effectError,
@@ -1318,6 +1319,7 @@ export const ATTR_SPECS = [
   ),
   field('bind', 'valueSources', 'sources', isObj, seeds.valueSources),
   behaviorSpec,
+  prototypeSpec,
   field('themes', 'themeOverrides', 'overrides', isObj, seeds.themeOverrides),
 ] as const satisfies readonly AttrSpec[];
 
@@ -1543,7 +1545,11 @@ export function attrsFromComponents(
 }
 
 /** Components whose attributes are refused up front on a node type that cannot carry them. */
-const SUPPORT_CHECKED = new Set<keyof NodeComponents>(['text', 'behavior']);
+const SUPPORT_CHECKED = new Set<keyof NodeComponents>([
+  'text',
+  'behavior',
+  'prototype',
+]);
 
 // Attribute writers edit container fields and never read or write the rich-text body.
 // Keep one private Text default for the finite node catalogue. Each draft owns all

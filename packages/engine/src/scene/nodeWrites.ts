@@ -43,6 +43,11 @@ import {
   writeBehaviorRows,
   writeInitialBehaviorRows,
 } from './behaviorRows';
+import {
+  repairPrototypeComponent,
+  validatePrototypeComponent,
+  type PrototypeComponent,
+} from '../nodes/prototype';
 import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
@@ -124,6 +129,7 @@ import {
   LAYOUT_GRID_ROW_PREFIX,
   TOKEN_THEME_OVERRIDES,
   PATH,
+  PROTOTYPE,
   POINTS,
   RADIAL_SHAPE_INNER_RATIO,
   RADIAL_SHAPE_POINT_COUNT,
@@ -239,6 +245,9 @@ export function buildNodeYMap(
     assertBehaviorEntryCount(entries);
     // An empty list is an absent component: nothing is written.
     if (entries.length > 0) writeInitialBehaviorRows(yNode, entries);
+  }
+  if (node.components.prototype) {
+    writePrototype(yNode, node.components.prototype);
   }
   if (node.components.componentSet) {
     yNode.set(
@@ -510,6 +519,17 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       else writeBehaviorRows(yNode, p.entries);
       return;
     }
+    case 'prototype': {
+      // Fields merge over what is stored; `flowStart: undefined` removes it.
+      const current = validatePrototypeComponent(yNode.get(PROTOTYPE)) ?? {
+        interactions: [],
+      };
+      writePrototype(yNode, {
+        ...current,
+        ...(partial as Partial<PrototypeComponent>),
+      });
+      return;
+    }
     case 'componentSet': {
       const p = partial as Partial<NonNullable<NodeComponents['componentSet']>>;
       if (p.defaultVariantId !== undefined)
@@ -607,6 +627,26 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       );
     }
   }
+}
+
+/**
+ * The whole component as ONE value. Only a canonical component is written —
+ * anything `repairPrototypeComponent` would change is refused before the
+ * first Yjs write — and an empty one is stored as absent.
+ */
+function writePrototype(
+  yNode: Y.Map<unknown>,
+  component: PrototypeComponent,
+): void {
+  const { component: canonical, repairs } = repairPrototypeComponent(component);
+  if (repairs.length > 0) {
+    const first = repairs[0]!;
+    throw new Error(
+      `prototype: ${first.field}${first.index === undefined ? '' : `[${first.index}]`}: ${first.message}`,
+    );
+  }
+  if (canonical === null) yNode.delete(PROTOTYPE);
+  else yNode.set(PROTOTYPE, canonical);
 }
 
 /**
@@ -755,6 +795,9 @@ export function clearComponent(
       return;
     case 'behavior':
       clearBehaviorRows(yNode);
+      return;
+    case 'prototype':
+      yNode.delete(PROTOTYPE);
       return;
     case 'componentSet':
       yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID);

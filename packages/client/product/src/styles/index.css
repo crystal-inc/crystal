@@ -61,6 +61,9 @@
   --color-danger: var(--danger);
   --color-warning: var(--warning);
 
+  --color-prototype: var(--prototype);
+  --color-prototype-foreground: var(--prototype-foreground);
+
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
 
@@ -517,6 +520,12 @@
      and the frame of an agent at work. */
   --selection: #1336c4;
 
+  /* Prototype connections (noodles, flow flags, the connect handle): the
+     foreground's own contrast — black on the light canvas — so they never
+     read as the selection's blue or the component purple. */
+  --prototype: #111318;
+  --prototype-foreground: #ffffff;
+
   /* Static */
   --white: #ffffff;
 
@@ -821,6 +830,10 @@
   /* The cobalt's own hue, light enough to read on a dark canvas. */
   --selection: var(--primary);
 
+  /* Prototype connections: white on the dark canvas. */
+  --prototype: #ffffff;
+  --prototype-foreground: #111111;
+
   /* Shadows */
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.3), 0 0 16px rgba(0, 0, 0, 0.22);
@@ -1112,4 +1125,25 @@
   --pressed-mark-light: rgb(255 255 255 / 0.07);
   --dashboard-danger: #f87171;
   --dashboard-on-inverse: #111111;
+}
+
+/* The prototype player's hotspot flash: what a click could have done, shown
+   for a moment after a click that did nothing. An opacity fade only, so it
+   runs (and ends) under reduced motion too. */
+.prototype-hotspot-flash {
+  animation: prototype-hotspot-flash 600ms ease-out forwards;
+}
+
+@keyframes prototype-hotspot-flash {
+  from {
+    opacity: 1;
+  }
+
+  70% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
 }

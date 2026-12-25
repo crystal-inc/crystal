@@ -32,6 +32,7 @@ import {
   parsePageCanvasColor,
 } from './pageCanvasBackground';
 import { parsePageRole } from './pageRole';
+import { remapPageCopyReference } from './pageCopyReferences';
 
 export interface ClonePageIntoParams {
   yPages: Y.Map<Y.Map<unknown>>;
@@ -49,7 +50,8 @@ export interface ClonePageIntoParams {
  *
  * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID` plus
  * any cross-node references (`componentSet.defaultVariantId`,
- * `instance.componentSetId` / `variantId`) are remapped through the
+ * `instance.componentSetId` / `variantId`, and those inside values that
+ * `remapPageCopyReference` names) are remapped through the
  * `oldId → newId` map so the new page's hierarchy is self-contained.
  */
 export function clonePageInto(params: ClonePageIntoParams): void {
@@ -226,6 +228,12 @@ function copyNode(
       idMap.get(oldActiveVariant) ?? oldActiveVariant,
     );
   }
+  // References inside stored values: prototype targets, behavior
+  // `nodeRefs`, an instance's own prototype override.
+  yNode.forEach((value, key) => {
+    const remapped = remapPageCopyReference(key, value, (id) => idMap.get(id));
+    if (remapped !== undefined) cloned.set(key, remapped);
+  });
   return true;
 }
 

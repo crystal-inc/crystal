@@ -6,6 +6,8 @@ import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 import type { ReactNode } from 'react';
 import { CommentLayer } from '@/features/comments/ui/CommentLayer';
+import { PrototypeConnectionLayer } from '../../prototype/PrototypeConnectionLayer';
+import { PrototypeHotspotLayer } from '../../prototype/PrototypeHotspotLayer';
 
 /** Full canvas experience: root + image placer + canvas context menu. */
 export function EditorCanvas({ children }: { children?: ReactNode }) {
@@ -17,6 +19,8 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
           <TextEditorOverlay />
           <AgentCanvasOverlay />
           <ImportSkeletonOverlay />
+          <PrototypeConnectionLayer />
+          <PrototypeHotspotLayer />
           <CommentLayer />
           {children}
         </EditorCanvasRoot>

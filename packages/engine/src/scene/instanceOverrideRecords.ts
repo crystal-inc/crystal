@@ -39,6 +39,7 @@ import {
   writeTextRangeAnchors,
 } from './textRangeAnchorStorage';
 import { deepClone } from '../utils/clone';
+import { repairPrototypeField } from '../nodes/prototype';
 
 type Overrides = readonly InstancePropertyOverride[];
 
@@ -95,12 +96,49 @@ function persistedEntries(properties: Overrides): {
   return { entries, anchors };
 }
 
+/**
+ * An instance's own prototype is as untrusted as a node's `prototype` value:
+ * its override reads repaired, and one with nothing valid in it (or for a
+ * field the component does not have) is no override. Null says so.
+ */
+function readPrototypeOverride(
+  override: InstancePropertyOverride,
+): InstancePropertyOverride | null {
+  const { property } = override;
+  if (property.kind !== 'component-field' || property.component !== 'prototype')
+    return override;
+  const path: readonly string[] = property.path;
+  const [field] = path;
+  if (path.length !== 1 || (field !== 'interactions' && field !== 'flowStart'))
+    return null;
+  const stored = override.value as
+    { readonly kind?: unknown; readonly value?: unknown } | null | undefined;
+  // The component always has a list, so an absent one is an empty one.
+  if (stored?.kind === 'absent' && field === 'flowStart') return override;
+  const { value, repairs } = repairPrototypeField(
+    field,
+    stored?.kind === 'absent' ? [] : stored?.value,
+  );
+  if (value === undefined) return null;
+  return repairs.length === 0 && stored?.kind === 'value'
+    ? override
+    : ({
+        ...override,
+        value: { kind: 'value', value },
+      } as unknown as InstancePropertyOverride);
+}
+
+function readOverrides(stored: Overrides): Overrides {
+  return stored.flatMap((override) => readPrototypeOverride(override) ?? []);
+}
+
 /** The component as stored, or `undefined` when the node carries none. */
 export function readInstanceOverrideProperties(
   yNode: Y.Map<unknown>,
 ): Overrides | undefined {
-  const legacy = yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as
+  const stored = yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as
     Overrides | undefined;
+  const legacy = Array.isArray(stored) ? readOverrides(stored) : stored;
   // Every write of an entry also sets the marker in the same transaction (a
   // concurrent removal cannot delete a marker it never saw), so a node
   // without the marker has no entries and its keys need not be scanned.
@@ -111,9 +149,10 @@ export function readInstanceOverrideProperties(
     if (key.startsWith(INSTANCE_OVERRIDE_ENTRY_PREFIX))
       entries.push(rehydrateOverride(yNode, value as InstancePropertyOverride));
   }
-  return normalizeInstancePropertyOverrides(
-    Array.isArray(legacy) ? [...legacy, ...entries] : entries,
-  );
+  return normalizeInstancePropertyOverrides([
+    ...(Array.isArray(legacy) ? legacy : []),
+    ...readOverrides(entries),
+  ]);
 }
 
 /** The authored empty-path name without assembling the whole component. */

@@ -155,7 +155,7 @@ describe('opening a stored IndexedDB workspace', () => {
     const { workspaceId, dbName } = await seedOldWorkspace();
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
-      expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+      expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(7);
       expect(doc.getPages().map((page) => page.name)).toEqual([
         'Retained page',
       ]);
@@ -175,7 +175,7 @@ describe('opening a stored IndexedDB workspace', () => {
     const reopened = await WorkspaceDoc.open({ workspaceId });
     try {
       expect(reopened.getPages()[0]!.name).toBe('Edited after upgrade');
-      expect(reopened.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+      expect(reopened.ydoc.getMap('meta').get('storeVersion')).toBe(7);
       expect(migration.calls).toEqual([3, 4]);
       const raw = new Y.Doc();
       const persistence = new Persistence(dbName, raw);
@@ -192,7 +192,7 @@ describe('opening a stored IndexedDB workspace', () => {
           }[]
         >(WORKSPACE_UPGRADE_BACKUPS_KEY);
         expect(backups).toHaveLength(1);
-        expect(backups![0]).toMatchObject({ fromVersion: 3, toVersion: 6 });
+        expect(backups![0]).toMatchObject({ fromVersion: 3, toVersion: 7 });
         const recovery = new Y.Doc();
         try {
           backups![0]!.sourceUpdates.forEach((record) =>
@@ -228,7 +228,7 @@ describe('opening a stored IndexedDB workspace', () => {
     const retried = await WorkspaceDoc.open({ workspaceId });
     try {
       expect(retried.getPages()[0]!.name).toBe('Retained page');
-      expect(retried.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+      expect(retried.ydoc.getMap('meta').get('storeVersion')).toBe(7);
     } finally {
       await retried.destroy();
     }
@@ -367,7 +367,7 @@ describe('opening a stored IndexedDB workspace', () => {
     for (let run = 0; run < 3; run++) {
       const doc = await WorkspaceDoc.open({ workspaceId });
       try {
-        expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+        expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(7);
         if (run < 2) doc.ydoc.getMap('meta').set('storeVersion', 3);
       } finally {
         await doc.destroy();
@@ -382,12 +382,12 @@ describe('opening a stored IndexedDB workspace', () => {
     });
   });
 
-  it('upgrades a schema-5 workspace with only the programs step and keeps one recovery copy', async () => {
+  it('upgrades a schema-5 workspace with the programs and prototype steps and keeps one recovery copy', async () => {
     const { workspaceId, dbName } = await seedOldWorkspace(5);
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
       expect(migration.calls).toEqual([]);
-      expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+      expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(7);
       expect(doc.ydoc.getMap('programs').size).toBe(0);
       expect(doc.getPages()[0]!.name).toBe('Retained page');
       expect(doc.ydoc.getMap('meta').get('foreign')).toEqual({
@@ -409,7 +409,7 @@ describe('opening a stored IndexedDB workspace', () => {
       stored.customKeys.indexOf(WORKSPACE_UPGRADE_BACKUPS_KEY)
     ] as { fromVersion: number; toVersion: number }[];
     expect(backups).toHaveLength(1);
-    expect(backups[0]).toMatchObject({ fromVersion: 5, toVersion: 6 });
+    expect(backups[0]).toMatchObject({ fromVersion: 5, toVersion: 7 });
   });
 
   it('interrupted Yjs upgrade retried converges', async () => {
@@ -429,7 +429,7 @@ describe('opening a stored IndexedDB workspace', () => {
     interrupt.mockRestore();
     const retried = await WorkspaceDoc.open({ workspaceId });
     try {
-      expect(retried.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+      expect(retried.ydoc.getMap('meta').get('storeVersion')).toBe(7);
       expect(retried.getPages()[0]!.name).toBe('Retained page');
       expect(retried.ydoc.getMap('programs').size).toBe(0);
     } finally {
@@ -442,7 +442,7 @@ describe('opening a stored IndexedDB workspace', () => {
     const replay = new Y.Doc();
     try {
       stored.updates.forEach((bytes) => Y.applyUpdate(replay, bytes));
-      expect(replay.getMap('meta').get('storeVersion')).toBe(6);
+      expect(replay.getMap('meta').get('storeVersion')).toBe(7);
       expect(replay.getMap('meta').get('foreign')).toEqual({
         value: 'untouched',
       });

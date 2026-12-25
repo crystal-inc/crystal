@@ -4,6 +4,7 @@ import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
 import {
   useInspectorContent,
+  usePropertiesPanelMode,
   useResolvedSceneTargetGroups,
   useSelectedScene,
 } from '@/features/editor/core/hooks';
@@ -29,6 +30,9 @@ import {
   TextInputs,
   EffectsInputs,
   AppearanceInputs,
+  PropertiesModeSwitch,
+  PrototypeSection,
+  PrototypePageSection,
   ImageInputs,
   PathEditSection,
   ComponentSection,
@@ -39,6 +43,7 @@ import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
+import { useConnectScreensWithAi } from './useConnectScreensWithAi';
 
 /**
  * What the inspector's card holds: its sections, 12px apart with no lines between
@@ -80,9 +85,30 @@ function PropertiesPanelContent() {
       return <SelectionInspector />;
     case 'frame-presets':
       return <FramePresetsPanel />;
+    case 'prototype-page':
+      return <PrototypePageInspector />;
     case 'default':
       return null;
   }
+}
+
+/**
+ * Prototype mode with nothing selected: the page's flows, under the same
+ * Design | Prototype tabs, so the mode stays on screen after the selection
+ * is cleared.
+ */
+function PrototypePageInspector() {
+  const panelMode = usePropertiesPanelMode();
+  const connectScreensWithAi = useConnectScreensWithAi();
+  return (
+    <>
+      <PropertiesModeSwitch
+        mode={panelMode.mode}
+        onChange={panelMode.setMode}
+      />
+      <PrototypePageSection onConnectWithAi={connectScreensWithAi} />
+    </>
+  );
 }
 
 /**
@@ -95,6 +121,7 @@ function SelectionInspector({
 }: {
   showPathEdit?: boolean;
 }) {
+  const panelMode = usePropertiesPanelMode();
   const { targets, addresses, ids, graph } =
     useSelectedScene('except-position');
   const selection = usePropertyPanelSelection(targets);
@@ -153,8 +180,22 @@ function SelectionInspector({
 
   if (targets.length === 0) return showPathEdit ? <PathEditSection /> : null;
 
+  // First in both modes, so the tabs stay put when the mode is switched.
+  const modeSwitch = (
+    <PropertiesModeSwitch mode={panelMode.mode} onChange={panelMode.setMode} />
+  );
+  if (panelMode.mode === 'prototype') {
+    return (
+      <>
+        {modeSwitch}
+        <PrototypeSection selection={selection} />
+      </>
+    );
+  }
+
   return (
     <>
+      {modeSwitch}
       {/* What is selected. */}
       {singleTarget ? (
         <NodeNameInput selection={selection} />

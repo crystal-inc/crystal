@@ -166,6 +166,31 @@ What it draws is the macOS resize pair (two solid triangles facing away from eac
 
 The angle is quantised to 5° and the 36 resulting strings are cached. That buys nothing visually (the drawing would take any angle; it is a number in a path), but a pointer moving along a handle would otherwise mint a fresh data URI per event, and the residual 2.5° is what the platform's four keywords get wrong by 22.5°. The cache is only half of it: `style.cursor` reparses whatever it is assigned, identical string or not, so `CursorManager` now skips a write whose value has not changed. That guard was pointless while every cursor was a keyword (re-asserting `'ns-resize'` once a frame costs nothing) and became load-bearing the moment the value grew to ~560 characters of percent-encoded SVG, which `update()` was re-parsing every frame for as long as the pointer sat on a handle. One of the four keywords is still written after the URL as the fallback, and a test pins the drawing to it: at 45° the drawn arm and the named `nwse-resize` must lie on the same diagonal, which is the only place a sign error in the rotation would hide. Verified by flipping the sign and confirming that test, and only that test, goes red.
 
+## Playing the canvas
+
+A host can PLAY the canvas instead of editing it (the product's prototype
+player). `PlayInteractionHandler` is that seam: while a `CanvasPlaySession` is
+active (interaction mode `play`), it claims every primary press ahead of the
+tools, holds the pointer so nothing else hovers, and tells the session which
+DRAWN node a click landed on — `hitTest` over the same effective scene the
+other handlers read, so a node a `LocalScene` overlay moved is hit where it is
+painted. A click is a press and a release over the same node. The session's
+`isInteractive` picks the pointer or default cursor. Program pointer tracking
+sits beside the interaction layer, so programs keep reading the pointer while
+a canvas is played. It is admitted for view-only documents, like navigation.
+
+A temporary mode is HELD on `InteractionLayer`, never set and restored:
+`enterMode` returns the function that lets it go, the latest holder decides the
+mode, and one that ends late gives up only its own place. A play enters with
+`takeOver`, which first cancels the gesture in flight and ends every other
+holder, so a drag or a colour pick begun before it writes nothing under it.
+
+`CanvasStateProvider.isPresenting?()` is the matching chrome switch: while it
+answers true `ChromeProducer` draws no editor chrome at all — no selection,
+hover, container labels, guides, grids or collaborators — and container labels
+take no clicks. A host that is presenting also answers `acceptsCommands?.()`
+with false, so its keyboard and clipboard commands leave the document alone.
+
 ## Live edits and presence
 
 Gestures publish ephemeral previews; graph mutations belong to explicit commit paths. `PresenceProvider` accepts optional typed collaborator, local view, authored gesture/scene preview, and text selection capabilities so existing local-only providers remain compatible. Remote collaborators are scoped to the active Page and identified by connection/view. Generic keyed records, AI/plugin-local owners, and per-user canvas preferences are never automatically broadcast.

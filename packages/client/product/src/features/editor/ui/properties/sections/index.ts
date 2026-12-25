@@ -15,3 +15,6 @@ export { TokenThemeOverrideField } from './TokenThemeOverrideField';
 export { LayoutSection } from './LayoutSection';
 export { AlignDistributeInputs } from './AlignDistributeInputs';
 export { ExportSection } from './ExportSection';
+export { PrototypeSection } from './PrototypeSection';
+export { PrototypePageSection } from './PrototypePageSection';
+export { PropertiesModeSwitch } from './PropertiesModeSwitch';

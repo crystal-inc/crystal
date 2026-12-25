@@ -1,0 +1,57 @@
+import { useStore } from 'zustand';
+import { usePrototypePlayStore } from '@/features/editor/core/stores/prototypePlay';
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
+import type { PrototypeFlow } from '@/features/editor/core/prototype/prototypeFlow';
+import {
+  backPrototypePlay,
+  playPrototype,
+  restartPrototypePlay,
+  showPrototypeScreenInEditor,
+  stopPrototype,
+  togglePrototypeHotspots,
+} from '@/features/editor/core/prototype/prototypePlayback';
+import { usePrototypeScreens } from './usePrototypeScreens';
+
+/** Stable: the player's controls never change identity. */
+const controls = {
+  /**
+   * Play: without an argument, the flow the selection points at (else the
+   * page's first, else the selected screen); with a flow start's id (or any
+   * screen's), that one. While playing, it switches to that flow.
+   */
+  play: (flowStartId?: string) => playPrototype(flowStartId),
+  restart: restartPrototypePlay,
+  back: backPrototypePlay,
+  toggleHotspots: togglePrototypeHotspots,
+  showInEditor: showPrototypeScreenInEditor,
+  exit: () => stopPrototype(),
+} as const;
+
+/** The prototype player for components: whether it plays, and its controls. */
+export function usePrototypePlay() {
+  const playing = usePrototypePlayStore((state) => state.playing);
+  return { playing: playing !== null, ...controls } as const;
+}
+
+/** What the running play shows (null when nothing plays), for the HUD. */
+export function usePrototypePlayView() {
+  return usePrototypePlayStore((state) => state.playing);
+}
+
+/** The hotspots' visibility: outlined for good (H), and the dead-click flash. */
+export function usePrototypeHotspotDisplay() {
+  const shown = usePrototypePlayStore((state) => state.hotspotsShown);
+  const flash = usePrototypePlayStore((state) => state.hotspotFlash);
+  return { shown, flash } as const;
+}
+
+/**
+ * The flows of the page being played (the main canvas's), in page order —
+ * what the HUD's flow switcher offers. Follows the page as it changes.
+ */
+export function usePrototypePlayFlows(): readonly PrototypeFlow[] {
+  const graph = useStore(mainCanvasViewState.scene, (state) => state.graph);
+  return usePrototypeScreens(graph).flatMap(({ id, flowName }) =>
+    flowName === null ? [] : [{ frameId: id, name: flowName }],
+  );
+}

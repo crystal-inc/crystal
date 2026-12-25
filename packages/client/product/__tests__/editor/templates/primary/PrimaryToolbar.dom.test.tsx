@@ -5,6 +5,7 @@ import {
   cleanup,
   render as renderDom,
   screen,
+  within,
 } from '@testing-library/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -70,10 +71,19 @@ afterEach(async () => {
   await toolbarDoc.destroy();
 });
 
-it('holds the tools and nothing beside them', () => {
+it('holds the tools, Play in a bar of its own, and nothing else', () => {
   render(<PrimaryToolbar />);
   const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-  expect(toolbar.children).toHaveLength(1);
+  expect(toolbar.children).toHaveLength(2);
+  const [tools, play] = toolbar.children;
+  expect(within(play as HTMLElement).getAllByRole('button')).toEqual([
+    screen.getByRole('button', { name: 'Play prototype' }),
+  ]);
+  expect(
+    within(tools as HTMLElement).queryByRole('button', {
+      name: 'Play prototype',
+    }),
+  ).toBeNull();
   expect(screen.getByRole('button', { name: 'Move' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Comment' })).toBeTruthy();
   expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();

@@ -6,6 +6,7 @@ import {
   hasComponent,
   readPlainText,
   textFragmentToPmJson,
+  type PrototypeComponent,
 } from '@repo/engine/nodes';
 import { detachInstanceInPlace } from '@repo/engine/operations';
 import {
@@ -14,6 +15,8 @@ import {
 } from '@repo/engine/serialization';
 import {
   componentLayerId,
+  ownPrototype,
+  withOwnPrototype,
   type ComponentIndexReader,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -79,6 +82,66 @@ describe('detachInstanceInPlace', () => {
     });
     expect(graph.getNode(instance.id)?.components.instance).toBeDefined();
     expect(graph.getChildren(instance.id)).toEqual([]);
+  });
+
+  // An instance does not run its component's interactions or start its flow, so
+  // detaching it must not begin to.
+  it.each([
+    ['none when it has none', undefined],
+    [
+      'its own when it has one',
+      {
+        interactions: [
+          {
+            id: 'own',
+            trigger: { kind: 'click' },
+            action: { kind: 'close-overlay' },
+          },
+        ],
+        flowStart: { name: 'Mine' },
+      } satisfies PrototypeComponent,
+    ],
+  ])('keeps the prototype of the instance: %s', (_, own) => {
+    const graph = createStandaloneSceneGraph();
+    const add = (id: string, components: object, parent?: string) =>
+      graph.addNode({ ...createTestNode('frame', components), id }, parent);
+    add('set', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    add(
+      'variant',
+      {
+        componentVariant: { coordinates: {} },
+        prototype: {
+          interactions: [
+            { id: 'c', trigger: { kind: 'click' }, action: { kind: 'back' } },
+          ],
+          flowStart: { name: 'Component flow' },
+        },
+      },
+      'set',
+    );
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      componentSetId: 'set',
+      variantId: 'variant',
+    });
+    instance.id = 'instance';
+    instance.components.instanceOverrides = {
+      properties: withOwnPrototype([], own),
+    };
+    graph.addNode(instance);
+    const before = ownPrototype(graph.getNode('instance')!.components);
+
+    expect(detach(graph, 'instance')).toBeNull();
+
+    const { components } = graph.getNode('instance')!;
+    expect(components.instance).toBeUndefined();
+    const after = ownPrototype(components);
+    expect(after?.flowStart).toEqual(before?.flowStart);
+    expect(after?.interactions.map(({ action }) => action)).toEqual(
+      before?.interactions.map(({ action }) => action),
+    );
   });
 
   it('preserves the effective source name and size when detaching an untouched instance', () => {

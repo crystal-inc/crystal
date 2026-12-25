@@ -2,12 +2,14 @@ import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Point } from '@repo/engine/geometry';
-import type { CommentThread, WorkspaceDoc } from '@repo/workspace';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
 
-/** The canvas view comments are drawn over: its page, graph and screen mapping. */
-export interface CommentCanvas {
+/**
+ * One canvas view as a DOM overlay sees it: its page, graph and the mapping
+ * between world points and px on the canvas surface. Comment pins and
+ * prototype connections are drawn over it.
+ */
+export interface CanvasSurface {
   readonly viewId: string;
   readonly pageId: string | null;
   readonly graph: SceneGraph | null;
@@ -21,7 +23,7 @@ export interface CommentCanvas {
 }
 
 /** This view's page, pan and zoom; only the view's page and camera, not the scene. */
-export function useCommentCanvas(): CommentCanvas {
+export function useCanvasSurface(): CanvasSurface {
   const session = useCanvasSession();
   const ports = session.binding.state;
   const pageId = useStore(ports.page, (state) => state.activePageId);
@@ -53,32 +55,5 @@ export function useCommentCanvas(): CommentCanvas {
       }),
     }),
     [session, pageId, graph, x, y, scale, originX, originY, width, height],
-  );
-}
-
-/**
- * A revision that moves when a pin's anchor can move: an anchored node or one
- * of its ancestors changes, appears or goes. Other scene writes leave the pins
- * where they are, so the layer does not re-place them.
- */
-export function useCommentAnchorsRevision(
-  doc: WorkspaceDoc,
-  graph: SceneGraph | null,
-  threads: readonly CommentThread[],
-): number {
-  const anchored = threads.flatMap((thread) =>
-    thread.anchor.kind === 'node' ? [thread.anchor.nodeId] : [],
-  );
-  return useSceneDependencyRevision(
-    doc,
-    graph,
-    anchored.join('\n'),
-    (dependencies, current) => {
-      for (const id of anchored) {
-        dependencies.nodes.add(id);
-        for (const ancestor of current.getAncestors(id))
-          dependencies.nodes.add(ancestor.id);
-      }
-    },
   );
 }

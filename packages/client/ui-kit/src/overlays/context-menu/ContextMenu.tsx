@@ -141,9 +141,12 @@ function useParentLevel(): MenuLevelValue | null {
 function MenuLevel({
   children,
   root = false,
+  onDismiss,
 }: {
   children: ReactNode;
   root?: boolean;
+  /** Root-only: see `Root`'s `onDismiss`. */
+  onDismiss?: () => void;
 }): JSX.Element {
   const tree = useFloatingTree();
   const nodeId = useFloatingNodeId();
@@ -170,12 +173,13 @@ function MenuLevel({
       if (!next) {
         setActiveIndex(null);
         setOpenFocusEnd(null);
+        if (isRoot) onDismiss?.();
       }
       if (next && !isRoot && tree) {
         tree.events.emit('menuopen', { parentId, nodeId });
       }
     },
-    [isRoot, parentId, nodeId, tree],
+    [isRoot, parentId, nodeId, tree, onDismiss],
   );
 
   const floating = useFloating({
@@ -341,9 +345,24 @@ function useTreeCoordination(
 // Root: joins the enclosing overlay tree, or owns one when used standalone.
 // ---------------------------------------------------------------------------
 
-function Root({ children }: { children: ReactNode }): JSX.Element {
+function Root({
+  children,
+  onDismiss,
+}: {
+  children: ReactNode;
+  /**
+   * The menu closed without a choice: Escape, or a press outside it. A chosen
+   * item reports itself through its own `onSelect`. For a menu its owner
+   * mounts only while it is open (`OpenAt`), so the owner can unmount it.
+   */
+  onDismiss?: () => void;
+}): JSX.Element {
   const tree = useFloatingTree();
-  const menu = <MenuLevel root>{children}</MenuLevel>;
+  const menu = (
+    <MenuLevel root onDismiss={onDismiss}>
+      {children}
+    </MenuLevel>
+  );
   return tree ? menu : <FloatingTree>{menu}</FloatingTree>;
 }
 
@@ -491,6 +510,29 @@ function ButtonTrigger({
   ) : (
     <Tooltip text={level.open ? '' : tooltip}>{button}</Tooltip>
   );
+}
+
+// ---------------------------------------------------------------------------
+// OpenAt — the root menu opened by a gesture rather than a click.
+// ---------------------------------------------------------------------------
+
+/**
+ * Open the root menu at a client point as this mounts, focusing its first
+ * item — a menu a gesture asks for (a connection dropped on empty canvas)
+ * rather than a click on a trigger. Mount it only while the menu should be
+ * open, and unmount it from the items' `onSelect` and the root's `onDismiss`.
+ */
+function OpenAt({ x, y }: { x: number; y: number }): null {
+  const level = useMenuLevel();
+  useMountEffect(() => {
+    level.setOpenFocusEnd?.('first');
+    level.floatingRefs.setPositionReference({
+      getBoundingClientRect: () =>
+        DOMRect.fromRect({ x, y, width: 0, height: 0 }),
+    });
+    level.floatingContext.onOpenChange(true);
+  });
+  return null;
 }
 
 /**
@@ -810,6 +852,7 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
 export const ContextMenu = Object.assign(Root, {
   Trigger,
   ButtonTrigger,
+  OpenAt,
   Content,
   Item,
   Separator,

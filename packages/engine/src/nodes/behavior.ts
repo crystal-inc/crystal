@@ -586,3 +586,22 @@ export function cloneBehaviorParam(param: BehaviorParam): BehaviorParam {
     ? { ...param, options: [...param.options] }
     : { ...param };
 }
+
+/**
+ * `nodeRefs` with every target `remap` names replaced, or the very same object
+ * when nothing changed. Targets `remap` does not name are kept: a structural
+ * reference follows a copied node and stays on one outside the copy.
+ */
+export function remapBehaviorNodeRefs(
+  nodeRefs: Readonly<Record<string, string>>,
+  remap: (nodeId: string) => string | undefined,
+): Readonly<Record<string, string>> {
+  let changed = false;
+  const next: Record<string, string> = {};
+  for (const [alias, sourceId] of Object.entries(nodeRefs)) {
+    const targetId = remap(sourceId) ?? sourceId;
+    next[alias] = targetId;
+    if (targetId !== sourceId) changed = true;
+  }
+  return changed ? next : nodeRefs;
+}

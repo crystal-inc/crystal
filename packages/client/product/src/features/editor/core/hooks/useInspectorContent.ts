@@ -3,6 +3,7 @@ import { useStore } from 'zustand';
 import { useCanvasPorts } from './useCanvasState';
 import { useSharedInspectorSession } from './useSharedInspectorSession';
 import { useActiveTool } from './useTool';
+import { usePrototypeMode } from './usePrototypeMode';
 
 /**
  * What the right properties panel (the "inspector") should show: the SINGLE
@@ -21,6 +22,8 @@ import { useActiveTool } from './useTool';
  *                       (preset sizes)
  *   - 'selection': one or more nodes selected (settled, not a pending
  *                       pointer selection)
+ *   - 'prototype-page': nothing selected in Prototype mode: the page's flows,
+ *                       so the mode (and its tab) stays on screen
  *   - 'default' (nothing to inspect): show the canvas view options
  *
  * Order matters. The frame tool ordinarily outranks selection: picking the
@@ -39,7 +42,12 @@ import { useActiveTool } from './useTool';
  * whether the Frame tool is the one in hand.
  */
 export type InspectorContent =
-  'path' | 'drawing' | 'frame-presets' | 'selection' | 'default';
+  | 'path'
+  | 'drawing'
+  | 'frame-presets'
+  | 'selection'
+  | 'prototype-page'
+  | 'default';
 
 export function useInspectorContent(): InspectorContent {
   const canvas = useSharedInspectorSession();
@@ -56,6 +64,7 @@ export function useInspectorContent(): InspectorContent {
   );
   const { activeTool, activeSubTools } = useActiveTool();
   const authoredCreationActive = useIsAuthoredCreationActive(canvas?.presence);
+  const prototypeMode = usePrototypeMode().active;
 
   const frameToolActive =
     activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame';
@@ -64,5 +73,6 @@ export function useInspectorContent(): InspectorContent {
   if (activeTool === 'pen') return 'drawing';
   if (frameToolActive && !authoredCreationActive) return 'frame-presets';
   if (selection.targets.size > 0) return 'selection';
+  if (prototypeMode) return 'prototype-page';
   return 'default';
 }

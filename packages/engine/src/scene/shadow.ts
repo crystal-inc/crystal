@@ -66,6 +66,7 @@ import {
   EFFECTS,
   EXPORT_SETTINGS_PRESENT,
   BEHAVIOR_PRESENT,
+  PROTOTYPE,
   EXPORT_SETTING_ROW_PREFIX,
   EXPORT_SETTING_ORDER_PREFIX,
   FILLS,
@@ -116,6 +117,7 @@ import { readInstanceOverrideProperties } from './instanceOverrideRecords';
 import { hydratedValueSourceKey } from './valueSourceRangeKeys';
 import { IS_DEV } from '../utils/env';
 import { readBehaviorRows } from './behaviorRows';
+import { validatePrototypeComponent } from '../nodes/prototype';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { decodeCanonicalTransformBasis } from './transformBasisSchema';
@@ -377,6 +379,12 @@ const COMPONENT_READERS: ComponentReaders = {
     const entries = yNode.has(BEHAVIOR_PRESENT) ? readBehaviorRows(yNode) : [];
     return entries.length > 0 ? { entries } : ABSENT;
   },
+  // One stored value, untrusted like behavior rows: it reads repaired, and a
+  // value with nothing valid left in it is no component.
+  prototype: (yNode) =>
+    yNode.has(PROTOTYPE)
+      ? (validatePrototypeComponent(yNode.get(PROTOTYPE)) ?? ABSENT)
+      : ABSENT,
   componentSet: (yNode) =>
     yNode.has(COMPONENT_SET_DEFAULT_VARIANT_ID)
       ? {

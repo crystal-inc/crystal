@@ -31,6 +31,11 @@ import {
 } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
+  repairPrototypeComponent,
+  repairPrototypeField,
+  type PrototypeRepair,
+} from '../nodes/prototype';
+import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
@@ -244,6 +249,16 @@ function validateInstanceOverrideValue(
     }
     validateOverrideValueSource(value.valueSource, `${label}.valueSource`);
   }
+  if (
+    property.kind === 'component-field' &&
+    property.component === 'prototype'
+  ) {
+    const [repair] = repairPrototypeField(
+      property.path[0],
+      value.value,
+    ).repairs;
+    if (repair) throw prototypeRepairError(repair, label);
+  }
 }
 
 /**
@@ -299,6 +314,7 @@ const COMPONENT_FIELD_KEYS: Record<
   path: new Set(['subPaths', 'fillRule']),
   exportSettings: new Set(['settings']),
   behavior: new Set(['entries']),
+  prototype: new Set(['interactions', 'flowStart']),
   componentSet: new Set(['defaultVariantId', 'variantAxes']),
   componentVariant: new Set(['coordinates']),
   componentLayer: new Set(['id']),
@@ -817,6 +833,55 @@ function isUnnormalizedBehaviorEntry(
   }
 }
 
+/**
+ * The `prototype` component's payload at the native snapshot boundary: it is
+ * accepted only when `repairPrototypeComponent` would return it unchanged and
+ * non-empty. A target `frameId` is a soft reference, not a referenced node id.
+ */
+export function validatePrototypePayload(
+  value: Record<string, unknown>,
+  label: string,
+): void {
+  const { component, repairs } = repairPrototypeComponent(value);
+  if (repairs[0]) throw prototypeRepairError(repairs[0], label);
+  if (component === null) throw new Error(`${label} is empty`);
+  if (!sameOwnKeys(value, component)) {
+    throw new Error(`${label} carries an explicitly undefined field`);
+  }
+}
+
+function prototypeRepairError(repair: PrototypeRepair, label: string): Error {
+  const at =
+    repair.index === undefined
+      ? repair.field
+      : `${repair.field}[${repair.index}]`;
+  return new Error(`${label}.${at}: ${repair.message}`);
+}
+
+/** Whether `raw` has exactly the own keys of `canonical`, all the way down. */
+function sameOwnKeys(raw: unknown, canonical: unknown): boolean {
+  if (typeof canonical !== 'object' || canonical === null) return true;
+  if (typeof raw !== 'object' || raw === null) return false;
+  if (Array.isArray(canonical)) {
+    return (
+      Array.isArray(raw) &&
+      raw.length === canonical.length &&
+      canonical.every((item, index) => sameOwnKeys(raw[index], item))
+    );
+  }
+  const rawKeys = Object.keys(raw);
+  const keys = Object.keys(canonical);
+  return (
+    rawKeys.length === keys.length &&
+    keys.every((key) =>
+      sameOwnKeys(
+        (raw as Record<string, unknown>)[key],
+        (canonical as Record<string, unknown>)[key],
+      ),
+    )
+  );
+}
+
 function validateComponentPayload(
   key: Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
   value: Record<string, unknown>,
@@ -1256,6 +1321,9 @@ function validateComponentPayload(
       return;
     case 'behavior':
       validateBehaviorPayload(value, label);
+      return;
+    case 'prototype':
+      validatePrototypePayload(value, label);
       return;
     case 'componentSet': {
       assertNonEmptyString(value.defaultVariantId, `${label}.defaultVariantId`);

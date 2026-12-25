@@ -73,6 +73,10 @@ export function interactionContext(
         window.addEventListener('keydown', listener);
         return () => window.removeEventListener('keydown', listener);
       },
+      claimKeydown: (listener) => {
+        window.addEventListener('keydown', listener);
+        return () => window.removeEventListener('keydown', listener);
+      },
       onKeyup: (listener) => {
         window.addEventListener('keyup', listener);
         return () => window.removeEventListener('keyup', listener);

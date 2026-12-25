@@ -28,6 +28,8 @@ export function resolveEffectiveInstanceBody(
     children: variant.components.children,
     cornerRadius: variant.components.cornerRadius,
     cornerSmoothing: variant.components.cornerSmoothing,
+    // A component's prototype is not inherited: only the instance's own.
+    prototype: resolved.components.prototype,
   };
   for (const key of ['fills', 'strokes', 'effects'] as const) {
     if (resolved.components[key] === undefined) {

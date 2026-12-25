@@ -650,6 +650,15 @@ class Writer {
       )
         dirty.add(spec.component);
     }
+    // An Instance keeps its own prototype among its overrides and any other node in the
+    // component (`ownPrototype`), so writing it, or changing kind with one, writes both.
+    if (
+      dirty.delete('prototype') ||
+      (wasInstance !== isInstance && after.prototype !== undefined)
+    ) {
+      for (const key of ['prototype', 'instanceOverrides'] as const)
+        if (node.components[key] ?? built.components[key]) dirty.add(key);
+    }
     // A component-system marker decides where the node may sit and what it may hold, so
     // changing one re-runs placement against the parent and every existing child.
     if ([...dirty].some((key) => PLACEMENT_COMPONENTS.has(key))) {
@@ -729,6 +738,14 @@ class Writer {
         graph.updateComponent(op.id, 'text', container);
       } else if (next === undefined) {
         graph.removeComponent(op.id, key as OptionalComponentKey);
+      } else if (key === 'prototype') {
+        // `updateComponent` merges fields over the stored component, and this
+        // is the WHOLE new component: an optional field it lacks must be
+        // stated absent, or the stored one would survive the write.
+        graph.updateComponent(op.id, 'prototype', {
+          flowStart: undefined,
+          ...(next as NonNullable<NodeComponents['prototype']>),
+        });
       } else {
         this.replaceComponent(graph, node, key, next);
       }

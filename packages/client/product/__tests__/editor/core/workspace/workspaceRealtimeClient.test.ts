@@ -2970,7 +2970,7 @@ describe('canonical head reconciliation', () => {
       const upgraded = new Y.Doc();
       Y.applyUpdate(upgraded, Y.encodeStateAsUpdate(doc.ydoc));
       const vector = Y.encodeStateVector(upgraded);
-      upgraded.getMap('meta').set('storeVersion', 6);
+      upgraded.getMap('meta').set('storeVersion', 7);
       Y.applyUpdate(
         doc.ydoc,
         Y.encodeStateAsUpdate(upgraded, vector),

@@ -21,14 +21,19 @@ function editableSelection() {
   const node = createTestNode('rect');
   graph.addNode(node);
   let editable = true;
+  let presenting = false;
   return {
     graph,
     node,
     setEditable: (value: boolean) => {
       editable = value;
     },
+    setPresenting: (value: boolean) => {
+      presenting = value;
+    },
     state: {
       isEditable: () => editable,
+      isPresenting: () => presenting,
       getGraph: () => graph,
       getSelection: () => nodeSelection([node.id]),
       getActivePageId: () => 'page',
@@ -195,6 +200,20 @@ describe('canvas keyboard shortcuts', () => {
       t.destroy();
     },
   );
+
+  it('runs no editing shortcut while the canvas is presented', async () => {
+    const t = componentShortcutHarness();
+    t.selection.setPresenting(true);
+    const event = t.press();
+    await t.interactionTasks.awaitCurrentTasks();
+    expect(t.createComponentFromSelection).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+    t.selection.setPresenting(false);
+    t.press();
+    await t.interactionTasks.awaitCurrentTasks();
+    expect(t.createComponentFromSelection).toHaveBeenCalledTimes(1);
+    t.destroy();
+  });
 
   it('rechecks the lock after a pending gesture settles', async () => {
     const t = componentShortcutHarness();

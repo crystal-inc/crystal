@@ -5,10 +5,15 @@ import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useCallback, useRef } from 'react';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
-import { SHORTCUTS } from '@/features/editor/core/constants';
+import {
+  PROTOTYPE_MODE_SHORTCUT,
+  SHORTCUTS,
+} from '@/features/editor/core/constants';
 import { isApplePlatform } from '@/shared/utils/keyboard';
 import { startSelectedFillSampling } from '../eyedropper/startSelectedFillSampling';
 import { hasColorSamplingShortcutScope } from '../eyedropper/colorSamplingShortcutScope';
+import { useToolStore } from '../stores/tools';
+import { usePropertiesPanelModeStore } from '../stores/propertiesPanelMode';
 import { useActiveTool } from './useTool';
 import { useSampledTokenEditor } from './useSampledTokenEditor';
 
@@ -16,11 +21,11 @@ import { useSampledTokenEditor } from './useSampledTokenEditor';
 export function useToolShortcuts() {
   const space = useEditorSpace()?.space;
   const localCanvas = useOptionalCanvasSession();
-  const getCanvas = useCallback(
-    () =>
-      space ? space.getFocusedCanvasSession() : (localCanvas ?? undefined),
-    [space, localCanvas],
-  );
+  const getCanvas = useCallback(() => {
+    // A played prototype is not being edited: no canvas for a key to act on.
+    if (useToolStore.getState().presenting) return null;
+    return space ? space.getFocusedCanvasSession() : (localCanvas ?? undefined);
+  }, [space, localCanvas]);
   const { setTool, setSubTool } = useActiveTool();
   const { editor, createFromSample } = useSampledTokenEditor();
   const cancelRef = useRef<(() => void) | null>(null);
@@ -71,6 +76,12 @@ export function useToolShortcuts() {
 
         const canvas = getCanvas();
         if (canvas === null) return;
+        if (matchesShortcut(e, PROTOTYPE_MODE_SHORTCUT)) {
+          e.preventDefault();
+          usePropertiesPanelModeStore.getState().toggle();
+          return;
+        }
+
         const match = SHORTCUTS.find((s) => matchesShortcut(e, s));
         if (match) {
           e.preventDefault();

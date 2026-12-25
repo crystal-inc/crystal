@@ -566,3 +566,42 @@ describe('ContextMenu.Content matchTriggerWidth', () => {
     expect(surface.style.width).toBe('224px');
   });
 });
+
+describe('ContextMenu.OpenAt', () => {
+  it('opens at a point as it mounts, focused on its first item; a choice reports itself', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <ContextMenu onDismiss={onDismiss}>
+        <ContextMenu.OpenAt x={40} y={60} />
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={onBack}>Back</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}}>Cancel</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+    const back = await screen.findByRole('menuitem', { name: 'Back' });
+    await waitFor(() => expect(document.activeElement).toBe(back));
+    await user.click(back);
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('reports Escape as a dismissal', async () => {
+    const user = userEvent.setup();
+    const onDismiss = vi.fn();
+    render(
+      <ContextMenu onDismiss={onDismiss}>
+        <ContextMenu.OpenAt x={0} y={0} />
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={() => {}}>Back</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+    await screen.findByRole('menuitem', { name: 'Back' });
+    await user.keyboard('{Escape}');
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menuitem', { name: 'Back' })).toBeNull();
+  });
+});

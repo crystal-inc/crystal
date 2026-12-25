@@ -46,7 +46,10 @@ export function canvasStateFixture(
     toggleAutoLayoutOnSelection: vi.fn(),
     nudgeSelection: vi.fn(),
     commit: async () => undefined,
-    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
+    commitWithHistoryReceipt: async () => ({
+      amend: () => {},
+      withdraw: async () => false,
+    }),
     commitEditIntents: async () => undefined,
     commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(),

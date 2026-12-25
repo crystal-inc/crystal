@@ -237,7 +237,11 @@ export function createStateProvider(
   devTrace('state-provider.created', () => ({ providerId }));
   const provider: AppCanvasStateProvider = {
     isEditable: () => isWorkspaceEditable(getDocument()),
-    acceptsCommands: options.acceptsCommands,
+    // The one gate every editing key, clipboard event, drop and history step
+    // asks: a played canvas takes none of them.
+    acceptsCommands: () =>
+      !useToolStore.getState().presenting &&
+      (options.acceptsCommands?.() ?? true),
     captureOperationState: (options) => {
       if (binding && !binding.isCurrent()) return null;
       if (!binding && !options?.snapshotSelection) return provider;
@@ -321,6 +325,7 @@ export function createStateProvider(
       return { x, y, scale };
     },
 
+    isPresenting: () => useToolStore.getState().presenting,
     getActiveTool: () => {
       const t = useToolStore.getState();
       const activeSubTool = t.activeSubTools[t.activeTool] ?? '';
@@ -627,6 +632,8 @@ export function createStateProvider(
       updateView(
         () =>
           isWorkspaceEditable(getDocument()) &&
+          // Nothing is edited on a played canvas.
+          !useToolStore.getState().presenting &&
           state.editing
             .getState()
             .enterEditing(

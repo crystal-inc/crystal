@@ -14,3 +14,4 @@ export { PenTool } from './PenTool';
 export { PencilTool } from './PencilTool';
 export { TextTool } from './TextTool';
 export { CommentTool } from './CommentTool';
+export { PlayTool } from './PlayTool';

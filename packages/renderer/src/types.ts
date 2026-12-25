@@ -67,7 +67,7 @@ export function createCreationPropertiesResolver(
 }
 
 export type InteractionMode =
-  'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
+  'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'play' | 'pathEdit';
 
 export interface EditingState {
   nodeId: string | null;
@@ -101,7 +101,15 @@ export interface SelectionInteractionCompletion {
 export interface CanvasStateProvider {
   /** Current host permission; read-only navigation and remote updates remain available. */
   isEditable(): boolean;
-  /** Editor command ownership; pointer events remain local to the canvas. */
+  /**
+   * Whether the canvas is being PRESENTED (a prototype played) rather than
+   * edited: no editor chrome is drawn. Absent means never.
+   */
+  isPresenting?(): boolean;
+  /**
+   * Editor command ownership; pointer events remain local to the canvas. A
+   * host answers false while it presents the canvas.
+   */
   acceptsCommands?(): boolean;
   /** Capture a document/page operation owner before async input. Null rejects new input from a retired view. */
   captureOperationState?(options?: {
@@ -366,6 +374,11 @@ export interface CanvasHistoryReceipt {
     readonly apply: () => void;
     readonly revert: () => void;
   }): void;
+  /**
+   * Take the item back as if it was never made: neither undo nor redo offers
+   * it. False, with nothing changed, once other work has followed it.
+   */
+  withdraw(): Promise<boolean>;
 }
 
 export interface DirtyFlags {

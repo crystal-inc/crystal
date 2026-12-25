@@ -19,6 +19,7 @@ import {
   PencilTool,
   TextTool,
   CommentTool,
+  PlayTool,
 } from '@/features/editor/ui/toolbar/tools';
 import {
   FrameMenuTrigger,
@@ -27,7 +28,7 @@ import {
 } from '@/features/editor/ui/toolbar/triggers';
 
 /**
- * The editor's tools. Its own component so the bar exists once: the editor's
+ * The editor's tools, and Play beside them. Its own component so the bar exists once: the editor's
  * toolbar wraps it with the keyboard shortcuts and the token sampler, and a
  * picture of the editor draws the very same bar, inert.
  *
@@ -40,7 +41,7 @@ export function EditorToolBar() {
     <div
       role='toolbar'
       aria-label='Editor tools'
-      className='relative z-50 flex items-center'
+      className='relative z-50 flex items-center gap-2'
     >
       <ReactProfilerBoundary id='toolbar-tools'>
         <Toolbar.Bar className='gap-1'>
@@ -107,6 +108,10 @@ export function EditorToolBar() {
           <CommentTool />
         </Toolbar.Bar>
       </ReactProfilerBoundary>
+      {/* Play is an action, not a tool: a bar of its own, apart from them. */}
+      <Toolbar.Bar className='!p-1'>
+        <PlayTool />
+      </Toolbar.Bar>
     </div>
   );
 }

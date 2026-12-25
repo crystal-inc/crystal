@@ -63,6 +63,7 @@ async function setup() {
 let teardown: (() => Promise<void>) | null = null;
 afterEach(async () => {
   act(() => {
+    useToolStore.getState().setPresenting(false);
     useToolStore.getState().setTool('move');
     useCommentUiStore.setState({ open: null, draft: null });
   });
@@ -238,6 +239,23 @@ describe('CommentLayer', () => {
       .setup()
       .click(screen.getByRole('button', { name: 'Comment by You' }));
     expect(screen.getByRole('dialog', { name: 'Comment thread' })).toBeTruthy();
+  });
+
+  it('shows no comment while the canvas is presented', async () => {
+    const { doc, page, view } = await open();
+    act(() => {
+      point(doc, page.id, 100, 100);
+    });
+    expect(pins(view.container)).toHaveLength(1);
+    act(() => useToolStore.getState().setPresenting(true));
+    expect(view.container.querySelector('[data-comment-layer]')).toBeNull();
+    act(() => useToolStore.getState().setPresenting(false));
+    expect(pins(view.container)).toHaveLength(1);
+  });
+
+  it('draws nothing on a page without comments while the tool is off', async () => {
+    const { view } = await open();
+    expect(view.container.querySelector('[data-comment-layer]')).toBeNull();
   });
 
   it('a wheel over the thread stays in the thread instead of moving the canvas', async () => {
