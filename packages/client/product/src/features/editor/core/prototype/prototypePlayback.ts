@@ -16,6 +16,7 @@ import {
   mainCanvasSession,
   onMainCanvasCovered,
 } from '../workspace/currentMainCanvasSession';
+import { selectionTargetResolves } from '../workspace/selectionPruning';
 import { zoomToNodes } from '../operations/viewport/zoomToNodes';
 import {
   sceneSelectionNodeIds,
@@ -130,7 +131,20 @@ export function playPrototype(flowStartId?: string): boolean {
     // Presenting cleared the selection; give the editor back what it had,
     // as far as the graph still holds it.
     if (ports.scene.getState().graph !== graph) return;
-    ports.selection.getState().setSelection(selectionAtStart);
+    ports.selection.getState().setSelection(
+      page
+        ? selectionAtStart.filter((target) =>
+            selectionTargetResolves(
+              {
+                pageId: page.id,
+                sceneGraph: graph,
+                components: doc.componentIndex,
+              },
+              target,
+            ),
+          )
+        : [],
+    );
   };
   const deps: SessionDeps = {
     scene: graph,
@@ -270,11 +284,13 @@ function switchFlow(flow: PrototypeFlow): boolean {
   // One presenter draws at a time: the old session lets go of the canvas
   // (keeping the camera, which the new one reframes) before the new starts.
   current.session.exit({ restoreCamera: false });
-  const session = startSession(current.deps, flow);
-  if (!session) {
-    stopPrototype();
-    return false;
+  let session: PrototypePlaySession | null = null;
+  try {
+    session = startSession(current.deps, flow);
+  } finally {
+    if (!session) stopPrototype();
   }
+  if (!session) return false;
   current.session = session;
   publish(session);
   return true;

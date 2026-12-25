@@ -249,6 +249,42 @@ describe('PrototypePlaySession', () => {
     expect(t.release).toHaveBeenCalledOnce();
   });
 
+  it('a start whose first frame cannot be drawn gives back all it took', () => {
+    const t = setup();
+    t.started.exit();
+    const released: string[] = [];
+    const take = (what: string) => () => released.push(what);
+    const subscribe = vi.spyOn(t.localScene, 'subscribe');
+    const releaseLayout = vi.fn();
+    subscribe.mockReturnValue(releaseLayout);
+    expect(() =>
+      PrototypePlaySession.start(
+        {
+          scene: Object.assign(t.scene, {
+            subscribeAll: () => take('scene'),
+          }),
+          localScene: t.localScene,
+          play: { start: () => take('pointer') },
+          camera: { fit: () => take('camera') },
+          clock: {
+            now: () => 0,
+            requestFrame: () => take('frame'),
+            setTimer: () => take('timer'),
+          },
+          onEnded: t.onEnded,
+          measureHotspots: () => {
+            throw new Error('cannot be drawn');
+          },
+        },
+        { frameId: 'home', name: 'Home' },
+      ),
+    ).toThrow('cannot be drawn');
+    expect(released.sort()).toEqual(['camera', 'pointer', 'scene']);
+    expect(releaseLayout).toHaveBeenCalledOnce();
+    expect(t.localScene.isEmpty()).toBe(true);
+    expect(t.onEnded).not.toHaveBeenCalled();
+  });
+
   it('ends itself when the screen it shows leaves the page', () => {
     const t = setup();
     t.scene.remove('home').remove('button');

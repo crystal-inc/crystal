@@ -41,7 +41,8 @@ export interface SelectionPruningScope {
   readonly isSelectionScope?: () => boolean;
 }
 
-function targetResolves(
+/** Whether the page still holds what a selected target names. */
+export function selectionTargetResolves(
   scope: SelectionPruningScope,
   target: SceneTarget,
 ): boolean {
@@ -66,7 +67,9 @@ function reconcileExactTargets(
 ): void {
   const selection = useSelectionStore.getState();
   const targets = sceneSelectionTargets(selection.selection);
-  const nextTargets = targets.filter((target) => targetResolves(scope, target));
+  const nextTargets = targets.filter((target) =>
+    selectionTargetResolves(scope, target),
+  );
   if (hierarchyChanged || nextTargets.length !== targets.length) {
     const surviving = restoreSceneSelection({
       targets: nextTargets,
@@ -81,7 +84,7 @@ function reconcileExactTargets(
   }
   if (
     selection.hoveredTarget &&
-    !targetResolves(scope, selection.hoveredTarget)
+    !selectionTargetResolves(scope, selection.hoveredTarget)
   ) {
     selection.setHovered(null);
   }

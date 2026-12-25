@@ -20,6 +20,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
+import { usePrototypePlayStore } from '@/features/editor/core/stores/prototypePlay';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -174,6 +175,14 @@ describe('the prototype player', () => {
     ]).toEqual(['home']);
   });
 
+  it('Exit does not select a layer that went away while playing', () => {
+    useSelectionStore.getState().setSelection([nodeSceneTarget('other')]);
+    expect(playPrototype('home')).toBe(true);
+    act(() => doc.getPages()[0]!.sceneGraph.removeNode('other'));
+    act(() => stopPrototype());
+    expect(useSelectionStore.getState().selection.targets.size).toBe(0);
+  });
+
   it('a page change ends the play without animating to the old camera', () => {
     const animateTo = vi.fn();
     const original = useViewportStore.getState().animateTo;
@@ -227,6 +236,24 @@ describe('the prototype player', () => {
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual(['home']);
+  });
+
+  it('a switch to a flow that cannot start ends the play', () => {
+    let starts = 0;
+    publishCurrentCanvasEngine({
+      id: 'failing-canvas',
+      play: {
+        start: () => {
+          if (starts++ > 0) throw new Error('no pointer');
+          return () => {};
+        },
+      },
+    } as unknown as CanvasEngineResetPort);
+    expect(playPrototype('home')).toBe(true);
+    expect(() => act(() => void playPrototype('other'))).toThrow('no pointer');
+    expect(useToolStore.getState().presenting).toBe(false);
+    expect(usePrototypePlayStore.getState().playing).toBeNull();
+    expect(localScene.isEmpty()).toBe(true);
   });
 });
 

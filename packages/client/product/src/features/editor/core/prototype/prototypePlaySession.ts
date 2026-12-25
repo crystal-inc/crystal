@@ -96,10 +96,9 @@ export class PrototypePlaySession {
   private cancelScheduled: (() => void) | null = null;
   /** The scheduled render is the next animation frame's, not a timer's. */
   private frameScheduled = false;
-  private readonly releasePointer: () => void;
-  private readonly unsubscribeScene: () => void;
-  private readonly unsubscribeLayout: () => void;
-  private readonly restoreCamera: () => void;
+  /** Gives back the pointer and the subscriptions, in the order taken. */
+  private readonly releases: (() => void)[] = [];
+  private restoreCamera: () => void = () => {};
   private ended = false;
   private view: PrototypePlayView | null = null;
 
@@ -115,18 +114,33 @@ export class PrototypePlaySession {
     this.flow = flow;
     this.state = state;
     this.presenter = new PrototypeStagePresenter(deps.localScene, deps.scene);
-    this.restoreCamera = deps.camera.fit(flow.frameId);
-    this.releasePointer = deps.play.start({
-      onClick: (nodeId) => this.click(nodeId),
-      isInteractive: (nodeId) =>
-        prototypeClickOutcome(this.state, deps.scene, nodeId)?.kind ===
-        'interaction',
-    });
-    this.unsubscribeScene = deps.scene.subscribeAll(() => this.render());
+    try {
+      this.begin();
+    } catch (error) {
+      // Nobody holds a session that failed to start, so nobody could end it.
+      this.exit();
+      throw error;
+    }
+  }
+
+  private begin(): void {
+    const { camera, play, scene, localScene } = this.deps;
+    this.restoreCamera = camera.fit(this.flow.frameId);
+    this.releases.push(
+      play.start({
+        onClick: (nodeId) => this.click(nodeId),
+        isInteractive: (nodeId) =>
+          prototypeClickOutcome(this.state, scene, nodeId)?.kind ===
+          'interaction',
+      }),
+    );
+    this.releases.push(scene.subscribeAll(() => this.render()));
     // Layout settles in the canvas's own frame, after the document changed.
-    this.unsubscribeLayout = deps.localScene.subscribe(({ owner }) => {
-      if (owner !== PROTOTYPE_PLAYER_OWNER) this.renderNextFrame();
-    });
+    this.releases.push(
+      localScene.subscribe(({ owner }) => {
+        if (owner !== PROTOTYPE_PLAYER_OWNER) this.renderNextFrame();
+      }),
+    );
     this.render();
   }
 
@@ -191,9 +205,7 @@ export class PrototypePlaySession {
     this.ended = true;
     this.cancelScheduled?.();
     this.cancelScheduled = null;
-    this.unsubscribeScene();
-    this.unsubscribeLayout();
-    this.releasePointer();
+    for (const release of this.releases.splice(0)) release();
     this.presenter.dispose();
     if (restoreCamera) this.restoreCamera();
   }
