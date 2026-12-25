@@ -1,6 +1,9 @@
 import { isDesktopPlatform } from '@repo/api-contracts';
 import { invoke } from '@tauri-apps/api/core';
-import { trackWindowControlsVisibility } from './windowControlsVisibility';
+import {
+  releaseWindowControlsReserve,
+  trackWindowControlsVisibility,
+} from './windowControlsVisibility';
 
 export function readNativePlatform(): Promise<string> {
   return invoke<string>('host_platform');
@@ -9,8 +12,9 @@ export function readNativePlatform(): Promise<string> {
 export { isDesktopPlatform };
 
 /**
- * Stamps the desktop OS class on the document root. On macOS, also tracks the
- * visibility of the titlebar controls for the inset and window drag strip.
+ * Stamps the desktop OS class on the document root, and keeps the titlebar's
+ * reserve for the window's controls only where they stand in it: on macOS, while
+ * they are on screen.
  *
  * The OS comes from the Rust `host_platform` command: compile-time `cfg`, the
  * only authority. The frontend must not sniff `navigator.platform` / the user
@@ -22,7 +26,7 @@ export function applyNativePlatformClass(
   knownPlatform?: string,
 ): () => void {
   let applied: string | undefined;
-  let stopTracking: (() => void) | undefined;
+  let releaseControls: (() => void) | undefined;
   let disposed = false;
 
   const platformResult =
@@ -33,8 +37,10 @@ export function applyNativePlatformClass(
     .then((platform) => {
       if (disposed) return;
       if (!isDesktopPlatform(platform)) return;
-      if (platform === 'macos')
-        stopTracking = trackWindowControlsVisibility(document);
+      releaseControls =
+        platform === 'macos'
+          ? trackWindowControlsVisibility(document)
+          : releaseWindowControlsReserve(document);
       applied = `native-${platform}`;
       document.documentElement.classList.add(applied);
     })
@@ -45,7 +51,7 @@ export function applyNativePlatformClass(
 
   return () => {
     disposed = true;
-    stopTracking?.();
+    releaseControls?.();
     if (applied) document.documentElement.classList.remove(applied);
   };
 }

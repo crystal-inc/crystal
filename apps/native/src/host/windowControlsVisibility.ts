@@ -1,8 +1,8 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 /**
- * Root class marking that the window's own controls (the macOS traffic lights)
- * are off screen. The product's titlebar reserves their width through
+ * Root class marking that none of the window's own controls (the macOS traffic
+ * lights) stand in the titlebar. The product's titlebar reserves their width through
  * `--window-controls-reserve`, which this class zeroes, so the titlebar row
  * moves into the space they would otherwise take.
  */
@@ -42,4 +42,14 @@ export function trackWindowControlsVisibility(document: Document): () => void {
     root.classList.remove(WINDOW_CONTROLS_HIDDEN_CLASS);
     void listening.then((unlisten) => unlisten?.());
   };
+}
+
+/**
+ * Give the reserve back for good: on Windows and Linux the controls stand in
+ * the system's own title bar, never in the product's.
+ */
+export function releaseWindowControlsReserve(document: Document): () => void {
+  const root = document.documentElement;
+  root.classList.add(WINDOW_CONTROLS_HIDDEN_CLASS);
+  return () => root.classList.remove(WINDOW_CONTROLS_HIDDEN_CLASS);
 }
