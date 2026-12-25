@@ -1046,12 +1046,15 @@ connect a design to a running project.
 - **Analyze running project** uses private project copies through
   `ClientHost.localAi.codeProject` and `ClientHost.browser.openFrameSession`.
   It derives property bindings on a separate page. This path keeps
-  `.crystal/design.crystal` and `.crystal/contract.json` in the project.
+  `.crystal/design.crystal` and `.crystal/contract.json` in the project
+  (`savedLink`). A design the project already has without a contract about this
+  page is its own: analyzing refuses before it runs anything.
 - **Connect to this page** (design first): the active page is the spec and is
   never rewritten. While the running project misses part of it, the Code view
   lists what is missing and **Ask an agent to build it** hands the brief to
   an agent of the file; once it shows the page, the page — its own layer ids
-  and token names — is bound to the literals that decide it.
+  and token names — is bound to the literals that decide it. Connecting asks
+  before the page replaces a design the project already keeps.
 - **The Code view** (the file's Code panel, right of the canvas): compares the live canvas with a fresh copy
   of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
   each row with its deciding line. **Apply to code** writes the constants;

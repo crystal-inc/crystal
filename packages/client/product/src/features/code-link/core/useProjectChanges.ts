@@ -17,9 +17,9 @@ import {
   keepCode,
   keepDesign,
   LinkedDesignMissingError,
-  readContract,
   type FollowedCode,
 } from '../application/projectChanges';
+import { readContract } from '../application/savedLink';
 import { connectToPage } from '../application/connectToPage';
 import { isVariantOf, makeLive } from '../application/makeLive';
 import {
@@ -105,8 +105,14 @@ export interface ProjectChangesApi extends CodeLinkState {
   /** calls off what is running for this project; what it already wrote stays */
   cancel(): void;
   askAgent(): Promise<void>;
-  /** design first: connect the project to a page of this file */
-  connect(pageId: string): Promise<void>;
+  /**
+   * design first: connect the project to a page of this file; `confirmReplace`
+   * asks before the page replaces a design the project already keeps
+   */
+  connect(
+    pageId: string,
+    confirmReplace: () => Promise<boolean>,
+  ): Promise<void>;
   /** hand what the project misses of the page to an agent */
   askAgentToBuild(): Promise<void>;
   /** whether a page of this file is a variant of the linked page */
@@ -239,7 +245,7 @@ export function useProjectChanges(
       run(side === 'design' ? 'applying' : 'following', (current) =>
         keep(current, item, side),
       ),
-    connect: (pageId) =>
+    connect: (pageId, confirmReplace) =>
       run('connecting', async ({ doc, link }) => {
         const outcome = await connectToPage({
           doc,
@@ -247,7 +253,15 @@ export function useProjectChanges(
           projectId: target.projectId,
           projectName: target.name,
           link: link(),
+          confirmReplace,
         });
+        if (outcome.kind === 'declined') {
+          notify(
+            `${target.name} keeps its own design and was not connected to this page.`,
+            { severity: 'info' },
+          );
+          return {};
+        }
         if (outcome.kind === 'missing')
           return {
             missing: { pageId, match: outcome.match, brief: outcome.brief },

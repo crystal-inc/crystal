@@ -5,8 +5,8 @@
 // evidence becomes a design (`derive`), and the design joins the document as
 // one labelled action — one undo step — on its own page. The design and the
 // contract are also written into the project's `.crystal/` folder, next to the
-// code they describe; a file a developer changed meanwhile is never
-// overwritten.
+// code they describe. A design that is already there is the project's own and is
+// never replaced; a file a developer changed meanwhile is never overwritten.
 
 import {
   applyPatch,
@@ -23,10 +23,9 @@ import type { Instrumented } from '@repo/code-link/channel';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { LINK_VIEWPORT, type ProjectLink } from './projectLink';
+import { DESIGN_PATH, keepsOtherDesign, saveLink } from './savedLink';
 
 export const ANALYZE_LIVE_PROJECT_LABEL = 'Analyze running project';
-export const DESIGN_PATH = '.crystal/design.crystal';
-export const CONTRACT_PATH = '.crystal/contract.json';
 
 export interface LinkedProject {
   readonly pageId: string;
@@ -42,14 +41,22 @@ export interface LinkedProject {
     readonly tokens: number;
     readonly unmapped: number;
     readonly truncated: boolean;
-    /** project files a developer changed while this ran; left as they were */
-    readonly stale: readonly string[];
   };
 }
 
 /** Ids of a project's design live in their own namespace inside the document. */
 export function linkPrefix(projectId: string): string {
   return `code-${projectId.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}-`;
+}
+
+function assertNoOtherDesign(
+  sources: ReadonlyMap<string, string>,
+  pageId: string,
+): void {
+  if (keepsOtherDesign(sources, pageId))
+    throw new Error(
+      `This project already has a design in ${DESIGN_PATH}. Import that file and connect the project to its page, or move the file away to analyze the project again.`,
+    );
 }
 
 export async function analyzeLiveProject(input: {
@@ -60,13 +67,14 @@ export async function analyzeLiveProject(input: {
   onStep?: (step: string) => void;
 }): Promise<LinkedProject> {
   const { doc, link, onStep } = input;
+  const prefix = linkPrefix(input.projectId);
+  const pageId = `${prefix}live`;
   onStep?.('Reading the project');
   const { sources, truncated } = await link.readSources();
+  assertNoOtherDesign(sources, pageId);
   const mapped = await mapThroughChannel(sources, link, { onStep });
   onStep?.('Building the design from the code');
-  const prefix = linkPrefix(input.projectId);
   const derived = withIdPrefix(derive(mapped.map, sources), prefix);
-  const pageId = `${prefix}live`;
   const tokenSet = { id: `${prefix}tokens`, name: `${input.name} (code)` };
   const viewport = { w: LINK_VIEWPORT.width, h: LINK_VIEWPORT.height };
   const text = emitCrystal(derived, {
@@ -86,6 +94,8 @@ export async function analyzeLiveProject(input: {
       `The design read from the code is not valid: ${parsed.diagnostics[0]?.message ?? 'unknown'}`,
     );
 
+  // mapping takes a while: a design saved meanwhile is found before anything is placed
+  assertNoOtherDesign((await link.readSources()).sources, pageId);
   onStep?.('Placing the design on the canvas');
   await runWorkspaceAction(doc, ANALYZE_LIVE_PROJECT_LABEL, async () => {
     const current = fromWorkspace(doc);
@@ -104,15 +114,7 @@ export async function analyzeLiveProject(input: {
   });
 
   onStep?.('Saving the contract in the project');
-  const json = JSON.stringify(contract, null, 2) + '\n';
-  const { stale } = await link.writeSources([
-    { path: DESIGN_PATH, text, expected: sources.get(DESIGN_PATH) ?? null },
-    {
-      path: CONTRACT_PATH,
-      text: json,
-      expected: sources.get(CONTRACT_PATH) ?? null,
-    },
-  ]);
+  await saveLink(link, text, contract, sources);
   return {
     pageId,
     contract,
@@ -126,7 +128,6 @@ export async function analyzeLiveProject(input: {
       tokens: derived.tokens.length,
       unmapped: mapped.unmapped,
       truncated,
-      stale,
     },
   };
 }

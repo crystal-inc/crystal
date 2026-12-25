@@ -19,10 +19,12 @@ import type { Instrumented } from '@repo/code-link/channel';
 import { instrumentAtTier, mapThroughChannel } from '@repo/code-link/link';
 import { pageScript } from '@repo/code-link/web';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { CONTRACT_PATH, DESIGN_PATH } from './analyzeLiveProject';
 import { LINK_VIEWPORT, type ProjectLink } from './projectLink';
+import { keepsOtherDesign, saveLink } from './savedLink';
 
 export type ConnectOutcome =
+  /** the project keeps a design of its own, and the person did not let this page replace it */
+  | { readonly kind: 'declined' }
   | { readonly kind: 'missing'; readonly match: Match; readonly brief: string }
   | {
       readonly kind: 'connected';
@@ -38,6 +40,8 @@ export interface ConnectInput {
   readonly projectName: string;
   readonly link: ProjectLink;
   readonly onStep?: (step: string) => void;
+  /** Asked before the page replaces a design the project already keeps. */
+  confirmReplace(): Promise<boolean>;
 }
 
 /** The brief an agent of this file gets to make the project show the page. */
@@ -76,6 +80,9 @@ export async function connectToPage(
       ),
     };
 
+  if (keepsOtherDesign(sources, pageId) && !(await input.confirmReplace()))
+    return { kind: 'declined' };
+
   const mapped = await mapThroughChannel(sources, link, { onStep });
   const viewport = { w: LINK_VIEWPORT.width, h: LINK_VIEWPORT.height };
   const contract: Contract = {
@@ -89,14 +96,7 @@ export async function connectToPage(
     link: { pageId, projectId: input.projectId },
   };
   onStep?.('Saving the contract in the project');
-  await link.writeSources([
-    { path: DESIGN_PATH, text, expected: sources.get(DESIGN_PATH) ?? null },
-    {
-      path: CONTRACT_PATH,
-      text: JSON.stringify(contract, null, 2) + '\n',
-      expected: sources.get(CONTRACT_PATH) ?? null,
-    },
-  ]);
+  await saveLink(link, text, contract, sources);
   return {
     kind: 'connected',
     contract,

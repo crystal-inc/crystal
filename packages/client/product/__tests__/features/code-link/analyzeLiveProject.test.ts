@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
-  CONTRACT_PATH,
-  DESIGN_PATH,
   linkPrefix,
   analyzeLiveProject,
 } from '@/features/code-link/application/analyzeLiveProject';
+import {
+  CONTRACT_PATH,
+  DESIGN_PATH,
+} from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
 
 describe('analyzeLiveProject', () => {
@@ -54,13 +56,12 @@ describe('analyzeLiveProject', () => {
       link: project,
     });
     const pages = doc.getPages().length;
-    const again = await analyzeLiveProject({
+    await analyzeLiveProject({
       doc,
       projectId: 'p1',
       name: 'Pricing',
       link: project,
     });
     expect(doc.getPages()).toHaveLength(pages);
-    expect(again.summary.stale).toEqual([]);
   });
 });

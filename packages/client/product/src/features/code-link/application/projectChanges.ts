@@ -27,8 +27,8 @@ import type { Instrumented } from '@repo/code-link/channel';
 import { instrumentAtTier } from '@repo/code-link/link';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { CONTRACT_PATH } from './analyzeLiveProject';
 import type { ProjectLink } from './projectLink';
+import { saveContract } from './savedLink';
 
 export const FOLLOW_CODE_LABEL = 'Follow code changes';
 
@@ -51,30 +51,6 @@ export async function startLiveCopy(
 ): Promise<{ url: string; inst: Instrumented }> {
   const inst = instrumentAtTier(sources, tier);
   return { url: await link.start(inst.files), inst };
-}
-
-/** The contract the project keeps, if it was opened in the design before. */
-export async function readContract(
-  link: ProjectLink,
-): Promise<Contract | null> {
-  const { sources, truncated } = await link.readSources();
-  const text = sources.get(CONTRACT_PATH);
-  if (text === undefined) {
-    if (truncated)
-      throw new Error(
-        'The project source list is incomplete. Its existing live contract could not be verified.',
-      );
-    return null;
-  }
-  let contract: Contract;
-  try {
-    contract = JSON.parse(text) as Contract;
-  } catch {
-    throw new Error('The saved live contract is invalid.');
-  }
-  if (contract?.version !== 1)
-    throw new Error('The saved live contract version is unsupported.');
-  return contract;
 }
 
 /**
@@ -131,20 +107,6 @@ export async function compareProject(
   };
 }
 
-async function saveContract(
-  link: ProjectLink,
-  contract: Contract,
-  previous: string | undefined,
-): Promise<void> {
-  await link.writeSources([
-    {
-      path: CONTRACT_PATH,
-      text: JSON.stringify(contract, null, 2) + '\n',
-      expected: previous ?? null,
-    },
-  ]);
-}
-
 /** The same comparison held to the contract as it is agreed now; nothing runs again. */
 function checkedAgain(
   doc: WorkspaceDoc,
@@ -192,7 +154,7 @@ async function writeDesign(
     ? await compareProject(doc, link, contract)
     : changes;
   const next = reagree(contract, after.report, after.sources);
-  await saveContract(link, next, changes.sources.get(CONTRACT_PATH));
+  await saveContract(link, next, changes.sources);
   return {
     plan,
     contract: next,
@@ -309,7 +271,7 @@ async function writeCode(
   });
   const after = await compareProject(doc, link, contract);
   const next = reagree(contract, after.report, after.sources);
-  await saveContract(link, next, changes.sources.get(CONTRACT_PATH));
+  await saveContract(link, next, changes.sources);
   return { contract: next, changes: checkedAgain(doc, next, after) };
 }
 

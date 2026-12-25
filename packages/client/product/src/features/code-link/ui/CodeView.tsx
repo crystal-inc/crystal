@@ -105,6 +105,13 @@ function ProjectRow({
         : 'Use selected folder',
       destructive: edited.length > 0,
     });
+  const confirmReplace = () =>
+    confirm({
+      title: 'Replace the saved design?',
+      message: `“${target.name}” already keeps a design in .crystal/design.crystal. Connecting to this page replaces that file.`,
+      confirmLabel: 'Replace saved design',
+      destructive: true,
+    });
   const canRun = attached && liveAnalysisAvailable();
   const link = useCodeLink(target);
   const actions = useEditorTabActions();
@@ -173,7 +180,7 @@ function ProjectRow({
           <Button
             variant='ghost'
             disabled={opening || changes.work !== null}
-            onClick={() => void changes.connect(pageId)}
+            onClick={() => void changes.connect(pageId, confirmReplace)}
           >
             {changes.work === 'connecting'
               ? 'Connecting…'

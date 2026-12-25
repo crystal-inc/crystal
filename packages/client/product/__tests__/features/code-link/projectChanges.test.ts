@@ -7,8 +7,8 @@ import {
   compareProject,
   followCode,
   keepDesign,
-  readContract,
 } from '@/features/code-link/application/projectChanges';
+import { readContract } from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
 
 async function linked() {

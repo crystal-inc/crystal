@@ -12,10 +12,8 @@ import {
   makeLive,
   variantIds,
 } from '@/features/code-link/application/makeLive';
-import {
-  compareProject,
-  readContract,
-} from '@/features/code-link/application/projectChanges';
+import { compareProject } from '@/features/code-link/application/projectChanges';
+import { readContract } from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
 
 describe('variants and Make live', () => {

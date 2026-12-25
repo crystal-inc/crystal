@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { analyzeLiveProject } from '@/features/code-link/application/analyzeLiveProject';
 import { connectToPage } from '@/features/code-link/application/connectToPage';
-import {
-  compareProject,
-  readContract,
-} from '@/features/code-link/application/projectChanges';
+import { compareProject } from '@/features/code-link/application/projectChanges';
+import { readContract } from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
+
+/** The project keeps no design of its own, so there is nothing to ask. */
+const never = () => Promise.reject(new Error('Nothing would be replaced.'));
 
 describe('connect a project to a page that came first', () => {
   it('asks for what the project misses, then binds the page as it is and agrees', async () => {
@@ -36,6 +37,7 @@ describe('connect a project to a page that came first', () => {
       projectId: 'p2',
       projectName: 'Pricing site',
       link: project,
+      confirmReplace: never,
     });
     expect(missing.kind).toBe('missing');
     if (missing.kind !== 'missing') return;
@@ -59,6 +61,7 @@ describe('connect a project to a page that came first', () => {
       projectId: 'p2',
       projectName: 'Pricing site',
       link: project,
+      confirmReplace: never,
     });
     expect(connected.kind).toBe('connected');
     if (connected.kind !== 'connected') return;
