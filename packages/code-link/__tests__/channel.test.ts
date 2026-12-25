@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { channelSafe, instrument, jsChannelSafe } from '../src/channel';
+import {
+  CHANNEL_TIERS,
+  channelSafe,
+  instrument,
+  jsChannelSafe,
+} from '../src/channel';
 import { pageScript } from '../src/web';
 import { scanLiterals } from '../src/literals';
 
@@ -13,6 +18,8 @@ const evaluate = (code: string) =>
   )() as unknown[];
 
 const g = globalThis as { __crystalLit?: Record<string, unknown> };
+
+const widest = CHANNEL_TIERS[0]!;
 
 afterEach(() => {
   delete g.__crystalLit;
@@ -62,6 +69,32 @@ describe('override channel', () => {
       .map((l) => l.raw);
     // the declaration inside a keyframe is a value; the keyframe selector (50%) is not
     expect(safe).toEqual(['1', '4']);
+  });
+
+  it.each([
+    ['a type', 'a.ts', `type Size = 'sm' | 12; const a: 1 | 2 = 2;`, ['2']],
+    ['a member of an enum', 'a.ts', `enum Tone { Loud = 'loud' }`, []],
+    [
+      'a key',
+      'a.ts',
+      `const w = { 400: 'Regular', 'x-y': 3 };`,
+      ['Regular', '3'],
+    ],
+    ['a module name', 'a.ts', `export * from './a'; import('./b');`, []],
+    ['JSON', 'package.json', `{ "name": "pricing", "size": 12 }`, []],
+    ['a document', 'index.html', `<p title="Plan">Pricing</p>`, []],
+    [
+      'an attribute and copy, which are values',
+      'a.tsx',
+      `const a = <img alt='Logo' width="24" />, b = <p>Don't go</p>;`,
+      ['Logo', '24', `Don't go`],
+    ],
+  ])('tells values from %s', (_, file, text, values) => {
+    const lits = scanLiterals(file, text).filter((l) => widest.admits(l, text));
+    const inst = instrument(new Map([[file, text]]), lits);
+    expect(lits.map((l) => l.raw)).toEqual(values);
+    const written = inst.files.get(file) ?? text;
+    expect(written.includes(text)).toBe(values.length === 0);
   });
 
   it('keeps syntax that only looks like a value off the channel in code', () => {

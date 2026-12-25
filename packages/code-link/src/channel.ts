@@ -6,6 +6,7 @@
 // literal takes another value WITHOUT rebuilding or restarting anything:
 //
 //   JS / TS        24          → (globalThis.__crystalLit?.["L7"] ?? 24)
+//   template       `24px`      → `${(globalThis.__crystalLit?.["L7"] ?? 24)}px`
 //   JSX attribute  label="…"   → label={(globalThis.__crystalLit?.["L9"] ?? "…")}
 //   markup copy    >Choose…<   → >{(globalThis.__crystalLit?.["L9"] ?? "Choose…")}<
 //   CSS            48px        → var(--crystal-L3, 48px)
@@ -15,8 +16,9 @@
 // this is that idea generalized to a literal table any boundary can drive.
 // Only the spelling of a lookup is per language; nothing is per framework.
 
-import { regionAt, type Literal, type Region } from './literals';
+import type { Literal, Region } from './literals';
 import { withLivePrelude } from './live';
+import { SiteIndex, type Site } from './sites';
 
 const js = (id: string, fallback: string) =>
   `(globalThis.__crystalLit?.[${JSON.stringify(id)}] ?? ${fallback})`;
@@ -37,7 +39,8 @@ export interface Instrumented {
  * 768px)` takes no var()), and not in a selector (`50% {` in keyframes).
  */
 export function channelSafe(l: Literal, text: string): boolean {
-  if (l.region !== 'css' || l.kind === 'string') return false;
+  if (l.region !== 'css' || l.kind === 'string' || isDocument(l.file))
+    return false;
   const lineStart = text.lastIndexOf('\n', l.start - 1) + 1;
   let lineEnd = text.indexOf('\n', l.end);
   if (lineEnd < 0) lineEnd = text.length;
@@ -51,39 +54,37 @@ export function channelSafe(l: Literal, text: string): boolean {
   return true;
 }
 
+/** Files that run as JavaScript once the project is built; nothing else can hold a lookup. */
+const RUNS_AS_CODE = /\.(?:[cm]?[jt]sx?|svelte|vue)$/;
+
+/** The document shell is not app content: it is served as it is written. */
+const isDocument = (file: string) => /\.html?$/.test(file);
+
+/** Copy between the tags of a file whose markup takes `{expression}`. */
+const isSvelteCopy = (l: Literal) =>
+  l.region === 'markup' && l.quote === '' && l.file.endsWith('.svelte');
+
 /**
- * A literal in code (JS, TS, JSX, Svelte script) that can probably go on the
- * channel: a value in an expression, not syntax that only looks like one.
- * Refused: module specifiers (`from './theme'`, `import()`, `require()`), a
- * directive (`'use client'`), a quoted object key, a template literal, and
- * markup copy where `{…}` is not an expression (Vue, plain HTML). It is a
- * heuristic — a number inside a regex literal still passes — so a host always
- * checks that the instrumented program shows exactly what the original does,
- * and narrows the channel when it does not (see `CHANNEL_TIERS`).
+ * A literal in code (JS, TS, JSX, a Svelte or Vue script) that can go on the
+ * channel: the grammar says a value stands there. Not the name of a module, a
+ * type, an object key, a directive (`'use client'`) or the text of a template;
+ * not a file that only looks like code (`package.json`); not markup where
+ * `{…}` is no expression (Vue, plain HTML). A program can still depend on a
+ * value being written out, so a host always checks that the instrumented
+ * program shows exactly what the original does, and narrows the channel when
+ * it does not (see `CHANNEL_TIERS`).
  */
-export function jsChannelSafe(l: Literal, text: string): boolean {
+export function jsChannelSafe(
+  l: Literal,
+  text: string,
+  sites = new SiteIndex(new Map([[l.file, text]])),
+): boolean {
   if (l.region === 'css' || l.kind === 'symbol') return false;
-  if (l.region === 'markup' || (l.kind === 'string' && l.quote === ''))
-    return /\.(svelte|jsx|tsx)$/.test(l.file);
-  if (l.quote === '`') return false;
-  const lineStart = text.lastIndexOf('\n', l.start - 1) + 1;
-  const before = text.slice(lineStart, l.start).replace(/['"]$/, '');
-  if (/\b(?:from|import|require)\s*\(?\s*$/.test(before)) return false;
-  if (
-    l.kind === 'string' &&
-    /^\s*$/.test(before) &&
-    /^['"]\s*;?\s*$/.test(text.slice(l.end, l.end + 2))
-  )
+  if (!RUNS_AS_CODE.test(l.file)) return false;
+  if (isSvelteCopy(l)) return true;
+  if (l.region === 'markup' || (l.kind === 'string' && l.quote === '`'))
     return false;
-  const after = text.slice(l.end + (l.quote ? 1 : 0), l.end + 8);
-  if (
-    l.kind !== 'number' &&
-    /^\s*:(?!:)/.test(after) &&
-    !/\?[^:]*$/.test(before)
-  )
-    return false;
-  if (/\b(?:type|interface)\b/.test(before)) return false;
-  return true;
+  return sites.of(l) !== null;
 }
 
 /**
@@ -93,48 +94,46 @@ export function jsChannelSafe(l: Literal, text: string): boolean {
 export const CHANNEL_TIERS = [
   {
     name: 'code',
-    admits: (l: Literal, text: string) =>
-      channelSafe(l, text) || jsChannelSafe(l, text),
+    admits: (l: Literal, text: string, sites?: SiteIndex) =>
+      channelSafe(l, text) || jsChannelSafe(l, text, sites),
   },
   {
     name: 'values',
-    admits: (l: Literal, text: string) =>
-      channelSafe(l, text) || (jsChannelSafe(l, text) && l.kind !== 'number'),
+    admits: (l: Literal, text: string, sites?: SiteIndex) =>
+      channelSafe(l, text) ||
+      (l.kind !== 'number' && jsChannelSafe(l, text, sites)),
   },
   {
     name: 'styles',
-    admits: (l: Literal, text: string) => channelSafe(l, text),
+    admits: (l: Literal, text: string, _sites?: SiteIndex) =>
+      channelSafe(l, text),
   },
 ] as const;
 
 export function instrument(
   texts: Map<string, string>,
   literals: Literal[],
+  sites = new SiteIndex(texts),
 ): Instrumented {
   const files = new Map<string, string>();
   const channel = new Map<string, string>();
   const meta: Instrumented['meta'] = new Map();
   literals.forEach((l, i) => {
     channel.set(l.id, `L${i}`);
-    meta.set(`L${i}`, {
-      region: regionAt(l.file, texts.get(l.file) ?? '', l.start),
-      unit: l.unit,
-      kind: l.kind,
-    });
+    meta.set(`L${i}`, { region: l.region, unit: l.unit, kind: l.kind });
   });
   const byFile = new Map<string, Literal[]>();
   for (const l of literals)
     byFile.set(l.file, [...(byFile.get(l.file) ?? []), l]);
   for (const [file, lits] of byFile) {
-    if (/\.html?$/.test(file)) continue; // the document shell is not app content
+    if (isDocument(file)) continue;
     const text = texts.get(file)!;
     const edits: Array<{ start: number; end: number; text: string }> = [];
-    // numbers inside one JS string are rewritten together, as a template
-    const inString = new Map<number, Literal[]>();
+    // numbers inside one string are rewritten together, as a template
+    const inString = new Map<Site, Literal[]>();
     for (const l of lits) {
       const id = channel.get(l.id)!;
-      const region = regionAt(file, text, l.start);
-      if (region === 'css') {
+      if (l.region === 'css') {
         if (l.kind === 'string') continue;
         edits.push({
           start: l.start,
@@ -143,65 +142,56 @@ export function instrument(
         });
         continue;
       }
-      const q = text[l.start - 1];
-      const quoted = (q === '"' || q === "'" || q === '`') && text[l.end] === q;
-      if (
-        l.kind === 'number' &&
-        !quoted &&
-        text[l.start - 1] !== "'" &&
-        !isInsideString(text, l.start)
-      ) {
-        edits.push({ start: l.start, end: l.end, text: js(id, l.raw) });
-        continue;
-      }
-      if (l.kind === 'number') {
-        const s = stringStart(text, l.start);
-        if (s >= 0) inString.set(s, [...(inString.get(s) ?? []), l]);
-        continue;
-      }
-      // colour or string: the literal is the whole string (or markup copy)
-      if (
-        region === 'markup' ||
-        (l.quote === '' && /\.(jsx|tsx)$/.test(file))
-      ) {
+      if (isSvelteCopy(l)) {
         edits.push({
           start: l.start,
           end: l.end,
-          text: `{${js(id, JSON.stringify(l.value as string))}}`,
+          text: `{${js(id, JSON.stringify(l.value))}}`,
         });
         continue;
       }
-      if (!quoted) continue;
-      const jsxAttr =
-        q === '"' &&
-        text[l.start - 2] === '=' &&
-        /\.(jsx|tsx)$/.test(file) &&
-        /[\s/>]/.test(text[l.end + 1] ?? '');
-      const value =
-        l.kind === 'color'
-          ? JSON.stringify(text.slice(l.start, l.end))
-          : JSON.stringify(l.value as string);
-      edits.push({
-        start: l.start - 1,
-        end: l.end + 1,
-        text: jsxAttr ? `{${js(id, value)}}` : js(id, value),
-      });
+      const site = l.kind === 'symbol' ? null : sites.of(l);
+      if (!site) continue;
+      const { form, start, end } = site;
+      if (form === 'number') edits.push({ start, end, text: js(id, l.raw) });
+      else if (form === 'template')
+        edits.push({
+          start: l.start,
+          end: l.end,
+          text: `\${${js(id, l.kind === 'number' ? l.raw : JSON.stringify(l.raw))}}`,
+        });
+      else if (form === 'jsx-text')
+        edits.push({
+          start: l.start,
+          end: l.end,
+          text: `{${js(id, JSON.stringify(l.value))}}`,
+        });
+      else if (l.kind === 'number')
+        inString.set(site, [...(inString.get(site) ?? []), l]);
+      else {
+        // colour or string: the literal is the whole string
+        const lookup = js(id, JSON.stringify(site.value));
+        edits.push({
+          start,
+          end,
+          text: form === 'jsx-attribute' ? `{${lookup}}` : lookup,
+        });
+      }
     }
-    for (const [start, nums] of inString) {
-      const quote = text[start] ?? "'";
-      const end = text.indexOf(quote, start + 1);
+    for (const [site, nums] of inString) {
       let out = '`';
-      let at = start + 1;
+      let at = site.start + 1;
       for (const l of nums.sort((a, b) => a.start - b.start)) {
         out +=
-          text.slice(at, l.start).replace(/[`$\\]/g, '\\$&') +
-          '${' +
-          js(channel.get(l.id)!, l.raw) +
-          '}';
+          text.slice(at, l.start) + '${' + js(channel.get(l.id)!, l.raw) + '}';
         at = l.end;
       }
-      out += text.slice(at, end).replace(/[`$\\]/g, '\\$&') + '`';
-      edits.push({ start, end: end + 1, text: out });
+      out += text.slice(at, site.end - 1) + '`';
+      edits.push({
+        start: site.start,
+        end: site.end,
+        text: site.form === 'jsx-attribute' ? `{${out}}` : out,
+      });
     }
     let out = text;
     for (const e of edits.sort((a, b) => b.start - a.start))
@@ -214,22 +204,4 @@ export function instrument(
     if (/(^|\/)index\.html?$/.test(file))
       files.set(file, withLivePrelude(text));
   return { files, channel, meta };
-}
-
-function stringStart(text: string, pos: number): number {
-  const line = text.lastIndexOf('\n', pos) + 1;
-  for (let i = pos - 1; i >= line; i--)
-    if (text[i] === "'" || text[i] === '"') return i;
-  return -1;
-}
-
-function isInsideString(text: string, pos: number): boolean {
-  const line = text.slice(text.lastIndexOf('\n', pos) + 1, pos);
-  let q: string | null = null;
-  for (const c of line) {
-    if (q) {
-      if (c === q) q = null;
-    } else if (c === '"' || c === "'" || c === '`') q = c;
-  }
-  return q !== null;
 }
