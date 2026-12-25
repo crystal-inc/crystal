@@ -40,6 +40,7 @@ Tool button layout with orientation, grouping, and dropdown menus.
 | `Toolbar.Bar`           | Glass pill container for buttons (uses `Pill` from ui-kit)       |
 | `Toolbar.Group`         | Inline flex cluster of buttons                                   |
 | `Toolbar.Button`        | Icon button: renders as dropdown item when inside `Menu.Items`   |
+| `Toolbar.TextButton`    | Action that says what it does in words (Play, Show in editor)    |
 | `Toolbar.Separator`     | Orientation-aware visual divider                                 |
 | `Toolbar.Menu`          | Split button with click + long-press dropdown                    |
 | `Toolbar.Menu.Trigger`  | Slot for the icon shown in toolbar                               |

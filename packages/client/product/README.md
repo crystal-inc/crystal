@@ -1151,11 +1151,17 @@ SWITCHES to it, keeping the play and what Exit restores.
   takes every primary press while playing and reports the DRAWN node it landed
   on, read through the effective scene, so a screen moved onto the stage is hit
   where it is painted; the cursor is a pointer over a node a click would act on.
+  Starting a play takes the canvas over (`InteractionLayer.takeOver`): a gesture
+  still held ends as if cancelled (a layer goes back, a stroke or a staged path
+  is dropped, a box already drawn stays as large as it was), and so does a
+  colour being picked.
   `useToolStore.presenting` is the editing switch: the tool is held at Move,
   selection and hover are cleared, the canvas takes no command (tool, selection
   and layer shortcuts, cut and paste, dropped files, components placed from
   their panel, undo and redo; the state provider's `acceptsCommands` is the one
-  gate, and zoom still works), and `isPresenting` turns off every editor chrome.
+  gate, and zoom still works; placing a component asks `presenting` itself,
+  because it also works with a browser tab in front, where the canvas takes no
+  command), and `isPresenting` turns off every editor chrome.
   The cards over the canvas (layers and tokens on the left, the canvas's options, the agents at
   work and the inspector on the right) are hidden (`HiddenWhilePlaying`: still
   mounted, inert) and come back as they were.
@@ -1199,7 +1205,8 @@ it. The tab edits a layer's `NodeComponents.prototype` (the engine contract in
   it (the screen is selected, then the player starts from it), ⋯ renames it or
   removes the start. `+` starts a flow on a screen that starts none. Empty
   states say how to begin; with two screens or more, **Connect screens with
-  AI** opens a new agent chat with the request waiting in its composer.
+  AI** opens a new agent chat with the request waiting in its composer, ahead of
+  anything typed there and not sent yet.
 - **Flow names.** A new flow — `+`, the Flow toggle, or the first connection
   on a page — is named `Flow N` with the smallest N no flow start on the page
   uses (`nextPrototypeFlowName`), read in the same commit that writes it
@@ -1271,8 +1278,8 @@ fan out 12 px apart in the order of their sources (`layoutConnectionRoutes`).
   locked layer, and Delete leaves its interactions alone.
 - **Connecting.** A ● handle sits on the right edge of the selected layer AND
   of the hovered one (kept while the pointer moves from the layer onto the
-  handle). Dragging it draws a live noodle and outlines the screen under the
-  pointer with its name. Releasing over a screen runs `connectPrototype`, one
+  handle), for someone who may edit the file. Dragging it draws a live noodle and
+  outlines the topmost visible screen under the pointer with its name. Releasing over a screen runs `connectPrototype`, one
   `Connect to frame` step: click → navigate, or — when the screen is lower than
   70 % of the source's screen and no wider — an overlay closing on an outside
   click, at the bottom when it is as wide (±4) as the source screen, centred
