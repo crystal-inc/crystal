@@ -176,11 +176,17 @@ export function createProjectLink(
     concurrency: Math.max(1, (browser.maxCaptureSessions ?? 1) - 1),
     readSources: () => readProjectSources(ref, execute, signal),
     async writeSources(edits) {
-      const result = await call({
-        action: 'write_sources',
-        projectId: ref.projectId,
-        files: [...edits],
-      });
+      if (signal?.aborted) throw cancelled();
+      // once begun it is not called off: the run has to know what was written
+      const result = await execute(
+        ref.workspaceId,
+        {
+          action: 'write_sources',
+          projectId: ref.projectId,
+          files: [...edits],
+        },
+        crypto.randomUUID(),
+      );
       if (!('written' in result))
         throw new Error('The project sources could not be written.');
       return result;

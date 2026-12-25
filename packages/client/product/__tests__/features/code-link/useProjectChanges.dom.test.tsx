@@ -10,6 +10,7 @@ import {
 } from '@repo/crystal-format';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import * as notices from '@repo/ui-kit/feedback/notify';
 import * as platform from '@/platform';
 import * as agentTask from '@/features/agent/application/agentTask';
 import * as agentSessions from '@/features/agent/context/AgentSessionContext';
@@ -356,6 +357,127 @@ describe('work for an agent', () => {
     expect(brief).toContain('1222');
     expect(brief).not.toContain('1111');
     expect(hook.current.agentTasks).toEqual([]);
+  });
+});
+
+/** A linked project whose accent the designer changed, and what the person is told from here on. */
+async function accentChanged() {
+  const project = fakeProject();
+  installDevice(project);
+  const doc = await openFile();
+  const hook = projectOf(doc);
+  await act(() => hook.current.check());
+  const pageId = hook.current.contract!.link!.pageId;
+  const variant = doc.duplicatePage(pageId, 'Orange');
+  await setToken(doc, 'color.accent', '#e8590c');
+  const notify = vi.spyOn(notices, 'notify');
+  const told = () => notify.mock.calls.map(([text]) => String(text)).join('\n');
+  const code = () => project.files.get('src/app.js')!;
+  return { project, hook, variant, told, code };
+}
+
+describe('a run that ends after it wrote the code', () => {
+  type Changed = Awaited<ReturnType<typeof accentChanged>>;
+  /** Does `next` as soon as the project's source is written. */
+  const onceWritten = ({ project }: Changed, next: () => void) => {
+    const write = project.writeSources.bind(project);
+    vi.spyOn(project, 'writeSources').mockImplementation(async (edits) => {
+      const result = await write(edits);
+      if (result.written.includes('src/app.js')) next();
+      return result;
+    });
+  };
+  const endings: [
+    string,
+    (changed: Changed) => Promise<void>,
+    (changed: Changed) => void,
+  ][] = [
+    [
+      'Make live is cancelled',
+      ({ hook, variant }: Changed) => hook.current.makeLive(variant),
+      ({ hook }: Changed) => hook.current.cancel(),
+    ],
+    [
+      'Make live fails',
+      ({ hook, variant }: Changed) => hook.current.makeLive(variant),
+      ({ project }: Changed) =>
+        void vi
+          .spyOn(project, 'start')
+          .mockRejectedValue(new Error('No port.')),
+    ],
+    [
+      'Apply is cancelled',
+      ({ hook }: Changed) => hook.current.applyToCode(),
+      ({ hook }: Changed) => hook.current.cancel(),
+    ],
+    [
+      'Apply fails',
+      ({ hook }: Changed) => hook.current.applyToCode(),
+      ({ project }: Changed) =>
+        void vi
+          .spyOn(project, 'writeSources')
+          .mockRejectedValue(new Error('The disk is full.')),
+    ],
+  ];
+  it.each(endings)(
+    'names the file and drops the old comparison when %s',
+    async (_, start, end) => {
+      const changed = await accentChanged();
+      const { hook, told, code } = changed;
+      onceWritten(changed, () => end(changed));
+      await act(() => start(changed));
+      expect(code()).toContain("accent: '#e8590c'");
+      expect(told()).toContain('src/app.js');
+      expect(hook.current.changes).toBeNull();
+      expect(hook.current.agentTasks).toEqual([]);
+      expect(hook.current.work).toBeNull();
+    },
+  );
+});
+
+describe('what Make live says it wrote', () => {
+  it('is the values it wrote', async () => {
+    const { hook, variant, told } = await accentChanged();
+    await act(() => hook.current.makeLive(variant));
+    expect(told()).toContain('The code now shows this page: 1 value written.');
+  });
+
+  it.each([
+    [
+      'its only change was refused',
+      ({ project }: Awaited<ReturnType<typeof accentChanged>>) => {
+        const capture = project.capture.bind(project);
+        vi.spyOn(project, 'capture').mockImplementation(async (url, script) => {
+          const frame = await capture(url, script);
+          return frame.nodes.some((n) => n.paint.fill === 'rgb(232, 89, 12)')
+            ? {
+                ...frame,
+                nodes: frame.nodes.filter((n) => n.text !== 'Studio'),
+              }
+            : frame;
+        });
+      },
+    ],
+    [
+      'a developer saved the file meanwhile',
+      ({ project, code }: Awaited<ReturnType<typeof accentChanged>>) => {
+        const capture = project.capture.bind(project);
+        let looks = 0;
+        vi.spyOn(project, 'capture').mockImplementation(async (url, script) => {
+          if (++looks === 2)
+            project.files.set('src/app.js', `// a note\n${code()}`);
+          return capture(url, script);
+        });
+      },
+    ],
+  ])('is nothing when %s', async (_, meanwhile) => {
+    const changed = await accentChanged();
+    const { hook, variant, told, code } = changed;
+    meanwhile(changed);
+    await act(() => hook.current.makeLive(variant));
+    expect(code()).toContain("accent: '#5b3df5'");
+    expect(told()).not.toContain('now shows this page');
+    expect(told()).not.toMatch(/\d+ values? (of this page )?written/);
   });
 });
 

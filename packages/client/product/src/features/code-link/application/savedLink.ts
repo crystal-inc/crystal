@@ -5,6 +5,10 @@ import type { ProjectLink } from './projectLink';
 export const DESIGN_PATH = '.crystal/design.crystal';
 export const CONTRACT_PATH = '.crystal/contract.json';
 
+/** Whether a file is the link's own, not part of the program. */
+export const isOfLink = (path: string): boolean =>
+  path === DESIGN_PATH || path === CONTRACT_PATH;
+
 function parseContract(text: string): Contract {
   let contract: Contract;
   try {

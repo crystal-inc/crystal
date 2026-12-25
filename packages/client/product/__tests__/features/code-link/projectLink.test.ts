@@ -98,6 +98,29 @@ describe('a project’s captures on a device with few hidden pages', () => {
 });
 
 describe('a cancelled run', () => {
+  it('still learns what a write that had begun has written', async () => {
+    const run = new AbortController();
+    const written = { written: ['src/app.js'], stale: [] };
+    const execute: ProjectExecute = (_workspace, _input, _id, signal) =>
+      new Promise((resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason));
+        setTimeout(() => resolve(written as never), 50);
+      });
+    const link = createProjectLink(
+      { workspaceId: 'w', projectId: 'p' },
+      execute,
+      { openFrameSession: vi.fn() } as unknown as BrowserHost,
+      run.signal,
+    );
+    const write = link.writeSources([]).catch((e: unknown) => e);
+    run.abort();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await write).toEqual(written);
+    await expect(link.writeSources([])).rejects.toBeInstanceOf(
+      CaptureCancelledError,
+    );
+  });
+
   it('stops waiting for a page at once', async () => {
     const run = new AbortController();
     const frame = device(['busy'])

@@ -8,12 +8,15 @@ import {
   createProjectLink,
   type ProjectLink,
 } from '../application/projectLink';
+import { isOfLink } from '../application/savedLink';
 import { useCodeLinkStore } from './codeLinkStore';
 
 export interface ProjectRun {
   readonly doc: WorkspaceDoc;
   /** Aborted when the person cancels the run or the editor leaves the file. */
   readonly signal: AbortSignal;
+  /** The files of the program this run has written, however it ends. */
+  readonly written: readonly string[];
   /** The project, for this run only. Its private copy outlives the run. */
   link(): ProjectLink;
 }
@@ -52,9 +55,11 @@ function openFile(doc: WorkspaceDoc): OpenFile {
       const run = new AbortController();
       runs.set(projectId, run);
       const signal = AbortSignal.any([lifetime.signal, run.signal]);
+      const written: string[] = [];
       return {
         doc,
         signal,
+        written,
         link() {
           const { localAi, browser } = getClientHost();
           const link = createProjectLink(
@@ -73,6 +78,11 @@ function openFile(doc: WorkspaceDoc): OpenFile {
                   .getState()
                   .update(`${doc.id}/${projectId}`, { live: null });
               return link.start(files);
+            },
+            async writeSources(edits) {
+              const result = await link.writeSources(edits);
+              written.push(...result.written.filter((p) => !isOfLink(p)));
+              return result;
             },
           };
         },

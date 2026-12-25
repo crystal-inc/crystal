@@ -1071,7 +1071,10 @@ connect a design to a running project.
   every change is first tried on a private copy (`verifyPlan`, through
   `writePlan`, the only way a plan reaches the project's files): one that does
   something else as well is not written and becomes work for an agent, with what
-  the copy showed, and nothing is written when the copy could not be looked at;
+  the copy showed, and nothing is written when the copy could not be looked at,
+  when the canvas no longer asks for those values, or when a developer saved one
+  of the files meanwhile. A run that ends after it wrote the code drops the
+  comparison and names the files;
   **Follow code** updates the canvas as one undo step (`Follow code changes`).
   Both compare again first, so an edit made after the list was read is never
   overwritten. Changes no constant expresses become one agent brief; the list

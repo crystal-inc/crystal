@@ -119,6 +119,33 @@ function notifyRefused(refused: readonly RefusedEdit[]): void {
     );
 }
 
+/** The run ended after it had changed the code, so nobody has compared the two since. */
+function notifyWritten(files: readonly string[]): void {
+  notify(
+    `${files.join(', ')} had already been changed in the project when this ended. Compare with the running project to see how the canvas and the code differ now.`,
+    { severity: 'warning', durationMs: 10_000 },
+  );
+}
+
+/** What the code got of a variant: `written` values, with something of it `left` or not. */
+function notifyMadeLive(written: number, left: boolean): void {
+  const values = `${written} value${written === 1 ? '' : 's'}`;
+  if (!left)
+    notify(
+      written
+        ? `The code now shows this page: ${values} written. The linked page follows it.`
+        : 'The code already shows this page, so nothing was written.',
+      { severity: 'info' },
+    );
+  else
+    notify(
+      written
+        ? `The code got ${values} of this page, not all of them. The linked page follows it.`
+        : 'The code does not show this page: none of its values were written.',
+      { severity: 'warning' },
+    );
+}
+
 function notifyOutdated(): void {
   notify(
     'The canvas or the code changed since this comparison, so nothing was written. The list shows how they compare now.',
@@ -179,6 +206,16 @@ export function useProjectChanges(
       outcome = await body(current);
     } catch (error) {
       outcome = current.signal.aborted ? {} : failed(error);
+      if (current.written.length) {
+        notifyWritten(current.written);
+        // what was compared is no longer what the code says
+        outcome = {
+          ...outcome,
+          changes: null,
+          agentTasks: [],
+          variantId: null,
+        };
+      }
     }
     if (!file.signal.aborted) update(key, { ...outcome, work: null });
   };
@@ -366,9 +403,9 @@ export function useProjectChanges(
           );
         notifyStale(stale);
         notifyRefused(refused);
-        notify(
-          `The code now shows this page: ${plan.edits.length} value${plan.edits.length === 1 ? '' : 's'} written. The linked page follows it.`,
-          { severity: 'info' },
+        notifyMadeLive(
+          plan.edits.length,
+          stale.length > 0 || plan.agent.length > 0,
         );
         return {
           ...linkedState({ contract, changes }, stored().decisions),
