@@ -1,5 +1,6 @@
 import { use } from 'react';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
+import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { WorkSpaceContext } from './WorkSpaceContext';
 
 /** What the agent is asked to do; the user reads and sends it themselves. */
@@ -14,11 +15,11 @@ export const CONNECT_SCREENS_PROMPT =
 export function useConnectScreensWithAi(): (() => void) | undefined {
   const workSpace = use(WorkSpaceContext);
   const service = useOptionalAgentSessionService();
+  // The draft the new chat's composer reads, never the raw document id.
+  const documentKey = useAgentDocumentKey(workSpace?.documentId);
   if (!workSpace || !service || !workSpace.canCreateChat) return undefined;
   return () => {
     workSpace.newChat();
-    service.drafts
-      .get(workSpace.documentId, null)
-      .setText(CONNECT_SCREENS_PROMPT);
+    service.drafts.get(documentKey, null).setText(CONNECT_SCREENS_PROMPT);
   };
 }
