@@ -19,7 +19,7 @@ import * as agentTask from '@/features/agent/application/agentTask';
 import * as agentSessions from '@/features/agent/context/AgentSessionContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useProjectChanges } from '@/features/code-link/core/useProjectChanges';
-import { fakeProject } from './_fakeProject';
+import { fakeProject, THEME } from './_fakeProject';
 
 afterEach(() => {
   cleanup();
@@ -471,8 +471,8 @@ describe('work for an agent', () => {
 });
 
 /** A linked project whose accent the designer changed, and what the person is told from here on. */
-async function accentChanged() {
-  const project = fakeProject();
+async function accentChanged(app = THEME) {
+  const project = fakeProject([['src/app.js', app]]);
   installDevice(project);
   const doc = await openFile();
   const hook = projectOf(doc);
@@ -735,6 +735,11 @@ describe('a change of the code for a card the canvas no longer has', () => {
     expect(hook.current.notCarried.map((n) => n.what)).toEqual([
       'the layer was deleted',
     ]);
+    // and it waits in the list for the card, or for a new link
+    const { violations } = hook.current.changes!.report;
+    expect(violations.map((v) => [v.verdict, v.code])).toEqual([
+      ['code-ahead', 'Team'],
+    ]);
   });
 
   it('is told apart from what Follow code did write', async () => {
@@ -749,6 +754,18 @@ describe('a change of the code for a card the canvas no longer has', () => {
     project.files.set('src/app.js', code().replace("'Studio'", "'Team'"));
     await act(() => hook.current.followCode());
     expect(told()).toBe('');
+  });
+
+  it('is not what a size inside a card is called', async () => {
+    const { hook, project, told, code } = await accentChanged(
+      THEME.replace('radius: 14', 'radius: 14, button: 200'),
+    );
+    project.files.set(
+      'src/app.js',
+      code().replace('button: 200', 'button: 180'),
+    );
+    await act(() => hook.current.followCode());
+    expect(told()).not.toContain('deleted');
   });
 
   it('makes Keep code on it out of date when the card went after it was listed', async () => {

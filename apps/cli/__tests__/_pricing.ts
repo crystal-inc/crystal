@@ -9,14 +9,14 @@ import type { LinkHost } from '@repo/code-link/link';
 
 export const VIEWPORT = { w: 1440, h: 900 };
 
-const APP = `const theme = { surface: '#ffffff', accent: '#5b3df5', radius: 14 };
+export const APP = `const theme = { surface: '#ffffff', accent: '#5b3df5', radius: 14 };
 const plans = [{ name: 'Starter' }, { name: 'Studio' }];
 return { theme, plans };`;
 
-export async function pricingProject(): Promise<string> {
+export async function pricingProject(app = APP): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'crystal-cli-test-'));
   await mkdir(join(dir, 'src'));
-  await writeFile(join(dir, 'src/app.js'), APP);
+  await writeFile(join(dir, 'src/app.js'), app);
   return dir;
 }
 
@@ -50,7 +50,7 @@ export function pricingHost(
       );
       try {
         const { theme, plans } = new Function(copies.get(url)!)() as {
-          theme: { surface: string; accent: string; radius: number };
+          theme: Theme;
           plans: { name: string }[];
         };
         return frame(theme, plans);
@@ -61,10 +61,15 @@ export function pricingHost(
   };
 }
 
-function frame(
-  theme: { surface: string; accent: string; radius: number },
-  plans: { name: string }[],
-): Frame {
+interface Theme {
+  surface: string;
+  accent: string;
+  radius: number;
+  /** the width of the buttons, for a program that names it */
+  button?: number;
+}
+
+function frame(theme: Theme, plans: { name: string }[]): Frame {
   return {
     boundary: 'web',
     viewport: VIEWPORT,
@@ -96,7 +101,7 @@ function frame(
           key: `body/card${i}/cta`,
           parent: `body/card${i}`,
           role: 'button',
-          box: { x: 64 + i * 300, y: 180, w: 200, h: 40 },
+          box: { x: 64 + i * 300, y: 180, w: theme.button ?? 200, h: 40 },
           paint: { fill: rgb(theme.accent), radius: 20 },
         },
       ]),

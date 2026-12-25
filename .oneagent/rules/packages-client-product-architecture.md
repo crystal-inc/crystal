@@ -1080,8 +1080,9 @@ connect a design to a running project.
   **Follow code** updates the canvas as one undo step (`Follow code changes`).
   Both compare again first, so an edit made after the list was read is never
   overwritten. Follow code writes nothing for a layer the canvas no longer shows
-  (its card was deleted, detached or swapped), and says how many changes that
-  were. Changes no constant expresses become one agent brief; the list
+  (its card was deleted, detached or swapped) or a value it does not set (the size
+  of a layer inside a component); it says how many changes that were, and they stay
+  listed. Changes no constant expresses become one agent brief; the list
   comes from the comparison on screen, the brief from the canvas as it is when
   the agent is asked. A constant that was written and that style rules use where
   the page does not show it is named with those places (`alsoUsedBy`).

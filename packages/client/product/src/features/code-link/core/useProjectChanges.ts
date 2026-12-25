@@ -27,7 +27,7 @@ import {
   compareProject,
   LinkedDesignMissingError,
 } from '../application/compareProject';
-import { followCode } from '../application/followCode';
+import { followCode, type FollowedChanges } from '../application/followCode';
 import { keepCode } from '../application/keepCode';
 import { keepDesign } from '../application/keepDesign';
 import type { FollowedCode } from '../application/writeCode';
@@ -183,11 +183,22 @@ function notifyMadeLive(
   );
 }
 
-function notifyUnplaced(count: number): void {
-  if (count)
+function notifyUnplaced({ gone, unstated }: FollowedChanges['unplaced']): void {
+  const why = [
+    gone
+      ? `${gone} change${gone === 1 ? ' of the code has' : 's of the code have'} no place on the canvas: a layer was deleted, detached or shows another component.`
+      : null,
+    unstated
+      ? `${unstated} change${unstated === 1 ? ' of the code is a value' : 's of the code are values'} the canvas does not set, such as the size of a layer inside a component.`
+      : null,
+  ].filter((reason) => reason !== null);
+  if (why.length)
     notify(
-      `${count} change${count === 1 ? ' of the code has' : 's of the code have'} no place on the canvas, so nothing was written for ${count === 1 ? 'it' : 'them'} there. A layer was deleted, detached or shows another component.`,
-      { severity: 'info', durationMs: 10_000 },
+      `${why.join(' ')} Nothing was written there. The list still shows what differs.`,
+      {
+        severity: 'info',
+        durationMs: 10_000,
+      },
     );
 }
 

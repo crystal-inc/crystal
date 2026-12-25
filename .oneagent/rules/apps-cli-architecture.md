@@ -66,7 +66,9 @@ written constant that style rules use where the page does not show it is listed
 with those places.
 
 `follow` writes nothing for a layer the design no longer shows (its card was
-deleted, detached or swapped), and says how many changes of the code that were.
+deleted, detached or swapped) or a value it does not set (the size of a layer
+inside a component). It says how many changes of the code that were, and `check`
+keeps listing them.
 
 A command only replaces the text it worked from. When a source or the design is
 saved while the project is being compared, `apply` and `follow` write nothing

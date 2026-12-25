@@ -1,17 +1,21 @@
+import { fromWorkspace } from '@repo/crystal-format';
 import type { Contract } from '@repo/code-link/contract';
 import { designFollowsCode } from '@repo/code-link/follow';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { compareProject } from './compareProject';
 import { keyOf, rowsOf } from './decisions';
+import { designClaims } from './designClaims';
 import type { ProjectLink } from './projectLink';
 import { writeCode, type FollowedCode } from './writeCode';
 
 export interface FollowedChanges extends FollowedCode {
-  /**
-   * How many changes of the code no layer of the canvas took: the one they are
-   * about was deleted, detached or shows another component.
-   */
-  readonly unplaced: number;
+  /** How many changes of the code the canvas did not take. They stay listed. */
+  readonly unplaced: {
+    /** their layer was deleted, detached or shows another component */
+    readonly gone: number;
+    /** their layer states no such value, as the size of one inside a component */
+    readonly unstated: number;
+  };
 }
 
 /**
@@ -30,7 +34,12 @@ export async function followCode(
   const now = rowsOf(followed.changes.report);
   const unplaced = changes.report.violations.filter(
     (i) =>
-      i.verdict === 'code-ahead' && now.get(keyOf(i))?.design === undefined,
+      i.verdict === 'code-ahead' &&
+      // a size the content gives is agreed on by the code alone
+      !i.laidOut &&
+      now.get(keyOf(i))?.design === undefined,
   );
-  return { ...followed, unplaced: unplaced.length };
+  const { values } = designClaims(fromWorkspace(doc), contract);
+  const gone = unplaced.filter((i) => !values.has(i.node)).length;
+  return { ...followed, unplaced: { gone, unstated: unplaced.length - gone } };
 }

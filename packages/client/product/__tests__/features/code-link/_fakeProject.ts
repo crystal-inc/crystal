@@ -7,7 +7,7 @@ import type { ProjectLink } from '@/features/code-link/application/projectLink';
  * themed by named constants, with one title size both cards share that is not
  * named (`fontSize` names a parameter) — what a real app looks like to the engine.
  */
-const THEME = `const theme = { surface: '#ffffff', accent: '#5b3df5', radius: 14, fontSize: 18 };
+export const THEME = `const theme = { surface: '#ffffff', accent: '#5b3df5', radius: 14, fontSize: 18 };
 const plans = [{ name: 'Starter' }, { name: 'Studio' }];
 return { theme, plans };`;
 
@@ -67,6 +67,8 @@ export function fakeProject(
             accent: string;
             radius: number;
             fontSize: number;
+            /** the width of the buttons, for a program that names it */
+            button?: number;
           };
           plans: { name: string }[];
         };
@@ -106,7 +108,7 @@ export function fakeProject(
                 key: `body/card${i}/cta`,
                 parent: `body/card${i}`,
                 role: 'button',
-                box: { x: 64 + i * 300, y: 180, w: 200, h: 40 },
+                box: { x: 64 + i * 300, y: 180, w: theme.button ?? 200, h: 40 },
                 paint: { fill: rgb(theme.accent), radius: 20 },
               },
             ]),

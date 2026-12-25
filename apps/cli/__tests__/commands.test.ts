@@ -12,7 +12,7 @@ import {
   init,
 } from '../src/commands';
 import { replaceFiles } from '../src/project';
-import { pricingHost, pricingProject, VIEWPORT } from './_pricing';
+import { APP, pricingHost, pricingProject, VIEWPORT } from './_pricing';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -21,8 +21,8 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
 });
 
-async function linkedProject() {
-  const dir = await pricingProject();
+async function linkedProject(app = APP) {
+  const dir = await pricingProject(app);
   dirs.push(dir);
   await init(dir, pricingHost(dir), VIEWPORT);
   const code = join(dir, 'src/app.js');
@@ -134,8 +134,21 @@ it.each([
         '1 change of the code has no place in the design',
       ),
     ]);
+    // and it waits there for the card, or for a new link
+    const { exitCode, lines: left } = await checkProject(dir, pricingHost(dir));
+    expect(exitCode).toBe(1);
+    expect(left.join('\n')).toContain('CODE AHEAD — the design follows (1)');
   },
 );
+
+it('follow calls no layer deleted for a size inside a card', async () => {
+  const { dir, code, replaceIn } = await linkedProject(
+    APP.replace('radius: 14', 'radius: 14, button: 200'),
+  );
+  await replaceIn(code, 'button: 200', 'button: 180');
+  const { lines } = await followProject(dir, pricingHost(dir));
+  expect(lines.join('\n')).not.toContain('deleted');
+});
 
 describe('a change of the design that nothing compares', () => {
   async function hiddenCard() {

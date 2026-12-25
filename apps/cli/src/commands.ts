@@ -249,19 +249,28 @@ export async function followProject(
   await saveAgreement(dir, host, contract);
   const { values } = designState(followed, contract);
   const unplaced = report.violations.filter(
-    ({ node, attr, verdict }) =>
-      verdict === 'code-ahead' && values.get(node)?.[attr] === undefined,
-  ).length;
+    ({ node, attr, verdict, laidOut }) =>
+      verdict === 'code-ahead' &&
+      // a size the content gives is agreed on by the code alone
+      !laidOut &&
+      values.get(node)?.[attr] === undefined,
+  );
+  const gone = unplaced.filter(({ node }) => !values.has(node)).length;
+  const unstated = unplaced.length - gone;
   const lines = [
     moved
       ? `${DESIGN_PATH} now shows the code's changes`
-      : unplaced
+      : unplaced.length
         ? 'Nothing was written to the design.'
         : 'The design already shows the code.',
   ];
-  if (unplaced)
+  if (gone)
     lines.push(
-      `${unplaced} change${unplaced === 1 ? ' of the code has' : 's of the code have'} no place in the design: a layer was deleted, detached or shows another component.`,
+      `${gone} change${gone === 1 ? ' of the code has' : 's of the code have'} no place in the design: a layer was deleted, detached or shows another component.`,
+    );
+  if (unstated)
+    lines.push(
+      `${unstated} change${unstated === 1 ? ' of the code is a value' : 's of the code are values'} the design does not set, such as the size of a layer inside a component.`,
     );
   return { exitCode: 0, lines };
 }
