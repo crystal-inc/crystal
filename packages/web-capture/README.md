@@ -124,13 +124,13 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
 - A captured clip cuts what the browser cuts. `overflow` clips where it applies (not
   a plain inline, a table row, or a body whose overflow is the viewport's), also
   on a box that paints nothing itself, and only descendants whose containing-block
-  chain passes the box. An absolute box held outside a clip leaves it for the layer
-  of its containing block, or its stacking context if nearer; a fixed box already
-  paints there. If the stacking context is inside the clip, the box stays and the
-  clip goes when it would cut it. A frame clips both axes, so a one-axis clip
-  (`overflow-x: clip`) is kept only while the content stays inside the box on the
-  open axis; content past both axes gets a clip frame of its own, as long as the
-  content on the open axis. A picked element keeps the clip of its own box.
+  chain passes the box. A frame clips both axes and everything inside it, so a clip
+  changes only where it would cut something visible that CSS does not cut. A box it
+  does not apply to then hangs from further out, unless it would cover what CSS
+  paints above it. Otherwise the clip goes if it hides nothing else, or moves to a
+  frame inside its box that holds the rest. A clip on one axis (`overflow-x: clip`)
+  gets the same frame, as long as the content on the open axis. If neither keeps the
+  paint order, the clip stays. A picked element keeps the clip of its own box.
 - Generated `::before`/`::after` styles are read before materializing any spans
   or suppressing the source pseudos. Changing the DOM between those reads can
   change selectors such as `:has(span)` and forces repeated style flushes.
