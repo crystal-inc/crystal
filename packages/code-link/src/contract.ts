@@ -126,6 +126,37 @@ export function buildContract(
 }
 
 /**
+ * `kept`, whose constants also decide what the bindings left out of the
+ * contract (`dropped`) say: nothing else in the contract remembers it.
+ */
+export function withoutBindings(
+  kept: readonly Binding[],
+  dropped: readonly Binding[],
+): Binding[] {
+  const lost = new Map<string, string[]>();
+  for (const b of dropped)
+    lost.set(b.literal.id, [
+      ...(lost.get(b.literal.id) ?? []),
+      `${b.node}.${b.attr}`,
+    ]);
+  return kept.map((b) => {
+    const also = lost.get(b.literal.id);
+    return also
+      ? {
+          ...b,
+          literal: {
+            ...b.literal,
+            alsoDecides: [...(b.literal.alsoDecides ?? []), ...also].slice(
+              0,
+              MOST_ALSO_DECIDES,
+            ),
+          },
+        }
+      : b;
+  });
+}
+
+/**
  * The same contract over a copy of its design whose layers have other ids — a
  * variant of a page (`idOf`: original layer id → the copy's, `undefined` when
  * the copy has no such layer). Every reference moves with the layer; a layer
@@ -163,8 +194,11 @@ export function retargetContract(
     ...contract,
     nodes,
     assertions,
-    bindings: contract.bindings.flatMap((b) =>
-      moved(b.node) ? [{ ...b, node: moved(b.node)! }] : [],
+    bindings: withoutBindings(
+      contract.bindings.flatMap((b) =>
+        moved(b.node) ? [{ ...b, node: moved(b.node)! }] : [],
+      ),
+      contract.bindings.filter((b) => !moved(b.node)),
     ),
     unbound: contract.unbound.flatMap((u) =>
       moved(u.node) ? [{ ...u, node: moved(u.node)! }] : [],

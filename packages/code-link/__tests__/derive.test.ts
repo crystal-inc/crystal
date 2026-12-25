@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { check } from '../src/check';
+import { buildContract } from '../src/contract';
+import { derive } from '../src/derive';
+import type { Frame, PaintValue } from '../src/frame';
+import { nudgedSources, probe } from '../src/probe';
+import { applyEdits, planDesignToCode } from '../src/sync';
+
+const FILE = 'src/theme.ts';
+type View = (
+  theme: Record<string, any>,
+) => Array<{ w?: number; text?: string; [paint: string]: unknown }>;
+
+/** The boxes `view` draws from the theme the source exports, one under another. */
+async function program(source: string, view: View) {
+  const sources = new Map([[FILE, source]]);
+  const render = (texts: ReadonlyMap<string, string>): Frame => {
+    const theme = new Function(
+      texts.get(FILE)!.replace('export const theme =', 'return'),
+    )() as Record<string, unknown>;
+    return {
+      boundary: 'test',
+      viewport: { w: 800, h: 600 },
+      nodes: [
+        {
+          key: 'main',
+          parent: null,
+          role: 'main',
+          box: { x: 0, y: 0, w: 800, h: 600 },
+          paint: {},
+        },
+        ...view(theme).map(({ w = 300, text, ...paint }, i) => ({
+          key: `main/${i}`,
+          parent: 'main',
+          role: 'div',
+          box: { x: 7, y: 3 + i * 50 + i * i, w, h: 40 },
+          paint: paint as Record<string, PaintValue>,
+          ...(text === undefined ? {} : { text }),
+        })),
+      ],
+    };
+  };
+  const map = await probe(sources, {
+    baseline: async () => render(sources),
+    run: async (set) =>
+      render(new Map([...sources, ...nudgedSources(sources, set)])),
+  });
+  const derived = derive(map, sources);
+  const contract = buildContract(derived, 'test', { w: 800, h: 600 });
+  return {
+    derived,
+    bindings: derived.bindings.map((b) => `${b.attr} ← ${b.literal.raw}`),
+    /** the plan and the new source when the design gives box `i` other values */
+    plan(i: number, design: Record<string, string | number>) {
+      const [id] = Object.entries(contract.nodes).find(
+        ([, n]) => n.frameKey === `main/${i}`,
+      )!;
+      const values = new Map(
+        Object.entries(contract.assertions).map(([node, a]) => [
+          node,
+          node === id ? { ...a, ...design } : a,
+        ]),
+      );
+      const report = check(
+        contract,
+        {
+          values,
+          tokens: new Map(contract.tokens.map((t) => [t.path, t.value])),
+        },
+        render(sources),
+        sources,
+      );
+      const plan = planDesignToCode(contract, report, sources);
+      return { ...plan, after: applyEdits(sources, plan.edits).get(FILE) };
+    },
+  };
+}
+
+describe('bindings', () => {
+  it('leaves a computed width without a constant, and writes none for it', async () => {
+    // a button: its text, a padding on both sides, a gap and an icon
+    const p = await program(
+      `export const theme = { gap: 8, padding: 20, icon: 16 };`,
+      (t) => [{ w: 74 + t.icon + t.gap + 2 * t.padding, fill: '#eeeeee' }],
+    );
+    expect(p.bindings).toEqual([]);
+    const { edits, agent } = p.plan(0, { w: 290 });
+    expect(edits).toEqual([]);
+    expect(agent).toMatchObject([{ attr: 'w', to: 290 }]);
+  });
+
+  it('leaves a width that one constant moves only in part without a constant', async () => {
+    const p = await program(`export const theme = { gap: 8 };`, (t) => [
+      { w: 130 + t.gap, fill: '#eeeeee' },
+    ]);
+    expect(p.bindings).toEqual([]);
+  });
+
+  it('solves a size that is a multiple of its constant', async () => {
+    const p = await program(
+      `export const theme = { title: 2 }; // rem`,
+      (t) => [{ text: 'Pricing', fontSize: t.title * 16 }],
+    );
+    expect(p.bindings).toEqual(['fontSize ← 2']);
+    expect(p.plan(0, { fontSize: 24 }).after).toContain('title: 1.5 }');
+    expect(p.plan(0, { fontSize: NaN }).edits).toEqual([]);
+  });
+
+  it('binds a colour with its alpha, and not one that differs only in alpha', async () => {
+    const p = await program(
+      `export const theme = { veil: '#11223380', ink: '#112233' };`,
+      (t) => [{ fill: t.veil }, { fill: t.ink }],
+    );
+    expect(p.bindings).toEqual(['fill ← #11223380', 'fill ← #112233']);
+    expect(p.derived.tokens.map((t) => `${t.path} ${t.value}`)).toEqual([
+      'color.veil #11223380',
+      'color.ink #112233',
+    ]);
+    expect(p.plan(0, { fill: '#44556680' }).after).toContain(
+      `{ veil: '#44556680', ink: '#112233' }`,
+    );
+  });
+
+  it('names every constant after itself, also when two hold the same value', async () => {
+    const p = await program(
+      `export const theme = { card: 14, chip: 14, inner: { chip: 9 } };`,
+      (t) => [
+        { fill: '#eeeeee', radius: t.card },
+        { fill: '#eeeeee', radius: t.chip },
+        { fill: '#eeeeee', radius: t.inner.chip },
+      ],
+    );
+    expect(p.derived.tokens.map((t) => `${t.path} ${t.value}`)).toEqual([
+      'size.card 14px',
+      'size.chip 14px',
+      'size.chip-2 9px',
+    ]);
+    expect(p.plan(1, { radius: 20 }).after).toContain('card: 14, chip: 20,');
+  });
+
+  it('knows what a constant decides beyond its bindings', async () => {
+    const p = await program(
+      `export const theme = { accent: '#112233', plain: '#445566' };`,
+      (t) => [
+        { fill: t.accent },
+        { fill: `${t.accent}80` },
+        { fill: t.plain, stroke: '#000000' },
+      ],
+    );
+    const shared = p.plan(0, { fill: '#778899' });
+    expect(shared.edits).toEqual([]);
+    expect(shared.agent[0]?.why).toContain('main/1|fill');
+    expect(p.plan(2, { fill: '#778899' }).after).toContain(`plain: '#778899'`);
+  });
+});

@@ -9,7 +9,8 @@
 // design — the designer's own ids and token names — is bound to the literals
 // that now decide it: the contract starts agreed.
 
-import type { Contract } from './contract';
+import { cssHex } from './color';
+import { withoutBindings, type Contract } from './contract';
 import type { Binding, Derivation } from './derive';
 import type { DesignLayer, DesignTree } from './designTree';
 import type { Frame, FrameNode } from './frame';
@@ -32,17 +33,7 @@ export interface Match {
 
 type Box = { x: number; y: number; w: number; h: number };
 
-const hex = (v: unknown): string | undefined => {
-  if (typeof v !== 'string') return undefined;
-  if (v.startsWith('#')) return v.toLowerCase().slice(0, 7);
-  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(v);
-  return m
-    ? '#' +
-        [m[1], m[2], m[3]]
-          .map((x) => Number(x).toString(16).padStart(2, '0'))
-          .join('')
-    : undefined;
-};
+const hex = (v: unknown): string | undefined => cssHex(v) ?? undefined;
 
 const iou = (a: Box, b: Box) => {
   const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
@@ -231,25 +222,29 @@ export function bindDesign(
     const n = m.byLayer.get(l.id);
     if (n) layersByKey.set(n.key, [...(layersByKey.get(n.key) ?? []), l]);
   }
-  const bindings: Binding[] = [];
+  const held: Binding[] = [];
+  const dropped: Binding[] = [];
   for (const b of derived.bindings) {
     const d = derivedNodes.get(b.node);
-    if (!d) continue;
-    const candidates = layersByKey.get(d.frameKey) ?? [];
+    const candidates = (d && layersByKey.get(d.frameKey)) ?? [];
     const layer =
-      candidates.find((l) => (d.tag === 'Text') === (l.text !== undefined)) ??
+      candidates.find((l) => (d?.tag === 'Text') === (l.text !== undefined)) ??
       (b.attr === 'text' ? undefined : candidates[0]);
     if (layer)
-      bindings.push({
+      held.push({
         node: layer.id,
         attr: b.attr,
         literal: b.literal,
         relation: b.relation,
       });
+    else dropped.push(b);
   }
+  const bindings = withoutBindings(held, dropped);
   // the designer's token names, bound to the constants that now decide them
   const tokens: Contract['tokens'] = [];
   for (const [path, t] of tree.tokens) {
+    // an expression is not a constant: following the code would replace it
+    if (!t.plain) continue;
     const user = tree.layers.find((l) =>
       Object.values(l.tokens).includes(path),
     );
@@ -296,12 +291,12 @@ export function bindDesign(
     assertions[l.id] = a;
   }
   return {
-    sources: derived.sources,
     version: 1,
     boundary: frame.boundary,
     viewport,
     nodes,
     bindings,
+    sources: derived.sources,
     tokens,
     components: [],
     assertions,

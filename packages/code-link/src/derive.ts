@@ -53,6 +53,9 @@ export interface LiteralRef {
   alsoDecides?: string[];
 }
 
+/** How many names `alsoDecides` holds. */
+export const MOST_ALSO_DECIDES = 3;
+
 export interface DesignNode {
   id: string;
   name: string;
@@ -102,11 +105,11 @@ export interface Derivation {
   bindings: Binding[];
   /** design attributes with no literal behind them (computed by layout, inherited, …) */
   unbound: Array<{ node: string; attr: string }>;
+  /** the texts the literal references were taken from */
+  sources: AgreedSources;
 }
 
 const CSS_PROPERTIES = new Set(
-  /** the texts the literal references were taken from */
-  sources: AgreedSources;
   (
     'background color border borderRadius border-radius padding margin marginTop margin-top width height minHeight min-height gap ' +
     'fontSize font-size fontWeight font-weight fontFamily font-family display flexDirection flex-direction boxSizing box-sizing ' +
@@ -131,6 +134,10 @@ function ref(l: Literal): LiteralRef {
   };
 }
 
+/** What its line says before a literal; nothing when the line is cut before it. */
+const textBefore = (l: Literal): string =>
+  l.contextAt < l.context.length ? l.context.slice(0, l.contextAt) : '';
+
 /**
  * The name the code gives this constant, if it gives one — the thing a
  * designer would call a token. Three spellings cover the C family and CSS:
@@ -141,7 +148,7 @@ function ref(l: Literal): LiteralRef {
  * not a constant, and is not a token.
  */
 export function constantName(l: Literal): string | null {
-  const before = l.context.slice(0, Math.max(0, l.context.indexOf(l.raw)));
+  const before = textBefore(l);
   // the declared value itself, or a call around it — not a member of an
   // object or array literal (`const style = { fontSize: 18 }` names `style`, not 18)
   const decl =
@@ -161,22 +168,8 @@ export function constantName(l: Literal): string | null {
 
 /** The field or argument a literal is written into (`name: 'Starter'` → name). */
 export function fieldName(l: Literal): string | null {
-  const before = l.context.slice(0, Math.max(0, l.context.indexOf(l.raw)));
+  const before = textBefore(l);
   return /([A-Za-z_$][\w$]*)\s*[:=]\s*['"`]?\s*$/.exec(before)?.[1] ?? null;
-}
-
-function rgbToHex(css: string): string | null {
-  if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(css)) return css.toLowerCase();
-  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(css);
-  if (!m) return null;
-  const h = (n: string) => Number(n).toString(16).padStart(2, '0');
-  const a =
-    m[4] !== undefined && Number(m[4]) < 1
-      ? Math.round(Number(m[4]) * 255)
-          .toString(16)
-          .padStart(2, '0')
-      : '';
-  return `#${h(m[1] ?? '0')}${h(m[2] ?? '0')}${h(m[3] ?? '0')}${a}`;
 }
 
 /**
@@ -299,8 +292,7 @@ export function derive(
     }
     const id = idFor(cur);
     const attrs: Record<string, PaintValue> = {};
-    const fillHex =
-      typeof cur.paint.fill === 'string' ? rgbToHex(cur.paint.fill) : null;
+    const fillHex = cssHex(cur.paint.fill);
     if (fillHex) attrs.fill = fillHex;
     if (typeof cur.paint.radius === 'number') attrs.radius = cur.paint.radius;
     const node: DesignNode = {
@@ -322,8 +314,7 @@ export function derive(
           weight: Number(cur.paint.fontWeight),
         }
       : undefined;
-    const textColor =
-      typeof cur.paint.color === 'string' ? rgbToHex(cur.paint.color) : null;
+    const textColor = cssHex(cur.paint.color);
     if (node.tag === 'Text') {
       node.text = cur.text;
       node.textStyle = textStyle;
@@ -405,14 +396,8 @@ export function derive(
     const cands = sources.get(obs) ?? [];
     // exact value match wins: the literal IS this property
     for (const { lit } of cands) {
-      if (
-        lit.kind === 'color' &&
-        typeof value === 'string' &&
-        value.startsWith('#')
-      ) {
-        if (colorHex(lit.value as number) === value.slice(0, 7).toLowerCase())
-          return { lit, relation: { kind: 'equals' } };
-      }
+      if (lit.kind === 'color' && colorHex(lit) === value)
+        return { lit, relation: { kind: 'equals' } };
       if (lit.kind === 'string' && lit.value === value)
         return { lit, relation: { kind: 'equals' } };
       if (lit.kind === 'number' && lit.value === value) {
@@ -426,34 +411,24 @@ export function derive(
         }
       }
     }
-    // otherwise the single literal with a unit linear effect and the fewest side effects
-    const numeric = cands
-      .filter(
-        ({ lit, effect }) =>
-          lit.kind === 'number' &&
-          typeof effect.before === 'number' &&
-          typeof effect.after === 'number',
-      )
-      .map(({ lit, effect }) => {
-        const c =
-          ((effect.after as number) - (effect.before as number)) /
-          literalDelta(lit);
-        const blast = (map.roles.get(lit.id) as { effects: Effect[] }).effects
-          .length;
-        return { lit, c, blast, before: effect.before as number };
-      })
-      .filter((x) => Math.abs(x.c - Math.round(x.c)) < 1e-6 && x.c !== 0)
-      .sort((a, b) => Math.abs(a.c) - Math.abs(b.c) || a.blast - b.blast);
-    const n = numeric[0];
-    if (!n) return null;
-    return {
-      lit: n.lit,
-      relation: {
-        kind: 'linear',
-        coefficient: n.c,
-        offset: n.before - n.c * (n.lit.value as number),
-      },
-    };
+    // otherwise the only number that moves it, when it is a multiple of that
+    // number (`1rem` drawn as 16). A property several numbers move, or one with
+    // a part no number explains (a width made of its text, two paddings and a
+    // gap), is computed: no single constant can be solved for it
+    const [moved, ...others] = cands.filter(({ lit }) => lit.kind === 'number');
+    if (!moved || others.length > 0) return null;
+    const { lit, effect } = moved;
+    if (typeof effect.before !== 'number' || typeof effect.after !== 'number')
+      return null;
+    const coefficient = (effect.after - effect.before) / literalDelta(lit);
+    const offset = effect.before - coefficient * (lit.value as number);
+    if (
+      coefficient === 0 ||
+      Math.abs(coefficient - Math.round(coefficient)) >= 1e-6 ||
+      Math.abs(offset) >= 1e-6
+    )
+      return null;
+    return { lit, relation: { kind: 'linear', coefficient, offset } };
   };
 
   visit(root, (d) => {
@@ -696,14 +671,18 @@ export function derive(
         : b.attr === 'fontWeight'
           ? 'fontWeight'
           : 'dimension';
-    const path = `${kind === 'color' ? 'color' : kind === 'fontWeight' ? 'weight' : 'size'}.${name.replace(/^--/, '')}`;
+    const plain = `${kind === 'color' ? 'color' : kind === 'fontWeight' ? 'weight' : 'size'}.${name.replace(/^--/, '')}`;
+    // two constants of one name (in two files) are two tokens
+    let path = plain;
+    for (let n = 2; tokens.some((t) => t.path === path); n++)
+      path = `${plain}-${n}`;
     tokenByLiteral.set(lit.id, path);
     tokens.push({
       path,
       type: kind,
       value:
         lit.kind === 'color'
-          ? colorHex(lit.value as number)
+          ? colorHex(lit)
           : kind === 'fontWeight'
             ? String(lit.value)
             : `${lit.value}px`,
@@ -715,13 +694,44 @@ export function derive(
     if (t && b.relation.kind === 'equals') b.token = t;
   }
 
+  // what a bound literal decides beyond its bindings. Boxes are left out: they
+  // follow from every value laid out in them
+  const bound = new Map<string, Set<string>>();
+  const drawnBy = new Map<string, DesignNode>();
+  visit(root, (d) => drawnBy.set(d.id, d));
+  for (const b of bindings) {
+    const obs = obsFor(drawnBy.get(b.node)!, b.attr);
+    bound.set(
+      b.literal.id,
+      (bound.get(b.literal.id) ?? new Set()).add(obs ?? ''),
+    );
+  }
+  const alsoDecides = (id: string): string[] => {
+    const role = map.roles.get(id);
+    return role?.kind === 'visual'
+      ? role.effects
+          .map((e) => e.obs)
+          .filter(
+            (obs) =>
+              !/\|(?:x|y|w|h|lineHeight)$/.test(obs) &&
+              !bound.get(id)?.has(obs),
+          )
+          .slice(0, MOST_ALSO_DECIDES)
+      : [];
+  };
+
   // every reference knows its place on its line, so editing a neighbour on the
   // same line (a theme written on one line) does not lose it
   const index = new LiteralIndex(texts);
   const placed = (r: LiteralRef): LiteralRef => {
     const lit = litById.get(r.id);
     const ordinal = lit && texts.has(lit.file) ? index.ordinal(lit) : -1;
-    return ordinal >= 0 ? { ...r, ordinal } : r;
+    const also = alsoDecides(r.id);
+    return {
+      ...r,
+      ...(ordinal >= 0 ? { ordinal } : {}),
+      ...(also.length > 0 ? { alsoDecides: also } : {}),
+    };
   };
   return {
     root,
@@ -729,6 +739,10 @@ export function derive(
     tokens: tokens.map((t) => ({ ...t, literal: placed(t.literal) })),
     bindings: bindings.map((b) => ({ ...b, literal: placed(b.literal) })),
     unbound,
+    sources: agreedSources(
+      bindings.map((b) => b.literal.file),
+      texts,
+    ),
   };
 }
 
@@ -739,10 +753,6 @@ function componentSourceName(
 ): string | null {
   const files = [...new Set(lits.map((l) => l.file))];
   for (const f of files) {
-    sources: agreedSources(
-      bindings.map((b) => b.literal.file),
-      texts,
-    ),
     const base = f
       .split('/')
       .pop()!
@@ -812,6 +822,6 @@ export function withIdPrefix(der: Derivation, prefix: string): Derivation {
     tokens: der.tokens,
     bindings: der.bindings.map((b) => ({ ...b, node: rename(b.node) })),
     unbound: der.unbound.map((u) => ({ ...u, node: rename(u.node) })),
+    sources: der.sources,
   };
 }
-    sources: der.sources,

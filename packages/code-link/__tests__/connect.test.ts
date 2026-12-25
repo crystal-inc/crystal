@@ -64,6 +64,26 @@ describe('connect project (design first)', () => {
     expect(bound.every((l) => l.radius === 20)).toBe(true);
   });
 
+  it('knows what a constant decides on a layer the design does not have', async () => {
+    const { map, derived, text } = await designFirst();
+    const tree = designTree(text);
+    // the second button and its label are not in the design
+    const at = tree.layers.map((l) => l.fill).lastIndexOf('#5b3df5');
+    expect(tree.layers[at + 1]?.text).toBe('Choose plan');
+    const contract = bindDesign(
+      {
+        ...tree,
+        layers: tree.layers.filter((_, i) => i !== at && i !== at + 1),
+      },
+      derived,
+      render(SOURCES),
+      map.baseline.viewport,
+      null,
+    );
+    const bound = contract.bindings.find((b) => b.literal.raw === '#5b3df5');
+    expect(bound?.literal.alsoDecides).toHaveLength(1);
+  });
+
   it('reports what the program does not show yet, and asks for exactly that', async () => {
     const { text } = await designFirst();
     const wanted = designTree(withToken(text, 'color.accent', '#e8590c'));
