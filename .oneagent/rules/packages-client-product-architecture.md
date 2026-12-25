@@ -143,6 +143,7 @@ interface ClientHost {
   sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
+  codeOpen?: CodeOpenHost; // macOS-only, a separate local service that opens a code project as a file
   /** Page capture, and `createSession` where the shell can show a live page. */
   browser?: BrowserHost;
 }

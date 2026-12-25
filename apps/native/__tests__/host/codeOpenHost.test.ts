@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CodeOpenError,
-  codeOpenAvailable,
-  openCodeProject,
+  codeOpenHost,
   parseSummary,
-} from '@/features/code-open/codeOpenService';
+} from '../../src/host/codeOpenHost';
 
 const summary = {
   name: 'shop',
@@ -16,6 +15,8 @@ const summary = {
   layers: 4200,
   seconds: 31,
 };
+
+const status = { busy: false, step: '', project: null, seconds: 0 };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,7 +45,7 @@ describe('code project service client', () => {
       'fetch',
       vi.fn(async () => Response.json({ cancelled: true })),
     );
-    expect(await openCodeProject()).toBeNull();
+    expect(await codeOpenHost.open()).toBeNull();
   });
 
   it('shows the service’s own reason when a project cannot be opened', async () => {
@@ -57,7 +58,7 @@ describe('code project service client', () => {
         ),
       ),
     );
-    await expect(openCodeProject()).rejects.toMatchObject({
+    await expect(codeOpenHost.open()).rejects.toMatchObject({
       userMessage: "The project's packages are not installed.",
     });
   });
@@ -69,8 +70,8 @@ describe('code project service client', () => {
         throw new TypeError('Load failed');
       }),
     );
-    await expect(openCodeProject()).rejects.toBeInstanceOf(CodeOpenError);
-    expect(await codeOpenAvailable()).toBe(false);
+    await expect(codeOpenHost.open()).rejects.toBeInstanceOf(CodeOpenError);
+    expect(await codeOpenHost.status()).toBeNull();
   });
 
   it('returns the document as a .crystal file named after the project', async () => {
@@ -86,9 +87,23 @@ describe('code project service client', () => {
           }),
       ),
     );
-    const opened = await openCodeProject();
+    const opened = await codeOpenHost.open();
     expect(opened?.file.name).toBe('shop.crystal');
     expect(opened?.file.size).toBe(4);
     expect(opened?.summary.screens).toBe(12);
+  });
+
+  it.each([
+    ['its own status', status, status],
+    ['another service’s answer', { status: 'ok' }, null],
+    ['a page', null, null],
+  ])('takes %s on the port for what it is', async (_, answer, expected) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        answer ? Response.json(answer) : new Response('<!doctype html>'),
+      ),
+    );
+    expect(await codeOpenHost.status()).toEqual(expected);
   });
 });

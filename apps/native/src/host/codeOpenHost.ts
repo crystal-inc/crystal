@@ -1,39 +1,14 @@
+import type {
+  CodeOpenHost,
+  CodeOpenStatus,
+  CodeOpenSummary,
+} from '@repo/product/platform';
+
 /**
- * The local service that opens a code project: the app
- * asks it for a project, it shows the system's folder dialog, reads and runs the project's code
- * without the project's own server, and answers with the screens as a `.crystal` file.
- *
- * FIRST INTEGRATION: the service is a separate local process on a fixed loopback port. The app
- * offers the action only while that process answers.
+ * FIRST INTEGRATION: the service that opens a code project is a separate local process on a fixed
+ * loopback port. The app offers the action only while that process answers.
  */
 const SERVICE = 'http://localhost:4590';
-
-export interface CodeOpenSummary {
-  readonly name: string;
-  readonly technology: string;
-  /** Screens in the returned document. */
-  readonly screens: number;
-  /** Screens the project declares. */
-  readonly found: number;
-  /** Screens whose own component drew. */
-  readonly opened: number;
-  /** Opened screens left out of this document because it would be too large. */
-  readonly left: number;
-  readonly layers: number;
-  readonly seconds: number;
-}
-
-export interface CodeOpenStatus {
-  readonly busy: boolean;
-  readonly step: string;
-  readonly project: string | null;
-  readonly seconds: number;
-}
-
-export interface OpenedCodeProject {
-  readonly file: File;
-  readonly summary: CodeOpenSummary;
-}
 
 export class CodeOpenError extends Error {
   /** Shown to the person as written. */
@@ -45,20 +20,8 @@ export class CodeOpenError extends Error {
   }
 }
 
-/**
- * Whether the service itself answers. Any program may hold the port, so an answer counts only when
- * it is this service's own status.
- */
-export async function codeOpenAvailable(
-  signal?: AbortSignal,
-): Promise<boolean> {
-  return (await codeOpenStatus(signal)) !== null;
-}
-
-/** What the service is doing; `null` when it does not answer, or something else does. */
-export async function codeOpenStatus(
-  signal?: AbortSignal,
-): Promise<CodeOpenStatus | null> {
+/** Any program may hold the port, so an answer counts only when it is this service's own status. */
+async function status(signal?: AbortSignal): Promise<CodeOpenStatus | null> {
   try {
     const response = await fetch(`${SERVICE}/status`, { signal });
     const answer: unknown = response.ok ? await response.json() : null;
@@ -79,10 +42,7 @@ function isStatus(value: unknown): value is CodeOpenStatus {
   );
 }
 
-/** `null` when the person closed the folder dialog. */
-export async function openCodeProject(
-  signal?: AbortSignal,
-): Promise<OpenedCodeProject | null> {
+const open: CodeOpenHost['open'] = async (signal) => {
   let response: Response;
   try {
     response = await fetch(`${SERVICE}/open`, {
@@ -115,7 +75,9 @@ export async function openCodeProject(
     }),
     summary,
   };
-}
+};
+
+export const codeOpenHost: CodeOpenHost = { status, open };
 
 export function parseSummary(header: string | null): CodeOpenSummary {
   let value: Partial<CodeOpenSummary> = {};

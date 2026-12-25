@@ -1,16 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { getClientHost } from '@/platform';
-import { codeOpenAvailable } from '../codeOpenService';
 
-/**
- * Whether the local code project service can be used here. Only a platform that works with code
- * projects on this device asks; elsewhere the port belongs to the visitor's own machine.
- */
+/** Whether this device has the service that opens code projects, and it runs. */
 export function useCodeOpenAvailable(): boolean {
+  const service = getClientHost().codeOpen;
   const { data } = useQuery({
     queryKey: ['code-open', 'available'],
-    queryFn: ({ signal }) => codeOpenAvailable(signal),
-    enabled: !!getClientHost().localAi?.codeProject,
+    queryFn: async ({ signal }) => !!(await service?.status(signal)),
+    enabled: !!service,
     retry: false,
     refetchOnWindowFocus: false,
   });
