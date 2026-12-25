@@ -8,7 +8,6 @@ import type { ReactNode } from 'react';
 import { CommentLayer } from '@/features/comments/ui/CommentLayer';
 import { PrototypeConnectionLayer } from '../../prototype/PrototypeConnectionLayer';
 import { PrototypeHotspotLayer } from '../../prototype/PrototypeHotspotLayer';
-import { PrototypeModeChip } from '../canvas/PrototypeModeChip';
 
 /** Full canvas experience: root + image placer + canvas context menu. */
 export function EditorCanvas({ children }: { children?: ReactNode }) {
@@ -22,7 +21,6 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
           <ImportSkeletonOverlay />
           <PrototypeConnectionLayer />
           <PrototypeHotspotLayer />
-          <PrototypeModeChip />
           <CommentLayer />
           {children}
         </EditorCanvasRoot>

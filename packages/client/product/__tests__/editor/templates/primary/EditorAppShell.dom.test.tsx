@@ -1,5 +1,6 @@
 import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -11,6 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEditorChromeStore } from '@/features/editor/core/stores/editorChrome';
+import { usePropertiesPanelModeStore } from '@/features/editor/core/stores/propertiesPanelMode';
 import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import {
@@ -250,6 +252,17 @@ describe('primary editor AppShell composition', () => {
     expect(column?.classList.contains('pointer-events-none')).toBe(true);
     expect(column?.classList.contains('pointer-events-auto')).toBe(false);
     expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
+  });
+
+  it('says Prototype mode is on above the toolbar, clear of the cards over the canvas', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+    act(() => usePropertiesPanelModeStore.setState({ mode: 'prototype' }));
+    try {
+      const chip = screen.getByRole('group', { name: 'Prototype mode' });
+      expect(chip.nextElementSibling).toBe(screen.getByText('Editor toolbar'));
+    } finally {
+      act(() => usePropertiesPanelModeStore.setState({ mode: 'design' }));
+    }
   });
 
   it('returns a failed workspace load to the dashboard', async () => {
