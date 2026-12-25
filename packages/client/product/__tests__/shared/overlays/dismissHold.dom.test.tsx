@@ -3,10 +3,11 @@
  * answered, and lets go when it is answered or when its asker goes away, so
  * the overlay can never be left unclosable.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -91,5 +92,17 @@ describe('a confirmation holding its overlay', () => {
     expect(screen.getByRole('status', { name: 'Held', hidden: true })).toBe(
       status,
     );
+  });
+
+  it('answers no at once to a question asked after its asker went away', async () => {
+    const hold = vi.fn(() => () => {});
+    const { result, unmount } = renderHook(() =>
+      useConfirmDialog({ hold: { hold } }),
+    );
+    unmount();
+    const answered = vi.fn();
+    void result.current.confirm({ message: 'Really?' }).then(answered);
+    await waitFor(() => expect(answered).toHaveBeenCalledWith(false));
+    expect(hold).not.toHaveBeenCalled();
   });
 });

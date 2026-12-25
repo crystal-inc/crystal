@@ -104,6 +104,10 @@ export function useOpenSourceProject() {
         if (!active()) return;
         if (!design.pages.length) {
           update(key, { phase: 'linked', step: null });
+          // also when the panel that asks was closed before the question came
+          notify(`The screens of ${target.name} were not refreshed.`, {
+            severity: 'info',
+          });
           return;
         }
         update(key, { phase: 'linked', step: null, design });
