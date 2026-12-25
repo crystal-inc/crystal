@@ -45,7 +45,7 @@ index a3b0f4bff8be492c895e229ac2f2379fb0887b07..8104b8b715dcd4019d0392f512ed3831
  //# sourceMappingURL=updates.d.ts.map
 \ No newline at end of file
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index a29f8ef1834d884d6650fde67c5541643f8a9d55..52ddc7619838ced9e32a0407ebfa4cc46486c629 100644
+index a29f8ef1834d884d6650fde67c5541643f8a9d55..d7f64b48a0f47a6045623ac2771c6e733b6c6c23 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -309,16 +309,58 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..52ddc7619838ced9e32a0407ebfa4cc4
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3246,22 +3385,51 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+@@ -3241,27 +3380,66 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+   }
+ };
+ 
++/**
++ * Merge the structs of each span [first, last] into their left neighbours, then
++ * on leftwards, in one compacting pass: what `tryToMergeWithLefts` does for one
++ * struct at a time, without splicing the store once per merge.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {Array<[number, number]>} spans inclusive index ranges sorted by start, each starting at 1 or later
++ */
++const mergeStructSpans = (structs, spans) => {
++  if (spans.length === 0) return
++  const canMerge = (left, right) => left.deleted === right.deleted && left.constructor === right.constructor && left.mergeWith(right);
++  const absorbed = (left, right) => {
++    if (right instanceof Item && right.parentSub !== null && /** @type {AbstractType<any>} */ (right.parent)._map.get(right.parentSub) === right) {
++      /** @type {AbstractType<any>} */ (right.parent)._map.set(right.parentSub, /** @type {Item} */ (left));
++    }
++  };
++  let w = spans[0][0] - 1;
++  let r = spans[0][0];
++  for (let si = 0; si < spans.length; si++) {
++    const [first, last] = spans[si];
++    // what lies between spans is kept as it is
++    for (; r < first; r++) structs[++w] = structs[r];
++    for (r = math.max(r, first); r <= last; r++) {
++      const right = structs[r];
++      if (!canMerge(structs[w], right)) {
++        structs[++w] = right;
++        continue
++      }
++      absorbed(structs[w], right);
++      while (w > 0 && canMerge(structs[w - 1], structs[w])) {
++        absorbed(structs[w - 1], structs[w]);
++        w--;
++      }
++    }
++  }
++  const removed = r - 1 - w;
++  if (removed > 0) structs.splice(w + 1, removed);
++};
++
+ /**
+  * @param {DeleteSet} ds
   * @param {StructStore} store
   */
  const tryMergeDeleteSet = (ds, store) => {
 -  // try to merge deleted / gc'd items
 -  // merge from right to left for better efficiency and so we don't miss any merge targets
-+  // Merge deleted / gc'd items in one compacting pass per client: the same
-+  // candidates as merging each range right to left (a struct inside a range,
-+  // or the one right after it, into its left neighbour, then on leftwards),
-+  // without splicing the store once per merge.
++  // Merge deleted / gc'd items: each struct inside a deleted range, and the one
++  // right after it.
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
 -    for (let di = deleteItems.length - 1; di >= 0; di--) {
@@ -334,45 +376,33 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..52ddc7619838ced9e32a0407ebfa4cc4
 -        struct = structs[si]
 -      ) {
 -        si -= 1 + tryToMergeWithLefts(structs, si);
+-      }
+-    }
 +      let first = findIndexSS(structs, deleteItem.clock);
 +      if (structs[first].id.clock < deleteItem.clock) first++;
 +      const last = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
 +      first = math.max(first, 1);
 +      if (first <= last) spans.push([first, last]);
 +    }
-+    if (spans.length === 0) return
 +    spans.sort((a, b) => a[0] - b[0]);
-+    const canMerge = (left, right) => left.deleted === right.deleted && left.constructor === right.constructor && left.mergeWith(right);
-+    const absorbed = (left, right) => {
-+      if (right instanceof Item && right.parentSub !== null && /** @type {AbstractType<any>} */ (right.parent)._map.get(right.parentSub) === right) {
-+        /** @type {AbstractType<any>} */ (right.parent)._map.set(right.parentSub, /** @type {Item} */ (left));
-+      }
-+    };
-+    let w = spans[0][0] - 1;
-+    let r = spans[0][0];
-+    for (let si = 0; si < spans.length; si++) {
-+      const [first, last] = spans[si];
-+      // what lies between spans is kept as it is
-+      for (; r < first; r++) structs[++w] = structs[r];
-+      for (r = math.max(r, first); r <= last; r++) {
-+        const right = structs[r];
-+        if (!canMerge(structs[w], right)) {
-+          structs[++w] = right;
-+          continue
-+        }
-+        absorbed(structs[w], right);
-+        while (w > 0 && canMerge(structs[w - 1], structs[w])) {
-+          absorbed(structs[w - 1], structs[w]);
-+          w--;
-+        }
-       }
-     }
-+    const removed = r - 1 - w;
-+    if (removed > 0) structs.splice(w + 1, removed);
++    mergeStructSpans(structs, spans);
    });
  };
  
-@@ -4322,6 +4490,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -3356,11 +3534,8 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         const beforeClock = transaction.beforeState.get(client) || 0;
+         if (beforeClock !== clock) {
+           const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
+-          // we iterate from right to left so we can safely remove entries
+           const firstChangePos = math__namespace.max(findIndexSS(structs, beforeClock), 1);
+-          for (let i = structs.length - 1; i >= firstChangePos;) {
+-            i -= 1 + tryToMergeWithLefts(structs, i);
+-          }
++          if (firstChangePos < structs.length) mergeStructSpans(structs, [[firstChangePos, structs.length - 1]]);
+         }
+       });
+       // try to merge mergeStructs
+@@ -4322,6 +4497,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
  
@@ -461,7 +491,7 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..52ddc7619838ced9e32a0407ebfa4cc4
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9282,9 +9532,11 @@ class ContentAny {
+@@ -9282,9 +9539,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -475,7 +505,7 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..52ddc7619838ced9e32a0407ebfa4cc4
    }
    return new ContentAny(cs)
  };
-@@ -10396,6 +10648,8 @@ exports.decodeStateVector = decodeStateVector;
+@@ -10396,6 +10655,8 @@ exports.decodeStateVector = decodeStateVector;
  exports.decodeUpdate = decodeUpdate;
  exports.decodeUpdateV2 = decodeUpdateV2;
  exports.diffUpdate = diffUpdate;
@@ -484,14 +514,14 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..52ddc7619838ced9e32a0407ebfa4cc4
  exports.diffUpdateV2 = diffUpdateV2;
  exports.emptySnapshot = emptySnapshot;
  exports.encodeRelativePosition = encodeRelativePosition;
-@@ -10438,4 +10692,4 @@ exports.tryGc = tryGc;
+@@ -10438,4 +10699,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index bd77560daff905e0c1785080a1b2ca4c52425e2b..5c5a052a454ddf0d8093a0723bdcc2da5f3c7eb0 100644
+index bd77560daff905e0c1785080a1b2ca4c52425e2b..c5e9b7918cd18e9764cb94925e576b372f3a9d8a 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -752,16 +782,58 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..5c5a052a454ddf0d8093a0723bdcc2da
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3209,22 +3348,51 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+@@ -3204,27 +3343,66 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+   }
+ };
+ 
++/**
++ * Merge the structs of each span [first, last] into their left neighbours, then
++ * on leftwards, in one compacting pass: what `tryToMergeWithLefts` does for one
++ * struct at a time, without splicing the store once per merge.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {Array<[number, number]>} spans inclusive index ranges sorted by start, each starting at 1 or later
++ */
++const mergeStructSpans = (structs, spans) => {
++  if (spans.length === 0) return
++  const canMerge = (left, right) => left.deleted === right.deleted && left.constructor === right.constructor && left.mergeWith(right);
++  const absorbed = (left, right) => {
++    if (right instanceof Item && right.parentSub !== null && /** @type {AbstractType<any>} */ (right.parent)._map.get(right.parentSub) === right) {
++      /** @type {AbstractType<any>} */ (right.parent)._map.set(right.parentSub, /** @type {Item} */ (left));
++    }
++  };
++  let w = spans[0][0] - 1;
++  let r = spans[0][0];
++  for (let si = 0; si < spans.length; si++) {
++    const [first, last] = spans[si];
++    // what lies between spans is kept as it is
++    for (; r < first; r++) structs[++w] = structs[r];
++    for (r = math.max(r, first); r <= last; r++) {
++      const right = structs[r];
++      if (!canMerge(structs[w], right)) {
++        structs[++w] = right;
++        continue
++      }
++      absorbed(structs[w], right);
++      while (w > 0 && canMerge(structs[w - 1], structs[w])) {
++        absorbed(structs[w - 1], structs[w]);
++        w--;
++      }
++    }
++  }
++  const removed = r - 1 - w;
++  if (removed > 0) structs.splice(w + 1, removed);
++};
++
+ /**
+  * @param {DeleteSet} ds
   * @param {StructStore} store
   */
  const tryMergeDeleteSet = (ds, store) => {
 -  // try to merge deleted / gc'd items
 -  // merge from right to left for better efficiency and so we don't miss any merge targets
-+  // Merge deleted / gc'd items in one compacting pass per client: the same
-+  // candidates as merging each range right to left (a struct inside a range,
-+  // or the one right after it, into its left neighbour, then on leftwards),
-+  // without splicing the store once per merge.
++  // Merge deleted / gc'd items: each struct inside a deleted range, and the one
++  // right after it.
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
 -    for (let di = deleteItems.length - 1; di >= 0; di--) {
@@ -777,45 +849,33 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..5c5a052a454ddf0d8093a0723bdcc2da
 -        struct = structs[si]
 -      ) {
 -        si -= 1 + tryToMergeWithLefts(structs, si);
+-      }
+-    }
 +      let first = findIndexSS(structs, deleteItem.clock);
 +      if (structs[first].id.clock < deleteItem.clock) first++;
 +      const last = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
 +      first = math.max(first, 1);
 +      if (first <= last) spans.push([first, last]);
 +    }
-+    if (spans.length === 0) return
 +    spans.sort((a, b) => a[0] - b[0]);
-+    const canMerge = (left, right) => left.deleted === right.deleted && left.constructor === right.constructor && left.mergeWith(right);
-+    const absorbed = (left, right) => {
-+      if (right instanceof Item && right.parentSub !== null && /** @type {AbstractType<any>} */ (right.parent)._map.get(right.parentSub) === right) {
-+        /** @type {AbstractType<any>} */ (right.parent)._map.set(right.parentSub, /** @type {Item} */ (left));
-+      }
-+    };
-+    let w = spans[0][0] - 1;
-+    let r = spans[0][0];
-+    for (let si = 0; si < spans.length; si++) {
-+      const [first, last] = spans[si];
-+      // what lies between spans is kept as it is
-+      for (; r < first; r++) structs[++w] = structs[r];
-+      for (r = math.max(r, first); r <= last; r++) {
-+        const right = structs[r];
-+        if (!canMerge(structs[w], right)) {
-+          structs[++w] = right;
-+          continue
-+        }
-+        absorbed(structs[w], right);
-+        while (w > 0 && canMerge(structs[w - 1], structs[w])) {
-+          absorbed(structs[w - 1], structs[w]);
-+          w--;
-+        }
-       }
-     }
-+    const removed = r - 1 - w;
-+    if (removed > 0) structs.splice(w + 1, removed);
++    mergeStructSpans(structs, spans);
    });
  };
  
-@@ -4285,6 +4453,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -3319,11 +3497,8 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         const beforeClock = transaction.beforeState.get(client) || 0;
+         if (beforeClock !== clock) {
+           const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
+-          // we iterate from right to left so we can safely remove entries
+           const firstChangePos = math.max(findIndexSS(structs, beforeClock), 1);
+-          for (let i = structs.length - 1; i >= firstChangePos;) {
+-            i -= 1 + tryToMergeWithLefts(structs, i);
+-          }
++          if (firstChangePos < structs.length) mergeStructSpans(structs, [[firstChangePos, structs.length - 1]]);
+         }
+       });
+       // try to merge mergeStructs
+@@ -4285,6 +4460,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
  
@@ -904,7 +964,7 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..5c5a052a454ddf0d8093a0723bdcc2da
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9245,9 +9495,11 @@ class ContentAny {
+@@ -9245,9 +9502,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -918,7 +978,7 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..5c5a052a454ddf0d8093a0723bdcc2da
    }
    return new ContentAny(cs)
  };
-@@ -10298,5 +10550,5 @@ if (glo[importIdentifier] === true) {
+@@ -10298,5 +10557,5 @@ if (glo[importIdentifier] === true) {
  }
  glo[importIdentifier] = true;
  
@@ -1071,7 +1131,7 @@ index 692743d7b456228ca0542f25d5922633da903cee..1e3d019fddb7e19830ddfd1666c58826
 +  if (cursor != null) cursor.index = index - 1
  }
 diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
-index d7c6ff12f06e1184667fe493d09c78fc1f52a65d..8552599ce1f2e1cedeee92f5de17f57accb5ea4d 100644
+index d7c6ff12f06e1184667fe493d09c78fc1f52a65d..4fcd221cc29a691241962bc53d3c4b5a806d2c3f 100644
 --- a/src/utils/Transaction.js
 +++ b/src/utils/Transaction.js
 @@ -16,6 +16,7 @@ import {
@@ -1139,26 +1199,95 @@ index d7c6ff12f06e1184667fe493d09c78fc1f52a65d..8552599ce1f2e1cedeee92f5de17f57a
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -228,17 +266,20 @@ const tryMergeDeleteSet = (ds, store) => {
-   // merge from right to left for better efficiency and so we don't miss any merge targets
+@@ -219,27 +257,66 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+   }
+ }
+ 
++/**
++ * Merge the structs of each span [first, last] into their left neighbours, then
++ * on leftwards, in one compacting pass: what `tryToMergeWithLefts` does for one
++ * struct at a time, without splicing the store once per merge.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {Array<[number, number]>} spans inclusive index ranges sorted by start, each starting at 1 or later
++ */
++const mergeStructSpans = (structs, spans) => {
++  if (spans.length === 0) return
++  const canMerge = (left, right) => left.deleted === right.deleted && left.constructor === right.constructor && left.mergeWith(right)
++  const absorbed = (left, right) => {
++    if (right instanceof Item && right.parentSub !== null && /** @type {AbstractType<any>} */ (right.parent)._map.get(right.parentSub) === right) {
++      /** @type {AbstractType<any>} */ (right.parent)._map.set(right.parentSub, /** @type {Item} */ (left))
++    }
++  }
++  let w = spans[0][0] - 1
++  let r = spans[0][0]
++  for (let si = 0; si < spans.length; si++) {
++    const [first, last] = spans[si]
++    // what lies between spans is kept as it is
++    for (; r < first; r++) structs[++w] = structs[r]
++    for (r = math.max(r, first); r <= last; r++) {
++      const right = structs[r]
++      if (!canMerge(structs[w], right)) {
++        structs[++w] = right
++        continue
++      }
++      absorbed(structs[w], right)
++      while (w > 0 && canMerge(structs[w - 1], structs[w])) {
++        absorbed(structs[w - 1], structs[w])
++        w--
++      }
++    }
++  }
++  const removed = r - 1 - w
++  if (removed > 0) structs.splice(w + 1, removed)
++}
++
+ /**
+  * @param {DeleteSet} ds
+  * @param {StructStore} store
+  */
+ const tryMergeDeleteSet = (ds, store) => {
+-  // try to merge deleted / gc'd items
+-  // merge from right to left for better efficiency and so we don't miss any merge targets
++  // Merge deleted / gc'd items: each struct inside a deleted range, and the one
++  // right after it.
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client))
-+    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1
-     for (let di = deleteItems.length - 1; di >= 0; di--) {
+-    for (let di = deleteItems.length - 1; di >= 0; di--) {
++    /** @type {Array<[number, number]>} */
++    const spans = []
++    for (let di = 0; di < deleteItems.length; di++) {
        const deleteItem = deleteItems[di]
-       // start with merging the item next to the last deleted item
+-      // start with merging the item next to the last deleted item
 -      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1))
-+      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSSBefore(structs, deleteItem.clock + deleteItem.len - 1, cursor))
-+      let si = mostRightIndexToCheck
-       for (
+-      for (
 -        let si = mostRightIndexToCheck, struct = structs[si];
-+        let struct = structs[si];
-         si > 0 && struct.id.clock >= deleteItem.clock;
-         struct = structs[si]
-       ) {
-         si -= 1 + tryToMergeWithLefts(structs, si)
-       }
-+      cursor = math.min(si + 1, structs.length - 1)
+-        si > 0 && struct.id.clock >= deleteItem.clock;
+-        struct = structs[si]
+-      ) {
+-        si -= 1 + tryToMergeWithLefts(structs, si)
+-      }
++      let first = findIndexSS(structs, deleteItem.clock)
++      if (structs[first].id.clock < deleteItem.clock) first++
++      const last = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1))
++      first = math.max(first, 1)
++      if (first <= last) spans.push([first, last])
      }
++    spans.sort((a, b) => a[0] - b[0])
++    mergeStructSpans(structs, spans)
    })
  }
+ 
+@@ -334,11 +411,8 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         const beforeClock = transaction.beforeState.get(client) || 0
+         if (beforeClock !== clock) {
+           const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client))
+-          // we iterate from right to left so we can safely remove entries
+           const firstChangePos = math.max(findIndexSS(structs, beforeClock), 1)
+-          for (let i = structs.length - 1; i >= firstChangePos;) {
+-            i -= 1 + tryToMergeWithLefts(structs, i)
+-          }
++          if (firstChangePos < structs.length) mergeStructSpans(structs, [[firstChangePos, structs.length - 1]])
+         }
+       })
+       // try to merge mergeStructs
