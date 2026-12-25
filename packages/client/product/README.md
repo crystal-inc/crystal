@@ -1153,10 +1153,10 @@ SWITCHES to it, keeping the play and what Exit restores.
   where it is painted; the cursor is a pointer over a node a click would act on.
   `useToolStore.presenting` is the editing switch: the tool is held at Move,
   selection and hover are cleared, the canvas takes no command (tool, selection
-  and layer shortcuts, cut and paste, dropped files, undo and redo; the state
-  provider's `acceptsCommands` is the one gate, and zoom still works), and
-  `isPresenting` turns off every editor chrome. The cards over the
-  canvas (layers and tokens on the left, the canvas's options, the agents at
+  and layer shortcuts, cut and paste, dropped files, components placed from
+  their panel, undo and redo; the state provider's `acceptsCommands` is the one
+  gate, and zoom still works), and `isPresenting` turns off every editor chrome.
+  The cards over the canvas (layers and tokens on the left, the canvas's options, the agents at
   work and the inspector on the right) are hidden (`HiddenWhilePlaying`: still
   mounted, inert) and come back as they were.
 - **The HUD** (`ui/prototype/PrototypePlayerHud`, bound by
@@ -1286,7 +1286,8 @@ fan out 12 px apart in the order of their sources (`layoutConnectionRoutes`).
   plays (the player starts the selected screen's flow).
 - **Density.** Below 25 % zoom connections merge into one 3 px link per pair of
   screens with a count (`mergeScreenConnections`); above 150 connections on a
-  page only the selection's are drawn, with a note saying so.
+  page only the selection's are drawn, with a note above the toolbar saying so
+  (`ManyConnectionsNote`).
 
 Only handles, flags, labels and noodle bands take the pointer. Nothing is
 drawn while the canvas is presented, and neither comment pins nor the canvas
