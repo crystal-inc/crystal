@@ -232,7 +232,7 @@ describe('document migration chain', () => {
 });
 
 describe('registered workspace migrations', () => {
-  it('reach schema 7 from the shipped baseline in both formats', () => {
+  it('reach schema 7 from both shipped schemas in both formats', () => {
     expect(CURRENT_WORKSPACE_SCHEMA_VERSION).toBe(7);
     for (const [registry, programs, prototype] of [
       [WORKSPACE_YJS_MIGRATIONS, 'yjs-006-programs', 'yjs-007-prototype'],
@@ -244,11 +244,12 @@ describe('registered workspace migrations', () => {
     ] as const) {
       expect(registry.minimumVersion).toBe(5);
       expect(registry.currentVersion).toBe(CURRENT_WORKSPACE_SCHEMA_VERSION);
+      // Stable 1.0.0 and 1.0.1.
       expect(planMigration(5, registry).map((step) => step.id)).toEqual([
         programs,
         prototype,
       ]);
-      // An unreleased schema-6 build's document takes the prototype step alone.
+      // Stable 1.0.8.
       expect(planMigration(6, registry).map((step) => step.id)).toEqual([
         prototype,
       ]);

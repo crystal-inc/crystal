@@ -773,7 +773,8 @@ stores, resources, history, hydration and teardown. It is executable product cod
 transformations. `planMigration` validates the complete chain before any step;
 `migrateDocument` runs every required step in order and verifies each output
 version. Direct upgrades across skipped releases use exactly the same chain.
-The shipped baseline is schema 5; the current schema is 7, reached by
+Schema 5 (stable 1.0.0 and 1.0.1) and schema 6 (stable 1.0.8) are shipped; the
+current schema is 7, reached by
 `yjs-006-programs` / `compact-006-programs` (document programs) and then
 `yjs-007-prototype` / `compact-007-prototype` (the node `prototype`
 component). Both only move the version, so a client built for an older

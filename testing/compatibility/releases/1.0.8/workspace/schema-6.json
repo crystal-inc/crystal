@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 6,
+  "workspaceId": "compatibility-baseline-1.0.8",
+  "sourceCommit": "c9872dd74f68fb1bc9fcfb0bc3de0ee228a6c094",
+  "sha256": "bccc14efa9ad0a37c90d88e4c2e60f8074c6c5d6464c094535062185579bdc39",
+  "writer": "WorkspaceTesting.open, renamePage, programs.upsert, addFont, sceneGraph.addNode, captureSnapshot; the @repo/workspace and @repo/engine sources of sourceCommit, unchanged, run with tsx",
+  "content": {
+    "page": "Retained page",
+    "font": "synthetic-font",
+    "program": "grain",
+    "nodes": ["home", "detail", "button", "set", "variant", "chip"],
+    "instance": "chip, a root name override of \"Buy chip\""
+  },
+  "synthetic": true
+}

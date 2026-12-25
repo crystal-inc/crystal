@@ -33,7 +33,7 @@ const readVersion = (bytes: Uint8Array): number => {
   }
 };
 
-it('upgrades the frozen released document to schema 7 without changing anything else', () => {
+it('upgrades the frozen 1.0.0 document to schema 7 without changing anything else', () => {
   expect(createHash('sha256').update(fixture).digest('hex')).toBe(
     provenance.sha256,
   );
@@ -78,7 +78,7 @@ it('upgrades the frozen released document to schema 7 without changing anything 
   ).toEqual([]);
 });
 
-it('opens the frozen released document through the in-memory snapshot path', async () => {
+it('opens the frozen 1.0.0 document through the in-memory snapshot path', async () => {
   const doc = await WorkspaceDoc.createEphemeralFromSnapshot({
     workspaceId: provenance.workspaceId,
     update: fixture,

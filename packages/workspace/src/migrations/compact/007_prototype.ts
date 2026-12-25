@@ -14,8 +14,8 @@ const TO_VERSION = 7;
 /**
  * Schema 7 introduces the node `prototype` property (the whole component as
  * one value). A schema-6 document holds none, so the only change is the meta
- * entity's version: a client built for schema 6 then refuses the document
- * instead of dropping a property it does not know.
+ * entity's version: stable 1.0.8 (schema 6) then refuses the document instead
+ * of half-reading it (`docs/compatibility/schema-7-prototype.md`).
  *
  * Only committed state changes. Pending batches and resource bytes pass
  * through untouched and the head sequence is kept: the state is settled at

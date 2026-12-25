@@ -1,7 +1,8 @@
 # Adding a document migration
 
 Read this file before changing a persisted workspace schema or adding a step in
-this folder. The current shipped baseline is schema 5 and the current schema is 7
+this folder. Stable 1.0.0 and 1.0.1 shipped schema 5, stable 1.0.8 shipped schema 6
+(so the 006 steps are immutable), and the current schema is 7
 (`yjs/006_programs.ts`, `compact/006_programs.ts`, then `yjs/007_prototype.ts`,
 `compact/007_prototype.ts`). This folder owns executable
 document transformations; SQLite, server SQL and transport protocols have separate

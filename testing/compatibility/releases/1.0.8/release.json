@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "appVersion": "1.0.8",
+  "releaseTag": "stable-50522932068",
+  "buildId": "50522932068",
+  "publishedAt": "2026-12-19T20:14:42Z",
+  "releaseUrl": "https://github.com/crystal-inc/crystal-releases/releases/tag/stable-50522932068",
+  "buildManifestUrl": "https://github.com/crystal-inc/crystal-releases/releases/download/stable-50522932068/build.json",
+  "buildManifestSha256": "dc9380eefaeeec08659c261b1ef879e055e455d47445c85339ee824fe82872fe",
+  "sourceCommit": "c9872dd74f68fb1bc9fcfb0bc3de0ee228a6c094",
+  "linkedServerCommit": "08961625b4919803cae9fba41d344d750aafb4b2",
+  "deployedServerCommit": null,
+  "verifiedOn": "2026-12-25",
+  "evidence": "Release metadata and build.json match this source commit. The workspace captures were written by this commit's own @repo/workspace, run from an archive of the source. The shipped binary was not run and no customer data was captured.",
+  "sourceTrees": {
+    "packages/server/api-contracts/src": "0234f8128d523715eaf7ff8beb5841b05118870b",
+    "packages/workspace/src/design-document": "20c0ebcb645690737320c763c5ff6af39c8ecdbc",
+    "packages/workspace/src/migrations": "438b07f7c75224e887b58621cdd5205b310f73a8",
+    "packages/document-ops/src": "94fe0c6db9507fbcdc1a71ad9c1541b95b2684ce",
+    "packages/crystal-format/src/container": "b3fe37dc5451af66edd4fa1228b56f2a18f4f85e",
+    "apps/native/src-tauri/src/local_library": "db8d8862577088a9a50ebf4b64f33f27d61b695b",
+    "packages/client/product/src/features/editor/core/workspace/documentSync": "f1b5de66ac561db54af731ca1508e6fc894839eb"
+  },
+  "formats": {
+    "workspaceStoreVersion": 6,
+    "nativeLibraryUserVersion": 3,
+    "nativeLibraryRegistryUserVersion": 1,
+    "documentUploadOutboxDatabaseVersion": 3,
+    "portableBundleFormatVersion": 1,
+    "compactSnapshotReadVersions": [1, 2],
+    "compactSnapshotWriteVersion": 2,
+    "workspaceSocketProtocolsAdmitted": [2, 3, 4],
+    "serverSnapshotDefaultEnvelope": {
+      "documentSchemaVersion": 1,
+      "protocolVersion": 1
+    }
+  },
+  "installerSha256": {
+    "Crystal_1.0.8_darwin-aarch64.dmg": "debd5e7b04fb91982ce58f31b57728a8f078fc4a17a3dabe7ac63d0bc556099c",
+    "Crystal_1.0.8_darwin-x86_64.dmg": "f939339b6ff01d0c361632a482550b984dd7478fa29e6c195c964d84a935b16e"
+  }
+}

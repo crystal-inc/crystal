@@ -10,10 +10,10 @@ const TO_VERSION = 7;
 /**
  * Schema 7 introduces the node `prototype` component (one value under the
  * node's `prototype` key). A schema-6 document carries none, so the only
- * change is the version itself. Raising it is the point: a client built for
- * schema 6 does not know the key, would drop it from every copy it makes and
- * is refused by a server policy that knows it, so it must refuse schema 7
- * instead of half-reading it.
+ * change is the version itself. Raising it is the point: stable 1.0.8 (schema
+ * 6) drops the key from the copies it makes and throws on an instance that
+ * overrides it, so it must refuse schema 7 instead of half-reading it
+ * (`docs/compatibility/schema-7-prototype.md`).
  *
  * The step mutates the hydrated document, so every item and its causal
  * history survive. A document already at 7 is returned unchanged.
