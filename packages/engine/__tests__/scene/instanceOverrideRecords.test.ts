@@ -5,6 +5,7 @@ import { SceneGraph } from '../../src/scene/SceneGraph';
 import {
   componentLayerId,
   instanceOverrideKey,
+  materializeInstancePropertyOverrides,
   normalizeInstancePropertyOverrides,
   type InstancePropertyOverride,
 } from '../../src/scene';
@@ -239,5 +240,80 @@ describe('per-override instance override storage', () => {
     expect(yNode.has(`${INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX}${id}`)).toBe(
       false,
     );
+  });
+
+  describe('an own prototype a peer stored malformed', () => {
+    const address = (field: string) => ({
+      layerPath: [],
+      property: {
+        kind: 'component-field',
+        component: 'prototype',
+        path: [field],
+      },
+    });
+    const click = {
+      id: 'ok',
+      trigger: { kind: 'click' },
+      action: { kind: 'back' },
+    };
+    function reading(field: string, value: unknown) {
+      const doc = new Y.Doc();
+      const graph = graphOn(doc);
+      graph.addNode(instance([rootName('Card')]));
+      const override = {
+        ...address(field),
+        value,
+      } as unknown as InstancePropertyOverride;
+      yNodeOf(doc).set(
+        `${INSTANCE_OVERRIDE_ENTRY_PREFIX}${instanceOverrideKey([], override.property)}`,
+        override,
+      );
+      const node = graph.getNode('i')!;
+      return {
+        stored: node.components.instanceOverrides!.properties.filter(
+          ({ property }) => property.kind === 'component-field',
+        ),
+        prototype: materializeInstancePropertyOverrides(
+          node,
+          [],
+          node.components.instanceOverrides!.properties,
+        ).components.prototype,
+      };
+    }
+
+    it('keeps the valid interactions and drops the rest', () => {
+      const { prototype } = reading('interactions', {
+        kind: 'value',
+        value: [{ id: 'bad', trigger: { kind: 'click' } }, click],
+      });
+      expect(prototype).toEqual({ interactions: [click] });
+    });
+
+    it.each([
+      ['interactions', { kind: 'value', value: 'nonsense' }],
+      ['interactions', { kind: 'value', value: [{ id: 'bad' }] }],
+      ['interactions', { kind: 'value' }],
+      ['interactions', null],
+      ['flowStart', { kind: 'value', value: { name: 12 } }],
+      ['elsewhere', { kind: 'value', value: [] }],
+    ])('reads %s holding %j as no override', (field, value) => {
+      expect(reading(field, value)).toEqual({
+        stored: [],
+        prototype: undefined,
+      });
+    });
+
+    it('reads an absent interactions list as an empty one', () => {
+      expect(reading('interactions', { kind: 'absent' }).prototype).toEqual({
+        interactions: [],
+      });
+    });
+
+    it('returns a canonical value as it is stored', () => {
+      const value = { kind: 'value', value: [click] };
+      expect(reading('interactions', value).stored).toEqual([
+        { ...address('interactions'), value },
+      ]);
+    });
   });
 });

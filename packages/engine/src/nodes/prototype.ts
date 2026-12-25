@@ -180,6 +180,39 @@ export function repairPrototypeComponent(
   }
 }
 
+/** One field of the component read on its own. */
+export interface RepairedPrototypeField {
+  /** `undefined` when nothing in the value is valid. */
+  readonly value: PrototypeInteraction[] | PrototypeFlowStart | undefined;
+  /** Empty when the value was already canonical. */
+  readonly repairs: readonly PrototypeRepair[];
+}
+
+/**
+ * `repairPrototypeComponent` for ONE field's value: an instance's own
+ * prototype is stored field by field, as root overrides. An empty
+ * `interactions` list is canonical here: it says the instance has none.
+ */
+export function repairPrototypeField(
+  field: keyof PrototypeComponent,
+  value: unknown,
+): RepairedPrototypeField {
+  const { component, repairs } = repairPrototypeComponent(
+    field === 'interactions'
+      ? { interactions: value ?? null }
+      : { interactions: [], flowStart: value ?? null },
+  );
+  if (field === 'flowStart') return { value: component?.flowStart, repairs };
+  return {
+    value: component
+      ? [...component.interactions]
+      : repairs.length === 0
+        ? []
+        : undefined,
+    repairs,
+  };
+}
+
 /**
  * One interaction checked on its own, with the corrections it needed, or why
  * it must be dropped. Never throws.

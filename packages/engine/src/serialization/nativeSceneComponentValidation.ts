@@ -30,7 +30,11 @@ import {
   validateProgramUsage,
 } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
-import { repairPrototypeComponent } from '../nodes/prototype';
+import {
+  repairPrototypeComponent,
+  repairPrototypeField,
+  type PrototypeRepair,
+} from '../nodes/prototype';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
@@ -244,6 +248,16 @@ function validateInstanceOverrideValue(
       throw new Error(`${label}.valueSource targets a non-bindable property`);
     }
     validateOverrideValueSource(value.valueSource, `${label}.valueSource`);
+  }
+  if (
+    property.kind === 'component-field' &&
+    property.component === 'prototype'
+  ) {
+    const [repair] = repairPrototypeField(
+      property.path[0],
+      value.value,
+    ).repairs;
+    if (repair) throw prototypeRepairError(repair, label);
   }
 }
 
@@ -829,18 +843,19 @@ export function validatePrototypePayload(
   label: string,
 ): void {
   const { component, repairs } = repairPrototypeComponent(value);
-  if (repairs.length > 0) {
-    const first = repairs[0]!;
-    const at =
-      first.index === undefined
-        ? first.field
-        : `${first.field}[${first.index}]`;
-    throw new Error(`${label}.${at}: ${first.message}`);
-  }
+  if (repairs[0]) throw prototypeRepairError(repairs[0], label);
   if (component === null) throw new Error(`${label} is empty`);
   if (!sameOwnKeys(value, component)) {
     throw new Error(`${label} carries an explicitly undefined field`);
   }
+}
+
+function prototypeRepairError(repair: PrototypeRepair, label: string): Error {
+  const at =
+    repair.index === undefined
+      ? repair.field
+      : `${repair.field}[${repair.index}]`;
+  return new Error(`${label}.${at}: ${repair.message}`);
 }
 
 /** Whether `raw` has exactly the own keys of `canonical`, all the way down. */

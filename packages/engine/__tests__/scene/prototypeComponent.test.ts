@@ -12,6 +12,7 @@ import { prepareDuplicateForest } from '../../src/operations/duplicateNodes';
 import {
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
+  validateInstanceOverride,
 } from '../../src/serialization';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 
@@ -280,5 +281,27 @@ describe('prototype in the native snapshot', () => {
       flowStart: { name: ' Main' },
     };
     expect(() => decodeNativeSceneSnapshot(encoded)).toThrow(/trimmed/);
+  });
+
+  it("rejects a non-canonical value of an instance's own prototype", () => {
+    const override = (path: string, value: unknown) => ({
+      layerPath: [],
+      property: {
+        kind: 'component-field',
+        component: 'prototype',
+        path: [path],
+      },
+      value: { kind: 'value', value },
+    });
+    const check = (path: string, value: unknown) => () =>
+      validateInstanceOverride(override(path, value), 'override');
+    expect(check('interactions', [go('a', 'detail')])).not.toThrow();
+    expect(check('interactions', [])).not.toThrow();
+    expect(check('flowStart', { name: 'Main' })).not.toThrow();
+    expect(
+      check('interactions', [{ id: 'a', trigger: { kind: 'click' } }]),
+    ).toThrow(/override\.value\.interactions\[0\]/);
+    expect(check('interactions', 'nonsense')).toThrow(/must be an array/);
+    expect(check('flowStart', { name: ' Main' })).toThrow(/trimmed/);
   });
 });
