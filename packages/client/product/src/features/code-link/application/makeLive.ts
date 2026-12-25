@@ -9,13 +9,9 @@ import { retargetContract, type Contract } from '@repo/code-link/contract';
 import { planDesignToCode } from '@repo/code-link/sync';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import {
-  compareProject,
-  followCode,
-  writePlan,
-  type ProjectChanges,
-  type WrittenPlan,
-} from './projectChanges';
+import { compareProject, type ProjectChanges } from './compareProject';
+import { followCode } from './followCode';
+import { writePlan, type WrittenPlan } from './writePlan';
 import type { ProjectLink } from './projectLink';
 
 /**

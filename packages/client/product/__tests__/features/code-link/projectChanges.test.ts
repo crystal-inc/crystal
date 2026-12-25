@@ -3,13 +3,11 @@ import { CaptureBusyError } from '@repo/code-link/probe';
 import { applyPatch, diff, fromWorkspace } from '@repo/crystal-format';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { analyzeLiveProject } from '@/features/code-link/application/analyzeLiveProject';
-import {
-  applyDesignToCode,
-  compareProject,
-  followCode,
-  keepDesign,
-  type WrittenPlan,
-} from '@/features/code-link/application/projectChanges';
+import { applyDesignToCode } from '@/features/code-link/application/applyDesignToCode';
+import { compareProject } from '@/features/code-link/application/compareProject';
+import { followCode } from '@/features/code-link/application/followCode';
+import { keepDesign } from '@/features/code-link/application/keepDesign';
+import type { WrittenPlan } from '@/features/code-link/application/writePlan';
 import type {
   Conflict,
   Decision,

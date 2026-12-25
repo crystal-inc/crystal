@@ -5,7 +5,7 @@ import type { Instrumented } from '@repo/code-link/channel';
 import type { Match } from '@repo/code-link/connect';
 import type { Decision } from '../application/decisions';
 import type { SourceDesign } from '../application/openInDesign';
-import type { ProjectChanges } from '../application/projectChanges';
+import type { ProjectChanges } from '../application/compareProject';
 
 export type CodeLinkPhase = 'idle' | 'running' | 'linked' | 'failed';
 export type CodeLinkWork =

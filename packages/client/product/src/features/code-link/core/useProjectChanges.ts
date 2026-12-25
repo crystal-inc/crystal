@@ -20,16 +20,16 @@ import {
   type Side,
 } from '../application/decisions';
 import type { ProjectLink } from '../application/projectLink';
+import { applyDesignToCode } from '../application/applyDesignToCode';
 import {
-  applyDesignToCode,
   checkedAgain,
   compareProject,
-  followCode,
-  keepCode,
-  keepDesign,
   LinkedDesignMissingError,
-  type FollowedCode,
-} from '../application/projectChanges';
+} from '../application/compareProject';
+import { followCode } from '../application/followCode';
+import { keepCode } from '../application/keepCode';
+import { keepDesign } from '../application/keepDesign';
+import type { FollowedCode } from '../application/writeCode';
 import { readContract } from '../application/savedLink';
 import { layerName } from '../application/layerName';
 import { connectToPage } from '../application/connectToPage';

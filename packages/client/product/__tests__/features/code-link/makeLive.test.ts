@@ -12,7 +12,7 @@ import {
   makeLive,
   variantIds,
 } from '@/features/code-link/application/makeLive';
-import { compareProject } from '@/features/code-link/application/projectChanges';
+import { compareProject } from '@/features/code-link/application/compareProject';
 import { readContract } from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
 

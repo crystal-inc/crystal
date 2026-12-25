@@ -13,7 +13,7 @@ import {
 } from '@repo/code-link/check';
 import type { Contract } from '@repo/code-link/contract';
 import { planDesignToCode, type AgentTask } from '@repo/code-link/sync';
-import type { ProjectChanges } from './projectChanges';
+import type { ProjectChanges } from './compareProject';
 
 export type Conflict = Item | TokenItem;
 export type Side = 'design' | 'code';

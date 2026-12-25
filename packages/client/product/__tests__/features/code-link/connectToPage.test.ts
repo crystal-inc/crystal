@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { analyzeLiveProject } from '@/features/code-link/application/analyzeLiveProject';
 import { connectToPage } from '@/features/code-link/application/connectToPage';
-import { compareProject } from '@/features/code-link/application/projectChanges';
+import { compareProject } from '@/features/code-link/application/compareProject';
 import { readContract } from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
 
