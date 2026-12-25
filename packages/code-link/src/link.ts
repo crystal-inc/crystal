@@ -11,15 +11,31 @@
 //    load with a different override table, never a rebuild.
 
 import { observables, type Frame } from './frame';
-import { scanLiterals, type Literal } from './literals';
+import { scanLiterals } from './literals';
 import { CHANNEL_TIERS, instrument, type Instrumented } from './channel';
-import { perturb, probe, type ProvenanceMap } from './probe';
+import {
+  CaptureBusyError,
+  CaptureCancelledError,
+  perturb,
+  probe,
+  type ProvenanceMap,
+} from './probe';
+import { SiteIndex } from './sites';
 import { pageScript } from './web';
 
 export interface LinkHost {
-  /** Run a private copy of the project with `files` written over it; answers where it shows. */
+  /**
+   * Run a private copy of the project with `files` written over it; answers
+   * where it shows. Rejects with `CaptureCancelledError` when the run is called
+   * off; any other rejection says the copy does not start.
+   */
   start(files: ReadonlyMap<string, string>): Promise<string>;
-  /** What the copy at `url` shows when `script` runs first in its page. */
+  /**
+   * What the copy at `url` shows when `script` runs first in its page. The host
+   * waits for a free capture itself. Rejects with `CaptureBusyError` when it
+   * gave up waiting and `CaptureCancelledError` when the run is called off; any
+   * other rejection says the program fails.
+   */
   capture(url: string, script: string): Promise<Frame>;
   /** How many captures may be in flight at once. */
   readonly concurrency: number;
@@ -31,7 +47,7 @@ export interface LinkMap {
   tier: string | null;
   inst: Instrumented;
   url: string;
-  /** literals left off the channel at this tier: not mapped */
+  /** literals left off the channel at this tier, or never measured: not mapped */
   unmapped: number;
   log: string[];
 }
@@ -62,14 +78,21 @@ export function instrumentAtTier(
   tier: string | null | undefined,
 ): Instrumented {
   const admits = CHANNEL_TIERS.find((t) => t.name === tier)?.admits;
+  const sites = new SiteIndex(sources);
   const lits = admits
     ? [...sources].flatMap(([f, t]) =>
-        scanLiterals(f, t).filter((l) => admits(l, t)),
+        scanLiterals(f, t).filter((l) => admits(l, t, sites)),
       )
     : [];
-  return instrument(new Map(sources), lits);
+  return instrument(new Map(sources), lits, sites);
 }
 
+/**
+ * Rejects with `CaptureCancelledError` when the host calls the run off, and with
+ * `CaptureBusyError` when it had no capture for the reference or for the check
+ * of a tier: without those nothing can be mapped. A single value whose run
+ * found no free capture is left `unmeasured`, and the rest is mapped.
+ */
 export async function mapThroughChannel(
   sources: ReadonlyMap<string, string>,
   host: LinkHost,
@@ -89,16 +112,20 @@ export async function mapThroughChannel(
     const again = await host.capture(plainUrl, pageScript(new Map(), empty));
     for (const k of differences(reference, again, new Set())) unstable.add(k);
   }
-  const all: Literal[] = [];
-  for (const [f, t] of sources) all.push(...scanLiterals(f, t));
+  const all = [...sources].flatMap(([f, t]) => scanLiterals(f, t));
+  const sites = new SiteIndex(sources);
   for (const tier of CHANNEL_TIERS) {
-    const lits = all.filter((l) => tier.admits(l, sources.get(l.file) ?? ''));
-    const inst = instrument(new Map(sources), lits);
+    const lits = all.filter((l) =>
+      tier.admits(l, sources.get(l.file) ?? '', sites),
+    );
+    const inst = instrument(new Map(sources), lits, sites);
     step(`Putting ${lits.length} values on the live channel (${tier.name})`);
     let url: string;
     try {
       url = await host.start(inst.files);
     } catch (e) {
+      if (e instanceof CaptureCancelledError || e instanceof CaptureBusyError)
+        throw e;
       step(
         `The ${tier.name} channel does not start: ${String((e as Error).message ?? e).slice(0, 200)}`,
       );
@@ -138,7 +165,10 @@ export async function mapThroughChannel(
       tier: tier.name,
       inst,
       url,
-      unmapped: all.length - lits.length,
+      unmapped:
+        all.length -
+        lits.length +
+        [...map.roles.values()].filter((r) => r.kind === 'unmeasured').length,
       log,
     };
   }

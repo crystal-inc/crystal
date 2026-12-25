@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { probe } from '../src/probe';
+import { CaptureBusyError, CaptureCancelledError, probe } from '../src/probe';
 import { rebuild, SOURCES } from './_program';
 
 const role = (map: Awaited<ReturnType<typeof probe>>, raw: string) => {
@@ -45,6 +45,42 @@ describe('probe', () => {
     for (const r of map.roles.values())
       if (r.kind === 'visual')
         expect(r.effects.some((e) => e.obs === 'root/badge|w')).toBe(false);
+  });
+
+  it('gives no verdict on a literal whose run found no free capture', async () => {
+    const exec = rebuild();
+    const map = await probe(SOURCES, {
+      ...exec,
+      run: async (set) => {
+        if (set.some((l) => l.raw === '#5b3df5'))
+          throw new CaptureBusyError('every capture is taken');
+        return exec.run(set);
+      },
+    });
+    expect(role(map, '#5b3df5')).toEqual({
+      kind: 'unmeasured',
+      reason: 'every capture is taken',
+    });
+    expect(role(map, '14')?.kind).toBe('visual');
+  });
+
+  it('stops when it is cancelled, with no result and no further run', async () => {
+    const exec = rebuild();
+    let runs = 0;
+    const probing = probe(
+      SOURCES,
+      {
+        ...exec,
+        run: async () => {
+          runs++;
+          throw new CaptureCancelledError('cancelled');
+        },
+      },
+      { concurrency: 2 },
+    );
+    await expect(probing).rejects.toBeInstanceOf(CaptureCancelledError);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs).toBeLessThanOrEqual(2);
   });
 
   it('clears a group of literals that change nothing in one run', async () => {

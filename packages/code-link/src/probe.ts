@@ -14,8 +14,9 @@
 // reactive stores, code generation — because it measures cause and effect
 // rather than tracing a path.
 
+import { packedHex } from './color';
 import {
-  formatHex,
+  formatColor,
   formatNumber,
   formatNumberLike,
   rewrite,
@@ -38,7 +39,9 @@ export interface Effect {
 export type LiteralRole =
   | { kind: 'inert' }
   | { kind: 'visual'; effects: Effect[] }
-  | { kind: 'structural'; reason: string };
+  | { kind: 'structural'; reason: string }
+  /** no run answered: nothing is known about what it decides */
+  | { kind: 'unmeasured'; reason: string };
 
 export interface ProvenanceMap {
   baseline: Frame;
@@ -74,10 +77,8 @@ export function perturb(l: Literal): string {
         const c = (rgb >> s) & 255;
         return (c > 247 ? c - 7 : c + 7) << s;
       };
-      const next = ch(16) | ch(8) | ch(0);
-      const digits = l.raw.replace(/^(#|0[xX])/, '');
-      const alpha = digits.length === 8 ? digits.slice(6) : '';
-      return formatHex(next, l.raw) + alpha;
+      // it keeps its alpha, so its spelling can always hold it
+      return formatColor(packedHex(ch(16) | ch(8) | ch(0), l.alpha), l)!;
     }
     case 'string':
       return 'Zq' + l.value;
@@ -87,6 +88,24 @@ export function perturb(l: Literal): string {
   }
 }
 
+/**
+ * The host gave up waiting for a free capture: the program was not run. It
+ * says nothing about the program, so it is never a verdict on a literal.
+ */
+export class CaptureBusyError extends Error {
+  override readonly name = 'CaptureBusyError';
+}
+
+/** The run was called off. Everything stops and nothing measured so far is answered. */
+export class CaptureCancelledError extends Error {
+  override readonly name = 'CaptureCancelledError';
+}
+
+/**
+ * Runs of a program. A run that rejects with `CaptureBusyError` measured
+ * nothing; `CaptureCancelledError` ends the probe; any other rejection is the
+ * program failing with these literals.
+ */
 export interface Execution {
   /** the program as it is */
   baseline: () => Promise<Frame>;
@@ -137,9 +156,9 @@ export async function probe(
 ): Promise<ProvenanceMap> {
   const t0 = performance.now();
   const log = opts.log ?? (() => {});
-  const literals: Literal[] = [];
-  for (const [f, t] of [...sources].sort(([a], [b]) => a.localeCompare(b)))
-    literals.push(...scanLiterals(f, t).filter(opts.only ?? (() => true)));
+  const literals = [...sources]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([f, t]) => scanLiterals(f, t).filter(opts.only ?? (() => true)));
   const baseline = await exec.baseline();
   const baseSig = structureSignature(baseline);
   const baseObs = observables(baseline);
@@ -170,19 +189,28 @@ export async function probe(
 
   const limit = opts.concurrency ?? 6;
   let active = 0;
+  let cancelled: CaptureCancelledError | null = null;
   const waiters: Array<() => void> = [];
   const slot = async <T>(fn: () => Promise<T>): Promise<T> => {
     while (active >= limit) await new Promise<void>((r) => waiters.push(r));
     active++;
     try {
+      if (cancelled) throw cancelled;
       return await fn();
+    } catch (e) {
+      if (e instanceof CaptureCancelledError) cancelled = e;
+      throw e;
     } finally {
       active--;
       waiters.shift()?.();
     }
   };
 
-  type Outcome = { broken: string | null; effects: Effect[] };
+  type Outcome = {
+    broken: string | null;
+    effects: Effect[];
+    unmeasured?: string;
+  };
   const test = (set: Literal[]): Promise<Outcome> =>
     slot(async () => {
       // A broken outcome is confirmed by independent runs before it is
@@ -205,6 +233,9 @@ export async function probe(
             broken = `output structure changed (${baseline.nodes.length}→${f.nodes.length} nodes${lost.length ? `, lost ${lost[0]}` : ''})${f.errors ? ` [${f.errors[0]}]` : ''}`;
           }
         } catch (e) {
+          if (e instanceof CaptureCancelledError) throw e;
+          if (e instanceof CaptureBusyError)
+            return { broken: null, effects: [], unmeasured: e.message };
           broken = `run failed: ${String((e as Error).message).split('\n')[0]}`;
         }
       }
@@ -231,6 +262,12 @@ export async function probe(
   const roles = new Map<string, LiteralRole>();
   const solve = async (set: Literal[], known?: Outcome): Promise<void> => {
     const r = known ?? (await test(set));
+    if (r.unmeasured !== undefined) {
+      for (const l of set)
+        roles.set(l.id, { kind: 'unmeasured', reason: r.unmeasured });
+      log(`${set.length} literals not measured: ${r.unmeasured}`);
+      return;
+    }
     if (!r.broken && r.effects.length === 0) {
       for (const l of set) roles.set(l.id, { kind: 'inert' });
       return;
