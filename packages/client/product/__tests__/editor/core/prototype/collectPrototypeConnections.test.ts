@@ -88,6 +88,29 @@ describe('collectPrototypeConnections', () => {
       connections.find((c) => c.interactionId === 'b3')!.overlayPosition,
     ).toBe('bottom');
   });
+
+  // The player ignores a target that is not a screen, so the canvas must not
+  // draw it as a connection that works.
+  it.each([
+    [
+      'moved into a Section',
+      (graph: ReturnType<typeof scene>) => {
+        graph.addNode({ ...createTestNode('section'), id: 'section' });
+        graph.moveNode('detail', 'section', 0);
+      },
+    ],
+    [
+      'moved into another frame',
+      (graph: ReturnType<typeof scene>) => graph.moveNode('detail', 'home', 0),
+    ],
+  ])('draws a target %s as broken', (_, move) => {
+    const graph = scene();
+    move(graph);
+    const { connections } = collectPrototypeConnections(graph, ['a', 'b']);
+    const toDetail = connections.filter((c) => c.targetId === 'detail');
+    expect(toDetail).toHaveLength(3);
+    expect(toDetail.map((c) => c.targetBox)).toEqual([null, null, null]);
+  });
 });
 
 describe('mergeScreenConnections', () => {

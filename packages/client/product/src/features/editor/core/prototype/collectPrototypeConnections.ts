@@ -25,7 +25,7 @@ export interface PrototypeConnection {
   readonly sourceScreenBox: Bounds;
   /** The screen it leads to; `null` for back / close overlay. */
   readonly targetId: string | null;
-  /** That screen's world box; `null` when it leads nowhere, or the screen is gone. */
+  /** That screen's world box; `null` when it leads nowhere, or to no screen of this page. */
   readonly targetBox: Bounds | null;
 }
 
@@ -54,7 +54,8 @@ export function worldBox(graph: SceneGraphLike, id: string): Bounds | null {
 
 /**
  * What the prototype overlay draws for the given prototype-bearing nodes: a
- * connection per interaction (broken when its screen is gone) and a start
+ * connection per interaction (broken when its target is no screen, which the
+ * player ignores: `isPrototypeScreen`) and a start
  * mark per flow start. Only the named nodes and their targets are read.
  */
 export function collectPrototypeConnections(
@@ -100,8 +101,8 @@ export function collectPrototypeConnections(
         sourceScreenBox,
         targetId,
         targetBox:
-          targetId !== null && graph.getNode(targetId)
-            ? worldBox(graph, targetId)
+          targetId !== null && isPrototypeScreen(graph.getNode(targetId))
+            ? screenBox(targetId)
             : null,
       });
     }
@@ -120,7 +121,7 @@ export interface PrototypeScreenLink {
   readonly sourceScreenId: string;
   readonly sourceBox: Bounds;
   readonly targetId: string;
-  /** `null` when the target screen is gone. */
+  /** `null` when the target is no screen of this page. */
   readonly targetBox: Bounds | null;
   readonly count: number;
   /** The first interaction it stands for, in page order: what a click on it focuses. */

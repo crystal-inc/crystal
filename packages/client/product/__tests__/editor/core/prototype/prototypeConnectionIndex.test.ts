@@ -89,6 +89,19 @@ describe('PrototypeConnectionIndex', () => {
     stop();
   });
 
+  it('wakes when a target stops being a screen, and when it is one again', () => {
+    const graph = scene();
+    graph.addNode({ ...createTestNode('section'), id: 'section' });
+    const index = prototypeConnectionIndex(graph);
+    let calls = 0;
+    const stop = index.subscribe(() => calls++);
+    graph.moveNode('detail', 'section', 0);
+    expect(calls).toBe(1);
+    graph.moveNode('detail', null, 0);
+    expect(calls).toBe(2);
+    stop();
+  });
+
   it('holds no graph subscription once nobody listens', () => {
     const graph = scene();
     const index = prototypeConnectionIndex(graph);
