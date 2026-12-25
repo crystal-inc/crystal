@@ -6,8 +6,10 @@
 
 import { parse } from '@repo/crystal-format';
 import type { Contract } from './contract';
+import { fillOf, textOf } from './designLayer';
 import { tokenValues } from './designTokens';
 import { statedLayout } from './layout';
+import { looksOf, type Looks } from './look';
 import { radiusOf } from './radius';
 
 type Attrs = Record<string, string | number>;
@@ -15,51 +17,8 @@ type Attrs = Record<string, string | number>;
 export interface DesignState {
   tokens: Map<string, string>;
   values: Map<string, Attrs>;
-}
-
-function plainText(doc: unknown): string {
-  let out = '';
-  const walk = (n: unknown) => {
-    if (!n || typeof n !== 'object') return;
-    const o = n as { type?: string; text?: string; content?: unknown[] };
-    if (o.type === 'text' && typeof o.text === 'string') out += o.text;
-    o.content?.forEach(walk);
-  };
-  walk(doc);
-  return out;
-}
-
-function hexOf(fill: unknown): string | undefined {
-  if (typeof fill === 'string') return fill.toLowerCase();
-  if (Array.isArray(fill) && fill[0]?.paint?.type === 'solid') {
-    const c = fill[0].paint.color;
-    const h = (v: number) =>
-      Math.round(v * 255)
-        .toString(16)
-        .padStart(2, '0');
-    return `#${h(c.r)}${h(c.g)}${h(c.b)}${c.a < 1 ? h(c.a) : ''}`;
-  }
-  return undefined;
-}
-
-function textStyle(doc: unknown): { size?: number; weight?: number } {
-  const out: { size?: number; weight?: number } = {};
-  const walk = (n: unknown) => {
-    if (!n || typeof n !== 'object') return;
-    const o = n as {
-      marks?: Array<{ type: string; attrs?: { value?: unknown } }>;
-      content?: unknown[];
-    };
-    for (const m of o.marks ?? []) {
-      if (m.type === 'fontSize' && typeof m.attrs?.value === 'number')
-        out.size ??= m.attrs.value;
-      if (m.type === 'fontWeight' && typeof m.attrs?.value === 'number')
-        out.weight ??= m.attrs.value;
-    }
-    o.content?.forEach(walk);
-  };
-  walk(doc);
-  return out;
+  /** how every layer looks, for what is not compared; absent: nothing is said of it */
+  layers?: Looks;
 }
 
 /** What a design (its .crystal text) claims about every node the contract knows. */
@@ -74,23 +33,24 @@ export function designState(text: string, contract: Contract): DesignState {
     const attrs = n.attrs as Record<string, unknown>;
     if (typeof attrs.w === 'number') a.w = attrs.w;
     if (typeof attrs.h === 'number') a.h = attrs.h;
-    const fill = hexOf(attrs.fill);
+    const fill = fillOf(attrs.fill);
     if (fill) a.fill = fill;
     const radius = radiusOf(attrs.radius);
     if (radius !== undefined) a.radius = radius;
     Object.assign(a, statedLayout(attrs, known));
     if (n.text) {
-      a.text = plainText(n.text);
-      const s = textStyle(n.text);
-      if (s.size) a.fontSize = s.size;
-      a.fontWeight = s.weight ?? 400;
+      const { text, size, weight } = textOf(n.text);
+      a.text = text;
+      if (size) a.fontSize = size;
+      if (weight) a.fontWeight = weight;
     }
     // a bound attribute shows its token's value, as the canvas would; what a
     // token that takes computing comes to is not known here, so no claim is made
     const bind = attrs.bind as Record<string, { source?: string }> | undefined;
     const fillTok = bind?.['fill:fill:paint']?.source?.match(/^\{(.+)\}$/)?.[1];
     const boundFill = fillTok ? known.get(fillTok) : undefined;
-    if (boundFill?.plain) a.fill = boundFill.value;
+    const drawn = boundFill?.plain && fillOf(attrs.fill, boundFill.value);
+    if (drawn) a.fill = drawn;
     else if (boundFill) delete a.fill;
     const radTok = bind?.['cornerRadius:all']?.source?.match(/^\{(.+)\}$/)?.[1];
     const boundRadius = radTok ? known.get(radTok) : undefined;
@@ -135,5 +95,5 @@ export function designState(text: string, contract: Contract): DesignState {
       if (v) values.set(id, v);
     }
   }
-  return { tokens, values };
+  return { tokens, values, layers: looksOf(doc) };
 }

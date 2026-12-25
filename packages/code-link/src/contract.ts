@@ -10,10 +10,19 @@ import {
   type Derivation,
   type DesignNode,
 } from './derive';
+import {
+  CONTRACT_VERSION,
+  ContractFormatError,
+  requireFormat,
+} from './contractFormat';
+import { emitCrystal } from './emit';
 import { LAYOUT_ATTRS, layoutValue } from './layout';
+import { looksIn, type LayerLook, type Looks } from './look';
+
+export { CONTRACT_VERSION, ContractFormatError };
 
 export interface Contract {
-  version: 1;
+  version: typeof CONTRACT_VERSION;
   boundary: string;
   viewport: { w: number; h: number };
   /**
@@ -51,6 +60,8 @@ export interface Contract {
   }>;
   /** what the design asserts, checked against every capture */
   assertions: Record<string, Record<string, string | number>>;
+  /** how every layer looked, for what the design says that is not compared (`Report.notCarried`) */
+  layers: Looks;
   /** observables (`frameKey|property`) that move on their own, run to run */
   unstable: string[];
   unbound: Derivation['unbound'];
@@ -122,7 +133,7 @@ export function buildContract(
   };
   walk(der.root);
   return {
-    version: 1,
+    version: CONTRACT_VERSION,
     boundary,
     viewport,
     nodes,
@@ -137,9 +148,24 @@ export function buildContract(
       props: c.propDefs.map((p) => p.id),
     })),
     assertions,
+    layers: looksIn(emitCrystal(der, { title: '', viewport })),
     unstable: der.unstable,
     unbound: der.unbound,
   };
+}
+
+/** A contract as its file holds it. Throws `ContractFormatError` on one of another version. */
+export function readContract(text: string): Contract {
+  let contract: unknown;
+  try {
+    contract = JSON.parse(text);
+  } catch {
+    throw new ContractFormatError(
+      'The file that links this design to its code is damaged',
+    );
+  }
+  requireFormat(contract);
+  return contract as Contract;
 }
 
 /**
@@ -205,12 +231,26 @@ export function retargetContract(
     };
     if (contract.assertions[id]) assertions[to] = contract.assertions[id];
   }
+  // a layer the copy lacks stays here under its old id: it was deleted there
+  const layers: Record<string, LayerLook> = {};
+  const masters = new Set(Object.values(nodes).map((n) => n.master));
+  for (const [id, look] of Object.entries(contract.layers)) {
+    const to = idOf(id) ?? id;
+    // of the components, those the copy still shows
+    if (!contract.nodes[id] && !masters.has(to)) continue;
+    layers[to] = {
+      ...look,
+      ...(look.in ? { in: keep(look.in) } : {}),
+      ...(look.holds ? { holds: look.holds.map(keep) } : {}),
+    };
+  }
   const moved = (id: string) =>
     nodes[id] ? id : idOf(id) && nodes[idOf(id)!] ? idOf(id)! : undefined;
   return {
     ...contract,
     nodes,
     assertions,
+    layers,
     bindings: withoutBindings(
       contract.bindings.flatMap((b) =>
         moved(b.node) ? [{ ...b, node: moved(b.node)! }] : [],

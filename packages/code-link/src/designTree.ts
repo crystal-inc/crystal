@@ -3,6 +3,7 @@
 // instance's properties applied. This is what a running program is held to.
 
 import { parse } from '@repo/crystal-format';
+import { fillOf, textOf } from './designLayer';
 import { tokenValues, type TokenValue } from './designTokens';
 import { bindKey, LAYOUT_ATTRS, statedLayout, type LayoutAttr } from './layout';
 import { radiusOf } from './radius';
@@ -37,54 +38,6 @@ export interface DesignTree {
   text: string;
 }
 
-function hexOf(fill: unknown): string | undefined {
-  if (typeof fill === 'string') return fill.toLowerCase();
-  if (
-    Array.isArray(fill) &&
-    fill[0]?.paint?.type === 'solid' &&
-    fill[0].visible !== false
-  ) {
-    const c = fill[0].paint.color;
-    const h = (v: number) =>
-      Math.round(v * 255)
-        .toString(16)
-        .padStart(2, '0');
-    return `#${h(c.r)}${h(c.g)}${h(c.b)}${c.a < 1 ? h(c.a) : ''}`;
-  }
-  return undefined;
-}
-
-function textInfo(doc: unknown): {
-  text: string;
-  size?: number;
-  weight?: number;
-} {
-  let text = '';
-  let size: number | undefined;
-  let weight: number | undefined;
-  const walk = (n: unknown) => {
-    if (!n || typeof n !== 'object') return;
-    const o = n as {
-      type?: string;
-      text?: string;
-      marks?: Array<{ type: string; attrs?: { value?: unknown } }>;
-      content?: unknown[];
-    };
-    if (o.type === 'text' && typeof o.text === 'string') {
-      text += o.text;
-      for (const m of o.marks ?? []) {
-        if (m.type === 'fontSize' && typeof m.attrs?.value === 'number')
-          size ??= m.attrs.value;
-        if (m.type === 'fontWeight' && typeof m.attrs?.value === 'number')
-          weight ??= m.attrs.value;
-      }
-    }
-    o.content?.forEach(walk);
-  };
-  walk(doc);
-  return { text, size, weight: weight ?? 400 };
-}
-
 export function designTree(source: string): DesignTree {
   const { doc } = parse(source, { mode: 'lenient' });
   const tokens = tokenValues(doc);
@@ -117,7 +70,7 @@ export function designTree(source: string): DesignTree {
     return t?.plain ? t.value : undefined;
   };
   const resolvedFill = (a: Record<string, unknown>) =>
-    plainToken(tokenRefs(a).fill) ?? hexOf(a.fill);
+    fillOf(a.fill, plainToken(tokenRefs(a).fill));
   const resolvedRadius = (a: Record<string, unknown>) => {
     const bound = parseFloat(plainToken(tokenRefs(a).radius) ?? '');
     return Number.isFinite(bound) ? bound : radiusOf(a.radius);
@@ -163,7 +116,7 @@ export function designTree(source: string): DesignTree {
       ...(inst ? { instance: inst.instance, master: id } : {}),
     };
     if (n.text) {
-      const t = textInfo(n.text);
+      const t = textOf(n.text);
       base.text = t.text;
       base.fontSize = t.size;
       base.fontWeight = t.weight;

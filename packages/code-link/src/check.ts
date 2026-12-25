@@ -14,12 +14,16 @@
 import type { Contract } from './contract';
 import type { DesignState } from './design';
 import { LiteralIndex } from './anchor';
+import { requireFormat } from './contractFormat';
 import type { Frame, FrameNode } from './frame';
 import type { Binding } from './derive';
 import { cssHex } from './color';
 import { constantAsToken } from './designTokens';
 import { isLayoutAttr, layoutValue, measureLayout } from './layout';
+import { notCarried, type NotCarried } from './look';
 import { radiusOf } from './radius';
+
+export type { NotCarried };
 
 export type Verdict =
   'ok' | 'code-ahead' | 'design-ahead' | 'agreed' | 'conflict' | 'missing';
@@ -60,6 +64,11 @@ export interface Report {
   tokens: TokenItem[];
   /** the items that `differs`; tokens are asked one by one */
   violations: Item[];
+  /**
+   * What the design changed that is not compared, so neither an edit nor a task
+   * comes of it. Design and code agree only when this is empty as well.
+   */
+  notCarried: NotCarried[];
   frame: Frame;
 }
 
@@ -167,6 +176,7 @@ export function check(
   frame: Frame,
   sources: ReadonlyMap<string, string>,
 ): Report {
+  requireFormat(contract);
   const index = new LiteralIndex(sources, contract);
   const shown = shownIn(contract, frame);
   const boundTo = new Map<string, Binding[]>();
@@ -229,7 +239,22 @@ export function check(
       where: `${t.literal.file}:${now?.line ?? t.literal.line}`,
     });
   }
-  return { items, tokens, violations: items.filter(differs), frame };
+  return {
+    items,
+    tokens,
+    violations: items.filter(differs),
+    notCarried: [
+      ...(design.layers ? notCarried(contract.layers, design.layers) : []),
+      ...contract.tokens
+        .filter((t) => !design.tokens.has(t.path))
+        .map(({ path }) => ({
+          token: path,
+          name: path,
+          what: 'the token was deleted',
+        })),
+    ],
+    frame,
+  };
 }
 
 export function formatReport(r: Report): string {
@@ -273,6 +298,12 @@ export function formatReport(r: Report): string {
         `  ${i.node}.${i.attr}: agreed ${i.base}, design ${i.design ?? '—'}, code ${i.code ?? '—'}   ← ${where}`,
       );
     }
+  }
+  if (r.notCarried.length) {
+    out.push(
+      `NOT CARRIED — the design changed, and nothing compares it (${r.notCarried.length})`,
+    );
+    for (const n of r.notCarried) out.push(`  ${n.name}: ${n.what}`);
   }
   const okCount = r.items.filter((i) => i.verdict === 'ok').length;
   out.push(`${okCount}/${r.items.length} attributes in agreement`);

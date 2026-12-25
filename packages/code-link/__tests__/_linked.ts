@@ -4,7 +4,7 @@
 
 import { agreedLines, LiteralIndex, type Agreed } from '../src/anchor';
 import { check, type Report } from '../src/check';
-import type { Contract } from '../src/contract';
+import { CONTRACT_VERSION, type Contract } from '../src/contract';
 import type { Binding, LiteralRef } from '../src/derive';
 import type { Frame } from '../src/frame';
 import { scanLiterals, type Literal } from '../src/literals';
@@ -72,7 +72,7 @@ export function linkedContract(l: Linked): Contract {
     ...(b.token ? { token: b.token } : {}),
   }));
   return {
-    version: 1,
+    version: CONTRACT_VERSION,
     boundary: 'test',
     viewport: { w: 800, h: 600 },
     nodes: Object.fromEntries(
@@ -91,6 +91,7 @@ export function linkedContract(l: Linked): Contract {
     })),
     components: [],
     assertions: l.shows,
+    layers: {},
     unstable: [],
     unbound: [],
   };

@@ -9,6 +9,7 @@
 // a tree of lines: a block is known by the names in it, a line by its block and
 // by the lines beside it. Where two answers are as good, there is none.
 
+import { ContractFormatError } from './contractFormat';
 import { scanLiterals, type Literal } from './literals';
 import type { LiteralRef } from './derive';
 
@@ -562,6 +563,10 @@ export class LiteralIndex {
     texts: ReadonlyMap<string, string>,
     agreed: Agreed = { lines: {}, bindings: [], tokens: [] },
   ) {
+    if (!agreed.lines)
+      throw new ContractFormatError(
+        'The link between this design and its code does not say where its constants were',
+      );
     this.texts = texts;
     this.agreed = agreed;
   }

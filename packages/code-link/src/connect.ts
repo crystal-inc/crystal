@@ -10,10 +10,11 @@
 // that now decide it: the contract starts agreed.
 
 import { cssHex } from './color';
-import { withoutBindings, type Contract } from './contract';
+import { CONTRACT_VERSION, withoutBindings, type Contract } from './contract';
 import { same, shownIn } from './check';
 import { layoutChildren, type Binding, type Derivation } from './derive';
 import { isLayoutAttr } from './layout';
+import { looksIn } from './look';
 import type { DesignLayer, DesignTree } from './designTree';
 import type { Frame, FrameNode } from './frame';
 
@@ -303,8 +304,12 @@ export function bindDesign(
       if (x.literal.id === b.literal.id && x.relation.kind === 'equals')
         x.token = path;
   }
+  // the page's own layers and those of the components on it
+  const drawn = new Set(
+    tree.layers.flatMap((l) => (l.master ? [l.id, l.master] : [l.id])),
+  );
   return {
-    version: 1,
+    version: CONTRACT_VERSION,
     boundary: frame.boundary,
     viewport,
     nodes,
@@ -313,6 +318,9 @@ export function bindDesign(
     tokens,
     components: [],
     assertions,
+    layers: Object.fromEntries(
+      Object.entries(looksIn(tree.text)).filter(([id]) => drawn.has(id)),
+    ),
     unstable: derived.unstable,
     unbound: [],
     channelTier,

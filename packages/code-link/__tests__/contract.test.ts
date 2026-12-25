@@ -6,6 +6,9 @@ import { derive, withIdPrefix, type Derivation } from '../src/derive';
 import { emitCrystal } from '../src/emit';
 import {
   buildContract,
+  CONTRACT_VERSION,
+  ContractFormatError,
+  readContract,
   retargetContract,
   type Contract,
 } from '../src/contract';
@@ -322,5 +325,34 @@ describe('retargetContract', () => {
     const none = retargetContract(contract, () => undefined);
     expect(Object.keys(none.nodes)).toEqual([]);
     expect(none.bindings).toEqual([]);
+  });
+});
+
+describe('a contract as it is read from its file', () => {
+  it('is the contract that was written', () => {
+    expect(contract.version).toBe(CONTRACT_VERSION);
+    expect(readContract(JSON.stringify(contract, null, 2))).toEqual(
+      JSON.parse(JSON.stringify(contract)),
+    );
+  });
+
+  it.each([
+    ['of the format before', () => JSON.stringify({ ...contract, version: 1 })],
+    ['of a later format', () => JSON.stringify({ ...contract, version: 99 })],
+    ['without a version', () => '{}'],
+    ['that is no object', () => 'null'],
+    ['that is broken', () => '{ "version": 2,'],
+  ])('is refused in plain words when it is one %s', (_, text) => {
+    expect(() => readContract(text())).toThrow(ContractFormatError);
+    expect(() => readContract(text())).toThrow(/link .* again/i);
+  });
+
+  it('is refused by the check as well, however it was read', () => {
+    const { lines: _, ...old } = contract;
+    const state = designState(crystal, contract);
+    for (const stale of [{ ...contract, version: 1 }, old] as Contract[])
+      expect(() => check(stale, state, render(SOURCES), SOURCES)).toThrow(
+        ContractFormatError,
+      );
   });
 });
