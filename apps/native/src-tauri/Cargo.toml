@@ -178,3 +178,7 @@ opt-level = 3
 [[test]]
 name = "native_crash_probe"
 harness = false
+
+[[test]]
+name = "background_work_probe"
+harness = false

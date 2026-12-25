@@ -63,6 +63,8 @@ commands.allow = [
   "native_crash_pending",
   "native_crash_upload",
   "native_crash_health",
+  "hold_background_work",
+  "release_background_work",
   "sample_screen_color",
   "preview_runtime_load",
   "pick_file_entries",

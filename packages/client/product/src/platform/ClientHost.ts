@@ -782,6 +782,12 @@ export interface ClientHost {
   ): Promise<LocalAgentGeometryResult | null>;
   /** Keep {@link measureAgentGeometry} warm (and prime it with `provider`'s fonts) until released. */
   retainAgentGeometry?(provider: TextLayoutMetricsProvider | null): () => void;
+  /**
+   * Run Crystal at full speed until released, even where the user cannot see its window. It
+   * keeps neither the display nor the computer awake. Absent where the platform has no such
+   * control (a browser schedules its own tabs).
+   */
+  holdBackgroundWork?(): () => void;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
   /** Present when the host can sample colors outside the application. */

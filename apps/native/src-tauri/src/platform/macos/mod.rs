@@ -5,6 +5,7 @@
 //! lives here rather than under the shared `apple` folder.
 pub mod app_icon;
 pub mod app_updates;
+pub mod background_work;
 pub(crate) mod camera_gesture;
 pub mod color_sampler;
 pub mod cursor;

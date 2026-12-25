@@ -6,6 +6,7 @@ import { createAgentArtifactResolver } from '@/features/agent/domain/agentArtifa
 import { describe, expect, it, vi } from 'vitest';
 import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
 import { EMPTY_AGENT_TIMELINE_SNAPSHOT } from '@/features/agent/application/agentTimelineStream';
+import { installClientHost, type ClientHost } from '@/platform';
 
 function hangingOpen() {
   const opened: string[] = [];
@@ -272,5 +273,47 @@ it('normalizes retired cards at log admission while retaining child text, refere
   } finally {
     stop();
     registry.dispose();
+  }
+});
+
+it('counts an agent as working on live events, not on replayed history', async () => {
+  const holdBackgroundWork = vi.fn(() => () => {});
+  const uninstall = installClientHost({
+    holdBackgroundWork,
+  } as Partial<ClientHost> as ClientHost);
+  const started = (seq: number, turnId: string) =>
+    AgentSessionEventSchema.parse({
+      seq,
+      turnId,
+      sessionPath: [],
+      createdAt: '2026-11-13T12:00:00Z',
+      payload: { kind: 'turn.started', ordinal: seq },
+    });
+  let goLive: (() => void) | undefined;
+  const registry = createAgentTimelineRegistry({
+    open: () => async (_since, signal) =>
+      (async function* () {
+        yield started(1, 'old');
+        yield { kind: 'caught-up' as const, seq: 1 };
+        await new Promise<void>((resolve) => {
+          goLive = resolve;
+        });
+        yield started(2, 'new');
+        await new Promise((resolve) =>
+          signal.addEventListener('abort', resolve, { once: true }),
+        );
+      })(),
+  });
+  try {
+    registry.subscribe('chat', vi.fn());
+    await vi.waitFor(() =>
+      expect(registry.getSnapshot('chat').readyAtMs).toBeDefined(),
+    );
+    expect(holdBackgroundWork).not.toHaveBeenCalled();
+    goLive?.();
+    await vi.waitFor(() => expect(holdBackgroundWork).toHaveBeenCalledOnce());
+  } finally {
+    registry.dispose();
+    uninstall();
   }
 });

@@ -32,4 +32,5 @@ commands.allow = [
   "plugin_artifact_store_activate", "plugin_artifact_store_update_grants",
   "plugin_artifact_store_remove", "plugin_sandbox_execute", "plugin_network_request",
   "local_mcp_start",
+  "hold_background_work", "release_background_work",
 ]
