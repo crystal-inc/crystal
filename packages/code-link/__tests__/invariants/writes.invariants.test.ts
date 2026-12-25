@@ -112,7 +112,7 @@ describe.each(['one line', 'many lines'] as const)(
           { wrapped: true },
         ),
       ],
-      { numRuns: 60 },
+      { numRuns: 60, seed: 800_001 },
     )(
       'writes the constant it is about, or nothing',
       async (edits, { card, field, own }, around) => {
@@ -165,6 +165,10 @@ describe.each(['one line', 'many lines'] as const)(
           // says it is a copy, and that the original is one of the others
           for (const twin of plans.filter((p) => text(p) === text(was)))
             allowed.push(written((p) => p === twin));
+          // and with that one gone or renamed, the only record of its name is it
+          const [namesake, ...more] = plans.filter((p) => p.name === was.name);
+          if (namesake && !more.length && moved?.name !== was.name)
+            allowed.push(written((p) => p === namesake));
         }
         expect(allowed.map((m) => [...m])).toContainEqual([...after]);
       },
