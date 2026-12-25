@@ -144,6 +144,10 @@ export async function checkProject(
   const { report } = await compare(dir, host);
   const apart = report.violations.length > 0 || report.tokens.some(differs);
   const lines = [formatReport(report)];
+  if (!apart)
+    lines.push(
+      'Nothing differs in what Crystal compares: text, colors, corner radius, sizes and spacing.',
+    );
   if (report.notCarried.length)
     lines.push(
       'Changes that are not carried do not fail the check: nothing compares them, so change the code yourself where it should show them.',

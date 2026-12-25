@@ -115,6 +115,9 @@ describe('a change of the design that nothing compares', () => {
     const { dir, design, replaceIn } = await linkedProject();
     const agreed = await checkProject(dir, pricingHost(dir));
     expect(agreed.exitCode).toBe(0);
+    expect(agreed.lines.at(-1)).toBe(
+      'Nothing differs in what Crystal compares: text, colors, corner radius, sizes and spacing.',
+    );
     await replaceIn(design, '#5b3df5', '#e8590c');
     const applied = await applyProject(dir, pricingHost(dir));
     expect([...agreed.lines, ...applied.lines].join('\n')).not.toMatch(

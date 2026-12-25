@@ -35,10 +35,12 @@ What lives in `.crystal/`:
 | `design.crystal` | the design, in canonical `.crystal` text — the same file the app opens and saves  |
 | `contract.json`  | the last state design and code agreed on, every binding and the live-channel tier |
 
-`check` exits `0` when the design, the code and the contract agree, `1` with a
-report when either side moved (each difference names the deciding line), `2`
-on a usage or run error. `apply` exits `1` when part of the design change is
-not one constant and needs an agent (it lists those changes).
+`check` exits `0` when nothing differs in what Crystal compares (text, colors,
+corner radius, sizes and spacing), `1` with a report when either side moved (each
+difference names the deciding line), `2` on a usage or run error. It says nothing
+of the rest: a shadow, a rotation or a part the code gained is not looked at.
+`apply` exits `1` when part of the design change is not one constant and needs an
+agent (it lists those changes).
 
 A change of the design that nothing compares (a hidden or deleted layer, a
 border) is listed by both as not carried to the code. It never changes the exit
