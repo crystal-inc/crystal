@@ -24,6 +24,11 @@ export type LayoutAttr = (typeof LAYOUT_ATTRS)[number];
 export const isLayoutAttr = (attr: string): attr is LayoutAttr =>
   (LAYOUT_ATTRS as readonly string[]).includes(attr);
 
+/** Attributes whose change lays the page out again. */
+export const laysOut = (attr: string): boolean =>
+  isLayoutAttr(attr) ||
+  ['text', 'fontSize', 'fontWeight', 'fontFamily', 'w', 'h'].includes(attr);
+
 export function layoutValue(layout: Layout, attr: LayoutAttr): number {
   if (attr === 'gap') return layout.gap;
   const [top, right, bottom, left] = layout.padding;

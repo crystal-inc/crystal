@@ -20,6 +20,7 @@ import { agreedLines, LiteralIndex, type AgreedLines } from './anchor';
 import { cssHex } from './color';
 import {
   LAYOUT_ATTRS,
+  laysOut,
   layoutValue,
   measureLayout,
   type Layout,
@@ -27,7 +28,9 @@ import {
 import { radiusOf } from './radius';
 import { constantAsToken } from './designTokens';
 import { perturb, type ProvenanceMap, type Effect } from './probe';
-import { staysRound, type FrameNode, type PaintValue } from './frame';
+import { isBox, staysRound, type FrameNode, type PaintValue } from './frame';
+import { speaksFor } from './stated';
+import { nameObservable } from './words';
 
 export type Relation =
   { kind: 'equals' } | { kind: 'linear'; coefficient: number; offset: number };
@@ -684,8 +687,8 @@ export function derive(
     if (t && b.relation.kind === 'equals') b.token = t;
   }
 
-  // what a bound literal decides beyond its bindings. Boxes are left out: they
-  // follow from every value laid out in them
+  // what a bound literal decides beyond its bindings. Where one of them lays the
+  // page out, boxes are left out: they follow from every value laid out in them
   const bound = new Map<string, Set<string>>();
   const drawnBy = new Map<string, DesignNode>();
   visit(root, (d) => drawnBy.set(d.id, d));
@@ -710,19 +713,39 @@ export function derive(
       paint: { radius: at('radius') ?? node.paint.radius! },
     });
   };
+  const boundAs = new Map<string, Array<{ key: string; attr: string }>>();
+  for (const b of bindings)
+    boundAs.set(b.literal.id, [
+      ...(boundAs.get(b.literal.id) ?? []),
+      { key: drawnBy.get(b.node)!.frameKey, attr: b.attr },
+    ]);
   const alsoDecides = (id: string): string[] => {
     const role = map.roles.get(id);
-    return role?.kind === 'visual'
-      ? role.effects
-          .map((e) => e.obs)
-          .filter(
-            (obs) =>
-              !/\|(?:x|y|w|h|lineHeight)$/.test(obs) &&
-              !bound.get(id)?.has(obs) &&
-              !followsBox(id, obs),
-          )
-          .slice(0, MOST_ALSO_DECIDES)
-      : [];
+    if (role?.kind !== 'visual') return [];
+    const own = boundAs.get(id) ?? [];
+    const relays = own.some((b) => laysOut(b.attr));
+    const others = role.effects
+      .map((e) => e.obs)
+      .filter((obs) => {
+        const at = obs.lastIndexOf('|');
+        const [key, prop] = [obs.slice(0, at), obs.slice(at + 1)];
+        return (
+          prop !== 'lineHeight' &&
+          !(relays && isBox(prop)) &&
+          !bound.get(id)?.has(obs) &&
+          !own.some((b) => speaksFor(nodeOf, b.key, b.attr, key, prop)) &&
+          !followsBox(id, obs)
+        );
+      });
+    // where a box came out says least of all, and one thing of a box is enough
+    const boxesLast = (obs: string) =>
+      Number(isBox(obs.slice(obs.lastIndexOf('|') + 1)));
+    const byBox = new Map<string, string>();
+    for (const obs of others.sort((a, b) => boxesLast(a) - boxesLast(b))) {
+      const key = obs.slice(0, obs.lastIndexOf('|'));
+      if (!byBox.has(key)) byBox.set(key, nameObservable(frame, obs));
+    }
+    return [...new Set(byBox.values())].slice(0, MOST_ALSO_DECIDES);
   };
 
   // every reference knows its place on its line, so editing a neighbour on the

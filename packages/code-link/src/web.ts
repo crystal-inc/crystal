@@ -121,6 +121,37 @@ export async function captureFrameInPage(
         )
         .join(' ');
     };
+    // what a box is given, as far as the engine tells it from what came of it
+    const SPACES = [
+      ...['top', 'right', 'bottom', 'left'].map((side) => `padding-${side}`),
+      'row-gap',
+      'column-gap',
+    ];
+    const SIZES = [
+      ...['', 'min-', 'max-'].flatMap((s) => [`${s}width`, `${s}height`]),
+      'flex-basis',
+      ...['top', 'right', 'bottom', 'left'].flatMap((s) => [`margin-${s}`, s]),
+    ];
+    const statedOf = (el: Element, cs: CSSStyleDeclaration) => {
+      const stated: Record<string, string> = {};
+      const styles = el.computedStyleMap?.();
+      const put = (prop: string, value: unknown) => {
+        const text = String(value ?? '');
+        if (text && !/^(?:auto|none|normal|content|0(?:px|%)?)$/.test(text))
+          stated[`css.${prop}`] = text;
+      };
+      if (styles)
+        for (const prop of [...SPACES, ...SIZES]) put(prop, styles.get(prop));
+      else for (const prop of SPACES) put(prop, cs.getPropertyValue?.(prop));
+      for (const { name, value } of Array.from(el.attributes))
+        if (
+          /^(?:href|id|data-.+|aria-.+)$/.test(name) &&
+          // where the code of an element stands moves with the code
+          !/^data-(?:crystal|astro-source|inspector)/.test(name)
+        )
+          stated[`@${name}`] = value;
+      return stated;
+    };
     const transparent = (c: string) =>
       c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
     const walk = (el: Element, parentKey: string | null, key: string) => {
@@ -139,8 +170,13 @@ export async function captureFrameInPage(
       if (cs.opacity !== '1') paint.opacity = Number(cs.opacity);
       let text = '';
       for (const c of Array.from(el.childNodes))
-        if (c.nodeType === 3) text += c.textContent ?? '';
-      text = text.replace(/\s+/g, ' ').trim();
+        if (c.nodeType === 3)
+          text += (c.textContent ?? '').replace(/\s+/g, ' ');
+        else if (c.nodeName === 'BR') text += '\n';
+      text = text
+        .replace(/ *\n */g, '\n')
+        .replace(/ +/g, ' ')
+        .trim();
       if (text) {
         paint.color = cs.color;
         paint.fontSize = parseFloat(cs.fontSize);
@@ -151,6 +187,8 @@ export async function captureFrameInPage(
         paint.lineHeight =
           cs.lineHeight === 'normal' ? 'auto' : parseFloat(cs.lineHeight);
       }
+      const stated = statedOf(el, cs);
+      const classes = Array.from(el.classList);
       out.push({
         key,
         parent: parentKey,
@@ -163,6 +201,8 @@ export async function captureFrameInPage(
         },
         paint,
         ...(text ? { text } : {}),
+        ...(Object.keys(stated).length > 0 ? { stated } : {}),
+        ...(classes.length > 0 ? { classes } : {}),
       });
       let i = 0;
       for (const child of Array.from(el.children)) {
@@ -181,7 +221,10 @@ export async function captureFrameInPage(
   for (let i = 0; i < arg.attempts; i++) {
     pin();
     nodes = read();
-    const sig = JSON.stringify(nodes);
+    // a class alone shows nothing, and a page may turn one on and off for ever
+    const sig = JSON.stringify(nodes, (name, value: unknown) =>
+      name === 'classes' ? undefined : value,
+    );
     still = sig === prev ? still + 1 : 0;
     if (still >= arg.still) return { nodes, settled: true };
     prev = sig;

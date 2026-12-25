@@ -65,3 +65,60 @@ describe('the corners of a box, as they are drawn', () => {
     expect(await radiusOf(corners as string[], w, h)).toEqual(expected);
   });
 });
+
+describe('what a page states about its boxes', () => {
+  const read = async (html: string) => {
+    document.body.innerHTML = html;
+    Object.assign(document, { getAnimations: () => [] });
+    const { nodes } = await captureFrameInPage({ still: 1, attempts: 3 });
+    return nodes.at(-1)!;
+  };
+
+  it('is the sizes it gives them, not the ones that come of the content', async () => {
+    const given: Record<string, string> = {
+      height: '16px',
+      width: 'auto',
+      'min-width': 'auto',
+      'max-width': 'none',
+      'padding-top': '24px',
+      'padding-left': '0px',
+      'margin-left': 'auto',
+      'row-gap': 'normal',
+      'column-gap': '8px',
+      left: '50%',
+    };
+    Object.assign(Element.prototype, {
+      computedStyleMap: () => ({ get: (prop: string) => given[prop] }),
+    });
+    try {
+      expect((await read('<div></div>')).stated).toEqual({
+        'css.height': '16px',
+        'css.padding-top': '24px',
+        'css.column-gap': '8px',
+        'css.left': '50%',
+      });
+    } finally {
+      delete (Element.prototype as { computedStyleMap?: unknown })
+        .computedStyleMap;
+    }
+  });
+
+  it('is its paddings where the engine says no more', async () => {
+    expect(
+      (await read('<div style="padding: 12px; height: 40px"></div>')).stated,
+    ).toMatchObject({ 'css.padding-top': '12px', 'css.padding-left': '12px' });
+  });
+
+  it('is the names other things know them by', async () => {
+    const node = await read(
+      '<a class="btn primary" id="buy" href="/buy/studio" data-plan="Studio" aria-label="Buy Studio" title="x">Studio</a>',
+    );
+    expect(node.stated).toEqual({
+      '@id': 'buy',
+      '@href': '/buy/studio',
+      '@data-plan': 'Studio',
+      '@aria-label': 'Buy Studio',
+    });
+    expect(node.classes).toEqual(['btn', 'primary']);
+  });
+});

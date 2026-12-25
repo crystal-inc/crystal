@@ -7,9 +7,12 @@ import { nudgedSources, probe } from '../src/probe';
 import { applyEdits, planDesignToCode } from '../src/sync';
 
 const FILE = 'src/theme.ts';
-type View = (
-  theme: Record<string, any>,
-) => Array<{ w?: number; text?: string; [paint: string]: unknown }>;
+type View = (theme: Record<string, any>) => Array<{
+  w?: number;
+  text?: string;
+  stated?: Record<string, string>;
+  [paint: string]: unknown;
+}>;
 
 /** The boxes `view` draws from the theme the source exports, one under another. */
 async function program(source: string, view: View) {
@@ -29,13 +32,14 @@ async function program(source: string, view: View) {
           box: { x: 0, y: 0, w: 800, h: 600 },
           paint: {},
         },
-        ...view(theme).map(({ w = 300, text, ...paint }, i) => ({
+        ...view(theme).map(({ w = 300, text, stated, ...paint }, i) => ({
           key: `main/${i}`,
           parent: 'main',
           role: 'div',
           box: { x: 7, y: 3 + i * 50 + i * i, w, h: 40 },
           paint: paint as Record<string, PaintValue>,
           ...(text === undefined ? {} : { text }),
+          ...(stated ? { stated } : {}),
         })),
       ],
     };
@@ -50,8 +54,15 @@ async function program(source: string, view: View) {
   return {
     derived,
     bindings: derived.bindings.map((b) => `${b.attr} ← ${b.literal.raw}`),
-    /** the plan and the new source when the design gives box `i` other values */
-    plan(i: number, design: Record<string, string | number>) {
+    /**
+     * The plan and the new source when the design gives box `i` other values: of
+     * its own, or by changing the token the box is bound to (`token`).
+     */
+    plan(
+      i: number,
+      design: Record<string, string | number>,
+      token?: Record<string, string>,
+    ) {
       const [id] = Object.entries(contract.nodes).find(
         ([, n]) => n.frameKey === `main/${i}`,
       )!;
@@ -65,7 +76,9 @@ async function program(source: string, view: View) {
         contract,
         {
           values,
-          tokens: new Map(contract.tokens.map((t) => [t.path, t.value])),
+          tokens: new Map(
+            contract.tokens.map((t) => [t.path, token?.[t.path] ?? t.value]),
+          ),
         },
         render(sources),
         sources,
@@ -75,6 +88,55 @@ async function program(source: string, view: View) {
     },
   };
 }
+
+describe('what else a constant decides', () => {
+  const also = async (view: View) =>
+    (
+      await program(`export const theme = { unit: 16, name: 'Studio' };`, view)
+    ).derived.bindings.map((b) => b.literal.alsoDecides);
+
+  it('is a size it gives a box the design does not state', async () => {
+    expect(
+      await also((t) => [
+        { fill: '#eeeeee', radius: t.unit },
+        { stated: { 'css.height': `${t.unit}px` } },
+      ]),
+    ).toEqual([['the height of a box without text (div)']]);
+  });
+
+  it('is a box that a radius or a colour would not change', async () => {
+    expect(
+      await also((t) => [
+        { fill: '#eeeeee', radius: t.unit },
+        { w: 100 + t.unit * 2 },
+      ]),
+    ).toEqual([['the width of a box without text (div)']]);
+  });
+
+  it('is a link made of a text', async () => {
+    expect(
+      await also((t) => [
+        {
+          text: t.name,
+          fontSize: 16,
+          stated: { '@href': `/buy/${t.name}` },
+        },
+      ]),
+    ).toEqual([['the link of “Studio”']]);
+  });
+
+  it('is not the size of the same box, nor its spaces in `em`', async () => {
+    expect(
+      await also((t) => [
+        {
+          text: 'Pricing',
+          fontSize: t.unit,
+          stated: { 'css.margin-top': `${t.unit / 2}px` },
+        },
+      ]),
+    ).toEqual([undefined]);
+  });
+});
 
 describe('bindings', () => {
   it('leaves a computed width without a constant, and writes none for it', async () => {
@@ -116,7 +178,8 @@ describe('bindings', () => {
       'color.veil #11223380',
       'color.ink #112233',
     ]);
-    expect(p.plan(0, { fill: '#44556680' }).after).toContain(
+    const veil = '#44556680';
+    expect(p.plan(0, { fill: veil }, { 'color.veil': veil }).after).toContain(
       `{ veil: '#44556680', ink: '#112233' }`,
     );
   });
@@ -132,7 +195,9 @@ describe('bindings', () => {
       ],
     );
     expect(p.bindings).toEqual(['radius ← 12']);
-    expect(p.plan(2, { radius: 20 }).after).toContain(`card: '20px'`);
+    expect(p.plan(2, { radius: 20 }, { 'size.card': '20px' }).after).toContain(
+      `card: '20px'`,
+    );
     for (const [i, radius] of [
       [0, 20],
       [1, '20 20 0 0'],
@@ -157,7 +222,9 @@ describe('bindings', () => {
       'size.chip 14px',
       'size.chip-2 9px',
     ]);
-    expect(p.plan(1, { radius: 20 }).after).toContain('card: 14, chip: 20,');
+    expect(p.plan(1, { radius: 20 }, { 'size.chip': '20px' }).after).toContain(
+      'card: 14, chip: 20,',
+    );
   });
 
   it('knows what a constant decides beyond its bindings', async () => {
@@ -169,9 +236,9 @@ describe('bindings', () => {
         { fill: t.plain, stroke: '#000000' },
       ],
     );
-    const shared = p.plan(0, { fill: '#778899' });
-    expect(shared.edits).toEqual([]);
-    expect(shared.agent[0]?.why).toContain('main/1|fill');
-    expect(p.plan(2, { fill: '#778899' }).after).toContain(`plain: '#778899'`);
+    expect(p.derived.bindings.map((b) => b.literal.alsoDecides)).toEqual([
+      ['the background of a box without text (div)'],
+      undefined,
+    ]);
   });
 });

@@ -26,6 +26,13 @@ export interface FrameNode {
   paint: Record<string, PaintValue>;
   /** Text the node itself draws, if any. */
   text?: string;
+  /**
+   * What it is given rather than what comes of it: sizes and spaces
+   * (`css.height`) and the names other things know it by (`@href`).
+   */
+  stated?: Record<string, PaintValue>;
+  /** Names of its style classes, for finding the rules that are for it. No observable: a name alone shows nothing. */
+  classes?: string[];
 }
 
 export interface Frame {
@@ -36,6 +43,10 @@ export interface Frame {
   errors?: string[];
 }
 
+/** Whether a property says where a box is or how large it came out. */
+export const isBox = (prop: string): boolean =>
+  ['x', 'y', 'w', 'h'].includes(prop);
+
 /** Flatten a frame into scalar observables: `${key}|${prop}` → value. */
 export function observables(frame: Frame): Map<string, PaintValue> {
   const out = new Map<string, PaintValue>();
@@ -44,7 +55,8 @@ export function observables(frame: Frame): Map<string, PaintValue> {
     out.set(`${n.key}|y`, n.box.y);
     out.set(`${n.key}|w`, n.box.w);
     out.set(`${n.key}|h`, n.box.h);
-    for (const [p, v] of Object.entries(n.paint)) out.set(`${n.key}|${p}`, v);
+    for (const [p, v] of Object.entries({ ...n.paint, ...n.stated }))
+      out.set(`${n.key}|${p}`, v);
     if (n.text !== undefined) out.set(`${n.key}|text`, n.text);
   }
   return out;
