@@ -9,6 +9,7 @@
 import type { CrystalDocument, CrystalNode } from '@repo/crystal-format';
 import type { Contract } from './contract';
 import type { Report } from './check';
+import { instanceShowing } from './instance';
 import { bindKey, isLayoutAttr, withLayoutValue } from './layout';
 import { radiusAttr } from './radius';
 
@@ -107,6 +108,9 @@ export function designFollowsCode(
     if (binding?.token && movedTokens.has(binding.token)) continue;
     const info = contract.nodes[item.node];
     if (!info) continue;
+    // a card that is gone changes neither the component nor what took its place
+    if (info.master && info.instance && !instanceShowing(doc, item.node, info))
+      continue;
     const inInstance =
       info.instance !== undefined && info.instance !== item.node;
     const target = inInstance ? (info.master ?? item.node) : item.node;

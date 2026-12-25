@@ -8,17 +8,18 @@ interface Item {
   visible?: boolean;
 }
 
-const drawn = (fill: unknown): Item[] =>
-  Array.isArray(fill)
-    ? (fill as Item[]).filter((f) => f.visible !== false && f.opacity !== 0)
+/** Of a list of fills, borders or effects, those that are seen. */
+export const drawnItems = (items: unknown): Item[] =>
+  Array.isArray(items)
+    ? (items as Item[]).filter((f) => f.visible !== false && f.opacity !== 0)
     : [];
 
 /** The border a layer has; undefined when none of it is drawn. */
 export const drawnStroke = (stroke: unknown): unknown =>
   typeof stroke === 'string'
     ? stroke
-    : drawn(stroke).length > 0
-      ? drawn(stroke)
+    : drawnItems(stroke).length > 0
+      ? drawnItems(stroke)
       : undefined;
 
 /** A colour with some of it let through. */
@@ -41,10 +42,10 @@ function withOpacity(hex: string, opacity: number): string {
 export function fillOf(fill: unknown, token?: string): string | undefined {
   if (token !== undefined)
     return fill === undefined || fillOf(fill) !== undefined
-      ? withOpacity(token, drawn(fill)[0]?.opacity ?? 1)
+      ? withOpacity(token, drawnItems(fill)[0]?.opacity ?? 1)
       : undefined;
   if (typeof fill === 'string') return fill.toLowerCase();
-  const [only, ...more] = drawn(fill);
+  const [only, ...more] = drawnItems(fill);
   const c = only?.paint?.type === 'solid' ? only.paint.color : undefined;
   if (!c || more.length > 0) return undefined;
   const h = (v: number) =>
@@ -58,7 +59,7 @@ export function fillOf(fill: unknown, token?: string): string | undefined {
 /** What a layer is filled with, for people. */
 export function fillKind(fill: unknown): string {
   if (typeof fill === 'string') return 'a colour';
-  const [only, ...more] = drawn(fill);
+  const [only, ...more] = drawnItems(fill);
   if (!only) return 'nothing';
   if (more.length > 0) return 'several fills';
   const type = only.paint?.type ?? '';

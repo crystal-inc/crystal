@@ -8,6 +8,7 @@ import { cssHex } from '../src/color';
 import { buildContract, type Contract } from '../src/contract';
 import { derive } from '../src/derive';
 import type { DesignState } from '../src/design';
+import { emitCrystal } from '../src/emit';
 import type { Frame } from '../src/frame';
 import { instrumentAtTier, mapThroughChannel } from '../src/link';
 import { planDesignToCode, type SyncPlan } from '../src/sync';
@@ -100,20 +101,28 @@ export default function App() {
   ]);
 }
 
-/** The contract of a page as it is, made the way a host makes one. */
-export async function connected(
+/** The contract of a page as it is, made the way a host makes one, and its design. */
+export async function linked(
   sources: ReadonlyMap<string, string>,
-): Promise<Contract> {
+): Promise<{ contract: Contract; design: string }> {
   const { map, tier } = await mapThroughChannel(sources, viteHost(sources), {
     noiseRuns: 0,
   });
+  const derived = derive(map, sources);
+  const viewport = { w: 800, h: 600 };
   const contract = {
-    ...buildContract(derive(map, sources), 'web', { w: 800, h: 600 }),
+    ...buildContract(derived, 'web', viewport),
     channelTier: tier,
   };
-  // as it is read back from its file
-  return JSON.parse(JSON.stringify(contract)) as Contract;
+  return {
+    // as it is read back from its file
+    contract: JSON.parse(JSON.stringify(contract)) as Contract,
+    design: emitCrystal(derived, { title: 'Plans', viewport }),
+  };
 }
+
+export const connected = async (sources: ReadonlyMap<string, string>) =>
+  (await linked(sources)).contract;
 
 /** What the design says: as agreed, with some of a layer's values or some tokens changed. */
 export function designOf(

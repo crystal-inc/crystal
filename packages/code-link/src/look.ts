@@ -11,7 +11,7 @@ import {
   type CrystalDocument,
   type CrystalNode,
 } from '@repo/crystal-format';
-import { drawnStroke, fillKind, textOf } from './designLayer';
+import { drawnItems, drawnStroke, fillKind, textOf } from './designLayer';
 import { radiusOf } from './radius';
 
 /** A layer as it was agreed on; what it has nothing of is left out. */
@@ -28,11 +28,16 @@ export interface LayerLook {
   /** `w h` in a component, `-` for one its content decides; other layers have theirs compared */
   size?: string;
   layout?: 'row' | 'column';
+  /** the component it is an instance of */
+  of?: string;
   /** what it is filled with, when that is something */
   fill?: string;
   rounded?: true;
   stroke?: string;
   opacity?: number;
+  /** its shadows and blurs */
+  effects?: string;
+  rotation?: number;
   hidden?: true;
   font?: string;
   /** what differs between parts of its text */
@@ -47,7 +52,7 @@ export interface NotCarried {
   node?: string;
   /** the token's path; absent for a layer */
   token?: string;
-  /** the layer's name when it was agreed on (it may be gone now), or the token's path */
+  /** the layer's name when it was agreed on (it may be gone now) or added, or the token's path */
   name: string;
   /** what changed, in plain words */
   what: string;
@@ -108,6 +113,7 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
     const layout = layoutOf(a);
     const fill = fillKind(a.fill);
     const stroke = drawnStroke(a.stroke);
+    const effects = drawnItems(a.effects);
     const text = node.text ? textOf(node.text) : undefined;
     const fixed = (value: unknown, sizing: unknown) =>
       sizing !== undefined && sizing !== 'fixed' ? '-' : Number(value);
@@ -120,6 +126,7 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
         ? { size: `${fixed(a.w, a.sizeW)} ${fixed(a.h, a.sizeH)}` }
         : {}),
       ...(layout ? { layout } : {}),
+      ...(a.of === undefined ? {} : { of: String(a.of) }),
       ...(fill !== 'nothing' ? { fill } : {}),
       ...(radiusOf(a.radius) ? { rounded: true as const } : {}),
       ...(stroke
@@ -128,6 +135,8 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
       ...(typeof a.opacity === 'number' && a.opacity !== 1
         ? { opacity: a.opacity }
         : {}),
+      ...(effects.length ? { effects: JSON.stringify(effects) } : {}),
+      ...(a.rotation ? { rotation: Number(a.rotation) } : {}),
       ...(a.visible === false ? { hidden: true as const } : {}),
       ...(text?.family ? { font: text.family } : {}),
       ...(text?.mixed.length ? { mixed: text.mixed.join(' and ') } : {}),
@@ -142,6 +151,13 @@ export const looksIn = (text: string) =>
 
 /** What changed on one layer, without what is compared with the code. */
 function changesOf(was: LayerLook, is: LayerLook): string[] {
+  // all else about it comes from the component, or did
+  if (was.of && was.of !== is.of)
+    return [
+      is.of
+        ? 'it shows another component now'
+        : 'it is no instance of its component any more',
+    ];
   const out: string[] = [];
   const fromTo = (what: string, a: unknown, b: unknown) =>
     out.push(`${what} changed from ${a} to ${b}`);
@@ -181,6 +197,12 @@ function changesOf(was: LayerLook, is: LayerLook): string[] {
     );
   if (was.opacity !== is.opacity)
     fromTo('the opacity', was.opacity ?? 1, is.opacity ?? 1);
+  if (was.effects !== is.effects)
+    out.push(
+      `the shadow or blur ${!was.effects ? 'was added' : is.effects ? 'changed' : 'was removed'}`,
+    );
+  if (was.rotation !== is.rotation)
+    fromTo('the rotation', was.rotation ?? 0, is.rotation ?? 0);
   if (was.font && is.font && was.font !== is.font)
     fromTo('the font', was.font, is.font);
   if (was.mixed !== is.mixed && is.mixed)
@@ -194,7 +216,7 @@ function changesOf(was: LayerLook, is: LayerLook): string[] {
 
 /** What `now` says otherwise than the design did when it was agreed on. */
 export function notCarried(agreed: Looks, now: Looks): NotCarried[] {
-  return Object.entries(agreed).flatMap(([node, was]) => {
+  const changed = Object.entries(agreed).flatMap(([node, was]) => {
     const is = now[node];
     const { name } = was;
     if (is) return changesOf(was, is).map((what) => ({ node, name, what }));
@@ -203,4 +225,13 @@ export function notCarried(agreed: Looks, now: Looks): NotCarried[] {
       ? []
       : [{ node, name, what: 'the layer was deleted' }];
   });
+  // of what is new, the outermost layers of the page and of its components; what
+  // an instance leaves when it is detached is no addition
+  const added = Object.entries(now).flatMap(([node, is]) => {
+    const parent = is.in ? agreed[is.in] : undefined;
+    return agreed[node] || !parent || parent.of
+      ? []
+      : [{ node, name: is.name, what: 'the layer was added' }];
+  });
+  return [...changed, ...added];
 }

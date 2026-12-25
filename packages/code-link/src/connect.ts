@@ -304,9 +304,14 @@ export function bindDesign(
       if (x.literal.id === b.literal.id && x.relation.kind === 'equals')
         x.token = path;
   }
-  // the page's own layers and those of the components on it
+  // the page's own layers and those of the components on it; an instance in a
+  // component is a layer of that one (`outer/inner`)
   const drawn = new Set(
-    tree.layers.flatMap((l) => (l.master ? [l.id, l.master] : [l.id])),
+    tree.layers.flatMap((l) => [
+      l.id,
+      l.id.slice(l.id.lastIndexOf('/') + 1),
+      ...(l.master ? [l.master] : []),
+    ]),
   );
   return {
     version: CONTRACT_VERSION,

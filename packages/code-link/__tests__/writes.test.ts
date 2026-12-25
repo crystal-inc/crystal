@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { designState } from '../src/design';
 import { applyEdits, reagree } from '../src/sync';
 import { verifyPlan } from '../src/verify';
 import {
   connected,
   designOf,
   layerAt,
+  linked,
   pageSources,
   planned,
   PLANS,
@@ -110,5 +112,61 @@ describe('a list that moved under its layers', () => {
     // the layer is over the new record now, and its colour is in the other one
     expect(safe.edits).toEqual([]);
     expect(safe.agent).toMatchObject([{ to: '#0f766e' }]);
+  });
+});
+
+describe('a card taken out of the design', () => {
+  const plans = PLANS.map((p) => ({ ...p, tone: '#333333', radius: 12 }));
+  const sources = pageSources({ plans });
+  const instanceOf = (name: string) =>
+    new RegExp(`<Instance [^>]*"name":"${name}"[^>]*/>`);
+
+  it.each([
+    ['deleted', (card: string) => card.replace(/.*/s, '')],
+    [
+      'shown by another component',
+      (card: string) =>
+        card
+          .replace(/ofSet="[^"]*"/, 'ofSet="other"')
+          .replace(/ of="[^"]*"/, ' of="other-1"')
+          .replace(/ props=\{\{.*?\}\}/, ''),
+    ],
+    [
+      'detached',
+      (card: string) =>
+        card
+          .replace('<Instance', '<Frame')
+          .replace(/ of(Set)?="[^"]*"/g, '')
+          .replace(/ props=\{\{.*?\}\}/, ''),
+    ],
+  ])('keeps its record in the code when %s', async (_, change) => {
+    const { contract, design } = await linked(sources);
+    expect(design).toMatch(instanceOf('Studio'));
+    const other =
+      '<ComponentSet id="other" name="Other" x={0} y={900} w={100} h={100} axes={[]} defaultVariant="other-1" propDefs={[]}><Variant id="other-1" name="Default" x={0} y={0} w={90} h={90} variant={{}}></Variant></ComponentSet>';
+    // and the first card costs something now
+    const text = design
+      .replace(instanceOf('Studio'), change)
+      .replace(/<Page [^>]*>/, (page) => page + other)
+      .replace('"price":"$0"', '"price":"$9"');
+    const { frame, plan, report } = await planned(
+      contract,
+      designState(text, contract),
+      sources,
+    );
+    const { plan: safe, refused } = await verifyPlan(
+      contract,
+      plan,
+      { sources, frame },
+      viteHost(sources),
+    );
+    expect(refused).toEqual([]);
+    expect(safe.agent).toEqual([]);
+    expect(applyEdits(sources, safe.edits).get('src/main.tsx')).toBe(
+      pageSources({
+        plans: plans.map((p, i) => (i === 0 ? { ...p, price: '$9' } : p)),
+      }).get('src/main.tsx'),
+    );
+    expect(report.notCarried).toHaveLength(1);
   });
 });

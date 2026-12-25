@@ -207,6 +207,28 @@ describe('changes of a design that nothing carries into the code', () => {
       heading,
       /size/,
     ],
+    [
+      'a shadow',
+      attrs(row, {
+        effects: [
+          {
+            type: 'dropShadow',
+            color: { r: 0, g: 0, b: 0, a: 0.2 },
+            offset: { x: 0, y: 4 },
+            radius: 12,
+            visible: true,
+          },
+        ],
+      }),
+      row,
+      /^the shadow or blur was added$/,
+    ],
+    [
+      'a rotation',
+      attrs(row, { rotation: 15 }),
+      row,
+      /^the rotation changed from 0 to 15$/,
+    ],
     ['another order', order((l) => [...l].reverse()), row, /order/],
     ['a deleted token', withoutToken('color.accent'), null, /deleted/],
   ])('%s', (_, change, layer, what) => {
@@ -221,6 +243,28 @@ describe('changes of a design that nothing carries into the code', () => {
         token: 'color.accent',
         name: 'color.accent',
       });
+  });
+
+  it('names the outermost of the layers that were added', () => {
+    const added = (into: string) =>
+      `<Frame id="note" name="Note" x={0} y={0} w={90} h={40}><Text id="words" name="Words" x={0} y={0} w={80} h={20}><span>New</span></Text></Frame>${into}`;
+    const report = (into: RegExp) => {
+      const text = design.replace(into, (tag) => tag + added(''));
+      expect(text).not.toBe(design);
+      return check(
+        contract,
+        designState(text, contract),
+        render(SOURCES),
+        SOURCES,
+      );
+    };
+    const note = { node: 'note', name: 'Note', what: 'the layer was added' };
+    const inside = (layer: string) =>
+      new RegExp(`<\\w+ id="${layer}"[^>]*[^/]>`);
+    expect(report(inside(id.row)).notCarried).toEqual([note]);
+    expect(report(inside(id.variant)).notCarried).toEqual([note]);
+    // beside the page on the canvas it is no part of the design
+    expect(report(/<Page [^>]*>/).notCarried).toEqual([]);
   });
 
   it('does not repeat what is compared, nor what the layout does with it', () => {
@@ -256,6 +300,17 @@ describe('changes of a design that nothing carries into the code', () => {
       { node: `copy-${id.heading}`, what: 'the layer is hidden' },
     ]);
     expect(copy.layers[`copy-${id.heading}`]!.in).toMatch(/^copy-/);
+  });
+
+  it('calls no layer of a copy new that the program does not show', () => {
+    // a layer that nothing on the page was found for has no node
+    const { [id.heading]: _, ...nodes } = contract.nodes;
+    const copy = retargetContract({ ...contract, nodes }, (x) => `copy-${x}`);
+    expect(Object.keys(copy.layers).sort()).toEqual(
+      Object.keys(contract.layers)
+        .map((x) => `copy-${x}`)
+        .sort(),
+    );
   });
 
   it('says what a copy of the design has no more', () => {

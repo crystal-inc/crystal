@@ -234,13 +234,18 @@ export function retargetContract(
   // a layer the copy lacks stays here under its old id: it was deleted there
   const layers: Record<string, LayerLook> = {};
   const masters = new Set(Object.values(nodes).map((n) => n.master));
+  const outermost = (id: string): string => {
+    const around = contract.layers[id]?.in;
+    return around ? outermost(around) : id;
+  };
   for (const [id, look] of Object.entries(contract.layers)) {
-    const to = idOf(id) ?? id;
     // of the components, those the copy still shows
-    if (!contract.nodes[id] && !masters.has(to)) continue;
-    layers[to] = {
+    const top = outermost(id);
+    if (!contract.nodes[top] && !masters.has(keep(top))) continue;
+    layers[keep(id)] = {
       ...look,
       ...(look.in ? { in: keep(look.in) } : {}),
+      ...(look.of ? { of: keep(look.of) } : {}),
       ...(look.holds ? { holds: look.holds.map(keep) } : {}),
     };
   }

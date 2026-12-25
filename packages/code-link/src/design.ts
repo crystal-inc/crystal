@@ -8,6 +8,7 @@ import { parse } from '@repo/crystal-format';
 import type { Contract } from './contract';
 import { fillOf, textOf } from './designLayer';
 import { tokenValues } from './designTokens';
+import { instanceShowing } from './instance';
 import { statedLayout } from './layout';
 import { looksOf, type Looks } from './look';
 import { radiusOf } from './radius';
@@ -70,16 +71,19 @@ export function designState(text: string, contract: Contract): DesignState {
   const values = new Map<string, Attrs>();
   for (const [id, info] of Object.entries(contract.nodes)) {
     if (info.master && info.instance) {
+      // the component's layer speaks for this one only while an instance shows
+      // it; else its own values would pass for new ones of what is gone
+      const instance = instanceShowing(doc, id, info);
       const m = raw.get(info.master);
-      if (!m) continue;
+      if (!instance || !m) continue;
       const v = { ...m };
       const prop = propRefOf.get(info.master);
-      const props = raw.get(`${info.instance}#props`) as
+      const props = raw.get(`${instance.id}#props`) as
         Record<string, string> | undefined;
       if (prop && props?.[prop] !== undefined) v.text = props[prop];
       if (id === info.instance) {
         // the instance's own box is the instance's
-        const own = raw.get(id);
+        const own = raw.get(instance.id);
         if (own?.w !== undefined) v.w = own.w;
         if (own?.h !== undefined) v.h = own.h;
       } else {

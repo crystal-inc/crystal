@@ -82,9 +82,14 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   somebody has to act on). Each comes with the literal that decides it, relocated
   in today's sources. A gap or padding no constant decides is what the content
   leaves free: it is reported only when the design moved it. What the design
-  changed and nothing compares (a hidden or deleted layer, a border, a row made a
-  column, a deleted token) is in `notCarried`: design and code agree only when
-  that is empty too.
+  changed and nothing compares (a hidden, deleted or added layer, a border, a
+  shadow, a row made a column, a deleted token) is in `notCarried`: design and
+  code agree only when that is empty too.
+- **Instances** (`instance.ts`): a layer inside an instance has the component's
+  values only while the design still shows it there. Once the instance is
+  deleted, detached or shows another component it claims nothing: no value of it
+  is written into the code, and no change of the code is written through it into
+  the component. `notCarried` says what became of the instance.
 - **Anchor** (`anchor.ts`): finds a literal again by matching the agreed lines to
   today's as a tree: a block by the names in it, a line by its block and by the
   lines beside it, a value by the name it is written under. It answers the
