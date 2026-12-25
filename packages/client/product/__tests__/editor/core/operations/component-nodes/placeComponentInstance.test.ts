@@ -7,6 +7,12 @@ import { revealComponent } from '@/features/editor/core/operations/component-nod
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useToolStore } from '@/features/editor/core/stores/tools';
+import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
+import {
+  createMainCanvasSession,
+  registerMainCanvasSession,
+} from '@/features/editor/core/workspace/canvasSession';
 import { openEditorDoc } from '../../../../_editorDoc';
 
 const cleanups: Array<() => void> = [];
@@ -93,6 +99,37 @@ describe('placeComponentInstance', () => {
       }),
     ).toBeNull();
   });
+});
+
+describe('placeComponentInstance during a play', () => {
+  it.each([
+    ['Insert and the preview', { kind: 'center' }],
+    ['a drop', { kind: 'pointer', clientX: 450, clientY: 240 }],
+  ] as const)(
+    '%s adds nothing to the played canvas, and works again after it',
+    async (_, placement) => {
+      const { doc, graph, setId } = await component();
+      const canvas = new AbortController();
+      const release = registerMainCanvasSession(
+        createEditorSpace(),
+        createMainCanvasSession(doc, canvas.signal),
+      );
+      cleanups.push(() => {
+        useToolStore.getState().setPresenting(false);
+        release();
+        canvas.abort();
+      });
+      const before = graph.getAllNodes().size;
+
+      useToolStore.getState().setPresenting(true);
+      expect(await placeComponentInstance(setId, placement)).toBeNull();
+      expect(graph.getAllNodes().size).toBe(before);
+
+      useToolStore.getState().setPresenting(false);
+      expect((await placeComponentInstance(setId, placement))?.ok).toBe(true);
+      expect(graph.getAllNodes().size).toBe(before + 1);
+    },
+  );
 });
 
 describe('revealComponent', () => {

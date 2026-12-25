@@ -36,6 +36,14 @@ export function canMainAdoptEditingSession(document: WorkspaceDoc): boolean {
   );
 }
 
+/**
+ * Whether the main canvas takes commands now: not while a prototype plays on it,
+ * nor while a browser tab covers it.
+ */
+export function mainCanvasAcceptsCommands(): boolean {
+  return mainCanvasSession.read()?.session.state.acceptsCommands?.() ?? true;
+}
+
 /** Puts the canvas in front of whatever covers it, such as a browser tab. */
 export function showMainCanvas(): void {
   mainCanvasSession.read()?.space.focus(MAIN_CANVAS_VIEW);
