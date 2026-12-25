@@ -26,6 +26,7 @@ import {
 import { useFileProjects } from '../core/useFileProjects';
 import { useProjectChanges } from '../core/useProjectChanges';
 import { taskKey, type Conflict } from '../application/decisions';
+import { attributeName, valueText } from './attributeText';
 
 export function CodeView() {
   const doc = useWorkspaceDoc();
@@ -266,9 +267,9 @@ function Missing({ target }: { target: CodeProjectTarget }) {
       {match.unmet.map((u) => (
         <Row
           key={`${u.layer}.${u.attr}`}
-          name={`${u.name || u.layer} · ${u.attr === 'present' ? 'not shown' : u.attr}`}
-          design={u.design}
-          code={u.code}
+          name={`${u.name || u.layer} · ${u.attr === 'present' ? 'not shown' : attributeName(u.attr)}`}
+          design={valueText(u.attr, u.design)}
+          code={valueText(u.attr, u.code)}
           where=''
           verdict='design-ahead'
         />
@@ -329,8 +330,8 @@ function Differences({ target }: { target: CodeProjectTarget }) {
             <Row
               key={t.path}
               name={t.path}
-              design={t.design}
-              code={t.code}
+              design={t.design ?? '—'}
+              code={t.code ?? '—'}
               where={t.where}
               verdict={t.verdict}
             >
@@ -351,9 +352,9 @@ function Differences({ target }: { target: CodeProjectTarget }) {
             {rows.map((r) => (
               <Row
                 key={`${r.node}.${r.attr}`}
-                name={`${changes.nameOf(r.node)} · ${r.attr}`}
-                design={r.design}
-                code={r.code}
+                name={`${changes.nameOf(r.node)} · ${attributeName(r.attr)}`}
+                design={valueText(r.attr, r.design)}
+                code={valueText(r.attr, r.code)}
                 where={where(r)}
                 verdict={r.verdict}
               >
@@ -399,8 +400,10 @@ function Differences({ target }: { target: CodeProjectTarget }) {
               key={taskKey(t)}
               className='text-label text-foreground-secondary'
             >
-              {t.token ?? `${changes.nameOf(t.node)} · ${t.attr}`}:{' '}
-              {String(t.from ?? '—')} → {String(t.to ?? '—')} — {t.why}
+              {t.token ??
+                `${changes.nameOf(t.node)} · ${attributeName(t.attr)}`}
+              : {valueText(t.attr, t.from)} → {valueText(t.attr, t.to)} —{' '}
+              {t.why}
             </p>
           ))}
           <Button
@@ -485,8 +488,8 @@ function Row({
   children,
 }: {
   name: string;
-  design: unknown;
-  code: unknown;
+  design: string;
+  code: string;
   where: string;
   verdict: string;
   children?: React.ReactNode;
@@ -508,8 +511,7 @@ function Row({
   );
 }
 
-function Value({ value }: { value: unknown }) {
-  const text = value === undefined || value === null ? '—' : String(value);
+function Value({ value: text }: { value: string }) {
   const isColor = /^#[0-9a-f]{6}/i.test(text);
   return (
     <span className='inline-flex items-center gap-1'>

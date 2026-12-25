@@ -2,6 +2,7 @@ import { useLayerLocation } from '../core/useLayerLocation';
 import { LayerSourceLocation } from './LayerSourceLocation';
 import { Properties } from '@/features/editor/ui/properties/index';
 import { useLayerSource, type SourceReach } from '../core/useLayerSource';
+import { attributeName } from './attributeText';
 
 const REACH: Record<SourceReach, { label: string; hint: string }> = {
   constant: {
@@ -50,8 +51,8 @@ export function CodeSourceSection({ nodeId }: { nodeId: string | null }) {
               className='flex items-baseline gap-2 text-label'
               title={REACH[s.reach].hint}
             >
-              <span className='w-16 shrink-0 text-foreground-secondary'>
-                {s.attr}
+              <span className='w-24 shrink-0 text-foreground-secondary'>
+                {attributeName(s.attr)}
               </span>
               <span className='min-w-0 flex-1 truncate font-mono text-[11px] text-foreground'>
                 {s.token ? `{${s.token}} ` : ''}
