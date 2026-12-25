@@ -1069,13 +1069,18 @@ connect a design to a running project.
   each row with its deciding line. **Apply to code** writes the constants;
   **Follow code** updates the canvas as one undo step (`Follow code changes`).
   Both compare again first, so an edit made after the list was read is never
-  overwritten. Changes no constant expresses become one agent brief.
-- **Conflicts** are settled per row and hold back only their own constant:
-  Apply to code writes the rest and says how many conflicts are left. **Keep
-  design** never changes a layer nobody decided on: a constant that decides
-  several layers is written once the design is kept for all of them, and until
-  then the row is listed as work for an agent. **Make this page live** writes
-  nothing at all while there is a conflict.
+  overwritten. Changes no constant expresses become one agent brief; the list
+  comes from the comparison on screen, the brief from the canvas as it is when
+  the agent is asked.
+- **Conflicts** are settled per row, on a layer or on a token (which settles it
+  for every layer that shows it), and hold back only their own value: Apply to
+  code writes the rest and says how many are left. Neither **Keep design** nor
+  **Keep code** ever changes a layer nobody decided on. A value several layers
+  share (a constant in the code, a token or a component on the canvas) changes
+  once all of them are settled the same way; until then the decision is kept
+  (`application/decisions`) and its row says that it waits. A layer that shows a
+  token follows through the token and stays bound to it. **Make this page live**
+  writes nothing at all while there is a conflict.
 - **A project linked to a page of another file** is refused with an error
   (`LinkedDesignMissingError`); the project can then be connected to a page here.
 - **Variants and Make live**: a duplicate of the linked page is a variant
@@ -1084,7 +1089,9 @@ connect a design to a running project.
   constants that decide them, then the linked page follows the code as one
   undo step — the file keeps both pages, the contract stays on the linked
   page, and design, variant and code agree. Changes no constant expresses
-  become agent work, as in Apply to code.
+  become agent work, as in Apply to code. The variant's own contract is never
+  saved: stopped halfway, the project is still linked to its page, and the code
+  reads as ahead of it.
 - **Show live app**: opens the project's private copy in the system browser.
   Nothing is written to the project until Apply to code.
 - **Provenance**: the properties panel's **Code** section shows, for a

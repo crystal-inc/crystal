@@ -9,12 +9,10 @@ import {
   applyPatch,
   diff,
   fromWorkspace,
-  print,
-  restrictToPages,
+  type CrystalDocument,
 } from '@repo/crystal-format';
-import { check, same, type Item, type Report } from '@repo/code-link/check';
+import { check, type Report } from '@repo/code-link/check';
 import type { Contract } from '@repo/code-link/contract';
-import { designState } from '@repo/code-link/design';
 import { designFollowsCode } from '@repo/code-link/follow';
 import {
   applyEdits,
@@ -27,6 +25,15 @@ import type { Instrumented } from '@repo/code-link/channel';
 import { instrumentAtTier } from '@repo/code-link/link';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  keptForDesign,
+  keyOf,
+  standing,
+  type Conflict,
+  type Decision,
+} from './decisions';
+import { designClaims } from './designClaims';
+import { followDecisions } from './followDecisions';
 import type { ProjectLink } from './projectLink';
 import { saveContract } from './savedLink';
 
@@ -77,16 +84,6 @@ function assertDesignInFile(doc: WorkspaceDoc, contract: Contract): void {
     throw new LinkedDesignMissingError();
 }
 
-/** What the design on the canvas claims, as the contract reads it. */
-function designOf(doc: WorkspaceDoc, contract: Contract) {
-  const pageId = contract.link?.pageId;
-  const all = fromWorkspace(doc);
-  return designState(
-    print(pageId ? restrictToPages(all, [pageId]) : all),
-    contract,
-  );
-}
-
 export async function compareProject(
   doc: WorkspaceDoc,
   link: ProjectLink,
@@ -101,20 +98,30 @@ export async function compareProject(
     pageScript(live.inst.meta, new Map()),
   );
   return {
-    report: check(contract, designOf(doc, contract), frame, sources),
+    report: check(
+      contract,
+      designClaims(fromWorkspace(doc), contract),
+      frame,
+      sources,
+    ),
     sources,
     live,
   };
 }
 
-/** The same comparison held to the contract as it is agreed now; nothing runs again. */
-function checkedAgain(
+/** The same code held to `contract` and the canvas as they are now; nothing runs again. */
+export function checkedAgain(
   doc: WorkspaceDoc,
   contract: Contract,
   { report, sources, live }: ProjectChanges,
 ): ProjectChanges {
   return {
-    report: check(contract, designOf(doc, contract), report.frame, sources),
+    report: check(
+      contract,
+      designClaims(fromWorkspace(doc), contract),
+      report.frame,
+      sources,
+    ),
     sources,
     live,
   };
@@ -174,7 +181,7 @@ async function writeDesign(
 /**
  * Design → code: every design change a constant decides is written into that
  * constant; the rest comes back as agent tasks. A conflict is left as it is and
- * holds back only the constant it is about.
+ * holds back only the constant it is about, unless a person kept the design in it.
  *
  * The canvas and the code are compared here, not taken from the comparison on
  * screen: either may have changed since the person read it.
@@ -183,31 +190,20 @@ export async function applyDesignToCode(
   doc: WorkspaceDoc,
   link: ProjectLink,
   contract: Contract,
+  decisions: readonly Decision[] = [],
 ): Promise<DesignToCodeOutcome> {
   const changes = await compareProject(doc, link, contract);
-  const plan = planDesignToCode(contract, changes.report, changes.sources);
-  return writeDesign(doc, link, contract, changes, plan);
-}
-
-const keyOf = (x: { node: string; attr: string }) => `${x.node}|${x.attr}`;
-
-/** The conflicts of `decided` that are still the ones the person saw. */
-function stillStanding(report: Report, decided: readonly Item[]): Item[] {
-  return report.items.filter(
-    (now) =>
-      now.verdict === 'conflict' &&
-      decided.some(
-        (seen) =>
-          keyOf(seen) === keyOf(now) &&
-          same(seen.design, now.design) &&
-          same(seen.code, now.code),
-      ),
+  const plan = planDesignToCode(
+    contract,
+    keptForDesign(contract, changes.report, decisions),
+    changes.sources,
   );
+  return writeDesign(doc, link, contract, changes, plan);
 }
 
 export interface KeptDesign extends DesignToCodeOutcome {
   /** the decisions carried out or handed over; the others no longer apply */
-  readonly settled: readonly Item[];
+  readonly settled: readonly Decision[];
 }
 
 /**
@@ -220,29 +216,36 @@ export async function keepDesign(
   doc: WorkspaceDoc,
   link: ProjectLink,
   contract: Contract,
-  decided: readonly Item[],
+  decisions: readonly Decision[],
 ): Promise<KeptDesign> {
   const changes = await compareProject(doc, link, contract);
-  const settled = stillStanding(changes.report, decided);
-  const chosen = new Set(settled.map(keyOf));
+  const settled = standing(changes.report, decisions).filter(
+    (d) => d.keep === 'design',
+  );
+  const chosen = new Set(settled.map((d) => keyOf(d.on)));
   const constants = new Set(
-    contract.bindings
-      .filter((b) => chosen.has(keyOf(b)))
-      .map((b) => b.literal.id),
+    [
+      ...contract.bindings.filter((b) => chosen.has(keyOf(b))),
+      ...contract.tokens.filter((t) => chosen.has(keyOf(t))),
+    ].map((x) => x.literal.id),
   );
   const evidence = new Set(
     contract.bindings
       .filter((b) => constants.has(b.literal.id))
       .map((b) => keyOf(b)),
   );
-  const items = changes.report.items.flatMap((item): Item[] => {
-    const key = keyOf(item);
-    if (chosen.has(key)) return [{ ...item, verdict: 'design-ahead' }];
-    return evidence.has(key) ? [item] : [];
-  });
+  const kept = keptForDesign(contract, changes.report, settled);
+  const items = kept.items.filter(
+    (i) => evidence.has(keyOf(i)) || chosen.has(keyOf(i)),
+  );
   const plan = planDesignToCode(
     contract,
-    { ...changes.report, items, tokens: [], violations: items },
+    {
+      ...kept,
+      items,
+      tokens: kept.tokens.filter((t) => chosen.has(keyOf(t))),
+      violations: items,
+    },
     changes.sources,
   );
   const outcome = await writeDesign(doc, link, contract, changes, {
@@ -252,17 +255,17 @@ export async function keepDesign(
   return { ...outcome, settled };
 }
 
-/** Carries the `code-ahead` changes of `report` onto the canvas, as one undo step. */
+/** Carries what `follow` takes from the code onto the canvas, as one undo step. */
 async function writeCode(
   doc: WorkspaceDoc,
   link: ProjectLink,
   contract: Contract,
   changes: ProjectChanges,
-  report: Report,
+  follow: (design: CrystalDocument) => CrystalDocument,
 ): Promise<FollowedCode> {
   await runWorkspaceAction(doc, FOLLOW_CODE_LABEL, async () => {
     const current = fromWorkspace(doc);
-    const patch = diff(current, designFollowsCode(current, contract, report));
+    const patch = diff(current, follow(current));
     if (patch.length === 0) return;
     const result = await applyPatch(doc, patch, {
       label: FOLLOW_CODE_LABEL,
@@ -289,25 +292,41 @@ export async function followCode(
   contract: Contract,
 ): Promise<FollowedCode> {
   const changes = await compareProject(doc, link, contract);
-  return writeCode(doc, link, contract, changes, changes.report);
+  return writeCode(doc, link, contract, changes, (design) =>
+    designFollowsCode(design, contract, changes.report),
+  );
 }
 
-/** One conflict a person settled for the code; only that layer follows. */
+export interface KeptCode extends FollowedCode {
+  /** the decisions that still applied; the others no longer do */
+  readonly settled: readonly Decision[];
+  /** those of them that wait: carried out, they would move layers nobody kept the code for */
+  readonly held: readonly Conflict[];
+}
+
+/** Conflicts a person settled for the code, and nothing else (`followDecisions`). */
 export async function keepCode(
   doc: WorkspaceDoc,
   link: ProjectLink,
   contract: Contract,
-  decided: Item,
-): Promise<FollowedCode & { readonly settled: readonly Item[] }> {
+  decisions: readonly Decision[],
+): Promise<KeptCode> {
   const changes = await compareProject(doc, link, contract);
-  const settled = stillStanding(changes.report, [decided]);
-  if (!settled.length) return { contract, changes, settled };
-  const items = settled.map((i): Item => ({ ...i, verdict: 'code-ahead' }));
-  const followed = await writeCode(doc, link, contract, changes, {
-    ...changes.report,
-    items,
-    tokens: [],
-    violations: items,
-  });
-  return { ...followed, settled };
+  const settled = standing(changes.report, decisions).filter(
+    (d) => d.keep === 'code',
+  );
+  const follow = (design: CrystalDocument) =>
+    followDecisions(design, contract, changes.report, settled);
+  const { held } = follow(fromWorkspace(doc));
+  // nothing may move yet: the canvas and the code are as they were compared
+  if (held.length === settled.length)
+    return { contract, changes, settled, held };
+  const followed = await writeCode(
+    doc,
+    link,
+    contract,
+    changes,
+    (design) => follow(design).document,
+  );
+  return { ...followed, settled, held };
 }

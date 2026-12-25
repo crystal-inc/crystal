@@ -1,5 +1,4 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
-import type { Item } from '@repo/code-link/check';
 import type { Contract } from '@repo/code-link/contract';
 import type { AgentTask } from '@repo/code-link/sync';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -9,9 +8,19 @@ import {
   analyzeLiveProject,
   linkPrefix,
 } from '../application/analyzeLiveProject';
+import {
+  agentTasks,
+  decide,
+  keyOf,
+  standing,
+  type Conflict,
+  type Decision,
+  type Side,
+} from '../application/decisions';
 import type { ProjectLink } from '../application/projectLink';
 import {
   applyDesignToCode,
+  checkedAgain,
   compareProject,
   followCode,
   keepCode,
@@ -21,7 +30,11 @@ import {
 } from '../application/projectChanges';
 import { readContract } from '../application/savedLink';
 import { connectToPage } from '../application/connectToPage';
-import { isVariantOf, makeLive } from '../application/makeLive';
+import {
+  isVariantOf,
+  makeLive,
+  variantContract,
+} from '../application/makeLive';
 import {
   IDLE_LINK,
   useCodeLinkStore,
@@ -45,11 +58,6 @@ export function agentBrief(name: string, tasks: readonly AgentTask[]): string {
   ].join('\n');
 }
 
-const sameAttribute = (
-  a: { node: string; attr: string },
-  b: { node: string; attr: string },
-) => a.node === b.node && a.attr === b.attr;
-
 /** The project's own copy of the contract: another session may have moved it on. */
 async function savedContract(link: ProjectLink): Promise<Contract> {
   const contract = await readContract(link);
@@ -57,11 +65,19 @@ async function savedContract(link: ProjectLink): Promise<Contract> {
   return contract;
 }
 
-function linkedState({
-  contract,
-  changes,
-}: FollowedCode): Partial<CodeLinkState> {
-  return { contract, changes, live: changes.live };
+/** What a comparison shows, with the decisions and the agent's work that still follow from it. */
+function linkedState(
+  { contract, changes }: FollowedCode,
+  decisions: readonly Decision[],
+): Partial<CodeLinkState> {
+  return {
+    contract,
+    changes,
+    live: changes.live,
+    decisions: standing(changes.report, decisions),
+    agentTasks: agentTasks(contract, changes, decisions),
+    variantId: null,
+  };
 }
 
 function failed(error: unknown): Partial<CodeLinkState> {
@@ -76,7 +92,8 @@ function failed(error: unknown): Partial<CodeLinkState> {
           changes: null,
           live: null,
           agentTasks: [],
-          keptDesign: [],
+          decisions: [],
+          variantId: null,
         }
       : {}),
   };
@@ -101,7 +118,10 @@ export interface ProjectChangesApi extends CodeLinkState {
   check(): Promise<void>;
   applyToCode(): Promise<void>;
   followCode(): Promise<void>;
-  resolve(item: Item, keep: 'design' | 'code'): Promise<void>;
+  /** settles a conflict of the list, on a layer or on a token */
+  resolve(on: Conflict, keep: Side): Promise<void>;
+  /** the side kept on a conflict that still waits for others, if one was */
+  keptOn(on: Conflict): Side | null;
   /** calls off what is running for this project; what it already wrote stays */
   cancel(): void;
   askAgent(): Promise<void>;
@@ -130,12 +150,14 @@ export function useProjectChanges(
   const update = useCodeLinkStore((s) => s.update);
   const agents = useOptionalAgentSessionService();
 
+  const stored = () => useCodeLinkStore.getState().links[key] ?? IDLE_LINK;
+
   const run = async (
     work: NonNullable<CodeLinkState['work']>,
     body: (run: ProjectRun) => Promise<Partial<CodeLinkState>>,
   ) => {
     const file = currentOpenFile(target.workspaceId);
-    if (!file || useCodeLinkStore.getState().links[key]?.work) return;
+    if (!file || stored().work) return;
     const current = file.startRun(target.projectId);
     update(key, { work, error: null });
     let outcome: Partial<CodeLinkState>;
@@ -166,50 +188,42 @@ export function useProjectChanges(
           })
         ).contract;
       const changes = await compareProject(doc, link, contract);
-      return { contract, changes, live: changes.live };
+      return linkedState({ contract, changes }, stored().decisions);
     });
 
   const keep = async (
     { doc, link: open }: ProjectRun,
-    item: Item,
-    side: 'design' | 'code',
+    on: Conflict,
+    side: Side,
   ): Promise<Partial<CodeLinkState>> => {
-    const { keptDesign, agentTasks } =
-      useCodeLinkStore.getState().links[key] ?? IDLE_LINK;
-    const others = keptDesign.filter((i) => !sameAttribute(i, item));
+    const { changes, decisions } = stored();
+    if (!changes) return {};
     const link = open();
     const contract = await savedContract(link);
+    const decided = decide(contract, changes.report, decisions, on, side);
+    const isAbout = (x: Parameters<typeof keyOf>[0]) => keyOf(x) === keyOf(on);
     if (side === 'code') {
-      const followed = await keepCode(doc, link, contract, item);
-      if (!followed.settled.length) notifyOutdated();
-      return {
-        ...linkedState(followed),
-        keptDesign: others,
-        agentTasks: agentTasks.filter((t) => !sameAttribute(t, item)),
-      };
+      const outcome = await keepCode(doc, link, contract, decided);
+      if (!outcome.settled.some((d) => isAbout(d.on))) notifyOutdated();
+      else if (outcome.held.some(isAbout))
+        notify(
+          'The canvas is unchanged: other layers there share this value, through a component or a token, and would change too. Keep the code for them as well, or change this layer on the canvas.',
+          { severity: 'warning', durationMs: 10_000 },
+        );
+      return linkedState(outcome, decided);
     }
-    const decided = [...others, item];
     const outcome = await keepDesign(doc, link, contract, decided);
     const { plan, settled, stale } = outcome;
     notifyStale(stale);
-    if (!settled.some((i) => sameAttribute(i, item))) notifyOutdated();
-    else if (plan.agent.some((t) => sameAttribute(t, item)))
+    if (!settled.some((d) => isAbout(d.on))) notifyOutdated();
+    else if (plan.agent.some(isAbout))
       notify(
         plan.conflicts.length
           ? 'The code is unchanged: the same constant decides other conflicts. Keep the design there too, or ask an agent to make this change.'
           : 'The code is unchanged: no single constant can make this change. Ask an agent to make it.',
         { severity: 'warning', durationMs: 10_000 },
       );
-    return {
-      ...linkedState(outcome),
-      keptDesign: settled.filter((i) =>
-        plan.agent.some((t) => sameAttribute(t, i)),
-      ),
-      agentTasks: [
-        ...agentTasks.filter((t) => !decided.some((i) => sameAttribute(i, t))),
-        ...plan.agent,
-      ],
-    };
+    return linkedState(outcome, decided);
   };
 
   return {
@@ -220,10 +234,12 @@ export function useProjectChanges(
     applyToCode: () =>
       run('applying', async ({ doc, link: open }) => {
         const link = open();
+        const { decisions } = stored();
         const outcome = await applyDesignToCode(
           doc,
           link,
           await savedContract(link),
+          decisions,
         );
         const { plan, stale } = outcome;
         notifyStale(stale);
@@ -232,19 +248,22 @@ export function useProjectChanges(
             `${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? ' was' : 's were'} left as ${plan.conflicts.length === 1 ? 'it is' : 'they are'}. Settle each one with Keep design or Keep code.`,
             { severity: 'warning', durationMs: 10_000 },
           );
-        return { ...linkedState(outcome), agentTasks: plan.agent };
+        return linkedState(outcome, decisions);
       }),
     followCode: () =>
       run('following', async ({ doc, link: open }) => {
         const link = open();
         return linkedState(
           await followCode(doc, link, await savedContract(link)),
+          stored().decisions,
         );
       }),
-    resolve: (item, side) =>
+    resolve: (on, side) =>
       run(side === 'design' ? 'applying' : 'following', (current) =>
-        keep(current, item, side),
+        keep(current, on, side),
       ),
+    keptOn: (on) =>
+      state.decisions.find((d) => keyOf(d.on) === keyOf(on))?.keep ?? null,
     connect: (pageId, confirmReplace) =>
       run('connecting', async ({ doc, link }) => {
         const outcome = await connectToPage({
@@ -280,7 +299,7 @@ export function useProjectChanges(
       }),
     askAgentToBuild: () =>
       run('asking', async () => {
-        const missing = useCodeLinkStore.getState().links[key]?.missing;
+        const { missing } = stored();
         if (!missing) throw new Error('Connect the project to a page first.');
         if (!agents) throw new Error('No agent is available here.');
         const started = await startAgentTask(agents, {
@@ -325,19 +344,33 @@ export function useProjectChanges(
           { severity: 'info' },
         );
         return {
-          ...linkedState({ contract, changes }),
+          ...linkedState({ contract, changes }, stored().decisions),
           agentTasks: plan.agent,
+          variantId: pageId,
         };
       }),
     askAgent: () =>
-      run('asking', async () => {
-        const tasks = useCodeLinkStore.getState().links[key]?.agentTasks ?? [];
+      run('asking', async ({ doc }) => {
+        const { contract, changes, decisions, variantId } = stored();
+        if (!contract || !changes)
+          throw new Error('Compare with the running project first.');
         if (!agents) throw new Error('No agent is available here.');
-        const pageId =
-          useCodeLinkStore.getState().links[key]?.contract?.link?.pageId ?? '';
+        // the brief says what the canvas shows now, not when the list was made
+        const compared = (held: Contract) =>
+          agentTasks(held, checkedAgain(doc, held, changes), decisions);
+        const tasks = variantId
+          ? compared(variantContract(doc, contract, variantId))
+          : compared(contract);
+        if (!tasks.length) {
+          notify(
+            'The canvas changed since this list was made, and nothing on it is left for an agent.',
+            { severity: 'info' },
+          );
+          return { agentTasks: [], variantId: null };
+        }
         const started = await startAgentTask(agents, {
           documentId: target.workspaceId,
-          pageId,
+          pageId: variantId ?? contract.link?.pageId ?? '',
           selectedIds: [],
           text: agentBrief(target.name, tasks),
         });
@@ -346,7 +379,7 @@ export function useProjectChanges(
           'An agent is changing the code. Check the project again when it is done.',
           { severity: 'info' },
         );
-        return { agentTasks: [] };
+        return { agentTasks: [], variantId: null };
       }),
   };
 }

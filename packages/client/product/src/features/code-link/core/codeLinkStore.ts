@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import type { Contract } from '@repo/code-link/contract';
-import type { Item } from '@repo/code-link/check';
 import type { AgentTask } from '@repo/code-link/sync';
 import type { Instrumented } from '@repo/code-link/channel';
 import type { Match } from '@repo/code-link/connect';
+import type { Decision } from '../application/decisions';
 import type { SourceDesign } from '../application/openInDesign';
 import type { ProjectChanges } from '../application/projectChanges';
 
@@ -27,13 +27,15 @@ export interface CodeLinkState {
   readonly contract: Contract | null;
   /** the last comparison of the canvas with the code */
   readonly changes: ProjectChanges | null;
-  /** design changes no constant expresses: work for an agent */
+  /** design changes no constant expresses in `changes`: work for an agent */
   readonly agentTasks: readonly AgentTask[];
   /**
-   * conflicts settled for the design that the code does not show yet: a
-   * constant shared by several layers is written once all of them are settled
+   * conflicts of `changes` a person settled that wait for others: a value
+   * several layers share changes once all of them are settled the same way
    */
-  readonly keptDesign: readonly Item[];
+  readonly decisions: readonly Decision[];
+  /** the variant made live last, while `agentTasks` holds what the code misses of it */
+  readonly variantId: string | null;
   readonly work: CodeLinkWork;
   /** the project's running copy on the live channel, which a live tab follows */
   readonly live: { readonly url: string; readonly inst: Instrumented } | null;
@@ -53,7 +55,8 @@ export const IDLE_LINK: CodeLinkState = {
   contract: null,
   changes: null,
   agentTasks: [],
-  keptDesign: [],
+  decisions: [],
+  variantId: null,
   work: null,
   live: null,
   missing: null,

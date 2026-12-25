@@ -8,6 +8,11 @@ import {
   followCode,
   keepDesign,
 } from '@/features/code-link/application/projectChanges';
+import type {
+  Conflict,
+  Decision,
+  Side,
+} from '@/features/code-link/application/decisions';
 import { readContract } from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
 
@@ -160,6 +165,9 @@ describe('a linked project', () => {
   });
 });
 
+const keep = (side: Side, conflicts: readonly Conflict[]): Decision[] =>
+  conflicts.map((on) => ({ on, keep: side }));
+
 describe('a conflict on a constant that paints several layers', () => {
   async function accentConflict() {
     const { doc, project, opened } = await linked();
@@ -173,7 +181,12 @@ describe('a conflict on a constant that paints several layers', () => {
 
   it('is not written for the layers nobody decided on', async () => {
     const { doc, project, contract, conflicts } = await accentConflict();
-    const outcome = await keepDesign(doc, project, contract, [conflicts[0]!]);
+    const outcome = await keepDesign(
+      doc,
+      project,
+      contract,
+      keep('design', [conflicts[0]!]),
+    );
     expect(project.files.get('src/app.js')).toContain("accent: '#1c7ed6'");
     // the person hears why: the decision is work for an agent as it stands
     expect(outcome.plan.agent.map((t) => t.node)).toEqual([conflicts[0]!.node]);
@@ -184,7 +197,12 @@ describe('a conflict on a constant that paints several layers', () => {
 
   it('is written once every layer it paints was settled for the design', async () => {
     const { doc, project, contract, conflicts } = await accentConflict();
-    const outcome = await keepDesign(doc, project, contract, conflicts);
+    const outcome = await keepDesign(
+      doc,
+      project,
+      contract,
+      keep('design', conflicts),
+    );
     expect(project.files.get('src/app.js')).toContain("accent: '#e8590c'");
     expect(outcome.plan.agent).toEqual([]);
     expect(
@@ -195,14 +213,19 @@ describe('a conflict on a constant that paints several layers', () => {
   it('carries out nothing but the decision', async () => {
     const { doc, project, contract, conflicts } = await accentConflict();
     await setToken(doc, 'size.radius', '22px');
-    await keepDesign(doc, project, contract, conflicts);
+    await keepDesign(doc, project, contract, keep('design', conflicts));
     expect(project.files.get('src/app.js')).toContain('radius: 14');
   });
 
   it('is not settled by a decision about values that changed since', async () => {
     const { doc, project, contract, conflicts } = await accentConflict();
     edit(project, "accent: '#1c7ed6'", "accent: '#2f9e44'");
-    const outcome = await keepDesign(doc, project, contract, conflicts);
+    const outcome = await keepDesign(
+      doc,
+      project,
+      contract,
+      keep('design', conflicts),
+    );
     expect(outcome.settled).toEqual([]);
     expect(project.files.get('src/app.js')).toContain("accent: '#2f9e44'");
   });

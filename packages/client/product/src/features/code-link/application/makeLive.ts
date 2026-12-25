@@ -69,6 +69,24 @@ export function isVariantOf(
   return variantIds(from, to).size >= from.getAllNodes().size * 0.8;
 }
 
+/** The contract held to a variant of its page, through the variant's own layers. */
+export function variantContract(
+  doc: WorkspaceDoc,
+  contract: Contract,
+  variantPageId: string,
+): Contract {
+  const linkedPageId = contract.link?.pageId;
+  const from = linkedPageId ? doc.getPage(linkedPageId)?.sceneGraph : undefined;
+  const to = doc.getPage(variantPageId)?.sceneGraph;
+  if (!linkedPageId || !from || !to)
+    throw new Error('The linked page or the variant is not in this file.');
+  const pairs = variantIds(from, to);
+  return {
+    ...retargetContract(contract, (id) => pairs.get(id)),
+    link: { ...contract.link!, pageId: variantPageId },
+  };
+}
+
 export interface MakeLiveOutcome {
   readonly plan: SyncPlan;
   /** the contract, still on the linked page, now agreed with the code the variant made */
@@ -84,16 +102,7 @@ export async function makeLive(
   contract: Contract,
   variantPageId: string,
 ): Promise<MakeLiveOutcome> {
-  const linkedPageId = contract.link?.pageId;
-  const from = linkedPageId ? doc.getPage(linkedPageId)?.sceneGraph : undefined;
-  const to = doc.getPage(variantPageId)?.sceneGraph;
-  if (!linkedPageId || !from || !to)
-    throw new Error('The linked page or the variant is not in this file.');
-  const pairs = variantIds(from, to);
-  const onVariant: Contract = {
-    ...retargetContract(contract, (id) => pairs.get(id)),
-    link: { ...contract.link!, pageId: variantPageId },
-  };
+  const onVariant = variantContract(doc, contract, variantPageId);
 
   // the variant → the code, or nothing at all while both changed the same value
   const compared = await compareProject(doc, link, onVariant);

@@ -1,10 +1,17 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CodeProjectLocalInput } from '@repo/api-contracts';
-import { applyPatch, diff, fromWorkspace } from '@repo/crystal-format';
+import {
+  applyPatch,
+  diff,
+  fromWorkspace,
+  withNode,
+} from '@repo/crystal-format';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import * as platform from '@/platform';
+import * as agentTask from '@/features/agent/application/agentTask';
+import * as agentSessions from '@/features/agent/context/AgentSessionContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useProjectChanges } from '@/features/code-link/core/useProjectChanges';
 import { fakeProject } from './_fakeProject';
@@ -107,6 +114,55 @@ async function accentConflict() {
   return { hook, conflicts, code, project, doc };
 }
 
+const accentOnCanvas = (doc: WorkspaceDoc) =>
+  (
+    fromWorkspace(doc)
+      .tokenSets.flatMap((set) => set.tokens)
+      .find((t) => t.path === 'color.accent')?.value as { source?: string }
+  ).source;
+
+/** What a designer does on the canvas: gives the cards' title, which their component owns, a size. */
+async function setTitleSize(doc: WorkspaceDoc, value: number) {
+  const before = fromWorkspace(doc);
+  const title = [...before.nodes.values()].find((n) => n.text)!;
+  const text = JSON.parse(
+    JSON.stringify(title.text).replace(
+      /("type":"fontSize","attrs":\{"value":)[\d.]+/,
+      `$1${value}`,
+    ),
+  ) as typeof title.text;
+  await applyPatch(doc, diff(before, withNode(before, { ...title, text })), {
+    label: 'Edit size',
+    authority: { kind: 'user' },
+  });
+}
+
+/** Two titles share one size in the code, and one component on the canvas. */
+async function titleConflict() {
+  const project = fakeProject();
+  installDevice(project);
+  const doc = await openFile();
+  const hook = projectOf(doc);
+  await act(() => hook.current.check());
+  await setTitleSize(doc, 24);
+  const code = () => project.files.get('src/app.js')!;
+  project.files.set(
+    'src/app.js',
+    code().replace('fontSize: 18', 'fontSize: 20'),
+  );
+  await act(() => hook.current.check());
+  const conflicts = hook.current.changes!.report.violations;
+  expect(conflicts.map((c) => [c.attr, c.verdict])).toEqual([
+    ['fontSize', 'conflict'],
+    ['fontSize', 'conflict'],
+  ]);
+  const designSizes = () =>
+    hook.current
+      .changes!.report.items.filter((i) => i.attr === 'fontSize')
+      .map((i) => i.design);
+  return { hook, conflicts, code, doc, designSizes };
+}
+
 describe('settling a conflict on a constant two layers share', () => {
   it('waits for the second layer, showing the first as work for an agent, then writes the constant', async () => {
     const { hook, conflicts, code } = await accentConflict();
@@ -128,7 +184,125 @@ describe('settling a conflict on a constant two layers share', () => {
     await act(() => hook.current.resolve(conflicts[0]!, 'code'));
     expect(code()).toContain('#1c7ed6');
     expect(hook.current.agentTasks).toEqual([]);
-    expect(hook.current.keptDesign).toEqual([]);
+    expect(hook.current.decisions.map((d) => d.keep)).toEqual(['code']);
+  });
+
+  it('keeps the layers on their token when the code is kept for all of them', async () => {
+    const { hook, conflicts, doc } = await accentConflict();
+    const boundToAccent = () =>
+      [...fromWorkspace(doc).nodes.values()].filter((n) =>
+        JSON.stringify(n.attrs.bind ?? {}).includes('color.accent'),
+      ).length;
+    const bound = boundToAccent();
+    expect(bound).toBeGreaterThan(0);
+
+    await act(() => hook.current.resolve(conflicts[0]!, 'code'));
+    expect(accentOnCanvas(doc)).toBe('#e8590c');
+    expect(hook.current.keptOn(conflicts[0]!)).toBe('code');
+
+    await act(() => hook.current.resolve(conflicts[1]!, 'code'));
+    expect(accentOnCanvas(doc)).toBe('#1c7ed6');
+    expect(boundToAccent()).toBe(bound);
+    const { report } = hook.current.changes!;
+    expect(report.violations).toEqual([]);
+    expect(report.tokens.filter((t) => t.verdict !== 'ok')).toEqual([]);
+  });
+
+  it.each([
+    ['design', '#e8590c'],
+    ['code', '#1c7ed6'],
+  ] as const)(
+    'settles the token and every layer that shows it in one step for the %s',
+    async (side, accent) => {
+      const { hook, code, doc } = await accentConflict();
+      const token = hook.current.changes!.report.tokens.find(
+        (t) => t.verdict === 'conflict',
+      )!;
+      await act(() => hook.current.resolve(token, side));
+      expect(code()).toContain(`accent: '${accent}'`);
+      expect(accentOnCanvas(doc)).toBe(accent);
+      const { report } = hook.current.changes!;
+      expect(report.violations).toEqual([]);
+      expect(report.tokens.filter((t) => t.verdict !== 'ok')).toEqual([]);
+      expect(hook.current.decisions).toEqual([]);
+    },
+  );
+});
+
+describe('settling a conflict on a value one component holds for two layers', () => {
+  it('never moves the layer kept for the design along with the one kept for the code', async () => {
+    const { hook, conflicts, code, designSizes } = await titleConflict();
+    await act(() => hook.current.resolve(conflicts[0]!, 'design'));
+    await act(() => hook.current.resolve(conflicts[1]!, 'code'));
+    expect(designSizes()).toEqual([24, 24]);
+    expect(code()).toContain('fontSize: 20');
+    // both decisions wait, and the agent's task still says what the canvas shows
+    expect(conflicts.map((c) => hook.current.keptOn(c))).toEqual([
+      'design',
+      'code',
+    ]);
+    expect(hook.current.agentTasks.map((t) => [t.node, t.to])).toEqual([
+      [conflicts[0]!.node, 24],
+    ]);
+
+    await act(() => hook.current.resolve(conflicts[0]!, 'code'));
+    expect(designSizes()).toEqual([20, 20]);
+    expect(hook.current.decisions).toEqual([]);
+    expect(hook.current.agentTasks).toEqual([]);
+  });
+});
+
+describe('work for an agent', () => {
+  it('stays listed when the rest is applied, and goes with the value it was about', async () => {
+    const { hook, conflicts, doc } = await titleConflict();
+    await act(() => hook.current.resolve(conflicts[0]!, 'design'));
+    await act(() => hook.current.applyToCode());
+    expect(hook.current.agentTasks.map((t) => t.to)).toEqual([24]);
+    await setTitleSize(doc, 30);
+    await act(() => hook.current.check());
+    expect(hook.current.agentTasks).toEqual([]);
+  });
+
+  it('is handed over with the values the canvas shows then', async () => {
+    const started = vi
+      .spyOn(agentTask, 'startAgentTask')
+      .mockResolvedValue({ kind: 'started' } as never);
+    vi.spyOn(agentSessions, 'useOptionalAgentSessionService').mockReturnValue(
+      {} as never,
+    );
+    installDevice(fakeProject());
+    const doc = await openFile();
+    const hook = projectOf(doc);
+    await act(() => hook.current.check());
+    // a width the layout gives: no constant decides it
+    const layer = hook.current.changes!.report.items.find(
+      (i) =>
+        i.attr === 'w' &&
+        !i.literals.length &&
+        typeof i.design === 'number' &&
+        fromWorkspace(doc).nodes.has(i.node),
+    )!;
+    const setWidth = async (w: number) => {
+      const before = fromWorkspace(doc);
+      const node = before.nodes.get(layer.node)!;
+      await applyPatch(
+        doc,
+        diff(
+          before,
+          withNode(before, { ...node, attrs: { ...node.attrs, w } }),
+        ),
+        { label: 'Resize', authority: { kind: 'user' } },
+      );
+    };
+    await setWidth(1111);
+    await act(() => hook.current.check());
+    expect(hook.current.agentTasks.map((t) => t.to)).toEqual([1111]);
+    await setWidth(1222);
+    await act(() => hook.current.askAgent());
+    const brief = started.mock.calls[0]![1].text;
+    expect(brief).toContain('1222');
+    expect(brief).not.toContain('1111');
+    expect(hook.current.agentTasks).toEqual([]);
   });
 });
 

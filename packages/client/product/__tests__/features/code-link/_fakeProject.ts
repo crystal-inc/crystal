@@ -4,9 +4,10 @@ import type { ProjectLink } from '@/features/code-link/application/projectLink';
 /**
  * A project whose module is really executed with the overrides the live
  * channel hands it, and rendered to a frame: two plan cards from one list,
- * themed by named constants — what a real app looks like to the engine.
+ * themed by named constants, with one title size both cards share that is not
+ * named (`fontSize` names a parameter) — what a real app looks like to the engine.
  */
-const THEME = `const theme = { surface: '#ffffff', accent: '#5b3df5', radius: 14 };
+const THEME = `const theme = { surface: '#ffffff', accent: '#5b3df5', radius: 14, fontSize: 18 };
 const plans = [{ name: 'Starter' }, { name: 'Studio' }];
 return { theme, plans };`;
 
@@ -54,7 +55,12 @@ export function fakeProject(): ProjectLink & { files: Map<string, string> } {
         const { theme, plans } = new Function(
           copies.get(url)!.get('src/app.js')!,
         )() as {
-          theme: { surface: string; accent: string; radius: number };
+          theme: {
+            surface: string;
+            accent: string;
+            radius: number;
+            fontSize: number;
+          };
           plans: { name: string }[];
         };
         return {
@@ -83,7 +89,7 @@ export function fakeProject(): ProjectLink & { files: Map<string, string> } {
                 box: { x: 64 + i * 300, y: 64, w: 200, h: 22 },
                 paint: {
                   color: rgb('#16141f'),
-                  fontSize: 18,
+                  fontSize: theme.fontSize,
                   fontWeight: 700,
                   fontFamily: 'Inter',
                 },

@@ -24,6 +24,7 @@ import {
 } from '../core/useCodeLink';
 import { useFileProjects } from '../core/useFileProjects';
 import { useProjectChanges } from '../core/useProjectChanges';
+import type { Conflict } from '../application/decisions';
 
 export function CodeView() {
   const doc = useWorkspaceDoc();
@@ -339,7 +340,9 @@ function Differences({ target }: { target: CodeProjectTarget }) {
               code={t.code}
               where={t.where}
               verdict={t.verdict}
-            />
+            >
+              <Settle target={target} on={t} />
+            </Row>
           ))}
         </Group>
       ) : null}
@@ -361,24 +364,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
                 where={where(r)}
                 verdict={r.verdict}
               >
-                {g.verdict === 'conflict' ? (
-                  <span className='flex gap-1'>
-                    <Button
-                      variant='ghost'
-                      disabled={changes.work !== null}
-                      onClick={() => void changes.resolve(r, 'design')}
-                    >
-                      Keep design
-                    </Button>
-                    <Button
-                      variant='ghost'
-                      disabled={changes.work !== null}
-                      onClick={() => void changes.resolve(r, 'code')}
-                    >
-                      Keep code
-                    </Button>
-                  </span>
-                ) : null}
+                <Settle target={target} on={r} />
               </Row>
             ))}
           </Group>
@@ -434,6 +420,36 @@ function Differences({ target }: { target: CodeProjectTarget }) {
         </Group>
       ) : null}
     </div>
+  );
+}
+
+/** The two ways to settle a conflict, and the one chosen while it waits for others. */
+function Settle({ target, on }: { target: CodeProjectTarget; on: Conflict }) {
+  const changes = useProjectChanges(target);
+  if (on.verdict !== 'conflict') return null;
+  const kept = changes.keptOn(on);
+  return (
+    <>
+      {kept ? (
+        <span className='text-label text-foreground-muted'>
+          {kept === 'design'
+            ? 'Design kept. The code changes once everything this constant decides is settled the same way.'
+            : 'Code kept. The canvas changes once every layer that shares this value is settled the same way.'}
+        </span>
+      ) : null}
+      <span className='flex gap-1'>
+        {(['design', 'code'] as const).map((side) => (
+          <Button
+            key={side}
+            variant='ghost'
+            disabled={changes.work !== null || kept === side}
+            onClick={() => void changes.resolve(on, side)}
+          >
+            {side === 'design' ? 'Keep design' : 'Keep code'}
+          </Button>
+        ))}
+      </span>
+    </>
   );
 }
 
