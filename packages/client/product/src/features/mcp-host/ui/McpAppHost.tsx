@@ -25,6 +25,8 @@ import {
   type McpLibrary,
 } from '../application/mcpLibraryHost';
 import type { DescribedTools } from '../application/withMcpFiles';
+import { useOptionalNavigation } from '@/navigation/RouterProvider';
+import { workspaceRoute } from '@/navigation/workspaceRoutes';
 
 const McpHostOwnerContext = createContext<McpHostOwner | null>(null);
 
@@ -112,6 +114,7 @@ function ProvidedLibrary({
   const { session, transitions } = useAuthServices();
   const catalog = useOptionalWorkspaceCatalog();
   const documents = useOptionalWorkspaceDocumentService();
+  const navigation = useOptionalNavigation();
   useMountEffect(() => {
     const initial = session.getSnapshot();
     const host = getClientHost();
@@ -151,6 +154,14 @@ function ProvidedLibrary({
       principals: helperPrincipalLeaseFor(host),
       agentDocuments: localAgentDocuments,
       described,
+      ...(navigation
+        ? {
+            showFile: (fileId: string) =>
+              navigation.navigate(
+                workspaceRoute({ workspaceId: fileId, origin }),
+              ),
+          }
+        : {}),
       assertActive,
       session: {
         relayOrigin,

@@ -289,7 +289,19 @@ function ConnectedWorkspace({
             ),
             browser,
           ),
-          createEditorMcpTools({ document, session: canvas }),
+          createEditorMcpTools({
+            document,
+            session: canvas,
+            ...(agent
+              ? {
+                  agent: {
+                    service: agent,
+                    readEditorContext,
+                    waitForReady: async (id) => sync?.waitForReady(id),
+                  },
+                }
+              : {}),
+          }),
         ),
       },
     });
