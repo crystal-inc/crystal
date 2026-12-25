@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen } from '@testing-library/react';
+import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { installBrowserHost } from '../../_browserHostFixture';
 import { renderWithDoc } from '../../_test-utils';
@@ -22,6 +23,17 @@ import {
 function ShortcutHost() {
   useToolShortcuts();
   return <output>{useInspectorContent()}</output>;
+}
+
+function CoveredCanvas({
+  onReady,
+}: {
+  onReady(editor: ReturnType<typeof useEditorSpace>): void;
+}) {
+  const editor = useEditorSpace();
+  useMountEffect(() => onReady(editor));
+  usePrototypePlayShortcut();
+  return <ShortcutHost />;
 }
 
 const documents: WorkspaceDoc[] = [];
@@ -63,14 +75,13 @@ describe('Prototype mode shortcut', () => {
     const host = installBrowserHost();
     const play = vi.spyOn(playback, 'playPrototype').mockReturnValue(false);
     let editor: ReturnType<typeof useEditorSpace> = null;
-    function CoveredCanvas() {
-      editor = useEditorSpace();
-      usePrototypePlayShortcut();
-      return <ShortcutHost />;
-    }
     const { doc, user } = await renderWithDoc(
       <EditorSpaceProvider>
-        <CoveredCanvas />
+        <CoveredCanvas
+          onReady={(value) => {
+            editor = value;
+          }}
+        />
       </EditorSpaceProvider>,
     );
     documents.push(doc);
