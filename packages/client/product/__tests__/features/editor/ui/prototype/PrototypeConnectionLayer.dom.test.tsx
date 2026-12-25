@@ -21,6 +21,10 @@ import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSe
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { usePropertiesPanelModeStore } from '@/features/editor/core/stores/propertiesPanelMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { usePrototypeFocusStore } from '@/features/editor/core/stores/prototypeFocus';
 import { PrototypeConnectionLayer } from '@/features/editor/ui/prototype/PrototypeConnectionLayer';
 import {
@@ -621,6 +625,31 @@ describe('PrototypeConnectionLayer', () => {
           screen.queryByRole('button', { name: 'Drag to connect to a frame' }),
         ).toBeNull(),
       );
+    }
+  });
+
+  it('offers no handle to someone who may only view the file', async () => {
+    const { doc, state } = await open();
+    const access = (canEdit: boolean) => ({
+      authorizationVersion: canEdit ? '2' : '1',
+      capabilities: { canView: true, canEdit },
+    });
+    const authority = createWorkspaceEditAuthority(access(false));
+    const unbind = bindWorkspaceEditAuthority(doc, authority);
+    try {
+      prototypeMode();
+      act(() => state.selection.getState().select(nodeSceneTarget('button')));
+      expect(
+        screen.queryByRole('button', { name: 'Drag to connect to a frame' }),
+      ).toBeNull();
+      act(() => authority.update(access(true)));
+      expect(
+        await screen.findByRole('button', {
+          name: 'Drag to connect to a frame',
+        }),
+      ).toBeTruthy();
+    } finally {
+      unbind();
     }
   });
 });

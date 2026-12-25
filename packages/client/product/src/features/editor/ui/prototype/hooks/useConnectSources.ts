@@ -3,6 +3,8 @@ import { getNodeWorldCornerBounds, type Bounds } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import { useWindowEvent } from '@repo/shared/react';
 import { useHoveredId, type CanvasSurface } from '@/features/editor/core/hooks';
+import { useWorkspaceEditable } from '@/features/editor/core/hooks/useWorkspaceEditable';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { canEditPrototypeOnCanvas } from '@/features/editor/core/operations/prototype/commitPrototype';
 import { connectHandlePoint } from '@/features/editor/core/prototype/connectionRoute';
 import { HANDLE_RADIUS } from '../ConnectHandle';
@@ -16,20 +18,24 @@ const HANDLE_SLACK = 6;
  * under the pointer, and the one a connection is being dragged from. The
  * canvas forgets its hover the moment the pointer moves onto the handle (it
  * sits above the canvas), so the hovered layer's handle is KEPT while the
- * pointer stays on that layer or its handle, and let go once it strays.
+ * pointer stays on that layer or its handle, and let go once it strays. Someone
+ * who may only view the file gets none.
  */
 export function useConnectSources(
   graph: SceneGraph,
   canvas: CanvasSurface,
   selectedIds: ReadonlySet<string>,
 ) {
+  const editable = useWorkspaceEditable(useWorkspaceDoc());
   const hoveredId = useHoveredId();
   const [kept, setKept] = useState<string | null>(null);
   const [onHandle, setOnHandle] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const connectable = (id: string | null): id is string => {
     const node = id === null ? undefined : graph.getNode(id);
-    return node !== undefined && canEditPrototypeOnCanvas(graph, node);
+    return (
+      editable && node !== undefined && canEditPrototypeOnCanvas(graph, node)
+    );
   };
   const candidate = connectable(hoveredId) ? hoveredId : null;
   if (candidate !== null && candidate !== kept) setKept(candidate);
