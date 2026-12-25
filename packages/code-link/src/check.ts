@@ -35,7 +35,10 @@ export interface Item {
   base: string | number | undefined;
   design: string | number | undefined;
   code: string | number | undefined;
-  /** a size the component's layout gives a layer of an instance; no design states it */
+  /**
+   * a size of a layer in an instance that only results from the component's
+   * layout: no design states it, and no constant is that size
+   */
   laidOut?: true;
   /** literal(s) that decide this attribute, where they are NOW */
   literals: Array<{
@@ -220,7 +223,8 @@ export function check(
         (attr === 'w' || attr === 'h') &&
         info.instance !== undefined &&
         info.instance !== node &&
-        design.values.has(node);
+        design.values.has(node) &&
+        !bound.some((b) => b.relation.kind === 'equals');
       items.push({
         verdict: v,
         node,

@@ -59,6 +59,10 @@ export function render(
   const radius = Number(get(theme, /radius: (\d+)/));
   const fontSize = Number(get(app, /fontSize: (\d+)/));
   const gap = Number(get(app, /gap: (\d+)/));
+  // a program may name the width of its buttons and the space around them
+  const size = (name: string, otherwise: number) =>
+    Number(new RegExp(`${name}: (\\d+)`).exec(app)?.[1] ?? otherwise);
+  const inset = size('inset', 24);
   const names = [...app.matchAll(/name: '([^']*)'/g)].map((m) => m[1] ?? '');
   const nodes: FrameNode[] = [
     {
@@ -112,7 +116,7 @@ export function render(
         key: `${card}/title`,
         parent: card,
         role: 'h3',
-        box: { x: x + 24, y: 64, w: 192, h: fontSize + 4 },
+        box: { x: x + inset, y: 64, w: 240 - 2 * inset, h: fontSize + 4 },
         paint: {
           color: rgb(ink),
           fontSize,
@@ -125,7 +129,7 @@ export function render(
         key: `${card}/button`,
         parent: card,
         role: 'button',
-        box: { x: x + 24, y: 180, w: 192, h: 40 },
+        box: { x: x + inset, y: 180, w: size('cta', 192), h: 40 },
         paint: {
           fill: rgb(accent),
           radius: 20,

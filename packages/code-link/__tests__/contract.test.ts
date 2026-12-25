@@ -13,7 +13,7 @@ import {
   type Contract,
 } from '../src/contract';
 import { designState } from '../src/design';
-import { check } from '../src/check';
+import { check, type Report } from '../src/check';
 import { applyEdits, planDesignToCode, reagree } from '../src/sync';
 import { render, rebuild, SOURCES } from './_program';
 import { withToken } from './_designEdits';
@@ -295,6 +295,62 @@ describe('a value the design states no more', () => {
     expect(back.tokens.find((t) => t.path === 'color.accent')?.verdict).toBe(
       'code-ahead',
     );
+  });
+});
+
+describe('a size of a layer inside a card that the code changed', () => {
+  const sized = withSource(
+    'src/App.tsx',
+    "const heading = 'Pricing';",
+    "const heading = 'Pricing';\nconst size = { cta: 200, inset: 24 };",
+  );
+  /** What is left once the design followed the code and both were agreed on. */
+  const settled = async (from: string, to: string) => {
+    const map = await probe(sized, rebuild(sized));
+    const der = derive(map, sized);
+    const held = buildContract(der, 'test', map.baseline.viewport);
+    const design = emitCrystal(der, {
+      title: 'Live',
+      viewport: map.baseline.viewport,
+    });
+    const sources = new Map(sized);
+    sources.set('src/App.tsx', sized.get('src/App.tsx')!.replace(from, to));
+    const checked = (text: string, against: Contract) =>
+      check(against, designState(text, against), render(sources), sources);
+    const seen = checked(design, held);
+    const next = print(
+      designFollowsCode(parse(design, { mode: 'strict' }).doc, held, seen),
+    );
+    const after = checked(next, reagree(held, checked(next, held), sources));
+    const widths = (report: Report) =>
+      report.violations
+        .filter((i) => i.attr === 'w')
+        .map((i) => {
+          const { frameKey, tag } = held.nodes[i.node]!;
+          return `${tag} ${frameKey} ${i.base} → ${i.code}`;
+        });
+    return { before: widths(seen), after: widths(after) };
+  };
+
+  it('stays listed when a constant is that size: the component has no place for it', async () => {
+    const { before, after } = await settled('cta: 200', 'cta: 180');
+    expect(before).toEqual([
+      'Frame root/row/card0/button 200 → 180',
+      'Text root/row/card0/button 200 → 180',
+      'Frame root/row/card1/button 200 → 180',
+      'Text root/row/card1/button 200 → 180',
+    ]);
+    // the label only fills the button: no constant is its width
+    expect(after).toEqual(before.filter((row) => row.startsWith('Frame')));
+  });
+
+  it('is agreed on silently when it only follows from another value', async () => {
+    const { before, after } = await settled('inset: 24', 'inset: 30');
+    expect(before).toEqual([
+      'Text root/row/card0/title 192 → 180',
+      'Text root/row/card1/title 192 → 180',
+    ]);
+    expect(after).toEqual([]);
   });
 });
 

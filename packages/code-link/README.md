@@ -74,6 +74,8 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   its instance and master. `reagree` moves what is agreed only to what both
   show; a value the design does not state now (its layer or token was deleted)
   stays as it was, or it would pass for a change of the design once it is back.
+  A size inside a component that only follows from other values is agreed by the
+  code alone; one that a constant is (`equals`) stays listed.
   Read the file with `readContract`: it refuses a
   contract of another `CONTRACT_VERSION` with a message for people. Raise the
   version whenever what a contract remembers changes shape or meaning.

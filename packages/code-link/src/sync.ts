@@ -405,7 +405,7 @@ export function reagree(
   for (const [node, attrs] of Object.entries(contract.assertions))
     assertions[node] = { ...attrs };
   for (const item of report.items) {
-    // a size the component's layout gives is agreed by the code alone. Nothing
+    // a size that only results from a layout is agreed by the code alone. Nothing
     // else is that the design does not state: its layer may be back tomorrow,
     // saying what was agreed on, and must not pass for a change then
     const byCode = item.verdict === 'code-ahead' && item.laidOut;
