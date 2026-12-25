@@ -9,7 +9,10 @@ import { getNodeWorldCornerBounds } from '@repo/engine/geometry';
 import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorkspaceSceneContext } from '@/features/editor/core/workspace/workspaceSceneContext';
-import { withPrototypeInteractionAdded } from './prototypeInteractionList';
+import {
+  openOverlayAction,
+  withPrototypeInteractionAdded,
+} from './prototypeInteractionList';
 import {
   isPrototypeScreen,
   prototypeOf,
@@ -65,15 +68,7 @@ export function connectionActionFor(
   targetFrameId: string,
   forceOverlay = false,
 ): PrototypeAction {
-  const transition = DEFAULT_PROTOTYPE_TRANSITION;
-  const overlay = (position: 'center' | 'bottom'): PrototypeAction => ({
-    kind: 'open-overlay',
-    frameId: targetFrameId,
-    position,
-    closeOnOutsideClick: true,
-    transition,
-  });
-  if (forceOverlay) return overlay('center');
+  if (forceOverlay) return openOverlayAction(targetFrameId);
   const screenId = rootOf(graph, sourceId);
   const screen =
     screenId !== null &&
@@ -88,13 +83,19 @@ export function connectionActionFor(
     target.height < screen.height * OVERLAY_HEIGHT_RATIO &&
     target.width <= screen.width + SAME_WIDTH_TOLERANCE
   ) {
-    return overlay(
+    return openOverlayAction(
+      targetFrameId,
+      DEFAULT_PROTOTYPE_TRANSITION,
       Math.abs(target.width - screen.width) <= SAME_WIDTH_TOLERANCE
         ? 'bottom'
         : 'center',
     );
   }
-  return { kind: 'navigate', frameId: targetFrameId, transition };
+  return {
+    kind: 'navigate',
+    frameId: targetFrameId,
+    transition: DEFAULT_PROTOTYPE_TRANSITION,
+  };
 }
 
 /**

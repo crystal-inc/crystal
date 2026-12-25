@@ -27,6 +27,8 @@ import {
 } from '@repo/engine/nodes';
 import {
   prototypeActionOfKind,
+  prototypeTriggerOfKind,
+  type PrototypeTriggerKind,
   type PrototypeActionKind,
   type PrototypeInteractionPatch,
 } from '@/features/editor/core/operations/prototype/prototypeInteractionList';
@@ -182,10 +184,10 @@ export function PrototypeInteractionRow({
                 onChange={(kind) => {
                   if (kind === trigger.kind) return;
                   onUpdate({
-                    trigger:
-                      kind === 'after-delay'
-                        ? { kind: 'after-delay', delayMs: 800 }
-                        : { kind: 'click' },
+                    trigger: prototypeTriggerOfKind(
+                      kind as PrototypeTriggerKind,
+                      trigger,
+                    ),
                   });
                 }}
                 className='min-w-0 flex-1'

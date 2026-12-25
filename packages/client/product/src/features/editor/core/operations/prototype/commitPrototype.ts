@@ -18,8 +18,8 @@ import {
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import type { WorkspaceSceneContext } from '@/features/editor/core/workspace/workspaceSceneContext';
-import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { prototypeOf } from '@/features/editor/core/prototype/prototypeTypes';
+import { PROTOTYPE_PROPERTY_TARGETS } from './prototypePropertyTargets';
 
 /** One undo label per prototype verb, so each lands as a recognisable step. */
 export const PROTOTYPE_LABEL = {
@@ -45,7 +45,7 @@ export function canEditPrototypeOnCanvas(
   return (
     !isLockedOnCanvas(graph, node.id) &&
     resolvePropertyAvailability({
-      property: PROPERTY_TARGET.prototype.interactions,
+      property: PROTOTYPE_PROPERTY_TARGETS.interactions,
       targets: [{ target: nodeSceneTarget(node.id), node }],
     }).decision.enabled
   );
@@ -174,7 +174,7 @@ export async function commitPrototypeWrites<T>(
         intents.push(
           createSetPropertyIntent(
             target,
-            PROPERTY_TARGET.prototype.interactions,
+            PROTOTYPE_PROPERTY_TARGETS.interactions,
             [...write.interactions],
           ),
         );
@@ -183,7 +183,7 @@ export async function commitPrototypeWrites<T>(
         intents.push(
           createSetPropertyIntent(
             target,
-            PROPERTY_TARGET.prototype.flowStart,
+            PROTOTYPE_PROPERTY_TARGETS.flowStart,
             write.flowStart ?? undefined,
           ),
         );

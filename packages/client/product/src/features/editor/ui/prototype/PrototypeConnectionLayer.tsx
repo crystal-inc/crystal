@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { Bounds } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
-import { isLockedOnCanvas, nodeSceneTarget } from '@repo/engine/scene';
 import { AlertTriangle, Clock } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
@@ -10,9 +9,8 @@ import {
   usePresenting,
   usePrototypeCanvasMarks,
   usePrototypeConnect,
-  usePrototypePlay,
+  usePrototypeFlowFlag,
   useSelectedIds,
-  useSelectionActions,
   type CanvasSurface,
 } from '@/features/editor/core/hooks';
 import { usePrototypeNoodleFocus } from '@/features/editor/core/hooks/usePrototypeNoodleFocus';
@@ -93,8 +91,7 @@ function ConnectionGraphSurface({
 }) {
   const marks = usePrototypeCanvasMarks(graph);
   const selectedIds = useSelectedIds();
-  const { select } = useSelectionActions();
-  const { play } = usePrototypePlay();
+  const flag = usePrototypeFlowFlag(graph);
   const { focused, focusNoodle } = usePrototypeNoodleFocus();
   const connect = usePrototypeConnect();
   const sources = useConnectSources(graph, canvas, selectedIds);
@@ -179,16 +176,8 @@ function ConnectionGraphSurface({
           key={start.frameId}
           name={start.name}
           rect={toRect(start.box)}
-          onSelect={() => {
-            // As its name label: a locked screen is not picked on the canvas.
-            if (!isLockedOnCanvas(graph, start.frameId))
-              select(nodeSceneTarget(start.frameId));
-          }}
-          onPlay={() => {
-            // Play starts the flow the selection is on: put it on this one.
-            select(nodeSceneTarget(start.frameId));
-            play();
-          }}
+          onSelect={() => flag.selectScreen(start.frameId)}
+          onPlay={() => flag.playFlow(start.frameId)}
         />
       ))}
       {sources.ids.map((sourceId) => (

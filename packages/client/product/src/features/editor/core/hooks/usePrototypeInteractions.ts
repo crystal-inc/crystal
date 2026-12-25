@@ -1,12 +1,17 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import type { SceneGraph } from '@repo/engine/scene';
 import {
   MAX_PROTOTYPE_INTERACTIONS_PER_NODE,
+  type PropertyAvailability,
+  type PropertyTarget,
   type PrototypeFlowStart,
   type PrototypeInteraction,
 } from '@repo/engine/nodes';
 import { createSetPropertyIntent } from '@repo/engine/operations';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  type ResolvedSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { PROTOTYPE_LABEL } from '@/features/editor/core/operations/prototype/commitPrototype';
 import { addPrototypeInteraction } from '@/features/editor/core/operations/prototype/addPrototypeInteraction';
@@ -26,8 +31,7 @@ import {
   prototypeOf,
   rootOf,
 } from '@/features/editor/core/prototype/prototypeTypes';
-import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
-import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
+import { PROTOTYPE_PROPERTY_TARGETS } from '@/features/editor/core/operations/prototype/prototypePropertyTargets';
 import { startPrototypeFlow } from '@/features/editor/core/operations/prototype/startPrototypeFlow';
 import { useReportedCommand } from './useReportedCommand';
 import { usePrototypeFocus } from './usePrototypeFocus';
@@ -35,6 +39,13 @@ import { usePrototypeScreens } from './usePrototypeScreens';
 import { useSceneGraph } from './useSelectedScene';
 
 const NO_INTERACTIONS: readonly PrototypeInteraction[] = [];
+
+/** The selection as the panel resolves it, and which edits it admits. */
+export interface PrototypeSelection {
+  readonly key: string;
+  readonly targets: readonly ResolvedSceneTarget[];
+  property(property: PropertyTarget): PropertyAvailability;
+}
 
 /** What the Prototype tab shows for the selection and the edits it offers. */
 export interface PrototypeInteractions {
@@ -78,7 +89,7 @@ export interface PrototypeInteractions {
 
 /** The single selected layer's prototype — its interactions and flow start — and their edits. */
 export function usePrototypeInteractions(
-  selection: PropertyPanelSelection,
+  selection: PrototypeSelection,
 ): PrototypeInteractions {
   const command = useReportedCommand(selection.key);
   const liveEdit = useLiveEditSession();
@@ -91,7 +102,8 @@ export function usePrototypeInteractions(
   const insideInstance = single?.target.kind === 'instance-layer';
   const editable =
     nodeId !== undefined &&
-    selection.property(PROPERTY_TARGET.prototype.interactions).decision.enabled;
+    selection.property(PROTOTYPE_PROPERTY_TARGETS.interactions).decision
+      .enabled;
   const component = prototypeOf(single?.node);
   const interactions = component?.interactions ?? NO_INTERACTIONS;
   const isScreen = nodeId !== undefined && isPrototypeScreen(single?.node);
@@ -145,7 +157,7 @@ export function usePrototypeInteractions(
       liveEdit.write(PROTOTYPE_LABEL.editInteraction, [
         createSetPropertyIntent(
           nodeSceneTarget(nodeId),
-          PROPERTY_TARGET.prototype.interactions,
+          PROTOTYPE_PROPERTY_TARGETS.interactions,
           [...next],
         ),
       ]);

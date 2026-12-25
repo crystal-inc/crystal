@@ -10,6 +10,7 @@ import {
   type PrototypeAction,
   type PrototypeFlowStart,
   type PrototypeInteraction,
+  type PrototypeOverlayPosition,
   type PrototypeTransition,
   type PrototypeTrigger,
 } from '@repo/engine/nodes';
@@ -21,6 +22,36 @@ export interface PrototypeInteractionPatch {
 }
 
 export type PrototypeActionKind = PrototypeAction['kind'];
+export type PrototypeTriggerKind = PrototypeTrigger['kind'];
+
+/** How long a delay waits when it has just been chosen. */
+const DEFAULT_PROTOTYPE_DELAY_MS = 800;
+
+/** `previous` turned into a trigger of `kind`; one of that kind already is kept. */
+export function prototypeTriggerOfKind(
+  kind: PrototypeTriggerKind,
+  previous: PrototypeTrigger,
+): PrototypeTrigger {
+  if (kind === previous.kind) return previous;
+  return kind === 'after-delay'
+    ? { kind, delayMs: DEFAULT_PROTOTYPE_DELAY_MS }
+    : { kind };
+}
+
+/** Open `frameId` over the screen: closed by a click outside it, centred unless told otherwise. */
+export function openOverlayAction(
+  frameId: string,
+  transition: PrototypeTransition = DEFAULT_PROTOTYPE_TRANSITION,
+  position: PrototypeOverlayPosition = 'center',
+): PrototypeAction {
+  return {
+    kind: 'open-overlay',
+    frameId,
+    transition,
+    position,
+    closeOnOutsideClick: true,
+  };
+}
 
 /** A click that navigates to `frameId` with the default transition — what a drawn connection creates. */
 export function createNavigateInteraction(
@@ -69,13 +100,7 @@ export function prototypeActionOfKind(
       : DEFAULT_PROTOTYPE_TRANSITION;
   return kind === 'navigate'
     ? { kind, frameId, transition }
-    : {
-        kind,
-        frameId,
-        transition,
-        position: 'center',
-        closeOnOutsideClick: true,
-      };
+    : openOverlayAction(frameId, transition);
 }
 
 function clampWhole(value: number, max: number): number {

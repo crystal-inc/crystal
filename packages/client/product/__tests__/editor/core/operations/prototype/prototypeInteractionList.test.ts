@@ -12,6 +12,7 @@ import {
   normalizePrototypeTrigger,
   prototypeActionOfKind,
   prototypeFlowStart,
+  prototypeTriggerOfKind,
   withPrototypeInteractionAdded,
   withPrototypeInteractionUpdated,
 } from '@/features/editor/core/operations/prototype/prototypeInteractionList';
@@ -48,6 +49,17 @@ describe('prototypeActionOfKind', () => {
       transition: DEFAULT_PROTOTYPE_TRANSITION,
     });
     expect(prototypeActionOfKind('navigate', back, null)).toBeNull();
+  });
+});
+
+describe('prototypeTriggerOfKind', () => {
+  it('starts a delay the reader can see, and leaves a chosen one alone', () => {
+    const click = { kind: 'click' } as const;
+    const delay = prototypeTriggerOfKind('after-delay', click);
+    expect(delay).toEqual({ kind: 'after-delay', delayMs: 800 });
+    const chosen = { kind: 'after-delay', delayMs: 1200 } as const;
+    expect(prototypeTriggerOfKind('after-delay', chosen)).toBe(chosen);
+    expect(prototypeTriggerOfKind('click', chosen)).toEqual(click);
   });
 });
 

@@ -62,3 +62,4 @@ export {
 export { usePrototypeCanvasMarks } from './usePrototypeCanvasMarks';
 export { useCanvasSurface, type CanvasSurface } from './useCanvasSurface';
 export { usePrototypeConnect } from './usePrototypeConnect';
+export { usePrototypeFlowFlag } from './usePrototypeFlowFlag';

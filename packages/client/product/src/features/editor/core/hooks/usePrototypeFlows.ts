@@ -1,5 +1,3 @@
-import { nodeSceneTarget } from '@repo/engine/scene';
-import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { revealNode } from '@/features/editor/core/operations/viewport/revealNode';
 import { startPrototypeFlow } from '@/features/editor/core/operations/prototype/startPrototypeFlow';
@@ -7,7 +5,7 @@ import {
   clearPrototypeFlowStart,
   setPrototypeFlowStart,
 } from '@/features/editor/core/operations/prototype/setPrototypeFlowStart';
-import { playPrototype } from '@/features/editor/core/prototype/prototypePlayback';
+import { playPrototypeFlow } from '@/features/editor/core/operations/prototype/playPrototypeFlow';
 import { usePrototypeScreens } from './usePrototypeScreens';
 import { useReportedCommand } from './useReportedCommand';
 import { useSceneGraph } from './useSelectedScene';
@@ -85,12 +83,7 @@ export function usePrototypeFlows(): PrototypeFlows {
       revealNode(doc, frameId);
     },
     play(frameId) {
-      // A play starts on the flow the selection points at: point it at this
-      // one. Leaving the play gives back this selection.
-      mainCanvasViewState.selection
-        .getState()
-        .setSelection([nodeSceneTarget(frameId)]);
-      playPrototype();
+      playPrototypeFlow(frameId);
     },
   };
 }

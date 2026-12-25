@@ -1,11 +1,7 @@
-import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import { usePrototypePlayStore } from '@/features/editor/core/stores/prototypePlay';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
-import {
-  listPrototypeFlows,
-  type PrototypeFlow,
-} from '@/features/editor/core/prototype/prototypeFlow';
+import type { PrototypeFlow } from '@/features/editor/core/prototype/prototypeFlow';
 import {
   backPrototypePlay,
   playPrototype,
@@ -14,6 +10,7 @@ import {
   stopPrototype,
   togglePrototypeHotspots,
 } from '@/features/editor/core/prototype/prototypePlayback';
+import { usePrototypeScreens } from './usePrototypeScreens';
 
 /** Stable: the player's controls never change identity. */
 const controls = {
@@ -48,19 +45,13 @@ export function usePrototypeHotspotDisplay() {
   return { shown, flash } as const;
 }
 
-const NO_FLOWS: readonly PrototypeFlow[] = [];
-
 /**
  * The flows of the page being played (the main canvas's), in page order —
  * what the HUD's flow switcher offers. Follows the page as it changes.
  */
 export function usePrototypePlayFlows(): readonly PrototypeFlow[] {
   const graph = useStore(mainCanvasViewState.scene, (state) => state.graph);
-  const version = useStore(mainCanvasViewState.scene, (state) => state.version);
-  return useMemo(
-    () => (graph ? listPrototypeFlows(graph) : NO_FLOWS),
-    // `version` is the graph's change counter: the list is re-read on change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [graph, version],
+  return usePrototypeScreens(graph).flatMap(({ id, flowName }) =>
+    flowName === null ? [] : [{ frameId: id, name: flowName }],
   );
 }
