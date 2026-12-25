@@ -26,22 +26,33 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 - **Literals** (`literals.ts`): one scanner for C-family languages, CSS and
   markup. It reads numbers, colours (`#rrggbb`, `0xRRGGBB`), strings, copy
   between tags, and **symbols**: each token of a class list. Every literal
-  carries its language region (`js`, `css` or `markup`).
+  carries its language region (`js`, `css` or `markup`), and a colour the alpha
+  its spelling has. It reads a file in one pass, whatever is in it.
+- **Sites** (`sites.ts`): where the grammar of a JS, TS, JSON, Svelte or Vue
+  file has a value (a string, a number, a JSX attribute or text). What only
+  looks like one (a type, a key, a module name) has no site: it is never put on
+  the channel and never written.
 - **Probe** (`probe.ts`): nudges literals in groups through an `Execution` and
   splits the groups that change something. Each literal is `visual` (with its
   effects), `structural` (the output changes shape; confirmed three times) or
-  `inert`. Before probing, it measures the program's noise floor by running
+  `inert`; a literal whose run got no answer is `unmeasured`, which is no
+  verdict. Before probing, it measures the program's noise floor by running
   it unmodified again; properties that move on their own are reported in
   `unstable` and never attributed to a literal. An effect includes a property
   that appears or disappears.
 - **Derive** (`derive.ts`): turns the evidence into design structure:
-  - a binding is a literal that equals a property or moves it linearly;
+  - a binding is a literal that equals a property, or the only number that
+    moves it when the property is a multiple of that number (`rem`). A computed
+    property (a width made of text and paddings) stays unbound;
+  - a reference lists what else its literal decides that no binding says
+    (`alsoDecides`);
   - a token is a NAMED constant;
   - a component is a set of siblings driven by the same literals, and its props
     are the literals that differ per instance, named after their field;
   - auto layout is confirmed by a gap or padding literal.
 - **Contract** (`contract.ts`): the last state design and code agreed on, with
-  every binding and the live-channel tier it was mapped at (`channelTier`). It
+  every binding, the text of the bound files as they were agreed on (`sources`)
+  and the live-channel tier it was mapped at (`channelTier`). It
   is stored next to the code as `.crystal/contract.json`. `retargetContract`
   holds the same contract over a copy of its design with other layer ids (a
   variant of a page); a layer that exists only inside an instance moves with
@@ -51,17 +62,27 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   moved.
 - **Check** (`check.ts`): three-way verdicts per attribute and token:
   `code-ahead`, `design-ahead`, `agreed` or `conflict`. Each comes with the
-  literal that decides it, relocated in today's sources (`anchor.ts`).
+  literal that decides it, relocated in today's sources.
+- **Anchor** (`anchor.ts`): finds a literal again by matching the agreed text to
+  today's, line by line. It answers the literal itself or nothing: a line that
+  its surroundings do not tell from a twin is lost, and a lost reference is
+  never written to.
 - **Sync** (`sync.ts`): carries design moves into the code. The design diff
   decides the reach of a change: when every attribute a constant decides
   moved, the constant changes; otherwise the change becomes an agent task
-  with the reason.
+  with the reason. An attribute the check does not compare counts as not moved.
+- **Spelling** (`spell.ts`): the source text that makes a literal hold a value,
+  escaped for its place and read back through the grammar. A value the place
+  cannot surely hold (a token reference, a colour in another space, a line break
+  in JSX text) has no spelling and becomes an agent task, never a write.
 - **Channel** (`channel.ts`): rewrites literals once into lookups with their
   value as fallback (a JS table, CSS `var()`), so a running program takes new
   values with no rebuild. `channelSafe` marks literals (CSS declaration
   values) that can go on the channel without a prior probe.
 - **Design** (`design.ts`, `designTree.ts`): what a `.crystal` text claims,
-  read with Crystal's parser, with instances resolved.
+  read with Crystal's parser, with instances resolved. A token is followed to
+  the constant value it ends at (`designTokens.ts`); an expression or a modifier
+  is not a value a constant can hold.
 - **Web boundary** (`web.ts`): code a host runs in a page. `pageScript`
   freezes the clock (`Date`, `performance.now`, frame timestamps) and hands
   the program its overrides. `captureFrameInPage` pins animations and reads
@@ -72,7 +93,11 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   channel at the widest `CHANNEL_TIERS` tier (`code` → `values` → `styles`)
   whose instrumented copy, with no override, shows exactly the reference. A
   tier that changes the program is narrowed, never trusted. Literals left
-  off the channel are reported as `unmapped`. `instrumentAtTier` puts a
+  off the channel, or never measured, are reported as `unmapped`. A host's
+  `capture` rejects with `CaptureBusyError` when it gave up waiting for a free
+  capture (no verdict on any literal, no narrower tier) and with
+  `CaptureCancelledError` when the run is called off (the whole run ends, with
+  no partial map). `instrumentAtTier` puts a
   project on the channel at a contract's tier again, so every later
   comparison runs the copy a live view follows.
 - **Live** (`live.ts`): an instrumented web document carries a prelude that
@@ -88,7 +113,7 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   A bound attribute is held to its token's value (`designTree`), as the canvas
   draws it.
 - **Project files** (`projectFiles.ts`): which files of a project are sources —
-  the one rule every host reads a project by. Crystal's own `.crystal/` state
+  the one rule every host reads a project by; a lock file is not one. Crystal's own `.crystal/` state
   is read but never scanned for literals (`isCrystalState`).
 
 ## Hosts
@@ -113,3 +138,7 @@ pnpm --filter @repo/code-link lint
 Tests drive a small in-memory program (`__tests__/_program.ts`) whose
 renderer reads its sources by value through a theme object, records and a
 style, so the probe has to find the mapping exactly as on real code.
+`__tests__/_viteProject.ts` is a React and TypeScript project that is really
+compiled and run through the channel. The properties in `__tests__/invariants`
+hold every write to one rule: the file still parses and only the intended
+literal changed.
