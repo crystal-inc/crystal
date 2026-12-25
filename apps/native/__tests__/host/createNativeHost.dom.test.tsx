@@ -171,6 +171,14 @@ describe('createNativeHost', () => {
     ]);
   });
 
+  it('holds background work only where the shell has it', async () => {
+    expect(createNativeHost().holdBackgroundWork).toBeUndefined();
+    const host = createNativeHost({ enableBackgroundWork: true });
+    vi.mocked(invoke).mockResolvedValue(null);
+    host.holdBackgroundWork?.();
+    expect(invoke).toHaveBeenCalledWith('hold_background_work', { id: 1 });
+  });
+
   it('discards an aborted sample and keeps later requests out of the old system session', async () => {
     let complete!: (value: unknown) => void;
     vi.mocked(invoke).mockImplementation(

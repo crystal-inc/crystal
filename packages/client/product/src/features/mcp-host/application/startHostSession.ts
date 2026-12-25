@@ -16,6 +16,7 @@ import {
 } from '@repo/api-contracts/mcp-host/relay';
 import type { BrowserAuthSession } from '../../auth/authSession';
 import { createAuthorizedFetch } from '../../auth/authorizedFetch';
+import { beginAgentWork } from '@/shared/agent-work/agentWork';
 
 /** A running host session: calling it closes it. */
 export type HostSession = (() => void) & {
@@ -183,6 +184,9 @@ export function startHostSession(options: {
     command: Extract<ReturnType<typeof parseHostCommand>, { kind: 'call' }>,
   ) {
     const call = new AbortController();
+    // Past its deadline or cancelled, no agent waits for it, even if it never settles.
+    const endWork = beginAgentWork();
+    call.signal.addEventListener('abort', endWork, { once: true });
     callers.add(command.connectionId);
     running.set(command.callId, {
       connectionId: command.connectionId,
@@ -223,6 +227,7 @@ export function startHostSession(options: {
     } finally {
       clearTimeout(timeout);
       running.delete(command.callId);
+      endWork();
     }
   }
   async function releaseConnection(connectionId: string) {

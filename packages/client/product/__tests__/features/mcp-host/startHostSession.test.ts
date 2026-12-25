@@ -4,6 +4,8 @@ import type {
 } from '@repo/api-contracts/mcp-host/authority';
 import { afterEach, expect, it, vi } from 'vitest';
 import { startHostSession } from '@/features/mcp-host/application/startHostSession';
+import { installClientHost, type ClientHost } from '@/platform';
+import { AGENT_WORK_LINGER_MS } from '@/shared/agent-work/agentWork';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 
 afterEach(() => {
@@ -183,4 +185,85 @@ it('rejects expired local authentication before requesting a native proof', asyn
   expect(authorize).not.toHaveBeenCalled();
   expect(network).not.toHaveBeenCalled();
   close();
+});
+
+it('counts an agent as working for its call, not for its connection', async () => {
+  vi.useFakeTimers();
+  const release = vi.fn();
+  const holdBackgroundWork = vi.fn(() => release);
+  const uninstall = installClientHost({
+    holdBackgroundWork,
+  } as Partial<ClientHost> as ClientHost);
+  const calls: { callId: string; forMs: number }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(new Request(input, init).url);
+      if (url.pathname === '/rpc/mcp/host-grants')
+        return Response.json({
+          token: 'g'.repeat(43),
+          expiresAt: Date.now() + 3_600_000,
+        });
+      if (url.pathname === '/host/challenge')
+        return Response.json({
+          relayId: 'afab083b-a486-4691-b78a-91f145248f00',
+          relayOrigin: url.origin,
+        });
+      if (url.pathname === '/host/register')
+        return Response.json({
+          hostToken: 'host',
+          expiresAt: Date.now() + 3_600_000,
+        });
+      if (url.pathname === '/host/poll') {
+        const call = calls.shift();
+        if (call)
+          return Response.json({
+            kind: 'call',
+            callId: call.callId,
+            connectionId: 'connection',
+            name: 'look',
+            input: {},
+            deadline: Date.now() + call.forMs,
+          });
+        await new Promise((resolve) => setTimeout(resolve, 25_000));
+      }
+      return new Response(null, { status: 204 });
+    },
+  );
+  let answer: (() => void) | undefined;
+  const execute = vi.fn(
+    () =>
+      new Promise<{ content: [] }>((resolve) => {
+        answer = () => resolve({ content: [] });
+      }),
+  );
+  const close = startHostSession({
+    relayOrigin: 'http://127.0.0.1:23589',
+    authorization: { kind: 'hosted', apiOrigin: 'https://api.crystal.test' },
+    session: signedInProductAuth().session,
+    execution: { execute },
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(holdBackgroundWork).not.toHaveBeenCalled();
+    calls.push({ callId: 'answered', forMs: 600_000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(holdBackgroundWork).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(AGENT_WORK_LINGER_MS + 60_000);
+    expect(release).not.toHaveBeenCalled();
+    answer?.();
+    await vi.advanceTimersByTimeAsync(AGENT_WORK_LINGER_MS);
+    expect(release).toHaveBeenCalledOnce();
+
+    // A call that ignores its deadline does not keep the app awake.
+    calls.push({ callId: 'stuck', forMs: 60_000 });
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(holdBackgroundWork).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000 + AGENT_WORK_LINGER_MS);
+    expect(release).toHaveBeenCalledTimes(2);
+  } finally {
+    close();
+    uninstall();
+  }
 });

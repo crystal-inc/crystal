@@ -345,6 +345,7 @@ pub fn run() {
     {
         // Keep the sole JS session-refresh owner schedulable in a hidden window.
         // macOS may still delay timers; the session catches up before I/O.
+        // While an agent works the page lifts this itself (`background_work`).
         // iOS retains suspension so background JS cannot dispatch GPU work.
         window.background_throttling =
             Some(tauri::utils::config::BackgroundThrottlingPolicy::Throttle);
@@ -682,6 +683,8 @@ pub fn run() {
         .on_page_load(|_webview, _payload| {
             #[cfg(target_os = "macos")]
             platform::macos::camera_gesture::on_page_load(_webview, _payload.event());
+            #[cfg(target_os = "macos")]
+            platform::macos::background_work::on_page_load(_webview, _payload.event());
             browser::on_page_load(_webview, _payload.event());
         })
         .on_window_event(|_window, _event| {
@@ -846,6 +849,10 @@ pub fn run() {
             native_crash_host::native_crash_health,
             #[cfg(target_os = "macos")]
             native_crash_host::native_crash_upload,
+            #[cfg(target_os = "macos")]
+            platform::macos::background_work::hold_background_work,
+            #[cfg(target_os = "macos")]
+            platform::macos::background_work::release_background_work,
             #[cfg(target_os = "macos")]
             platform::macos::color_sampler::sample_screen_color,
             #[cfg(target_os = "macos")]

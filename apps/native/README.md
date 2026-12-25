@@ -49,6 +49,13 @@ Workspace previews are the exception that proves where the rule stops. The owner
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives (`Msg::ExportRegion` exists for exactly that), not to leave the application without previews.
 
+## Agents working out of sight
+
+When nothing of the window is visible (covered, minimised, hidden), macOS and WebKit move the page and the app into the background CPU band, where an agent's edit or look takes about ten times longer. The product calls `ClientHost.holdBackgroundWork` while an agent uses Crystal and for a short while after; `src-tauri/src/platform/macos/background_work.rs` then lifts the three mechanisms behind that (listed there) and gives all of them back on release, on a reload and when the page's process dies. An idle hidden app keeps saving energy, and the display and the computer sleep as they would.
+
+- A hold lives in an empty `WKWebView` in the page's own web content process and ends with it. Do not set the same preference on the app's page: WebKit would then keep App Nap off its network process for as long as that page lives. A different `background_throttling` policy does not help either: WebKit does not undo that one at runtime.
+- **Private WebKit SPIs.** `_setRelatedWebView:` and `_setPageVisibilityBasedProcessSuppressionEnabled:` are needed, and `_webProcessIdentifier` checks the result. Without the first two the app logs one line and agents get the slow page, as they would with no hold. The App Store caveat under **Page capture** applies.
+
 ## Browser tabs
 
 On macOS the editor can show live pages beside a design. `src-tauri/src/browser/view.rs` owns one `WKWebView` per tab, laid over the editor's own webview, with no app IPC, app schemes or injected scripts. `src/host/browserSession.ts` drives it through the `browser_*` commands, which only the app's main webview may call (`permissions/native-product.toml`), and mirrors its state from a channel. The product says where the page sits, which of the container's rounded corners it reaches (`BrowserViewFrame`) and which parts of the editor's UI lie over it (`BrowserViewOcclusion`), so menus and dialogs stay above the page. A session ends with its tab, and a reload of the editor closes every page.
