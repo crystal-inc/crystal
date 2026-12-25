@@ -1,7 +1,8 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { applyProject, followProject, init } from '../src/commands';
+import { replaceFiles } from '../src/project';
 import { pricingHost, pricingProject, VIEWPORT } from './_pricing';
 
 const dirs: string[] = [];
@@ -69,4 +70,47 @@ it('never replaces a design that is already in the project', async () => {
     '.crystal/design.crystal already exists',
   );
   expect(await readFile(design, 'utf8')).toBe('the designer’s own');
+});
+
+it('refuses a source that is not UTF-8 by name, and leaves its bytes alone', async () => {
+  const { dir, code, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const latin1 = Buffer.concat([
+    Buffer.from('// caf\xe9\n', 'latin1'),
+    await readFile(code),
+  ]);
+  await writeFile(code, latin1);
+
+  await expect(applyProject(dir, pricingHost(dir))).rejects.toThrow(
+    'src/app.js is not UTF-8',
+  );
+  expect(await readFile(code)).toEqual(latin1);
+});
+
+it('keeps the byte order mark of a source it writes', async () => {
+  const { dir, code, design, replaceIn } = await linkedProject();
+  await writeFile(code, `\uFEFF${await readFile(code, 'utf8')}`);
+  await replaceIn(design, '#5b3df5', '#e8590c');
+
+  await applyProject(dir, pricingHost(dir));
+
+  const written = await readFile(code);
+  expect([...written.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  expect(written.toString('utf8')).toContain("accent: '#e8590c'");
+});
+
+it('says which files a run that could not finish did and did not write', async () => {
+  const { dir, code, design } = await linkedProject();
+  await chmod(design, 0o444);
+  const files = await Promise.all(
+    ['src/app.js', '.crystal/design.crystal'].map(async (path) => {
+      const expected = await readFile(join(dir, path), 'utf8');
+      return { path, text: `${expected}\n`, expected };
+    }),
+  );
+
+  await expect(replaceFiles(dir, files)).rejects.toThrow(
+    /\.crystal\/design\.crystal could not be written.*Already written: src\/app\.js/s,
+  );
+  expect(await readFile(code, 'utf8')).toBe(files[0]!.text);
 });

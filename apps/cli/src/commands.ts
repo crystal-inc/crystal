@@ -1,4 +1,4 @@
-// The four commands, over any `LinkHost` (the command line passes the Node
+// The five commands, over any `LinkHost` (the command line passes the Node
 // one; tests pass their own). Each reads and writes only the project folder
 // and its `.crystal/` state.
 
