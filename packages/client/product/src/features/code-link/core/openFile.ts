@@ -64,7 +64,17 @@ function openFile(doc: WorkspaceDoc): OpenFile {
             signal,
           );
           copies.set(projectId, link);
-          return link;
+          return {
+            ...link,
+            start(files) {
+              // the project has one copy, and this replaces the one the live tab shows
+              if (!lifetime.signal.aborted)
+                useCodeLinkStore
+                  .getState()
+                  .update(`${doc.id}/${projectId}`, { live: null });
+              return link.start(files);
+            },
+          };
         },
       };
     },

@@ -315,6 +315,18 @@ it('offers to connect the project here when its linked page is in another file',
   expect(project.files.has('.crystal/contract.json')).toBe(true);
 });
 
+it('offers no live app once a run that failed had replaced its copy', async () => {
+  const project = fakeProject();
+  installDevice(project);
+  const hook = projectOf(await openFile());
+  await act(() => hook.current.check());
+  expect(hook.current.live).not.toBeNull();
+  vi.spyOn(project, 'capture').mockRejectedValue(new Error('No page.'));
+  await act(() => hook.current.check());
+  expect(hook.current.error).toContain('No page.');
+  expect(hook.current.live).toBeNull();
+});
+
 it('returns to rest without an error when a run is cancelled', async () => {
   const project = fakeProject();
   installDevice(project);
