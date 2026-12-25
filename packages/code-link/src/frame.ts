@@ -50,6 +50,34 @@ export function observables(frame: Frame): Map<string, PaintValue> {
   return out;
 }
 
+/** Observables that differ between two frames, those only one of them has included. */
+export function differences(a: Frame, b: Frame): string[] {
+  const [oa, ob] = [observables(a), observables(b)];
+  return [...new Set([...oa.keys(), ...ob.keys()])].filter(
+    (k) => oa.get(k) !== ob.get(k),
+  );
+}
+
+/**
+ * Whether a box is fully round before and after it changed size: a pill
+ * (`999px`) or an ellipse (`50%`), whose radius is half of its sides then.
+ */
+export function staysRound(
+  before: Pick<FrameNode, 'box' | 'paint'>,
+  after: Pick<FrameNode, 'box' | 'paint'>,
+): boolean {
+  const round = ({ box, paint: { radius } }: typeof before) => {
+    const half = (value: number, side: number) =>
+      Math.abs(value - side / 2) < 0.05;
+    if (typeof radius === 'number') return half(radius, Math.min(box.w, box.h));
+    return (radius ?? '').split(' ').every((corner) => {
+      const [x = NaN, y = x] = corner.split('/').map(Number);
+      return half(x, box.w) && half(y, box.h);
+    });
+  };
+  return round(before) && round(after);
+}
+
 export function structureSignature(frame: Frame): string {
   return frame.nodes.map((n) => `${n.key}:${n.role}`).join(',');
 }

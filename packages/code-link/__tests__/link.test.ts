@@ -162,6 +162,14 @@ describe('mapThroughChannel', () => {
       ).rejects.toBeInstanceOf(CaptureBusyError);
     });
 
+    it('narrows the channel when the program of a tier fails while it is looked at', async () => {
+      const { host } = interrupted((n) =>
+        n === 2 ? new Error('the page did not render') : null,
+      );
+      const result = await mapThroughChannel(SOURCES, host, { noiseRuns: 0 });
+      expect(result.tier).toBe('styles');
+    });
+
     it('counts values it could not measure as not mapped', async () => {
       const measured = await mapThroughChannel(SOURCES, fakeHost(), {
         noiseRuns: 0,

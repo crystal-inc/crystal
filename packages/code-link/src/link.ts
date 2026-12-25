@@ -10,7 +10,7 @@
 // 3. the probe runs through that one instrumented copy: every run is a page
 //    load with a different override table, never a rebuild.
 
-import { observables, type Frame } from './frame';
+import { differences, type Frame } from './frame';
 import { scanLiterals } from './literals';
 import { CHANNEL_TIERS, instrument, type Instrumented } from './channel';
 import {
@@ -50,22 +50,6 @@ export interface LinkMap {
   /** literals left off the channel at this tier, or never measured: not mapped */
   unmapped: number;
   log: string[];
-}
-
-/** Properties that differ between two frames, ignoring the noise floor. */
-function differences(
-  a: Frame,
-  b: Frame,
-  unstable: ReadonlySet<string>,
-): string[] {
-  const oa = observables(a);
-  const ob = observables(b);
-  const out: string[] = [];
-  for (const k of new Set([...oa.keys(), ...ob.keys()])) {
-    if (unstable.has(k)) continue;
-    if (oa.get(k) !== ob.get(k)) out.push(k);
-  }
-  return out;
 }
 
 /**
@@ -110,7 +94,7 @@ export async function mapThroughChannel(
   const unstable = new Set<string>();
   for (let i = 0; i < (opts.noiseRuns ?? 2); i++) {
     const again = await host.capture(plainUrl, pageScript(new Map(), empty));
-    for (const k of differences(reference, again, new Set())) unstable.add(k);
+    for (const k of differences(reference, again)) unstable.add(k);
   }
   const all = [...sources].flatMap(([f, t]) => scanLiterals(f, t));
   const sites = new SiteIndex(sources);
@@ -121,8 +105,10 @@ export async function mapThroughChannel(
     const inst = instrument(new Map(sources), lits, sites);
     step(`Putting ${lits.length} values on the live channel (${tier.name})`);
     let url: string;
+    let plain: Frame;
     try {
       url = await host.start(inst.files);
+      plain = await host.capture(url, pageScript(inst.meta, empty));
     } catch (e) {
       if (e instanceof CaptureCancelledError || e instanceof CaptureBusyError)
         throw e;
@@ -131,8 +117,7 @@ export async function mapThroughChannel(
       );
       continue;
     }
-    const plain = await host.capture(url, pageScript(inst.meta, empty));
-    const diff = differences(reference, plain, unstable);
+    const diff = differences(reference, plain).filter((k) => !unstable.has(k));
     if (diff.length) {
       step(
         `The ${tier.name} channel changes ${diff.length} properties of the program; narrowing`,
