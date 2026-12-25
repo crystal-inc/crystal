@@ -47,12 +47,12 @@ What lives in `.crystal/`:
 `check` exits `0` when nothing differs in what Crystal compares (text, colors,
 corner radius, sizes and spacing), `1` with a report when either side moved (each
 difference names the deciding line), `2` on a usage or run error. It says nothing
-of the rest: a shadow, a rotation or a part the code gained is not looked at.
+of the rest: a part the code gained, for example, is not looked at.
 `apply` exits `1` when part of the design change is not one constant and needs an
 agent (it lists those changes).
 
-A change of the design that nothing compares (a hidden or deleted layer, a
-border) is listed by both as not carried to the code. It never changes the exit
+A change of the design that nothing compares (a hidden, deleted or added layer, a
+border, a shadow) is listed by both as not carried to the code. It never changes the exit
 code: no line of code settles it, so CI would not pass again.
 
 A contract this version cannot read (made by another version, or damaged) is
@@ -64,6 +64,9 @@ does something else as well is not written and is listed for an agent with what
 the copy showed; when the copy could not be looked at, nothing is written. A
 written constant that style rules use where the page does not show it is listed
 with those places.
+
+`follow` writes nothing for a layer the design no longer shows (its card was
+deleted, detached or swapped), and says how many changes of the code that were.
 
 A command only replaces the text it worked from. When a source or the design is
 saved while the project is being compared, `apply` and `follow` write nothing

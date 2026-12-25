@@ -183,6 +183,14 @@ function notifyMadeLive(
   );
 }
 
+function notifyUnplaced(count: number): void {
+  if (count)
+    notify(
+      `${count} change${count === 1 ? ' of the code has' : 's of the code have'} no place on the canvas, so nothing was written for ${count === 1 ? 'it' : 'them'} there. A layer was deleted, detached or shows another component.`,
+      { severity: 'info', durationMs: 10_000 },
+    );
+}
+
 function notifyOutdated(): void {
   notify(
     'The canvas or the code changed since this comparison, so nothing was written. The list shows how they compare now.',
@@ -350,10 +358,9 @@ export function useProjectChanges(
     followCode: () =>
       run('following', async ({ doc, link: open }) => {
         const link = open();
-        return linkedState(
-          await followCode(doc, link, await savedContract(link)),
-          stored().decisions,
-        );
+        const outcome = await followCode(doc, link, await savedContract(link));
+        notifyUnplaced(outcome.unplaced);
+        return linkedState(outcome, stored().decisions);
       }),
     resolve: (on, side) =>
       run(side === 'design' ? 'applying' : 'following', (current) =>

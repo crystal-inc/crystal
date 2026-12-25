@@ -713,6 +713,62 @@ it.each<
   },
 );
 
+describe('a change of the code for a card the canvas no longer has', () => {
+  /** The second card is deleted, then a developer changes the code. */
+  async function deletedCard(from: string, to: string) {
+    const { hook, doc, project, told, code } = await accentChanged();
+    await setToken(doc, 'color.accent', '#5b3df5');
+    const cards = cardsOf(doc, hook.current.contract!.link!.pageId);
+    await editLayers(doc, [cards[1]!], 'delete');
+    project.files.set('src/app.js', code().replace(from, to));
+    await act(() => hook.current.check());
+    return { hook, doc, told };
+  }
+  const NO_PLACE = /1 change of the code has no place on the canvas/;
+
+  it('is said to be written nowhere by Follow code', async () => {
+    const { hook, doc, told } = await deletedCard("'Studio'", "'Team'");
+    const before = fromWorkspace(doc);
+    await act(() => hook.current.followCode());
+    expect(fromWorkspace(doc)).toEqual(before);
+    expect(told()).toMatch(NO_PLACE);
+    expect(hook.current.notCarried.map((n) => n.what)).toEqual([
+      'the layer was deleted',
+    ]);
+  });
+
+  it('is told apart from what Follow code did write', async () => {
+    const { hook, doc, told } = await deletedCard('#5b3df5', '#1c7ed6');
+    await act(() => hook.current.followCode());
+    expect(accentOnCanvas(doc)).toBe('#1c7ed6');
+    expect(told()).toMatch(NO_PLACE);
+  });
+
+  it('is not spoken of when every change has a layer', async () => {
+    const { hook, project, told, code } = await accentChanged();
+    project.files.set('src/app.js', code().replace("'Studio'", "'Team'"));
+    await act(() => hook.current.followCode());
+    expect(told()).toBe('');
+  });
+
+  it('makes Keep code on it out of date when the card went after it was listed', async () => {
+    const { hook, conflicts, doc } = await accentConflict();
+    const cards = cardsOf(doc, hook.current.contract!.link!.pageId);
+    const ofCard = conflicts.find(
+      (c) => hook.current.contract!.nodes[c.node]!.instance === cards[1],
+    )!;
+    await editLayers(doc, [cards[1]!], 'delete');
+    const before = fromWorkspace(doc);
+    const notify = vi.spyOn(notices, 'notify');
+    await act(() => hook.current.resolve(ofCard, 'code'));
+    expect(fromWorkspace(doc)).toEqual(before);
+    expect(notify.mock.calls.map(([text]) => text)).toEqual([
+      expect.stringContaining('so nothing was written'),
+    ]);
+    expect(hook.current.keptOn(ofCard)).toBeNull();
+  });
+});
+
 describe('a written constant that is used elsewhere too', () => {
   const paths: [
     string,

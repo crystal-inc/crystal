@@ -247,14 +247,23 @@ export async function followProject(
       { path: DESIGN_PATH, text: followed, expected: design },
     ]);
   await saveAgreement(dir, host, contract);
-  return {
-    exitCode: 0,
-    lines: [
-      moved
-        ? `${DESIGN_PATH} now shows the code's changes`
+  const { values } = designState(followed, contract);
+  const unplaced = report.violations.filter(
+    ({ node, attr, verdict }) =>
+      verdict === 'code-ahead' && values.get(node)?.[attr] === undefined,
+  ).length;
+  const lines = [
+    moved
+      ? `${DESIGN_PATH} now shows the code's changes`
+      : unplaced
+        ? 'Nothing was written to the design.'
         : 'The design already shows the code.',
-    ],
-  };
+  ];
+  if (unplaced)
+    lines.push(
+      `${unplaced} change${unplaced === 1 ? ' of the code has' : 's of the code have'} no place in the design: a layer was deleted, detached or shows another component.`,
+    );
+  return { exitCode: 0, lines };
 }
 
 /**

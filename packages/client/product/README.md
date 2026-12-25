@@ -1070,16 +1070,18 @@ connect a design to a running project.
   comparison and names the files;
   **Follow code** updates the canvas as one undo step (`Follow code changes`).
   Both compare again first, so an edit made after the list was read is never
-  overwritten. Changes no constant expresses become one agent brief; the list
+  overwritten. Follow code writes nothing for a layer the canvas no longer shows
+  (its card was deleted, detached or swapped), and says how many changes that
+  were. Changes no constant expresses become one agent brief; the list
   comes from the comparison on screen, the brief from the canvas as it is when
   the agent is asked. A constant that was written and that style rules use where
   the page does not show it is named with those places (`alsoUsedBy`).
 - **Not carried**: a change of the design that nothing compares (`notCarried`: a
-  hidden or deleted layer, a border) has a list of its own, with nothing to
+  hidden, deleted or added layer, a border, a shadow) has a list of its own, with nothing to
   settle. With that list, the differences and the work for an agent all empty the
   view says that nothing differed at the last comparison in what Crystal compares:
   text, colors, corner radius, sizes and spacing. It never says more than that: a
-  shadow, a rotation or a part the code gained is not looked at. Once the file
+  part the code gained, for example, is not looked at. Once the file
   changes (`ProjectChanges.revision`) it says that the comparison is out of date.
 - **Conflicts** are settled per row, on a layer or on a token (which settles it
   for every layer that shows it), and hold back only their own value: Apply to

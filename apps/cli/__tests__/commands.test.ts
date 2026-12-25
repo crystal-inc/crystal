@@ -99,6 +99,43 @@ it.each(['article 1', 'article 2'])(
   },
 );
 
+it.each([
+  [
+    'the deleted card only',
+    "'Studio'",
+    "'Team'",
+    'Nothing was written to the design.',
+  ],
+  [
+    'the other card too',
+    '#5b3df5',
+    '#1c7ed6',
+    ".crystal/design.crystal now shows the code's changes",
+  ],
+])(
+  'follow says what it had no place for when the code changed %s',
+  async (_, from, to, written) => {
+    const { dir, code, design, replaceIn } = await linkedProject();
+    const text = await readFile(design, 'utf8');
+    await writeFile(
+      design,
+      text
+        .split('\n')
+        .filter((l) => !l.includes('name="article 2"'))
+        .join('\n'),
+    );
+    await replaceIn(code, from, to);
+
+    const { lines } = await followProject(dir, pricingHost(dir));
+    expect(lines).toEqual([
+      written,
+      expect.stringContaining(
+        '1 change of the code has no place in the design',
+      ),
+    ]);
+  },
+);
+
 describe('a change of the design that nothing compares', () => {
   async function hiddenCard() {
     const project = await linkedProject();
