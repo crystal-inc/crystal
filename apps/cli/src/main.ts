@@ -32,6 +32,24 @@ import {
 const USAGE = `usage: crystal <init|check|apply|follow|connect> [dir] [--run "<command with {port}>"] [--stack "<stack>"]`;
 const COMMANDS = ['init', 'check', 'apply', 'follow', 'connect'];
 
+/** Ctrl-C and its kin, with the exit code a shell expects of each. */
+const INTERRUPTS = [
+  ['SIGHUP', 129],
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const;
+
+/**
+ * The exit code of the first interrupt. The listeners stay on, so a repeated
+ * Ctrl-C does not cut the clean-up short.
+ */
+function interrupted(): Promise<number> {
+  return new Promise((resolve) => {
+    for (const [signal, code] of INTERRUPTS)
+      process.on(signal, () => resolve(code));
+  });
+}
+
 /** `--name value` from the arguments, and the arguments without it. */
 function option(
   args: readonly string[],
@@ -76,7 +94,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
   const host = createNodeHost(dir, config);
   const step = (s: string) => process.stderr.write(`· ${s}\n`);
-  try {
+  const work = async (): Promise<number> => {
     const out: Output =
       command === 'init'
         ? await init(dir, host, config.viewport ?? DEFAULT_VIEWPORT, step)
@@ -95,6 +113,9 @@ async function main(argv: readonly string[]): Promise<number> {
                 );
     process.stdout.write(out.lines.join('\n') + '\n');
     return out.exitCode;
+  };
+  try {
+    return await Promise.race([work(), interrupted()]);
   } finally {
     await host.close();
   }

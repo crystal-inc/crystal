@@ -57,7 +57,7 @@ there: `connect` starts from it.
 ## Ownership
 
 - `src/project.ts` — the project folder: sources by `@repo/code-link/projectFiles` (the rule the app's helper uses too), config and state files.
-- `src/nodeHost.ts` — the Node `LinkHost`: private copies in a temporary folder (dependencies symlinked, never copied), the project's own run command on a free port, Chromium capture. The project folder is never changed by a run.
+- `src/nodeHost.ts` — the Node `LinkHost`: private copies in a temporary folder (dependencies symlinked, never copied), the project's own run command on a free port, Chromium capture. The project folder is never changed by a run. Closing the host, also on Ctrl-C, ends the run command with everything it started and removes the copy.
 - `src/commands.ts` — the four commands over any `LinkHost`.
 - `src/main.ts` — arguments and exit codes.
 
