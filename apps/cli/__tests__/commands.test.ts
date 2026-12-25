@@ -1,14 +1,21 @@
 import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LinkHost } from '@repo/code-link/link';
 import { CaptureBusyError } from '@repo/code-link/probe';
-import { applyProject, followProject, init } from '../src/commands';
+import * as sync from '@repo/code-link/sync';
+import {
+  applyProject,
+  checkProject,
+  followProject,
+  init,
+} from '../src/commands';
 import { replaceFiles } from '../src/project';
 import { pricingHost, pricingProject, VIEWPORT } from './_pricing';
 
 const dirs: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const dir of dirs.splice(0))
     await rm(dir, { recursive: true, force: true });
 });
@@ -71,6 +78,68 @@ it('hands a refused token to an agent when no layer of the design shows it', asy
   expect(await readFile(code, 'utf8')).toBe(before);
   expect(exitCode).toBe(1);
   expect(lines.join('\n')).toContain('agent token color.accent');
+});
+
+describe('a change of the design that nothing compares', () => {
+  async function hiddenCard() {
+    const project = await linkedProject();
+    const { design, replaceIn } = project;
+    await replaceIn(
+      design,
+      'name="article 2"',
+      'name="article 2" visible={false}',
+    );
+    return project;
+  }
+  const HIDDEN = 'article 2: the layer is hidden';
+
+  it('is listed by check, which says that it does not fail for it', async () => {
+    const { dir } = await hiddenCard();
+    const { exitCode, lines } = await checkProject(dir, pricingHost(dir));
+    expect(exitCode).toBe(0);
+    expect(lines.join('\n')).toContain(HIDDEN);
+    expect(lines.join('\n')).toContain('do not fail the check');
+  });
+
+  it('is listed by apply next to what it wrote', async () => {
+    const { dir, code, design, replaceIn } = await hiddenCard();
+    await replaceIn(design, '#5b3df5', '#e8590c');
+    const { exitCode, lines } = await applyProject(dir, pricingHost(dir));
+    expect(await readFile(code, 'utf8')).toContain("accent: '#e8590c'");
+    expect(exitCode).toBe(0);
+    expect(lines.join('\n')).toContain('edit src/app.js:1');
+    expect(lines.join('\n')).toContain(HIDDEN);
+  });
+
+  it('is not spoken of when there is none', async () => {
+    const { dir, design, replaceIn } = await linkedProject();
+    const agreed = await checkProject(dir, pricingHost(dir));
+    expect(agreed.exitCode).toBe(0);
+    await replaceIn(design, '#5b3df5', '#e8590c');
+    const applied = await applyProject(dir, pricingHost(dir));
+    expect([...agreed.lines, ...applied.lines].join('\n')).not.toMatch(
+      /not carried|do not fail|also used/i,
+    );
+  });
+});
+
+it('names where else a written constant is used', async () => {
+  const { dir, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const plan = sync.planDesignToCode;
+  vi.spyOn(sync, 'planDesignToCode').mockImplementation((...args) => {
+    const planned = plan(...args);
+    const alsoUsedBy = ['.mobile-bar (src/styles.css, line 3)', 'and 2 more'];
+    return {
+      ...planned,
+      edits: planned.edits.map((e) => ({ ...e, alsoUsedBy })),
+    };
+  });
+  const { exitCode, lines } = await applyProject(dir, pricingHost(dir));
+  expect(exitCode).toBe(0);
+  expect(lines.join('\n')).toContain(
+    'src/app.js:1 is also used by .mobile-bar (src/styles.css, line 3), and 2 more',
+  );
 });
 
 it('writes nothing when the changed copy could not be looked at', async () => {
@@ -189,4 +258,38 @@ it('says which files a run that could not finish did and did not write', async (
     /\.crystal\/design\.crystal could not be written.*Already written: src\/app\.js/s,
   );
   expect(await readFile(code, 'utf8')).toBe(files[0]!.text);
+});
+
+describe.each([
+  ['check', checkProject],
+  ['apply', applyProject],
+  ['follow', followProject],
+])('%s', (_, run) => {
+  it.each([
+    [
+      'of an older version',
+      (text: string) => text.replace('"version": 2', '"version": 1'),
+      'made by an older version of Crystal. Link the design and the code again',
+    ],
+    [
+      'that is cut short',
+      (text: string) => text.slice(0, 200),
+      'is damaged. Link the design and the code again',
+    ],
+  ])('refuses a contract %s before it runs the project', async (_, to, why) => {
+    const { dir, code, design, replaceIn } = await linkedProject();
+    await replaceIn(design, '#5b3df5', '#e8590c');
+    await replaceIn(code, 'radius: 14', 'radius: 22');
+    const contract = join(dir, '.crystal/contract.json');
+    await writeFile(contract, to(await readFile(contract, 'utf8')));
+    const files = [code, design, contract];
+    const read = () => Promise.all(files.map((f) => readFile(f, 'utf8')));
+    const before = await read();
+    const host = pricingHost(dir);
+    const start = vi.spyOn(host, 'start');
+
+    await expect(run(dir, host)).rejects.toThrow(why);
+    expect(start).not.toHaveBeenCalled();
+    expect(await read()).toEqual(before);
+  });
 });

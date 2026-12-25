@@ -3,7 +3,11 @@
 // and its `.crystal/` state.
 
 import { parse, print } from '@repo/crystal-format';
-import { buildContract, type Contract } from '@repo/code-link/contract';
+import {
+  buildContract,
+  readContract,
+  type Contract,
+} from '@repo/code-link/contract';
 import {
   check,
   differs,
@@ -31,6 +35,7 @@ import {
   formatPlan,
   planDesignToCode,
   reagree,
+  type SyncPlan,
 } from '@repo/code-link/sync';
 import { verifyPlan } from '@repo/code-link/verify';
 import { pageScript } from '@repo/code-link/web';
@@ -114,7 +119,7 @@ async function compare(dir: string, host: LinkHost): Promise<Compared> {
     throw new Error(
       `No contract here yet: run \`crystal init\` in ${dir} first.`,
     );
-  const contract = JSON.parse(contractText) as Contract;
+  const contract = readContract(contractText);
   const sources = await readSources(dir);
   const inst = instrumentAtTier(sources, contract.channelTier);
   const url = await host.start(inst.files);
@@ -127,14 +132,23 @@ async function compare(dir: string, host: LinkHost): Promise<Compared> {
   };
 }
 
-/** The three-way check: who is ahead, attribute by attribute, with the deciding line. */
+/**
+ * The three-way check: who is ahead, attribute by attribute, with the deciding
+ * line. What nothing compares is listed and never fails the check by itself: no
+ * line of code settles it, so CI would not pass again.
+ */
 export async function checkProject(
   dir: string,
   host: LinkHost,
 ): Promise<Output> {
   const { report } = await compare(dir, host);
   const apart = report.violations.length > 0 || report.tokens.some(differs);
-  return { exitCode: apart ? 1 : 0, lines: [formatReport(report)] };
+  const lines = [formatReport(report)];
+  if (report.notCarried.length)
+    lines.push(
+      'Changes that are not carried do not fail the check: nothing compares them, so change the code yourself where it should show them.',
+    );
+  return { exitCode: apart ? 1 : 0, lines };
 }
 
 async function saveAgreement(
@@ -147,6 +161,16 @@ async function saveAgreement(
   await writeState(dir, CONTRACT_PATH, JSON.stringify(next, null, 2) + '\n');
   return next;
 }
+
+/** What the edits of a plan change where the page does not show it. */
+const alsoUsed = ({ edits }: SyncPlan): string[] =>
+  edits.flatMap(({ file, line, alsoUsedBy }) =>
+    alsoUsedBy?.length
+      ? [
+          `  ${file}:${line} is also used by ${alsoUsedBy.join(', ')}, which the page does not show: look there too`,
+        ]
+      : [],
+  );
 
 /**
  * Design → code: every design change a constant decides lands in that constant,
@@ -189,7 +213,16 @@ export async function applyProject(
   }
   await saveAgreement(dir, host, contract);
   const left = plan.agent.length > 0 || refused.length > 0;
-  return { exitCode: left ? 1 : 0, lines: [formatPlan(plan)] };
+  return {
+    exitCode: left ? 1 : 0,
+    lines: [
+      formatPlan(plan),
+      ...alsoUsed(plan),
+      ...report.notCarried.map(
+        ({ name, what }) => `  not carried to the code  ${name}: ${what}`,
+      ),
+    ],
+  };
 }
 
 /** Code → design: what the code changed is written into the design. */
