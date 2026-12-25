@@ -19,6 +19,7 @@ import {
   formatColor,
   formatNumber,
   formatNumberLike,
+  isBareZero,
   rewrite,
   scanLiterals,
   type Literal,
@@ -64,10 +65,9 @@ export function perturb(l: Literal): string {
   switch (l.kind) {
     case 'number': {
       const v = l.value as number;
-      // in CSS a unitless zero is the only valid unitless length: nudging it
-      // must stay a valid value, or the property silently falls back and the
-      // probe measures the fallback instead of the literal
-      if (l.region === 'css' && l.unit === '' && v === 0) return '1px';
+      // it must stay a valid value, or the property silently falls back and
+      // the probe measures the fallback instead of the literal
+      if (l.region === 'css' && isBareZero(l)) return '1px';
       if (Number.isInteger(v)) return formatNumberLike(v + 1, l.raw);
       return formatNumber(v + Math.max(0.01, Math.abs(v) * 0.05));
     }

@@ -16,6 +16,31 @@ describe('scanLiterals', () => {
     ).toEqual(['number:12', 'color:#5b3df5', 'string:Hello']);
   });
 
+  it.each([
+    [
+      'a template with a hole',
+      "const a = <div className={`card ${on}`} style={{ gap: 24 }}>;\nconst b = '#112233';",
+      ['string:card ', 'number:24', 'color:#112233'],
+    ],
+    [
+      'a hole that holds an object and a template',
+      'const a = `a ${f({ b: `x ${c} y` })} 12px`;\nconst d = 14;',
+      ['string:a ', 'string:x ', 'number:12px', 'number:14'],
+    ],
+    [
+      'a pattern with a quote in it',
+      `const a = s.replace(/['"]/g, '');\nconst b = '#112233';`,
+      ['color:#112233'],
+    ],
+    [
+      'an apostrophe in markup',
+      `const a = <p>\n  Don't panic,\n  it is fine\n</p>;\nconst b = '#112233';`,
+      ['color:#112233'],
+    ],
+  ])('reads on after %s', (_, text, found) => {
+    expect(raws('a.tsx', text)).toEqual(found);
+  });
+
   it('reads CSS values with their units', () => {
     expect(
       raws('a.css', `h1 { margin: 12px 0; color: #16141f; opacity: .5 }`),

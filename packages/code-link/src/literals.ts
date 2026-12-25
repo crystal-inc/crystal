@@ -35,7 +35,7 @@ export interface Literal {
   readonly unit: string;
   /** For strings: the quote character. */
   readonly quote?: string;
-  /** Source text around the literal, for humans and agents. */
+  /** The line it is on, for its name. */
   readonly context: string;
   /** Where in `context` it starts (past its end on a very long line). */
   readonly contextAt: number;
@@ -158,6 +158,13 @@ export function scanLiterals(file: string, text: string): Literal[] {
   // In markup (JSX, Svelte, Vue, HTML) copy is written between tags without
   // quotes; it is a literal all the same.
   const markup = /\.(svelte|vue|html?|jsx|tsx)$/.test(file);
+  // languages where `/…/` is a pattern
+  const script = /\.(?:[cm]?[jt]sx?|svelte|vue)$/.test(file);
+  // `//` is no comment in CSS (`url(https://…)`) nor in the text of a document
+  const lineComments = (at: number) =>
+    file.endsWith('.scss') ? text[at - 1] !== ':' : regionOf(at) === 'js';
+  /** For every `${` of a template the scan is inside of: the braces open in it. */
+  const holes: number[] = [];
   // languages where three quotes open a block of text
   const textBlocks = /\.(swift|kts?|java|dart)$/.test(file);
   let i = 0;
@@ -165,6 +172,12 @@ export function scanLiterals(file: string, text: string): Literal[] {
   while (i < n) {
     const c = text[i];
     const next = text[i + 1];
+    if (holes.length && c === '{') holes[holes.length - 1]!++;
+    if (holes.length && c === '}' && holes[holes.length - 1]!-- === 0) {
+      holes.pop();
+      i = templateFrom(i + 1);
+      continue;
+    }
     if (markup && c === '>') {
       let end = i + 1;
       while (end < n && text[end] !== '<' && text[end] !== '>') end++;
@@ -197,7 +210,7 @@ export function scanLiterals(file: string, text: string): Literal[] {
       continue;
     }
     // comments
-    if (c === '/' && next === '/') {
+    if (c === '/' && next === '/' && lineComments(i)) {
       const e = text.indexOf('\n', i);
       i = e < 0 ? n : e;
       continue;
@@ -207,12 +220,32 @@ export function scanLiterals(file: string, text: string): Literal[] {
       i = e < 0 ? n : e + 2;
       continue;
     }
+    if (script && c === '/' && regionOf(i) === 'js') {
+      const end = patternEnd(i);
+      if (end > 0) {
+        i = end;
+        continue;
+      }
+    }
     if (c === '<' && text.startsWith('<!--', i)) {
       const e = text.indexOf('-->', i);
       i = e < 0 ? n : e + 3;
       continue;
     }
     // strings
+    // a quote right after a word is an apostrophe of prose, unless the word is
+    // one of the language (`from'react'`)
+    if (
+      script &&
+      (c === '"' || c === "'") &&
+      isIdentChar(text[i - 1]) &&
+      !/\b(?:return|typeof|case|in|of|from|import|default|else|await|yield)$/.test(
+        text.slice(Math.max(0, i - 8), i),
+      )
+    ) {
+      i++;
+      continue;
+    }
     if (c === '"' || c === "'" || c === '`') {
       if (textBlocks && c !== '`' && text.startsWith(c + c + c, i)) {
         const e = text.indexOf(c + c + c, i + 3);
@@ -227,7 +260,7 @@ export function scanLiterals(file: string, text: string): Literal[] {
       let j = i + 1;
       while (j < n && text[j] !== c && !(oneLine && text[j] === '\n')) {
         if (text[j] === '\\') j++;
-        if (c === '`' && text[j] === '$' && text[j + 1] === '{') break; // template with holes: treat head only
+        else if (c === '`' && text[j] === '$' && text[j + 1] === '{') break; // a hole: this is the head
         j++;
       }
       if (oneLine && text[j] !== c) {
@@ -241,7 +274,7 @@ export function scanLiterals(file: string, text: string): Literal[] {
       // each number of a list of measurements is its own design value
       const measurements = MEASUREMENTS.test(body);
       if (hex) push(i + 1, j, 'color', body, 0);
-      else if (measurements) scanNumbersIn(body, i + 1);
+      else if (measurements) pushValues(body, i + 1);
       else if (body.length > 0 && !/[\n]/.test(body))
         push(i + 1, j, 'string', body, body, '', c);
       // a string that is a list of symbols: each symbol is its own literal
@@ -251,7 +284,10 @@ export function scanLiterals(file: string, text: string): Literal[] {
           push(at, at + m[0].length, 'symbol', m[0], m[0], '', c);
         }
       }
-      i = j + 1;
+      if (text[j] === '$') {
+        holes.push(0);
+        i = j + 2;
+      } else i = j + 1;
       continue;
     }
     // hex colour in CSS / Swift-like contexts
@@ -309,18 +345,75 @@ export function scanLiterals(file: string, text: string): Literal[] {
   }
   return out;
 
-  function scanNumbersIn(body: string, base: number) {
-    const re =
-      /(?<![A-Za-z0-9_#.-])(\d+\.\d*|\.\d+|\d+)(px|rem|em|%|vh|vw|deg|ms|s)?(?![A-Za-z0-9_])/g;
-    for (const m of body.matchAll(re)) {
-      const num = m[1] ?? '';
-      const s = base + (m.index ?? 0);
-      push(s, s + num.length, 'number', num, Number(num), m[2] ?? '');
+  function pushValues(body: string, from: number) {
+    for (const { at, kind, raw, value, unit } of scanValues(body))
+      push(from + at, from + at + raw.length, kind, raw, value, unit);
+  }
+
+  /** Goes on with a template after one of its holes; answers where the code goes on. */
+  function templateFrom(from: number): number {
+    let j = from;
+    while (j < n && text[j] !== '`' && !text.startsWith('${', j))
+      j += text[j] === '\\' ? 2 : 1;
+    // a style sheet in a template keeps its sizes and colours
+    pushValues(text.slice(from, j), from);
+    if (text[j] !== '$') return j + 1;
+    holes.push(0);
+    return j + 2;
+  }
+
+  /** Where a pattern (`/['"]/g`) that starts at `from` ends; 0 when it is a division or a tag. */
+  function patternEnd(from: number): number {
+    let before = from - 1;
+    while (before >= 0 && /\s/.test(text[before]!)) before--;
+    const opens =
+      before < 0 ||
+      /[(,=:[!&|?{;+*%~^]/.test(text[before]!) ||
+      text.slice(before - 1, before + 1) === '=>' ||
+      /\b(?:return|typeof|case|in|of)$/.test(
+        text.slice(Math.max(0, before - 6), before + 1),
+      );
+    if (!opens) return 0;
+    let set = false;
+    for (let j = from + 1; j < n && text[j] !== '\n'; j++) {
+      if (text[j] === '\\') j++;
+      else if (text[j] === '[') set = true;
+      else if (text[j] === ']') set = false;
+      else if (text[j] === '/' && !set) return j + 1;
     }
+    return 0;
   }
 }
 
-/** Apply literal replacements to one file's text. Edits must not overlap. */
+interface ScannedValue {
+  at: number;
+  kind: 'color' | 'number';
+  raw: string;
+  value: number;
+  unit: string;
+}
+
+/** The sizes and colours in a text: a list of measurements, a style sheet in a template. */
+function scanValues(text: string): ScannedValue[] {
+  const out: ScannedValue[] = [];
+  for (const m of text.matchAll(
+    /(?<![\w#.$-])(?:(#[0-9a-fA-F]{3,8})(?![\w-])|(\d+\.\d*|\.\d+|\d+)(px|rem|em|%|vh|vw|deg|ms|s)?(?!\w))/g,
+  )) {
+    const [, color, number, unit = ''] = m;
+    if (number !== undefined)
+      out.push({
+        at: m.index,
+        kind: 'number',
+        raw: number,
+        value: Number(number),
+        unit,
+      });
+    else if (color && [4, 5, 7, 9].includes(color.length))
+      out.push({ at: m.index, kind: 'color', raw: color, value: 0, unit });
+  }
+  return out;
+}
+
 /** Space-separated names, at least one of them compound (`items-center`, `hover:bg-black`). */
 function isSymbolList(body: string): boolean {
   const tokens = body.trim().split(/\s+/);
@@ -331,6 +424,7 @@ function isSymbolList(body: string): boolean {
   );
 }
 
+/** Apply literal replacements to one file's text. Edits must not overlap. */
 export function rewrite(
   text: string,
   edits: ReadonlyArray<{ start: number; end: number; text: string }>,
@@ -341,6 +435,13 @@ export function rewrite(
     out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
 }
+
+/**
+ * Zero is the only length written without a unit where a unit is needed: any
+ * other number in its place takes one.
+ */
+export const isBareZero = (l: Pick<Literal, 'kind' | 'raw' | 'unit'>) =>
+  l.kind === 'number' && l.unit === '' && Number(l.raw) === 0;
 
 /** Write a number back in the base its literal was written in. */
 export function formatNumberLike(v: number, like: string): string {
