@@ -536,7 +536,7 @@ describe('native frame session (code link)', () => {
         {
           url: 'http://localhost:5173/',
           ...REQUEST.viewport,
-          pageScript: 'globalThis.__crystalLit = {};',
+          pageScript: expect.stringContaining('globalThis.__crystalLit = {};'),
         },
       ],
       [
@@ -551,6 +551,36 @@ describe('native frame session (code link)', () => {
       ['capture_session_close', { sessionId: 's1' }],
     ]);
   });
+
+  it.each([
+    ['localhost', true],
+    ['127.0.0.1', true],
+    ['127.8.0.3', true],
+    ['[::1]', true],
+    ['example.com', false],
+    ['localhost.example.com', false],
+    ['127.0.0.1.example.com', false],
+    ['app.localhost', false],
+    ['192.168.0.10', false],
+    ['[::2]', false],
+    ['', false],
+  ])(
+    'hands the page script to a document on %s only when it is this machine (%s)',
+    async (hostname, runs) => {
+      const native = captureTransport();
+      await native.host.openFrameSession!({
+        ...REQUEST,
+        url: 'http://localhost:5173',
+        pageScript: 'page.lit = {}; // the last line may be a comment',
+      });
+      const { pageScript } = native.invoke.mock.calls.find(
+        ([command]) => command === 'capture_session_open',
+      )![1] as { pageScript: string };
+      const page: { lit?: unknown } = {};
+      new Function('location', 'page', pageScript)({ hostname }, page);
+      expect('lit' in page).toBe(runs);
+    },
+  );
 
   it('shares the capture-session budget: a third session is busy until one closes', async () => {
     const native = captureTransport();

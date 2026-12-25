@@ -56,6 +56,14 @@ function captureFailure(
 /** Hidden capture sessions native allows at once (`MAX_SESSIONS` in `capture_session.rs`). */
 const MAX_CAPTURE_SESSIONS = 2;
 
+/**
+ * `script`, doing nothing in a document of another machine: the session runs it in
+ * every document the page navigates to, and a project may redirect between the
+ * names of this one. It runs before any code of the page, which cannot answer for it.
+ */
+const onThisMachine = (script: string) =>
+  `if (/^(localhost|127(\\.\\d+){3}|\\[::1\\])$/.test(location.hostname)) {\n${script}\n}`;
+
 /** Why native refused to open a capture session; anything unlisted is a failed capture. */
 const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
   'capture-session-limit': 'busy',
@@ -272,7 +280,12 @@ export function createNativeBrowserHost(
     },
     maxCaptureSessions: MAX_CAPTURE_SESSIONS,
     async openFrameSession({ url, viewport, pageScript, signal }) {
-      const opened = await openSession(url, viewport, signal, pageScript);
+      const opened = await openSession(
+        url,
+        viewport,
+        signal,
+        pageScript === undefined ? undefined : onThisMachine(pageScript),
+      );
       if (!opened.ok) return opened;
       const { sessionId, release } = opened;
       return {

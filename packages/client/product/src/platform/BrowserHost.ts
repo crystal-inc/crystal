@@ -200,7 +200,10 @@ export interface FrameSessionRequest {
     readonly height: number;
     readonly pixelRatio: number;
   };
-  /** Runs in the page world at document start: a frozen clock, a literal override table. */
+  /**
+   * Runs in the page world at document start: a frozen clock, a literal override table. Only
+   * documents of this machine (a loopback host, any port) get it, wherever the page redirects.
+   */
   readonly pageScript?: string;
   readonly signal?: AbortSignal;
 }
