@@ -3,10 +3,11 @@
  * nothing selected the panel lists the page's flows.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -24,20 +25,21 @@ import {
   NO_FLOWS_MESSAGE,
   NO_SCREENS_MESSAGE,
 } from '@/features/editor/ui/properties/sections/PrototypePageSection';
+import {
+  publishCurrentCanvasEngine,
+  type CanvasEngineResetPort,
+} from '@/features/editor/core/engine/currentCanvasEngine';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { stopPrototype } from '@/features/editor/core/prototype/prototypePlayback';
+import { usePrototypePlayStore } from '@/features/editor/core/stores/prototypePlay';
+import { registerLiveTestScene } from '../../../_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../_test-utils';
 
-const playPrototype = vi.hoisted(() => vi.fn(() => true));
-// The canvas engine is the boundary a play crosses; there is none in jsdom.
-vi.mock('@/features/editor/core/prototype/prototypePlayback', async (load) => ({
-  ...(await load<
-    typeof import('@/features/editor/core/prototype/prototypePlayback')
-  >()),
-  playPrototype,
-}));
-
+let closeCanvas = () => {};
 afterEach(() => {
+  closeCanvas();
+  closeCanvas = () => {};
   cleanup();
-  playPrototype.mockClear();
   clearLocalPresence();
   usePropertiesPanelModeStore.setState({ mode: 'design' });
   useActivePageStore.setState({ activePageId: null });
@@ -74,6 +76,21 @@ async function renderPanel(options: {
   const flowOf = (id: string) =>
     graph.getNode(id)?.components.prototype?.flowStart;
   return { ...rendered, graph, flowOf };
+}
+
+/** A canvas a flow can play on: its engine is the boundary jsdom has none of. */
+function openCanvas(doc: WorkspaceDoc) {
+  setCurrentDoc(doc);
+  const { release } = registerLiveTestScene(doc);
+  publishCurrentCanvasEngine({
+    id: 'test-canvas',
+    play: { start: () => () => {} },
+  } as unknown as CanvasEngineResetPort);
+  closeCanvas = () => {
+    stopPrototype();
+    publishCurrentCanvasEngine(null);
+    release();
+  };
 }
 
 const prototypeMode = () =>
@@ -206,7 +223,8 @@ describe('Flow list', () => {
   });
 
   it('plays a flow from its start screen', async () => {
-    const { user, graph } = await renderPanel({});
+    const { doc, user, graph } = await renderPanel({});
+    openCanvas(doc);
     act(() =>
       graph.updateComponent('cart', 'prototype', {
         interactions: [],
@@ -218,7 +236,12 @@ describe('Flow list', () => {
     await user.click(
       within(row).getByRole('button', { name: 'Play Checkout' }),
     );
-    expect(playPrototype).toHaveBeenCalledOnce();
+    expect(usePrototypePlayStore.getState().playing).toMatchObject({
+      flowName: 'Checkout',
+      screenId: 'cart',
+    });
+    act(() => stopPrototype());
+    // Back in the editor, the screen the row played is the one selected.
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual(['cart']);
