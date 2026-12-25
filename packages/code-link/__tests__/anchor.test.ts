@@ -218,6 +218,142 @@ describe('telling a line from its twins', () => {
     expect(followed(file, source, after, raw)).toBeNull();
   });
 
+  // records of one list; `more` is a field written after the others
+  const record = (name: string, price: string, radius: number, more = '') =>
+    `  { name: '${name}', price: '${price}', radius: ${radius}${more} },\n`;
+  const list = (...records: string[]) =>
+    `const plans = [\n${records.join('')}];\n`;
+  const flag = ', popular: true';
+  const turned = (name: string, price: string, radius: number) =>
+    `  { price: '${price}', name: '${name}', radius: ${radius} },\n`;
+  const broken = (name: string, price: string, radius: number) =>
+    `  {\n    name: '${name}',\n    price: '${price}',\n    radius: ${radius},\n    popular: true,\n  },\n`;
+  const offers = list(
+    record('Starter', '$0', 8),
+    record('Studio', '$24', 12),
+    record('Scale', '$96', 16),
+  );
+  /** The line Studio's price is said to be on, and what stands there. */
+  const studioIn = (after: string, source = offers) => {
+    const found = followed('plans.ts', source, after, '$24');
+    return found && after.split('\n')[found.line - 1]!.trim();
+  };
+
+  it.each([
+    [
+      'all the records got a field',
+      list(
+        record('Starter', '$0', 8, flag),
+        record('Studio', '$24', 20),
+        record('Studio', '$24', 12, flag),
+        record('Scale', '$96', 16, flag),
+      ),
+      record('Studio', '$24', 12, flag),
+    ],
+    [
+      'the fields of all the records changed places',
+      list(
+        turned('Starter', '$0', 8),
+        record('Studio', '$24', 20),
+        turned('Studio', '$24', 12),
+        turned('Scale', '$96', 16),
+      ),
+      turned('Studio', '$24', 12),
+    ],
+    [
+      'only that record got a field',
+      list(
+        record('Starter', '$0', 8),
+        record('Studio', '$24', 20),
+        record('Studio', '$24', 12, flag),
+        record('Scale', '$96', 16),
+      ),
+      record('Studio', '$24', 12, flag),
+    ],
+  ])(
+    'knows a record from a new one of its name when %s',
+    (_, after, studio) => {
+      expect(studioIn(after)).toBe(studio.trim());
+    },
+  );
+
+  it.each([
+    [
+      'it was broken into lines beside a new one with its values',
+      list(
+        record('Starter', '$0', 8),
+        broken('Studio', '$24', 12),
+        record('Team', '$24', 12),
+        record('Scale', '$96', 16),
+      ),
+      offers,
+    ],
+    [
+      'the flag it had is on another record',
+      list(
+        record('Starter', '$24', 8, flag),
+        record('Studio', '$24', 12),
+        record('Scale', '$96', 16),
+      ),
+      list(
+        record('Starter', '$24', 8),
+        record('Studio', '$24', 12, flag),
+        record('Scale', '$96', 16),
+      ),
+    ],
+    [
+      'it was renamed and a new one got its name and nothing else of it',
+      list(
+        record('Starter', '$0', 8),
+        record('Solo', '$24', 12),
+        record('Studio', '$30', 20),
+        record('Scale', '$96', 16),
+      ),
+      offers,
+    ],
+    [
+      'it was renamed and got a field beside a new one with its values',
+      list(
+        record('Starter', '$0', 8),
+        record('Solo', '$24', 12, flag),
+        record('Team', '$24', 12),
+        record('Scale', '$96', 16),
+      ),
+      offers,
+    ],
+  ])('takes no other record for one when %s', (_, after, source) => {
+    // where nothing says which one it is, none is an answer too
+    const nth = source === offers ? 0 : 1;
+    const found = followed('plans.ts', source, after, '$24', nth);
+    const line = found && after.split('\n')[found.line - 1]!;
+    expect([null, 'Studio', 'Solo']).toContain(
+      line && (/name: '(\w+)'/.exec(line)?.[1] ?? null),
+    );
+    expect(line ?? '').not.toContain('$30');
+  });
+
+  it.each([
+    [
+      'alone',
+      list(
+        record('Starter', '$0', 8),
+        record('Solo', '$24', 12, flag),
+        record('Scale', '$96', 16),
+      ),
+    ],
+    [
+      'with all the others, beside a new one',
+      list(
+        record('Starter', '$0', 8, flag),
+        record('Solo', '$24', 12, flag),
+        record('Team', '$48', 20),
+        record('Scale', '$96', 16, flag),
+      ),
+    ],
+  ])('finds a record that was renamed and got a field %s', (_, after) => {
+    expect(studioIn(after)).toBe(record('Solo', '$24', 12, flag).trim());
+  });
+
   it('keeps nothing of the text it remembers', () => {
     const secret = `const key = 'sk-live-1234';\n`;
     const { lines } = agreedOn(new Map([['plans.ts', secret + plans]]), []);

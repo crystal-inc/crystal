@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyEdits, reagree } from '../src/sync';
+import { verifyPlan } from '../src/verify';
 import {
   connected,
   designOf,
@@ -8,6 +9,7 @@ import {
   planned,
   PLANS,
 } from './_records';
+import { viteHost } from './_viteProject';
 
 /** Whole round trips of a page that is compiled and run. */
 
@@ -82,5 +84,31 @@ describe('a list that moved under its layers', () => {
         plans: [studio, starter, { ...scale, price: '$96' }],
       }).get('src/main.tsx'),
     );
+  });
+
+  it('does not write to a new record of the name it knows', async () => {
+    const contract = await connected(pageSources({ plans: PLANS }));
+    // every record got a field, and a new one was put in the place of one
+    const [first, second, third] = PLANS.map((p) => ({ ...p, extra: true }));
+    const added = { ...studio, mark: 4, price: '$0' };
+    const sources = pageSources({ plans: [first!, added, second!, third!] });
+    const card = layerAt(contract, 'main/article2');
+    const { token } = contract.bindings.find(
+      (b) => b.node === card && b.attr === 'fill',
+    )!;
+    const { plan, frame } = await planned(
+      contract,
+      designOf(contract, {}, { [token!]: '#0f766e' }),
+      sources,
+    );
+    const { plan: safe } = await verifyPlan(
+      contract,
+      plan,
+      { sources, frame },
+      viteHost(sources),
+    );
+    // the layer is over the new record now, and its colour is in the other one
+    expect(safe.edits).toEqual([]);
+    expect(safe.agent).toMatchObject([{ to: '#0f766e' }]);
   });
 });

@@ -272,12 +272,14 @@ function matchLines(
     from: readonly Line[],
     to: readonly Line[],
     keyOf: (l: Line) => string,
+    sure: (o: Line, n: Line) => boolean = () => true,
   ) => {
     const theirs = group(to, keyOf);
     for (const [key, [o, ...more]] of group(from, keyOf)) {
       const [n, ...others] = theirs.get(key) ?? [];
-      if (o && n && !more.length && !others.length && !o.pair && !n.pair)
-        pair(o, n);
+      if (!o || !n || more.length || others.length || o.pair || n.pair)
+        continue;
+      if (sure(o, n)) pair(o, n);
     }
   };
 
@@ -307,44 +309,106 @@ function matchLines(
     }
     for (const o of from) {
       const [n, ...more] = votes.get(o) ?? [];
-      if (n && !more.length && votes.get(n)!.size === 1 && !o.pair && !n.pair)
-        pair(o, n);
+      if (!n || more.length || votes.get(n)!.size > 1 || o.pair || n.pair)
+        continue;
+      if (o.children.length > 0 !== n.children.length > 0) continue;
+      // a record may have got another name, and a new one the name it had
+      if (belong(o, n, [from, to])) pair(o, n);
     }
   };
   const namesIn = function* (l: Line) {
     if (l.named) yield l.exact;
     for (const c of below(l)) if (c.named) yield c.exact;
   };
-  const textsOn = (l: Line, side: 'old' | 'new') =>
-    (side === 'old' ? known : now)(l.no)
+  const valuesIn = (l: Line, side: 'old' | 'new') =>
+    [l, ...below(l)].flatMap((x) => (side === 'old' ? known : now)(x.no));
+  const textsIn = (l: Line, side: 'old' | 'new') =>
+    valuesIn(l, side)
       .filter((v) => v.kind === 'string' && /\p{L}{2}/u.test(v.raw))
       .map((v) => v.raw);
 
-  /** Whether the values the contract holds on `o` are all on `n`, under the same names. */
-  const holdsValues = (o: Line, n: Line) => {
-    const theirs = now(n.no);
-    const ours = known(o.no);
+  /** What lines are compared by: the names in one, and its parts, each as often as it is there. */
+  const marks = (names: Iterable<string>, parts: readonly string[]) => ({
+    names: new Set(names),
+    parts: group(parts, (part) => part),
+    size: parts.length,
+  });
+  const once = (read: (l: Line) => ReturnType<typeof marks>) => {
+    const seen = new Map<Line, ReturnType<typeof marks>>();
+    return (l: Line) => {
+      const found = seen.get(l) ?? read(l);
+      seen.set(l, found);
+      return found;
+    };
+  };
+  const blockMarks = once((l) =>
+    marks(
+      namesIn(l),
+      [...below(l)].map((x) => x.exact),
+    ),
+  );
+  /** The values of a line under their names; one without a name is like no other. */
+  const valueMarks = (side: 'old' | 'new') =>
+    once((l) =>
+      marks(
+        textsIn(l, side),
+        valuesIn(l, side).map((v) => `${v.slot ?? side} ${v.raw}`),
+      ),
+    );
+  const oldValues = valueMarks('old');
+  const newValues = valueMarks('new');
+  /** What of `o` is in `n`: a block by its lines, a line by the values the contract holds on it. */
+  const inCommon = (o: Line, n: Line) => {
+    const block = o.children.length > 0;
+    const ours = block ? blockMarks(o) : oldValues(o);
+    const theirs = block ? blockMarks(n) : newValues(n);
+    let parts = 0;
+    for (const [part, all] of ours.parts)
+      parts += Math.min(all.length, theirs.parts.get(part)?.length ?? 0);
+    return {
+      parts,
+      names: [...ours.names].filter((name) => theirs.names.has(name)),
+      // half of the lines of two blocks, or most of the values of a line
+      alike:
+        block === n.children.length > 0 &&
+        (block
+          ? parts * 2 >= Math.max(ours.size, theirs.size)
+          : parts * 2 > ours.size),
+    };
+  };
+  /**
+   * Whether two lines of a list are each other's match and nobody else's: no
+   * line still free has a name of `o` that `n` lacks, or more of the rest, and
+   * none of those beside them (`beside`) has as much. A record that got a field
+   * reads otherwise than before, and a new one next to it just as the old one did.
+   */
+  const belong = (
+    o: Line,
+    n: Line,
+    [from, to]: readonly [readonly Line[], readonly Line[]],
+    beside: readonly Line[] = [],
+  ) => {
+    const compare = (a: Line, b: Line) => {
+      const { parts, names } = inCommon(a, b);
+      // one that reads the same is nearer than one that has all of it and more
+      const same = Number(a.exact === b.exact) + Number(a.whole === b.whole);
+      return { kept: parts + same, names };
+    };
+    const own = compare(o, n);
+    const nearer = (x: Line, { kept, names }: typeof own) =>
+      kept > own.kept ||
+      names.some((name) => !own.names.includes(name)) ||
+      (kept > 0 &&
+        kept === own.kept &&
+        names.length === own.names.length &&
+        beside.includes(x));
     return (
-      ours.length > 0 &&
-      ours.every(
-        (v) =>
-          v.slot !== undefined &&
-          theirs.some((t) => t.slot === v.slot && t.raw === v.raw),
-      )
+      !to.some((x) => !x.pair && x !== n && nearer(x, compare(o, x))) &&
+      !from.some((x) => !x.pair && x !== o && nearer(x, compare(x, n)))
     );
   };
-  /** Whether two blocks have at least half of their lines in common. */
-  const alike = (o: Line, n: Line) => {
-    const theirs = group(below(n), (l) => l.exact);
-    let common = 0;
-    let all = 0;
-    for (const l of below(o)) {
-      all++;
-      if (theirs.get(l.exact)?.pop()) common++;
-    }
-    return common * 2 >= Math.max(all, [...below(n)].length);
-  };
 
+  const kindOf = (l: Line) => `${l.children.length > 0} ${l.shape}`;
   const pairChildren = (o: Line, n: Line) => {
     const from = o.children;
     const to = n.children;
@@ -356,13 +420,16 @@ function matchLines(
         ours.forEach((l, i) => pairWhole(l, same[i]!));
     }
     pairOnce(from, to, (l) => l.exact);
-    pairOnce(from, to, (l) => `${l.children.length > 0} ${l.shape}`);
+    // the one record with a flag may be another one than before
+    pairOnce(from, to, kindOf, (o, n) => belong(o, n, [from, to]));
     const inner = (lines: readonly Line[]) =>
       lines.filter((l) => l.children.length > 0);
     pairByEvidence(inner(from), inner(to), namesIn);
     const single = (lines: readonly Line[]) =>
       lines.filter((l) => l.children.length === 0);
-    pairByEvidence(single(from), single(to), textsOn);
+    // a record that a formatter broke into lines has its text too
+    const broken = free(inner(to));
+    pairByEvidence(single(from), [...single(to), ...broken], textsIn);
 
     // a line between the same neighbours in both texts
     const gaps = (lines: readonly Line[], idOf: (l: Line) => string) => {
@@ -392,29 +459,21 @@ function matchLines(
         ours,
         others,
         ours.length === from.length && others.length === to.length,
+        [from, to],
       );
     }
   };
-  const pairInGap = (ours: Line[], others: Line[], allOfThem: boolean) => {
-    const kindOf = (l: Line) => `${l.children.length > 0} ${l.shape}`;
+  const pairInGap = (
+    ours: Line[],
+    others: Line[],
+    allOfThem: boolean,
+    lists: readonly [readonly Line[], readonly Line[]],
+  ) => {
     const theirs = group(others, kindOf);
-    const nameOf = (l: Line, side: 'old' | 'new') => [
-      ...(l.children.length > 0 ? namesIn(l) : textsOn(l, side)),
-    ];
     for (const [kind, [o, ...more]] of group(ours, kindOf)) {
       const [n, ...rest] = theirs.get(kind) ?? [];
       if (!o || !n || more.length || rest.length) continue;
-      // unless its names are on another line here: then that one may be it
-      const lost = nameOf(o, 'old').filter(
-        (x) => !nameOf(n, 'new').includes(x),
-      );
-      const elsewhere =
-        lost.length > 0 &&
-        others.some(
-          (x) =>
-            x !== n && nameOf(x, 'new').some((name) => lost.includes(name)),
-        );
-      if (!elsewhere) pair(o, n);
+      if (belong(o, n, lists, [...ours, ...others])) pair(o, n);
     }
     // every record of a list changed the same way
     if (
@@ -423,23 +482,21 @@ function matchLines(
       new Set(ours.map(kindOf)).size === 1 &&
       new Set(others.map(kindOf)).size === 1
     )
-      ours.forEach(
-        (l, i) => !l.pair && !others[i]!.pair && pair(l, others[i]!),
-      );
+      ours.forEach((l, i) => {
+        const n = others[i]!;
+        if (!l.pair && !n.pair && belong(l, n, lists)) pair(l, n);
+      });
     const left = free(ours);
     const right = free(others);
     if (left.length * right.length > MOST_COMPARED) return;
     for (const o of left) {
-      const fits = (a: Line, b: Line) =>
-        a.children.length > 0
-          ? b.children.length > 0 && alike(a, b)
-          : b.children.length === 0 && holdsValues(a, b);
-      const found = right.filter((n) => fits(o, n));
-      if (
-        found.length === 1 &&
-        left.filter((l) => fits(l, found[0]!)).length === 1
-      )
-        pair(o, found[0]!);
+      const n = right.find(
+        (x) =>
+          !x.pair &&
+          inCommon(o, x).alike &&
+          belong(o, x, lists, [...ours, ...others]),
+      );
+      if (n) pair(o, n);
     }
   };
 
