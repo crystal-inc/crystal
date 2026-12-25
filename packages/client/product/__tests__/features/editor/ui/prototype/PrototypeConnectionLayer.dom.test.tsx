@@ -432,7 +432,7 @@ describe('PrototypeConnectionLayer', () => {
   });
 
   it("says a delay as the interaction's own row does", async () => {
-    const { graph } = await open();
+    const { graph, state } = await open();
     prototypeMode();
     act(() =>
       graph.updateComponent('home', 'prototype', {
@@ -449,6 +449,7 @@ describe('PrototypeConnectionLayer', () => {
         ],
       }),
     );
+    act(() => state.selection.getState().select(nodeSceneTarget('home')));
     expect(await screen.findByText('800 ms')).toBeTruthy();
   });
 
