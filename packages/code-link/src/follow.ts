@@ -9,10 +9,13 @@
 import type { CrystalDocument, CrystalNode } from '@repo/crystal-format';
 import type { Contract } from './contract';
 import type { Report } from './check';
+import { bindKey, isLayoutAttr, withLayoutValue } from './layout';
+import { radiusAttr } from './radius';
 
 type Attrs = Record<string, unknown>;
 type TextJson = {
   type?: string;
+  attrs?: Record<string, unknown>;
   text?: string;
   marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
   content?: TextJson[];
@@ -34,20 +37,17 @@ function withMark(doc: TextJson, mark: string, value: number): TextJson {
 }
 
 function withText(doc: TextJson, text: string): TextJson {
-  let marks: TextJson['marks'];
-  const find = (n: TextJson) => {
-    if (!marks && n.type === 'text') marks = n.marks;
-    n.content?.forEach(find);
+  // the text stays set as its first words were: their marks, their paragraph
+  let first: TextJson = { type: 'text' };
+  const find = (n: TextJson): boolean => {
+    if (n.type === 'text') first = n;
+    return n.type === 'text' || (n.content ?? []).some(find);
   };
   find(doc);
+  const paragraph = doc.content?.[0] ?? { type: 'paragraph' };
   return {
-    type: 'doc',
-    content: [
-      {
-        type: 'paragraph',
-        content: [{ type: 'text', text, ...(marks ? { marks } : {}) }],
-      },
-    ],
+    ...doc,
+    content: [{ ...paragraph, content: [{ ...first, text }] }],
   };
 }
 
@@ -113,12 +113,20 @@ export function designFollowsCode(
     const node = nodes.get(target);
     if (!node) continue;
     const value = item.code;
+    if (isLayoutAttr(item.attr)) {
+      setAttrs(
+        target,
+        withLayoutValue(node.attrs as Attrs, item.attr, Number(value)),
+        [bindKey(item.attr)],
+      );
+      continue;
+    }
     switch (item.attr) {
       case 'fill':
         setAttrs(target, { fill: value }, ['fill:']);
         break;
       case 'radius':
-        setAttrs(target, { radius: value }, ['cornerRadius']);
+        setAttrs(target, { radius: radiusAttr(value) }, ['cornerRadius']);
         break;
       case 'w':
       case 'h':

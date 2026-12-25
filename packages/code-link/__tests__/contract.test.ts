@@ -86,6 +86,51 @@ describe('a derivation in a namespace', () => {
   });
 });
 
+describe('gap and padding', () => {
+  const row = () => {
+    const [id] = Object.entries(contract.nodes).find(
+      ([, n]) => n.frameKey === 'root/row',
+    )!;
+    const at = crystal.split('\n').findIndex((l) => l.includes(`id="${id}"`));
+    const withRow = (from: RegExp, to: string) =>
+      crystal
+        .split('\n')
+        .map((l, i) => (i === at ? l.replace(from, to) : l))
+        .join('\n');
+    return { id, withRow };
+  };
+
+  it('carries a gap from the design into the constant that decides it', () => {
+    const { id, withRow } = row();
+    const design = withRow(/gap=\{20\}/, 'gap={32}');
+    const plan = planDesignToCode(contract, verdicts(design, SOURCES), SOURCES);
+    expect(plan.agent).toEqual([]);
+    expect(plan.edits).toMatchObject([
+      { from: '20', to: '32', intends: [{ node: id, attr: 'gap', value: 32 }] },
+    ]);
+    const next = new Map([...SOURCES, ...applyEdits(SOURCES, plan.edits)]);
+    expect(
+      verdicts(design, next).items.find((i) => i.attr === 'gap')?.verdict,
+    ).toBe('agreed');
+  });
+
+  it('hands on a padding that no constant decides, and says nothing while it stays', () => {
+    const { id, withRow } = row();
+    expect(
+      verdicts(crystal, SOURCES).items.filter((i) =>
+        i.attr.startsWith('padding.'),
+      ),
+    ).toEqual([]);
+    const design = withRow(/padding=\{\[0,/, 'padding={[16,');
+    expect(design).not.toBe(crystal);
+    const plan = planDesignToCode(contract, verdicts(design, SOURCES), SOURCES);
+    expect(plan.edits).toEqual([]);
+    expect(plan.agent).toMatchObject([
+      { node: id, attr: 'padding.top', to: 16 },
+    ]);
+  });
+});
+
 describe('three-way check', () => {
   it('agrees when neither side moved', () => {
     expect(verdicts(crystal, SOURCES).violations).toEqual([]);
@@ -156,6 +201,19 @@ describe('code → design', () => {
       withSource('src/theme.ts', 'radius: 14', 'radius: 18'),
     );
     expect(designState(next, contract).tokens.get('size.radius')).toBe('18px');
+    expect(after.violations).toEqual([]);
+  });
+
+  it('carries a gap, and a text set as the paragraph it replaces', () => {
+    const sources = withSource('src/App.tsx', 'gap: 20', 'gap: 28');
+    sources.set(
+      'src/App.tsx',
+      sources.get('src/App.tsx')!.replace(`'Pricing'`, `'Plans'`),
+    );
+    const { next, after } = follow(sources);
+    expect(next).toContain('gap={28}');
+    // the bold heading is still one
+    expect(next).toMatch(/<b>.*Plans.*<\/b>/);
     expect(after.violations).toEqual([]);
   });
 
