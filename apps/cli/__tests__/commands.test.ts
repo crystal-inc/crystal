@@ -80,6 +80,25 @@ it('hands a refused token to an agent when no layer of the design shows it', asy
   expect(lines.join('\n')).toContain('agent token color.accent');
 });
 
+it.each(['article 1', 'article 2'])(
+  'leaves the code alone when %s is deleted from the design, and says that it is gone',
+  async (card) => {
+    const { dir, code, design } = await linkedProject();
+    const text = await readFile(design, 'utf8');
+    const rest = text.split('\n').filter((l) => !l.includes(`name="${card}"`));
+    expect(rest).toHaveLength(text.split('\n').length - 1);
+    await writeFile(design, rest.join('\n'));
+    const before = await readFile(code, 'utf8');
+
+    const { exitCode, lines } = await applyProject(dir, pricingHost(dir));
+    expect(await readFile(code, 'utf8')).toBe(before);
+    expect(exitCode).toBe(0);
+    expect(lines.join('\n').trim()).toBe(
+      `not carried to the code  ${card}: the layer was deleted`,
+    );
+  },
+);
+
 describe('a change of the design that nothing compares', () => {
   async function hiddenCard() {
     const project = await linkedProject();

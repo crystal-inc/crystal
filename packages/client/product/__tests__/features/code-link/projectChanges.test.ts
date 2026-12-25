@@ -5,6 +5,7 @@ import {
   diff,
   fromWorkspace,
   withNode,
+  withoutNode,
 } from '@repo/crystal-format';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { analyzeLiveProject } from '@/features/code-link/application/analyzeLiveProject';
@@ -105,6 +106,32 @@ describe('a linked project', () => {
     expect(after.report.violations).toEqual([]);
     expect(after.report.tokens.filter((t) => t.verdict !== 'ok')).toEqual([]);
   });
+
+  it.each(['Starter', 'Studio'])(
+    'leaves the code alone when the %s card is deleted, and says that it is gone',
+    async (plan) => {
+      const { doc, project, opened } = await linked();
+      const before = fromWorkspace(doc);
+      const card = [...before.nodes.values()].find(
+        (n) => (n.attrs.props as { name?: string } | undefined)?.name === plan,
+      )!;
+      await applyPatch(doc, diff(before, withoutNode(before, card.id)), {
+        label: 'Delete',
+        authority: { kind: 'user' },
+      });
+      const code = new Map(project.files);
+      const { plan: written, changes } = await applyDesignToCode(
+        doc,
+        project,
+        opened.contract,
+      );
+      expect(project.files.get('src/app.js')).toBe(code.get('src/app.js'));
+      expect(written).toEqual({ edits: [], agent: [], conflicts: [] });
+      expect(changes.report.notCarried).toEqual([
+        { node: card.id, name: card.attrs.name, what: 'the layer was deleted' },
+      ]);
+    },
+  );
 
   it('lets the design follow a constant a developer changed, as one undo step', async () => {
     const { doc, project, opened } = await linked();
