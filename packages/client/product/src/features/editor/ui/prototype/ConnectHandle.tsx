@@ -1,14 +1,14 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
-import type { Bounds, Point } from '@repo/engine/geometry';
+import { useState } from 'react';
+import { getNodeWorldCornerBounds, type Point } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasSurface } from '@/features/editor/core/hooks';
+import { useNodeWorldBounds } from '@/features/editor/core/hooks/useNodeWorldBounds';
+import { findPrototypeScreenAt } from '@/features/editor/core/operations/prototype/findPrototypeScreenAt';
 import {
   connectHandlePoint,
   routeBetweenPoints,
   routeConnection,
 } from '@/features/editor/core/prototype/connectionRoute';
-import { worldBox } from '@/features/editor/core/prototype/collectPrototypeConnections';
-import { isPrototypeScreen } from '@/features/editor/core/prototype/prototypeTypes';
 import { projectBox } from './prototypeSurfaceGeometry';
 
 export const HANDLE_RADIUS = 7;
@@ -28,57 +28,6 @@ export type ConnectDrop =
       readonly clientX: number;
       readonly clientY: number;
     };
-
-/** A node's world box, re-read when it or an ancestor changes. */
-export function useNodeBox(graph: SceneGraph, nodeId: string): Bounds | null {
-  const chain: string[] = [];
-  for (let id: string | null = nodeId; id !== null && chain.length < 1024;) {
-    chain.push(id);
-    id = graph.getNode(id)?.parentId ?? null;
-  }
-  const chainKey = chain.join('\u0000');
-  const subscribe = useCallback(
-    (notify: () => void) =>
-      graph.subscribeNodes(chainKey.split('\u0000'), notify),
-    [graph, chainKey],
-  );
-  const key = useSyncExternalStore(subscribe, () => {
-    const box = worldBox(graph, nodeId);
-    return box ? `${box.x},${box.y},${box.width},${box.height}` : '';
-  });
-  if (key === '') return null;
-  const [x, y, width, height] = key.split(',').map(Number) as [
-    number,
-    number,
-    number,
-    number,
-  ];
-  return { x, y, width, height };
-}
-
-/** The topmost screen whose box holds a world point, other than `excludeId`. */
-function screenAt(
-  graph: SceneGraph,
-  world: Point,
-  excludeId: string,
-): string | null {
-  const roots = graph.getRootIds();
-  for (let i = roots.length - 1; i >= 0; i--) {
-    const id = roots[i]!;
-    if (id === excludeId || !isPrototypeScreen(graph.getNode(id))) continue;
-    const box = worldBox(graph, id);
-    if (
-      box &&
-      world.x >= box.x &&
-      world.x <= box.x + box.width &&
-      world.y >= box.y &&
-      world.y <= box.y + box.height
-    ) {
-      return id;
-    }
-  }
-  return null;
-}
 
 interface ConnectDrag {
   readonly pointerId: number;
@@ -110,7 +59,7 @@ export function ConnectHandle({
   /** The pointer entered (true) or left (false) the handle. */
   onPointerInside(inside: boolean): void;
 }) {
-  const box = useNodeBox(graph, sourceId);
+  const box = useNodeWorldBounds(graph, sourceId);
   const [drag, setDrag] = useState<ConnectDrag | null>(null);
   if (!box) return null;
 
@@ -119,7 +68,9 @@ export function ConnectHandle({
   const toSurfacePoint = (clientX: number, clientY: number) =>
     surface.toSurface(surface.clientToWorld(clientX, clientY));
   const targetBox =
-    drag?.targetId != null ? worldBox(graph, drag.targetId) : null;
+    drag?.targetId != null
+      ? getNodeWorldCornerBounds(graph, drag.targetId)
+      : null;
   const targetRect = targetBox ? projectBox(surface, targetBox) : null;
   const targetName =
     drag?.targetId != null ? (graph.getNode(drag.targetId)?.name ?? '') : '';
@@ -212,7 +163,7 @@ export function ConnectHandle({
           setDrag({
             ...drag,
             to: toSurfacePoint(event.clientX, event.clientY),
-            targetId: screenAt(
+            targetId: findPrototypeScreenAt(
               graph,
               surface.clientToWorld(event.clientX, event.clientY),
               sourceId,
@@ -227,7 +178,7 @@ export function ConnectHandle({
             Math.hypot(at.x - drag.from.x, at.y - drag.from.y) < DRAG_THRESHOLD
           )
             return;
-          const target = screenAt(
+          const target = findPrototypeScreenAt(
             graph,
             surface.clientToWorld(event.clientX, event.clientY),
             sourceId,

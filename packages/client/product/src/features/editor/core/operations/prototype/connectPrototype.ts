@@ -5,6 +5,7 @@ import {
   type PrototypeAction,
   type PrototypeInteraction,
 } from '@repo/engine/nodes';
+import { getNodeWorldCornerBounds } from '@repo/engine/geometry';
 import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorkspaceSceneContext } from '@/features/editor/core/workspace/workspaceSceneContext';
@@ -15,7 +16,6 @@ import {
   rootOf,
 } from '@/features/editor/core/prototype/prototypeTypes';
 import { listPrototypeFlows } from '@/features/editor/core/prototype/prototypeFlow';
-import { worldBox } from '@/features/editor/core/prototype/collectPrototypeConnections';
 import { nextPrototypeFlowName } from './nextPrototypeFlowName';
 import {
   canEditPrototypeOnCanvas,
@@ -79,9 +79,9 @@ export function connectionActionFor(
     screenId !== null &&
     screenId !== targetFrameId &&
     isPrototypeScreen(graph.getNode(screenId))
-      ? worldBox(graph, screenId)
+      ? getNodeWorldCornerBounds(graph, screenId)
       : null;
-  const target = worldBox(graph, targetFrameId);
+  const target = getNodeWorldCornerBounds(graph, targetFrameId);
   if (
     screen &&
     target &&

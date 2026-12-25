@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { SceneGraph } from '@repo/engine/scene';
 import {
   MAX_PROTOTYPE_INTERACTIONS_PER_NODE,
@@ -20,10 +20,7 @@ import {
   withPrototypeInteractionUpdated,
   type PrototypeInteractionPatch,
 } from '@/features/editor/core/operations/prototype/prototypeInteractionList';
-import {
-  listPrototypeScreens,
-  type PrototypeScreen,
-} from '@/features/editor/core/operations/prototype/prototypeScreens';
+import type { PrototypeScreen } from '@/features/editor/core/operations/prototype/prototypeScreens';
 import {
   isPrototypeScreen,
   prototypeOf,
@@ -34,6 +31,7 @@ import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets
 import { startPrototypeFlow } from '@/features/editor/core/operations/prototype/startPrototypeFlow';
 import { useReportedCommand } from './useReportedCommand';
 import { usePrototypeFocus } from './usePrototypeFocus';
+import { usePrototypeScreens } from './usePrototypeScreens';
 import { useSceneGraph } from './useSelectedScene';
 
 const NO_INTERACTIONS: readonly PrototypeInteraction[] = [];
@@ -173,43 +171,21 @@ export function usePrototypeInteractions(
   };
 }
 
-const FIELD = '\u0001';
-const ENTRY = '\u0002';
-
 /**
- * The page's screens and the screen holding `nodeId`, re-read on every graph
- * batch but re-rendering only when either actually changed — a screen added,
- * removed, renamed or reordered, or the layer moved to another screen. An
- * edit anywhere else on a large page costs one pass over the roots, not a
- * render of the tab.
+ * The page's screens and the screen holding `nodeId`, which changes when the
+ * layer moves to another one.
  */
 function usePrototypeDestinations(
   graph: SceneGraph | null,
   nodeId: string | undefined,
 ): { screens: readonly PrototypeScreen[]; ownScreen: string | null } {
+  const screens = usePrototypeScreens(graph);
   const subscribe = useCallback(
     (notify: () => void) => graph?.subscribeAll(notify) ?? (() => {}),
     [graph],
   );
-  const key = useSyncExternalStore(subscribe, () => {
-    if (!graph) return '';
-    // The screen holding the layer is never a sensible default destination.
-    const own = nodeId === undefined ? '' : (rootOf(graph, nodeId) ?? '');
-    const screens = listPrototypeScreens(graph)
-      .map(({ id, name }) => `${id}${FIELD}${name}`)
-      .join(ENTRY);
-    return `${own}${ENTRY}${screens}`;
-  });
-  return useMemo(() => {
-    const [own = '', ...entries] = key.split(ENTRY);
-    return {
-      ownScreen: own === '' ? null : own,
-      screens: entries
-        .filter((entry) => entry !== '')
-        .map((entry) => {
-          const [id = '', name = ''] = entry.split(FIELD);
-          return { id, name };
-        }),
-    };
-  }, [key]);
+  const ownScreen = useSyncExternalStore(subscribe, () =>
+    graph && nodeId !== undefined ? rootOf(graph, nodeId) : null,
+  );
+  return { screens, ownScreen };
 }

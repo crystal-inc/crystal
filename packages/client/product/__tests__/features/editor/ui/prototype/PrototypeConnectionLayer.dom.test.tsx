@@ -162,14 +162,16 @@ const prototypeMode = () =>
 
 describe('PrototypeConnectionLayer', () => {
   it('draws nothing outside the Prototype tab', async () => {
-    const { view, graph } = await open();
+    const { graph } = await open();
     act(() =>
       graph.updateComponent('home', 'prototype', {
         interactions: [],
         flowStart: { name: 'Main' },
       }),
     );
-    expect(view.container.querySelector('[data-prototype-layer]')).toBeNull();
+    expect(
+      screen.queryByRole('group', { name: 'Flow start: Main' }),
+    ).toBeNull();
     prototypeMode();
     expect(
       screen.getByRole('group', { name: 'Flow start: Main' }),
@@ -564,7 +566,7 @@ describe('PrototypeConnectionLayer', () => {
   });
 
   it('draws nothing, not even the handle, while the canvas is presented', async () => {
-    const { view, graph, state } = await open();
+    const { graph, state } = await open();
     prototypeMode();
     act(() =>
       graph.updateComponent('home', 'prototype', {
@@ -575,7 +577,9 @@ describe('PrototypeConnectionLayer', () => {
     act(() => state.selection.getState().select(nodeSceneTarget('button')));
     await screen.findByRole('button', { name: 'Drag to connect to a frame' });
     act(() => useToolStore.getState().setPresenting(true));
-    expect(view.container.querySelector('[data-prototype-layer]')).toBeNull();
+    expect(
+      screen.queryByRole('group', { name: 'Flow start: Main' }),
+    ).toBeNull();
     expect(
       screen.queryByRole('button', { name: 'Drag to connect to a frame' }),
     ).toBeNull();

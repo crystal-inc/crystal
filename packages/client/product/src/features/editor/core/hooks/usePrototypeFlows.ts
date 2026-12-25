@@ -1,5 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { nodeSceneTarget, type SceneGraph } from '@repo/engine/scene';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { revealNode } from '@/features/editor/core/operations/viewport/revealNode';
@@ -8,9 +7,8 @@ import {
   clearPrototypeFlowStart,
   setPrototypeFlowStart,
 } from '@/features/editor/core/operations/prototype/setPrototypeFlowStart';
-import { listPrototypeScreens } from '@/features/editor/core/operations/prototype/prototypeScreens';
-import { prototypeOf } from '@/features/editor/core/prototype/prototypeTypes';
 import { playPrototype } from '@/features/editor/core/prototype/prototypePlayback';
+import { usePrototypeScreens } from './usePrototypeScreens';
 import { useReportedCommand } from './useReportedCommand';
 import { useSceneGraph } from './useSelectedScene';
 
@@ -48,23 +46,19 @@ export interface PrototypeFlows {
   play(frameId: string): void;
 }
 
-const FIELD = '\u0001';
-const ENTRY = '\u0002';
-
-/**
- * The page's flows and screens, re-read on every graph batch but re-rendering
- * only when a screen or a flow start changed — an edit inside a screen costs
- * one pass over the roots, not a render of the list.
- */
+/** The page's flows and screens; see {@link usePrototypeScreens} for when they change. */
 export function usePrototypeFlows(): PrototypeFlows {
   const graph = useSceneGraph();
   const doc = useWorkspaceDoc();
   const command = useReportedCommand('prototype-flows');
-  const key = usePageFlowsKey(graph);
-  const { flows, screens } = useMemo(() => parseKey(key), [key]);
-  const screensWithoutFlow = useMemo(
-    () => screens.filter(({ flow }) => flow === null),
-    [screens],
+  const screens = usePrototypeScreens(graph);
+  const flows = screens.flatMap(({ id, name, flowName }) =>
+    flowName === null
+      ? []
+      : [{ frameId: id, name: flowName, screenName: name }],
+  );
+  const screensWithoutFlow = screens.filter(
+    ({ flowName }) => flowName === null,
   );
 
   return {
@@ -99,38 +93,4 @@ export function usePrototypeFlows(): PrototypeFlows {
       playPrototype();
     },
   };
-}
-
-function usePageFlowsKey(graph: SceneGraph | null): string {
-  const subscribe = useCallback(
-    (notify: () => void) => graph?.subscribeAll(notify) ?? (() => {}),
-    [graph],
-  );
-  return useSyncExternalStore(subscribe, () => {
-    if (!graph) return '';
-    return listPrototypeScreens(graph)
-      .map(({ id, name }) => {
-        const flow = prototypeOf(graph.getNode(id))?.flowStart?.name;
-        // A screen with no flow start carries an empty third field.
-        return [id, name, flow === undefined ? '' : `=${flow}`].join(FIELD);
-      })
-      .join(ENTRY);
-  });
-}
-
-function parseKey(key: string): {
-  flows: PrototypeFlowEntry[];
-  screens: (PrototypeFlowScreen & { flow: string | null })[];
-} {
-  const screens = key
-    .split(ENTRY)
-    .filter((entry) => entry !== '')
-    .map((entry) => {
-      const [id = '', name = '', flow = ''] = entry.split(FIELD);
-      return { id, name, flow: flow === '' ? null : flow.slice(1) };
-    });
-  const flows = screens.flatMap(({ id, name, flow }) =>
-    flow === null ? [] : [{ frameId: id, name: flow, screenName: name }],
-  );
-  return { flows, screens };
 }
