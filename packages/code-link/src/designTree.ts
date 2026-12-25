@@ -3,6 +3,7 @@
 // instance's properties applied. This is what a running program is held to.
 
 import { parse } from '@repo/crystal-format';
+import { tokenValues, type TokenValue } from './designTokens';
 
 export interface DesignLayer {
   /** design node id; a layer inside an instance is `${instance}/${masterLayer}` */
@@ -27,7 +28,7 @@ export interface DesignLayer {
 
 export interface DesignTree {
   layers: DesignLayer[];
-  tokens: Map<string, { type: string; value: string }>;
+  tokens: Map<string, TokenValue>;
   text: string;
 }
 
@@ -43,7 +44,7 @@ function hexOf(fill: unknown): string | undefined {
       Math.round(v * 255)
         .toString(16)
         .padStart(2, '0');
-    return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
+    return `#${h(c.r)}${h(c.g)}${h(c.b)}${c.a < 1 ? h(c.a) : ''}`;
   }
   return undefined;
 }
@@ -81,13 +82,7 @@ function textInfo(doc: unknown): {
 
 export function designTree(source: string): DesignTree {
   const { doc } = parse(source, { mode: 'lenient' });
-  const tokens = new Map<string, { type: string; value: string }>();
-  for (const s of doc.tokenSets)
-    for (const t of s.tokens) {
-      const v = t.value as { source?: string };
-      if (typeof v.source === 'string')
-        tokens.set(t.path, { type: t.type, value: v.source });
-    }
+  const tokens = tokenValues(doc);
   const order = (parent: string | null): string[] => [
     ...(doc.childOrder.get(
       parent === null ? `page:${doc.pages[0]?.id}` : `node:${parent}`,
@@ -109,16 +104,16 @@ export function designTree(source: string): DesignTree {
     }
     return out;
   };
-  const resolvedFill = (a: Record<string, unknown>) => {
-    const t = tokenRefs(a).fill;
-    return t && tokens.has(t)
-      ? tokens.get(t)!.value.toLowerCase()
-      : hexOf(a.fill);
+  // a bound attribute draws its token's value, whatever value is stored beside
+  // the binding; the stored one stands in for a token that takes computing
+  const plainToken = (path: string | undefined) => {
+    const t = path === undefined ? undefined : tokens.get(path);
+    return t?.plain ? t.value : undefined;
   };
-  // a bound radius draws its token's value, whatever value is stored beside the binding
+  const resolvedFill = (a: Record<string, unknown>) =>
+    plainToken(tokenRefs(a).fill) ?? hexOf(a.fill);
   const resolvedRadius = (a: Record<string, unknown>) => {
-    const t = tokenRefs(a).radius;
-    const bound = t && tokens.has(t) ? parseFloat(tokens.get(t)!.value) : NaN;
+    const bound = parseFloat(plainToken(tokenRefs(a).radius) ?? '');
     return Number.isFinite(bound)
       ? bound
       : typeof a.radius === 'number'

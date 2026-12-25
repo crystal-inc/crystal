@@ -6,6 +6,7 @@
 
 import { parse } from '@repo/crystal-format';
 import type { Contract } from './contract';
+import { tokenValues } from './designTokens';
 
 type Attrs = Record<string, string | number>;
 
@@ -63,13 +64,8 @@ function textStyle(doc: unknown): { size?: number; weight?: number } {
 export function designState(text: string, contract: Contract): DesignState {
   const parsed = parse(text, { mode: 'lenient' });
   const doc = parsed.doc;
-  const tokens = new Map<string, string>();
-  for (const set of doc.tokenSets) {
-    for (const t of set.tokens) {
-      const v = t.value as { source?: string };
-      if (typeof v.source === 'string') tokens.set(t.path, v.source);
-    }
-  }
+  const known = tokenValues(doc);
+  const tokens = new Map([...known].map(([path, t]) => [path, t.value]));
   const raw = new Map<string, Attrs>();
   for (const [id, n] of doc.nodes) {
     const a: Attrs = {};
@@ -85,14 +81,17 @@ export function designState(text: string, contract: Contract): DesignState {
       if (s.size) a.fontSize = s.size;
       a.fontWeight = s.weight ?? 400;
     }
-    // a bound fill shows its token's value, as the canvas would
+    // a bound attribute shows its token's value, as the canvas would; what a
+    // token that takes computing comes to is not known here, so no claim is made
     const bind = attrs.bind as Record<string, { source?: string }> | undefined;
     const fillTok = bind?.['fill:fill:paint']?.source?.match(/^\{(.+)\}$/)?.[1];
-    if (fillTok && tokens.has(fillTok))
-      a.fill = tokens.get(fillTok)!.toLowerCase();
+    const boundFill = fillTok ? known.get(fillTok) : undefined;
+    if (boundFill?.plain) a.fill = boundFill.value;
+    else if (boundFill) delete a.fill;
     const radTok = bind?.['cornerRadius:all']?.source?.match(/^\{(.+)\}$/)?.[1];
-    if (radTok && tokens.has(radTok))
-      a.radius = parseFloat(tokens.get(radTok)!);
+    const boundRadius = radTok ? known.get(radTok) : undefined;
+    if (boundRadius?.plain) a.radius = parseFloat(boundRadius.value);
+    else if (boundRadius) delete a.radius;
     raw.set(id, a);
     if (attrs.props && typeof attrs.props === 'object')
       raw.set(`${id}#props`, attrs.props as Attrs);

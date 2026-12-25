@@ -8,9 +8,12 @@
 // agent, handed over with the exact attributes and the constant involved.
 
 import type { Contract } from './contract';
-import { LiteralIndex } from './anchor';
-import { formatHex, formatNumber, rewrite } from './literals';
+import { agreedSources, LiteralIndex } from './anchor';
+import type { Relation } from './derive';
+import { rewrite, type Literal } from './literals';
 import { same, type Item, type Report } from './check';
+import { SiteIndex } from './sites';
+import { explains, literalValue, spell } from './spell';
 
 export interface LiteralEdit {
   file: string;
@@ -44,19 +47,40 @@ export function planDesignToCode(
   report: Report,
   sources: ReadonlyMap<string, string>,
 ): SyncPlan {
-  const index = new LiteralIndex(sources);
+  const index = new LiteralIndex(sources, contract.sources);
+  const sites = new SiteIndex(sources);
   const edits = new Map<string, LiteralEdit>();
   const agent: AgentTask[] = [];
   const conflicts = report.items.filter((i) => i.verdict === 'conflict');
   const designOf = new Map(report.items.map((i) => [`${i.node}|${i.attr}`, i]));
+  const boundTo = (literalId: string) =>
+    contract.bindings.filter((b) => b.literal.id === literalId);
 
-  const want = (
-    litRef: Contract['bindings'][number]['literal'],
-    to: string,
-    reason: string,
-  ): string | null => {
-    const now = index.relocate(litRef);
-    if (!now) return 'the constant is no longer where the contract saw it';
+  /** The literal of a reference, and the text that makes it give the design's value. */
+  const change = (
+    ref: Contract['bindings'][number]['literal'],
+    relation: Relation,
+    design: string | number,
+    shown: string | number | undefined,
+  ): { now: Literal; to: string } | { why: string } => {
+    const now = index.relocate(ref);
+    if (!now)
+      return { why: 'the constant is no longer where the contract saw it' };
+    if (!explains(now, relation, shown, sites))
+      return {
+        why: `the constant is ${now.raw} now, and that is not what the code shows`,
+      };
+    const value = literalValue(now, relation, design);
+    if (value === null)
+      return { why: `${now.raw} cannot be changed to give ${design}` };
+    const to = spell(now, value, sources.get(now.file)!, sites);
+    if (to === null)
+      return {
+        why: `${design} cannot be written safely in place of ${now.raw}`,
+      };
+    return { now, to };
+  };
+  const want = (now: Literal, to: string, reason: string): string | null => {
     const prev = edits.get(now.id);
     if (prev && prev.to !== to)
       return `two design changes want ${now.raw} to become both ${prev.to} and ${to}`;
@@ -71,98 +95,98 @@ export function planDesignToCode(
     });
     return null;
   };
+  const decidesAlso = (kept: string[]) =>
+    `the constant also decides ${kept.slice(0, 3).join(', ')}${
+      kept.length > 3 ? ' and more' : ''
+    }, which the design kept or cannot show; the code needs a new distinction`;
+  const nameOf = (b: Contract['bindings'][number]) => `${b.node}.${b.attr}`;
 
-  // tokens the designer changed: a token IS its constant
+  // tokens the designer changed: a token IS its constant, unless a layer that
+  // drew it was given another value of its own
+  const byToken = new Map<string, string>();
   for (const t of report.tokens.filter((t) => t.verdict === 'design-ahead')) {
     const tok = contract.tokens.find((x) => x.path === t.path)!;
-    const to =
-      tok.type === 'color'
-        ? formatHex(parseInt(t.design!.slice(1, 7), 16), tok.literal.raw)
-        : formatNumber(parseFloat(t.design!));
-    const err = want(tok.literal, to, `token ${t.path}`);
+    const design = t.design!;
+    const done = change(tok.literal, { kind: 'equals' }, design, t.code);
+    const kept = boundTo(tok.literal.id).filter((b) => {
+      const drawn = designOf.get(`${b.node}|${b.attr}`)?.design;
+      return (
+        (b.attr === 'fill' || b.attr === 'radius') &&
+        drawn !== undefined &&
+        !same(drawn, b.attr === 'radius' ? parseFloat(design) : design)
+      );
+    });
+    const err =
+      'why' in done
+        ? done.why
+        : kept.length > 0
+          ? decidesAlso(kept.map(nameOf))
+          : want(done.now, done.to, `token ${t.path}`);
     if (err)
       agent.push({
         node: '(token)',
         attr: t.path,
         from: t.base,
-        to: t.design,
+        to: design,
         why: err,
       });
+    else if ('to' in done) byToken.set(tok.literal.id, done.to);
   }
 
   for (const item of report.items.filter((i) => i.verdict === 'design-ahead')) {
     const binding = contract.bindings.find(
       (b) => b.node === item.node && b.attr === item.attr,
     );
+    const hand = (why: string, literal?: string) =>
+      agent.push({
+        node: item.node,
+        attr: item.attr,
+        from: item.code,
+        to: item.design,
+        ...(literal ? { literal } : {}),
+        why,
+      });
     if (!binding) {
-      agent.push({
-        node: item.node,
-        attr: item.attr,
-        from: item.code,
-        to: item.design,
-        why: 'no constant decides this attribute; it comes from layout or computation',
-      });
-      continue;
-    }
-    // if this literal is a token the designer did not touch, but they changed a
-    // bound attribute, the intent is local to the attributes they changed
-    const siblings = contract.bindings.filter(
-      (b) => b.literal.id === binding.literal.id,
-    );
-    const untouched = siblings.filter((b) => {
-      const it = designOf.get(`${b.node}|${b.attr}`);
-      return (
-        it && !(it.verdict === 'design-ahead' && same(it.design, item.design))
+      hand(
+        'no constant decides this attribute; it comes from layout or computation',
       );
-    });
-    if (untouched.length > 0) {
-      agent.push({
-        node: item.node,
-        attr: item.attr,
-        from: item.code,
-        to: item.design,
-        literal: `${binding.literal.file}:${binding.literal.line} ${binding.literal.raw}`,
-        why: `the constant also decides ${untouched.length} attribute(s) the design kept (${untouched
-          .slice(0, 3)
-          .map((u) => `${u.node}.${u.attr}`)
-          .join(', ')}); the code needs a new distinction`,
-      });
       continue;
     }
-    let to: string;
-    if (binding.relation.kind === 'equals') {
-      to =
-        binding.literal.kind === 'color'
-          ? formatHex(
-              parseInt(String(item.design).slice(1, 7), 16),
-              binding.literal.raw,
-            )
-          : String(item.design);
-    } else {
-      const v =
-        (Number(item.design) - binding.relation.offset) /
-        binding.relation.coefficient;
-      if (!Number.isFinite(v)) {
-        agent.push({
-          node: item.node,
-          attr: item.attr,
-          from: item.code,
-          to: item.design,
-          why: 'not reachable by the constant',
-        });
-        continue;
-      }
-      to = formatNumber(Math.round(v * 100) / 100);
+    const done = change(
+      binding.literal,
+      binding.relation,
+      item.design!,
+      item.code,
+    );
+    // the layer follows its token, and the token's constant is already changed
+    if ('to' in done && byToken.get(binding.literal.id) === done.to) continue;
+    // if this literal is a token the designer did not touch, but they changed a
+    // bound attribute, the intent is local to the attributes they changed. An
+    // attribute the report does not compare (a gap, a padding) counts as kept:
+    // nothing says the design moved it too
+    const kept = [
+      ...boundTo(binding.literal.id)
+        .filter((b) => {
+          const it = designOf.get(`${b.node}|${b.attr}`);
+          return !(
+            it?.verdict === 'design-ahead' && same(it.design, item.design)
+          );
+        })
+        .map(nameOf),
+      ...(binding.literal.alsoDecides ?? []),
+    ];
+    if (kept.length > 0) {
+      hand(
+        decidesAlso(kept),
+        `${binding.literal.file}:${binding.literal.line} ${binding.literal.raw}`,
+      );
+      continue;
     }
-    const err = want(binding.literal, to, `${item.node}.${item.attr}`);
-    if (err)
-      agent.push({
-        node: item.node,
-        attr: item.attr,
-        from: item.code,
-        to: item.design,
-        why: err,
-      });
+    const err =
+      'why' in done
+        ? done.why
+        : want(done.now, done.to, `${item.node}.${item.attr}`);
+    if (err) hand(err);
   }
   return { edits: [...edits.values()], agent, conflicts };
 }
@@ -198,7 +222,7 @@ export function reagree(
   report: Report,
   sources: ReadonlyMap<string, string>,
 ): Contract {
-  const index = new LiteralIndex(sources);
+  const index = new LiteralIndex(sources, contract.sources);
   const assertions: Contract['assertions'] = {};
   for (const [node, attrs] of Object.entries(contract.assertions))
     assertions[node] = { ...attrs };
@@ -212,31 +236,49 @@ export function reagree(
     const attrs = assertions[item.node];
     if (attrs) attrs[item.attr] = item.code;
   }
-  const follow = (ref: Contract['bindings'][number]['literal']) => {
+  const follow = (
+    ref: Contract['bindings'][number]['literal'],
+  ): Contract['bindings'][number]['literal'] => {
+    // a file that was not read this time is not a file that changed
+    if (ref.lost || !sources.has(ref.file)) return ref;
     const now = index.relocate(ref);
     return now
       ? {
           ...ref,
+          id: now.id,
           line: now.line,
           col: now.col,
           raw: now.raw,
           unit: now.unit,
           context: now.context,
         }
-      : ref;
+      : { ...ref, lost: true };
   };
   const agreedTokens = new Map(
     report.tokens
       .filter((t) => t.verdict === 'agreed' && t.code !== undefined)
       .map((t) => [t.path, t.code!]),
   );
+  const bindings = contract.bindings.map((b) => ({
+    ...b,
+    literal: follow(b.literal),
+  }));
   return {
     ...contract,
     assertions,
-    bindings: contract.bindings.map((b) => ({
-      ...b,
-      literal: follow(b.literal),
-    })),
+    bindings,
+    // references and the texts they point into move together
+    sources: {
+      ...Object.fromEntries(
+        Object.entries(contract.sources ?? {}).filter(
+          ([file]) => !sources.has(file),
+        ),
+      ),
+      ...agreedSources(
+        bindings.map((b) => b.literal.file),
+        sources,
+      ),
+    },
     tokens: contract.tokens.map((t) => ({
       ...t,
       value: agreedTokens.get(t.path) ?? t.value,

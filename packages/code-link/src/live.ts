@@ -10,7 +10,9 @@
 import type { Contract } from './contract';
 import type { DesignState } from './design';
 import type { Instrumented } from './channel';
-import { formatHex, formatNumber } from './literals';
+import type { Relation } from './derive';
+import { formatNumber } from './literals';
+import { literalValue } from './spell';
 
 export const LIVE_PARAM = 'crystal-live';
 
@@ -86,20 +88,21 @@ export function liveOverrides(
   inst: Instrumented,
 ): Map<string, string> {
   const out = new Map<string, string>();
-  const put = (literalId: string, raw: string) => {
-    const id = inst.channel.get(literalId);
-    if (id) out.set(id, raw);
+  const put = (
+    literal: Contract['bindings'][number]['literal'],
+    relation: Relation,
+    now: string | number,
+  ) => {
+    const id = inst.channel.get(literal.id);
+    const value = literalValue(literal, relation, now);
+    if (id && value !== null)
+      out.set(id, typeof value === 'number' ? formatNumber(value) : value);
   };
   for (const t of contract.tokens) {
     const now = design.tokens.get(t.path);
     if (now === undefined || now.toLowerCase() === t.value.toLowerCase())
       continue;
-    put(
-      t.literal.id,
-      t.type === 'color'
-        ? formatHex(parseInt(now.slice(1, 7), 16), t.literal.raw)
-        : formatNumber(parseFloat(now)),
-    );
+    put(t.literal, { kind: 'equals' }, now);
   }
   for (const b of contract.bindings) {
     if (b.token) continue;
@@ -111,23 +114,7 @@ export function liveOverrides(
       String(now).toLowerCase() === String(base).toLowerCase()
     )
       continue;
-    if (b.relation.kind === 'equals') {
-      if (b.literal.kind === 'color' && typeof now === 'string')
-        put(
-          b.literal.id,
-          formatHex(parseInt(now.slice(1, 7), 16), b.literal.raw),
-        );
-      else if (b.literal.kind === 'number')
-        put(b.literal.id, formatNumber(Number(now)));
-      else put(b.literal.id, String(now));
-    } else {
-      put(
-        b.literal.id,
-        formatNumber(
-          (Number(now) - b.relation.offset) / b.relation.coefficient,
-        ),
-      );
-    }
+    put(b.literal, b.relation, now);
   }
   return out;
 }
