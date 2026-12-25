@@ -10,7 +10,7 @@ import { fillOf, textOf } from './designLayer';
 import { tokenValues } from './designTokens';
 import { instanceShowing } from './instance';
 import { statedLayout } from './layout';
-import { looksOf, type Looks } from './look';
+import { looksOf, tokenSetsOf, type Looks, type TokenSets } from './look';
 import { radiusOf } from './radius';
 
 type Attrs = Record<string, string | number>;
@@ -20,6 +20,7 @@ export interface DesignState {
   values: Map<string, Attrs>;
   /** how every layer looks, for what is not compared; absent: nothing is said of it */
   layers?: Looks;
+  tokenSets?: TokenSets;
 }
 
 /** What a design (its .crystal text) claims about every node the contract knows. */
@@ -99,5 +100,10 @@ export function designState(text: string, contract: Contract): DesignState {
       if (v) values.set(id, v);
     }
   }
-  return { tokens, values, layers: looksOf(doc) };
+  return {
+    tokens,
+    values,
+    layers: looksOf(doc),
+    tokenSets: tokenSetsOf(doc),
+  };
 }

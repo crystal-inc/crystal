@@ -1,7 +1,7 @@
 // Which contracts this version of the package can hold a project to.
 
 /** Raised whenever what a contract remembers changes its shape or meaning. */
-export const CONTRACT_VERSION = 2;
+export const CONTRACT_VERSION = 3;
 
 /** A contract this version cannot read; `message` is for the person who has it. */
 export class ContractFormatError extends Error {

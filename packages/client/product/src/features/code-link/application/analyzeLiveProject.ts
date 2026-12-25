@@ -87,7 +87,12 @@ export async function analyzeLiveProject(input: {
     tokenSet,
   });
   const contract: Contract = {
-    ...buildContract(derived, mapped.map.baseline.boundary, viewport),
+    ...buildContract(
+      derived,
+      mapped.map.baseline.boundary,
+      viewport,
+      tokenSet.id,
+    ),
     channelTier: mapped.tier,
     link: { pageId, projectId: input.projectId },
   };

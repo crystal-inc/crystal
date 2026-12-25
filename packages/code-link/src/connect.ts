@@ -304,8 +304,8 @@ export function bindDesign(
       if (x.literal.id === b.literal.id && x.relation.kind === 'equals')
         x.token = path;
   }
-  // the page's own layers and those of the components on it; an instance in a
-  // component is a layer of that one (`outer/inner`)
+  // the page's own layers and those of the components on it, with the set that
+  // holds them; an instance in a component is a layer of that one (`outer/inner`)
   const drawn = new Set(
     tree.layers.flatMap((l) => [
       l.id,
@@ -313,6 +313,7 @@ export function bindDesign(
       ...(l.master ? [l.master] : []),
     ]),
   );
+  const looks = looksIn(tree.text);
   return {
     version: CONTRACT_VERSION,
     boundary: frame.boundary,
@@ -324,8 +325,12 @@ export function bindDesign(
     components: [],
     assertions,
     layers: Object.fromEntries(
-      Object.entries(looksIn(tree.text)).filter(([id]) => drawn.has(id)),
+      Object.entries(looks.layers).filter(
+        ([id, { set, holds }]) =>
+          drawn.has(id) || (set && holds?.some((x) => drawn.has(x))),
+      ),
     ),
+    tokenSets: looks.tokenSets,
     unstable: derived.unstable,
     unbound: [],
     channelTier,

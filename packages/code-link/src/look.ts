@@ -2,49 +2,74 @@
 //
 // A few attributes of a layer can be carried into the code, and those are
 // checked against what the program shows. The rest of a design says things too:
-// a border, a hidden layer, a row turned into a column. The contract remembers
-// how they were when design and code agreed, so that a change of one is said
-// instead of passing for agreement.
+// a border, a hidden layer, a line height, another colour in one card. The
+// contract remembers how all of it was when design and code agreed. A change
+// that the check does not speak of is said here instead of passing for
+// agreement, whatever attribute it is in (`details.ts`); the common ones have a
+// sentence of their own.
 
 import {
   parse,
   type CrystalDocument,
   type CrystalNode,
 } from '@repo/crystal-format';
-import { drawnItems, drawnStroke, fillKind, textOf } from './designLayer';
-import { radiusOf } from './radius';
+import type { Contract } from './contract';
+import type { DesignState } from './design';
+import { fillKind, textOf } from './designLayer';
+import {
+  detailsOf,
+  differing,
+  digest,
+  named,
+  NOT_THE_DESIGN,
+  nounOf,
+  storedAttrs,
+  swaps,
+  type Attrs,
+  type Details,
+} from './details';
 
 /** A layer as it was agreed on; what it has nothing of is left out. */
 export interface LayerLook {
   name: string;
-  /** the layer it is in */
+  /** the layer it is in; a page, and a set of components, are none */
   in?: string;
+  /** it stands on the page itself, and is no component */
+  onPage?: true;
+  /** the set that holds the variants of a component */
+  set?: true;
   /** the layers in it, in their order */
   holds?: string[];
-  /** `x y` in the layer it is in */
+  /** `x y` in the layer it is in, `-` for one a token decides */
   at?: string;
   /** the row or column it is in puts it exactly there */
   flows?: true;
-  /** `w h` in a component, `-` for one its content decides; other layers have theirs compared */
+  /** `w h`, `-` for one a token decides, `~` before one its content or its layout does */
   size?: string;
-  layout?: 'row' | 'column';
   /** the component it is an instance of */
   of?: string;
-  /** what it is filled with, when that is something */
+  /** what the instance says otherwise than its component, by the layers it is said of */
+  overrides?: Record<string, { name: string; details: Details }>;
+  /** the property of the component its text is */
+  takes?: string;
+  /** everything it says, to see what changed */
+  details: Details;
+  /** how a change of these is said */
+  layout?: 'row' | 'column';
   fill?: string;
-  rounded?: true;
-  stroke?: string;
   opacity?: number;
-  /** its shadows and blurs */
-  effects?: string;
   rotation?: number;
   hidden?: true;
   font?: string;
-  /** what differs between parts of its text */
   mixed?: string;
 }
 
 export type Looks = Readonly<Record<string, LayerLook>>;
+
+/** The tokens of a design by set and path, each as a hash of what it says. */
+export type TokenSets = Readonly<
+  Record<string, Readonly<Record<string, string>>>
+>;
 
 /** A change of the design that nothing compares, so neither an edit nor a task comes of it. */
 export interface NotCarried {
@@ -57,8 +82,6 @@ export interface NotCarried {
   /** what changed, in plain words */
   what: string;
 }
-
-type Attrs = Record<string, unknown>;
 
 const layoutOf = ({ layout }: Attrs) =>
   layout === 'row' || layout === 'column' ? layout : undefined;
@@ -93,50 +116,195 @@ function flowsIn(doc: CrystalDocument, node: CrystalNode, parent: CrystalNode) {
 
 const isSet = (node: CrystalNode | undefined) => node?.attrs.axes !== undefined;
 
+interface Override {
+  layerPath?: readonly string[];
+  property?: {
+    kind?: string;
+    component?: string;
+    path?: readonly string[];
+    field?: string;
+  };
+  value?: { value?: unknown; valueSource?: unknown };
+}
+
+/** What an override is of, by the name `details.ts` has for it where it has one. */
+function overridden({
+  kind,
+  component,
+  path,
+  field,
+}: Override['property'] & {}) {
+  if (kind === 'text-field') return field === 'content' ? 'text' : field!;
+  if (kind === 'collection-item-field')
+    return component === 'effects' ? component : component!.replace(/s$/, '');
+  if (kind !== 'component-field' || !path) return field ?? 'name';
+  const last = path[path.length - 1]!;
+  const [first, part = '', side = ''] = path;
+  if (component === 'componentProperties') return 'props';
+  if (component === 'exportSettings') return 'exports';
+  if (component === 'layoutGrids') return 'grids';
+  if (component === 'instance')
+    return last === 'componentSetId' ? 'ofSet' : 'of';
+  if (component === 'behavior') return component;
+  if (first === 'flexLayout')
+    return (
+      (part === 'padding' && `padding.${side}`) ||
+      (part === 'distribution' && (side === 'gap' ? 'gap' : 'distribute')) ||
+      'layout'
+    );
+  if (component === 'layoutChild')
+    return path.includes('vertical') ? 'hSizing' : 'wSizing';
+  return FIELDS[last] ?? last;
+}
+const FIELDS: Readonly<Record<string, string>> = {
+  width: 'w',
+  height: 'h',
+  flipHorizontal: 'flipH',
+  blendMode: 'blend',
+  cornerRadius: 'radius',
+  cornerSmoothing: 'smoothing',
+  clipContent: 'clip',
+  verticalAlign: 'vAlign',
+  textTruncation: 'truncate',
+  cropTransform: 'crop',
+};
+
 /** Every layer of a design as it looks now. */
 export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
   const parentOf = (node: CrystalNode | undefined) =>
     node?.parentId ? doc.nodes.get(node.parentId) : undefined;
-  const inComponent = (node: CrystalNode) => {
-    for (let p = parentOf(node); p; p = parentOf(p)) if (isSet(p)) return true;
-    return false;
+  const held = (id: string) => doc.childOrder.get(`node:${id}`) ?? [];
+  const under = (id: string, layer: string): CrystalNode | undefined => {
+    for (const child of held(id)) {
+      const node = doc.nodes.get(child);
+      const found =
+        node && (node.attrs.layer ?? node.id) === layer
+          ? node
+          : under(child, layer);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  /** Overrides by the layers of the components they are of: a copy has other ids for the paths. */
+  const overridesOf = (instance: CrystalNode, list: readonly Override[]) => {
+    const said = new Map<
+      string,
+      { name: string; by: Map<string, unknown[]> }
+    >();
+    for (const { layerPath = [], property, value } of list) {
+      const key = overridden(property ?? {});
+      if (key === 'name' || key in NOT_THE_DESIGN) continue;
+      let at: CrystalNode | undefined = instance;
+      const path = layerPath.map((layer) => {
+        at = at && under(String(at.attrs.of ?? at.id), layer);
+        return at?.id ?? layer;
+      });
+      const of = path.join('/');
+      const entry = said.get(of) ?? {
+        name: String(at?.attrs.name ?? 'a layer'),
+        by: new Map<string, unknown[]>(),
+      };
+      said.set(of, entry);
+      const { itemId: _, ...what } = (property ?? {}) as Attrs;
+      // as a copy of the page has it: only here does it name its own components
+      const names =
+        property?.component === 'instance' ||
+        (property?.component === 'componentProperties' &&
+          layerPath.length === 0 &&
+          swaps(doc, instance.attrs.ofSet, property.path?.[1]));
+      entry.by.set(key, [
+        ...(entry.by.get(key) ?? []),
+        [
+          what,
+          value?.valueSource ??
+            (names ? { ...value, value: named(value?.value) } : value),
+        ],
+      ]);
+    }
+    return Object.fromEntries(
+      [...said].map(([of, { name, by }]) => [
+        of,
+        {
+          name,
+          details: Object.fromEntries(
+            [...by].map(([key, values]) => [key, digest(values)]),
+          ),
+        },
+      ]),
+    );
   };
   const out: Record<string, LayerLook> = {};
   for (const [id, node] of doc.nodes) {
-    // the box around the variants of a component is no part of the design
-    if (isSet(node)) continue;
-    const a = node.attrs as Attrs;
+    const a = storedAttrs(node);
+    const details = detailsOf(doc, node, a);
+    const holds = held(id);
     const parent = parentOf(node);
+    if (isSet(node)) {
+      // the box around the variants of a component is no part of the design;
+      // its properties and which variants it has are
+      const { propDefs, axes, defaultVariant } = details;
+      out[id] = {
+        name: String(a.name ?? ''),
+        set: true,
+        holds: [...holds],
+        details: Object.fromEntries(
+          Object.entries({ propDefs, axes, defaultVariant }).filter(
+            (d): d is [string, string] => d[1] !== undefined,
+          ),
+        ),
+      };
+      continue;
+    }
     // a page and a set of components hold what somebody put there on the canvas
     const inside = isSet(parent) ? undefined : parent;
-    const holds = doc.childOrder.get(`node:${id}`) ?? [];
     const layout = layoutOf(a);
     const fill = fillKind(a.fill);
-    const stroke = drawnStroke(a.stroke);
-    const effects = drawnItems(a.effects);
     const text = node.text ? textOf(node.text) : undefined;
-    const fixed = (value: unknown, sizing: unknown) =>
-      sizing !== undefined && sizing !== 'fixed' ? '-' : Number(value);
+    const bind = (a.bind ?? {}) as Attrs;
+    const stated = (attr: string, key: string, computed = false) =>
+      bind[`transform:${key}`]
+        ? '-'
+        : `${computed ? '~' : ''}${Number(a[attr])}`;
+    // a text takes the size of its words, and a row or column that of what is
+    // in it, unless they say otherwise
+    const { autoResize = 'auto-both' } = a;
+    const follows = (item: unknown, own: unknown, side: string) =>
+      (item !== undefined && item !== 'fixed') ||
+      (text
+        ? autoResize === 'auto-both' || autoResize === side
+        : layout !== undefined && own !== 'fixed');
+    const [w, h] = [
+      stated('w', 'width', follows(a.sizeW, a.wSizing, 'auto-width')),
+      stated('h', 'height', follows(a.sizeH, a.hSizing, 'auto-height')),
+    ];
+    const overrides = Array.isArray(a.overrides)
+      ? overridesOf(node, a.overrides as Override[])
+      : {};
+    const takes = (a.propRefs as { characters?: string } | undefined)
+      ?.characters;
     out[id] = {
       name: String((inside ? a : (parent?.attrs ?? a)).name ?? ''),
-      ...(inside ? { in: inside.id, at: `${Number(a.x)} ${Number(a.y)}` } : {}),
+      ...(inside
+        ? { in: inside.id, at: `${stated('x', 'x')} ${stated('y', 'y')}` }
+        : {}),
+      ...(!node.parentId && node.pageId === doc.pages[0]?.id
+        ? { onPage: true as const }
+        : {}),
       ...(inside && flowsIn(doc, node, inside) ? { flows: true as const } : {}),
       ...(holds.length > 0 ? { holds: [...holds] } : {}),
-      ...(!text && inComponent(node)
-        ? { size: `${fixed(a.w, a.sizeW)} ${fixed(a.h, a.sizeH)}` }
-        : {}),
-      ...(layout ? { layout } : {}),
+      size: `${w} ${h}`,
       ...(a.of === undefined ? {} : { of: String(a.of) }),
+      ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
+      ...(takes ? { takes } : {}),
+      details,
+      ...(layout ? { layout } : {}),
       ...(fill !== 'nothing' ? { fill } : {}),
-      ...(radiusOf(a.radius) ? { rounded: true as const } : {}),
-      ...(stroke
-        ? { stroke: JSON.stringify([stroke, a.strokeWidth ?? 1]) }
-        : {}),
-      ...(typeof a.opacity === 'number' && a.opacity !== 1
+      ...(typeof a.opacity === 'number' && !bind['appearance:opacity']
         ? { opacity: a.opacity }
         : {}),
-      ...(effects.length ? { effects: JSON.stringify(effects) } : {}),
-      ...(a.rotation ? { rotation: Number(a.rotation) } : {}),
+      ...(a.rotation && !bind['transform:rotation']
+        ? { rotation: Number(a.rotation) }
+        : {}),
       ...(a.visible === false ? { hidden: true as const } : {}),
       ...(text?.family ? { font: text.family } : {}),
       ...(text?.mixed.length ? { mixed: text.mixed.join(' and ') } : {}),
@@ -145,83 +313,255 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
   return out;
 }
 
-/** Every layer of a design's text as it looks now. */
-export const looksIn = (text: string) =>
-  looksOf(parse(text, { mode: 'lenient' }).doc);
+export function tokenSetsOf(doc: CrystalDocument): TokenSets {
+  return Object.fromEntries(
+    doc.tokenSets.map(({ id, tokens }) => [
+      id,
+      Object.fromEntries(
+        tokens.map(({ path, type, value }) => [path, digest([type, value])]),
+      ),
+    ]),
+  );
+}
 
-/** What changed on one layer, without what is compared with the code. */
-function changesOf(was: LayerLook, is: LayerLook): string[] {
+/** Every layer and token of a design's text as it looks now. */
+export function looksIn(text: string): {
+  layers: Record<string, LayerLook>;
+  tokenSets: TokenSets;
+} {
+  const { doc } = parse(text, { mode: 'lenient' });
+  return { layers: looksOf(doc), tokenSets: tokenSetsOf(doc) };
+}
+
+type Sentence = (was: LayerLook, is: LayerLook) => string | undefined;
+const appeared = (what: string, was?: string, is?: string) =>
+  !was ? `${what} added` : is ? undefined : `${what} removed`;
+
+/** How the change of an attribute is said when there is more to say than that it changed. */
+const SENTENCES: Readonly<Record<string, Sentence>> = {
+  visible: (_, is) =>
+    is.hidden ? 'the layer is hidden' : 'the layer is shown again',
+  layout: (was, is) =>
+    is.layout
+      ? `its layers stand in a ${is.layout}${was.layout ? ` instead of a ${was.layout}` : ' now'}`
+      : `its layers do not stand in a ${was.layout} any more`,
+  fill: (was, is) =>
+    was.fill && is.fill && was.fill !== is.fill
+      ? `the fill is ${is.fill} now, not ${was.fill}`
+      : (appeared('a fill was', was.fill, 'yes') ??
+        appeared('the fill was', 'yes', is.fill)),
+  radius: (was, is) =>
+    appeared('the rounded corners were', was.details.radius, is.details.radius),
+  stroke: (was, is) =>
+    appeared('the border was', was.details.stroke, is.details.stroke) ??
+    'the border changed',
+  effects: (was, is) =>
+    appeared(
+      'the shadow or blur was',
+      was.details.effects,
+      is.details.effects,
+    ) ?? 'the shadow or blur changed',
+  opacity: (was, is) =>
+    bothStated(was, is, 'opacity') &&
+    `the opacity changed from ${was.opacity ?? 1} to ${is.opacity ?? 1}`,
+  rotation: (was, is) =>
+    bothStated(was, is, 'rotation') &&
+    `the rotation changed from ${was.rotation ?? 0} to ${is.rotation ?? 0}`,
+  fontFamily: (was, is) =>
+    was.font && is.font
+      ? `the font changed from ${was.font} to ${is.font}`
+      : undefined,
+};
+/** The numbers of both are known: a token gives none. */
+function bothStated(
+  was: LayerLook,
+  is: LayerLook,
+  attr: 'opacity' | 'rotation',
+): undefined | true {
+  return [was, is].every((l) => l[attr] !== undefined || !l.details[attr])
+    ? true
+    : undefined;
+}
+
+const MIXED_IN = new Set([
+  'fontSize',
+  'fontWeight',
+  'fontFamily',
+  'fills',
+  'parts',
+]);
+const listed = (of: string, nouns: readonly string[]) => {
+  const all = [...new Set(nouns)].map((noun) => `${of} ${noun}`);
+  return all.length > 1
+    ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
+    : all[0]!;
+};
+
+/** What changed on one layer, without what is `compared` with the code. */
+function changesOf(
+  was: LayerLook,
+  is: LayerLook,
+  compared: (key: string) => boolean,
+): string[] {
   // all else about it comes from the component, or did
-  if (was.of && was.of !== is.of)
+  if (was.of !== is.of)
     return [
-      is.of
-        ? 'it shows another component now'
-        : 'it is no instance of its component any more',
+      !was.of
+        ? 'it shows a component now'
+        : is.of
+          ? 'it shows another component now'
+          : 'it is no instance of its component any more',
     ];
   const out: string[] = [];
-  const fromTo = (what: string, a: unknown, b: unknown) =>
-    out.push(`${what} changed from ${a} to ${b}`);
-  if (was.hidden !== is.hidden)
-    out.push(is.hidden ? 'the layer is hidden' : 'the layer is shown again');
+  // a size that is set where the content decided it is one change, not two
+  const sized = new Set<string>();
   const [size, sizeNow] = [was.size?.split(' '), is.size?.split(' ')];
-  ['the width', 'the height'].forEach((what, i) => {
-    const [a, b] = [Number(size?.[i]), Number(sizeNow?.[i])];
-    if (Math.abs(a - b) >= 0.5) fromTo(what, a, b);
+  ['w', 'h'].forEach((attr, i) => {
+    // one that is computed now changed because something else did
+    const [a, b] = [Number(size?.[i]?.replace('~', '')), Number(sizeNow?.[i])];
+    if (Math.abs(a - b) < 0.5 || Number.isNaN(a - b) || compared(attr)) return;
+    out.push(`the ${nounOf(attr)} changed from ${a} to ${b}`);
+    sized.add(`${attr}Sizing`).add(`size${attr.toUpperCase()}`);
   });
   // where a page or a component stands on the canvas is nobody's business here
   if (was.in && was.in !== is.in) out.push('it was moved into another layer');
   else if (was.at && is.at && !is.flows) {
     const [a, b] = [was.at, is.at].map((at) => at.split(' ').map(Number));
     if (a!.some((v, i) => Math.abs(v - b![i]!) >= 0.5))
-      fromTo('its position', a!.join(', '), b!.join(', '));
+      out.push(
+        `its position changed from ${a!.join(', ')} to ${b!.join(', ')}`,
+      );
   }
-  if (was.layout !== is.layout)
+  const mixed = was.mixed !== is.mixed && is.mixed;
+  if (mixed) out.push(`parts of the text have a ${is.mixed} of their own`);
+  // a text the code gave has the marks of its first words only
+  const rewritten = (key: string) =>
+    was.details.text !== is.details.text &&
+    compared('text') &&
+    is.details[key] === was.details[key]?.split(' ')[0];
+  for (const key of differing(was.details, is.details)) {
+    if (compared(key) || rewritten(key) || sized.has(key)) continue;
+    if (mixed && MIXED_IN.has(key)) continue;
     out.push(
-      is.layout
-        ? `its layers stand in a ${is.layout}${was.layout ? ` instead of a ${was.layout}` : ' now'}`
-        : `its layers do not stand in a ${was.layout} any more`,
+      SENTENCES[key]?.(was, is) ?? `${listed('its', [nounOf(key)])} changed`,
     );
-  if (was.fill !== is.fill)
-    out.push(
-      !was.fill
-        ? 'a fill was added'
-        : is.fill
-          ? `the fill is ${is.fill} now, not ${was.fill}`
-          : 'the fill was removed',
+  }
+  const layers = new Set([
+    ...Object.keys(was.overrides ?? {}),
+    ...Object.keys(is.overrides ?? {}),
+  ]);
+  for (const of of layers) {
+    const [before, now] = [was.overrides?.[of], is.overrides?.[of]];
+    const nouns = differing(before?.details ?? {}, now?.details ?? {}).map(
+      nounOf,
     );
-  if (was.rounded !== is.rounded)
-    out.push(`the rounded corners were ${is.rounded ? 'added' : 'removed'}`);
-  if (was.stroke !== is.stroke)
-    out.push(
-      `the border ${!was.stroke ? 'was added' : is.stroke ? 'changed' : 'was removed'}`,
-    );
-  if (was.opacity !== is.opacity)
-    fromTo('the opacity', was.opacity ?? 1, is.opacity ?? 1);
-  if (was.effects !== is.effects)
-    out.push(
-      `the shadow or blur ${!was.effects ? 'was added' : is.effects ? 'changed' : 'was removed'}`,
-    );
-  if (was.rotation !== is.rotation)
-    fromTo('the rotation', was.rotation ?? 0, is.rotation ?? 0);
-  if (was.font && is.font && was.font !== is.font)
-    fromTo('the font', was.font, is.font);
-  if (was.mixed !== is.mixed && is.mixed)
-    out.push(`parts of the text have a ${is.mixed} of their own`);
+    if (nouns.length > 0)
+      out.push(
+        of === ''
+          ? `${listed('its', nouns)} changed`
+          : `in this instance, ${(now ?? before)!.name}: ${listed('the', nouns)} changed`,
+      );
+  }
   const both = (a: LayerLook, b: LayerLook) =>
     (a.holds ?? []).filter((id) => b.holds?.includes(id));
-  if (String(both(was, is)) !== String(both(is, was)))
+  // the variants of a component stand on the canvas in no order
+  if (!was.set && String(both(was, is)) !== String(both(is, was)))
     out.push('its layers are in another order');
   return out;
 }
 
-/** What `now` says otherwise than the design did when it was agreed on. */
-export function notCarried(agreed: Looks, now: Looks): NotCarried[] {
+/**
+ * Whether `check` speaks of an attribute of a layer: the contract holds a value
+ * for it and the design states one, for the layer or for one that an instance
+ * shows through it.
+ */
+function comparedIn(
+  contract: Pick<Contract, 'nodes' | 'assertions'>,
+  design: DesignState,
+) {
+  const now = design.layers ?? {};
+  const shownBy = new Map<string, string[]>();
+  const heldBy = new Map<string, string[]>();
+  const add = (to: Map<string, string[]>, key: string, id: string) =>
+    to.set(key, [...(to.get(key) ?? []), id]);
+  const last = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+  for (const [id, { instance, master }] of Object.entries(contract.nodes)) {
+    add(shownBy, id, id);
+    if (master && master !== id) add(shownBy, master, id);
+    if (instance) add(heldBy, last(instance), id);
+  }
+  const states = (id: string, attr: string) =>
+    contract.assertions[id]?.[attr] !== undefined &&
+    design.values.get(id)?.[attr] !== undefined;
+  return (layer: string) => (key: string) => {
+    if (key.startsWith('props.'))
+      return (heldBy.get(layer) ?? []).some(
+        (id) =>
+          now[contract.nodes[id]!.master!]?.takes === key.slice(6) &&
+          states(id, 'text'),
+      );
+    const isBox = key === 'w' || key === 'h';
+    const { of, takes } = now[layer] ?? {};
+    return (shownBy.get(layer) ?? []).some((id) => {
+      // an instance has its own box, and all else from the component
+      if (id === layer ? of && !isBox : isBox) return false;
+      // a text given to the instance says nothing of the component's
+      const at = contract.nodes[id]!.instance;
+      if (key === 'text' && id !== layer && takes && at)
+        if (now[last(at)]?.details[`props.${takes}`]) return false;
+      return states(id, key);
+    });
+  };
+}
+
+/** What the design says otherwise than when it was agreed on, and `check` does not speak of. */
+export function notCarried(
+  contract: Pick<
+    Contract,
+    'nodes' | 'assertions' | 'layers' | 'tokens' | 'tokenSets'
+  >,
+  design: DesignState,
+): NotCarried[] {
+  const { layers: agreed } = contract;
+  const now = design.layers;
+  const token = (path: string, what: string) => ({
+    token: path,
+    name: path,
+    what: `the token was ${what}`,
+  });
+  const compared = new Set(contract.tokens.map((t) => t.path));
+  const tokens = Object.entries(contract.tokenSets).flatMap(([id, was]) => {
+    // a set that was not there belongs to another page of the file, until a
+    // layer takes a value from it: that is said of the layer
+    const is = design.tokenSets?.[id] ?? {};
+    return [
+      ...Object.keys(was)
+        .filter((path) => !compared.has(path) && was[path] !== is[path])
+        .map((path) =>
+          token(path, design.tokens.has(path) ? 'changed' : 'deleted'),
+        ),
+      ...Object.keys(is)
+        .filter((path) => !was[path])
+        .map((path) => token(path, 'added')),
+    ];
+  });
+  const gone = [...compared]
+    .filter((path) => !design.tokens.has(path))
+    .map((path) => token(path, 'deleted'));
+  if (!now) return gone;
+
+  const isCompared = comparedIn(contract, design);
   const changed = Object.entries(agreed).flatMap(([node, was]) => {
     const is = now[node];
     const { name } = was;
-    if (is) return changesOf(was, is).map((what) => ({ node, name, what }));
-    // what is gone took everything in it along
-    return was.in && !now[was.in]
+    if (is)
+      return changesOf(was, is, isCompared(node)).map((what) => ({
+        node,
+        name,
+        what,
+      }));
+    // what is gone took everything in it along; a component is said by its variants
+    return was.set || (was.in && !now[was.in])
       ? []
       : [{ node, name, what: 'the layer was deleted' }];
   });
@@ -229,9 +569,9 @@ export function notCarried(agreed: Looks, now: Looks): NotCarried[] {
   // an instance leaves when it is detached is no addition
   const added = Object.entries(now).flatMap(([node, is]) => {
     const parent = is.in ? agreed[is.in] : undefined;
-    return agreed[node] || !parent || parent.of
+    return agreed[node] || (parent ? parent.of : !is.onPage)
       ? []
       : [{ node, name: is.name, what: 'the layer was added' }];
   });
-  return [...changed, ...added];
+  return [...changed, ...added, ...tokens, ...gone];
 }

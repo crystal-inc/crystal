@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parse, print, type CrystalDocument } from '@repo/crystal-format';
 import { check } from '../src/check';
-import { bindDesign } from '../src/connect';
-import type { Derivation } from '../src/derive';
 import { designState } from '../src/design';
-import { designTree } from '../src/designTree';
 import { designFollowsCode } from '../src/follow';
-import type { Frame, FrameNode } from '../src/frame';
+import type { Frame } from '../src/frame';
 import { planDesignToCode } from '../src/sync';
+import { agreedOn } from './_shown';
 
 /**
  * Two cards of one component, each with its name; the component holds a badge
@@ -34,43 +32,7 @@ const design = `<Crystal version="1"><Page id="page" name="Page">
   </Frame>
 </Page></Crystal>`;
 
-/** A program that shows a design just as it is. */
-function shownAs(text: string): Frame {
-  return {
-    boundary: 'test',
-    viewport: { w: 800, h: 500 },
-    nodes: designTree(text).layers.map((l) => {
-      const isText = l.text !== undefined;
-      const paint = Object.entries({
-        [isText ? 'color' : 'fill']: l.fill,
-        radius: l.radius,
-        fontSize: l.fontSize,
-        fontWeight: l.fontWeight,
-      }).filter(([, v]) => v !== undefined);
-      return {
-        key: l.id,
-        parent: l.parent,
-        role: 'div',
-        box: { x: l.x, y: l.y, w: l.w, h: l.h },
-        paint: Object.fromEntries(paint) as FrameNode['paint'],
-        ...(isText ? { text: l.text } : {}),
-      };
-    }),
-  };
-}
-const frame = shownAs(design);
-const contract = bindDesign(
-  designTree(design),
-  {
-    root: { id: 'x', frameKey: 'x', tag: 'Frame', children: [] },
-    bindings: [],
-    lines: {},
-    unstable: [],
-  } as unknown as Derivation,
-  frame,
-  frame.viewport,
-  null,
-);
+const { frame, contract } = agreedOn(design);
 
 type Change = (doc: CrystalDocument) => CrystalDocument;
 const doc = parse(design, { mode: 'strict' }).doc;

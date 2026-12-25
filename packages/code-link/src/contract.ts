@@ -17,7 +17,8 @@ import {
 } from './contractFormat';
 import { emitCrystal } from './emit';
 import { LAYOUT_ATTRS, layoutValue } from './layout';
-import { looksIn, type LayerLook, type Looks } from './look';
+import { renamed } from './details';
+import { looksIn, type LayerLook, type Looks, type TokenSets } from './look';
 
 export { CONTRACT_VERSION, ContractFormatError };
 
@@ -62,6 +63,8 @@ export interface Contract {
   assertions: Record<string, Record<string, string | number>>;
   /** how every layer looked, for what the design says that is not compared (`Report.notCarried`) */
   layers: Looks;
+  /** the token sets of the design as they were, for the same: a file has others beside them */
+  tokenSets: TokenSets;
   /** observables (`frameKey|property`) that move on their own, run to run */
   unstable: string[];
   unbound: Derivation['unbound'];
@@ -75,6 +78,8 @@ export function buildContract(
   der: Derivation,
   boundary: string,
   viewport: { w: number; h: number },
+  /** the id its token set has in the design (`EmitOptions.tokenSet`) */
+  tokenSetId = 'code',
 ): Contract {
   const nodes: Contract['nodes'] = {};
   const assertions: Contract['assertions'] = {};
@@ -148,7 +153,13 @@ export function buildContract(
       props: c.propDefs.map((p) => p.id),
     })),
     assertions,
-    layers: looksIn(emitCrystal(der, { title: '', viewport })),
+    ...looksIn(
+      emitCrystal(der, {
+        title: '',
+        viewport,
+        tokenSet: { id: tokenSetId, name: '' },
+      }),
+    ),
     unstable: der.unstable,
     unbound: der.unbound,
   };
@@ -241,12 +252,25 @@ export function retargetContract(
   for (const [id, look] of Object.entries(contract.layers)) {
     // of the components, those the copy still shows
     const top = outermost(id);
-    if (!contract.nodes[top] && !masters.has(keep(top))) continue;
+    const shows = (layer: string) => masters.has(keep(layer));
+    if (!contract.nodes[top] && !look.onPage && !shows(top))
+      if (!look.set || !look.holds?.some(shows)) continue;
     layers[keep(id)] = {
       ...look,
+      details: renamed(look.details, keep),
       ...(look.in ? { in: keep(look.in) } : {}),
       ...(look.of ? { of: keep(look.of) } : {}),
       ...(look.holds ? { holds: look.holds.map(keep) } : {}),
+      ...(look.overrides
+        ? {
+            overrides: Object.fromEntries(
+              Object.entries(look.overrides).map(([path, said]) => [
+                path.split('/').map(keep).join('/'),
+                { ...said, details: renamed(said.details, keep) },
+              ]),
+            ),
+          }
+        : {}),
     };
   }
   const moved = (id: string) =>

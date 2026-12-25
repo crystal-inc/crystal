@@ -92,6 +92,7 @@ export function linkedContract(l: Linked): Contract {
     components: [],
     assertions: l.shows,
     layers: {},
+    tokenSets: {},
     unstable: [],
     unbound: [],
   };

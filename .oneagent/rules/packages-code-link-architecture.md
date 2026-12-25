@@ -74,8 +74,9 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 - **Contract** (`contract.ts`): the last state design and code agreed on, with
   every binding, the lines of the bound files as they were agreed on (`lines`),
   what moves on the page by itself (`unstable`) and the live-channel tier it was
-  mapped at (`channelTier`). `layers` is how every layer looked, for the changes
-  nothing compares (`look.ts`). It is stored next to the code as
+  mapped at (`channelTier`). `layers` and `tokenSets` are how every layer and
+  token was, for the changes nothing compares (`look.ts`). It is stored next to
+  the code as
   `.crystal/contract.json` and may be committed: `lines` holds hashes, so none of
   the user's source is in it. `retargetContract`
   holds the same contract over a copy of its design with other layer ids (a
@@ -95,10 +96,21 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   `code-ahead`, `design-ahead`, `agreed` or `conflict` (`differs` for the ones
   somebody has to act on). Each comes with the literal that decides it, relocated
   in today's sources. A gap or padding no constant decides is what the content
-  leaves free: it is reported only when the design moved it. What the design
-  changed and nothing compares (a hidden, deleted or added layer, a border, a
-  shadow, a row made a column, a deleted token) is in `notCarried`: design and
-  code agree only when that is empty too.
+  leaves free: it is reported only when the design moved it. Design and code
+  agree only when `notCarried` is empty too.
+- **Not carried** (`look.ts`, `details.ts`): what the design changed and nothing
+  compares, in words, by layer or token. No list says what to look at: every
+  attribute the format has is noticed, by its own name where it has no nicer one,
+  unless `NOT_THE_DESIGN` gives the reason why it is no part of the design. A
+  change that `check` speaks of is not said twice. What an instance says
+  otherwise than its component (`overrides`) is listed by the layer it is said of;
+  it is never carried to the code. Whatever Crystal itself does to a page
+  (placing, copying, following the code, saving and opening) must leave the list
+  empty: a value is brought to the form the canvas keeps, one taken from a token
+  is known by the token, a size or place the layout computes is not compared, and
+  the ids a value names are translated for a copy. An attribute that is new in the
+  format needs a value in `__tests__/details.test.ts`, which fails until it has
+  one.
 - **Instances** (`instance.ts`): a layer inside an instance has the component's
   values only while the design still shows it there. Once the instance is
   deleted, detached or shows another component it claims nothing: no value of it

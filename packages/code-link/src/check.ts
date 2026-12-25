@@ -255,16 +255,7 @@ export function check(
     items,
     tokens,
     violations: items.filter(differs),
-    notCarried: [
-      ...(design.layers ? notCarried(contract.layers, design.layers) : []),
-      ...contract.tokens
-        .filter((t) => !design.tokens.has(t.path))
-        .map(({ path }) => ({
-          token: path,
-          name: path,
-          what: 'the token was deleted',
-        })),
-    ],
+    notCarried: notCarried(contract, design),
     frame,
   };
 }

@@ -123,15 +123,16 @@ describe('changes of a design that nothing carries into the code', () => {
   const button = () => id.button;
   const variant = () => id.variant;
   it.each<[string, Change, (() => string) | null, RegExp]>([
+    // a size that is set stops the row or column from hugging what is in it
     [
       'width of a component',
-      attrs(variant, { w: 300 }),
+      attrs(variant, { w: 300, wSizing: 'fixed' }),
       variant,
       /^the width changed from 240 to 300$/,
     ],
     [
       'height of a component',
-      attrs(variant, { h: 260 }),
+      attrs(variant, { h: 260, hSizing: 'fixed' }),
       variant,
       /^the height changed from 200 to 260$/,
     ],
@@ -263,8 +264,19 @@ describe('changes of a design that nothing carries into the code', () => {
       new RegExp(`<\\w+ id="${layer}"[^>]*[^/]>`);
     expect(report(inside(id.row)).notCarried).toEqual([note]);
     expect(report(inside(id.variant)).notCarried).toEqual([note]);
-    // beside the page on the canvas it is no part of the design
-    expect(report(/<Page [^>]*>/).notCarried).toEqual([]);
+    expect(report(/<Page [^>]*>/).notCarried).toEqual([note]);
+  });
+
+  it('calls a component on the canvas no layer until an instance shows it', () => {
+    const text = design.replace(
+      /<Page [^>]*>/,
+      (page) =>
+        `${page}<ComponentSet id="new" name="New" x={0} y={900} w={90} h={90} axes={[]} defaultVariant="new-1" propDefs={[]}><Variant id="new-1" name="Default" x={0} y={0} w={80} h={80} variant={{}}></Variant></ComponentSet>`,
+    );
+    expect(designState(text, contract).layers).toHaveProperty('new-1');
+    expect(
+      reportOf(() => parse(text, { mode: 'strict' }).doc).notCarried,
+    ).toEqual([]);
   });
 
   it('does not repeat what is compared, nor what the layout does with it', () => {
@@ -289,7 +301,13 @@ describe('changes of a design that nothing carries into the code', () => {
         layers: Object.fromEntries(
           Object.entries(copy.layers).map(([k, l]) => [
             k,
-            k === `copy-${id.heading}` ? { ...l, hidden: true as const } : l,
+            k === `copy-${id.heading}`
+              ? {
+                  ...l,
+                  hidden: true as const,
+                  details: { ...l.details, visible: 'no' },
+                }
+              : l,
           ]),
         ),
       },
