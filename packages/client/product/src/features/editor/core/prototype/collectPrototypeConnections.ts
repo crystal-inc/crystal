@@ -1,4 +1,4 @@
-import { getNodeWorldCorners, type Bounds } from '@repo/engine/geometry';
+import { getNodeWorldCornerBounds, type Bounds } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   prototypeActionTarget,
@@ -41,17 +41,6 @@ export interface PrototypeCanvasMarks {
   readonly flowStarts: readonly PrototypeFlowStartMark[];
 }
 
-/** A node's world box: the axis-aligned bounds of its turned, skewed corners. */
-export function worldBox(graph: SceneGraphLike, id: string): Bounds | null {
-  const corners = getNodeWorldCorners(graph, id);
-  if (!corners) return null;
-  const xs = corners.map(({ x }) => x);
-  const ys = corners.map(({ y }) => y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
-}
-
 /**
  * What the prototype overlay draws for the given prototype-bearing nodes: a
  * connection per interaction (broken when its target is no screen, which the
@@ -66,12 +55,15 @@ export function collectPrototypeConnections(
   const flowStarts: PrototypeFlowStartMark[] = [];
   const screenBoxes = new Map<string, Bounds | null>();
   const screenBox = (id: string) => {
-    if (!screenBoxes.has(id)) screenBoxes.set(id, worldBox(graph, id));
+    if (!screenBoxes.has(id))
+      screenBoxes.set(id, getNodeWorldCornerBounds(graph, id));
     return screenBoxes.get(id)!;
   };
   for (const sourceId of sourceIds) {
     const prototype = prototypeOf(graph.getNode(sourceId));
-    const sourceBox = prototype ? worldBox(graph, sourceId) : null;
+    const sourceBox = prototype
+      ? getNodeWorldCornerBounds(graph, sourceId)
+      : null;
     if (!prototype || !sourceBox) continue;
     const sourceScreenId = rootOf(graph, sourceId) ?? sourceId;
     const sourceScreenBox =
