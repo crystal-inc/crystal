@@ -370,6 +370,12 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
   >();
   const contentScales = new Map<number, number>();
+  // The clips that do not cut a layer although its element is inside theirs: its containing
+  // block is outside them. By layer index, and for the element being walked.
+  const sparedBy = new Map<number, number[]>();
+  let sparing: number[] = [];
+  /** Layers that clip on one axis only, by the axis they leave open. */
+  const openAxes = new Map<number, 'x' | 'y'>();
   // Each transformed layer's own box space in document space, as painted: its parent's
   // composed with its parent-relative `transform` (the composition `nodeWorld` makes after
   // import). Scale is already baked into the boxes, so only translation and rotation compose.
@@ -417,6 +423,55 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       'textarea',
       'button',
     ].includes(el.localName);
+  // The axes a box cuts its content on. `overflow` applies to a box of its own: not to a plain
+  // inline, a table row or row group, nor to a body whose overflow the viewport took over.
+  const clippedAxes = (el: Element, cs: CSSStyleDeclaration) => {
+    const applies =
+      cs.display !== 'contents' &&
+      transformableElement(el, cs) &&
+      !/^table-(row|row-group|header-group|footer-group)$/.test(cs.display) &&
+      (el !== document.body ||
+        getComputedStyle(document.documentElement).overflow !== 'visible');
+    return {
+      x: applies && cs.overflowX !== 'visible',
+      y: applies && cs.overflowY !== 'visible',
+    };
+  };
+  /** The clipped 1px box that hides words meant for screen readers. */
+  const screenReaderBox = (el: Element, cs: CSSStyleDeclaration): boolean => {
+    const { width, height } = el.getBoundingClientRect();
+    const clipped = clippedAxes(el, cs);
+    return width <= 1 && height <= 1 && clipped.x && clipped.y;
+  };
+  /** Whether a box is the containing block of its `fixed` (and so `absolute`) descendants. */
+  const containsFixed = (el: Element, cs: CSSStyleDeclaration): boolean => {
+    const set = (value: string) => !!value && value !== 'none';
+    const hinted = (...properties: string[]) =>
+      cs.willChange
+        .split(',')
+        .some((property) => properties.includes(property.trim()));
+    return (
+      set(cs.filter) ||
+      set(cs.backdropFilter) ||
+      hinted('filter', 'backdrop-filter') ||
+      (transformableElement(el, cs) &&
+        ([cs.transform, cs.translate, cs.rotate, cs.scale, cs.perspective].some(
+          set,
+        ) ||
+          cs.transformStyle === 'preserve-3d' ||
+          cs.contentVisibility === 'auto' ||
+          /\b(layout|paint|strict|content)\b/.test(cs.contain) ||
+          hinted(
+            'transform',
+            'translate',
+            'rotate',
+            'scale',
+            'perspective',
+            'offset-path',
+            'contain',
+          )))
+    );
+  };
   const supportedTransform = (el: Element, cs: CSSStyleDeclaration) => {
     if (!transformableElement(el, cs)) return;
     if (
@@ -999,6 +1054,15 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
     return -1;
   };
+  /**
+   * Where an absolute box paints once it leaves the clips between it and `holder`, the layer of
+   * its containing block: there, or in the stacking context it cannot leave.
+   */
+  const absolutePaintParent = (parent: number, holder: number): number => {
+    while (parent !== holder && parent >= 0 && !layers[parent]!.stackingContext)
+      parent = layers[parent]!.parent;
+    return parent;
+  };
   const backgroundPlacement = (
     el: Element,
     cs: CSSStyleDeclaration,
@@ -1117,6 +1181,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           )),
     ) as [number, number, number, number];
     const placement = backgroundPlacement(el, cs, paintScale);
+    const clipped = clippedAxes(el, cs);
     return {
       parent,
       kind: 'frame',
@@ -1129,9 +1194,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         ? { transform: localTransform(rect, parent, own), paintScale }
         : {}),
       opacity: Number.isFinite(Number(cs.opacity)) ? Number(cs.opacity) : 1,
-      clipsContent: [cs.overflowX, cs.overflowY].some((v) =>
-        v !== 'visible' && v !== 'clip' ? true : v === 'clip',
-      ),
+      clipsContent: clipped.x || clipped.y,
       background: cs.backgroundImage,
       backgroundSize: cs.backgroundSize,
       backgroundPositionX: cs.backgroundPositionX,
@@ -1181,6 +1244,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     );
     const world = paintedWorld(layer);
     if (world) paintedWorlds.set(layers.length, world);
+    if (sparing.length) sparedBy.set(layers.length, sparing);
     layers.push(layer);
     elements.push(element);
     return layers.length - 1;
@@ -1369,6 +1433,23 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       Math.abs(matrix.c) > 1e-6
     );
   };
+  /** A layer that has no box paint, order or CSS behaviour of its own. */
+  const UNPAINTED = {
+    layout: undefined,
+    textFlow: undefined,
+    interaction: undefined,
+    opacity: 1,
+    background: 'none',
+    backgroundColor: 'transparent',
+    boxShadow: 'none',
+    filter: 'none',
+    backdropFilter: 'none',
+    borders: [],
+    radius: [0, 0, 0, 0],
+    blendMode: 'normal',
+    zIndex: 0,
+    positioned: false,
+  } satisfies Partial<DomLayer>;
   // Zero-size style leaves share the normal source-font normalization path.
   const addTextLayer = (
     el: Element,
@@ -1383,11 +1464,9 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     const textScale = contentScales.get(parent) ?? 1;
     add({
       ...base,
+      ...UNPAINTED,
       kind: 'text',
-      layout: undefined,
       flow: undefined,
-      textFlow: undefined,
-      interaction: undefined,
       name: characters.trim().slice(0, 80) || 'Paragraph whitespace style',
       rect: box,
       ...(transforms.size
@@ -1396,18 +1475,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
             paintScale: contentScales.get(parent) ?? 1,
           }
         : {}),
-      opacity: 1,
       clipsContent: false,
-      background: 'none',
-      backgroundColor: 'transparent',
       boxShadow: cs.textShadow,
-      filter: 'none',
-      backdropFilter: 'none',
-      borders: [],
-      radius: [0, 0, 0, 0],
-      blendMode: 'normal',
-      zIndex: 0,
-      positioned: false,
       text: {
         sourceId,
         characters: (['normal', 'nowrap', 'pre-line'].includes(cs.whiteSpace)
@@ -1535,6 +1604,203 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       characters += char;
     }
     flush();
+  };
+  /**
+   * A frame clips both axes or none, and everything inside it. Settles the clips CSS draws
+   * otherwise against what the layers paint, so that nothing visible is cut:
+   * - a clip on one axis (`overflow-x: clip`) stays while the content keeps inside the box on
+   *   the open axis. Otherwise the box stops clipping and, if there is content to cut, holds it
+   *   in a frame of its own that clips and is as long as the content on the open axis;
+   * - a clip that does not apply to a layer its stacking context keeps inside goes when it
+   *   would cut that layer.
+   */
+  const settleClips = (pageHeight: number) => {
+    if (!openAxes.size && !sparedBy.size) return;
+    type Span = [start: number, end: number];
+    type Box = { x: Span; y: Span };
+    const axes = ['x', 'y'] as const;
+    const meet = (a: Span, b: Span): Span => [
+      Math.max(a[0], b[0]),
+      Math.min(a[1], b[1]),
+    ];
+    const join = (a: Span, b: Span): Span => [
+      Math.min(a[0], b[0]),
+      Math.max(a[1], b[1]),
+    ];
+    const crosses = (a: Span, b: Span) =>
+      a[0] < b[0] - 0.5 || a[1] > b[1] + 0.5;
+    // A clipped 1px box is how pages hide words meant for screen readers.
+    const visible = ({ x, y }: Box) => {
+      const width = x[1] - x[0];
+      const height = y[1] - y[0];
+      return width > 0 && height > 0 && (width > 1 || height > 1);
+    };
+    const boxOf = ({ transform, rect }: DomLayer): Box => ({
+      x: [0, (transform ?? rect).width],
+      y: [0, (transform ?? rect).height],
+    });
+    /** A box in a layer's space, in the space of the layer's parent. */
+    const inParent = ({ x, y }: Box, layer: DomLayer): Box => {
+      const from = layers[layer.parent]?.rect ?? { x: 0, y: 0 };
+      const at = layer.transform ?? {
+        ...layer.rect,
+        x: layer.rect.x - from.x,
+        y: layer.rect.y - from.y,
+        rotation: 0,
+      };
+      if (!at.rotation)
+        return { x: [x[0] + at.x, x[1] + at.x], y: [y[0] + at.y, y[1] + at.y] };
+      const turned = new DOMMatrixReadOnly()
+        .translate(at.x + at.width / 2, at.y + at.height / 2)
+        .rotate(at.rotation)
+        .translate(-at.width / 2, -at.height / 2);
+      const corners = x.flatMap((cx) =>
+        y.map((cy) => turned.transformPoint({ x: cx, y: cy })),
+      );
+      const span = (values: number[]): Span => [
+        Math.min(...values),
+        Math.max(...values),
+      ];
+      return {
+        x: span(corners.map((corner) => corner.x)),
+        y: span(corners.map((corner) => corner.y)),
+      };
+    };
+    /** The part of a box in a layer's space that is on the page, whose own frame clips. */
+    const onPage = (box: Box, index: number): Box => {
+      const world = paintedWorlds.get(index);
+      if (options.rootKey || (world && Math.abs(world.b) > 1e-6)) return box;
+      const { x, y } = world ? { x: world.e, y: world.f } : layers[index]!.rect;
+      return {
+        x: meet(box.x, [-x, innerWidth - x]),
+        y: meet(box.y, [-y, pageHeight - y]),
+      };
+    };
+    const paints = (layer: DomLayer) =>
+      layer.kind !== 'frame' ||
+      layer.background !== 'none' ||
+      !/^(transparent|rgba\([^)]*,\s*0\))$/.test(layer.backgroundColor) ||
+      layer.borders.some(({ width, style }) => width > 0 && style !== 'none') ||
+      layer.boxShadow !== 'none' ||
+      layer.backdropFilter !== 'none';
+    // What each one-axis clip holds, before that clip.
+    const held = new Map<number, Box>();
+    layers.forEach((layer, index) => {
+      if (!paints(layer) || !layer.rect.width || !layer.rect.height) return;
+      // No shadow or blur reaches further than twice its lengths added up.
+      const lengths = `${layer.boxShadow} ${layer.filter}`.matchAll(
+        /([\d.]+)px/g,
+      );
+      const reach =
+        [...lengths].reduce((sum, [, px]) => sum + 2 * Number(px), 0) *
+        (layer.paintScale ?? 1);
+      const own = boxOf(layer);
+      let box: Box = {
+        x: [own.x[0] - reach, own.x[1] + reach],
+        y: [own.y[0] - reach, own.y[1] + reach],
+      };
+      let inner = layer;
+      while (inner.parent >= 0 && visible(box)) {
+        const at = inner.parent;
+        box = inParent(box, inner);
+        inner = layers[at]!;
+        if (!inner.clipsContent) continue;
+        const clip = boxOf(inner);
+        const seen = onPage(box, at);
+        const open = openAxes.get(at);
+        if (sparedBy.get(index)?.includes(at)) {
+          if (
+            visible(seen) &&
+            axes.some((axis) => crosses(seen[axis], clip[axis]))
+          )
+            inner.clipsContent = false;
+          continue;
+        }
+        if (open && visible(seen)) {
+          const other = held.get(at) ?? seen;
+          held.set(at, {
+            x: join(other.x, seen.x),
+            y: join(other.y, seen.y),
+          });
+        }
+        box = {
+          x: open === 'x' ? box.x : meet(box.x, clip.x),
+          y: open === 'y' ? box.y : meet(box.y, clip.y),
+        };
+      }
+    });
+    // Last first: the frame inserted for one leaves the layers before it in place.
+    for (const [at, open] of [...openAxes].reverse()) {
+      const layer = layers[at]!;
+      const content = held.get(at);
+      const own = boxOf(layer);
+      if (!layer.clipsContent || !content || !crosses(content[open], own[open]))
+        continue;
+      layer.clipsContent = false;
+      const [top, right, bottom, left] = layer.borders.map(
+        ({ width }) => width,
+      ) as [number, number, number, number];
+      const { x, y }: Box =
+        open === 'y'
+          ? { x: [left, own.x[1] - right], y: join(own.y, content.y) }
+          : { x: join(own.x, content.x), y: [top, own.y[1] - bottom] };
+      const closed =
+        open === 'y' ? crosses(content.x, x) : crosses(content.y, y);
+      if (!closed || layers.length >= options.maxNodes) continue;
+      const width = Math.max(0, x[1] - x[0]);
+      const height = Math.max(0, y[1] - y[0]);
+      const scale = layer.transform ? (layer.paintScale ?? 1) : 1;
+      const { layout, textFlow } = layer;
+      const clipFrame: DomLayer = {
+        ...layer,
+        ...UNPAINTED,
+        parent: at,
+        name: `${layer.name} clip`,
+        rect: {
+          x: layer.rect.x + x[0] / scale,
+          y: layer.rect.y + y[0] / scale,
+          width: width / scale,
+          height: height / scale,
+        },
+        transform: layer.transform && {
+          x: x[0],
+          y: y[0],
+          width,
+          height,
+          rotation: 0,
+        },
+        contentInset: undefined,
+        backgroundPlacement: undefined,
+        stackingContext: false,
+        clipsContent: true,
+        flow: {
+          participation: 'absolute',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+        // The content keeps its layout: the same content box, from this frame's edges.
+        layout: layout && {
+          ...layout,
+          padding: [
+            layout.padding[0] - y[0],
+            layout.padding[1] + x[1] - own.x[1],
+            layout.padding[2] + y[1] - own.y[1],
+            layout.padding[3] - x[0],
+          ],
+        },
+        textFlow,
+      };
+      layer.layout = layer.textFlow = undefined;
+      for (const child of layers) {
+        if (child.parent === at && child.transform) {
+          child.transform.x -= x[0];
+          child.transform.y -= y[0];
+        }
+        if (child.parent >= at) child.parent += 1;
+      }
+      layers.splice(at + 1, 0, clipFrame);
+      elements.splice(at + 1, 0, null);
+      if (rootLayer !== null && rootLayer > at) rootLayer += 1;
+    }
   };
   try {
     // Retire every frozen animation of a transform property before any transform is read.
@@ -1713,11 +1979,26 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       root.scrollHeight,
       document.body?.scrollHeight ?? 0,
     );
-    const stack: { node: Node; parent: number; depth: number }[] = [
-      { node: captureRoot, parent: -1, depth: 0 },
+    // `holder`: the layer whose element contains absolute descendants; `spared`: the clipping
+    // layers above that do not cut a child, by how the child is positioned.
+    const stack: {
+      node: Node;
+      parent: number;
+      depth: number;
+      holder: number;
+      spared: Record<'flow' | 'absolute' | 'fixed', number[]>;
+    }[] = [
+      {
+        node: captureRoot,
+        parent: -1,
+        depth: 0,
+        holder: -1,
+        spared: { flow: [], absolute: [], fixed: [] },
+      },
     ];
     while (stack.length) {
-      const { node, parent, depth } = stack.pop()!;
+      const { node, parent, depth, holder, spared } = stack.pop()!;
+      sparing = spared.flow;
       if (node instanceof Element && node.hasAttribute(ignoreAttr)) continue;
       if (node instanceof Text) {
         captureText(node, parent);
@@ -1751,8 +2032,17 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       // through ordinary DOM wrappers. Every Crystal frame is atomic when
       // painted, so retaining those wrappers as paint parents hides a header
       // behind later content regardless of the header's own z-index.
-      const paintParent =
-        cs.position === 'fixed' ? fixedPaintParent(parent) : parent;
+      // An absolute box moves only to leave a clip its containing block is outside of.
+      const boxed = cs.display !== 'contents';
+      let paintParent = parent;
+      if (boxed && cs.position === 'fixed') {
+        sparing = spared.fixed;
+        paintParent = fixedPaintParent(parent);
+      } else if (boxed && cs.position === 'absolute') {
+        sparing = spared.absolute;
+        if (sparing.length && !screenReaderBox(node, cs))
+          paintParent = absolutePaintParent(parent, holder);
+      }
       const layer = baseline(node, cs, paintParent);
       // Cut at the captured height where the box paints, not where it is laid out: a scaled
       // world lays out far below the page yet paints on screen.
@@ -1762,7 +2052,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         layer.rect.height > 0 &&
         cs.visibility === 'visible' &&
         cs.display !== 'contents';
-      let nextParent = parent,
+      let nextParent = paintParent,
         terminal = false;
       if (
         !rendered &&
@@ -1917,15 +2207,34 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         if (options.rootKey && node === captureRoot) rootLayer = nextParent;
       }
       if (!terminal) {
+        const clips = nextParent !== paintParent && layer.clipsContent;
+        const clipped = clippedAxes(node, cs);
+        if (clips && clipped.x !== clipped.y)
+          openAxes.set(nextParent, clipped.x ? 'y' : 'x');
+        // A picked element is cut to its own box, whatever its descendants hang from.
+        const own =
+          clips && !(options.rootKey && node === captureRoot)
+            ? [nextParent]
+            : [];
+        const holdsFixed = boxed && containsFixed(node, cs);
+        const holdsAbsolute = holdsFixed || (boxed && cs.position !== 'static');
+        const childSpared = {
+          flow: sparing,
+          absolute: holdsAbsolute ? sparing : [...spared.absolute, ...own],
+          fixed: holdsFixed ? sparing : [...spared.fixed, ...own],
+        };
         const children = renderedChildren(node);
         for (let i = children.length - 1; i >= 0; i--)
           stack.push({
             node: children[i]!,
             parent: nextParent,
             depth: depth + 1,
+            holder: holdsAbsolute ? nextParent : holder,
+            spared: childSpared,
           });
       }
     }
+    settleClips(fullHeight);
     const htmlColor = getComputedStyle(root).backgroundColor;
     if (options.rootKey) {
       const box = captureRoot.getBoundingClientRect();

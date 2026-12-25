@@ -360,3 +360,31 @@ it.each(['chromium', 'webkit'])(
     ).toBe(1);
   },
 );
+
+// The clipped box does not contain its absolute child, so the child leaves it.
+it.each([
+  { browser: 'chromium', child: '', cover: '', top: 'child' },
+  { browser: 'chromium', child: '', cover: 'position:relative', top: 'cover' },
+  {
+    browser: 'chromium',
+    child: 'z-index:2',
+    cover: 'position:relative;z-index:1',
+    top: 'child',
+  },
+  { browser: 'chromium', child: 'z-index:-1', cover: '', top: 'cover' },
+  { browser: 'webkit', child: '', cover: '', top: 'child' },
+  { browser: 'webkit', child: 'z-index:-1', cover: '', top: 'cover' },
+] as const)(
+  '$browser paints an absolute box that leaves a clip in its CSS order (child "$child", cover "$cover")',
+  async ({ browser, child, cover, top }) => {
+    ({ page } = await headerFixturePage(browser));
+    await page.setContent(`<!doctype html><style>body { margin: 0 }</style>
+      <div style="position:relative;z-index:0;height:100px">
+        <div><div style="height:10px;overflow:hidden">
+          <div id="child" style="position:absolute;left:0;top:0;width:200px;height:60px;background:#f00;${child}"></div>
+        </div></div>
+        <div id="cover" style="width:200px;height:60px;background:#00f;${cover}"></div>
+      </div>`);
+    await verifyHeaderPaint(page, top, `${child} under ${cover}`);
+  },
+);

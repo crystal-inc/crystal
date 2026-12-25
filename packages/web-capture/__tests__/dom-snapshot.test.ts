@@ -74,6 +74,136 @@ describe('captureDomSnapshot', () => {
   });
 });
 
+const red = (style = '', width = 50, height = 50) =>
+  `<div style="width:${width}px;height:${height}px;background:#f00;${style}"></div>`;
+const RED_ABSOLUTE = red('position:absolute;left:0;top:0');
+const RED_FIXED = red('position:fixed;left:0;top:0');
+/** Layouts by what the browser shows of their red box; the page is 800×600. */
+const CLIPPED_LAYOUTS: Record<string, [visible: string, html: string]> = {
+  'a collapsed panel': [
+    'nothing',
+    `<div style="display:flex"><div style="width:0;height:40px;overflow:hidden;flex-shrink:0"><div style="display:flex">${red('flex-shrink:0')}</div></div></div>`,
+  ],
+  'in-flow content of a clipped box': [
+    '30x20',
+    `<div style="width:30px;height:20px;overflow:hidden">${red()}</div>`,
+  ],
+  'an absolute child of a positioned clipped box without height': [
+    'nothing',
+    `<div style="position:relative;height:0;overflow:hidden">${RED_ABSOLUTE}</div>`,
+  ],
+  'a fixed child of a transformed clipped box': [
+    '50x20',
+    `<div style="transform:translate(0,0);height:20px;overflow:hidden">${RED_FIXED}</div>`,
+  ],
+  'an absolute child held outside a clipped box without height': [
+    '50x50',
+    `<div style="position:relative;height:100px"><div style="height:0;overflow:hidden">${RED_ABSOLUTE}</div></div>`,
+  ],
+  'an absolute child held outside two clipped boxes': [
+    '50x50',
+    `<div style="position:relative;height:100px"><div style="height:20px;overflow:hidden"><div style="height:10px;overflow:hidden">${RED_ABSOLUTE}</div></div></div>`,
+  ],
+  'an absolute child whose holder clips too': [
+    '50x30',
+    `<div style="position:relative;height:30px;overflow:hidden"><div style="height:20px;overflow:hidden">${RED_ABSOLUTE}</div></div>`,
+  ],
+  'the content of an absolute box without a size of its own': [
+    '50x50',
+    `<div style="position:relative;height:100px"><div style="height:20px;overflow:hidden"><div style="position:absolute;left:0;top:0;width:0;height:0">${red()}</div></div></div>`,
+  ],
+  'an absolute child that cannot leave the stacking context of a clipped box': [
+    '50x50',
+    `<div style="position:relative;height:100px"><div style="height:20px;overflow:hidden;isolation:isolate">${RED_ABSOLUTE}</div></div>`,
+  ],
+  'a fixed child of a clipped stacking context without height': [
+    '50x50',
+    `<div style="position:relative;z-index:1;height:0;overflow:hidden">${RED_FIXED}</div>`,
+  ],
+  'clipped content beside words for screen readers held outside': [
+    '30x20',
+    `<div style="position:relative;height:100px"><div style="width:30px;height:20px;overflow:hidden;isolation:isolate">${red()}<span style="position:absolute;left:200px;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Next slide</span></div></div>`,
+  ],
+  'a floated child of an inline link': [
+    '50x50',
+    `<a style="overflow:hidden">${red('float:left')}</a>`,
+  ],
+  'an absolute child of an inline link': [
+    '50x50',
+    `<div style="position:relative"><a style="overflow:hidden">${RED_ABSOLUTE}</a></div>`,
+  ],
+  'the content of a table row': [
+    '50x50',
+    `<table cellspacing="0"><tr style="overflow:hidden"><td style="padding:0"><div style="width:20px;height:20px">${red()}</div></td></tr></table>`,
+  ],
+  'content past a body whose overflow is the page’s': [
+    '50x50',
+    `<style>body{height:20px;overflow-x:hidden}</style>${red()}`,
+  ],
+  'content past the open axis of a box without height': [
+    '50x50',
+    `<div style="height:0;overflow-x:clip">${red()}</div>`,
+  ],
+  'content past both axes of a box that clips one': [
+    '30x50',
+    `<div style="width:30px;height:20px;overflow-x:clip">${red()}</div>`,
+  ],
+  'content past both axes of a box that clips one, in a transformed page': [
+    '50x20',
+    `<div style="transform:translate(0,0)"><div style="width:30px;height:20px;overflow-y:clip">${red()}</div></div>`,
+  ],
+  'content past the clipped axis alone': [
+    '30x50',
+    `<div style="width:30px;height:60px;overflow-x:clip">${red()}</div>`,
+  ],
+};
+
+/** The size of the area a page paints red. */
+async function visibleRed(page: Page): Promise<string> {
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes]));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let at = 0; at < data.length; at += 4)
+      if (data[at]! > 200 && data[at + 1]! < 60 && data[at + 2]! < 60) {
+        xs.push((at / 4) % bitmap.width);
+        ys.push(Math.floor(at / 4 / bitmap.width));
+      }
+    if (!xs.length) return 'nothing';
+    const extent = (values: number[]) =>
+      values.reduce((a, b) => Math.max(a, b)) -
+      values.reduce((a, b) => Math.min(a, b)) +
+      1;
+    return `${extent(xs)}x${extent(ys)}`;
+  }, png);
+}
+
+/** The size of the red layer left by the clips of the frames around it. */
+function importedRed(layers: DomLayer[]): string {
+  const layer = layers.find((l) => l.backgroundColor === 'rgb(255, 0, 0)');
+  if (!layer) return 'nothing';
+  let { x: left, y: top } = layer.rect;
+  let right = left + layer.rect.width;
+  let bottom = top + layer.rect.height;
+  for (let at = layer.parent; at >= 0; at = layers[at]!.parent) {
+    const { clipsContent, rect } = layers[at]!;
+    if (!clipsContent) continue;
+    left = Math.max(left, rect.x);
+    top = Math.max(top, rect.y);
+    right = Math.min(right, rect.x + rect.width);
+    bottom = Math.min(bottom, rect.y + rect.height);
+  }
+  return right > left && bottom > top
+    ? `${right - left}x${bottom - top}`
+    : 'nothing';
+}
+
 /** Both engines a capture runs in: the server's Chromium and the native app's WebKit. */
 const ENGINES: [string, (html: string) => Promise<Page>][] = [
   ['chromium', openPage],
@@ -201,6 +331,24 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
       'right',
       'left',
     ]);
+  });
+
+  it('shows as much of a clipped layout as the browser does', async () => {
+    const page = await open('');
+    const browser: Record<string, string> = {};
+    const imported: Record<string, string> = {};
+    const expected: Record<string, string> = {};
+    for (const [name, [visible, html]] of Object.entries(CLIPPED_LAYOUTS)) {
+      await page.setContent(
+        `<!doctype html><style>body{margin:0}</style>${html}`,
+      );
+      expected[name] = visible;
+      browser[name] = await visibleRed(page);
+      const snap = await evaluateClosure(page, captureDomSnapshot, base);
+      imported[name] = importedRed(snap.layers);
+    }
+    expect(browser).toEqual(expected);
+    expect(imported).toEqual(expected);
   });
 
   it('keeps the clip of a box that paints nothing itself', async () => {
