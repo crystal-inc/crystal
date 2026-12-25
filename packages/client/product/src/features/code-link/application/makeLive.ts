@@ -6,12 +6,13 @@
 // stays on the linked page, and design, variant and code agree.
 
 import { retargetContract, type Contract } from '@repo/code-link/contract';
-import type { SyncPlan } from '@repo/code-link/sync';
+import { planDesignToCode, type SyncPlan } from '@repo/code-link/sync';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
-  applyDesignToCode,
+  compareProject,
   followCode,
+  writeEdits,
   type ProjectChanges,
 } from './projectChanges';
 import type { ProjectLink } from './projectLink';
@@ -95,17 +96,14 @@ export async function makeLive(
   };
 
   // the variant → the code, or nothing at all while both changed the same value
-  const written = await applyDesignToCode(doc, link, onVariant, {
-    conflicts: 'refuse',
-  });
-  if (written.plan.conflicts.length)
-    return {
-      plan: written.plan,
-      contract,
-      changes: null,
-      stale: written.stale,
-    };
-  // the linked page follows the code; its contract is the one the project keeps
+  const compared = await compareProject(doc, link, onVariant);
+  const plan = planDesignToCode(onVariant, compared.report, compared.sources);
+  if (plan.conflicts.length)
+    return { plan, contract, changes: null, stale: [] };
+  const stale = await writeEdits(link, compared, plan);
+  // The linked page follows the code, and only then is the contract saved, still
+  // about that page. Stopped before that, the project keeps the contract it had
+  // and the code reads as ahead of the page, which following the code settles.
   const followed = await followCode(doc, link, contract);
-  return { ...followed, plan: written.plan, stale: written.stale };
+  return { ...followed, plan, stale };
 }

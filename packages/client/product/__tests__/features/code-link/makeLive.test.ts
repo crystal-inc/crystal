@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   applyPatch,
   diff,
@@ -130,5 +130,52 @@ describe('variants and Make live', () => {
     );
     expect(outcome.plan.conflicts).toHaveLength(1);
     expect(project.files.get('src/app.js')).toBe(code);
+  });
+
+  it('leaves the project linked to its page when it stops after the code was written', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `code-link-${crypto.randomUUID()}`,
+    });
+    const project = fakeProject();
+    const opened = await analyzeLiveProject({
+      doc,
+      projectId: 'p1',
+      name: 'Pricing',
+      link: project,
+    });
+    const variantId = doc.duplicatePage(opened.pageId, 'Pricing, renamed');
+    const before = fromWorkspace(doc);
+    const card = [...before.nodes.values()].find(
+      (n) =>
+        n.pageId === variantId &&
+        (n.attrs.props as { name?: string } | undefined)?.name === 'Studio',
+    )!;
+    await applyPatch(
+      doc,
+      diff(
+        before,
+        withNode(before, {
+          ...card,
+          attrs: { ...card.attrs, props: { name: 'Solo' } },
+        }),
+      ),
+      { label: 'Rename plan', authority: { kind: 'user' } },
+    );
+    const contract = (await readContract(project))!;
+    const patches = vi
+      .spyOn(doc, 'atomic')
+      .mockRejectedValue(new Error('The file was left.'));
+
+    // the canvas follows only after the code was written
+    await expect(makeLive(doc, project, contract, variantId)).rejects.toThrow(
+      'The file was left.',
+    );
+    patches.mockRestore();
+    expect(project.files.get('src/app.js')).toContain("'Solo'");
+    const saved = (await readContract(project))!;
+    expect(saved.link?.pageId).toBe(opened.pageId);
+    // and what is left to do reads as the code being ahead
+    const { report } = await compareProject(doc, project, saved);
+    expect(report.violations.map((v) => v.verdict)).toEqual(['code-ahead']);
   });
 });

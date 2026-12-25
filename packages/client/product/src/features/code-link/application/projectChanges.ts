@@ -132,6 +132,23 @@ export interface DesignToCodeOutcome extends FollowedCode {
   readonly stale: readonly string[];
 }
 
+/** Writes the plan's edits into the sources they were planned against; answers what a developer changed since. */
+export async function writeEdits(
+  link: ProjectLink,
+  { sources }: ProjectChanges,
+  { edits }: SyncPlan,
+): Promise<readonly string[]> {
+  if (!edits.length) return [];
+  const { stale } = await link.writeSources(
+    [...applyEdits(sources, edits)].map(([path, text]) => ({
+      path,
+      text,
+      expected: sources.get(path) ?? null,
+    })),
+  );
+  return stale;
+}
+
 /** Writes what `report` asks of the code, and agrees on everything both now show. */
 async function writeDesign(
   doc: WorkspaceDoc,
@@ -140,17 +157,8 @@ async function writeDesign(
   changes: ProjectChanges,
   plan: SyncPlan,
 ): Promise<DesignToCodeOutcome> {
-  const written = applyEdits(changes.sources, plan.edits);
-  const { stale } = written.size
-    ? await link.writeSources(
-        [...written].map(([path, text]) => ({
-          path,
-          text,
-          expected: changes.sources.get(path) ?? null,
-        })),
-      )
-    : { stale: [] as string[] };
-  const after = written.size
+  const stale = await writeEdits(link, changes, plan);
+  const after = plan.edits.length
     ? await compareProject(doc, link, contract)
     : changes;
   const next = reagree(contract, after.report, after.sources);
@@ -166,8 +174,7 @@ async function writeDesign(
 /**
  * Design → code: every design change a constant decides is written into that
  * constant; the rest comes back as agent tasks. A conflict is left as it is and
- * holds back only the constant it is about, unless `conflicts` is `refuse`:
- * then one conflict keeps everything from being written.
+ * holds back only the constant it is about.
  *
  * The canvas and the code are compared here, not taken from the comparison on
  * screen: either may have changed since the person read it.
@@ -176,12 +183,9 @@ export async function applyDesignToCode(
   doc: WorkspaceDoc,
   link: ProjectLink,
   contract: Contract,
-  { conflicts = 'leave' }: { conflicts?: 'leave' | 'refuse' } = {},
 ): Promise<DesignToCodeOutcome> {
   const changes = await compareProject(doc, link, contract);
   const plan = planDesignToCode(contract, changes.report, changes.sources);
-  if (conflicts === 'refuse' && plan.conflicts.length)
-    return { plan, contract, changes, stale: [] };
   return writeDesign(doc, link, contract, changes, plan);
 }
 
