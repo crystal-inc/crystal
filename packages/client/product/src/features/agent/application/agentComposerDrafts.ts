@@ -90,7 +90,8 @@ function createComposerDraft(initialText: string, storageKey?: string) {
       target.submittedIds = canvasReferenceState.submittedIds;
       canvasReferenceState.submittedIds = null;
     },
-    restoreFailedPrompt(text: string) {
+    /** Puts `text` ahead of what is typed already, once, and never replaces it. */
+    prependText(text: string) {
       const current = store.getState().text;
       const prefix = text + '\n';
       if (current === text || current.startsWith(prefix)) {
@@ -147,7 +148,7 @@ function createComposerDraft(initialText: string, storageKey?: string) {
             });
             return;
           }
-          this.restoreFailedPrompt(before.text);
+          this.prependText(before.text);
           const present = new Set(current.attachments.map((file) => file.id));
           store.setState({
             attachments: [

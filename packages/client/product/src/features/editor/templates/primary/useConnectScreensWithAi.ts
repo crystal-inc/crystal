@@ -9,7 +9,8 @@ export const CONNECT_SCREENS_PROMPT =
 
 /**
  * The flow list's "Connect screens with AI": a new chat with the prompt
- * waiting in its composer. `undefined` where there is no agent to ask (no
+ * waiting in its composer, ahead of anything typed there and not sent yet.
+ * `undefined` where there is no agent to ask (no
  * work space, no agent service, or no chat can be started).
  */
 export function useConnectScreensWithAi(): (() => void) | undefined {
@@ -20,6 +21,6 @@ export function useConnectScreensWithAi(): (() => void) | undefined {
   if (!workSpace || !service || !workSpace.canCreateChat) return undefined;
   return () => {
     workSpace.newChat();
-    service.drafts.get(documentKey, null).setText(CONNECT_SCREENS_PROMPT);
+    service.drafts.get(documentKey, null).prependText(CONNECT_SCREENS_PROMPT);
   };
 }

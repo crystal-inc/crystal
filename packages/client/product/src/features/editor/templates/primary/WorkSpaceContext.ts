@@ -212,7 +212,7 @@ export function useWorkSpaceValue({
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
     // Only the published recovery can restore a failed canvas prompt.
-    service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
+    service.drafts.get(documentKey, null).prependText(view.draft);
   }, [documentKey, service, view]);
   /** Show `view` in the chat column, opening it. */
   const setView = useCallback(
