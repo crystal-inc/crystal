@@ -20,7 +20,7 @@ export function PropertiesModeSwitch({
   onChange: (mode: PropertiesPanelMode) => void;
 }) {
   return (
-    <div className='px-3 pt-3 pb-1'>
+    <div className='shrink-0 px-4 pt-3'>
       <SegmentedControl<PropertiesPanelMode>
         ariaLabel='Properties mode'
         value={mode}

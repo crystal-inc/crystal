@@ -170,13 +170,13 @@ const playerRole = () =>
   screen.queryByRole('toolbar', { name: 'Prototype player' });
 
 describe('the Play button', () => {
-  it('is a labelled action apart from the Live switch', () => {
+  it('is a labelled action apart from the tools', () => {
     renderEditor();
     const play = screen.getByRole('button', { name: 'Play prototype' });
     expect(play.textContent).toBe('Play');
-    const live = screen.getByRole('switch', { name: 'Live mode' });
+    const lastTool = screen.getByRole('button', { name: 'Comment' });
     // Not one control of the tools bar: each sits in its own bar.
-    expect(live.parentElement?.contains(play)).toBe(false);
+    expect(lastTool.parentElement?.contains(play)).toBe(false);
   });
 
   it('plays the flow the selection sits on', async () => {

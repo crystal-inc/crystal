@@ -10,6 +10,8 @@ import { useHasSelectedNodes } from '@/features/editor/core/hooks/useSelection';
 
 interface LayersProviderProps {
   children: ReactNode;
+  /** The rename shortcut picked a row: whatever hides the rows shows them. */
+  onRenameStart?: () => void;
 }
 
 /** Provides layer collapse state + page inline-rename state + layer inline-rename
@@ -18,7 +20,10 @@ interface LayersProviderProps {
  *  Layer rename state mirrors the same shape so F2 / double-click can drive an
  *  inline rename input. `lastInteractedRowId` is UX state (which row was clicked
  *  last). It belongs here, not in the domain-only selection store. */
-export function LayersProvider({ children }: LayersProviderProps) {
+export function LayersProvider({
+  children,
+  onRenameStart,
+}: LayersProviderProps) {
   const { collapsedKeys, setCollapsedKeys, toggleCollapse } =
     useLayerCollapse();
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
@@ -39,7 +44,10 @@ export function LayersProvider({ children }: LayersProviderProps) {
     ? lastInteractedRowId
     : null;
 
-  useRenameShortcut(setRenamingNodeId, effectiveLastInteractedRowId);
+  useRenameShortcut((id) => {
+    onRenameStart?.();
+    setRenamingNodeId(id);
+  }, effectiveLastInteractedRowId);
 
   const actions = useMemo<LayersContextValue['actions']>(
     () => ({

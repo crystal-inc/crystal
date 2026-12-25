@@ -5,8 +5,8 @@ use crate::delta::generated_layout_v2::{
     INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT, INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
     INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, INSTANCE_OVERRIDE_CORE_FLAG_X,
     INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
-    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_POINTS, SECTION_BIT_STROKES,
-    SECTION_BIT_TEXT,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
+    SECTION_BIT_STROKES, SECTION_BIT_TEXT,
 };
 use crate::scene::resource_accounting::{PayloadMeasureCursor, PayloadMeasureStep};
 use crate::scene::shape::{Kind, Shape};
@@ -49,6 +49,7 @@ pub(crate) struct EffectiveOccurrenceResources {
     strokes: ResourceFieldLocator,
     effects: ResourceFieldLocator,
     points: ResourceFieldLocator,
+    path: ResourceFieldLocator,
     pub(crate) clips: bool,
     text: ResourceFieldLocator,
     local: crate::scene::modifiers::EffectiveLocal,
@@ -63,6 +64,7 @@ impl EffectiveOccurrenceResources {
             strokes: source,
             effects: source,
             points: source,
+            path: source,
             clips: shape.clip_content,
             text: source,
             local: crate::scene::modifiers::EffectiveLocal::from_shape(shape),
@@ -150,6 +152,17 @@ impl EffectiveOccurrenceResources {
             effects,
             points,
         })
+    }
+
+    /// The occurrence's authored contour: its override's path, else the source's.
+    pub(crate) fn path<'a>(
+        &self,
+        pool: &'a dyn ShapeSource,
+    ) -> Option<&'a crate::scene::paint_data::PathData> {
+        match self.path {
+            ResourceFieldLocator::Shape(id) => pool.get(id)?.path.as_ref(),
+            locator => Self::record(pool, locator)?.path.as_ref(),
+        }
     }
 
     pub(crate) fn text<'a>(
@@ -822,6 +835,9 @@ fn apply_resource_layer(
             }
             if record.section_mask & SECTION_BIT_POINTS != 0 {
                 resources.points = locator;
+            }
+            if record.section_mask & SECTION_BIT_PATH != 0 {
+                resources.path = locator;
             }
             if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_WIDTH != 0 {
                 resources.local.w = record.width;

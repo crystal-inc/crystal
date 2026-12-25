@@ -1,6 +1,7 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { Pause } from '@repo/ui-kit/icons';
-import { useAgentCanvasRuns } from '../hooks/useAgentCanvasRuns';
+import { hasSessionRun, useAgentCanvasRuns } from '../hooks/useAgentCanvasRuns';
+import { AgentWorkMark } from './AgentWorkMark';
 
 /** Shown for a task whose last turn was stopped and waits to be resumed. */
 export const AGENT_TASK_PAUSED_LABEL = 'Paused';
@@ -17,21 +18,13 @@ export function TaskAgentWorkIndicator({
   paused?: boolean;
 }) {
   const runs = useAgentCanvasRuns(document);
-  if (running || runs.some((run) => run.taskSessionId === sessionId))
+  if (running || hasSessionRun(runs, sessionId))
     return (
-      <svg
-        width={14}
-        height={14}
-        viewBox='0 0 16 16'
-        stroke='currentColor'
-        strokeLinecap='round'
+      <AgentWorkMark
         data-ai-flow-task-status
         data-ai-flow-task-loading
-        aria-hidden='true'
-        className='ml-auto shrink-0 motion-safe:animate-spin'
-      >
-        <path d='M8 2v2 M14 8h-2 M12.24 12.24l-1.41-1.41 M8 14v-2 M3.76 12.24l1.41-1.41 M2 8h2 M3.76 3.76l1.41 1.41' />
-      </svg>
+        className='ml-auto'
+      />
     );
   if (!paused) return null;
   return (

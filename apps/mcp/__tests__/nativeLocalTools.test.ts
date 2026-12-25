@@ -30,6 +30,13 @@ test.each(['Free', 'Pro'])(
       );
       const client = await fixture.client('local-first');
       const second = await fixture.client('local-second');
+      assert.deepEqual(client.getServerVersion()?.icons, [
+        {
+          src: 'https://crystal.design/icon.svg',
+          mimeType: 'image/svg+xml',
+          sizes: ['any'],
+        },
+      ]);
       assert.equal(
         client.getInstructions(),
         'Shared catalog at isolated editor boundary',

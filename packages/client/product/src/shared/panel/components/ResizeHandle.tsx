@@ -61,9 +61,12 @@ const HOVER_LINE_CLASS: Record<PanelAxis, string> = {
   y: 'top-1/2 w-1/3 min-w-16 max-w-64 -translate-x-1/2 -translate-y-1/2',
 };
 
+/** Dark grey, not the text's near-black: it says where to grab without drawing an edge. */
+const HOVER_LINE_COLOR = 'var(--foreground-subtle)';
+
 const HOVER_LINE_GRADIENT: Record<PanelAxis, string> = {
-  x: 'linear-gradient(to bottom, transparent 0%, var(--foreground) 35%, var(--foreground) 65%, transparent 100%)',
-  y: 'linear-gradient(to right, transparent 0%, var(--foreground) 35%, var(--foreground) 65%, transparent 100%)',
+  x: `linear-gradient(to bottom, transparent 0%, ${HOVER_LINE_COLOR} 35%, ${HOVER_LINE_COLOR} 65%, transparent 100%)`,
+  y: `linear-gradient(to right, transparent 0%, ${HOVER_LINE_COLOR} 35%, ${HOVER_LINE_COLOR} 65%, transparent 100%)`,
 };
 
 /** Stronger than the optional half-pixel separator drawn at rest. */
@@ -72,8 +75,7 @@ const HOVER_LINE_THICKNESS = '1px';
 /**
  * Radius of the moving spotlight over a rounded surface's outline.
  *
- * A 56px circle reveals at most 112px of a straight edge, substantially
- * shorter than the old one-third rule. At a corner the same circle catches the
+ * A 56px circle reveals at most 112px of a straight edge. At a corner the same circle catches the
  * adjacent edge, so the highlight bends through the card's actual radius
  * instead of ending as a detached vertical or horizontal stroke.
  */
@@ -135,7 +137,7 @@ interface PanelResizeHandleProps {
  * Drag handle on the panel's inner edge: the right edge when the panel sits on
  * the left, the bottom edge when it sits on top, and so on. It is visually
  * absent at rest. An invisible target straddles the boundary and reveals a
- * thin foreground line, fading to transparent at both ends, when the pointer
+ * thin dark grey line, fading to transparent at both ends, when the pointer
  * comes near. The optional static hairline continues to describe a real
  * division between regions independently of that hover affordance.
  */
@@ -170,7 +172,7 @@ export function PanelResizeHandle({
     axis === 'x' ? { width: LINE_THICKNESS } : { height: LINE_THICKNESS };
   const outlineMask = `radial-gradient(circle ${ROUNDED_OUTLINE_REACH}px at ${ROUNDED_OUTLINE_MASK_CENTER[state.side]}, #000 0%, #000 35%, transparent 100%)`;
   const outlineStyle: CSSProperties = {
-    border: `${HOVER_LINE_THICKNESS} solid var(--foreground)`,
+    border: `${HOVER_LINE_THICKNESS} solid ${HOVER_LINE_COLOR}`,
     borderRadius: surfaceRadius,
     boxSizing: 'border-box',
     maskImage: outlineMask,

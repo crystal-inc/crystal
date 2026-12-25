@@ -5,6 +5,7 @@ import {
   type KeyCombo,
 } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
+import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { playPrototype } from '../prototype/prototypePlayback';
 import { useToolStore } from '../stores/tools';
 
@@ -22,19 +23,27 @@ export const PLAY_PROTOTYPE_SHORTCUT: KeyCombo = {
 /** How the shortcut reads in a tooltip. */
 export const PLAY_PROTOTYPE_SHORTCUT_KEYS = ['ctrl', '↵'];
 
-/** Registers ⌘↵ / Ctrl+Enter → Play while the editor is not already playing. */
+/**
+ * Registers ⌘↵ / Ctrl+Enter → Play while the editor is not already playing.
+ * A browser tab covers the canvas and holds its commands: nothing plays there.
+ */
 export function usePrototypePlayShortcut(): void {
+  const space = useEditorSpace()?.space;
   useKeyDown(
-    useCallback((event: KeyboardEvent) => {
-      if (
-        event.repeat ||
-        isInputOwnedEvent(event) ||
-        !matchesShortcut(event, PLAY_PROTOTYPE_SHORTCUT) ||
-        useToolStore.getState().presenting
-      )
-        return;
-      event.preventDefault();
-      playPrototype();
-    }, []),
+    useCallback(
+      (event: KeyboardEvent) => {
+        if (
+          event.repeat ||
+          isInputOwnedEvent(event) ||
+          !matchesShortcut(event, PLAY_PROTOTYPE_SHORTCUT) ||
+          useToolStore.getState().presenting ||
+          space?.getFocusedCanvasSession() === null
+        )
+          return;
+        event.preventDefault();
+        playPrototype();
+      },
+      [space],
+    ),
   );
 }

@@ -4,7 +4,7 @@ import type { WorkspaceSceneContext } from '@/features/editor/core/workspace/wor
 import { useWorkspaceCommand } from './useWorkspaceOperation';
 
 /**
- * Run panel edits (behavior, prototype) through the panel's captured
+ * Run panel edits through the panel's captured
  * workspace command and keep the last failure for the panel to show: a refused
  * write is never silent.
  * A later success clears it.

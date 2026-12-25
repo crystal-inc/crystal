@@ -41,7 +41,6 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { Editor } from '@/features/editor/ui/editor';
-import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import { resolveInstanceTree, componentLayerId } from '@repo/engine/scene';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
@@ -225,9 +224,7 @@ function ReadyDocumentEditor({
           <Editor.Provider>
             <p>Ready {doc.id}</p>
             {children}
-            <PageTabWorkSurfaceBridge canvasColor='#242424'>
-              <TopBarPages />
-            </PageTabWorkSurfaceBridge>
+            <TopBarPages />
             <EditorCanvases main={<Editor.Canvas />} />
           </Editor.Provider>
         </WorkspaceSurfaceProvider>

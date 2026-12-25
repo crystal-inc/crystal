@@ -4,10 +4,11 @@ import {
   type JSX,
   type Ref,
 } from 'react';
+import { FIELD_SURFACE_CLASS } from '../inputs/fieldSurface';
 import { cn } from '../utils/cn';
+import { ACTIVE_SURFACE_CLASS } from './activeSurface';
 
-type ButtonVariant =
-  'default' | 'primary' | 'destructive' | 'ghost' | 'menuGhost';
+type ButtonVariant = 'default' | 'primary' | 'destructive' | 'ghost';
 
 interface ButtonProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -23,15 +24,14 @@ interface ButtonProps extends Omit<
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  // Black, not brand blue: the filled call to action reads as the same near-black
-  // the canvas uses for its own foreground. `--primary` stays blue, so the
-  // selected-tool pill, ColorSwatch, focus rings and selection are untouched.
-  primary: 'bg-foreground text-primary-foreground hover:bg-foreground/90',
+  // Black, not brand blue: the call to action is the raised black surface of
+  // what is in effect (the tool in hand). `--primary` stays blue, so
+  // ColorSwatch, focus rings and selection are untouched.
+  primary: `${ACTIVE_SURFACE_CLASS} hover:opacity-90`,
   // Same weight, different promise: reserved for actions that destroy.
   destructive: 'bg-red-500 text-white hover:bg-red-600',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
-  menuGhost: 'text-app-menu hover:bg-surface-hover hover:text-foreground',
-  default: 'bg-[var(--panel-input-bg)] text-foreground hover:bg-surface-hover',
+  default: `text-foreground hover:bg-surface-hover ${FIELD_SURFACE_CLASS}`,
 };
 
 /**

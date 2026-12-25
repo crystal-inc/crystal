@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import {
-  createBehaviorEntry,
-  validateBehaviorEntry,
-} from '../../src/nodes/behavior';
+import { validateBehaviorEntry } from '../../src/nodes/behavior';
 import { cloneNode } from '../../src/nodes/clone';
 import { createNode } from '../../src/nodes/factory';
 import { prepareDuplicateForest } from '../../src/operations/duplicateNodes';
@@ -100,17 +97,17 @@ describe('declared behavior node references', () => {
         .toBeNull();
   });
 
-  it('deep-copies declared refs in creation and both clone modes', () => {
+  it('deep-copies declared refs in both clone modes', () => {
     const nodeRefs = { owner: 'original' };
-    const init = { kind: 'load' as const, nodeRefs };
-    const created = createBehaviorEntry(init);
-    expect(created.nodeRefs).toEqual(nodeRefs);
-    expect(created.nodeRefs).not.toBe(nodeRefs);
-    const source = createNode('rect', { behavior: { entries: [created] } });
+    const source = createNode('rect', {
+      behavior: { entries: [{ ...entry, nodeRefs }] },
+    });
     for (const mode of ['independent', 'variant'] as const) {
       const copy = cloneNode(source, mode).components.behavior!.entries[0]!;
       expect(copy.nodeRefs).toEqual(nodeRefs);
-      expect(copy.nodeRefs).not.toBe(created.nodeRefs);
+      expect(copy.nodeRefs).not.toBe(
+        source.components.behavior!.entries[0]!.nodeRefs,
+      );
     }
   });
 

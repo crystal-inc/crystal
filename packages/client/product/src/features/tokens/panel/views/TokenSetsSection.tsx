@@ -41,7 +41,6 @@ export function TokenSetsSection({
       <Section
         label='Token sets'
         bodyClassName='px-1 pb-3 flex flex-col gap-0.5'
-        showSeparator={false}
         action={
           <SectionAddButton label='Add token set' onClick={createSet.begin} />
         }

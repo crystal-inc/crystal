@@ -3,7 +3,7 @@ import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CanvasToaster, Toaster } from '../../src/feedback/Toaster';
 import { notify, clearAllToasts } from '../../src/feedback/notify';
-import { RotateCw } from '../../src/icons';
+import { RotateCw, Star } from '../../src/icons';
 
 afterEach(() => {
   clearAllToasts();
@@ -30,7 +30,7 @@ describe('<Toaster> + notify()', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Try again' }).className,
-    ).toContain('bg-foreground');
+    ).toContain('--app-active-bg');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
       expect(screen.queryByText('Could not save your changes.')).toBeNull(),
@@ -205,5 +205,48 @@ describe('<Toaster> + notify()', () => {
     expect(button.textContent).toBe('');
     await user.click(button);
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('shows an action icon beside its text when asked to', async () => {
+    render(<Toaster />);
+    act(() => {
+      notify('Enjoying it?', {
+        durationMs: 0,
+        button: {
+          text: 'Star on GitHub',
+          icon: Star,
+          iconWithText: true,
+          variant: 'highlight',
+          action: () => undefined,
+        },
+      });
+    });
+    const button = await screen.findByRole('button', {
+      name: 'Star on GitHub',
+    });
+    expect(button.textContent).toBe('Star on GitHub');
+    expect(button.querySelector('svg')).not.toBeNull();
+  });
+
+  it('closes through its text button when given one, and shows a title over the message', async () => {
+    const user = userEvent.setup();
+    render(<Toaster />);
+    act(() => {
+      notify('Restart to start using it.', {
+        durationMs: 0,
+        title: 'Update ready',
+        dismissible: true,
+        dismissText: 'Later',
+        button: { text: 'Restart now', action: () => false },
+      });
+    });
+    expect(await screen.findByText('Update ready')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Dismiss notification' }),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Restart to start using it.')).toBeNull(),
+    );
   });
 });

@@ -321,10 +321,7 @@ pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     // vertices are untouched (simplification is a draw-time filter only).
     populate_effective_areas(&mut sub_paths);
 
-    Ok(PathData {
-        fill_rule,
-        sub_paths,
-    })
+    Ok(PathData::new(fill_rule, sub_paths))
 }
 
 /// RADIAL (8 B): pointCount u16 + flags u8 + pad u8 + innerRatio f32.

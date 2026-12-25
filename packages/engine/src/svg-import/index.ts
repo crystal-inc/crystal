@@ -7,6 +7,7 @@ export { convertPathD, pathDataError } from './convertPath';
 /** viewBox space → element space, as an `<svg>` maps its content (`preserveAspectRatio`). */
 export {
   computeViewBoxTransform,
+  viewBoxAffine,
   parsePreserveAspectRatio,
   parseViewBox,
   type PreserveAspectRatio,

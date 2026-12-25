@@ -72,7 +72,7 @@ function SelectionContext({
       ? `in ${prototype.ownScreen.name}`
       : null;
   return (
-    <div className='flex min-w-0 items-baseline gap-2 px-3 pt-2 pb-1'>
+    <div className='flex min-w-0 items-baseline gap-2 px-4'>
       <OverflowFadeText className='min-w-0 text-label font-medium text-foreground'>
         {name}
       </OverflowFadeText>

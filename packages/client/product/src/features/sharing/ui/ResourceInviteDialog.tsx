@@ -3,6 +3,12 @@ import { useState, type MutableRefObject } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { AccessLevel, ContentResourceRef } from '@repo/api-contracts';
+import { ACCESS_LEVEL_OPTIONS } from '@/shared/components/form/accessLevelOptions';
+import {
+  FORM_FIELD_CLASS,
+  FormField,
+  SelectField,
+} from '@/shared/components/form/fields';
 import { useSharingActions } from '../mutations/useSharingActions';
 export function ResourceInviteDialog({
   resource,
@@ -48,8 +54,7 @@ export function ResourceInviteDialog({
           shares only this {resource.kind === 'workspace' ? 'file' : 'project'};
           it does not add them to the team.
         </p>
-        <label className='flex flex-col gap-1 text-label'>
-          Email address
+        <FormField label='Email address'>
           <input
             autoFocus
             required
@@ -61,23 +66,16 @@ export function ResourceInviteDialog({
               setEmail(event.target.value);
               actions.reset();
             }}
-            className='h-9 rounded-lg bg-app-control px-3'
+            className={FORM_FIELD_CLASS}
           />
-        </label>
-        <label className='flex flex-col gap-1 text-label'>
-          Access
-          <select
-            value={level}
-            disabled={actions.isPending}
-            onChange={(event) =>
-              setLevel(event.target.value === 'edit' ? 'edit' : 'view')
-            }
-            className='h-9 rounded-lg bg-app-control px-3'
-          >
-            <option value='view'>Can view</option>
-            <option value='edit'>Can edit</option>
-          </select>
-        </label>
+        </FormField>
+        <SelectField
+          label='Access'
+          value={level}
+          options={ACCESS_LEVEL_OPTIONS}
+          disabled={actions.isPending}
+          onChange={setLevel}
+        />
         {actions.error ? (
           <p role='alert' className='text-label'>
             {actions.error}

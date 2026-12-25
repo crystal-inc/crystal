@@ -1,6 +1,10 @@
 import { expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
-import { canvasReference, splitCanvasReferences } from '../canvasReference';
+import {
+  canvasReference,
+  referenceMatches,
+  splitCanvasReferences,
+} from '../canvasReference';
 
 const identifier = fc
   .array(fc.constantFrom(...Array.from('abcXYZ012,?&%+ /()[]ż😀')), {
@@ -26,3 +30,34 @@ it.prop({
     ]);
   },
 );
+
+/** The regular expression the scanner replaced: the reading it must keep. */
+const REFERENCE = /\[((?:\\[\\[\]]|[^\\[\]\n])+)\]\(crystal-node:([^\s()]+)\)/g;
+
+it.prop({
+  text: fc
+    .array(
+      fc.constantFrom(
+        '[',
+        ']',
+        '\\',
+        '(',
+        ')',
+        '\n',
+        ' ',
+        'a',
+        '](crystal-node:',
+      ),
+      { maxLength: 60 },
+    )
+    .map((parts) => parts.join('')),
+})('finds exactly the references the regular expression found', ({ text }) => {
+  expect([...referenceMatches(text)]).toEqual(
+    [...text.matchAll(REFERENCE)].map((match) => ({
+      index: match.index,
+      end: match.index + match[0].length,
+      label: match[1],
+      encodedReference: match[2],
+    })),
+  );
+});

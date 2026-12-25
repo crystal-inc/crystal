@@ -206,6 +206,13 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     the scroll back before it answers. Unclipping may discard a native ancestor's
     scroll offset: isolation reports the resulting movement, both hosts rebase
     only their pixel source, and restoration also restores ancestor offsets.
+    A held (paused) animation of a transform the isolation neutralizes would
+    keep its element on a compositor layer whose raster remembers the subpixel
+    phase of what the layer showed before, so two grabs of one pose could
+    differ; isolation takes that animation's transform keyframes off (its time
+    and play state stay) and restoration puts them back. A CSS animation keeps
+    the keyframes it had then: a later change of its `@keyframes` rule or of a
+    variable in them no longer reaches it.
   - `createVisualRegionSession()` optionally opens one scoped raster transaction.
     Extraction opens it lazily, captures sequentially and disposes in `finally`
     before measuring another page state. Between grabs only one region stays

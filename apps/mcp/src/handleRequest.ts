@@ -12,19 +12,14 @@ import {
   MCP_HOST_MAX_BODY_BYTES,
   McpToolError,
 } from '@repo/api-contracts/mcp-host/relay';
+import {
+  matchesMcpSetupClientName,
+  type McpSetupClient,
+  type ObservedMcpClient,
+} from '@repo/api-contracts/mcp-host/client-setup';
 import type { ToolCatalog } from './localConfiguration.js';
 
 const MAX_SESSIONS = 64;
-
-/** The request names this relay's own loopback address, by IP or as `localhost`. */
-export function sameLoopbackHost(
-  host: string | undefined,
-  origin: string,
-): boolean {
-  if (!host || !origin) return false;
-  const { port } = new URL(origin);
-  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
-}
 
 /**
  * A session with no request in flight and no open event stream is detached:
@@ -48,12 +43,11 @@ type Session = {
 export function createMcpRequestHandler(
   runtime: DesignMcpRuntime,
   options: {
-    readonly origin: () => string;
     readonly credential: () => string | undefined;
     readonly allowUnauthenticated?: boolean;
     /**
-     * A request without credentials is admitted (loopback host and no browser origin still
-     * apply); one that presents a bearer must present the right one.
+     * A request without credentials is admitted (no browser origin still applies); one that
+     * presents a bearer must present the right one.
      */
     readonly allowAnonymous?: boolean;
     /**
@@ -91,6 +85,8 @@ export function createMcpRequestHandler(
   const allowUnauthenticated = options.allowUnauthenticated === true;
   const scope = createCacheScope();
   const sessions = scope.map<string, Session>();
+  // This relay remembers up to 64 direct clients until it shuts down.
+  const observed = scope.boundedMap<string, ObservedMcpClient>(MAX_SESSIONS);
   let opening = 0;
   async function closeSession(id: string, session: Session) {
     if (sessions.get(id) !== session) return;
@@ -132,13 +128,8 @@ export function createMcpRequestHandler(
       response.writeHead(503).end('MCP is shutting down.');
       return;
     }
-    // Agents on this Mac connect by address alone, as to any local design tool. A web page must
-    // never drive Crystal: a browser always names the page's origin, and a rebinding page cannot
-    // make its request name this loopback host.
-    if (!sameLoopbackHost(request.headers.host, options.origin())) {
-      response.writeHead(421).end();
-      return;
-    }
+    // A web page must never drive Crystal: a browser always names the page's origin. Which Host
+    // a request may name is the listener's rule (`localServer.ts` admits only its loopback).
     if (request.headers.origin !== undefined) {
       response.writeHead(403).end('Browsers cannot connect to Crystal MCP.');
       return;
@@ -263,12 +254,30 @@ export function createMcpRequestHandler(
     try {
       await server.connect(transport);
       await transport.handleRequest(request, response, parsedBody);
+      if (anonymous && transport.sessionId && !scope.disposed) {
+        const info = server.getClientVersion();
+        const name = info?.name.trim().slice(0, 128);
+        if (name) {
+          const title = info?.title?.trim().slice(0, 128);
+          const description = info?.description?.trim().slice(0, 512);
+          observed.set(name.toLowerCase(), {
+            name,
+            ...(title ? { title } : {}),
+            ...(description ? { description } : {}),
+          });
+        }
+      }
     } finally {
       opening--;
       if (!transport.sessionId || scope.disposed) await server.close();
     }
   };
   return Object.assign(handle, {
+    observedClients: () => [...observed.values()],
+    forgetObservedClient(client: McpSetupClient) {
+      for (const [key, { name }] of observed)
+        if (matchesMcpSetupClientName(client, name)) observed.delete(key);
+    },
     /** Tell every open session the tools may have changed; a session gone meanwhile is skipped. */
     toolsChanged() {
       for (const session of sessions.values())

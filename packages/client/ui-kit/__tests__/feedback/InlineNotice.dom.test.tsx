@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { InlineNotice } from '../../src/feedback/InlineNotice';
 
 afterEach(cleanup);
@@ -75,4 +75,22 @@ it('runs a polite notice’s recovery action and a standalone actionable notice'
   await user.click(notice);
   expect(opened).toBe(true);
   expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('shows a disabled action as disabled and does not run it', async () => {
+  const user = userEvent.setup();
+  const onClick = vi.fn();
+  render(
+    <InlineNotice
+      severity='warning'
+      action={{ label: 'Reconnecting…', onClick, disabled: true }}
+    >
+      You’ve been signed out
+    </InlineNotice>,
+  );
+  const action = screen.getByRole('button', { name: 'Reconnecting…' });
+  expect(action.getAttribute('aria-disabled')).toBe('true');
+  expect((action as HTMLButtonElement).disabled).toBe(true);
+  await user.click(action);
+  expect(onClick).not.toHaveBeenCalled();
 });

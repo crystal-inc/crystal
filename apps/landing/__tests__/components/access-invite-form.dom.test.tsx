@@ -95,7 +95,11 @@ describe('AccessInviteForm', () => {
       '/api/access-invites/redeem',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ token, email: 'other@example.com' }),
+        body: JSON.stringify({
+          token,
+          email: 'other@example.com',
+          locale: 'en',
+        }),
       }),
     );
   });

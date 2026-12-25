@@ -82,17 +82,12 @@
   --color-app-inverted: var(--app-inverted-bg);
   --color-app-inverted-foreground: var(--app-inverted-foreground);
   --color-app-ink: var(--app-ink);
-  --color-app-option-label: var(--app-ink);
-  --color-app-option-selected-label: var(--app-ink);
   --color-app-label-muted: var(--app-label-muted);
   --color-app-label-faint: var(--app-label-faint);
 
   /* The purple a component wears: the same as the canvas's component outline
      and label (`COMPONENT_SELECTION_COLOR` in @repo/renderer). */
   --color-component: #9747ff;
-
-  --color-shadow-glow: var(--shadow-glow);
-  --shadow-shadow-elevated: var(--shadow-elevated);
 
   /* Typography (UI chrome). The Apple platform stack leads so native and
      macOS-browser chrome matches the OS; the rest of the chain keeps the web
@@ -109,7 +104,8 @@
      labels stay equal by using the token, NEVER a bespoke pixel value.
        property-label (9) inspector field labels
        caption       (11) secondary / meta
-       label         (12) controls + body (default)
+       label         (12) controls (default)
+       body          (13) running text: the chat
        section-label (12) section headers
        menu-item     (14) navigation rows
        title         (14) titles / buttons / emphasis
@@ -120,66 +116,160 @@
   --text-property-label: 9px;
   --text-caption: 11px;
   --text-label: 12px;
+  --text-body: 13px;
   --text-section-label: 12px;
   --text-menu-item: 14px;
   --text-title: 14px;
   --text-display: 24px;
-  --text-display-lg: 64px;
 
-  /* Controls share a base size. Properties uses the compact text size for
-     choices; numeric fields and paint readouts retain the base size. */
+  /* Every control shares one text size and one height; the properties panel
+     packs its fields closer (`[data-properties-panel]` below). */
   --text-control: 12px;
-  --text-property-compact: 11px;
   --spacing-control: 28px;
 
-  /* Properties-panel right gutter: the reserved column for a row's auxiliary
-     buttons (a constraints toggle, remove, add, run…). This is the MIN width:
-     one `size-5` icon slot, reserved whether a button is there or not. A second
-     button grows the gutter one more slot (Field's flex content shrinks to
-     match), so one-button rows all line up and two-button rows all line up. */
+  /* One icon-button slot: a section header's action, and the column beside a
+     row for its auxiliary buttons (a toggle, remove, add…). The two share the
+     width, so they line up down the panel. A second button takes a second
+     slot, and the row's content gives up exactly that. */
   --panel-gutter: 20px;
 }
 
-/* Textual choices use the compact size; other fields retain text-control. */
-[data-properties-panel]
-  :is([role='combobox'], button[aria-haspopup='listbox'], select) {
-  font-size: var(--text-property-compact);
+/* A side card (`FloatingContainer tone='panel'`): the toolbar's surface. */
+[data-tone='panel'] {
+  --panel-bg: var(--floating-bg);
+  --panel-separator: var(--app-hairline);
 }
 
-/* An icon occupies the leading edge; its selected value sits at the trailing edge. */
-[data-properties-panel] [data-has-leading-icon] > [data-select-value] {
-  margin-left: auto;
-  text-align: right;
-}
-
-/* Coordinate fields shrink to their value, with equal padding on both sides.
-   Older WebKit keeps a compact fallback width instead of its wide default input. */
-.coordinate-input {
-  width: 56px;
-}
-
-@supports (field-sizing: content) {
-  .coordinate-input {
-    width: fit-content;
-  }
-
-  .coordinate-input > div.relative {
-    flex: none;
-    min-width: 0;
-  }
-
-  .coordinate-input input {
-    flex: none;
-    width: auto;
-    min-width: 1ch;
-    field-sizing: content;
-  }
+/* The inspector's grid: 24px fields, 8px between them both ways. */
+[data-properties-panel] {
+  --spacing-control: 24px;
+  --panel-gutter: 24px;
 }
 
 @layer base {
   /* Browser-provided focus outlines use the same neutral ink as our controls. */
   :focus-visible {
     outline-color: var(--foreground);
+  }
+
+  /* Whatever can be pressed shows the hand; what cannot be right now, and a control with a
+     cursor of its own (a drag handle), does not. */
+  :is(
+    button,
+    summary,
+    a[href],
+    input:is([type='checkbox'], [type='radio']),
+    [role='button'],
+    [role='link'],
+    [role='tab'],
+    [role='switch'],
+    [role='option'],
+    [role^='menuitem']
+  ):not(:disabled, [aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  /* The browser's own checkbox and radio button, drawn as `Toggle` is. */
+  input:is([type='checkbox'], [type='radio']) {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-content: center;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    appearance: none;
+    background: var(--app-field-bg);
+    border-radius: 4px;
+    box-shadow: var(--app-control-shadow);
+  }
+  input[type='radio'] {
+    border-radius: 999px;
+  }
+  input:is([type='checkbox'], [type='radio']):checked {
+    background: var(--app-check-bg);
+  }
+  input:is([type='checkbox'], [type='radio']):checked::before {
+    content: '';
+    background: var(--app-check-mark);
+  }
+  input[type='checkbox']:checked::before {
+    width: 10px;
+    height: 10px;
+    clip-path: polygon(14% 47%, 4% 57%, 38% 90%, 96% 24%, 85% 14%, 37% 68%);
+  }
+  input[type='radio']:checked::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+  }
+  input:is([type='checkbox'], [type='radio']):disabled {
+    opacity: 0.4;
+  }
+
+  /* A number is typed or dragged; the browser's own arrows have no room in a field. */
+  input[type='number'] {
+    appearance: textfield;
+  }
+  input[type='number']::-webkit-inner-spin-button {
+    appearance: none;
+  }
+
+  /* `RangeSlider`: the knob is raised as a segmented control's thumb is. */
+  .range-slider {
+    height: 16px;
+    appearance: none;
+    background: transparent;
+    outline: none;
+  }
+  .range-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    background:
+      linear-gradient(var(--foreground), var(--foreground)) no-repeat 0 /
+        var(--range-filled) 100%,
+      var(--panel-well-bg);
+    border-radius: 999px;
+    box-shadow: var(--app-track-shadow);
+  }
+  .range-slider::-webkit-slider-thumb {
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
+    appearance: none;
+    background: var(--panel-raised-bg);
+    border-radius: 999px;
+    box-shadow: var(--app-control-shadow);
+  }
+  .range-slider:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--foreground);
+    outline-offset: 1px;
+  }
+  /* The same slider in Firefox. An engine drops a whole rule for a selector it
+     does not know, so the two cannot share one. */
+  .range-slider::-moz-range-track {
+    height: 4px;
+    background: var(--panel-well-bg);
+    border-radius: 999px;
+    box-shadow: var(--app-track-shadow);
+  }
+  .range-slider::-moz-range-progress {
+    height: 4px;
+    background: var(--foreground);
+    border-radius: 999px;
+  }
+  .range-slider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border: 0;
+    background: var(--panel-raised-bg);
+    border-radius: 999px;
+    box-shadow: var(--app-control-shadow);
+  }
+  .range-slider:focus-visible::-moz-range-thumb {
+    outline: 2px solid var(--foreground);
+    outline-offset: 1px;
+  }
+  .range-slider:disabled {
+    opacity: 0.4;
   }
 
   body {
@@ -416,10 +506,19 @@
   --success: #15803d;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #d97706;
+  /* Full access, the same in both themes (owner decision 2026-12-12) */
+  --agent-full-access: #fbbf24;
+  /* Highlight (a warm, filled invitation such as the GitHub star) */
+  --highlight: #fde68a;
+  --highlight-hover: #fcd34d;
+  --highlight-foreground: #0a0a0d;
+  --highlight-glow: rgb(202 138 4 / 0.3);
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
-  --selection: #0d99ff;
+  /* The brand's cobalt: what is selected on the canvas, its labels and handles,
+     and the frame of an agent at work. */
+  --selection: #1336c4;
 
   /* Prototype connections (noodles, flow flags, the connect handle): the
      foreground's own contrast — black on the light canvas — so they never
@@ -431,16 +530,8 @@
   --white: #ffffff;
 
   /* Shadows */
-  --shadow-glow: rgba(99, 165, 255, 0.1);
-  --shadow-elevated:
-    0 8px 32px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(99, 165, 255, 0.08);
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
-  --app-work-surface-shadow-tight: rgba(0, 0, 0, 0.05);
-  --app-work-surface-shadow-ambient: rgba(0, 0, 0, 0.045);
-  --app-work-surface-inset-shadow:
-    inset 0 0 2px var(--app-work-surface-shadow-tight),
-    inset 0 0 16px var(--app-work-surface-shadow-ambient);
   /* Avatar fallbacks: one colour per person (`avatarColor`), white initials. */
   --avatar-color-1: #e5484d;
   --avatar-color-2: #f76b15;
@@ -451,28 +542,50 @@
   --avatar-color-7: #d6409f;
   --avatar-color-8: #8e4ec6;
   --avatar-foreground: #ffffff;
-  /* The soft shadow the editor's white card and its connected tab cast onto
-     the shell: the strongest layer's colour; `ContourStroke` adds fainter,
-     wider ones and keeps all of them off the card itself. */
+  /* color.border.subtle: the one line of the editor's structure, 1px wide. It
+     divides the container's regions (page header, canvas, chat). */
+  --app-hairline: rgb(0 0 0 / 0.06);
+  /* What stands on the canvas or the shell (the container, the cards over the
+     canvas, the toolbar): half a pixel of color.border.line outside it and one
+     short shadow. */
+  --app-card-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
+  /* color.border.line: a control, edged inside its box, with no shadow under
+     it. */
+  --app-control-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+  /* The choices drawn out of a field: its own edge, and a shadow under what they cover. */
+  --app-field-menu-shadow:
+    var(--app-control-shadow), 0 8px 16px -4px rgb(0 0 0 / 0.1);
+  /* What a raised control moves in: half a pixel of color.border.line inside it. */
+  --app-track-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.1);
+  /* The soft edge of a raised control or card on the shell: the strongest
+     layer's colour, and the falloff made of it. */
   --app-work-surface-contour: rgba(0, 0, 0, 0.018);
-  /* The same falloff as a box shadow, for a raised control on the shell that
-     should read as the tab and the card do (the strokes' widths halved, as
-     only the outside half of each falls on the shell). */
   --app-contour-shadow:
     0 0 0 1px var(--app-work-surface-contour),
     0 0 0 2px
       color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
     0 0 0 3.5px
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
-  --app-toolbar-active-bg: #f1f1f1;
-  --page-group-bg: var(--panel-input-bg);
+  /* What is in effect (the tool in hand, a switch that is on), drawn as a raised black button: a face that falls
+     off quickly from the top, a 1px edge darker than the face, and a 1px highlight just inside that edge. */
+  --app-active-bg: linear-gradient(
+    180deg,
+    #3f3f42 0%,
+    #29292c 33%,
+    #1a1a1d 100%
+  );
+  --app-active-fg: #ffffff;
+  --app-active-shadow:
+    inset 0 0 0 1px #000000, inset 0 2px 0 0 rgb(255 255 255 / 0.24),
+    0 1px 2px rgb(0 0 0 / 0.1);
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,
     var(--app-surface-bg)
   );
   --page-tab-active-bg: var(--app-split-tray-bg);
-  --page-tab-active-edge: var(--panel-border);
+  --page-tab-active-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.04);
   --page-tab-resource-icon: #848488;
   /* How much ink a trailing tab control (⋯, ×) takes on hover. Dark ink over
      a light tab reads far heavier than light ink over a dark one, so light
@@ -490,20 +603,25 @@
   --page-group-purple: #7c5bf5;
 
   /* Floating containers (`@repo/ui-kit/containers/FloatingContainer`): the
-     opaque cards that sit above the canvas. `inverted` is a contrast tone, not
-     a theme: it stays dark here and light under `.dark`. */
+     opaque cards that sit above the canvas, menus included. */
   --floating-bg: var(--app-surface-bg);
   --floating-fg: var(--foreground);
-  --floating-inverted-bg: var(--app-inverted-bg);
-  --floating-inverted-fg: var(--app-inverted-foreground);
-  --floating-shadow: var(--app-surface-shadow);
+  /* A menu's row that destroys something. */
+  --floating-danger: #b91c1c;
+  /* The structure's hairline outside the card, and shadow.float under it. */
+  --floating-panel-shadow: var(--app-card-shadow);
+  --floating-shadow:
+    0 0 0 1px var(--app-hairline), 0 4px 12px rgb(0 0 0 / 0.05);
 
   /* App chrome (light); see the `--color-app-*` block in @theme. */
-  --app-shell-bg: #f2f2f2;
+  --app-shell-bg: #fafafa;
+  /* What a white card or a control's thumb sits in: the chat's prompt tray, a
+     segmented control's track. */
+  --app-well-bg: #f2f2f2;
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
-  /* The container a split work surface's panes sit in, and the tab merged
-     into it. A breath off the white bar, so the container still reads. */
+  /* The container a split work surface's panes sit in, and the open page's
+     tab over it. */
   --app-split-tray-bg: #ffffff;
   /* color.bg.subtle: a raised card inside a tray (a pane's active tab). */
   --app-subtle-bg: #fafafa;
@@ -513,6 +631,10 @@
     0 6px 16px -2px rgb(0 0 0 / 0.06);
   /* The tray an AI prompt card rests on, showing beneath it. */
   --app-prompt-tray-bg: #fafafa;
+  /* color.bg.raised with edge.subtle and shadow.float: the card on that tray. */
+  --app-prompt-card-bg: #ffffff;
+  --app-prompt-card-shadow:
+    inset 0 0 0 1px var(--app-hairline), 0 4px 12px rgb(0 0 0 / 0.05);
   /* Tight on purpose: the tray margin it falls on is only a few px wide. */
   --app-split-pane-shadow:
     0 0 1px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
@@ -521,10 +643,20 @@
   --app-menu-fg: #626262;
   --app-menu-selected-bg: #e3e3e3;
   --app-row-hover-bg: #f0f0f0;
-  --editor-list-text: #616161;
+  --editor-list-text: #4a4a4a;
   --editor-list-emphasis: #171717;
-  --editor-list-control: #e8e8e8;
-  --editor-list-hover: #ebebeb;
+  /* An agent's running text: a step under the reader's words and its own
+     stressed ones. */
+  --chat-text: #3d3d3d;
+  /* A section's label between the rows. */
+  --editor-list-label: #a6a6a6;
+  --editor-list-control: #efefef;
+  --editor-list-hover: #f4f4f4;
+  /* A sidebar's row: its height, what it keeps to its ends and between its icon
+     and its text. */
+  --sidebar-row-height: 30px;
+  --sidebar-row-inset: 8px;
+  --sidebar-row-gap: 8px;
   --editor-preview-bg: #f8f8f8;
   --app-inverted-bg: #1f1f1f;
   --app-inverted-foreground: #ffffff;
@@ -535,10 +667,6 @@
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.55);
-  /* RGB triplet (space-separated, no commas) of the glass surface: used by
-     the `<Glass opacity={…}>` prop to override the alpha at the callsite via
-     `rgb(var(--glass-surface-rgb) / <opacity>)`. */
-  --glass-surface-rgb: 255 255 255;
   --glass-border: rgba(255, 255, 255, 0.6);
   --glass-shadow:
     0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04),
@@ -553,13 +681,14 @@
     0 8px 20px rgba(0, 0, 0, 0.04), 0 24px 48px rgba(0, 0, 0, 0.06);
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
-
-  /* Constraints glyph (cool-neutral idle tone): --foreground biased ~18% toward
-     --primary so inactive pins read as slate, not flat grey. The glyph tints
-     from this via color-mix at three strengths (arm 25 / cap 50 / dot 58%);
-     active pins use --foreground. Flat hex per theme (light here, inverted in
-     .dark) so the icon needs only single-level color-mix, never nested. */
-  --constraint-idle: #171e3c;
+  /* The side cards: their fields, the well a segmented control's thumb slides
+     in (also a pressed toggle and a selected row), and the thumb raised in it. */
+  --app-field-bg: #fcfcfc;
+  /* A checkbox or a radio button that is on, and the mark in it. */
+  --app-check-bg: var(--app-active-bg);
+  --app-check-mark: var(--app-active-fg);
+  --panel-raised-bg: #ffffff;
+  --panel-well-bg: var(--app-well-bg);
 
   /* Scrollbar (light): the label greys, so a thumb reads like the chrome's
      own secondary text rather than a system control. */
@@ -582,27 +711,6 @@
     #4a62f5 45%,
     #3550e0 100%
   );
-  --primary-shadow:
-    0 3px 12px rgba(70, 100, 245, 0.4), 0 1px 3px rgba(70, 100, 245, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
-
-/*
- * Primary selected-pill: gradient + soft glow + inset highlight.
- * Single source of truth for the "selected toolbar tool" look. Reuse
- * wherever a control surface should communicate "active, primary action":
- * toolbar buttons (Button.tsx, Menu.tsx), status badges (SetRow Active),
- * Token Set selection chip, etc. Apply class `primary-pill` to swap a
- * 3-line inline style for a single token.
- */
-.primary-pill {
-  background: var(--primary-gradient);
-  color: var(--primary-foreground);
-}
-
-/* Toolbar-only: adds soft glow + inset highlight on top of primary-pill. */
-.primary-pill-glow {
-  box-shadow: var(--primary-shadow);
 }
 
 /*
@@ -659,6 +767,15 @@
   background-color: var(--scrollbar-thumb-active);
 }
 
+/* The inspector's ends fade while there is more past them (`connectScrollFade`);
+   a scrollbar would say it a second time, over the column of its actions. */
+[data-properties-scroll] {
+  scrollbar-width: none;
+}
+[data-properties-scroll]::-webkit-scrollbar {
+  display: none;
+}
+
 .dark {
   color-scheme: dark;
   /* Background */
@@ -702,48 +819,61 @@
   --success: #4ade80;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #fbbf24;
+  /* Highlight (a warm, filled invitation such as the GitHub star) */
+  --highlight: #fde68a;
+  --highlight-hover: #fef3c7;
+  --highlight-foreground: #0a0a0d;
+  --highlight-glow: rgb(0 0 0 / 0.4);
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
+  /* The cobalt's own hue, light enough to read on a dark canvas. */
+  --selection: var(--primary);
 
   /* Prototype connections: white on the dark canvas. */
   --prototype: #ffffff;
   --prototype-foreground: #111111;
 
   /* Shadows */
-  --shadow-glow: rgba(99, 165, 255, 0.08);
-  --shadow-elevated:
-    0 8px 32px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(99, 165, 255, 0.06);
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.3), 0 0 16px rgba(0, 0, 0, 0.22);
-  --app-work-surface-shadow-tight: rgba(0, 0, 0, 0.3);
-  --app-work-surface-shadow-ambient: rgba(0, 0, 0, 0.22);
-  --app-work-surface-inset-shadow:
-    inset 0 0 2px var(--app-work-surface-shadow-tight),
-    inset 0 0 16px var(--app-work-surface-shadow-ambient);
+  --floating-danger: #f87171;
+  --floating-panel-shadow: var(--app-card-shadow);
+  --floating-shadow: 0 0 0 1px var(--app-hairline), 0 4px 12px rgb(0 0 0 / 0.3);
+  --app-hairline: rgb(255 255 255 / 0.06);
+  --app-card-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.12), 0 1px 3px rgb(0 0 0 / 0.3);
+  --app-control-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --app-field-menu-shadow:
+    var(--app-control-shadow), 0 8px 16px -4px rgb(0 0 0 / 0.4);
+  --app-track-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
   --app-work-surface-contour: rgba(0, 0, 0, 0.15);
-  /* The same falloff as a box shadow, for a raised control on the shell that
-     should read as the tab and the card do (the strokes' widths halved, as
-     only the outside half of each falls on the shell). */
   --app-contour-shadow:
     0 0 0 1px var(--app-work-surface-contour),
     0 0 0 2px
       color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
     0 0 0 3.5px
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
-  --app-toolbar-active-bg: #303030;
+  /* Inverted: black on a dark bar would not read as selected. */
+  --app-active-bg: linear-gradient(
+    180deg,
+    #fafafa 0%,
+    #f0f0f0 33%,
+    #e4e4e4 100%
+  );
+  --app-active-fg: #111111;
+  --app-active-shadow:
+    inset 0 0 0 1px #b4b4b4, inset 0 2px 0 0 #ffffff, 0 1px 2px rgb(0 0 0 / 0.4);
   --app-switch-track-off: #747474;
-  --app-switch-track-on: #909090;
   --app-switch-thumb-off: #f4f4f4;
   --app-switch-thumb-on: #252525;
-  --page-group-bg: var(--panel-input-bg);
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,
     var(--app-surface-bg)
   );
   --page-tab-active-bg: var(--app-split-tray-bg);
-  --page-tab-active-edge: var(--panel-border);
+  --page-tab-active-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
   --page-tab-resource-icon: #797979;
   --page-tab-control-hover-ink: 12%;
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
@@ -762,16 +892,20 @@
      (gray.825), a recessed well is gray.950 and anything floating is
      `color.bg.raised`. */
   --app-shell-bg: #1a1a1a;
+  --app-well-bg: #1a1a1a;
   --app-surface-bg: #1a1a1a;
   --app-control-bg: #303030;
   /* A step lighter than the canvas (gray.850), as white sits over #fafafa in
-     light: the pane tray and the page tab merged into it. */
+     light: the pane tray and the open page's tab over it. */
   --app-split-tray-bg: #2a2a2a;
   --app-subtle-bg: #242424;
   --app-raised-shadow:
     0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
     0 6px 16px -2px rgb(0 0 0 / 0.4);
   --app-prompt-tray-bg: #111111;
+  --app-prompt-card-bg: #2a2a2a;
+  --app-prompt-card-shadow:
+    inset 0 0 0 1px var(--app-hairline), 0 4px 12px rgb(0 0 0 / 0.3);
   --app-split-pane-shadow:
     0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
   --app-control-hover-bg: #3d3d3d;
@@ -779,8 +913,10 @@
   --app-menu-fg: #bdbdbd;
   --app-menu-selected-bg: #303030;
   --app-row-hover-bg: #242424;
-  --editor-list-text: var(--app-label-muted);
+  --editor-list-text: #c2c2c2;
   --editor-list-emphasis: var(--app-ink);
+  --editor-list-label: #6f6f6f;
+  --chat-text: #d0d0d0;
   --editor-list-control: var(--app-control-bg);
   --editor-list-hover: rgb(255 255 255 / 0.06);
   --editor-preview-bg: var(--app-subtle-bg);
@@ -792,8 +928,6 @@
 
   /* Glass */
   --glass-bg: rgba(36, 36, 36, 0.94);
-  /* See light-theme block for what this drives: floating glass is `color.bg.raised`. */
-  --glass-surface-rgb: 36 36 36;
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-shadow:
     0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.12),
@@ -808,10 +942,11 @@
     0 8px 20px rgba(0, 0, 0, 0.15), 0 24px 48px rgba(0, 0, 0, 0.2);
   --panel-separator: rgba(255, 255, 255, 0.06);
   --panel-input-bg: #242424;
-
-  /* See light block. Inverted to a light cool tone so inactive pins stay
-     visible on the dark panel; the same arm/cap/dot color-mix ratios apply. */
-  --constraint-idle: #d3dbf5;
+  --app-field-bg: #2a2a2a;
+  --app-check-bg: var(--app-active-bg);
+  --app-check-mark: var(--app-active-fg);
+  --panel-raised-bg: #3a3a3a;
+  --panel-well-bg: #131313;
 
   /* Scrollbar (dark): distinct from the input surface so the thumb stays visible. */
   --scrollbar-thumb: rgba(255, 255, 255, 0.24);
@@ -825,126 +960,76 @@
     #6b8aff 50%,
     #5570e8 100%
   );
-  --primary-shadow:
-    0 2px 8px rgba(107, 138, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
 
-/* Auth screens follow the design's Crystal UI Light / Dark tokens (the "Welcome"
-   screens in the auth design): bg.subtle page, raised white surfaces with a soft
-   two-step shadow, inverse primary action. `--auth-*` are those token values;
-   the `--color-*` overrides keep shared notices and dialogs in the same palette.
-   Scoped so editor controls keep their own surface colors. */
+/* The screens around the editor (signing in, the onboarding, the dashboard, settings) are drawn
+   with the editor's own tokens, so a value changed there changes here too. Each scope names what a
+   token is for on its screens, and `.dark` restates only what differs in kind, not in value. */
 .auth-screen {
-  --auth-bg: #fafafa; /* color.bg.subtle */
-  --auth-surface: #ffffff; /* color.bg.surface */
-  --auth-control: #f2f2f2; /* ThemeSwitch track */
-  --auth-text: #111111; /* color.text.primary */
-  --auth-text-tertiary: #5e5e5e; /* color.text.tertiary */
-  --auth-placeholder: rgb(0 0 0 / 0.6); /* color.text.placeholder */
-  --auth-inverse: #111111; /* color.bg.inverse */
-  --auth-on-inverse: #ffffff; /* color.text.on-inverse */
-  --auth-shadow: 0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
-  --auth-shadow-raised:
-    0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
-    0 6px 16px -2px rgb(0 0 0 / 0.06);
-  --color-app-shell: #ffffff;
-  --color-app-control: #ffffff;
-  --color-app-ink: #111318;
-  --color-app-option-label: #404040;
-  --color-app-option-selected-label: #111318;
-  --color-app-menu: #626262;
-  --color-app-label-muted: #767676;
-  --color-border: #dedede;
-  --color-foreground: var(--color-app-ink);
-  --color-foreground-muted: var(--color-app-menu);
-  --color-primary-foreground: #ffffff;
-  --color-surface-hover: #f5f5f5;
+  --auth-bg: var(--app-shell-bg);
+  --auth-surface: var(--app-prompt-card-bg);
+  --auth-text: var(--app-ink);
+  --auth-text-tertiary: var(--app-label-muted);
+  --auth-placeholder: var(--app-label-faint);
+  --auth-shadow: var(--app-control-shadow);
+  /* Shared notices on the page. */
+  --color-foreground: var(--app-ink);
+  --color-foreground-muted: var(--app-menu-fg);
 }
 
-.dark .auth-screen {
-  --auth-bg: #111111;
-  --auth-surface: #1a1a1a;
-  --auth-control: #303030;
-  --auth-text: #e8e8e8;
-  --auth-text-tertiary: #9a9a9a;
-  --auth-placeholder: rgb(255 255 255 / 0.5);
-  --auth-inverse: #e8e8e8;
-  --auth-on-inverse: #111111;
-  --auth-shadow: 0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
-  --auth-shadow-raised:
-    0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
-    0 6px 16px -2px rgb(0 0 0 / 0.4);
-  --color-app-shell: #101010;
-  --color-app-control: #1a1a1a;
-  --color-app-ink: #ffffff;
-  --color-app-option-label: #ebebeb;
-  --color-app-option-selected-label: #f5f5f5;
-  --color-app-menu: #a8a8a8;
-  --color-app-label-muted: #8b8b8b;
-  --color-border: #333333;
-  --color-primary-foreground: #101010;
-  --color-surface-hover: #232323;
-}
-
-/* In-editor onboarding, drawn over the canvas. Values are the Crystal UI design tokens the
-   onboarding is designed with (Light / Dark), named after their token. */
+/* In-editor onboarding, drawn over the canvas. */
 .onboarding-surface {
-  --onboarding-surface: #ffffff; /* color.bg.surface */
-  --onboarding-chip: #f4f4f4; /* color.bg.app */
-  --onboarding-hover: rgb(0 0 0 / 0.04); /* color.bg.hover */
-  --onboarding-text: #111111; /* color.text.primary */
-  --onboarding-text-secondary: #3d3d3d; /* color.text.secondary */
-  --onboarding-text-tertiary: #5e5e5e; /* color.text.tertiary */
-  --onboarding-border-subtle: rgb(0 0 0 / 0.06); /* color.border.subtle */
-  --onboarding-inverse: #111111; /* color.bg.inverse */
-  --onboarding-on-inverse: #ffffff; /* color.text.on-inverse */
+  --onboarding-surface: var(--app-prompt-card-bg);
+  --onboarding-chip: var(--app-well-bg);
+  --onboarding-hover: var(--editor-list-hover);
+  --onboarding-text: var(--app-ink);
+  --onboarding-text-secondary: var(--app-menu-fg);
+  --onboarding-text-tertiary: var(--app-label-muted);
+  --onboarding-border-subtle: var(--app-hairline);
   --onboarding-focus: #3550e0; /* color.border.focus, color.primary.solid */
-  --onboarding-on-focus: #ffffff; /* color.primary.on */
-  --onboarding-shadow: 0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
+  --onboarding-shadow: var(--app-control-shadow);
 }
 
 .dark .onboarding-surface {
-  --onboarding-surface: #1a1a1a;
-  --onboarding-chip: #111111;
-  --onboarding-hover: rgb(255 255 255 / 0.06);
-  --onboarding-text: #e8e8e8;
-  --onboarding-text-secondary: #bdbdbd;
-  --onboarding-text-tertiary: #9a9a9a;
-  --onboarding-border-subtle: rgb(255 255 255 / 0.06);
-  --onboarding-inverse: #e8e8e8;
-  --onboarding-on-inverse: #111111;
   --onboarding-focus: #6b8aff;
-  --onboarding-on-focus: #111111;
-  --onboarding-shadow:
-    0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
 /* Adding Crystal to agent apps by hand (`features/agent-apps`) reads its own tokens; each
    surface that shows it maps them onto its colours. */
 .onboarding-surface {
   --agent-setup-surface: var(--onboarding-surface);
+  --agent-setup-border-subtle: var(--onboarding-border-subtle);
   --agent-setup-chip: var(--onboarding-chip);
   --agent-setup-text: var(--onboarding-text);
-  --agent-setup-text-secondary: var(--onboarding-text-secondary);
   --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
-  --agent-setup-inverse: var(--onboarding-inverse);
-  --agent-setup-on-inverse: var(--onboarding-on-inverse);
   --agent-setup-focus: var(--onboarding-focus);
-  --agent-setup-shadow: var(--onboarding-shadow);
-  /* A card of its own on the onboarding canvas; flush with the card it sits on in settings. */
-  --agent-setup-panel-inset: 12px;
+  --agent-setup-shadow: var(--app-card-shadow);
 }
 .agent-setup-dashboard {
   --agent-setup-surface: var(--dashboard-surface);
+  --agent-setup-border-subtle: var(--dashboard-border-subtle);
   --agent-setup-chip: var(--dashboard-well);
   --agent-setup-text: var(--dashboard-text);
-  --agent-setup-text-secondary: var(--dashboard-text-secondary);
   --agent-setup-text-tertiary: var(--dashboard-text-tertiary);
-  --agent-setup-inverse: var(--dashboard-inverse);
-  --agent-setup-on-inverse: var(--dashboard-on-inverse);
   --agent-setup-focus: var(--color-primary);
-  --agent-setup-shadow: none;
-  --agent-setup-panel-inset: 0;
+  --agent-setup-shadow: var(--floating-shadow);
+}
+
+/* A terminal command chip (`features/ai-agent/ui/CommandChip`) reads its own tokens; each surface
+   that shows it maps them onto its colours. The default is a panel, a menu or the composer's card. */
+:root {
+  --command-chip-bg: var(--panel-input-bg);
+  --command-chip-text: var(--foreground);
+  --command-chip-icon: var(--foreground-muted);
+  --command-chip-focus: var(--foreground);
+}
+/* Settings, on the dashboard's cards. */
+.agent-setup-dashboard,
+.command-chip-on-dashboard {
+  --command-chip-bg: var(--dashboard-well);
+  --command-chip-text: var(--dashboard-text);
+  --command-chip-focus: var(--dashboard-text);
+  --command-chip-icon: var(--dashboard-text-secondary);
 }
 
 /* Crystal in your agents: while the Mac is searched a highlight sweeps down the app rows in a
@@ -966,111 +1051,80 @@
   animation: onboarding-mcp-scan 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   animation-delay: calc(var(--onboarding-mcp-index, 0) * 90ms);
 }
-.onboarding-mcp-spinner {
-  animation: onboarding-mcp-spin 700ms linear infinite;
-}
 @keyframes onboarding-mcp-scan {
   to {
     transform: translateX(100%);
-  }
-}
-@keyframes onboarding-mcp-spin {
-  to {
-    transform: rotate(1turn);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .onboarding-mcp-scanning::after {
     animation: none;
   }
-  .onboarding-mcp-spinner {
-    animation-duration: 2s;
-  }
 }
 
-/* The app-corner toast, drawn as the dashboard's floating cards are (Crystal UI `bg.raised`,
-   `shadow.raised`, `text.primary`); it renders in a portal, outside any surface's scope. */
+/* The app-corner toast, drawn as every floating card is; it renders in a portal, outside any
+   surface's scope. */
 :root {
   --toast-bg: #ffffff;
-  --toast-text: #111111;
-  --toast-shadow:
-    0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
-    0 6px 16px -2px rgb(0 0 0 / 0.06);
+  --toast-text: var(--app-ink);
+  --toast-text-muted: var(--app-menu-fg);
+  --toast-shadow: var(--floating-shadow);
 }
 
 .dark {
   --toast-bg: #303030;
-  --toast-text: #e8e8e8;
-  --toast-shadow:
-    0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
-    0 6px 16px -2px rgb(0 0 0 / 0.4);
 }
 
-/* The workspace dashboard, built to its design: the Crystal UI tokens it is drawn with (Light /
-   Dark), named after their token. The prompt's tray and the shared contour shadow are mapped onto
-   the same values so the composer reads as part of this surface. */
+/* The dashboard, Settings and what they open (dialogs, menus, comment cards), which carry this
+   scope themselves because they render in a portal. */
 .dashboard-surface {
-  --dashboard-bg-app: #f4f4f4; /* color.bg.app */
-  --dashboard-bg-subtle: #fafafa; /* color.bg.subtle */
-  --dashboard-surface: #ffffff; /* color.bg.surface */
-  --dashboard-control: #e8e8e8; /* color.bg.control */
-  --dashboard-well: #f4f4f4; /* color.bg.well */
-  /* Notices on the dashboard take the quick actions' well, so an error reads as one of them. */
+  --dashboard-surface: var(--app-prompt-card-bg); /* a card on the page */
+  --dashboard-raised: #ffffff; /* a menu, a dialog */
+  --dashboard-button: var(--app-field-bg);
+  --dashboard-raised-hover: var(--editor-list-hover);
+  --dashboard-control: var(--editor-list-control);
+  --dashboard-well: var(--app-well-bg);
+  --dashboard-field: var(--app-field-bg);
+  /* See-through, so it shows on the page as on the shell and on a white dialog. */
+  --dashboard-hover: rgb(0 0 0 / 0.03);
+  --pressed-mark-fill: #f3f3f3;
+  --pressed-mark-shadow: rgb(0 0 0 / 0.1);
+  --pressed-mark-light: #ffffff;
+  --dashboard-border-subtle: var(--app-hairline);
+  --dashboard-danger: #b91c1c; /* color.danger.text */
+  --dashboard-inverse: var(--app-ink);
+  --dashboard-on-inverse: #ffffff;
+  --dashboard-text: var(--app-ink);
+  --dashboard-text-secondary: var(--app-menu-fg);
+  --dashboard-text-tertiary: var(--app-label-muted);
+  /* The prompt is a white card like the others, over a tray a step darker. */
+  --app-prompt-tray-bg: var(--dashboard-well);
+  /* The sidebar's labels and counts name places here, so they have to read. */
+  --editor-list-label: var(--app-label-muted);
+  /* Notices take the well, so an error reads as part of the page. */
   --notice-surface: var(--dashboard-well);
   --notice-surface-hover: var(--dashboard-control);
-  --dashboard-raised: #ffffff; /* color.bg.raised */
-  --dashboard-mark: #f2f3f5;
-  --dashboard-raised-hover: #f4f4f4;
-  --dashboard-field: #f4f4f4; /* a text field on a card */
-  --dashboard-border-subtle: rgb(0 0 0 / 0.06); /* color.border.subtle */
-  --dashboard-danger: #b91c1c; /* color.danger.text */
-  --dashboard-success-bg: #f0fdf4; /* color.success.bg */
-  --dashboard-success: #15803d; /* color.success.text */
-  --dashboard-warning-bg: #fffbeb; /* color.warning.bg */
-  --dashboard-warning: #b45309; /* color.warning.text */
-  --dashboard-shadow-raised:
-    0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
-    0 6px 16px -2px rgb(0 0 0 / 0.06);
-  --dashboard-hover: rgb(0 0 0 / 0.04); /* color.bg.hover */
-  --dashboard-inverse: #111111; /* color.bg.inverse */
-  --dashboard-on-inverse: #ffffff; /* color.text.on-inverse */
-  --dashboard-text: #111111; /* color.text.primary */
-  --dashboard-text-secondary: #3d3d3d; /* color.text.secondary */
-  --dashboard-text-tertiary: #5e5e5e; /* color.text.tertiary */
-  --dashboard-shadow:
-    0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06); /* shadow.ring + shadow.drop */
-  --app-prompt-tray-bg: var(--dashboard-well);
   --app-surface-bg: var(--dashboard-raised);
-  --app-contour-shadow: var(--dashboard-shadow);
+}
+
+/* The dashboard's window: its rows, in the sidebar as on the page, are a step roomier than the
+   editor's. */
+.dashboard-window {
+  --sidebar-row-height: 32px;
+  --sidebar-row-inset: 12px;
+  --sidebar-row-gap: 10px;
 }
 
 .dark .dashboard-surface {
-  --dashboard-bg-app: #1a1a1a; /* the shell, as the editor's: the tray sits a step lighter */
-  --dashboard-bg-subtle: #242424; /* the tray, as the editor's work surface */
-  --dashboard-surface: #2a2a2a; /* cards on the tray */
-  --dashboard-control: #303030;
-  --dashboard-well: #1f1f1f; /* insets on the tray */
   --dashboard-raised: #303030;
-  --dashboard-mark: #2b2b2b;
+  --dashboard-hover: var(--editor-list-hover);
+  --dashboard-button: var(--dashboard-raised);
   --dashboard-raised-hover: #383838;
-  --dashboard-field: #1f1f1f;
-  --dashboard-border-subtle: rgb(255 255 255 / 0.06);
+  --pressed-mark-fill: #1b1b1b;
+  --pressed-mark-shadow: rgb(0 0 0 / 0.45);
+  --pressed-mark-light: rgb(255 255 255 / 0.07);
   --dashboard-danger: #f87171;
-  --dashboard-success-bg: #052e16;
-  --dashboard-success: #4ade80;
-  --dashboard-warning-bg: #451a03;
-  --dashboard-warning: #fbbf24;
-  --dashboard-shadow-raised:
-    0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
-    0 6px 16px -2px rgb(0 0 0 / 0.4);
-  --dashboard-hover: rgb(255 255 255 / 0.06);
-  --dashboard-inverse: #e8e8e8;
   --dashboard-on-inverse: #111111;
-  --dashboard-text: #e8e8e8;
-  --dashboard-text-secondary: #bdbdbd;
-  --dashboard-text-tertiary: #9a9a9a;
-  --dashboard-shadow:
-    0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
 /* The prototype player's hotspot flash: what a click could have done, shown

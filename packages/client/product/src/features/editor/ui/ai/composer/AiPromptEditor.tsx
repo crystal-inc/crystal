@@ -72,6 +72,7 @@ export interface AiPromptEditorHandle {
 interface Props {
   resolvePreview?: ResolveAttachmentPreview;
   value: string;
+  inputLabel?: string;
   attachments: readonly AiAttachmentRef[];
   onChange(value: string): void;
   onDraftAttachmentsChange?(attachments: readonly AiAttachmentRef[]): void;
@@ -587,7 +588,7 @@ export function AiPromptEditor(props: Props) {
       editable: () => !latest.current.disabled,
       attributes: () => ({
         role: 'textbox',
-        'aria-label': 'Ask AI',
+        'aria-label': latest.current.inputLabel ?? 'Ask AI',
         'aria-multiline': 'true',
         'aria-disabled': String(latest.current.disabled),
         'data-placeholder': latest.current.placeholder,
@@ -846,7 +847,12 @@ export function AiPromptEditor(props: Props) {
   }, [props.attachments]);
   useLayoutEffect(() => {
     editor.current?.setProps({ editable: () => !props.disabled });
-  }, [props.disabled, props.placeholder, props.descriptionId]);
+  }, [
+    props.disabled,
+    props.placeholder,
+    props.descriptionId,
+    props.inputLabel,
+  ]);
   const attachments = [
     ...props.attachments,
     ...shownPending.filter(

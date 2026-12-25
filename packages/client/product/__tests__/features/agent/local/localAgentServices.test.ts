@@ -326,6 +326,30 @@ it('Pro routes by the document origin, not by the current document', async () =>
   expect(network).not.toHaveBeenCalled();
 });
 
+it('reaches the agent again after signing out and back in to the same account', async () => {
+  const doc = await openDoc('local');
+  const fake = fakeLocalAgentHost(doc.id);
+  withHost(fake.host);
+  const signIn = () => {
+    const services = createProductServices({ context: freeContext });
+    owned.push(services);
+    offer(doc, fake.host);
+    return services;
+  };
+  const before = signIn();
+  await before.agent!.listSessions(doc.id);
+  for (const release of offered.splice(0)) await release();
+  await before.dispose?.();
+  expect(fake.order.at(-1)).toBe('bind:null');
+
+  fake.order.length = 0;
+  await signIn().agent!.listSessions(doc.id);
+  expect(fake.order.filter((step) => /^(bind|rpc):/.test(step))).toEqual([
+    'bind:test-user',
+    'rpc:listSessions',
+  ]);
+});
+
 it('a replaced services instance disposing late never leaves the helper unbound', async () => {
   const doc = await openDoc('local');
   const fake = fakeLocalAgentHost(doc.id);

@@ -18,9 +18,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type {
+  AgentCatalog,
   AgentSessionModelOption,
   AgentSessionSummary,
 } from '@repo/api-contracts';
+import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import {
   useAgentChatCore,
@@ -52,6 +54,24 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneGraph: () => ({ getNode: editor.getNode }),
   useSelectionActions: () => ({ setSelection: editor.setSelection }),
 }));
+
+// A pass-through spy: what the hook tells the chat view about the session's agent.
+const chatView = vi.hoisted(() => ({ calls: [] as unknown[] }));
+vi.mock('@/features/agent/domain/agentChatView', async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import('@/features/agent/domain/agentChatView')
+    >();
+  return {
+    ...original,
+    buildAgentChatView: (
+      input: Parameters<typeof original.buildAgentChatView>[0],
+    ) => {
+      chatView.calls.push(input.sessionAgent);
+      return original.buildAgentChatView(input);
+    },
+  };
+});
 
 let localDoc: Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 beforeEach(async () => {
@@ -130,6 +150,117 @@ function setup(
 }
 
 describe('useAgentChatCore', () => {
+  it('asks for action, with no composer notice, when the session’s model is signed out', async () => {
+    const signedOut = {
+      id: 'device:claude-code-cli:sonnet',
+      displayName: 'Claude Sonnet',
+      executionLocation: 'device',
+      availability: 'unavailable',
+      unavailableReason: 'agent.provider-not-authenticated',
+    } as AgentSessionModelOption;
+    const h = setup(
+      { sessionId: 's-existing' },
+      [
+        {
+          ...session('s-existing'),
+          model: { id: signedOut.id, executionLocation: 'device' },
+        },
+      ],
+      [signedOut],
+    );
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    await waitFor(() =>
+      expect(h.result.current.state.modelNeedsAction).toBe(true),
+    );
+    expect(h.result.current.state.selectedModelId).toBe(signedOut.id);
+    expect(h.result.current.state.notices).toEqual([]);
+  });
+
+  describe('names the session’s agent as the picker does', () => {
+    const signedOut = {
+      id: 'device:claude-code-cli:sonnet',
+      displayName: 'Claude Sonnet',
+      executionLocation: 'device',
+      availability: 'unavailable',
+      unavailableReason: 'agent.provider-not-authenticated',
+    } as AgentSessionModelOption;
+    const signedOutSession = (
+      catalog?: AgentCatalog,
+    ): ReturnType<typeof setup> => {
+      chatView.calls = [];
+      const h = setup(
+        { sessionId: 's-existing' },
+        [
+          {
+            ...session('s-existing'),
+            model: { id: signedOut.id, executionLocation: 'device' },
+          },
+        ],
+        [signedOut],
+      );
+      if (catalog)
+        act(() =>
+          h.fake.service.queries.client.setQueryData(
+            agentQueryKeys.catalog(),
+            catalog,
+          ),
+        );
+      return h;
+    };
+
+    it('by its native name while the catalog does not list it', async () => {
+      const h = signedOutSession();
+      await waitFor(() =>
+        expect(h.result.current.state.models).toHaveLength(1),
+      );
+      expect(chatView.calls.at(-1)).toEqual({
+        signIn: 'never-signed-in',
+        displayName: 'Claude Code',
+      });
+    });
+
+    it('by its catalog name once listed, in the signed-out outcome of its last failed turn', async () => {
+      const h = signedOutSession({
+        registry: 'current',
+        agents: [
+          {
+            id: 'claude',
+            displayName: 'Claude Code (catalog)',
+            tier: 'popular',
+            everSignedIn: true,
+          },
+        ],
+      } as AgentCatalog);
+      h.fake.emit(
+        's-existing',
+        't-failed',
+        {
+          kind: 'turn.queued',
+          ordinal: 1,
+          text: 'Make a card',
+          editorContext: { pageId: 'page-1', selectedIds: [] },
+          attachmentIds: [],
+        },
+        { kind: 'turn.failed', code: 'model-failed' },
+      );
+      await waitFor(() =>
+        expect(h.result.current.state.turns.at(-1)?.outcome?.message).toBe(
+          'You’ve been signed out of Claude Code (catalog).',
+        ),
+      );
+      expect(chatView.calls.at(-1)).toEqual({
+        signIn: 'signed-out',
+        displayName: 'Claude Code (catalog)',
+      });
+    });
+  });
+
+  it('asks for no action when the session’s model is available', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    expect(h.result.current.state.modelNeedsAction).toBe(false);
+  });
+
   it('sends the inline canvas IDs in order even when another node is selected', async () => {
     const h = setup({ sessionId: 's-existing' });
     const text =
@@ -748,15 +879,11 @@ describe('useAgentChatCore', () => {
       attachmentIds: [],
     });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
-    expect(h.result.current.state.modelLocked).toBe(true);
-    act(() => h.result.current.actions.selectModel(next.id));
-    expect(h.result.current.state.selectedModelId).toBe(current.id);
 
     act(() => h.result.current.actions.stop());
     expect(pauseTurn).toHaveBeenCalledWith('t-original');
     h.fake.emit('s-existing', 't-original', { kind: 'turn.paused' });
     await waitFor(() => expect(h.result.current.state.paused).toBe(true));
-    expect(h.result.current.state.modelLocked).toBe(false);
     act(() => h.result.current.actions.selectModel(next.id));
     expect(h.result.current.state.selectedModelId).toBe(next.id);
     expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
@@ -1002,6 +1129,129 @@ describe('useAgentChatCore', () => {
         model: nextModel,
       }),
     );
+    h.fake.service.dispose();
+  });
+
+  it('takes a model picked while the agent works and switches to it on the next message after the turn', async () => {
+    const nextModel = {
+      ...SCRIPTED_MODEL,
+      id: 'other-model',
+      displayName: 'Other',
+    };
+    const h = setup(
+      { sessionId: 's1' },
+      [session('s1')],
+      [SCRIPTED_MODEL, nextModel],
+    );
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(2));
+    h.fake.emit('s1', 't-running', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Make a dashboard',
+      attachmentIds: [],
+    });
+    h.fake.emit('s1', 't-running', { kind: 'turn.started', ordinal: 1 });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+
+    act(() => h.result.current.actions.selectModel(nextModel.id));
+    expect(h.result.current.state.selectedModelId).toBe(nextModel.id);
+    expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
+    // A message sent now steers the running turn, which keeps its model.
+    vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(async () => ({
+      turnId: 't-running',
+    }));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Make it darker')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ model: expect.anything() }),
+    );
+    expect(h.result.current.state.selectedModelId).toBe(nextModel.id);
+
+    h.fake.emit('s1', 't-running', { kind: 'turn.completed' });
+    await waitFor(() => expect(h.result.current.state.running).toBe(false));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Now a footer')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: 's1', model: nextModel }),
+    );
+    h.fake.service.dispose();
+  });
+
+  it('queues a switch to another agent with its model while the turn runs', async () => {
+    const codex = {
+      ...SCRIPTED_MODEL,
+      id: 'device:codex-cli:gpt-6.1-sol',
+      executionLocation: 'device' as const,
+    };
+    const claude = {
+      ...codex,
+      id: 'device:claude-code-cli:sonnet',
+      displayName: 'Claude Sonnet',
+    };
+    const h = setup(
+      { sessionId: 's1' },
+      [
+        {
+          ...session('s1'),
+          model: { id: codex.id, executionLocation: 'device' },
+        },
+      ],
+      [codex, claude],
+    );
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(2));
+    h.fake.emit('s1', 't-running', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Make a dashboard',
+      attachmentIds: [],
+    });
+    h.fake.emit('s1', 't-running', { kind: 'turn.started', ordinal: 1 });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+
+    act(() => h.result.current.actions.selectModel(claude.id));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Over to Claude')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        model: claude,
+        delivery: 'queue',
+      }),
+    );
+    h.fake.service.dispose();
+  });
+
+  it('stops the live turn, not the switch waiting behind it', async () => {
+    const h = setup({ sessionId: 's1' }, [session('s1')]);
+    const cancelOutgoing = vi.fn();
+    const waiting = {
+      localId: 'l1',
+      text: 'Over to Claude',
+      attachmentCount: 0,
+      baselineCount: 0,
+      startsTurn: true,
+    };
+    Object.assign(h.fake.service, {
+      getOutgoing: () => waiting,
+      cancelOutgoing,
+    });
+    h.fake.emit('s1', 't-running', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Make a dashboard',
+      attachmentIds: [],
+    });
+    h.fake.emit('s1', 't-running', { kind: 'turn.started', ordinal: 1 });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+
+    act(() => h.result.current.actions.stop());
+    expect(h.fake.service.cancelTurn).toHaveBeenCalledExactlyOnceWith(
+      't-running',
+    );
+    expect(cancelOutgoing).not.toHaveBeenCalled();
     h.fake.service.dispose();
   });
 

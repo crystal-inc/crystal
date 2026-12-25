@@ -7,21 +7,19 @@ export const APP_SHELL_FOREGROUND_Z_INDEX = 50;
  * and the host zeroes it while they are hidden (macOS full screen), so the
  * titlebar row moves into their place instead of leaving a gap.
  */
-const WINDOW_CONTROLS_RESERVE = 'var(--window-controls-reserve, 77px)';
+export const WINDOW_CONTROLS_RESERVE = 'var(--window-controls-reserve, 77px)';
 /** Where the titlebar row starts when the window shows no controls of its own. */
 const TITLEBAR_LEADING_INSET = 12;
-/** First titlebar item after the window controls (the back chevron). */
+/** First titlebar item after the window controls. */
 export const TITLEBAR_LEADING_OFFSET = `calc(${TITLEBAR_LEADING_INSET}px + ${WINDOW_CONTROLS_RESERVE})`;
-/** Start of the titlebar row beside a left panel, past its back button and gap. */
-export const TRAFFIC_LIGHT_RESERVE = `calc(${TITLEBAR_LEADING_INSET + 23}px + ${WINDOW_CONTROLS_RESERVE})`;
-export const TITLEBAR_CONTROLS_GAP = 6;
 
-export const NAVIGATION_PANEL_DEFAULT_WIDTH = 208;
-export const CANVAS_SIDEBAR_DEFAULT_WIDTH = 240;
-export const SIDEBAR_MIN_WIDTH = 180;
-export const SIDEBAR_MAX_WIDTH = 400;
-export const HISTORY_PANEL_DEFAULT_WIDTH = 240;
-export const PROPERTIES_PANEL_DEFAULT_WIDTH = 264;
+/** A card at the canvas's left: Layers, Tokens. */
+export const LEFT_CARD_MIN_WIDTH = 180;
+export const LEFT_CARD_MAX_WIDTH = 400;
+export const PROPERTIES_PANEL_DEFAULT_WIDTH = 280;
+/** How tall the inspector stands until the reader resizes it; it scrolls past this. */
+export const PROPERTIES_PANEL_DEFAULT_HEIGHT = 520;
+export const PROPERTIES_PANEL_MIN_HEIGHT = 160;
 
 /** A work space docked beside the canvas. Wider than a panel because it holds a
  *  full surface (tokens: sets sidebar + list), narrower than half a window so
@@ -30,51 +28,45 @@ export const WORK_SPACE_DEFAULT_WIDTH = 340;
 export const WORK_SPACE_MIN_WIDTH = 300;
 export const WORK_SPACE_MAX_WIDTH = 420;
 
-export const SIDEBAR_OFFSET = 0;
-export const RIGHT_PANEL_OFFSET = 12;
-/**
- * The gutter the work space keeps on its leading edge, so whatever it holds
- * (Tokens, a chat, anything later) sits off the shell's edge by the same amount
- * the right panel does. A property of the SLOT, not of its occupant.
- */
-export const WORK_SPACE_LEADING_INSET = RIGHT_PANEL_OFFSET;
-
-export const RIGHT_PANEL_MODULE_RADIUS = 12;
+/** The margin a floating card keeps from the canvas's edges: the container's own from the window's. */
+export const RIGHT_PANEL_OFFSET = 6;
+export const RIGHT_PANEL_MODULE_RADIUS = 10;
+/** Between two cards over the canvas: their margin from its edges. */
+export const PANEL_CARD_GAP = RIGHT_PANEL_OFFSET;
+/** The row that heads a card over the canvas, and all of a closed one. */
+const PANEL_CARD_HEADING_HEIGHT = 28;
+/** A closed card is its name and its arrows; opening widens it to the reader's width. */
+export const PANEL_CARD_CLOSED_WIDTH = 112;
 export const WORK_SURFACE_CORNER_RADIUS = 12;
 export const WORK_SURFACE_GUTTER = 6;
 
 /**
- * The editor's work surface holds its canvases as PANES nested inside it
- * rather than drawing a canvas edge to edge: each pane is inset from the
- * surface's edges by this much, and two neighbouring panes keep the same
- * distance from each other, so one uniform margin of tray shows around and
- * between them.
+ * The row along the top of the editor's container: the page's path and its
+ * view controls, and beside it the chat's title. Both rows end in the hairline
+ * that divides them from what they head, so the two lines meet as one. As tall
+ * as a closed card over the canvas with its margin above and below, so beside
+ * the chat's title such a card fits the row and their titles are on one line.
  */
-export const WORK_SURFACE_PANE_INSET = 6;
+export const WORK_SURFACE_HEADER_HEIGHT =
+  PANEL_CARD_HEADING_HEIGHT + 2 * RIGHT_PANEL_OFFSET;
 
 /**
- * The editor work surface's OUTER corner radius: the tray around the panes.
- * The panes keep the standard work-surface radius, so overlay cards sit in a
- * pane the way they always have, and the tray grows by the inset around them,
- * so the two curves share a centre and read as one container inside another.
+ * Where the canvas sits in the editor's container: under the header row, and
+ * flush with the container's other edges, which divide it from its neighbours
+ * with a hairline instead of a margin.
  */
-export const WORK_SURFACE_TRAY_RADIUS =
-  WORK_SURFACE_CORNER_RADIUS + WORK_SURFACE_PANE_INSET;
-export const RIGHT_TRACK_PANEL_OFFSET = Math.max(
-  0,
-  RIGHT_PANEL_OFFSET - WORK_SURFACE_GUTTER,
-);
-
-/** The dashboard titlebar. Taller than the shell's standard row: its bar is
- *  the window's whole top strip (no tab band under it), so the standard 6px
- *  control inset put the brand and the call to action right against the
- *  window's edge. This height centres the same 30px controls with real air
- *  above and below instead. */
-export const DASHBOARD_BAR_HEIGHT = 56;
+export const WORK_SURFACE_PANE_INSETS = {
+  top: WORK_SURFACE_HEADER_HEIGHT,
+  right: 0,
+  bottom: 0,
+  left: 0,
+} as const;
+/** The same while the header row is hidden: the canvas fills the container. */
+export const WORK_SURFACE_BARE_PANE_INSETS = {
+  ...WORK_SURFACE_PANE_INSETS,
+  top: 0,
+} as const;
 
 export const CONTROL_HEIGHT = 30;
-export const CONTROL_ROW_INSET = (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
 
-export const RIGHT_CONTROLS_TOP = APP_SHELL_BAR_HEIGHT + CONTROL_ROW_INSET;
-export const RIGHT_TRACK_CONTROLS_TOP = CONTROL_ROW_INSET;
 export const RIGHT_PANEL_TOP = APP_SHELL_BAR_HEIGHT * 2;

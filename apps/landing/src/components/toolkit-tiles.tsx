@@ -2,17 +2,13 @@ import type { JSX } from 'react';
 import type { Copy } from '../content/i18n/copy-type';
 import { McpTranscript } from './mcp-transcript';
 import { ProviderField } from './provider-field';
-import type { ProviderMarkName } from './provider-marks';
 import { SceneFrame } from './scene-frame';
 import { ToolkitIcon, type ToolkitIconName } from './toolkit-icons';
 
 type Row = Copy['toolkit']['rows'][number];
 
 /** Each card of text's mark: the editor's own icon for the thing it tells,
- * or the marks of the providers whose plans the agent runs on. */
-const NOTE_MARKS: Readonly<Record<string, readonly ProviderMarkName[]>> = {
-  plan: ['claude', 'chatgpt'],
-};
+ * or, for the plan, the marks of the agents it runs on. */
 
 const NOTE_ICONS: Readonly<Record<string, ToolkitIconName>> = {
   components: 'Component',
@@ -134,8 +130,7 @@ function Caption({ row }: { row: Row }): JSX.Element {
 /** The note's mark: the editor's icon for it, on a key of the editor's own
  * surface. */
 function NoteIcon({ id }: { id: string }): JSX.Element {
-  const marks = NOTE_MARKS[id];
-  if (marks) return <ProviderField marks={marks} />;
+  if (id === 'plan') return <ProviderField />;
   return (
     <span aria-hidden='true' className='toolkit-icon'>
       <ToolkitIcon name={NOTE_ICONS[id] ?? 'Check'} />

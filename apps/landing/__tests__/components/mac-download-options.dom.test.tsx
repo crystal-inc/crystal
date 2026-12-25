@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacDownloadOptions } from '../../src/components/mac-download-options';
+import { VisitAttributionProvider } from '../../src/components/visit-attribution';
 
 const release = {
   appleSilicon: '/arm.dmg',
@@ -124,7 +125,10 @@ describe('MacDownloadOptions', () => {
     expect(capture).toEqual([
       {
         event: 'download_page_viewed',
+        view: 'download',
         pageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        attribution: {},
+        locale: 'en',
       },
     ]);
     const pageId = capture[0].pageId;
@@ -149,13 +153,31 @@ describe('MacDownloadOptions', () => {
         .slice(1)
         .map(([, options]) => JSON.parse(String(options?.body))),
     ).toEqual([
-      { event: 'download_clicked', pageId, architecture: 'aarch64', receipt },
-      { event: 'download_clicked', pageId, architecture: 'x86_64', receipt },
+      {
+        event: 'download_clicked',
+        pageId,
+        architecture: 'aarch64',
+        receipt,
+        attribution: {},
+        locale: 'en',
+      },
+      {
+        event: 'download_clicked',
+        pageId,
+        architecture: 'x86_64',
+        receipt,
+        attribution: {},
+        locale: 'en',
+      },
     ]);
   });
 
   it('omits invalid fragments when downloading from the public page', async () => {
-    window.history.replaceState(null, '', '/download#plain-fragment');
+    window.history.replaceState(
+      null,
+      '',
+      '/download?utm_source=github#plain-fragment',
+    );
     vi.stubGlobal('navigator', { userAgent: macUserAgent, maxTouchPoints: 0 });
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const fetchMock = vi
@@ -163,7 +185,9 @@ describe('MacDownloadOptions', () => {
       .mockResolvedValue(new Response(null));
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
-    render(<MacDownloadOptions {...release} />);
+    render(<MacDownloadOptions {...release} />, {
+      wrapper: VisitAttributionProvider,
+    });
     const chooser = screen.getByText('Choose your Mac version');
     const disclosure = chooser.closest('details');
     expect(disclosure?.open).toBe(false);
@@ -183,6 +207,8 @@ describe('MacDownloadOptions', () => {
       event: 'download_clicked',
       pageId: expect.any(String),
       architecture: 'x86_64',
+      attribution: { utmSource: 'github' },
+      locale: 'en',
     });
   });
 });

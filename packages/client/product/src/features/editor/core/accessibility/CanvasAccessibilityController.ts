@@ -430,6 +430,16 @@ export class CanvasAccessibilityController {
         const node = ancestry[ancestry.length - 1]!;
         this.mirror.upsert(describe(node));
         touched.add(node.parentId);
+        // An element kept from before a non-reset build, now under a parent the
+        // build already expanded: the build skips the node's old listing, so
+        // its branch would never be rebuilt. Hand it back to the build.
+        if (
+          building &&
+          !this.buildScheduler.hasVisited(node.id) &&
+          (node.parentId === null ||
+            this.buildScheduler.hasVisited(node.parentId))
+        )
+          this.buildScheduler.revisit(node.id, node.parentId);
       } else if (
         building &&
         missing.parentId !== null &&

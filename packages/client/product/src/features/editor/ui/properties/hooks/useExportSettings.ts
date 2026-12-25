@@ -16,7 +16,7 @@ export function makeDefaultExportSetting(): ExportSetting {
  * Reactive export-settings bindings for a selection.
  *
  * The list + every mutator operate on the PRIMARY selected node (`ids[0]`) and
- * replace its whole export-settings array; add / update / remove each merge onto
+ * replace its whole export-settings array; update / remove each merge onto
  * the current array, then write the whole thing. `runExport(setting)` resolves the format to the
  * SVG serializer (X1) or the render-core raster channel (X2) and downloads.
  */
@@ -31,6 +31,7 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
     [node],
   );
 
+  // With nothing stored the panel shows one row, the virtual default.
   const shown = () =>
     settings.length > 0 ? settings : [makeDefaultExportSetting()];
 
@@ -42,9 +43,6 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
 
   return {
     settings,
-    // The panel always shows one row, the virtual default, when nothing is
-    // stored, so adding to an empty list adds a SECOND row beside it.
-    addExport: () => write([...shown(), makeDefaultExportSetting()]),
     updateExport: (index: number, patch: Partial<ExportSetting>) => {
       write(shown().map((s, i) => (i === index ? { ...s, ...patch } : s)));
     },

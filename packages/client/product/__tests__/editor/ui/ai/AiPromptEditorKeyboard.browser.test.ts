@@ -419,7 +419,6 @@ it('restores the canvas selection on opening without duplicating the draft or th
       editorRef: editor,
       canvasReferenceState,
       placeholder,
-      focusHint: '⌘E to focus',
       onSubmit: () => setValue(''),
     });
   }
@@ -452,8 +451,6 @@ it('restores the canvas selection on opening without duplicating the draft or th
     const input = page.getByRole('textbox', { name: 'Ask AI' });
     await toggle.click();
     await expect.element(input).toHaveTextContent('Inspect Hero');
-    const hint = page.getByText('⌘E to focus');
-    expect(hint.query()).toBeNull();
     await toggle.click();
     await toggle.click();
     await expect.element(input).toHaveTextContent('Inspect Hero');
@@ -466,7 +463,6 @@ it('restores the canvas selection on opening without duplicating the draft or th
     select('hero');
     await expect.element(input).toHaveTextContent('Inspect Hero');
     await input.click();
-    expect(hint.query()).toBeNull();
     await userEvent.keyboard('{End} please');
     await toggle.click();
     selection.clearSelection();
@@ -483,9 +479,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
     await toggle.click();
     await toggle.click();
     await expect.element(input).toHaveTextContent('');
-    await expect.element(hint).toBeVisible();
     await input.click();
-    await expect.element(hint).not.toBeVisible();
     expect(input.element().getAttribute('aria-placeholder')).toBe(placeholder);
 
     await toggle.click();

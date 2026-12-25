@@ -41,7 +41,7 @@ export function TextAlignButtons({
   onVerticalAlignChange: (value: VAlign) => void;
 }) {
   return (
-    <Properties.Grid className='gap-1.5'>
+    <Properties.Grid>
       <SegmentedControl<HAlign>
         ariaLabel='Horizontal alignment'
         value={textAlign === MIXED ? null : textAlign}

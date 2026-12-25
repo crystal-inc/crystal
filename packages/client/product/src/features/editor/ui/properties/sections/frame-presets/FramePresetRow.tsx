@@ -39,7 +39,7 @@ export function FramePresetRow({
 }: FramePresetRowProps): JSX.Element {
   const canvas = useOptionalCanvasSession();
   return (
-    <div className='group flex h-7 w-full items-center rounded-md px-3 transition-colors hover:bg-surface-hover'>
+    <div className='group flex h-7 w-full items-center rounded-md px-2 transition-colors hover:bg-surface-hover'>
       <button
         type='button'
         onClick={() =>

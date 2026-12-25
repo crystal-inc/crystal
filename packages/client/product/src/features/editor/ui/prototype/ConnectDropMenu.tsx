@@ -19,7 +19,7 @@ export function ConnectDropMenu({
   onCancel(): void;
 }) {
   return (
-    <ContextMenu appearance='inverted' onDismiss={onCancel}>
+    <ContextMenu onDismiss={onCancel}>
       <ContextMenu.OpenAt x={x} y={y} />
       <ContextMenu.Content>
         <ContextMenu.Item

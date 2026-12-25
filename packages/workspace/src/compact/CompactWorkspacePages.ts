@@ -55,11 +55,15 @@ import {
 } from '../design-document/WorkspacePageGroups';
 import {
   PAGE_CANVAS_BACKGROUND,
+  PAGE_DARK_CANVAS_COLOR,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
   PAGE_ROLE,
 } from '../design-document/pageKeys';
 import { parsePageRole, type PageRole } from '../design-document/pageRole';
-import type { PageCanvasBackground } from '../design-document/pageCanvasBackground';
+import {
+  parsePageCanvasColor,
+  type PageCanvasBackground,
+} from '../design-document/pageCanvasBackground';
 
 const SYS_TOMBSTONE = 'sys:tombstone';
 
@@ -265,6 +269,13 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
     });
   }
 
+  setPageDarkCanvasColor(id: string, color: string | null): void {
+    this.doc.transact(this.host, () => {
+      if (this.doc.isLive('page', id))
+        this.doc.set('page', id, PAGE_DARK_CANVAS_COLOR, color ?? undefined);
+    });
+  }
+
   renamePage(id: string, name: string): void {
     this.doc.transact(this.host, () => {
       if (this.doc.isLive('page', id)) this.doc.set('page', id, SYS_NAME, name);
@@ -329,6 +340,10 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
     const background = doc.get('page', id, PAGE_CANVAS_BACKGROUND);
     if (background !== undefined)
       pageProps[PAGE_CANVAS_BACKGROUND] = background;
+    const darkColor = parsePageCanvasColor(
+      doc.get('page', id, PAGE_DARK_CANVAS_COLOR),
+    );
+    if (darkColor !== null) pageProps[PAGE_DARK_CANVAS_COLOR] = darkColor;
     const role = parsePageRole(doc.get('page', id, PAGE_ROLE));
     if (role) pageProps[PAGE_ROLE] = role;
     if (order.length === 0) pageProps[PAGE_EMPTY_CANVAS_INTRO_PENDING] = true;

@@ -37,6 +37,9 @@ export function worldCentre(graph: SceneGraphLike, id: string): Point {
   });
 }
 
+/** Exact to floating-point noise, for placements that land on whole units. */
+export const EXACT_TOLERANCE = 1e-9;
+
 /**
  * How far a node may legitimately shift across ONE reparent.
  *
@@ -44,17 +47,15 @@ export function worldCentre(graph: SceneGraphLike, id: string): Point {
  * rotated ancestor the position that exactly preserves a node's placement is
  * generally fractional, so each axis can round by up to half a unit, i.e. half
  * a diagonal in the worst case. That is a floor imposed by pixel snapping, not
- * slack for the arithmetic.
+ * slack for the arithmetic. The worst case is reachable (both axes exactly on a
+ * half), so `EXACT_TOLERANCE` is added for the noise in measuring it.
  *
  * It stays a meaningful bound because the failure these tests exist to catch is
  * of a completely different magnitude: measuring a local offset along WORLD axes
  * instead of the parent's displaces a node by a whole rotated multiple of its
  * offset; hundreds of units in these fixtures, not fractions of one.
  */
-export const PIXEL_SNAP_TOLERANCE = Math.SQRT2 / 2;
-
-/** Exact to floating-point noise, for placements that land on whole units. */
-export const EXACT_TOLERANCE = 1e-9;
+export const PIXEL_SNAP_TOLERANCE = Math.SQRT2 / 2 + EXACT_TOLERANCE;
 
 export function expectSamePoints(
   got: readonly Point[],

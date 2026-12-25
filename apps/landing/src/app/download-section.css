@@ -1,6 +1,6 @@
 /* ——— Download (download-section.tsx): the download among its ghosts, rows
    of keys across the whole page under the section's intro, fading into it
-   from the one that is live; a quiet note for Windows under it. */
+   from the one that is live; the waitlist for Windows and Linux under it. */
 
 .download-section {
   justify-items: center;
@@ -9,6 +9,22 @@
 
 .download-intro {
   text-align: center;
+}
+
+/* The app's own "Don't have an account? Sign up": a quiet question, its
+   answer in ink, underlined under the pointer. */
+.waitlist-link {
+  border-radius: 2px;
+  color: #0a0a0d;
+  font-weight: 500;
+  text-decoration: none;
+  text-underline-offset: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .waitlist-link:hover {
+    text-decoration: underline;
+  }
 }
 
 .download-note {

@@ -36,8 +36,8 @@ export function layerRowIndent(depth: number): number {
 }
 
 /**
- * The vertical slot one row occupies: the row's own `h-7` plus the 2px that
- * used to be the list's `gap-0.5`.
+ * The vertical slot one row occupies: the row's own `h-7` plus 4px, so that the
+ * rows keep the 32px step of the properties across the canvas.
  *
  * The gap became padding on the slot because the tree is virtualized, and a
  * virtualizer places rows by arithmetic rather than by flow: a gap BETWEEN
@@ -46,8 +46,7 @@ export function layerRowIndent(depth: number): number {
  * so N rows are exactly N slots wherever the window starts.
  *
  * It is a pixel count because the virtualizer needs one before anything is
- * measured, which couples it to Tailwind's 16px root: `h-7` is 1.75rem and the
- * old gap was 0.125rem. A root font size other than 16px would need this to be
- * derived instead.
+ * measured, which couples it to Tailwind's 16px root: `h-7` is 1.75rem. A root
+ * font size other than 16px would need this to be derived instead.
  */
-export const LAYER_ROW_SLOT_PX = 30;
+export const LAYER_ROW_SLOT_PX = 32;

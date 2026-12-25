@@ -33,7 +33,7 @@ export function FileViewer({
       // focus-visible, so its tooltip ("Zoom out") would show until the next click. Media focus
       // their viewport; a document, with no target here, focuses the dialog itself.
       initialFocus={initialFocusRef}
-      backdropClassName='bg-black/80 cursor-default'
+      backdropClassName='bg-black/80 dark:bg-black/80 cursor-default'
       className='file-viewer'
     >
       {kind === 'image' || kind === 'video' ? (

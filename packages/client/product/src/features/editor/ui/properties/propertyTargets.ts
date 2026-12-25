@@ -80,7 +80,6 @@ export const PROPERTY_TARGET = {
     subPaths: componentFieldTarget('path', ['subPaths']),
   },
   exportSettings: componentFieldTarget('exportSettings', ['settings']),
-  behavior: componentFieldTarget('behavior', ['entries']),
   prototype: {
     interactions: componentFieldTarget('prototype', ['interactions']),
     flowStart: componentFieldTarget('prototype', ['flowStart']),

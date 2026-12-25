@@ -71,6 +71,22 @@ const shown = (value: number): number =>
   canonicalNumber(Math.round(value * 100) / 100);
 
 /**
+ * Whether `resolved` is only `stored` snapped to whole pixels, as a projection that builds its
+ * scene through the document's write path stores most node types (a positive extent never below
+ * one). That is the projection's precision, not where layout put the node: showing it would hide
+ * the stored value, so a reader writing that whole number on purpose (over a fractional value it
+ * wrote itself) would read as echoing it back, and the write would be dropped.
+ */
+const snappedOnly = (field: Field, stored: number, resolved: number): boolean =>
+  !Number.isInteger(stored) &&
+  resolved ===
+    (field === 'w' || field === 'h'
+      ? stored > 0
+        ? Math.max(1, Math.round(stored))
+        : Math.round(stored)
+      : Math.round(stored));
+
+/**
  * How far a Group's stored origin is from where it is drawn, per axis: its box starts at what it
  * holds. Read off a child, whose box is in the group's drawn space while it stores a position
  * from the group's stored origin. Any other node, or a group with no resolved child, is 0.
@@ -124,6 +140,7 @@ export function shownGeometry(
       const stored = node.attrs[field];
       if (!Number.isFinite(resolved) || typeof stored !== 'number') continue;
       if (Math.abs(resolved - stored) < 0.01) continue;
+      if (snappedOnly(field, stored, resolved)) continue;
       entry[field] = shown(resolved);
       const shift = SHIFT[field];
       if (shift) {

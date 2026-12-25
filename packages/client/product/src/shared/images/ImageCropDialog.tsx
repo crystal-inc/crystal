@@ -4,6 +4,7 @@ import Cropper from 'react-easy-crop';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { ImageCropSchema, type ImageCrop } from '@repo/api-contracts';
+import { RangeSlider } from '@repo/ui-kit/inputs/RangeSlider';
 
 export function ImageCropDialog({
   sourceUrl,
@@ -86,16 +87,15 @@ export function ImageCropDialog({
         <label htmlFor={zoomId} className='text-label text-foreground-muted'>
           Zoom
         </label>
-        <input
+        <RangeSlider
           id={zoomId}
-          type='range'
           min={1}
           max={3}
           step={0.01}
           value={zoom}
           disabled={editingDisabled}
-          onChange={(event) => setZoom(Number(event.target.value))}
-          className='min-w-0 flex-1 accent-[var(--foreground)]'
+          onChange={setZoom}
+          className='min-w-0 flex-1'
         />
       </div>
       {error || imageFailed ? (

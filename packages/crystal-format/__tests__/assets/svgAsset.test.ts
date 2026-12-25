@@ -17,11 +17,12 @@ import {
   type CrystalNode,
 } from '../../src';
 
-/** The real Crystal mark: a viewBox with a negative origin and no width/height. */
+/**
+ * A Crystal mark: a viewBox with a negative origin and no width/height. A copy kept with
+ * the tests, so a new logo on the site never changes the geometry they measure.
+ */
 const LOGO = readFileSync(
-  fileURLToPath(
-    new URL('../../../../apps/landing/public/icon.svg', import.meta.url),
-  ),
+  fileURLToPath(new URL('./fixtures/crystal-mark.svg', import.meta.url)),
   'utf8',
 );
 

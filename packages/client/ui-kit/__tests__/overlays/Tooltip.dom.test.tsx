@@ -14,6 +14,37 @@ import { Tooltip } from '../../src/overlays/Tooltip';
 afterEach(cleanup);
 
 describe('<Tooltip>', () => {
+  it('toggles a click tooltip without opening on hover or focus', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Tooltip description='Sign in again' triggerOn='click'>
+          <button type='button'>Connection details</button>
+        </Tooltip>
+        <button type='button'>Outside</button>
+      </>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Connection details' });
+    const tooltip = () => screen.queryByRole('tooltip', { hidden: true });
+
+    await user.hover(trigger);
+    await user.tab();
+    expect(tooltip()).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(tooltip()?.textContent).toBe('Sign in again');
+    await user.unhover(trigger);
+    expect(tooltip()).toBeTruthy();
+    await user.click(trigger);
+    expect(tooltip()).toBeNull();
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: 'Outside' }));
+    expect(tooltip()).toBeNull();
+    await user.click(trigger);
+    await user.keyboard('{Escape}');
+    expect(tooltip()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('opens on keyboard focus and describes the shortcut without repeating the trigger name', async () => {
     const user = userEvent.setup();
     const ref = createRef<HTMLButtonElement>();

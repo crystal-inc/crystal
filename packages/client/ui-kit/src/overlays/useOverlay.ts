@@ -63,11 +63,21 @@ export interface UseOverlayOptions {
   role?: 'menu' | 'listbox' | 'dialog' | 'tooltip';
   gap?: number;
   viewportPadding?: number;
+  /** Joined to the anchor (see `overlayMiddleware`). */
+  attached?: boolean;
   /** Custom sizing for a surface that owns its scroll behaviour (see `overlayMiddleware`). */
   applySize?: SizeOptions['apply'];
   /** Defaults: escapeKey true, outsidePress true. */
   dismiss?: OverlayDismissOptions;
+  /**
+   * Re-place the overlay every frame, for an anchor that moves by animation (a panel
+   * sliding in) where resize and scroll observers see nothing. Costs a layout read per frame.
+   */
+  followEveryFrame?: boolean;
 }
+
+const followFrames: typeof autoUpdate = (reference, floating, update) =>
+  autoUpdate(reference, floating, update, { animationFrame: true });
 
 /**
  * Composition of Floating UI hooks (NOT a reimplementation): positioning via
@@ -85,13 +95,15 @@ export function useOverlay({
   role = 'dialog',
   gap,
   viewportPadding,
+  attached,
   applySize,
   dismiss,
+  followEveryFrame = false,
 }: UseOverlayOptions): UseOverlayReturn {
   const nodeId = useFloatingNodeId();
   const middleware = useMemo(
-    () => overlayMiddleware({ gap, viewportPadding, applySize }),
-    [gap, viewportPadding, applySize],
+    () => overlayMiddleware({ gap, viewportPadding, attached, applySize }),
+    [gap, viewportPadding, attached, applySize],
   );
 
   const floating = useFloating({
@@ -100,7 +112,7 @@ export function useOverlay({
     onOpenChange,
     placement,
     middleware,
-    whileElementsMounted: autoUpdate,
+    whileElementsMounted: followEveryFrame ? followFrames : autoUpdate,
   });
 
   const { refs } = floating;

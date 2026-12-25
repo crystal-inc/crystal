@@ -22,6 +22,7 @@ import {
 } from '../../../harness/editor/autoLayoutCanvas.ts';
 import { channelDistance } from '../../../harness/editor/visual/canvasPixels.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
+import { selectFramePreset } from '../../../harness/editor/creation.ts';
 import {
   TOKENS_FIXTURE,
   applyTokenFromMenu,
@@ -97,8 +98,8 @@ describe('Auto Layout current-contract product conformance', () => {
     await h.input.keyboard.press('Shift+a');
     await evidence('AL-CREATE-EMPTY', async () => {
       expect(await bounds(h, 'AL Plain Frame')).toEqual(before);
-      await (await h.editor.property('Width sizing')).waitForValue('hug');
-      await (await h.editor.property('Height sizing')).waitForValue('hug');
+      await (await h.editor.property('Width sizing')).waitForValue('fixed');
+      await (await h.editor.property('Height sizing')).waitForValue('fixed');
       await (await h.editor.property('Gap')).waitForValue('10');
       await waitForUniformPadding(h, '10');
       await (await h.editor.property('Clip content')).waitForValue('true');
@@ -122,12 +123,12 @@ describe('Auto Layout current-contract product conformance', () => {
       });
       await (
         await h.editor.property('Padding left and right')
-      ).waitForValue('99, 301');
+      ).waitForValue('99');
       await (
         await h.editor.property('Padding top and bottom')
-      ).waitForValue('126, 134');
-      await (await h.editor.property('Width sizing')).waitForValue('hug');
-      await (await h.editor.property('Height sizing')).waitForValue('hug');
+      ).waitForValue('126');
+      await (await h.editor.property('Width sizing')).waitForValue('fixed');
+      await (await h.editor.property('Height sizing')).waitForValue('fixed');
     });
     await select(h, ['AL Inferred Host', 'AL Inferred Inner']);
     await evidence('AL-CREATE-NONRECURSIVE', async () => {
@@ -144,6 +145,142 @@ describe('Auto Layout current-contract product conformance', () => {
       ]);
       await h.editor.waitForPosition({ x: 10, y: 10 });
     });
+
+    await evidence('AL-CREATE-OPPOSITE-EDGES', async () => {
+      const first = 'AL Contract Row 1';
+      const last = 'AL Contract Row 3';
+      await select(h, [last]);
+      await h.editor.addLayerPathToSelection([first]);
+      await h.editor.waitForSelectedNames([first, last]);
+      await h.input.keyboard.press('Shift+a');
+      const toolbar = await selectedName(h);
+      await waitForSpacing(h, 'between');
+      await (await h.editor.property('Width sizing')).waitForValue('fixed');
+      await (await h.editor.property('Height sizing')).waitForValue('hug');
+      await (await h.editor.property('Width')).setNumber(260);
+      const origin = await waitForNodeBounds(h, toolbar, { width: 260 });
+      await waitForNodeBounds(h, first, { x: origin.x });
+      await waitForNodeBounds(h, last, { x: origin.x + 240 });
+      await (await h.editor.property('Vertical layout')).click();
+      await waitForSpacing(h, 'fixed');
+      await (await h.editor.property('Gap')).waitForValue('120');
+      await waitForSize(h, toolbar, { width: 260, height: 160 });
+      await h.input.keyboard.press('Meta+z');
+      await waitForSpacing(h, 'between');
+      await waitForSize(h, toolbar, { width: 260, height: 20 });
+    });
+
+    await evidence('AL-CREATE-AFTER-CONTENT', async () => {
+      for (const preset of [false, true]) {
+        await h.app.prepareScenario('selection-transforms', {
+          viewport: { x: -3500, y: 0, scale: 0.5 },
+        });
+        await h.editor.setPanels('open');
+        await h.editor.selectTool('frame');
+        if (preset) {
+          await selectFramePreset(h.target, h.automationProfile, h.input, {
+            name: 'Desktop',
+            width: 1440,
+            height: 900,
+          });
+        } else {
+          await h.input.dragBoundsBy(
+            { x: 469, y: 244, width: 2, height: 2 },
+            { x: 720, y: 450 },
+          );
+        }
+        const name = preset ? 'Desktop 1' : 'Frame 1';
+        await h.editor.waitForSelectedNames([name]);
+        const screen = await waitForNodeBounds(h, name, {
+          width: 720,
+          height: 450,
+        });
+        await h.input.keyboard.press('r');
+        await h.input.dragBoundsBy(
+          { x: screen.x + 55, y: screen.y + 55, width: 2, height: 2 },
+          { x: 90, y: 60 },
+        );
+        await h.editor.waitForSelectedNames(['Rectangle 1']);
+        const initial = await waitForNodeBounds(h, 'Rectangle 1', {
+          width: 90,
+          height: 60,
+        });
+        await select(h, [name]);
+        await h.editor.waitForSelectedNames([name]);
+        await h.input.keyboard.press('Shift+a');
+        await (await h.editor.property('Width sizing')).waitForValue('fixed');
+        await (await h.editor.property('Height sizing')).waitForValue('fixed');
+        await waitForNodeBounds(h, 'Rectangle 1', initial);
+        await select(h, [name, 'Rectangle 1']);
+        await (await h.editor.property('Width')).setNumber(260);
+        await waitForNodeBounds(h, 'Rectangle 1', { ...initial, width: 130 });
+        await waitForNodeBounds(h, name, screen);
+        await select(h, [name]);
+        await (await h.editor.property('Height sizing')).chooseOption('Hug');
+        await (await h.editor.property('Width sizing')).waitForValue('fixed');
+        await waitForNodeBounds(h, name, {
+          width: 720,
+          height: initial.height + 2 * (initial.y - screen.y),
+        });
+      }
+    });
+    await evidence('AL-CREATE-SHORT-ROW', async () => {
+      await h.app.prepareScenario('selection-transforms', {
+        viewport: { x: -3500, y: 0, scale: 1 },
+      });
+      await h.editor.setPanels('open');
+      await h.editor.selectTool('frame');
+      await h.input.dragBoundsBy(
+        { x: 579, y: 299, width: 2, height: 2 },
+        { x: 228, y: 128 },
+      );
+      const frame = 'Frame 1';
+      await h.editor.waitForSelectedNames([frame]);
+      const origin = await waitForNodeBounds(h, frame, {
+        width: 228,
+        height: 128,
+      });
+      const positions = [
+        [12, 16],
+        [84, 16],
+        [156, 16],
+        [12, 72],
+        [84, 72],
+      ] as const;
+      for (const [i, [x, y]] of positions.entries()) {
+        await h.input.keyboard.press('r');
+        await h.input.dragBoundsBy(
+          { x: origin.x + x - 1, y: origin.y + y - 1, width: 2, height: 2 },
+          { x: 60, y: 40 },
+        );
+        await h.editor.waitForSelectedNames([`Rectangle ${i + 1}`]);
+      }
+      await select(h, [frame]);
+      await h.editor.waitForSelectedNames([frame]);
+      await h.input.keyboard.press('Shift+a');
+      await (await h.editor.property('Wrap')).waitForValue('true');
+      await (await h.editor.property('Gap')).waitForValue('12');
+      await (await h.editor.property('Row gap')).waitForValue('16');
+      for (const [i, [x, y]] of positions.entries())
+        await waitForNodeBounds(h, `Rectangle ${i + 1}`, {
+          x: origin.x + x,
+          y: origin.y + y,
+        });
+      await (await h.editor.property('Height')).setNumber(200);
+      await (await h.editor.property('Center Center alignment')).click();
+      await waitForNodeBounds(h, 'Rectangle 1', {
+        x: origin.x + 12,
+        y: origin.y + 52,
+      });
+      await waitForNodeBounds(h, 'Rectangle 4', {
+        x: origin.x + 48,
+        y: origin.y + 108,
+      });
+      await waitForNodeBounds(h, 'Rectangle 5', {
+        x: origin.x + 120,
+        y: origin.y + 108,
+      });
+    });
   });
 
   it(title('F2'), async () => {
@@ -153,10 +290,10 @@ describe('Auto Layout current-contract product conformance', () => {
     const single = await selectedName(h, 'AL Loose One');
     await evidence('AL-WRAP-SINGLE', async () => {
       expect(single).not.toBe('AL Loose One');
-      await waitForSize(h, single, { width: 50, height: 30 });
+      await waitForSize(h, single, { width: 70, height: 50 });
       await (await h.editor.property('Width sizing')).waitForValue('hug');
       await (await h.editor.property('Height sizing')).waitForValue('hug');
-      await waitForUniformPadding(h, '0');
+      await waitForUniformPadding(h, '10');
       await (await h.editor.property('Clip content')).waitForValue('false');
       expect(await h.editor.appearance('fill').count()).toBe(0);
       await select(h, [single, 'AL Loose One']);
@@ -182,17 +319,17 @@ describe('Auto Layout current-contract product conformance', () => {
     const multi = await selectedName(h);
     await evidence('AL-WRAP-AUTO', async () => {
       await waitForSpacing(h, 'fixed');
-      await (await h.editor.property('Gap')).waitForValue('50');
+      await (await h.editor.property('Gap')).waitForValue('40');
       await (await h.editor.property('Width sizing')).waitForValue('hug');
       await (await h.editor.property('Height sizing')).waitForValue('hug');
-      await waitForSize(h, multi, { width: 160, height: 20 });
+      await waitForSize(h, multi, { width: 160, height: 40 });
       const items = await Promise.all(
         ['AL Contract Row 1', middle, 'AL Contract Row 3'].map((name) =>
           bounds(h, name),
         ),
       );
-      expect(items[1]!.x - items[0]!.x).toBe(70);
-      expect(items[2]!.x - items[1]!.x).toBe(70);
+      expect(items[1]!.x - items[0]!.x).toBe(60);
+      expect(items[2]!.x - items[1]!.x).toBe(80);
       expect(
         await h.editor.layerTreeOrder([
           [multi, 'AL Contract Row 1'],
@@ -211,8 +348,8 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(outer).not.toBe(multi);
       await select(h, [outer, multi]);
       await waitForSpacing(h, 'fixed');
-      await (await h.editor.property('Gap')).waitForValue('50');
-      await waitForSize(h, multi, { width: 160, height: 20 });
+      await (await h.editor.property('Gap')).waitForValue('40');
+      await waitForSize(h, multi, { width: 160, height: 40 });
     });
 
     await select(h, ['AL Scope A', 'AL Scope A Child 1']);
@@ -321,10 +458,15 @@ describe('Auto Layout current-contract product conformance', () => {
   });
 
   it(title('F4'), async () => {
-    await prepare();
+    // Both subjects live at x=1200. Keep the right padding knob clear of
+    // Properties at 100%, independent of the zoom shortcut's pointer anchor.
+    await h.app.prepareScenario('auto-layout-conformance', {
+      viewport: { x: -660, y: 120, scale: 1 },
+    });
+    await h.editor.setPanels('open');
     const frame = 'AL Controls';
     await select(h, [frame]);
-    await fitSelectedAt100(h);
+    await h.editor.waitForSelectedNames([frame]);
     const origin = await bounds(h, frame);
     await (await h.editor.property('Gap')).setNumber(20);
     await evidence('AL-PANEL-GAP', async () => {
@@ -424,6 +566,75 @@ describe('Auto Layout current-contract product conformance', () => {
       await (await h.editor.property('Gap')).waitForValue('30');
       await waitForNodeBounds(h, 'AL Control A', { y: origin.y + 15 });
       await waitForNodeBounds(h, 'AL Control C', { y: origin.y + 155 });
+    });
+    await evidence('AL-WRAP-GAP-ALIGN', async () => {
+      const a = 'AL Contract Row 1';
+      const b = 'AL Contract Row 2';
+      const c = 'AL Contract Row 3';
+      await select(h, [c]);
+      await h.editor.addLayerPathToSelection([a]);
+      await h.editor.addLayerPathToSelection([b]);
+      await h.editor.waitForSelectedNames([a, b, c]);
+      await h.input.keyboard.press('Shift+a');
+      const row = await selectedName(h);
+      // Three 20px squares with 20px and 80px of air between them.
+      await (await h.editor.property('Gap')).waitForValue('50');
+      await waitForSize(h, row, { width: 160, height: 20 });
+      const origin = await bounds(h, row);
+      const at = (name: string, x: number, y: number) =>
+        waitForNodeBounds(h, name, { x: origin.x + x, y: origin.y + y });
+      await at(b, 70, 0);
+      await (await h.editor.property('Wrap')).click();
+      await (await h.editor.property('Row gap')).waitForValue('50');
+      await at(c, 140, 0);
+      await (await h.editor.property('Row gap')).setNumber(12);
+      await (await h.editor.property('Width')).setNumber(120);
+      await waitForSize(h, row, { width: 120, height: 52 });
+      await at(c, 0, 32);
+      await (await h.editor.property('Row gap mode')).chooseOption('Auto');
+      await (await h.editor.property('Height sizing')).waitForValue('fixed');
+      await (await h.editor.property('Height')).setNumber(140);
+      await at(c, 0, 120);
+      await (await h.editor.property('Row gap mode')).chooseOption('12');
+      await (await h.editor.property('Center Center alignment')).click();
+      await at(a, 15, 44);
+      await at(b, 85, 44);
+      await at(c, 50, 76);
+      await h.input.keyboard.press('ArrowRight');
+      await at(c, 100, 76);
+      await h.input.keyboard.press('ArrowDown');
+      await at(a, 30, 88);
+      await at(c, 100, 120);
+      await (await h.editor.property('Center Center alignment')).click();
+      await h.input.keyboard.press('x');
+      await waitForSpacing(h, 'between');
+      await at(b, 50, 60);
+      await h.input.keyboard.press('x');
+      await waitForSpacing(h, 'fixed');
+      await at(c, 50, 76);
+      await (await h.editor.property('Gap')).setNumber(20);
+      await at(c, 90, 60);
+      await (await h.editor.property('Width')).setNumber(90);
+      await at(a, 15, 44);
+      await at(b, 55, 44);
+      await at(c, 35, 76);
+      await h.input.keyboard.press('Meta+z');
+      await at(c, 90, 60);
+      await (await h.editor.property('Row gap')).waitForValue('12');
+      await (await h.editor.property('Width')).setNumber(90);
+      await at(c, 35, 76);
+      await (await h.editor.property('Wrap')).click();
+      await waitForAbsentByAccessibleName(
+        h.target,
+        h.automationProfile,
+        'Row gap',
+      );
+      await at(a, -5, 60);
+      await at(c, 75, 60);
+      await (await h.editor.property('Wrap')).click();
+      await (await h.editor.property('Gap')).waitForValue('20');
+      await (await h.editor.property('Row gap')).waitForValue('12');
+      await at(c, 35, 76);
     });
   });
 

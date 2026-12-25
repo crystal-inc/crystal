@@ -16,8 +16,7 @@ export const OPTIONS = {
   sha: {
     type: 'string',
     valueHint: '<sha>',
-    description:
-      'The commit whose baseline this run re-diffs against. Required.',
+    description: 'The new `main` commit to note on each comment. Required.',
   },
   help: { type: 'boolean', short: 'h', description: 'Show this help.' },
 } as const satisfies Record<string, CliOptionSpec>;
@@ -25,9 +24,8 @@ export const OPTIONS = {
 export const USAGE = renderUsage({
   command: 'pnpm --filter @repo/perf exec tsx cli/rediffOpenPrs.ts --sha <sha>',
   description:
-    "Re-renders every open pull request's sticky perf comment against the\n" +
-    'baseline just recorded for <sha> (read from baselines/<sha>.json, the file\n' +
-    'cli/recordBaseline.ts writes), without running the benchmark again.\n\n' +
+    "Notes on every open pull request's sticky perf comment that `main` moved\n" +
+    'to <sha>, leaving its numbers as they were.\n\n' +
     'Requires GH_TOKEN (or another gh-recognized credential) and\n' +
     'GITHUB_REPOSITORY=<owner>/<repo> in the environment.',
   options: OPTIONS,

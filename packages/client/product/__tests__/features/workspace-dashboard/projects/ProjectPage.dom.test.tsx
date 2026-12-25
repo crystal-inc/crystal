@@ -267,12 +267,7 @@ describe('Project page', () => {
         name: 'Open Brief, Project file',
       }),
     ).toBeTruthy();
-    // The sidebar's Drafts count reads Drafts on its own; this page reads the rest.
-    expect(
-      vi
-        .mocked(fake.catalog.listWorkspaces)
-        .mock.calls.filter(([query]) => query.kind !== 'drafts'),
-    ).toHaveLength(1);
+    // Read once, for this page.
     expect(
       vi
         .mocked(fake.catalog.listWorkspaces)
@@ -634,7 +629,7 @@ describe('Project page', () => {
           name: 'Project not found',
         }),
       ).toBeTruthy();
-      await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+      await user.click(screen.getByRole('button', { name: 'Home' }));
       await screen.findByRole('region', { name: 'Recents' });
       expect(window.location.pathname).toBe('/');
     }

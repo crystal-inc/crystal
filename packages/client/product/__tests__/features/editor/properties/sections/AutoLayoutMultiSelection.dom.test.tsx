@@ -13,10 +13,8 @@ import {
   PropertyPanelSelectionHarness,
 } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
 import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
-import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -30,19 +28,6 @@ const horizontal: FlexLayout = {
   sizing: { horizontal: 'fixed', vertical: 'hug' },
   wrap: true,
 };
-
-function SizingAndLayoutControls({
-  selection,
-}: {
-  selection: PropertyPanelSelection;
-}) {
-  return (
-    <>
-      <TransformInputs selection={selection} />
-      <LayoutSection selection={selection} />
-    </>
-  );
-}
 
 const vertical: FlexLayout = {
   ...DEFAULT_FLEX_LAYOUT,
@@ -66,7 +51,7 @@ describe('Auto Layout Properties multi-selection', () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['horizontal', 'vertical']}
-        component={SizingAndLayoutControls}
+        component={LayoutSection}
       />,
       {
         userEventOptions: { delay: null },
@@ -164,7 +149,7 @@ describe('Auto Layout Properties multi-selection', () => {
       ['Padding left', 'Padding right', 'Padding top', 'Padding bottom'],
     );
     const [leftColumn, rightColumn, topColumn, bottomColumn] = sideInputs.map(
-      (input) => input.closest('[data-tooltip-field]')!.parentElement,
+      (input) => input.closest('.flex-col'),
     );
     expect(leftColumn).toBe(rightColumn);
     expect(topColumn).toBe(bottomColumn);
@@ -401,7 +386,7 @@ describe('Auto Layout Properties multi-selection', () => {
       const { doc, user } = await renderWithDoc(
         <PropertyPanelSelectionHarness
           ids={['instance']}
-          component={SizingAndLayoutControls}
+          component={LayoutSection}
         />,
         {
           userEventOptions: { delay: null },
@@ -439,7 +424,7 @@ describe('Auto Layout Properties multi-selection', () => {
       const graph = doc.getPages()[0]!.sceneGraph;
       const original = JSON.stringify(graph.getNode('variant'));
       const button = await screen.findByRole('button', {
-        name: 'Vertical layout',
+        name: hasLayout ? 'Vertical layout' : 'Add auto layout',
       });
       expect(button.closest('fieldset[disabled]') !== null).toBe(hasLayout);
       if (hasLayout) {
@@ -463,8 +448,9 @@ describe('Auto Layout Properties multi-selection', () => {
           expect(graph.getNode('instance')!.parentId).not.toBeNull(),
         );
         const wrapper = graph.getNode(graph.getNode('instance')!.parentId!)!;
+        // One layer leaves the direction to the operation's own default.
         expect(wrapper.components.children!.flexLayout!.direction).toBe(
-          'vertical',
+          'horizontal',
         );
         expect(wrapper.components.children!.flexLayout!.sizing).toEqual({
           horizontal: 'hug',
@@ -479,7 +465,7 @@ describe('Auto Layout Properties multi-selection', () => {
     await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['with-layout', 'without-layout']}
-        component={SizingAndLayoutControls}
+        component={LayoutSection}
       />,
       {
         setup: (workspace) => {
@@ -503,6 +489,9 @@ describe('Auto Layout Properties multi-selection', () => {
 
     expect(
       screen.queryByRole('button', { name: 'Horizontal layout' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Add auto layout' }),
     ).toBeNull();
     expect(screen.queryByRole('button', { name: 'No layout' })).toBeNull();
   });

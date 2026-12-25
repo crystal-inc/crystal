@@ -14,9 +14,6 @@ import {
   AGENT_SESSION_UNTITLED,
   agentFailureMessage,
   GENERIC_DELIVERY_FAILURE,
-  modelCatalogNotice,
-  type AgentModelCatalogStatus,
-  type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
@@ -27,10 +24,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
-import {
-  modelCatalogStatus,
-  useAgentModels,
-} from '@/features/agent/queries/useAgentModels';
+import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { agentMessageText } from '@/features/agent/domain/agentDraft';
@@ -40,9 +34,10 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 
 import {
   createWorkSpacePresentation,
-  restoreAgentsPanels,
+  restoreChatOpen,
   restoreWorkSpaceView,
   withChatOpen,
+  sentDraftChat,
   type WorkSpacePresentation,
   type WorkSpaceView,
 } from '@/features/editor/core/workspace/workSpacePresentation';
@@ -57,7 +52,10 @@ export interface WorkSpaceSessionItem {
   readonly paused: boolean;
 }
 
-/** The document's single unsent composer has no server session yet. */
+/**
+ * The document's single unsent composer: it has no server session until its first message is
+ * sent. Its tab stays until it is closed; the sidebar lists it only while it is shown.
+ */
 interface DraftChat {
   readonly id: null;
   readonly pendingSessionId?: string;
@@ -69,42 +67,39 @@ interface DraftChat {
 
 export type ChatHistoryItem = WorkSpaceSessionItem | DraftChat;
 
-/** What the left work-space panel shows. */
-export type LeftWorkSpaceView = 'tokens' | 'components';
+/** A chat with a tab; `null` is the unsent one. */
+interface OpenChat {
+  readonly id: string | null;
+  readonly title: string;
+  readonly running: boolean;
+}
+
+/** What the open file's own panel shows, docked right of the canvas. */
+type FilePanelView = 'tokens' | 'components';
 
 export interface WorkSpaceValue {
-  /** The left work-space panel, whichever view it shows. */
-  readonly leftOpen: boolean;
-  /** The Tokens panel, docked on the left. */
+  /** The open file's panel, whichever view it shows. */
+  readonly filePanelOpen: boolean;
+  /** The Tokens panel. */
   readonly tokensOpen: boolean;
-  /** The Components panel, docked on the left in the Tokens panel's place. */
+  /** The Components panel, in the Tokens panel's place. */
   readonly componentsOpen: boolean;
-  readonly leftView: LeftWorkSpaceView;
-  /** The standalone or pinned chat list. */
-  readonly listOpen: boolean;
-  readonly listPreview: boolean;
-  previewList(): void;
-  dismissListPreview(): void;
-  /** The Agents panel's chat column. Either column can be open without the other. */
+  readonly filePanelView: FilePanelView;
+  /** The chat, docked left of the canvas. */
   readonly chatOpen: boolean;
-  /** Whether any of the Agents panel is on screen. */
-  readonly agentsOpen: boolean;
   readonly view: WorkSpaceView;
   readonly documentId: string;
   /** This document's agent sessions (server state), newest first as the server lists them. */
   readonly sessions: readonly WorkSpaceSessionItem[];
   readonly draftChat: DraftChat | null;
+  /** The chats the reader has open, in the order they were opened. */
+  readonly openChats: readonly OpenChat[];
   readonly canCreateChat: boolean;
-  readonly modelCatalogNotice: AiNotice | null;
-  reloadModels(): void;
-  /** Show the chat column on the chat it last showed. */
-  openChat(): void;
-  /** The titlebar's Agents: close whatever of the panel is open, else show the list. */
-  toggleAgents(): void;
-  toggleList(): void;
   toggleChat(): void;
   newChat(modelId?: string | null): void;
   selectSession(sessionId: string | null): void;
+  /** Close a chat's tab, keeping the chat; the one beside it takes its place on screen. */
+  closeChat(id: string | null): void;
   linkDraftSession(sessionId: string): void;
   /** Publish a newly created session only while the captured chat view is still open. */
   openSession(sessionId: string): void;
@@ -151,6 +146,10 @@ const ACTIVE_STATUSES = new Set(['queued', 'running']);
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 
+const DRAFT_TITLE = 'New chat';
+/** Until the session list names it. */
+const SHOWN_CHAT_TITLE = 'Chat';
+
 const NEW_CHAT: WorkSpaceView = { kind: 'new-chat', modelId: null };
 
 /** A document's presentation as this device last left it. */
@@ -159,8 +158,8 @@ function restoredPresentation(
   available: boolean,
 ): WorkSpacePresentation {
   return {
-    ...restoreAgentsPanels(documentKey, available),
     documentKey,
+    chatOpen: restoreChatOpen(documentKey, available),
     view: restoreWorkSpaceView(documentKey),
   };
 }
@@ -203,7 +202,12 @@ export function useWorkSpaceValue({
     presentationOwner.subscribe,
     presentationOwner.getSnapshot,
   );
+  const openChatIds = useSyncExternalStore(
+    presentationOwner.subscribe,
+    presentationOwner.getOpenChats,
+  );
   const setPresentation = presentationOwner.set;
+  const updateOpenChats = presentationOwner.updateOpenChats;
   const view = presentation.view;
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
@@ -219,31 +223,36 @@ export function useWorkSpaceValue({
   );
   const publishView = useCallback(
     (admission: WorkSpacePresentation, view: WorkSpaceView) => {
+      if (view.kind === 'chat') {
+        const now = presentationOwner.getSnapshot();
+        // Another unsent chat on screen has the draft's tab by now.
+        if (now === admission || now.view.kind === 'chat')
+          updateOpenChats((ids) => sentDraftChat(ids, view.sessionId));
+      }
       setPresentation((current) =>
         current === admission && current.chatOpen
           ? { ...current, view }
           : current,
       );
     },
-    [setPresentation],
+    [presentationOwner, setPresentation, updateOpenChats],
   );
   const catalog = service ? modelsQuery.data : undefined;
-  const settledStatus = modelCatalogStatus(modelsQuery);
-  const refetchModels = modelsQuery.refetch;
   const listed = service ? sessionsQuery.data : undefined;
-  const [leftView, setLeftView] = useState<LeftWorkSpaceView>('tokens');
-  // Hover belongs to the current chat presentation only. Picking a chat or
-  // toggling either panel ends it without saving a hover as a preference.
-  const [previewFor, setPreviewFor] = useState<WorkSpacePresentation | null>(
-    null,
-  );
+  const [filePanelView, setFilePanelView] = useState<FilePanelView>('tokens');
 
   return useMemo((): WorkSpaceValue => {
-    const { listOpen, chatOpen } = presentation;
+    const { chatOpen } = presentation;
+    const toggleChat = () => {
+      if (!service) return;
+      if (!chatOpen) observeFeature('agent.panel');
+      setPresentation((current) =>
+        current.chatOpen
+          ? { ...current, chatOpen: false }
+          : withChatOpen(current),
+      );
+    };
     const models = catalog?.models ?? [];
-    const catalogStatus: AgentModelCatalogStatus = catalog
-      ? 'ready'
-      : settledStatus;
     const available = modelPickerChoices(models);
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
@@ -256,83 +265,80 @@ export function useWorkSpaceValue({
         ACTIVE_STATUSES.has(session.lastTurn.status),
       paused: session.lastTurn?.status === 'paused',
     }));
+    const shownId = view.kind === 'chat' ? view.sessionId : null;
+    const openChats = openChatIds.flatMap((id): OpenChat[] => {
+      if (id === null) return [{ id, title: DRAFT_TITLE, running: false }];
+      const session = sessions.find((candidate) => candidate.id === id);
+      if (session) return [session];
+      // Not listed yet, or no longer: only the one on screen needs its tab.
+      return id === shownId
+        ? [{ id, title: SHOWN_CHAT_TITLE, running: false }]
+        : [];
+    });
     return {
-      leftOpen: open,
-      tokensOpen: open && leftView === 'tokens',
-      componentsOpen: open && leftView === 'components',
-      leftView,
-      listOpen: listOpen && !!service,
-      listPreview: previewFor === presentation && !!service,
-      previewList() {
-        if (service && chatOpen && !listOpen) setPreviewFor(presentation);
-      },
-      dismissListPreview() {
-        setPreviewFor(null);
-      },
+      filePanelOpen: open,
+      tokensOpen: open && filePanelView === 'tokens',
+      componentsOpen: open && filePanelView === 'components',
+      filePanelView,
       chatOpen: chatOpen && !!service,
-      agentsOpen: (listOpen || chatOpen) && !!service,
       view,
       documentId,
       sessions,
       draftChat,
+      openChats,
       canCreateChat: available.length > 0,
-      modelCatalogNotice: service
-        ? modelCatalogNotice({
-            status: catalogStatus,
-            models,
-            diagnostics: catalog?.diagnostics ?? [],
-          })
-        : null,
-      reloadModels() {
-        if (service) void refetchModels();
-      },
-      openChat() {
-        if (!service) return;
-        setPresentation(withChatOpen);
-      },
-      toggleAgents() {
-        if (!service) return;
-        observeFeature('agent.panel');
-        setPresentation((current) =>
-          current.listOpen || current.chatOpen
-            ? { ...current, listOpen: false, chatOpen: false }
-            : { ...current, listOpen: true },
-        );
-      },
-      toggleList() {
-        if (!service) return;
-        setPresentation((current) => ({
-          ...current,
-          listOpen: !current.listOpen,
-        }));
-      },
-      toggleChat() {
-        if (!service) return;
-        setPresentation((current) =>
-          current.chatOpen
-            ? { ...current, chatOpen: false }
-            : withChatOpen(current),
-        );
-      },
+      toggleChat,
       newChat(modelId = null) {
         if (!service) return;
-        setDraftChat({
-          id: null,
-          modelId,
-          title: AGENT_SESSION_UNTITLED,
-          createdAt: new Date().toISOString(),
-          running: false,
-        });
-        setView({ kind: 'new-chat', modelId });
+        observeFeature('agent.panel');
+        // The one being sent keeps its tab beside the new one.
+        const sending = draftChat?.pendingSessionId;
+        if (sending) updateOpenChats((ids) => sentDraftChat(ids, sending));
+        // One unsent chat at a time: asking for another goes back to it, on the model asked
+        // for if any. A draft already sending its first message is a chat of its own, so a
+        // new one replaces it here.
+        const draft: DraftChat =
+          draftChat && !draftChat.pendingSessionId
+            ? { ...draftChat, modelId: modelId ?? draftChat.modelId }
+            : {
+                id: null,
+                modelId,
+                title: AGENT_SESSION_UNTITLED,
+                createdAt: new Date().toISOString(),
+                running: false as const,
+              };
+        setDraftChat(draft);
+        setView({ kind: 'new-chat', modelId: draft.modelId });
       },
       selectSession(sessionId) {
+        observeFeature('agent.panel');
         if (sessionId === null) {
-          if (draftChat)
-            setView({ kind: 'new-chat', modelId: draftChat.modelId });
+          setView({ kind: 'new-chat', modelId: draftChat?.modelId ?? null });
           return;
         }
         if (!sessions.some((session) => session.id === sessionId)) return;
         setView({ kind: 'chat', sessionId });
+      },
+      closeChat(id) {
+        const index = openChats.findIndex((chat) => chat.id === id);
+        if (index < 0) return;
+        updateOpenChats((ids) => ids.filter((open) => open !== id));
+        if (id === null)
+          setDraftChat((current) =>
+            current?.pendingSessionId ? current : null,
+          );
+        if (id !== shownId) return;
+        const rest = openChats.filter((chat) => chat.id !== id);
+        const next = rest[Math.min(index, rest.length - 1)];
+        if (!next)
+          setPresentation((current) => ({
+            ...current,
+            chatOpen: false,
+            view: NEW_CHAT,
+          }));
+        else if (next.id === null)
+          setView({ kind: 'new-chat', modelId: draftChat?.modelId ?? null });
+        else setView({ kind: 'chat', sessionId: next.id });
       },
       linkDraftSession(sessionId) {
         // The server can list the session before its first message finishes sending.
@@ -433,22 +439,22 @@ export function useWorkSpaceValue({
       },
       showTokens() {
         observeFeature('tokens.panel');
-        setLeftView('tokens');
+        setFilePanelView('tokens');
         // The other view open: switch to this one rather than close.
-        if (!open || leftView === 'tokens') toggle();
+        if (!open || filePanelView === 'tokens') toggle();
       },
       showComponents() {
         // The key the retired Components tool reported, kept so a server
         // on the current contract accepts it.
         observeFeature('tool.components');
-        setLeftView('components');
-        if (!open || leftView === 'components') toggle();
+        setFilePanelView('components');
+        if (!open || filePanelView === 'components') toggle();
       },
       reset() {
         setDraftChat(null);
+        updateOpenChats(() => []);
         setPresentation((current) => ({
           ...current,
-          listOpen: false,
           chatOpen: false,
           view: NEW_CHAT,
         }));
@@ -458,20 +464,19 @@ export function useWorkSpaceValue({
     documentKey,
     open,
     toggle,
-    leftView,
+    filePanelView,
     view,
     documentId,
     catalog,
-    settledStatus,
-    refetchModels,
     listed,
     draftChat,
+    openChatIds,
+    updateOpenChats,
     service,
     documentSync,
     queryCache,
     captureEditorContext,
     presentation,
-    previewFor,
     setView,
     publishView,
     setPresentation,

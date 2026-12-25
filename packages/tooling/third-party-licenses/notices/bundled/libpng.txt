@@ -1,5 +1,5 @@
 Name: libpng
-Version: bundled in the Skia binaries of skia-bindings 0.158.0
+Version: bundled in the Skia binaries of skia-bindings 0.159.0
 License: libpng-2.0
 Source: https://github.com/pnggroup/libpng
 

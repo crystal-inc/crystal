@@ -13,10 +13,7 @@ import {
   ALL_HANDLES_MASK,
   HANDLE_BIT,
 } from '../../../src/rendering/helpers/selectionGeometry';
-import {
-  COMPONENT_SELECTION_COLOR,
-  CONTAINER_LABEL_ACTIVE_COLOR,
-} from '../../../src/config';
+import { COMPONENT_SELECTION_COLOR } from '../../../src/config';
 import {
   getNodeWorldCorners,
   getRotatedCornersWorld,
@@ -82,12 +79,23 @@ const noPresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
+/** Non-opaque accent so the badge's opaque-alpha policy is observable. */
+const SELECTION_COLOR = 0x1336c480;
+const ACTIVE_LABEL_COLOR = 0x1336c4ff;
+
 function collectSelectionChrome(
-  inputs: Omit<CollectSelectionChromeInputs, 'viewportScale'> & {
+  inputs: Omit<
+    CollectSelectionChromeInputs,
+    'viewportScale' | 'selectionColor'
+  > & {
     viewportScale?: number;
   },
 ) {
-  return collectSelectionChromeImpl({ viewportScale: 1, ...inputs });
+  return collectSelectionChromeImpl({
+    viewportScale: 1,
+    selectionColor: SELECTION_COLOR,
+    ...inputs,
+  });
 }
 
 function maxCornerDrift(
@@ -115,9 +123,6 @@ function flatBoxCorners(box: FlatChromeBox): Point[] {
     (box.skew * 180) / Math.PI,
   );
 }
-
-/** Non-opaque accent so the badge's opaque-alpha policy is observable. */
-const ACTIVE_LABEL_COLOR = ((CONTAINER_LABEL_ACTIVE_COLOR << 8) | 0xff) >>> 0;
 
 describe('collectSelectionChrome', () => {
   it('hides every corner square only after projected handles overlap', () => {

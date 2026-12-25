@@ -13,6 +13,7 @@ import { cn } from '../utils/cn';
 import { OverlayPortal } from './OverlayProvider';
 import {
   autoUpdate,
+  useClick,
   useDismiss,
   useFloating,
   useFloatingNodeId,
@@ -50,6 +51,10 @@ export type TooltipProps = {
   shortcut?: string;
   /** Override the surrounding surface's tooltip size. */
   size?: TooltipSize;
+  /** The side it opens on. Rows of a list open theirs beside the list, clear of the next row. */
+  placement?: 'bottom' | 'right';
+  /** Show the hint on hover and focus, or toggle it with a click. */
+  triggerOn?: 'hover' | 'click';
   /** Hide the hint while a text input in the trigger has focus. */
   hideOnInputFocus?: boolean;
   /** Let movement within the trigger open a hint that was temporarily disabled. */
@@ -86,13 +91,15 @@ const middleware = overlayMiddleware({
   },
 });
 
-/** Shows a short hint on hover or on direct keyboard focus of the trigger. */
+/** Shows a short hint next to its trigger. */
 export function Tooltip({
   label,
   description,
   text,
   shortcut,
   size,
+  placement = 'bottom',
+  triggerOn = 'hover',
   hideOnInputFocus = false,
   openOnMouseMove = false,
   getAnchor,
@@ -103,6 +110,7 @@ export function Tooltip({
     typeof children === 'string' ? <span>{children}</span> : children;
   const content = label ?? description ?? text;
   const enabled = Boolean(content);
+  const clickToOpen = triggerOn === 'click';
   const [open, setOpen] = useState(false);
   const [fieldAnchor, setFieldAnchor] = useState<Element | null>(null);
   const findFieldAnchor = useCallback((element: Element | null) => {
@@ -140,29 +148,32 @@ export function Tooltip({
       }
       setOpen(next);
     },
-    placement: 'bottom',
+    placement,
     whileElementsMounted: autoUpdate,
     middleware,
   });
   const hover = useHover(context, {
-    enabled,
+    enabled: enabled && !clickToOpen,
     mouseOnly: true,
     move: openOnMouseMove,
     delay: { open: 350 },
   });
-  const focus = useFocus(context, { enabled });
+  const focus = useFocus(context, { enabled: enabled && !clickToOpen });
+  const click = useClick(context, { enabled: enabled && clickToOpen });
   const dismiss = useDismiss(context, {
     enabled,
-    outsidePress: false,
-    referencePress: true,
+    outsidePress: clickToOpen,
+    referencePress: !clickToOpen,
   });
-  const { getReferenceProps } = useInteractions([
+  const { getReferenceProps, getFloatingProps } = useInteractions([
     hover,
+    click,
     {
       reference: {
         ...focus.reference,
         onFocus(event) {
           if (
+            !clickToOpen &&
             hideOnInputFocus &&
             event.target.matches(TEXT_INPUT_SELECTOR) &&
             event.currentTarget.contains(event.target)
@@ -199,6 +210,8 @@ export function Tooltip({
         'data-tooltip-trigger': enabled ? '' : undefined,
         'aria-label': triggerLabel,
         'aria-describedby': describedBy,
+        'aria-expanded':
+          enabled && clickToOpen ? open : trigger.props['aria-expanded'],
       })}
       {enabled && (open || accessibleDescription) && (
         <OverlayPortal nodeId={nodeId}>
@@ -209,6 +222,7 @@ export function Tooltip({
           )}
           {open && (
             <span
+              {...getFloatingProps()}
               ref={setFloating}
               role='tooltip'
               aria-hidden='true'
@@ -217,7 +231,8 @@ export function Tooltip({
                 visibility: isPositioned ? undefined : 'hidden',
               }}
               className={cn(
-                'pointer-events-none z-[60] inline-flex w-max items-baseline border border-transparent bg-[#202020] font-sans font-normal text-white shadow-[0_2px_6px_#0001,0_9px_25px_-8px_#0004] dark:bg-[#ebebeb] dark:text-[#161616] forced-colors:border-[CanvasText]',
+                'z-[1200] inline-flex w-max items-baseline border border-transparent bg-[#202020] font-sans font-normal text-white shadow-[0_2px_6px_#0001,0_9px_25px_-8px_#0004] dark:bg-[#ebebeb] dark:text-[#161616] forced-colors:border-[CanvasText]',
+                clickToOpen ? 'select-text' : 'pointer-events-none',
                 (size ?? inheritedSize) === 'compact'
                   ? 'gap-[7px] rounded-[6px] px-1.5 py-[3px] text-caption leading-[14px]'
                   : 'gap-[9px] rounded-[7px] px-2 py-[5px] text-label leading-4',

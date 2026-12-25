@@ -12,6 +12,8 @@ import { createEditorSpaceStorage } from '../storage/editorSpaceStorage';
 import { createEditorSpacePersistence } from '../editor-space/editorSpacePersistence';
 import { useMountEffect } from '@repo/shared/react';
 import { createEditorSpace } from '../editor-space/editorSpace';
+import { createBrowserTabs } from '../browser/browserTabs';
+import { getClientHost } from '@/platform';
 
 export interface WorkArea {
   readonly x: number;
@@ -25,13 +27,16 @@ export interface EditorSpacePersistence {
   readonly ownerId: string;
 }
 
-/** Main's command space, its saved views and the area its canvas works in. */
+/** Main's command space, its saved views, the area its canvas works in and the browser tabs beside it. */
 function useOwnedEditorSpace(
   space: ReturnType<typeof createEditorSpace>,
   persistence?: EditorSpacePersistence,
 ) {
   const tabsOwner = useOptionalEditorTabsOwner();
   const [resourceBudgets] = useState(createSharedResourceBudget);
+  const [browserTabs] = useState(() =>
+    createBrowserTabs(space, () => getClientHost().browser),
+  );
   const [storage] = useState(() =>
     persistence ? createEditorSpaceStorage(persistence.ownerId) : null,
   );
@@ -102,6 +107,7 @@ function useOwnedEditorSpace(
       queueMicrotask(() => {
         if (lifetime.current !== generation) return;
         owner.dispose();
+        browserTabs.closeAll();
       });
     };
   });
@@ -133,6 +139,7 @@ function useOwnedEditorSpace(
       };
     },
     resourceBudgets,
+    browserTabs,
     workArea,
     publishWorkArea,
   };

@@ -3,4 +3,8 @@ export { useDebouncedCallback } from './useDebouncedCallback';
 export { useWindowEvent } from './useWindowEvent';
 export { useKeyDown } from './useKeyDown';
 export { useOwnedKeyDown } from './useOwnedKeyDown';
-export { useHoverIntent, type HoverIntentBindings } from './useHoverIntent';
+export {
+  HOVER_INTENT_MS,
+  useHoverIntent,
+  type HoverIntentBindings,
+} from './useHoverIntent';

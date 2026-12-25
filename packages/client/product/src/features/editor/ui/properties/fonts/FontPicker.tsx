@@ -1,3 +1,4 @@
+import { SelectTrigger } from '@repo/ui-kit/inputs/Select';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useState } from 'react';
 import {
@@ -6,14 +7,26 @@ import {
   type FontCategory,
 } from '@/features/editor/core/fonts/fontList';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { useHoverIntent } from '@repo/shared/react';
-import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { Check, ChevronDown, Search } from '@repo/ui-kit/icons';
+import { HOVER_INTENT_MS, useHoverIntent } from '@repo/shared/react';
+import {
+  FIELD_MENU_ROW_CLASS_NAME,
+  FieldMenu,
+  fieldMenuSize,
+  MENU_LABEL_CLASS_NAME,
+  MENU_LAYER_CLASS_NAME,
+  MENU_NOTE_CLASS_NAME,
+  MenuRow,
+  MenuSearch,
+  menuSide,
+  OverlayPortal,
+  useOverlay,
+} from '@repo/ui-kit/overlays';
+import { Check } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { fontFamilyWithFallback } from '@repo/renderer';
-import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
 
-const HOVER_INTENT_MS = 120;
+/** As wide as the field, whatever the longest name. */
+const sizeFontMenu = fieldMenuSize();
 
 interface FontPickerProps {
   value: string;
@@ -26,7 +39,7 @@ interface FontPickerProps {
 
 /**
  * The font family chooser: a trigger shaped like every other panel select,
- * opening a panel-surface menu with a search field, category filters and the
+ * opening a menu with a search field, category filters and the
  * families grouped by category, each previewed in its own face. Enter picks
  * the first match, so "search, Enter" is the keyboard route.
  */
@@ -37,21 +50,27 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
     null,
   );
   const [triggerEl, setTriggerEl] = useState<HTMLButtonElement | null>(null);
+  const [menuEl, setMenuEl] = useState<HTMLDivElement | null>(null);
 
   const close = () => {
+    // The search goes with the menu, so what had its focus takes it back.
+    if (menuEl?.contains(document.activeElement)) triggerEl?.focus();
     setOpen(false);
     setSearch('');
   };
 
-  const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
-    open,
-    onOpenChange: (o) => {
-      if (!o) close();
-    },
-    anchor: triggerEl,
-    placement: 'bottom-start',
-    role: 'listbox',
-  });
+  const { nodeId, setFloating, floatingStyles, context, getFloatingProps } =
+    useOverlay({
+      open,
+      onOpenChange: (o) => {
+        if (!o) close();
+      },
+      anchor: triggerEl,
+      placement: 'bottom-start',
+      role: 'listbox',
+      attached: true,
+      applySize: sizeFontMenu,
+    });
 
   const filtered = FONT_LIST.filter((f) => {
     const matchesSearch =
@@ -75,52 +94,39 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
 
   return (
     <div className='relative'>
-      <button
+      <SelectTrigger
         ref={setTriggerEl}
-        type='button'
+        appearance='surface'
         aria-label='Font family'
-        aria-haspopup='listbox'
-        aria-expanded={open}
+        label={mixed ? 'Mixed' : value.replace(/ \[web [0-9a-f]{8}\]$/, '')}
         value={mixed ? 'Mixed' : value}
+        open={open}
+        menuSide={menuSide(context.placement)}
+        disabled={false}
+        fadeText
+        chevronSize={10}
         onClick={() => (open ? close() : setOpen(true))}
-        className={cn(
-          'relative flex h-control w-full cursor-pointer items-center rounded-md pl-2 pr-6 text-left text-control transition-colors focus:outline-none focus:ring-1 focus:ring-foreground',
-          mixed ? 'text-foreground-muted' : 'text-foreground-secondary',
-        )}
-        style={{ background: 'var(--panel-input-bg)' }}
-      >
-        <OverflowFadeText>
-          {mixed ? 'Mixed' : value.replace(/ \[web [0-9a-f]{8}\]$/, '')}
-        </OverflowFadeText>
-        <ChevronDown
-          size={10}
-          className='pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-foreground-muted'
-        />
-      </button>
+        className={cn('w-full', mixed && 'text-foreground-muted')}
+      />
 
       {open && (
         <OverlayPortal nodeId={nodeId}>
           <div
-            ref={setFloating}
-            {...getFloatingProps()}
-            className='z-50 flex w-60 flex-col overflow-hidden rounded-md p-1'
-            style={{
-              ...floatingStyles,
-              background: 'var(--panel-bg)',
-              border: '0.5px solid var(--panel-border)',
-              boxShadow: 'var(--panel-shadow)',
+            ref={(element) => {
+              setFloating(element);
+              setMenuEl(element);
             }}
+            {...getFloatingProps()}
+            className={MENU_LAYER_CLASS_NAME}
+            style={floatingStyles}
           >
-            <label
-              className='flex h-control shrink-0 items-center gap-1.5 rounded-md px-2 text-foreground-muted'
-              style={{ background: 'var(--panel-input-bg)' }}
+            <FieldMenu
+              placement={context.placement}
+              className='overflow-hidden'
             >
-              <Search size={12} className='shrink-0' />
-              <input
+              <MenuSearch
                 autoFocus
-                type='text'
                 aria-label='Search fonts'
-                placeholder='Search fonts'
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
@@ -130,56 +136,63 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
                     pick(first.family);
                   }
                 }}
-                className='min-w-0 flex-1 border-none bg-transparent text-control text-foreground outline-none placeholder:text-foreground-muted'
               />
-            </label>
 
-            <div
-              role='group'
-              aria-label='Font category'
-              className='flex shrink-0 flex-wrap gap-0.5 px-0.5 pb-1 pt-1.5'
-            >
-              <CategoryChip
-                label='All'
-                active={activeCategory === null}
-                onClick={() => setActiveCategory(null)}
-              />
-              {FONT_CATEGORIES.map((cat) => (
+              <div
+                role='group'
+                aria-label='Font category'
+                className='flex shrink-0 flex-wrap gap-0.5 pt-1'
+              >
                 <CategoryChip
-                  key={cat.value}
-                  label={cat.label}
-                  active={activeCategory === cat.value}
-                  onClick={() =>
-                    setActiveCategory(
-                      activeCategory === cat.value ? null : cat.value,
-                    )
-                  }
+                  label='All'
+                  active={activeCategory === null}
+                  onClick={() => setActiveCategory(null)}
                 />
-              ))}
-            </div>
+                {FONT_CATEGORIES.map((cat) => (
+                  <CategoryChip
+                    key={cat.value}
+                    label={cat.label}
+                    active={activeCategory === cat.value}
+                    onClick={() =>
+                      setActiveCategory(
+                        activeCategory === cat.value ? null : cat.value,
+                      )
+                    }
+                  />
+                ))}
+              </div>
 
-            <div className='-mx-1 max-h-72 overflow-y-auto border-t border-[var(--panel-border)] px-1 pt-1'>
-              {grouped.map((group) => (
-                <div key={group.value} role='group' aria-label={group.label}>
-                  <div className='select-none px-2 pb-1 pt-2 text-caption font-semibold uppercase tracking-wide text-foreground-muted'>
-                    {group.label}
+              <div className='flex max-h-72 min-h-0 flex-col gap-px overflow-y-auto'>
+                {grouped.map((group) => (
+                  <div
+                    key={group.value}
+                    role='group'
+                    aria-label={group.label}
+                    className='flex flex-col gap-px'
+                  >
+                    <div
+                      aria-hidden='true'
+                      className={cn(MENU_LABEL_CLASS_NAME, 'px-1')}
+                    >
+                      {group.label}
+                    </div>
+                    {group.fonts.map((font) => (
+                      <FontOption
+                        key={font.family}
+                        family={font.family}
+                        selected={!mixed && font.family === value}
+                        onClick={() => pick(font.family)}
+                      />
+                    ))}
                   </div>
-                  {group.fonts.map((font) => (
-                    <FontOption
-                      key={font.family}
-                      family={font.family}
-                      selected={!mixed && font.family === value}
-                      onClick={() => pick(font.family)}
-                    />
-                  ))}
-                </div>
-              ))}
-              {grouped.length === 0 && (
-                <div className='px-2 py-4 text-center text-control text-foreground-muted'>
-                  No fonts found
-                </div>
-              )}
-            </div>
+                ))}
+                {grouped.length === 0 && (
+                  <div className={cn(MENU_NOTE_CLASS_NAME, 'py-4 text-center')}>
+                    No fonts found
+                  </div>
+                )}
+              </div>
+            </FieldMenu>
           </div>
         </OverlayPortal>
       )}
@@ -202,10 +215,10 @@ function CategoryChip({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        'h-6 shrink-0 cursor-pointer rounded-md px-2 text-caption transition-colors',
+        'h-6 shrink-0 cursor-pointer rounded-[6px] px-2 text-label transition-colors',
         active
-          ? PANEL_TOGGLE_ACTIVE_CLASS
-          : 'text-foreground-muted hover:bg-[var(--panel-input-bg)] hover:text-foreground',
+          ? 'bg-[var(--editor-list-control)] text-foreground'
+          : 'text-app-label-muted hover:bg-[var(--editor-list-hover)] hover:text-foreground',
       )}
     >
       {label}
@@ -237,25 +250,17 @@ function FontOption({
   }, HOVER_INTENT_MS);
 
   return (
-    <button
-      type='button'
+    <MenuRow
       role='option'
       aria-selected={selected}
+      className={FIELD_MENU_ROW_CLASS_NAME}
       onClick={onClick}
       {...hoverBindings}
-      className={cn(
-        'flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[5px] pl-1.5 pr-2 text-left text-[13px] outline-none transition-colors',
-        selected
-          ? 'bg-[var(--panel-input-bg)] text-foreground'
-          : 'text-foreground-secondary hover:bg-[var(--panel-input-bg)] hover:text-foreground focus-visible:bg-[var(--panel-input-bg)]',
-      )}
+      trailing={selected ? <Check size={12} strokeWidth={1.75} /> : undefined}
     >
-      <span className='flex w-3 shrink-0 items-center justify-center'>
-        {selected && <Check size={12} />}
-      </span>
       <OverflowFadeText style={{ fontFamily: fontFamilyWithFallback(family) }}>
         {family}
       </OverflowFadeText>
-    </button>
+    </MenuRow>
   );
 }

@@ -4,6 +4,7 @@ import type { Locale } from '../i18n/locales';
 import { AppleMark, GitHubMark } from './brand-marks';
 import { DownloadLink } from './download-link';
 import { SkyPage } from './sky-page';
+import { OutboundLink } from './outbound-link';
 
 /** Pricing: the statement centred as the landing's hero, over the sky. */
 export function PricingPage({ locale }: { locale: Locale }): JSX.Element {
@@ -23,15 +24,14 @@ export function PricingPage({ locale }: { locale: Locale }): JSX.Element {
       </p>
       <p className='hero-description'>{copy.lead}</p>
       <div className='hero-actions'>
-        <a
+        <OutboundLink
           className='hero-primary hero-action inline-flex items-center justify-center rounded-full font-medium text-white'
           href={landingCopy.sourceHref}
-          rel='noreferrer'
-          target='_blank'
+          placement='pricing'
         >
           <GitHubMark className='action-mark' />
           {copy.sourceAction}
-        </a>
+        </OutboundLink>
         <DownloadLink
           className='hero-secondary hero-action inline-flex items-center justify-center rounded-full font-medium text-ink'
           placement='pricing'

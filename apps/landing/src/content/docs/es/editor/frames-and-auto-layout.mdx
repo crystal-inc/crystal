@@ -49,7 +49,7 @@ Lo que ocurre depende de lo que hayas seleccionado:
 
 Crystal mira cómo están colocados los hijos y elige la dirección y el espaciado que encajan, así que una fila de botones se convierte en un layout horizontal y una pila de textos en uno vertical.
 
-Para quitar el auto layout, pulsa <Kbd keys='⌥ ⇧ A' />, elige **Remove auto layout** o haz clic en **No layout** en la sección Layout. Los hijos se quedan donde están y pasan a tener posición libre.
+Para quitar el auto layout, pulsa <Kbd keys='⌥ ⇧ A' />, elige **Remove auto layout** o haz clic en el signo menos junto a **Auto layout** en el panel de propiedades. Los hijos se quedan donde están y pasan a tener posición libre.
 
 <Figure
   id='auto-layout-canvas'
@@ -67,15 +67,15 @@ Selecciona el frame con auto layout. La sección **Layout** muestra sus ajustes.
   caption='La sección Layout de la tarjeta de precios: flujo vertical, espacio de 16, padding de 24 y altura en Hug.'
 />
 
-| Ajuste         | Qué hace                                                                                                                                                                           |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modo de layout | **No layout**, **Vertical layout** o **Horizontal layout**.                                                                                                                        |
-| Alineación     | Una cuadrícula de tres por tres. Haz clic en una celda para colocar los hijos dentro del frame, por ejemplo arriba a la izquierda o en el centro.                                  |
-| Espacio (gap)  | El espacio entre hijos. Su menú alterna entre un número fijo y **Auto**.                                                                                                           |
-| **Spacing**    | Con el espacio en **Auto**, cómo se reparte el espacio libre: **Between**, **Around** o **Evenly**.                                                                                |
-| Padding        | Espacio dentro de los bordes del frame. Por defecto defines el padding horizontal y el vertical. Haz clic en **Per-side padding** para definir izquierda, derecha, arriba y abajo. |
-| **Wrap**       | Solo en layouts horizontales. Deja que los hijos pasen a la línea siguiente cuando la fila se queda sin sitio. Un segundo espacio, el de filas, define la separación entre líneas. |
-| Clip content   | Oculta todo lo que sobresale de los bordes del frame.                                                                                                                              |
+| Ajuste        | Qué hace                                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dirección     | **Vertical layout** o **Horizontal layout**.                                                                                                                                       |
+| Alineación    | Una cuadrícula de tres por tres. Haz clic en una celda para colocar los hijos dentro del frame, por ejemplo arriba a la izquierda o en el centro.                                  |
+| Espacio (gap) | El espacio entre hijos. Su menú alterna entre un número fijo y **Auto**.                                                                                                           |
+| **Spacing**   | Con el espacio en **Auto**, cómo se reparte el espacio libre: **Between**, **Around** o **Evenly**.                                                                                |
+| Padding       | Espacio dentro de los bordes del frame. Por defecto defines el padding horizontal y el vertical. Haz clic en **Per-side padding** para definir izquierda, derecha, arriba y abajo. |
+| **Wrap**      | Solo en layouts horizontales. Deja que los hijos pasen a la línea siguiente cuando la fila se queda sin sitio. Un segundo espacio, el de filas, define la separación entre líneas. |
+| Clip content  | Oculta todo lo que sobresale de los bordes del frame.                                                                                                                              |
 
 <Callout kind='tip' title='Cambia el espacio a Auto desde el teclado'>
   Enfoca una celda de la cuadrícula de alineación y pulsa <Kbd keys='X' />. El
@@ -124,7 +124,7 @@ El ancho y el alto tienen cada uno un modo de tamaño, que se muestra en los cam
 
 Un patrón habitual: la tarjeta se ajusta a su contenido en altura y tiene un ancho fijo, mientras que el texto de dentro usa **Fill** en el ancho para que salte de línea en el borde de la tarjeta.
 
-Para mantener dentro de unos límites una capa en Hug o Fill, haz clic en **Min / max size** junto a los campos de tamaño y define **Min W**, **Max W**, **Min H** o **Max H**. **Lock aspect ratio** mantiene la proporción entre ancho y alto cuando escribes uno de los dos.
+Para mantener dentro de unos límites una capa en Hug o Fill, haz clic en **Min / max size** en el encabezado **Layout** y define **Min W**, **Max W**, **Min H** o **Max H**. **Lock aspect ratio** mantiene la proporción entre ancho y alto cuando escribes uno de los dos.
 
 ## Saca un hijo del flujo
 
@@ -133,7 +133,7 @@ A veces un hijo tiene que quedar por encima de los demás, como una insignia en 
 <Steps>
 
 1. Selecciona el hijo dentro del frame con auto layout.
-2. Haz clic en **Toggle absolute position** junto a sus campos de posición.
+2. Marca **Absolute position** en la sección Layout.
 3. Muévelo donde quieras. Sus hermanos ocupan el hueco que ha dejado.
 
 </Steps>
@@ -196,7 +196,7 @@ layout. Selecciona solo los frames con auto layout y vuelve a intentarlo.
 
 ### Una capa ignora el espacio y queda encima de sus hermanos
 
-Tiene activada la posición absoluta. Selecciónala y haz clic en **Toggle absolute position** para devolverla al flujo.
+Tiene activada la posición absoluta. Selecciónala y desmarca **Absolute position** para devolverla al flujo.
 
 ## ¿Y ahora qué?
 

@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { filePreviewKind } from '@/shared/file-preview/filePreviewKind';
 import { ChatClipboardAttachment } from '../ai/clipboard/ChatClipboardAttachment';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
@@ -77,7 +78,7 @@ export function AgentChatFile({
   return file.canOpenExternally === true && !externalFailed ? (
     <button
       type='button'
-      className='inline-flex max-w-full cursor-pointer rounded-[8px] border border-[var(--panel-separator)] bg-app-surface px-3 py-2 text-label text-foreground-secondary hover:bg-app-control-hover'
+      className={`inline-flex max-w-full cursor-pointer rounded-lg px-3 py-2 text-label text-foreground-secondary hover:bg-app-control-hover ${FIELD_SURFACE_CLASS}`}
       onClick={() => void open().catch(() => setExternalFailed(true))}
     >
       {caption}

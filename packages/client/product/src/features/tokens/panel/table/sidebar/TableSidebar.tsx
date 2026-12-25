@@ -20,10 +20,7 @@ export function TableSidebar({
   onShowSet,
 }: TableSidebarProps) {
   return (
-    <aside
-      aria-label='Sets and themes'
-      className='flex flex-col gap-3 px-[18px] pb-3'
-    >
+    <aside aria-label='Sets and themes' className='flex flex-col gap-4'>
       <ThemesArea
         shownThemeId={shownThemeId}
         onShowTheme={onShowTheme}

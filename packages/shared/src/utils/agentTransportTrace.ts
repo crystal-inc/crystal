@@ -1,4 +1,5 @@
 import { sha256 } from '../canonicalJson';
+import { ACP_REGISTRY_ID_PATTERN } from './acpRegistryId';
 import { devTrace, getDevTraceStore } from './devTrace';
 
 const STAGES = [
@@ -39,9 +40,18 @@ export type AgentTransportMetadata = {
   queueDepth?: number;
 };
 
+const ACP_PREFIX = 'acp:';
+
+function isAcpAdapterId(value: string): boolean {
+  return (
+    value.startsWith(ACP_PREFIX) &&
+    ACP_REGISTRY_ID_PATTERN.test(value.slice(ACP_PREFIX.length))
+  );
+}
+
 /** Fixed diagnostic classifications, never the provider's free-form error text. */
 const LABELS = {
-  adapterId: ['codex-cli', 'claude-code-cli'],
+  adapterId: ['codex-cli', 'claude-code-cli', 'acp'],
   status: ['completed', 'interrupted', 'failed'],
   reason: [
     'crystal-tools-unavailable',
@@ -62,7 +72,12 @@ export function agentTransportLabels(
   const labels: Record<string, string> = {};
   if (metadata === null || typeof metadata !== 'object') return labels;
   for (const [key, allowed] of Object.entries(LABELS)) {
-    const value = Object.getOwnPropertyDescriptor(metadata, key)?.value;
+    const raw = Object.getOwnPropertyDescriptor(metadata, key)?.value;
+    // An ACP agent is traced as the coarse `acp`: a registry id is never a label.
+    const value =
+      key === 'adapterId' && typeof raw === 'string' && isAcpAdapterId(raw)
+        ? 'acp'
+        : raw;
     if (typeof value === 'string' && allowed.some((label) => label === value))
       labels[key] = value;
   }

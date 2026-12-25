@@ -8,7 +8,9 @@ import {
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { motionValue, type MotionValue } from 'framer-motion';
+import { WORK_SURFACE_HEADER_HEIGHT } from '@/shared/app-shell/metrics';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { useEditorChromeStore } from '@/features/editor/core/stores/editorChrome';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
 
 class FakeResizeObserver {
@@ -49,6 +51,7 @@ function Fixture({ dockedLeadingInset = 0, ref }: FixtureProps) {
 }
 
 beforeEach(() => {
+  useEditorChromeStore.getState().update({ headerOpen: true });
   FakeResizeObserver.instances = [];
   measuredRect = new DOMRect(12, 18, 640, 480);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -69,12 +72,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Main's pane for a lone canvas: the measured work area, inset 6px all round. */
-const nested = (x: number, y: number, width: number, height: number) => ({
-  x: x + 6,
-  y: y + 6,
-  width: width - 12,
-  height: height - 12,
+/** Main's canvas: the measured work area below the page header. */
+const belowHeader = (x: number, y: number, width: number, height: number) => ({
+  x,
+  y: y + WORK_SURFACE_HEADER_HEIGHT,
+  width,
+  height: height - WORK_SURFACE_HEADER_HEIGHT,
 });
 
 describe('usePublishCanvasViewportRect', () => {
@@ -86,7 +89,7 @@ describe('usePublishCanvasViewportRect', () => {
 
     expect(initialSurfaceRef).toBeTypeOf('function');
     expect(useCanvasViewportSizeStore.getState().visible).toEqual(
-      nested(12, 18, 640, 480),
+      belowHeader(12, 18, 640, 480),
     );
     expect(FakeResizeObserver.instances).toHaveLength(1);
     expect(FakeResizeObserver.instances[0]?.observe).toHaveBeenCalledWith(
@@ -100,13 +103,13 @@ describe('usePublishCanvasViewportRect', () => {
     measuredRect = new DOMRect(12, 18, 800, 600);
     act(() => observer.publish());
     expect(useCanvasViewportSizeStore.getState().visible).toEqual(
-      nested(12, 18, 800, 600),
+      belowHeader(12, 18, 800, 600),
     );
 
     measuredRect = new DOMRect(80, 42, 800, 600);
     act(() => window.dispatchEvent(new Event('resize')));
     expect(useCanvasViewportSizeStore.getState().visible).toEqual(
-      nested(80, 42, 800, 600),
+      belowHeader(80, 42, 800, 600),
     );
 
     view.unmount();
@@ -128,7 +131,7 @@ describe('usePublishCanvasViewportRect', () => {
     const view = render(<Fixture />);
 
     expect(useCanvasViewportSizeStore.getState().reserved).toEqual(
-      nested(12, 18, 640, 480),
+      belowHeader(12, 18, 640, 480),
     );
 
     // A space docking at the leading edge takes its width out of this frame,
@@ -138,16 +141,13 @@ describe('usePublishCanvasViewportRect', () => {
     act(() => view.rerender(<Fixture dockedLeadingInset={420} />));
 
     expect(useCanvasViewportSizeStore.getState().visible).toEqual(
-      nested(432, 18, 220, 480),
+      belowHeader(432, 18, 220, 480),
     );
     // The reserved rect starts where the docked space does, so it widens
     // Main's pane leftwards by exactly the space's width.
-    expect(useCanvasViewportSizeStore.getState().reserved).toEqual({
-      x: 438 - 420,
-      y: 24,
-      width: 208 + 420,
-      height: 468,
-    });
+    expect(useCanvasViewportSizeStore.getState().reserved).toEqual(
+      belowHeader(432 - 420, 18, 220 + 420, 480),
+    );
   });
 
   it('keeps the reserved camera rect stable while a docked panel animates', () => {
@@ -167,12 +167,9 @@ describe('usePublishCanvasViewportRect', () => {
         measuredRect = new DOMRect(x, 18, width, 480);
         observer?.publish();
       });
-      expect(useCanvasViewportSizeStore.getState().reserved).toEqual({
-        x: 18,
-        y: 24,
-        width: 628,
-        height: 468,
-      });
+      expect(useCanvasViewportSizeStore.getState().reserved).toEqual(
+        belowHeader(12, 18, 640, 480),
+      );
     }
     expect(FakeResizeObserver.instances).toHaveLength(1);
     expect(fixtureRef.current?.surfaceRef).toBe(surfaceRef);

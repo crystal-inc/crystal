@@ -76,14 +76,14 @@ export function useToolShortcuts() {
           return;
         }
 
+        const canvas = getCanvas();
+        if (canvas === null) return;
         if (matchesShortcut(e, PROTOTYPE_MODE_SHORTCUT)) {
           e.preventDefault();
           usePropertiesPanelModeStore.getState().toggle();
           return;
         }
 
-        const canvas = getCanvas();
-        if (canvas === null) return;
         const match = SHORTCUTS.find((s) => matchesShortcut(e, s));
         if (match) {
           e.preventDefault();

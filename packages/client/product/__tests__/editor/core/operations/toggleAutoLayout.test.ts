@@ -59,7 +59,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     expect(after.components.children!.flexLayout).toMatchObject({
       mode: 'flex',
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
       distribution: { mode: 'packed', gap: 10 },
       padding: { top: 10, right: 10, bottom: 10, left: 10 },
     });
@@ -122,10 +122,10 @@ describe('toggleAutoLayoutFromSelection', () => {
       ...useSceneStore.getState().graph!.getChildIds(wrapper.id),
     ]).toEqual([rect.id]);
     expect(wrapper.components.transform).toMatchObject({
-      x: 10,
-      y: 20,
-      width: 100,
-      height: 50,
+      x: 0,
+      y: 10,
+      width: 120,
+      height: 70,
     });
 
     expect(

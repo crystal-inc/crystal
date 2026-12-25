@@ -570,10 +570,10 @@ mod tests {
 
         let authored_closed = Shape {
             kind: Kind::Path,
-            path: Some(PathData {
-                fill_rule: FillRule::NonZero,
-                sub_paths: vec![rect_sub_path(0.0, 0.0, 10.0, 10.0)],
-            }),
+            path: Some(PathData::new(
+                FillRule::NonZero,
+                vec![rect_sub_path(0.0, 0.0, 10.0, 10.0)],
+            )),
             ..Shape::default()
         };
         assert!(silhouette_is_closed(&authored_closed));
@@ -604,10 +604,7 @@ mod tests {
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
-            border_contour: Some(PathData {
-                fill_rule: FillRule::EvenOdd,
-                sub_paths: vec![outer, inner],
-            }),
+            border_contour: Some(PathData::new(FillRule::EvenOdd, vec![outer, inner])),
         }
     }
 
@@ -1055,10 +1052,7 @@ mod tests {
                 h: 60.0,
                 ..Shape::default()
             };
-            s.path = Some(PathData {
-                fill_rule: FillRule::NonZero,
-                sub_paths,
-            });
+            s.path = Some(PathData::new(FillRule::NonZero, sub_paths));
             s.strokes = vec![solid_stroke(RED, 8.0, StrokePosition::Inside)];
             s
         };

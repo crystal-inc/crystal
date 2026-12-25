@@ -115,7 +115,7 @@ export function OnboardingCanvas() {
   return (
     <div
       {...surfaceProps}
-      className='onboarding-surface absolute inset-0 flex touch-none items-center justify-center overflow-hidden bg-bg select-none'
+      className='onboarding-surface absolute inset-0 flex touch-none items-center justify-center overflow-hidden bg-[var(--editor-preview-bg)] select-none'
     >
       <PixelGrid view={view} />
       {marquee ? (
@@ -126,14 +126,14 @@ export function OnboardingCanvas() {
           style={marquee}
         />
       ) : null}
-      <AppShell.RightPanel.TrackControls>
+      <AppShell.RightPanel.Controls>
         <ZoomCapsule
           label={`Reset zoom, ${zoomPercent}`}
           onClick={() => zoomTo(1)}
         >
           {zoomPercent}
         </ZoomCapsule>
-      </AppShell.RightPanel.TrackControls>
+      </AppShell.RightPanel.Controls>
       <section
         aria-label='Get started with Crystal'
         className='flex w-[360px] max-w-[calc(100%-32px)] flex-col items-center gap-8'
@@ -257,7 +257,7 @@ function ConnectStep({
     <>
       <StepHeader
         title='Connect agents'
-        description='Use Claude Code or Codex right inside Crystal, on your own plan. We open your browser to sign in.'
+        description='Bring your agents to the canvas using your own AI providers'
       />
       <ConnectAiProviders />
       <div className='flex w-full flex-col gap-6'>

@@ -7,48 +7,46 @@ import {
   CreateProjectAction,
   useProjectCreationTeam,
 } from '../../projects/create-project/CreateProjectAction';
-import { ActionTile } from '../../shared/ActionTile';
+import { Download, Folder, Globe } from '@repo/ui-kit/icons';
+import { ActionRow } from '../../shared/ActionRow';
 import { NewWorkspaceButton } from '../../shell/NewWorkspaceButton';
-import { DashboardSection } from './DashboardSection';
 import { ImportMenuPopover, useImportDestination } from './BarImportMenu';
 
 const HOME_ROUTE = { screen: 'dashboard' } as const;
 
 /**
- * The home screen's ways to start something, above what the person was last working on: each is
- * the same action the bar or the sidebar offers, in the home screen's tile shape, on the file
- * cards' four columns so both rows share their edges.
+ * The home screen's other ways to start something, in one quiet row under the prompt: each is
+ * the same action the sidebar or a file list's bar offers. A column of theirs is as wide as a
+ * file card's below, so both bands share their edges.
  */
 export function QuickActions() {
   return (
-    <DashboardSection title='Start something'>
-      <ul
-        aria-label='Quick actions'
-        className='grid list-none grid-cols-4 gap-4 p-0'
-      >
-        <li className='min-w-0'>
-          <NewWorkspaceButton route={HOME_ROUTE} appearance='tile' />
-        </li>
-        <NewProjectTile />
-        <li className='min-w-0'>
-          <ImportFileTile />
-        </li>
-        <ImportFromWebTile />
-      </ul>
-    </DashboardSection>
+    <ul
+      aria-label='Quick actions'
+      className='grid list-none grid-cols-4 gap-4 p-0'
+    >
+      <li className='min-w-0'>
+        <NewWorkspaceButton route={HOME_ROUTE} appearance='action' />
+      </li>
+      <li className='min-w-0'>
+        <ImportFileAction />
+      </li>
+      <NewProjectAction />
+      <ImportFromWebAction />
+    </ul>
   );
 }
 
-function NewProjectTile() {
+function NewProjectAction() {
   const team = useProjectCreationTeam();
   if (!team) return null;
   return (
     <li className='min-w-0'>
       <CreateProjectAction {...team}>
         {(start) => (
-          <ActionTile
+          <ActionRow
             label='New project'
-            description='Group related files together'
+            icon={<Folder aria-hidden='true' size={16} strokeWidth={1.5} />}
             onClick={start}
           />
         )}
@@ -57,13 +55,13 @@ function NewProjectTile() {
   );
 }
 
-function ImportFileTile() {
+function ImportFileAction() {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <>
-      <ActionTile
+      <ActionRow
         label='Import a file'
-        description='Figma, .crystal'
+        icon={<Download aria-hidden='true' size={16} strokeWidth={1.5} />}
         aria-haspopup='dialog'
         aria-expanded={anchor !== null}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
@@ -79,25 +77,25 @@ function ImportFileTile() {
   );
 }
 
-/** Web import as a tile of its own: it opens the website dialog straight away, into Drafts. */
-function ImportFromWebTile() {
+/** Web import as an action of its own: it opens the website dialog straight away, into Drafts. */
+function ImportFromWebAction() {
   const { target, openEditor } = useImportDestination();
   return (
     <ImportFromWebButton
       location={target.location}
       onImported={openEditor}
-      Trigger={ImportFromWebTileButton}
+      Trigger={ImportFromWebActionButton}
     />
   );
 }
 
-function ImportFromWebTileButton(trigger: WebImportTriggerProps) {
+function ImportFromWebActionButton(trigger: WebImportTriggerProps) {
   return (
     <li className='min-w-0'>
-      <ActionTile
+      <ActionRow
         {...trigger}
         label='Import from web'
-        description='Turn a live page into a design'
+        icon={<Globe aria-hidden='true' size={16} strokeWidth={1.5} />}
         aria-haspopup='dialog'
       />
     </li>

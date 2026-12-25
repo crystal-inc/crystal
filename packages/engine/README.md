@@ -2,7 +2,7 @@
 
 Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `TokenStore`, the canonical Token type registry, geometry, selection scopes, paths, layout, snapping, and value resolution. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces. Nothing domain-specific lives above this package.
 
-**Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
+**Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval-fork`, `polyclip-ts`, `rbush`.
 
 ## Entry points (subpath exports)
 
@@ -21,9 +21,6 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/layout      # current Flex auto-layout contract, canonicalizer, solver, and layout-box helpers
 @repo/engine/tokens      # TokenStore + Token type registry + Property contracts +
                             types + resolver + binding + import/export
-@repo/engine/html-export/behavior # pure behavior checks (admitNodeBehavior, behaviorCssRule,
-                            behaviorParamsRule, behaviorHtmlIsSafe), for a writer that reports which
-                            behavior entries would be refused
 @repo/engine/serialization # canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/history     # store-agnostic history steps (property / lifecycle / text) + the
                             HistoryTarget port, and the Yjs recorder / target implementing them
@@ -53,7 +50,7 @@ src/
 │   ├── clone.ts               # cloneNode, clonePaint
 │   ├── guards.ts              # hasComponent (the only generic runtime guard)
 │   ├── radialShape.ts          # polygon/star component and authoring validation
-│   ├── behavior.ts            # BehaviorComponent/BehaviorEntry, entry validation, createBehaviorEntry, per-node limits
+│   ├── behavior.ts            # legacy BehaviorComponent/BehaviorEntry validation, limits and nodeRef remap
 │   ├── prototype.ts           # PrototypeComponent (interactions + flow start), total repair, createPrototypeInteraction, target remap
 │   └── typeConfig/            # declarative per-type + per-component behavior
 │       ├── types.ts               # NodeTypeDefinition behavior groups + ComponentConfig
@@ -171,9 +168,6 @@ src/
 │   └── nativeScene*Validation.ts   # total validators: components, text, tokens, references, limits
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
-├── html-export/           # behavior admission and guards (see "Behavior checks" below)
-│   ├── emitBehavior.ts         # admitNodeBehavior, behavior CSS/params rules, HTML fragment guard
-│   └── format.ts               # CSS escaping helpers
 ├── geometry/, layout/, paths/, snapping/
 │   └── cornerKernel.ts    # the ONE rounded / smoothed corner construction,
 │                            at any interior angle, shared by rectangles and
@@ -259,25 +253,21 @@ Tests whose geometry is irrelevant may instead import `createTestNode` from
 not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
 maxSize)` handles async image creation.
 
-### Behavior
+### Legacy behavior data
 
-`behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries: each a
-`BehaviorEntry { id, kind, title, enabled, description?, params?, nodeRefs?, css?, js?, html?, navigate? }` that an
-agent authors. It is pure data: the canvas never
-executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
-`inertContainer`, parenting, hit-test or hover effect). Every node type may carry it except
-`slice`. `validateBehaviorEntry` checks one entry (`MAX_BEHAVIOR_CODE_BYTES` =
-16 384 UTF-8 bytes per `css` / `js` / `html` field, `MAX_BEHAVIOR_TITLE_LENGTH` =
-120). For the list, the component writer (`nodeWrites`) refuses more than 32
-entries (`MAX_BEHAVIOR_ENTRIES_PER_NODE`) and the row helpers refuse duplicate
-ids; the native snapshot validator enforces both again at its boundary. The
-cap holds for one writer only: concurrent peers each adding entries under it
-can merge into a node with more than 32 rows. Reads do not cap; behavior
-admission keeps the first 32 and warns `behavior-limit-exceeded`.
-`createBehaviorEntry` mints an entry with a fresh id.
+`behavior` (`nodes/behavior.ts`) preserves entries from older documents and
+clients, including 1.0.0. The property schema marks `entries` as internal.
+The editor neither runs nor offers controls for this data. Nodes other than
+slices may carry the component.
+
+`validateBehaviorEntry` checks the stored shape and limits each CSS, JS and
+HTML field to 16,384 UTF-8 bytes and the title to 120 characters. The component
+writer and native snapshot validator enforce unique entry IDs and a maximum
+of 32 entries per node. A merge of concurrent additions can exceed the
+single-writer limit. Reads retain all rows.
 
 `nodeRefs` declares structural node references by a safe named alias (at most
-160 aliases, each up to32 characters, nonempty node IDs up to256). Strict
+160 aliases, each up to 32 characters, nonempty node IDs up to 256). Strict
 boundaries reject malformed records, accessors and symbols. Clone owns a new
 record, and duplicate/clipboard reference rewriting follows copied targets
 across the whole forest while external targets stay unchanged. JavaScript,
@@ -301,9 +291,6 @@ repair, what a strict boundary refuses (the native snapshot validator, strict
 entry alone. `diagnoseBehaviorEntry` is the same check answering WHY an entry
 must be dropped (`unknown key "trigger"`, `enabled must be true or false`,
 `css is 17210 bytes (max 16384)`, …), so a lenient reader can say it.
-`validateBehaviorParam` checks one param; `behaviorParamCssValue`
-and `behaviorParamValues` are the CSS value and the typed script value a param
-exports.
 
 In Yjs each entry is its OWN keyed row (`behavior:row:<id>` plus a fractional
 `behavior:order:<id>`, ids `encodeURIComponent`-encoded, under a
@@ -314,8 +301,7 @@ one row. An empty list
 (`{ entries: [] }`) means no component: it is stored as absent, and a client
 older than the component reads the keys as absent too. `cloneNode` gives every
 copied entry a fresh id (and its own copy of every param); an instance occurrence keeps the source's entries and
-their ids. The property target is `componentFieldTarget('behavior', ['entries'])`
-behind the `'behavior'` edit capability, which is read-only on instance layers.
+their ids.
 `navigate.frameId` is a SOFT reference: nothing removes or rewrites it when the
 target frame goes away, so a reader must tolerate a missing frame.
 
@@ -699,7 +685,7 @@ Renaming a token across consumers (other tokens' refs + Property sources) isn't 
 
 Every primitive token value is `{ type, source: string, modifier? }`: a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `tokens/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere; see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
 
-`source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions, never `new Parser()` directly.
+`source/hardenedParser.ts` is the shared `expr-eval-fork` instance with a whitelist of operators/functions, never `new Parser()` directly.
 
 ### Token resolution
 
@@ -1611,22 +1597,27 @@ snapshot, `canonicalizeFlexState` normalizes it without source-specific runtime
 branches, and `resolveFlexLayout` returns a pure geometry resolution. The
 renderer owns the single atomic projection/write pipeline for those results.
 
-**Adding auto layout (Shift+A) moves nothing it does not have to.**
-`planAutoLayoutCreation(host, children, overrides?)` is the one plan both the
-product commit and the workspace live preview apply, so the preview is the
-commit. It infers the layout with `inferCurrentLayoutFromBounds`, whose header
-states the rule:
+**Adding auto layout (Shift+A).** The product commit and workspace preview
+share `planAutoLayoutCreation(host, children, overrides?, source?)`. The
+default source is an existing frame. The product passes `selection` for a new
+wrapper or a converted group. A single wrapped layer gets one big nudge of
+padding around its current position.
 
-- direction from the arrangement (the axis along which the boxes do not
-  overlap), not from an exactly shared edge;
-- flow order = on-screen order along that axis; the plan re-orders the flow
-  children (others keep their slots), since a flow places by structural order;
-- gap = mean of the non-negative neighbour spacings: equal spacing reproduces
-  exactly, uneven spacing keeps the first and last child and the frame size;
-- padding per side from the real insets, each clamped to ≥ 0 on its own; the
-  end padding keeps the frame's size and shrinks only when overlapping or
-  overflowing content needs the room;
-- cross alignment = whichever of start/center/end moves children least.
+- Empty frames and frames with one flow child keep their authored size.
+  With several children, balanced insets allow Hug. Columns and rows using
+  Auto spacing keep a fixed width. Explicit settings win.
+- Measure insets inside participating strokes. On a fixed axis use alignment
+  to leave room for new children. Choose the cross alignment that moves
+  children least.
+- Infer direction from overlap along each axis. A separated diagonal follows
+  the longer content axis. Sort flow children by position, keeping hidden and
+  absolute slots. A backmost rectangle covering the frame exactly can stay
+  behind smaller, enclosed content as an absolute layer.
+- Use the mean gap between separated neighbours. Two widely separated actions
+  at opposite edges use Between. A regular overlap can retain a negative gap
+  when the stacking order can be represented.
+- Complete tile rows use horizontal Wrap only when the snapshot solver
+  reproduces every tile in flow at its original position.
 
 A Component Set keeps the first variant of each overlapping cluster in flow and
 leaves the rest Absolute. Removing auto layout keeps each child's min/max and
@@ -1724,43 +1715,6 @@ A body VALUE no graph owns (a clone being materialized, a LocalScene overlay pat
 **`plainText.ts`.** Plain-text content access for a text node's `Y.XmlFragment`: `setPlainTextOnYFragment(fragment, text)` replaces the content with a single paragraph of plain text (an empty paragraph for `''`), `readPlainText(fragment)` reads it back, `countTextBlocks(fragment)` counts the block nodes. Same `prosemirrorJSONToYXmlFragment` write pattern as the rest of the subsystem.
 
 **Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, fills, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
-
-## Behavior checks (`@repo/engine/html-export/behavior`)
-
-`emitBehavior.ts` decides which of a node's behavior entries a writer accepts,
-without serializing a document. The agent's edit feedback reports what it
-would refuse.
-
-**Behavior checks** (`emitBehavior.ts`). `admitNodeBehavior(node, warn)`
-returns the entries of one node a writer would accept, in authored order:
-each is shape-validated (`behavior-invalid`), each code field held to
-`MAX_BEHAVIOR_CODE_BYTES` and the list to 32 (`behavior-limit-exceeded`);
-disabled entries are admitted with their flag. `behaviorCssRule(nodeId, css)`
-answers the `[data-crystal-id=…]>.crystal-body{…}` rule an entry's `css`
-becomes, or `null` when a CSS-tokenizer pass cannot prove it stays inside that
-block. `behaviorHtmlIsSafe(html)` accepts only a balanced fragment with no
-comment, raw-text or document-level tag and no svg/math breakout.
-
-**Keyframes.** A browser drops an `@keyframes` nested in a style rule, so each
-`@keyframes` (or vendor-prefixed `@-webkit-keyframes`) block at the TOP LEVEL of
-an entry's `css` is hoisted out of the scope rule and placed ahead of it,
-renamed `crystal-<digest of owner and entry>-<name>`
-(`behaviorKeyframesName`, stable across exports), and every reference to it in
-that entry's `animation` / `animation-name` / `-webkit-animation(-name)`
-declarations is renamed to match. An entry sees only its own keyframes; a name
-reached through `var()` is not renamed. The whole `css` is refused
-(`behaviorCssRule` answers `null`) when a keyframes block cannot be hoisted safely: one
-nested in a rule, a condition or another keyframes block, a name that is not a
-plain identifier (a string, two names, a comment), a reserved name (`none`, a
-CSS-wide keyword or any `animation` shorthand keyword such as `ease`,
-`infinite` or `forwards`), or no block. The hoisted block passed the same
-tokenizer scope check, so it is balanced and cannot escape.
-
-`behaviorParamsRule(nodeId, params)` is an entry's `params` as one more rule
-on the same body scope: `--<key>:<value>` per param (number + unit, the color
-hex, the select option, a toggle as `1` / `0`), or `null` when it has none or
-the declarations fail the same scope admission as authored CSS. Param values
-are document data, so only a validated entry's params reach it.
 
 ## Writes (CRDT plumbing)
 

@@ -241,8 +241,8 @@ export const NODE_PROPERTY_SCHEMA = {
   })({
     settings: property(['export']),
   }),
-  behavior: fields<BehaviorComponent>({ create: () => ({ entries: [] }) })({
-    entries: property(['behavior']),
+  behavior: fields<BehaviorComponent>()({
+    entries: internal(),
   }),
   prototype: fields<PrototypeComponent>({
     create: () => ({ interactions: [] }),

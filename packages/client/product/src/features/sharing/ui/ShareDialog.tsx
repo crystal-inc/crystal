@@ -10,6 +10,12 @@ import type {
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { ACCESS_LEVEL_OPTIONS } from '@/shared/components/form/accessLevelOptions';
+import {
+  FORM_FIELD_CLASS,
+  FormSelect,
+  SelectField,
+} from '@/shared/components/form/fields';
 import { AccessSources } from './AccessSources';
 import { ResourceInviteDialog } from './ResourceInviteDialog';
 import { useResourceSharing } from '../queries/useResourceSharing';
@@ -334,24 +340,14 @@ function GrantRow({
   return (
     <li className='flex flex-wrap items-center gap-2 py-2 text-label'>
       <span className='min-w-0 flex-1 break-all'>{name}</span>
-      <label className='sr-only' htmlFor={`grant-${grant.id}`}>
-        Access for {name}
-      </label>
-      <select
-        id={`grant-${grant.id}`}
+      <FormSelect
+        label={`Access for ${name}`}
         value={grant.level}
+        options={ACCESS_LEVEL_OPTIONS}
         disabled={disabled}
-        onChange={(event) =>
-          void actions.grant(
-            grant.userId,
-            event.target.value === 'edit' ? 'edit' : 'view',
-          )
-        }
-        className='h-8 rounded-lg bg-app-control px-2'
-      >
-        <option value='view'>Can view</option>
-        <option value='edit'>Can edit</option>
-      </select>
+        onChange={(level) => void actions.grant(grant.userId, level)}
+        className='w-28'
+      />
       <Button
         aria-label={`Remove direct grant for ${name}`}
         disabled={disabled}
@@ -362,6 +358,17 @@ function GrantRow({
     </li>
   );
 }
+const LINK_MODE_OPTIONS: {
+  readonly value: ResourceLink['mode'];
+  readonly label: string;
+}[] = [
+  { value: 'restricted', label: 'Invited people only, signed in' },
+  {
+    value: 'any-authenticated-with-link',
+    label: 'Anyone with the link, signed in',
+  },
+];
+
 function LinkControls({
   link,
   actions,
@@ -384,40 +391,20 @@ function LinkControls({
       className='flex flex-col gap-3 border-t border-border pt-4'
     >
       <h3 className='text-label font-semibold'>Link access</h3>
-      <label className='flex flex-col gap-1 text-label'>
-        Who can open this link
-        <select
-          value={mode}
-          disabled={disabled}
-          onChange={(event) =>
-            setMode(
-              event.target.value === 'restricted'
-                ? 'restricted'
-                : 'any-authenticated-with-link',
-            )
-          }
-          className='h-9 rounded-lg bg-app-control px-2'
-        >
-          <option value='restricted'>Invited people only, signed in</option>
-          <option value='any-authenticated-with-link'>
-            Anyone with the link, signed in
-          </option>
-        </select>
-      </label>
-      <label className='flex flex-col gap-1 text-label'>
-        Link permission
-        <select
-          value={level}
-          disabled={disabled}
-          onChange={(event) =>
-            setLevel(event.target.value === 'edit' ? 'edit' : 'view')
-          }
-          className='h-9 rounded-lg bg-app-control px-2'
-        >
-          <option value='view'>Can view</option>
-          <option value='edit'>Can edit</option>
-        </select>
-      </label>
+      <SelectField
+        label='Who can open this link'
+        value={mode}
+        options={LINK_MODE_OPTIONS}
+        disabled={disabled}
+        onChange={setMode}
+      />
+      <SelectField
+        label='Link permission'
+        value={level}
+        options={ACCESS_LEVEL_OPTIONS}
+        disabled={disabled}
+        onChange={setLevel}
+      />
       <p className='text-caption text-foreground-muted'>
         Sign-in is always required. Changing link access replaces the old link.
         Edit links do not allow people to manage sharing.
@@ -460,7 +447,7 @@ function LinkControls({
           readOnly
           aria-label='Current sharing link'
           value={url}
-          className='w-full rounded-lg bg-app-control px-2 py-2 text-caption'
+          className={FORM_FIELD_CLASS}
         />
       ) : null}
     </section>
@@ -484,32 +471,19 @@ function AudienceControls({
       aria-label='Default access'
       className='flex flex-col gap-2 border-t border-border pt-4'
     >
-      <label className='flex flex-col gap-1 text-label'>
-        Default access
-        <select
-          value={value}
-          disabled={disabled}
-          onChange={(event) => {
-            const next = event.target.value;
-            if (
-              next === 'inherit' ||
-              next === 'project-default' ||
-              next === 'view' ||
-              next === 'invited-only'
-            )
-              setValue(next);
-          }}
-          className='h-9 rounded-lg bg-app-control px-2'
-        >
-          {audience.kind === 'project' ? (
-            <option value='inherit'>Inherit team access</option>
-          ) : (
-            <option value='project-default'>Inherit project access</option>
-          )}
-          <option value='view'>Team members can view</option>
-          <option value='invited-only'>Invited people only</option>
-        </select>
-      </label>
+      <SelectField
+        label='Default access'
+        value={value}
+        options={[
+          audience.kind === 'project'
+            ? { value: 'inherit', label: 'Inherit team access' }
+            : { value: 'project-default', label: 'Inherit project access' },
+          { value: 'view', label: 'Team members can view' },
+          { value: 'invited-only', label: 'Invited people only' },
+        ]}
+        disabled={disabled}
+        onChange={setValue}
+      />
       <p className='text-caption text-foreground-muted'>
         Direct project grants and team administrator access still apply to
         files.

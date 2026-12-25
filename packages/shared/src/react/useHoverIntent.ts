@@ -8,6 +8,12 @@ export interface HoverIntentBindings {
 }
 
 /**
+ * How long the pointer settles on something before hovering it acts: one value for every
+ * hover intent in the app, so they all feel alike.
+ */
+export const HOVER_INTENT_MS = 120;
+
+/**
  * Intent-delayed hover handler: fires `callback` after the user has settled
  * on an element for `delayMs`. Cancels on `pointerleave` / `blur` so a cursor
  * sweep through a long list never triggers the callback for every row.

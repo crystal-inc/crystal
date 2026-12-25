@@ -6,13 +6,11 @@ import {
   compositeFieldContract,
 } from '@repo/engine/tokens';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { Select } from '@repo/ui-kit/inputs/Select';
 import { SourceReferencePicker } from '@/features/editor/ui/values/SourceReferencePicker';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  TOKEN_INPUT_CLASS,
-  TokenSelect,
-} from '@/features/editor/ui/values/TokenInput';
+import { TOKEN_INPUT_CLASS } from '@/features/editor/ui/values/TokenInput';
 import {
   compositeFieldControl,
   compositeFieldLabel,
@@ -144,31 +142,33 @@ function renderControl({
   compatibleTypes: readonly TokenType[];
 }): ReactElement {
   const inputClass = inline
-    ? 'flex-1 min-w-0 bg-transparent px-0 text-right'
+    ? 'flex-1 min-w-0 rounded-none bg-transparent px-0 text-right shadow-none focus-visible:ring-0'
     : fieldClass;
   switch (control.kind) {
     case 'select':
       return (
-        <TokenSelect
+        <Select
           id={id}
           aria-label={label}
-          className={inputClass}
+          appearance={inline ? 'plain' : 'surface'}
+          className={
+            inline
+              ? 'min-w-0 flex-1 justify-end text-foreground'
+              : cn('w-full', fieldClass)
+          }
           value={source}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {/* An optional enumerated field must be able to say "not set":
-           *  without this a select would author a value the designer never
-           *  chose, and a part nobody filled in must not be persisted. */}
-          {field.required ? null : <option value=''>-</option>}
-          {containsReference(source) && (
-            <option value={source}>{source}</option>
-          )}
-          {control.options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </TokenSelect>
+          onChange={onChange}
+          options={[
+            // An optional enumerated field must be able to say "not set":
+            // without this a select would author a value the designer never
+            // chose, and a part nobody filled in must not be persisted.
+            ...(field.required ? [] : [{ value: '', label: '-' }]),
+            ...[
+              ...(containsReference(source) ? [source] : []),
+              ...control.options,
+            ].map((option) => ({ value: option, label: option })),
+          ]}
+        />
       );
 
     case 'color':

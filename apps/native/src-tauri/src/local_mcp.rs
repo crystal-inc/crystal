@@ -111,6 +111,15 @@ pub struct ClientStatus {
     installed: bool,
     status: String,
     via: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manual: Option<ManualConfiguration>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ManualConfiguration {
+    path: String,
+    text: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -118,6 +127,22 @@ pub struct ClientStatus {
 pub struct ClientInspection {
     entry: ServerEntry,
     clients: Vec<ClientStatus>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ObservedClient {
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ObservedClients {
+    observed_clients: Vec<ObservedClient>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -186,6 +211,7 @@ enum ControlReply {
     Resolve(ControlResult<McpConnection>),
     Authorization(ControlResult<LocalHostAuthorization>),
     Inspection(ControlResult<ClientInspection>),
+    ObservedClients(ControlResult<ObservedClients>),
     Configuration(ControlResult<ClientConfigurationResult>),
     Error(ControlError),
 }
@@ -638,6 +664,27 @@ pub async fn local_mcp_inspect_clients(
         .await
 }
 
+/// Direct external clients seen by the relay for this installation.
+#[tauri::command]
+pub async fn local_mcp_observed_clients(
+    state: State<'_, LocalMcpState>,
+) -> Result<ObservedClients, String> {
+    state
+        .setup_exchange(
+            serde_json::json!({"action": "list-observed-clients"}),
+            |reply, id| match reply {
+                ControlReply::ObservedClients(reply) if reply.id == id => Ok(reply.result),
+                ControlReply::Error(reply)
+                    if reply.id == id && reply.error == "MCP_CLIENT_SETUP_FAILED" =>
+                {
+                    Err("MCP_CLIENT_SETUP_FAILED")
+                }
+                _ => Err("MCP_PROCESS_OUTPUT_INVALID"),
+            },
+        )
+        .await
+}
+
 /// Record this device's choice; an automatic one first adds Crystal to the chosen clients.
 #[tauri::command]
 pub async fn local_mcp_apply_setup(
@@ -645,6 +692,27 @@ pub async fn local_mcp_apply_setup(
     state: State<'_, LocalMcpState>,
 ) -> Result<ClientConfigurationResult, String> {
     state.apply_setup(choice).await
+}
+
+/// Remove this installation's entry from a single agent app's user configuration.
+#[tauri::command]
+pub async fn local_mcp_disconnect_client(
+    client: String,
+    state: State<'_, LocalMcpState>,
+) -> Result<(), String> {
+    if !setup_client_id(&client) {
+        return Err("MCP_SETUP_CHOICE_INVALID".into());
+    }
+    let reply = state
+        .setup_exchange(
+            serde_json::json!({"action": "disconnect-client", "client": client}),
+            configuration_reply,
+        )
+        .await?;
+    match reply.clients.as_slice() {
+        [result] if result.client == client && result.status == "disconnected" => Ok(()),
+        _ => Err("MCP_PROCESS_OUTPUT_INVALID".into()),
+    }
 }
 
 #[tauri::command]
@@ -805,7 +873,17 @@ mod tests {
             "entry": {"name": "crystal", "url": "http://127.0.0.1:23589/mcp", "command": "/node", "args": ["/mcp.mjs", "--stdio", "--connection", "/c.json"]},
             "clients": [{"client": "codex", "installed": true, "status": "absent", "via": ["Conductor"]}],
         }})).unwrap();
-        assert!(super::inspection_reply(inspection, "request").is_ok());
+        let result = super::inspection_reply(inspection, "request").unwrap();
+        assert!(result.clients[0].manual.is_none());
+        let client: super::ClientStatus = serde_json::from_value(serde_json::json!({
+            "client": "zed", "installed": true, "status": "absent", "via": [],
+            "manual": {"path": "settings.json", "text": "example"}
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(client).unwrap()["manual"]["text"],
+            "example"
+        );
         let configured = || -> super::ControlReply {
             serde_json::from_value(serde_json::json!({"id": "request", "result": {
                 "clients": [{"client": "codex", "status": "configured"}],
@@ -860,7 +938,8 @@ mod tests {
 
     #[test]
     fn a_host_is_scoped_to_its_library_and_never_names_a_file() {
-        let library = serde_json::json!({"userId":"user", "sessionId":"session", "libraryId":"library"});
+        let library =
+            serde_json::json!({"userId":"user", "sessionId":"session", "libraryId":"library"});
         let scope: super::HostScope = serde_json::from_value(library.clone()).unwrap();
         assert_eq!(serde_json::to_value(&scope).unwrap(), library);
         // A scope naming a file is not this protocol's: it is refused, never signed.

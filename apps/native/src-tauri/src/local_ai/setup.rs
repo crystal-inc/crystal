@@ -170,6 +170,7 @@ impl Installing {
             return false;
         };
         let next = match progress {
+            Progress::Installing => return false,
             Progress::Downloading {
                 received_bytes,
                 total_bytes,

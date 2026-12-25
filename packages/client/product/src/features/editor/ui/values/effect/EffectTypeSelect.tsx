@@ -26,7 +26,6 @@ export function EffectTypeSelect({
       }}
       leadingIcon={<Icon size={12} aria-hidden='true' />}
       className='min-w-0 flex-1'
-      menuMinWidth={160}
     />
   );
 }

@@ -41,7 +41,7 @@ describe('ProgramInputs', () => {
       bias: MIXED,
       extra: 3,
     });
-    expect(screen.getByText('px')).toBeTruthy();
+    expect(screen.getByText('10px')).toBeTruthy();
     expect(screen.getAllByText('Motion')).toHaveLength(1);
     expect(screen.getByPlaceholderText('Mixed')).toBe(
       screen.getByLabelText('Bias'),

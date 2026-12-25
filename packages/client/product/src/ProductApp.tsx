@@ -135,9 +135,15 @@ import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { AuthenticatedTour } from '@/features/tour/AuthenticatedTour';
+import {
+  StarterCanvas,
+  useAbandonStarterCanvas,
+  useOpeningStarterCanvas,
+} from '@/features/tour/starter/StarterCanvas';
 import { useOnboardingSession } from '@/features/onboarding/core/OnboardingSession';
 import { OnboardingSurface } from '@/features/editor/templates/primary/OnboardingSurface';
 import { AppUpdateNotice } from '@/features/app-updates/AppUpdateNotice';
+import { AppNudges } from '@/features/nudges/AppNudges';
 import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
@@ -198,6 +204,8 @@ function AppRoutes({
   const authenticated = auth.session.getSnapshot();
   const identity = useProductRuntimeContext();
   const onboarding = useOnboardingSession();
+  const openingStarterCanvas = useOpeningStarterCanvas();
+  const abandonStarterCanvas = useAbandonStarterCanvas();
   if (identity.kind === 'online' && authenticated.status !== 'authenticated')
     return null;
   // A pending onboarding comes before any screen: the route is kept and shown once it finishes.
@@ -206,13 +214,21 @@ function AppRoutes({
     <>
       {/* Past sign-in and onboarding only: neither screen shows them. */}
       <AppUpdateNotice />
+      <AppNudges />
       <AuthenticatedTour />
-      <ProductScreen
-        screens={screens}
-        documents={documents}
-        identity={identity}
-        authenticated={authenticated}
-      />
+      <StarterCanvas />
+      {/* Finishing the onboarding goes straight to the welcome canvas, never via the dashboard;
+          back gives the canvas up. */}
+      {openingStarterCanvas ? (
+        <EditorLoadingSurface onBack={abandonStarterCanvas} />
+      ) : (
+        <ProductScreen
+          screens={screens}
+          documents={documents}
+          identity={identity}
+          authenticated={authenticated}
+        />
+      )}
     </>
   );
 }
@@ -426,7 +442,7 @@ function ProductScreen({
       return (
         <WorkspaceDashboard
           route={settingsHome(route.returnTo)}
-          settings={{ section: route.section, returnTo: route.returnTo }}
+          settings={{ section: route.section }}
         />
       );
   }
@@ -506,7 +522,7 @@ function WorkspaceDashboard({
 }: {
   route: DashboardRoute;
   /** Shows Settings in the window's tray in place of the route's collection. */
-  settings?: { section: SettingsSection; returnTo?: SettingsReturnRoute };
+  settings?: { section: SettingsSection };
 }) {
   const { navigate } = useNavigation();
   const backToDashboard = () => navigate({ screen: 'dashboard' });
@@ -535,9 +551,7 @@ function WorkspaceDashboard({
           route={route}
           actions={<DashboardBarActions route={route} />}
           current={!settings}
-          bar={
-            settings ? <SettingsBar returnTo={settings.returnTo} /> : undefined
-          }
+          bar={settings ? <SettingsBar /> : undefined}
         >
           {settings ? (
             <SettingsPage section={settings.section} />

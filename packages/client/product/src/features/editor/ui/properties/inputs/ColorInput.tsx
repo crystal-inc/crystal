@@ -1,5 +1,5 @@
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
-import { Tooltip } from '@repo/ui-kit/overlays';
+import { FieldTooltip, Tooltip } from '@repo/ui-kit/overlays';
 import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useRef, useState } from 'react';
 import type { PaintEditBinding } from './PaintEditBinding';
@@ -30,7 +30,6 @@ import { setPropertySource } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -79,7 +78,6 @@ interface ColorInputProps {
   swatchSize?: number;
   swatchAppearance?: ColorSwatchAppearance;
   showHexPrefix?: boolean;
-  valueAlign?: 'left' | 'right';
   ariaLabel?: string;
   /** Id of the element describing the hex input. */
   ariaDescribedBy?: string;
@@ -108,7 +106,6 @@ export function ColorInput({
   swatchSize = 18,
   swatchAppearance,
   showHexPrefix = true,
-  valueAlign = 'right',
   ariaLabel = 'Edit color',
   ariaDescribedBy,
   rowTooltip,
@@ -458,10 +455,7 @@ export function ColorInput({
       : undefined;
 
   const valueText = (
-    <OverflowFadeText
-      align={valueAlign === 'right' ? 'end' : 'start'}
-      className='flex-1 text-control tracking-wide text-foreground-secondary'
-    >
+    <OverflowFadeText className='flex-1 text-control tracking-wide text-foreground-secondary'>
       {hexText}
     </OverflowFadeText>
   );
@@ -475,12 +469,10 @@ export function ColorInput({
         triggerRef={field.triggerRef}
         fieldLabel={ariaLabel}
         pinned={boundPath !== null}
-        placement='value-start'
       />
     ) : null;
   const valueArea = (
     <div className='relative flex min-w-0 flex-1 items-center'>
-      {tokenTrigger}
       {paint.type === 'solid' ? (
         <HexInput
           aria-label={`Hex color: ${ariaLabel}`}
@@ -499,8 +491,7 @@ export function ColorInput({
             )
           }
           className={cn(
-            'peer w-full min-w-0 flex-1 border-none bg-transparent text-control tracking-wide text-foreground-secondary focus:outline-none',
-            valueAlign === 'left' ? 'text-left' : 'text-right',
+            'peer w-full min-w-0 flex-1 border-none bg-transparent text-left text-control tracking-wide text-foreground-secondary focus:outline-none',
             pillPath !== null && 'opacity-0 focus:opacity-100',
           )}
         />
@@ -508,12 +499,7 @@ export function ColorInput({
         valueText
       )}
       {paint.type === 'solid' && pillPath !== null ? (
-        <span
-          className={cn(
-            'pointer-events-none absolute inset-0 flex items-center peer-focus:invisible [&>*]:pointer-events-auto',
-            valueAlign === 'left' ? 'justify-start' : 'justify-end',
-          )}
-        >
+        <span className='pointer-events-none absolute inset-0 flex items-center peer-focus:invisible [&>*]:pointer-events-auto'>
           <BoundTokenPill
             path={pillPath}
             openLabel={bindingAccessibleName}
@@ -525,6 +511,7 @@ export function ColorInput({
           />
         </span>
       ) : null}
+      {tokenTrigger}
     </div>
   );
 
@@ -570,9 +557,7 @@ export function ColorInput({
   return (
     <>
       {rowTooltip ? (
-        <InputRow className='min-w-0 flex-1 gap-0' tooltip={rowTooltip}>
-          {fieldControl}
-        </InputRow>
+        <FieldTooltip text={rowTooltip}>{fieldControl}</FieldTooltip>
       ) : (
         fieldControl
       )}

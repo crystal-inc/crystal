@@ -21,7 +21,7 @@ export function AgentChatProjects({
     <>
       {projects.length ? (
         <div className='flex min-w-0 shrink-0 items-center px-2 pb-2 text-label text-app-label-muted'>
-          <ContextMenu appearance='inverted'>
+          <ContextMenu>
             <ContextMenu.ButtonTrigger
               label='Connected projects'
               disabled={pending}
@@ -37,7 +37,7 @@ export function AgentChatProjects({
               {projects.map((project) => (
                 <ContextMenu.Item
                   key={project.id}
-                  icon={<X size={14} />}
+                  icon={<X strokeWidth={1.5} />}
                   onSelect={() => onDetach(project.id)}
                 >
                   Remove project
@@ -45,7 +45,7 @@ export function AgentChatProjects({
               ))}
               <ContextMenu.Separator />
               <ContextMenu.Item
-                icon={<Folder size={14} />}
+                icon={<Folder strokeWidth={1.5} />}
                 onSelect={onConnect}
               >
                 Change project

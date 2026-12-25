@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { getClientHost } from '@/platform';
 import { useNavigation } from '@/navigation/RouterProvider';
+import { SidebarNotice } from '@/shared/app-shell/sidebar/SidebarNotice';
+import { SidebarRow } from '@/shared/app-shell/sidebar/SidebarRow';
+import { Computer } from '@repo/ui-kit/icons';
 import { useProductRuntimeContext } from './ProductAccessProvider';
+
+/** The sidebar's way from the cloud to the files kept on this device. */
 export function LocalLibraryEntry() {
   const host = getClientHost().localLibrary;
   const context = useProductRuntimeContext();
@@ -10,9 +15,9 @@ export function LocalLibraryEntry() {
   if (!host) return null;
   return (
     <>
-      <button
-        type='button'
-        className='px-2 py-2 text-left text-label'
+      <SidebarRow
+        icon={Computer}
+        label='On this device'
         onClick={() => {
           const navigate = captureNavigation();
           setError(false);
@@ -29,10 +34,12 @@ export function LocalLibraryEntry() {
             () => setError(true),
           );
         }}
-      >
-        On this device
-      </button>
-      {error ? <p role='alert'>Could not open the local library.</p> : null}
+      />
+      {error ? (
+        <SidebarNotice role='alert'>
+          Could not open the local library.
+        </SidebarNotice>
+      ) : null}
     </>
   );
 }

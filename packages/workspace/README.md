@@ -569,7 +569,9 @@ change, and a client older than it shows the page as an ordinary one.
 
 ## Page canvas background
 
-`WorkspacePage.canvasBackground` is the page's own stored background (`parsePageCanvasBackground` refuses anything that is not a whole one), or `null`. `DEFAULT_PAGE_CANVAS_COLOR` (`#fafafa`) is the light-theme colour a page without one is drawn on (the product's default work surface is this constant) and `pagePreviewBackground(page)` is the colour a page preview is drawn on: the stored colour, else that default, never the viewer's theme or preference.
+`WorkspacePage.canvasBackground` stores the light colour and the pattern shared by both themes, or `null`. `WorkspacePage.darkCanvasColor` reads a separate optional page property and returns `null` when unset. Each colour syncs and can be undone independently. Pages saved by older clients keep their colour in the light theme, and editing that colour leaves the dark choice intact.
+
+The editor defaults to `#f8f8f8` in light mode and `#242424` in dark mode. `pagePreviewBackground(page)` uses the stored light colour or `DEFAULT_PAGE_CANVAS_COLOR` (`#fafafa`) so every reader sees the same preview regardless of theme or preferences.
 
 ## Revisions and snapshots
 

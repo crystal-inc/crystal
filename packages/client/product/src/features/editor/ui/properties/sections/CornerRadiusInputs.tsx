@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useCornerRadius } from '../hooks/useCornerRadius';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
-import { PropertyModeButton } from '../components/PropertyModeButton';
+import { FIELD_WITH_END_INPUT, FieldWithEnd } from '../components/FieldWithEnd';
+import { PanelToggleButton } from '../components/PanelToggleButton';
 import {
   CornerRadiusIcon,
   LinkCornersIcon,
@@ -18,9 +19,9 @@ import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 
 /**
  * Corner radius: one value, or four, and how smoothly they turn; the fields,
- * without a section of their own. They sit in Appearance, as in Figma: the one
- * radius beside opacity, its expand / smoothing controls in that row's gutter,
- * the four corners and the smoothing amount underneath.
+ * without a section of their own. They sit in Appearance: the one radius beside
+ * opacity, ending in its smoothing / expand controls, with the four corners and
+ * the smoothing amount underneath.
  *
  * A radius of zero is a FACT about the node (worth reading at a glance the way
  * an opacity of 100% is) so the field is always here when the selection can
@@ -94,7 +95,8 @@ export function CornerRadiusFields({
   );
 
   const modeButton = supportsPerCorner ? (
-    <PropertyModeButton
+    <PanelToggleButton
+      tooltipSize='compact'
       onClick={toggleMode}
       label={perCorner ? 'Uniform radius' : 'Per-corner radius'}
       active={perCorner}
@@ -127,7 +129,8 @@ export function CornerRadiusFields({
   const offerSmoothing = showPerCorner || !supportsPerCorner || smoothing > 0;
 
   const smoothingButton = offerSmoothing ? (
-    <PropertyModeButton
+    <PanelToggleButton
+      tooltipSize='compact'
       onClick={toggleSmoothing}
       label={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
       active={smoothingVisible}
@@ -135,115 +138,92 @@ export function CornerRadiusFields({
     />
   ) : null;
 
-  const cornerActions =
-    modeButton || smoothingButton ? (
-      // Top and bottom of one column, so the expand control keeps the row it
-      // belongs to and smoothing lands at the corner grid's own foot.
-      // `justify-between` rather than two placements: there is one gutter, and
-      // where a button sits in it is which end it is pinned to.
-      <div
-        data-corner-radius-actions=''
-        className='flex h-full flex-col justify-between'
-      >
-        {modeButton}
-        {smoothingButton}
-      </div>
-    ) : undefined;
-
   const uniformField = guard(
     // Kept in per-corner mode too. Expanding to four corners reveals what each
     // one is; it does not take away the ability to say "all of them, this".
     // The field reads MIXED while they disagree, and typing into it still
     // writes all four.
-    <PropertyInput
-      nodeId={nodeId}
-      target={{ kind: 'cornerRadius', field: 'all' }}
-      label={<UniformRadiusIcon />}
-      ariaLabel='Corner radius'
-      value={uniformValue}
-      onChange={setUniform}
-      min={0}
-      mixed={cornersDiffer}
-    />,
+    <FieldWithEnd
+      end={
+        <>
+          {smoothingButton}
+          {modeButton}
+        </>
+      }
+    >
+      <PropertyInput
+        nodeId={nodeId}
+        target={{ kind: 'cornerRadius', field: 'all' }}
+        label={<UniformRadiusIcon />}
+        ariaLabel='Corner radius'
+        value={uniformValue}
+        onChange={setUniform}
+        min={0}
+        mixed={cornersDiffer}
+        {...FIELD_WITH_END_INPUT}
+      />
+    </FieldWithEnd>,
   );
 
   return (
-    <>
-      {/* One row, one gutter, even while the corners are expanded, so the
-       *  four values line up under the one they stand for and the gutter
-       *  beside them stays a single column. */}
-      <Properties.Field
-        className='!items-stretch'
-        gutter={cornerActions && guard(cornerActions)}
-      >
-        <div className='flex flex-col gap-1.5'>
-          {leading ? (
-            <div className='grid min-w-0 grid-cols-2 gap-1.5'>
-              {leading}
-              {uniformField}
-            </div>
-          ) : (
-            uniformField
-          )}
-
-          {showPerCorner &&
-            guard(
-              <Properties.Grid className='gap-1.5'>
-                {[
-                  {
-                    iconCorner: 'tl' as const,
-                    field: 'topLeft' as const,
-                    name: 'Corner radius top left',
-                  },
-                  {
-                    iconCorner: 'tr' as const,
-                    field: 'topRight' as const,
-                    name: 'Corner radius top right',
-                  },
-                  {
-                    iconCorner: 'bl' as const,
-                    field: 'bottomLeft' as const,
-                    name: 'Corner radius bottom left',
-                  },
-                  {
-                    iconCorner: 'br' as const,
-                    field: 'bottomRight' as const,
-                    name: 'Corner radius bottom right',
-                  },
-                ].map(({ iconCorner, field, name }) => (
-                  <PropertyInput
-                    key={field}
-                    nodeId={nodeId}
-                    target={{ kind: 'cornerRadius', field }}
-                    label={<CornerRadiusIcon corner={iconCorner} />}
-                    ariaLabel={name}
-                    value={values[field]}
-                    onChange={(v) => setCorner(field, v)}
-                    min={0}
-                  />
-                ))}
-              </Properties.Grid>,
-            )}
-
-          {/* Smoothing is one more field in the block, on the row the
-           *  smoothing toggle closes the gutter on, not a slider of its own. */}
-          {offerSmoothing &&
-            smoothingVisible &&
-            guard(
+    <Properties.Grid>
+      {leading}
+      {uniformField}
+      {showPerCorner &&
+        guard(
+          <>
+            {[
+              {
+                iconCorner: 'tl' as const,
+                field: 'topLeft' as const,
+                name: 'Corner radius top left',
+              },
+              {
+                iconCorner: 'tr' as const,
+                field: 'topRight' as const,
+                name: 'Corner radius top right',
+              },
+              {
+                iconCorner: 'bl' as const,
+                field: 'bottomLeft' as const,
+                name: 'Corner radius bottom left',
+              },
+              {
+                iconCorner: 'br' as const,
+                field: 'bottomRight' as const,
+                name: 'Corner radius bottom right',
+              },
+            ].map(({ iconCorner, field, name }) => (
               <PropertyInput
+                key={field}
                 nodeId={nodeId}
-                label={<SmoothingIcon />}
-                ariaLabel='Corner smoothing amount'
-                labelTooltip='Corner smoothing'
-                value={Math.round(smoothing * 100)}
-                onChange={setSmoothing}
-                suffix='%'
+                target={{ kind: 'cornerRadius', field }}
+                label={<CornerRadiusIcon corner={iconCorner} />}
+                ariaLabel={name}
+                value={values[field]}
+                onChange={(v) => setCorner(field, v)}
                 min={0}
-                max={100}
-              />,
-            )}
-        </div>
-      </Properties.Field>
-    </>
+              />
+            ))}
+          </>,
+        )}
+
+      {/* Smoothing is one more field in the block, not a slider of its own. */}
+      {offerSmoothing &&
+        smoothingVisible &&
+        guard(
+          <PropertyInput
+            nodeId={nodeId}
+            label={<SmoothingIcon />}
+            ariaLabel='Corner smoothing amount'
+            labelTooltip='Corner smoothing'
+            value={Math.round(smoothing * 100)}
+            onChange={setSmoothing}
+            suffix='%'
+            min={0}
+            max={100}
+          />,
+        )}
+    </Properties.Grid>
   );
 }

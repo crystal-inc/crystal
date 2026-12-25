@@ -5,17 +5,23 @@ type LinkClick = Pick<
   | 'target'
   | 'button'
   | 'defaultPrevented'
+  | 'metaKey'
+  | 'ctrlKey'
   | 'altKey'
   | 'shiftKey'
   | 'preventDefault'
 >;
 interface LinkNavigation {
   openExternal(url: string): Promise<void>;
+  /** False where this client cannot show a live page inside the app. */
+  openInApp(url: string): boolean;
 }
 
 /**
- * Editor UI links share one policy: a web link opens in the system browser.
- * Authored pages, downloads and app routes retain theirs.
+ * Editor UI links share one policy: a web link opens in a browser tab beside
+ * the page, and with Cmd (Ctrl) held in the system browser. A link in a modal
+ * goes to the system browser too: the modal would cover the tab. Authored
+ * pages, downloads and app routes retain theirs.
  */
 export async function navigateEditorLink(
   event: LinkClick,
@@ -46,5 +52,10 @@ export async function navigateEditorLink(
   )
     return;
   event.preventDefault();
-  await navigation.openExternal(url.href);
+  const outside =
+    event.metaKey ||
+    event.ctrlKey ||
+    anchor.closest('[aria-modal="true"]') !== null;
+  if (outside || !navigation.openInApp(url.href))
+    await navigation.openExternal(url.href);
 }

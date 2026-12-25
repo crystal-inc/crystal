@@ -213,7 +213,11 @@ it('looks up component swaps without treating labels, layer paths or override fi
       caption: 'other',
     }),
     field('componentProperties', ['values', 'badge'], 'badge-set'),
-    field('appearance', ['name'], 'unrelated-label'),
+    {
+      layerPath: ['nested-layer'],
+      property: { kind: 'node-field', field: 'name' },
+      value: { kind: 'value', value: 'unrelated-label' },
+    },
   ];
   const doc =
     document(`<Page id="page"><Instance id="instance" of="v" ofSet="set"

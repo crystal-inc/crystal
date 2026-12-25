@@ -1,3 +1,5 @@
+import { cn } from '@repo/ui-kit/utils/cn';
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { useState, type JSX, type KeyboardEvent } from 'react';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
@@ -74,7 +76,8 @@ export function CustomFramePresetsSection({
       label='Custom'
       open={bodyShowing}
       onOpenChange={onOpenChange}
-      bodyClassName='pb-1'
+      headerClassName='h-6 pl-4 pr-3'
+      bodyClassName='px-2 pt-1'
       action={
         <SectionAddButton
           label='Add custom size'
@@ -184,7 +187,7 @@ function CustomFramePresetDraftRow({
   };
 
   return (
-    <div className='flex h-7 w-full items-center gap-1 px-3'>
+    <div className='flex h-8 w-full items-center gap-2 px-2'>
       <DraftField
         label='Name'
         value={name}
@@ -225,7 +228,7 @@ function CustomFramePresetDraftRow({
 /**
  * One field of the draft row.
  *
- * The `aria-label` is the field's ONLY accessible name: a 264px panel has no
+ * The `aria-label` is the field's ONLY accessible name: a 280px panel has no
  * room for visible labels, and an input without a name is an a11y defect. It is
  * a real requirement, not test scaffolding.
  */
@@ -260,8 +263,12 @@ function DraftField({
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
-      className={`h-6 rounded px-1.5 text-label text-foreground placeholder:text-app-label-muted focus:outline-none ${invalid ? 'ring-1 ring-danger' : ''} ${className ?? ''}`}
-      style={{ background: 'var(--panel-input-bg)' }}
+      className={cn(
+        'h-control rounded-md px-2 text-control text-foreground placeholder:text-app-label-muted focus:outline-none',
+        FIELD_SURFACE_CLASS,
+        invalid && 'ring-1 ring-danger',
+        className,
+      )}
     />
   );
 }

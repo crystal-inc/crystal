@@ -364,7 +364,8 @@ html {
 /* The mark's own box has a little air; its ink stands on the grid. */
 .nav-brand {
   display: inline-flex;
-  margin-left: -1.75px;
+  justify-self: start;
+  margin-left: -2px;
   min-height: 44px;
   align-items: center;
 }

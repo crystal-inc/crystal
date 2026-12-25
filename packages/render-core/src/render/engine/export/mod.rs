@@ -21,10 +21,10 @@ use skia_safe::{EncodedImageFormat, Matrix};
 use crate::export::framing::ExportFraming;
 use crate::render::effects::painted_outset_per_side;
 use crate::render::instances::{instance_variant_footprint, resolved_painted_outset};
-use crate::render::text::{text_paint_extent, TextLayoutProvider};
+use crate::render::paint_extent::body_paint_extent;
+use crate::render::text::TextLayoutProvider;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::Kind;
 #[cfg(test)]
 use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::scene::shapes_pool::{
@@ -154,10 +154,11 @@ pub(super) fn raster_export_format_supported(format: u32) -> bool {
 /// `None` when the id is unknown or
 /// the resulting box is degenerate (≤ 0 in either axis).
 ///
-/// A TEXT node contributes `text_paint_extent` rather than its transform box:
-/// the marks it draws outside that box are painted by the export bake exactly as
-/// they are on screen, so framing to the box alone would cut a swash, a slant or
-/// an authored underline at the surface edge. `text_layout` supplies the laid-out
+/// Each node contributes `body_paint_extent` rather than its transform box:
+/// the marks it draws outside that box (a text swash, slant or authored
+/// underline; an authored path's vertices past its box) are painted by the
+/// export bake exactly as they are on screen, so framing to the box alone would
+/// cut them at the surface edge. `text_layout` supplies the laid-out
 /// text; an empty provider degrades each text node to its box rather than
 /// estimating paint bounds.
 pub(super) fn export_bounds(
@@ -190,11 +191,7 @@ pub(super) fn export_bounds(
         };
         let eff = modifiers.effective_local(shape);
         let world = parent.concat(&local_affine(&eff));
-        let local_body = if matches!(shape.kind, Kind::Text) {
-            text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
-        } else {
-            [0., 0., eff.w, eff.h]
-        };
+        let local_body = body_paint_extent(shape, eff.w, eff.h, || text_layout.layout(nid));
         let variant = if root_only {
             None
         } else {

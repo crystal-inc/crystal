@@ -102,12 +102,15 @@ describe('public invite proxy', () => {
     expect(invalid.status).toBe(400);
     await expect(invalid.json()).resolves.toEqual({ error: 'INVALID_EMAIL' });
     const email = 'designer@example.com';
-    const accepted = await redeem(request('redeem', { token, email }));
+    const accepted = await redeem(
+      request('redeem', { token, email, locale: 'ja' }),
+    );
     await expect(accepted.json()).resolves.toEqual({ status: 'accepted' });
     expect(fetchMock).toHaveBeenLastCalledWith(
       'https://api.crystal.design/auth/product-invites/public/redeem',
       expect.objectContaining({
         body: JSON.stringify({ token, browserSession, email }),
+        headers: expect.objectContaining({ 'accept-language': 'ja' }),
       }),
     );
   });

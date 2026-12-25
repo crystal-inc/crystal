@@ -2,6 +2,13 @@ import { useState } from 'react';
 import type { TokenType } from '@repo/engine/tokens';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ChevronRight } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  FILE_PANEL_HEADING_CLASS,
+  FILE_PANEL_LIST_CLASS,
+  FILE_PANEL_TEXT_CLASS,
+  FILE_PANEL_TRAILING_CLASS,
+} from '@/shared/app-shell/filePanelRows';
 import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
 import type { TokenSection } from '../domain/tokenSections';
 import { TokenGroupHeading } from './TokenGroupHeading';
@@ -47,8 +54,8 @@ export function TokenSections(props: TokenSectionsProps) {
   };
 
   return (
-    <div className='flex min-w-0 flex-col gap-1 text-[12px] leading-[18px] font-normal text-[var(--editor-list-text)]'>
-      {props.sections.map((section, index) => {
+    <div className={cn('flex min-w-0 flex-col gap-4', FILE_PANEL_TEXT_CLASS)}>
+      {props.sections.map((section) => {
         const open = props.searching || !collapsed.has(section.type);
         const applyMenu = open ? props.applyMenuFor(section.type) : [];
         const single = section.groups.length === 1 ? section.groups[0] : null;
@@ -67,21 +74,25 @@ export function TokenSections(props: TokenSectionsProps) {
             />
           ) : null;
         return (
-          <section
-            key={section.type}
-            className={index === 0 ? undefined : 'pt-1'}
-          >
-            <div className='group/type relative flex h-[30px] items-center gap-1 rounded-[6px] pr-10'>
+          <section key={section.type}>
+            <div
+              className={cn(
+                FILE_PANEL_HEADING_CLASS,
+                'group/type relative gap-1 pr-10 pl-0',
+              )}
+            >
               <button
                 type='button'
                 aria-label={section.label}
                 aria-expanded={open}
-                className='flex h-full min-w-0 flex-1 items-center gap-1 rounded-[6px] pl-3 font-medium hover:text-[var(--editor-list-emphasis)] focus-visible:outline-2 focus-visible:-outline-offset-2'
+                className='flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-[inherit] pl-2 focus-visible:outline-2 focus-visible:-outline-offset-2'
                 onClick={() => setOpen(section.type, !open)}
               >
                 <span className='truncate'>{section.label}</span>
                 {!open && <ChevronRight size={12} aria-hidden='true' />}
-                <span className='absolute right-3 font-normal'>
+                <span
+                  className={cn('absolute right-2', FILE_PANEL_TRAILING_CLASS)}
+                >
                   {section.count}
                 </span>
               </button>
@@ -99,24 +110,27 @@ export function TokenSections(props: TokenSectionsProps) {
                 }
               />
             </div>
-            {open &&
-              section.groups.map((block) => (
-                <div key={block.prefix} className='flex min-w-0 flex-col gap-1'>
-                  {single ? null : heading(block, false)}
-                  {block.entries.map((entry) => (
-                    <TokenPill
-                      key={`${entry.setId}:${entry.token.id}`}
-                      entry={entry}
-                      editing={props.editingTokenId === entry.token.id}
-                      applied={props.appliedPaths.has(entry.token.path)}
-                      hasSelection={props.hasSelection}
-                      applyMenu={applyMenu}
-                      moveTargets={props.moveTargetsFor(entry.setId)}
-                      actions={props.pillActions}
-                    />
-                  ))}
-                </div>
-              ))}
+            {open ? (
+              <div className='flex min-w-0 flex-col gap-3'>
+                {section.groups.map((block) => (
+                  <div key={block.prefix} className={FILE_PANEL_LIST_CLASS}>
+                    {single ? null : heading(block, false)}
+                    {block.entries.map((entry) => (
+                      <TokenPill
+                        key={`${entry.setId}:${entry.token.id}`}
+                        entry={entry}
+                        editing={props.editingTokenId === entry.token.id}
+                        applied={props.appliedPaths.has(entry.token.path)}
+                        hasSelection={props.hasSelection}
+                        applyMenu={applyMenu}
+                        moveTargets={props.moveTargetsFor(entry.setId)}
+                        actions={props.pillActions}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </section>
         );
       })}

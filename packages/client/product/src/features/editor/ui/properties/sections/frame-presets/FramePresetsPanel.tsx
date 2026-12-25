@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { useState, type JSX } from 'react';
 import {
   FRAME_PRESET_GROUPS,
@@ -5,8 +6,9 @@ import {
   type FramePresetGroupId,
 } from '@repo/engine/nodes';
 import { Section } from '@repo/ui-kit/layout/Section';
-import { Search } from '@repo/ui-kit/icons';
+import { Frame, Search } from '@repo/ui-kit/icons';
 import { useCustomFramePresets } from '@/features/editor/core/hooks/useCustomFramePresets';
+import { InspectorHeader } from '../../components/InspectorHeader';
 import { Properties } from '../../index';
 import { CustomFramePresetsSection } from './CustomFramePresetsSection';
 import { FramePresetRow } from './FramePresetRow';
@@ -68,18 +70,13 @@ export function FramePresetsPanel(): JSX.Element {
   };
 
   return (
-    <div>
-      <div className='flex h-9 items-center px-3'>
-        <span className='text-section-label font-medium text-foreground-secondary'>
-          Create Frame
-        </span>
-      </div>
+    <>
+      <InspectorHeader icon={<Frame size={14} />}>Create Frame</InspectorHeader>
 
-      <label className='mb-2 flex items-center gap-1.5 px-3'>
+      <label className='flex items-center gap-1.5 px-4'>
         <span className='sr-only'>Search sizes</span>
         <div
-          className='flex h-control w-full items-center gap-1.5 rounded px-2'
-          style={{ background: 'var(--panel-input-bg)' }}
+          className={`flex h-control w-full items-center gap-1.5 rounded-md px-2 ${FIELD_SURFACE_CLASS}`}
         >
           <Search size={11} className='shrink-0 text-app-label-muted' />
           <input
@@ -102,7 +99,8 @@ export function FramePresetsPanel(): JSX.Element {
           // header they clicked while filtered (see `handleOpenChange`).
           open={searching || expandedId === group.id}
           onOpenChange={(next) => handleOpenChange(group.id, next)}
-          bodyClassName='pb-1'
+          headerClassName='h-6 pl-4 pr-3'
+          bodyClassName='px-2 pt-1'
         >
           {group.presets.map((preset) => (
             <FramePresetRow key={preset.id} preset={preset} />
@@ -123,11 +121,11 @@ export function FramePresetsPanel(): JSX.Element {
           hits, so this is the single message shown when the WHOLE catalog
           misses, never a "nothing found" sitting above a found custom row. */}
       {groups.length === 0 && !hasCustomMatch && (
-        <div className='px-3 pb-2'>
+        <div className='px-4'>
           <Properties.EmptyState>No sizes match</Properties.EmptyState>
         </div>
       )}
-    </div>
+    </>
   );
 }
 

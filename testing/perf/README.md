@@ -717,7 +717,7 @@ src/version.ts          # PERF_HARNESS_VERSION, and nothing else (see "A leaf, o
 src/ci/baselineStore.ts # the BaselineRecord format + the nearest-ancestor lookup
 src/ci/compare.ts       # the policy over diffResults: moved / unchanged / not-measured
 src/ci/comment.ts       # the rendered comment, its marker, and the embedded head run
-src/ci/rediff.ts        # re-render every open pull request against a new baseline
+src/ci/rediff.ts        # note on every open pull request that `main` moved
 src/cli/*Args.ts        # one pure argv parser per CLI (compare, recordBaseline, rediff)
 
 cli/recordBaseline.ts   # run everything at one sha, write baselines/<sha>.json
@@ -782,16 +782,19 @@ at once rather than one row per phase. Actions are named through
 ### The embedded head run
 
 Every comment carries the head run's complete `PerfResult[]`, gzipped and
-base64'd, in a trailing `<!-- perf-bot-results:… -->` line. That is what makes
-the post-merge re-diff free: when `main` records a new baseline, every open
-pull request can be re-rendered against it without running the benchmark
-again.
+base64'd, in a trailing `<!-- perf-bot-results:… -->` line, so the numbers
+behind a comment can be read back without running the benchmark again.
+
+When `main` moves, the comment keeps its numbers: they compare against the
+pull request's merge base, and a new `main` tip would mix in whatever else
+merged since. `rediff.ts` only adds (or replaces) a one-line note naming the
+new `main`; the next push measures again.
 
 The encoding is not decoration. A real 560-record run is 166,532 bytes raw
 against GitHub's 65,536-character comment limit: the design fails at runtime
 on the first pull request that reaches it. Measured on that same run: compact
 tuples 28,912; gzip+base64 of the full records **5,948**. The full records
-won over a compact projection because the re-diff then needs no
+won over a compact projection because reading them back needs no
 reconstruction of `label` / `unit` / `unavailable` / `reason`, which would be
 a second place stating what `labels.ts` already owns. `renderComment` still
 checks the assembled body against the limit and drops the whole block, in
@@ -801,8 +804,7 @@ wrong numbers, which is worse than none.
 `decodeResults` therefore treats that block as untrusted: it may have been
 written weeks earlier by a past version of this renderer, so a version
 mismatch or a structurally wrong record returns `null`, indistinguishable
-from a comment with no embed. `rediff.ts` reads that as a SKIP (the comment
-refreshes on its next push), never as a failure.
+from a comment with no embed.
 
 ### Sticky by marker, in both directions
 
@@ -825,7 +827,7 @@ overwrite the other. Neither marker is a substring of the other.
 | Workflow                              | Trigger                        | What it does                                                                                                                                                                                                                                                           |
 | ------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.github/workflows/perf-pr.yml`       | `pull_request`                 | `bench`: probe the baseline branch, resolve the nearest ancestor baseline, measure HEAD, render, post/update the sticky comment. `timing`: opt-in behind the `perf-timing` label, a paired base-vs-head `--repeat 200` run on ONE runner, reported and never compared. |
-| `.github/workflows/perf-baseline.yml` | push to `main`                 | Record `baselines/<sha>.json`, publish it to the `perf-baselines` orphan branch, then re-diff every open pull request off its embedded results.                                                                                                                        |
+| `.github/workflows/perf-baseline.yml` | push to `main`                 | Record `baselines/<sha>.json`, publish it to the `perf-baselines` orphan branch, then note on every open pull request that `main` moved.                                                                                                                               |
 | `.github/workflows/test.yml`          | `pull_request`, push to `main` | This package's own `test` / `check-types` / `lint`.                                                                                                                                                                                                                    |
 
 All three scope themselves with a step-level path check rather than
@@ -958,7 +960,7 @@ pnpm perf [options]
 ```
 
 Root `package.json` wires `perf` to `pnpm --filter @repo/perf perf`, which runs
-`testing/perf/cli/main.ts` (Node with the TypeScript loader and `cli/rawSvgLoader.mjs`, which answers Vite's `?raw` and `?url` imports): a thin argv/console wrapper
+`testing/perf/cli/main.ts` (Node with the TypeScript loader and `cli/rawSvgLoader.mjs`, which answers Vite's `?raw`, `?url` and stylesheet imports): a thin argv/console wrapper
 over the same `runAll` / `runScenario` the test suite calls in-process (see
 `cli/main.ts`'s own doc comment for why the product modules it eventually
 reaches are imported dynamically, after installing the same jsdom environment
@@ -1054,13 +1056,13 @@ pnpm --filter @repo/perf exec tsx cli/compare.ts \
   --head head.json --out comment.md \
   --baselines-dir <perf-baselines checkout> --candidates <sha,sha,…>
 
-# Re-render every open pull request against baselines/<sha>.json.
+# Note on every open pull request that main moved to <sha>.
 # Needs GH_TOKEN and GITHUB_REPOSITORY. Writes to live pull requests.
 pnpm --filter @repo/perf exec tsx cli/rediffOpenPrs.ts --sha "$SHA"
 ```
 
 `rediffOpenPrs` is the one with a failure policy worth knowing: a pull
-request with no sticky comment, or no usable embed, is a SKIP and carries no
+request with no sticky comment is a SKIP and carries no
 signal. A per-pull-request error is a `::warning::` and the loop continues.
 The process exits nonzero only when the listing itself failed, or when every
 pull request it ATTEMPTED failed: a broken token rather than a flaky call,

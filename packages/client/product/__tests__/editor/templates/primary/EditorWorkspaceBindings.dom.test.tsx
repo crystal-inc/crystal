@@ -59,7 +59,7 @@ vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   CanvasTokensModule: () => null,
 }));
 vi.mock('@/features/tokens/panel', () => ({
-  TokensTitlebarActions: () => null,
+  TokensPanelActions: () => null,
   TokensView: () => null,
 }));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
@@ -81,8 +81,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
   // No page is open, so the canvas shows the reader's default background.
   usePageCanvasBackground: () => ({
     background: { pattern: 'plain', color: '#ffffff' },
-    own: false,
-    setBackground: vi.fn(),
+    setColor: vi.fn(),
   }),
   useSceneHasRootNodes: () => false,
   useSelectedIds: () => [],
@@ -118,9 +117,6 @@ vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
 }));
 vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
   TopBarResources: () => null,
-}));
-vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
-  TopBarWorkspace: () => null,
 }));
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 

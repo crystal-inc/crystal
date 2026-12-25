@@ -7,6 +7,7 @@ import {
   AlignRight as IconoirAlignRight,
   AlignVerticalCenters as IconoirAlignVerticalCenters,
   AlignVerticalSpacing as IconoirAlignVerticalSpacing,
+  ArrowDown as IconoirArrowDown,
   ArrowLeft as IconoirArrowLeft,
   ArrowRight as IconoirArrowRight,
   ArrowSeparate as IconoirArrowSeparate,
@@ -76,6 +77,7 @@ import {
   NumberedListLeft as IconoirNumberedListLeft,
   OpenNewWindow as IconoirOpenNewWindow,
   Page as IconoirPage,
+  PageEdit as IconoirPageEdit,
   EmptyPage as IconoirEmptyPage,
   Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
@@ -97,8 +99,9 @@ import {
   Search as IconoirSearch,
   SelectWindow as IconoirSelectWindow,
   SelectPoint3d as IconoirSelectPoint3d,
-  Settings as IconoirSettings,
   ShareAndroid as IconoirShare,
+  ShieldAlert as IconoirShieldAlert,
+  ShieldCheck as IconoirShieldCheck,
   ShieldXmark as IconoirShieldXmark,
   Shop as IconoirShop,
   SidebarCollapse as IconoirSidebarCollapse,
@@ -133,6 +136,7 @@ import {
 import {
   Pause as IconoirPauseSolid,
   Play as IconoirPlaySolid,
+  Star as IconoirStarSolid,
 } from 'iconoir-react/solid';
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, 'strokeWidth'> & {
@@ -192,20 +196,22 @@ export const AlertTriangle = createIcon(
 );
 export const AlertCircle = createIcon(IconoirWarningCircle, 'AlertCircle');
 export const AlignCenter = createIcon(IconoirAlignCenter, 'AlignCenter');
+// Named for the line layers are aligned to, not for the way they move:
+// `AlignStartVertical` aligns left, `AlignStartHorizontal` aligns top.
 export const AlignCenterHorizontal = createIcon(
-  IconoirAlignHorizontalCenters,
+  IconoirAlignVerticalCenters,
   'AlignCenterHorizontal',
 );
 export const AlignCenterVertical = createIcon(
-  IconoirAlignVerticalCenters,
+  IconoirAlignHorizontalCenters,
   'AlignCenterVertical',
 );
 export const AlignEndHorizontal = createIcon(
-  IconoirCompAlignRight,
+  IconoirCompAlignBottom,
   'AlignEndHorizontal',
 );
 export const AlignEndVertical = createIcon(
-  IconoirCompAlignBottom,
+  IconoirCompAlignRight,
   'AlignEndVertical',
 );
 export const AlignHorizontalDistributeCenter = createIcon(
@@ -215,11 +221,11 @@ export const AlignHorizontalDistributeCenter = createIcon(
 export const AlignLeft = createIcon(IconoirAlignLeft, 'AlignLeft');
 export const AlignRight = createIcon(IconoirAlignRight, 'AlignRight');
 export const AlignStartHorizontal = createIcon(
-  IconoirCompAlignLeft,
+  IconoirCompAlignTop,
   'AlignStartHorizontal',
 );
 export const AlignStartVertical = createIcon(
-  IconoirCompAlignTop,
+  IconoirCompAlignLeft,
   'AlignStartVertical',
 );
 export const AlignVerticalDistributeCenter = createIcon(
@@ -227,6 +233,7 @@ export const AlignVerticalDistributeCenter = createIcon(
   'AlignVerticalDistributeCenter',
 );
 export const Anchor = createIcon(IconoirPin, 'Anchor');
+export const ArrowDown = createIcon(IconoirArrowDown, 'ArrowDown');
 export const ArrowRight = createIcon(IconoirArrowRight, 'ArrowRight');
 export const ArrowLeft = createIcon(IconoirArrowLeft, 'ArrowLeft');
 export const ArrowUp = createIcon(IconoirArrowUp, 'ArrowUp');
@@ -361,6 +368,10 @@ export const MoveHorizontal = createIcon(
   IconoirArrowSeparate,
   'MoveHorizontal',
 );
+export const ArrowSeparateVertical = createIcon(
+  IconoirArrowSeparateVertical,
+  'ArrowSeparateVertical',
+);
 export const MoveVertical = createIcon(
   IconoirArrowSeparateVertical,
   'MoveVertical',
@@ -388,6 +399,7 @@ export const Pen = createIcon(IconoirDesignNib, 'Pen');
 export const PenTool = createIcon(IconoirDesignNib, 'PenTool');
 export const Pencil = createIcon(IconoirEditPencil, 'Pencil');
 export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
+export const PageEdit = createIcon(IconoirPageEdit, 'PageEdit');
 export const PickElement = createIcon(IconoirSelectWindow, 'PickElement');
 export const Flag = createIcon(IconoirWhiteFlag, 'Flag');
 export const Pin = createIcon(IconoirPin, 'Pin');
@@ -398,6 +410,7 @@ export const PauseSolid = createIcon(IconoirPauseSolid, 'PauseSolid');
 export const Pause = createIcon(IconoirPause, 'Pause');
 export const Volume = createIcon(IconoirSoundHigh, 'Volume');
 export const VolumeOff = createIcon(IconoirSoundOff, 'VolumeOff');
+export const PlusCircle = createIcon(IconoirPlusCircle, 'PlusCircle');
 export const Plus = createIcon(IconoirPlus, 'Plus');
 export const PlusSquare = createIcon(IconoirPlusSquare, 'PlusSquare');
 export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');
@@ -412,7 +425,31 @@ export const RulerVertical = createIcon(IconoirRuler, 'RulerVertical', {
 export const Scissors = createIcon(IconoirScissor, 'Scissors');
 export const Search = createIcon(IconoirSearch, 'Search');
 export const SelectPoint3d = createIcon(IconoirSelectPoint3d, 'SelectPoint3d');
-export const Settings2 = createIcon(IconoirSettings, 'Settings2');
+/** A gear of six soft lobes, so it stays clear at icon sizes. */
+export function Settings2({
+  size,
+  width,
+  height,
+  strokeWidth = 1.5,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={width ?? size ?? '1.5em'}
+      height={height ?? size ?? '1.5em'}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={strokeWidth}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      {...props}
+    >
+      <path d='M12 2.45C14 2.45 14.44 4.57 15.82 5.37C17.21 6.17 19.27 5.49 20.27 7.22C21.27 8.96 19.65 10.4 19.65 12C19.65 13.6 21.27 15.04 20.27 16.77C19.27 18.51 17.21 17.83 15.83 18.63C14.44 19.43 14 21.55 12 21.55C10 21.55 9.56 19.43 8.18 18.63C6.79 17.83 4.73 18.51 3.73 16.78C2.73 15.04 4.35 13.6 4.35 12C4.35 10.4 2.73 8.96 3.73 7.23C4.73 5.49 6.79 6.17 8.18 5.37C9.56 4.57 10 2.45 12 2.45Z' />
+      <circle cx='12' cy='12' r='3' />
+    </svg>
+  );
+}
 export const LogOut = createIcon(IconoirLogOut, 'LogOut');
 export function Shield({
   size = '1.5em',
@@ -437,6 +474,33 @@ export function Shield({
     </svg>
   );
 }
+/** A window with a side panel at its left. */
+export function SidebarLeft({
+  size,
+  width,
+  height,
+  strokeWidth = 1.5,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={width ?? size ?? '1.5em'}
+      height={height ?? size ?? '1.5em'}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={strokeWidth}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      {...props}
+    >
+      <rect x='3' y='4' width='18' height='16' rx='4' />
+      <path d='M9.5 4v16' />
+    </svg>
+  );
+}
+export const ShieldAlert = createIcon(IconoirShieldAlert, 'ShieldAlert');
+export const ShieldCheck = createIcon(IconoirShieldCheck, 'ShieldCheck');
 export const ShieldOff = createIcon(IconoirShieldXmark, 'ShieldOff');
 export const SlidersHorizontal = createIcon(
   IconoirControlSlider,
@@ -449,6 +513,7 @@ export const SquareDashedBottom = createIcon(
 );
 export const Sparks = createIcon(IconoirSparks, 'Sparks');
 export const Star = createIcon(IconoirStar, 'Star');
+export const StarSolid = createIcon(IconoirStarSolid, 'StarSolid');
 export const Store = createIcon(IconoirShop, 'Store');
 export const Strikethrough = createIcon(IconoirStrikethrough, 'Strikethrough');
 export const Sun = createIcon(IconoirSunLight, 'Sun');
@@ -580,6 +645,25 @@ export function UnlinkCornersIcon(): JSX.Element {
       <path d='M17 3h2a2 2 0 0 1 2 2v2' />
       <path d='M21 17v2a2 2 0 0 1-2 2h-2' />
       <path d='M7 21H5a2 2 0 0 1-2-2v-2' />
+    </svg>
+  );
+}
+
+/** The angle between two lines: a rotation. */
+export function AngleIcon(): JSX.Element {
+  return (
+    <svg
+      width={12}
+      height={12}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={2}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+    >
+      <path d='M21 20H3L15 4' />
+      <path d='M14 20a11 11 0 0 0-4.4-8.8' />
     </svg>
   );
 }

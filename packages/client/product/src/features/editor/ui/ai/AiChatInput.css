@@ -6,6 +6,13 @@
   overflow-y: auto;
 }
 
+/* A prompt is written in the running text size; a request's answer keeps its own. */
+.ai-chat-input-chat .ai-chat-input-text,
+.ai-chat-input-work-surface .ai-chat-input-text {
+  font-size: var(--text-body);
+  line-height: 20px;
+}
+
 /* The chat field grows from 45px while keeping the shared scroll limit. */
 .ai-chat-input-chat .ai-chat-input-text {
   min-height: 45px;
@@ -14,41 +21,4 @@
 .ai-chat-input-chat .ai-prompt-editor .ProseMirror::before,
 .ai-chat-input-chat textarea::placeholder {
   color: var(--app-label-muted);
-}
-
-.ai-chat-input-field {
-  display: flex;
-  align-items: flex-start;
-  min-width: 0;
-  gap: 8px;
-}
-
-.ai-chat-input-editor {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-
-.ai-chat-input-placeholder {
-  position: absolute;
-  inset: 0 0 auto;
-  pointer-events: none;
-}
-
-.ai-chat-input-field .ai-prompt-editor .ProseMirror::before {
-  content: none;
-}
-
-.ai-chat-input-field textarea::placeholder {
-  color: transparent;
-}
-
-.ai-chat-focus-hint {
-  flex: none;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.ai-chat-input-field:focus-within .ai-chat-focus-hint {
-  display: none;
 }

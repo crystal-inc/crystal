@@ -89,13 +89,7 @@ function BooleanPropertyCheck({
   return (
     <InstanceRow label={label}>
       <div className='flex h-control items-center'>
-        <Toggle
-          aria-label={label}
-          checked={checked}
-          onChange={onChange}
-          checkedColor='black'
-          className='!h-3.5 !w-3.5 shrink-0'
-        />
+        <Toggle aria-label={label} checked={checked} onChange={onChange} />
       </div>
     </InstanceRow>
   );
@@ -127,8 +121,8 @@ function VariantList({
               className={cn(
                 'flex h-control w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-control transition-colors',
                 current
-                  ? 'bg-[var(--panel-input-bg)] text-foreground'
-                  : 'text-foreground-secondary hover:bg-[var(--panel-input-bg)] hover:text-foreground',
+                  ? 'bg-[var(--panel-well-bg)] text-foreground'
+                  : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
               )}
             >
               <Component
@@ -244,7 +238,7 @@ function ComponentAuthoringSection({
         />
       }
     >
-      <Properties.Stack gap='2'>
+      <Properties.Stack>
         <div className='flex flex-col gap-1'>
           <Properties.Label>Variants</Properties.Label>
           <VariantList
@@ -307,7 +301,7 @@ export function ComponentSection({
           ) : undefined
         }
       >
-        <Properties.Stack gap='1.5'>
+        <Properties.Stack>
           {data.sourceOptions.length > 0 && (
             <PropertyDecisionBoundary
               availability={selection.property(

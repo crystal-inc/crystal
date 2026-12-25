@@ -19,7 +19,6 @@ export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';
 export { usePageCanvasBackground } from './usePageCanvasBackground';
-export { useNodeLocation } from './useNodeLocation';
 export { usePageGroupActions, usePageStrip } from './usePageGroups';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
 export {
@@ -29,7 +28,6 @@ export {
 } from './useWorkspace';
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
-export { useAiMode } from './useAiMode';
 export {
   usePrototypePlay,
   usePrototypePlayView,
@@ -54,13 +52,6 @@ export {
   useCanvasTokensActions,
   useCanvasTokensRequested,
 } from './useCanvasTokens';
-export {
-  useBehaviorEntries,
-  isBehaviorEditable,
-  type BehaviorTargetFrame,
-} from './useBehaviorEntries';
-export { useAggregatedBehavior } from './useAggregatedBehavior';
-export { useBehaviorRewrite } from './useBehaviorRewrite';
 export { usePropertiesPanelMode } from './usePropertiesPanelMode';
 export { usePrototypeMode } from './usePrototypeMode';
 export { usePrototypeFlows, type PrototypeFlows } from './usePrototypeFlows';

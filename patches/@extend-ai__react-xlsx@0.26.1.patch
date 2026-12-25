@@ -1,0 +1,78 @@
+diff --git a/dist/chunk-KNXQDDAK.cjs b/dist/chunk-KNXQDDAK.cjs
+index fac4f927fcd53aebc8f2bbfdbd9be4944adaf478..f69d2e3670b73040324cccd9e03932506a4a2c5a 100644
+--- a/dist/chunk-KNXQDDAK.cjs
++++ b/dist/chunk-KNXQDDAK.cjs
+@@ -16831,8 +16831,10 @@ function XlsxGrid({
+     if (clientX < scrollerRect.left || clientX > scrollerRect.right || clientY < scrollerRect.top || clientY > scrollerRect.bottom) {
+       return null;
+     }
+-    const pointerOffsetX = clientX - scrollerRect.left;
+-    const pointerOffsetY = clientY - scrollerRect.top;
++    const pointerScaleX = scrollerRect.width / scroller.offsetWidth || 1;
++    const pointerScaleY = scrollerRect.height / scroller.offsetHeight || 1;
++    const pointerOffsetX = (clientX - scrollerRect.left) / pointerScaleX;
++    const pointerOffsetY = (clientY - scrollerRect.top) / pointerScaleY;
+     const localX = pointerOffsetX + (pointerOffsetX >= frozenPaneRight ? scroller.scrollLeft : 0);
+     const localY = pointerOffsetY + (pointerOffsetY >= frozenPaneBottom ? scroller.scrollTop : 0);
+     const rowContentOffset = localY - displayHeaderHeight;
+@@ -16937,15 +16939,17 @@ function XlsxGrid({
+       return null;
+     }
+     const scrollerRect = _nullishCoalesce(cachedScrollerRectRef.current, () => ( scroller.getBoundingClientRect()));
+-    const pointerOffsetX = clientX - scrollerRect.left;
+-    const pointerOffsetY = clientY - scrollerRect.top;
++    const pointerScaleX = scrollerRect.width / scroller.offsetWidth || 1;
++    const pointerScaleY = scrollerRect.height / scroller.offsetHeight || 1;
++    const pointerOffsetX = (clientX - scrollerRect.left) / pointerScaleX;
++    const pointerOffsetY = (clientY - scrollerRect.top) / pointerScaleY;
+     const localX = pointerOffsetX + (pointerOffsetX >= frozenPaneRight ? scroller.scrollLeft : 0);
+     const localY = pointerOffsetY + (pointerOffsetY >= frozenPaneBottom ? scroller.scrollTop : 0);
+     const displayWidth = _nullishCoalesce(displayEffectiveColWidths[colIndex], () => ( displayDefaultColWidth));
+     const displayHeight = _nullishCoalesce(displayEffectiveRowHeights[rowIndex], () => ( displayDefaultRowHeight));
+     return {
+-      contentScaleX: 1,
+-      contentScaleY: 1,
++      contentScaleX: pointerScaleX,
++      contentScaleY: pointerScaleY,
+       originContentX: (_nullishCoalesce(colPrefixSums[colIndex], () => ( 0))) + clampContentOffset(localX - displayRowHeaderWidth - (_nullishCoalesce(colPrefixSums[colIndex], () => ( 0))), displayWidth),
+       originContentY: (_nullishCoalesce(rowPrefixSums[rowIndex], () => ( 0))) + clampContentOffset(localY - displayHeaderHeight - (_nullishCoalesce(rowPrefixSums[rowIndex], () => ( 0))), displayHeight)
+     };
+diff --git a/dist/chunk-RPQFMPJP.js b/dist/chunk-RPQFMPJP.js
+index b3ee33f8919e46a566ab4056a8acda1f22c799d7..f86fd45de93ff9c88a493341a1d7aa8f249d9cb7 100644
+--- a/dist/chunk-RPQFMPJP.js
++++ b/dist/chunk-RPQFMPJP.js
+@@ -16828,8 +16828,10 @@ function XlsxGrid({
+     if (clientX < scrollerRect.left || clientX > scrollerRect.right || clientY < scrollerRect.top || clientY > scrollerRect.bottom) {
+       return null;
+     }
+-    const pointerOffsetX = clientX - scrollerRect.left;
+-    const pointerOffsetY = clientY - scrollerRect.top;
++    const pointerScaleX = scrollerRect.width / scroller.offsetWidth || 1;
++    const pointerScaleY = scrollerRect.height / scroller.offsetHeight || 1;
++    const pointerOffsetX = (clientX - scrollerRect.left) / pointerScaleX;
++    const pointerOffsetY = (clientY - scrollerRect.top) / pointerScaleY;
+     const localX = pointerOffsetX + (pointerOffsetX >= frozenPaneRight ? scroller.scrollLeft : 0);
+     const localY = pointerOffsetY + (pointerOffsetY >= frozenPaneBottom ? scroller.scrollTop : 0);
+     const rowContentOffset = localY - displayHeaderHeight;
+@@ -16934,15 +16936,17 @@ function XlsxGrid({
+       return null;
+     }
+     const scrollerRect = cachedScrollerRectRef.current ?? scroller.getBoundingClientRect();
+-    const pointerOffsetX = clientX - scrollerRect.left;
+-    const pointerOffsetY = clientY - scrollerRect.top;
++    const pointerScaleX = scrollerRect.width / scroller.offsetWidth || 1;
++    const pointerScaleY = scrollerRect.height / scroller.offsetHeight || 1;
++    const pointerOffsetX = (clientX - scrollerRect.left) / pointerScaleX;
++    const pointerOffsetY = (clientY - scrollerRect.top) / pointerScaleY;
+     const localX = pointerOffsetX + (pointerOffsetX >= frozenPaneRight ? scroller.scrollLeft : 0);
+     const localY = pointerOffsetY + (pointerOffsetY >= frozenPaneBottom ? scroller.scrollTop : 0);
+     const displayWidth = displayEffectiveColWidths[colIndex] ?? displayDefaultColWidth;
+     const displayHeight = displayEffectiveRowHeights[rowIndex] ?? displayDefaultRowHeight;
+     return {
+-      contentScaleX: 1,
+-      contentScaleY: 1,
++      contentScaleX: pointerScaleX,
++      contentScaleY: pointerScaleY,
+       originContentX: (colPrefixSums[colIndex] ?? 0) + clampContentOffset(localX - displayRowHeaderWidth - (colPrefixSums[colIndex] ?? 0), displayWidth),
+       originContentY: (rowPrefixSums[rowIndex] ?? 0) + clampContentOffset(localY - displayHeaderHeight - (rowPrefixSums[rowIndex] ?? 0), displayHeight)
+     };

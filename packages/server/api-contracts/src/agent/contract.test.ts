@@ -475,6 +475,52 @@ describe('agent event vocabulary', () => {
     ).toBe(false);
   });
 
+  it('accepts user MCP tool events and keeps older tool events valid', () => {
+    const tool = { toolCallId: 'user-mcp:1:a', name: 'user-mcp' };
+    const started = {
+      ...tool,
+      kind: 'tool.started',
+      step: 0,
+      subject: null,
+      count: 1,
+    };
+    const completed = {
+      ...tool,
+      kind: 'tool.completed',
+      subject: null,
+      count: 1,
+      changedIds: [],
+      lint: null,
+    };
+    const failed = {
+      ...tool,
+      kind: 'tool.failed',
+      code: 'mcp-sign-in-required',
+    };
+    const mcp = { server: 'linear', tool: 'create_issue' };
+    const events = [
+      started,
+      completed,
+      failed,
+      { ...started, mcp },
+      { ...completed, detail: 'DES-412' },
+      { ...failed, detail: 'Access denied' },
+    ];
+    for (const event of events) {
+      expect(AgentSessionEventPayloadSchema.parse(event)).toEqual(event);
+    }
+    for (const event of [
+      { ...started, mcp: { ...mcp, server: 'x'.repeat(129) } },
+      { ...completed, detail: '' },
+      { ...failed, detail: 'x'.repeat(241) },
+      { ...started, mcpx: mcp },
+    ]) {
+      expect(AgentSessionEventPayloadSchema.safeParse(event).success).toBe(
+        false,
+      );
+    }
+  });
+
   it('carries distinct photo credits and all eight search attributions while refusing a ninth', () => {
     const edit = {
       kind: 'tool.completed',
@@ -624,8 +670,51 @@ describe('agent procedures', () => {
       'rebindSession',
       'resumeTurn',
       'sendMessage',
+      'sendNow',
       'undoTurn',
     ]);
+  });
+
+  it('asks a running turn to take in a queued message now, gated by the session capability', () => {
+    const input = agentContract.sendNow['~orpc'].inputSchema;
+    const output = agentContract.sendNow['~orpc'].outputSchema;
+    if (!input || !output) throw new Error('sendNow must declare its schemas');
+    expect(input.parse({ turnId: 't1' })).toEqual({ turnId: 't1' });
+    expect(input.parse({ turnId: 't1', messageId: 'm1' })).toEqual({
+      turnId: 't1',
+      messageId: 'm1',
+    });
+    expect(input.safeParse({ turnId: 't1', urgent: true }).success).toBe(false);
+    for (const result of ['requested', 'nothing-waiting', 'already-ended'])
+      expect(output.parse({ result })).toEqual({ result });
+    expect(output.safeParse({ result: 'stopped' }).success).toBe(false);
+    const message = {
+      sessionId: 's1',
+      text: 'Make it blue',
+      editorContext: { pageId: null, selectedIds: [] },
+    };
+    for (const delivery of ['now', 'queue'] as const)
+      expect(
+        AgentSendMessageInputSchema.parse({ ...message, delivery }).delivery,
+      ).toBe(delivery);
+    expect(
+      AgentSendMessageInputSchema.safeParse({ ...message, delivery: 'later' })
+        .success,
+    ).toBe(false);
+    expect(
+      AgentSessionSummarySchema.safeParse({
+        sessionId: 's1',
+        documentId: 'd1',
+        model: {
+          id: 'device:claude',
+          executionLocation: 'device',
+          canSendNow: true,
+        },
+        title: null,
+        lastTurn: null,
+        createdAt: '2026-10-01T10:00:00.000Z',
+      }).success,
+    ).toBe(true);
   });
 
   it('lists bounded undoable turn ids for a session', () => {

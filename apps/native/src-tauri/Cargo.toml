@@ -59,6 +59,7 @@ serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.11.3"
 url = "2.5.8"
+percent-encoding = "2.3.2"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 tauri = { version = "~2.13.0", features = ["dynamic-acl", "macos-private-api", "protocol-asset"] }
 # The session refresh token lives in the Keychain, never in webview storage.
@@ -105,7 +106,7 @@ base64 = "0.23"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 libc = "0.2"
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUIDelegate", "WKFrameInfo", "WKSecurityOrigin", "WKOpenPanelParameters", "WKWindowFeatures", "WKDownload", "WKUserScript", "WKUserContentController", "WKContentWorld", "WKScriptMessage", "WKScriptMessageHandlerWithReply", "WKSnapshotConfiguration", "WKHTTPCookieStore"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUIDelegate", "WKFrameInfo", "WKSecurityOrigin", "WKOpenPanelParameters", "WKWindowFeatures", "WKDownload", "WKUserScript", "WKUserContentController", "WKContentWorld", "WKScriptMessage", "WKScriptMessageHandlerWithReply", "WKSnapshotConfiguration", "WKHTTPCookieStore"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSButton", "NSColor", "NSControl", "NSColorSampler", "NSColorSpace", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSImageView", "NSCell", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow", "NSScreen", "NSEvent", "NSMenu", "NSGraphicsContext", "NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSOpenPanel", "NSSavePanel"] }
 objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "SCShareableContent", "SCScreenshotManager", "SCStream", "objc2-core-foundation", "objc2-core-graphics"] }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
@@ -118,7 +119,7 @@ tar = "0.4"
 plist = "1.10"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "process", "io-util"] }
 time = { version = "0.3", features = ["parsing"] }
 eventsource-stream = "0.2"
 futures-util = "0.3"

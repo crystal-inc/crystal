@@ -12,6 +12,7 @@ import { ATTACHMENTS_NOT_SENT_NOTICE } from '@/features/editor/templates/primary
 import {
   hasPendingEditorPrompt,
   setPendingEditorPrompt,
+  setPendingNewChat,
 } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
 import { attachmentReference } from '@/features/agent/domain/agentDraft';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -79,6 +80,26 @@ describe('pending prompt bridge', () => {
     expect(fake.service.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 's1', text: 'Build a dashboard' }),
     );
+  });
+
+  it('opens an empty chat for a project opened from its plus', async () => {
+    const fake = createFakeAgentSessionService();
+    const { doc } = await renderWithProductData(
+      <WorkSpaceHarness>
+        <PendingPromptBridge />
+        <WorkSpaceProbe />
+      </WorkSpaceHarness>,
+      {
+        agentService: fake.service,
+        setup: (opened) => setPendingNewChat(opened.id),
+      },
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText('Panel open').textContent).toBe('true'),
+    );
+    expect(view()).toBe('new-chat');
+    expect(hasPendingEditorPrompt(doc.id)).toBe(false);
+    expect(fake.service.createSession).not.toHaveBeenCalled();
   });
 
   it('starts the new file’s chat with the files picked for the prompt', async () => {

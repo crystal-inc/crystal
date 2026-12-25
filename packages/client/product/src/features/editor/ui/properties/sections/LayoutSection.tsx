@@ -1,49 +1,62 @@
-import { useId, useState, type ReactNode } from 'react';
-import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
-import { Toggle } from '@repo/ui-kit/inputs/Toggle';
-import { valueOrFallback } from '@/features/editor/core/utils/mixed';
+import { useState, type ReactNode } from 'react';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import {
+  getAutoLayoutConfigByType,
+  type ConstraintValue,
+} from '@repo/engine/nodes';
+import { Link } from '@repo/ui-kit/icons';
+import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
+import { PanelToggleButton } from '../components/PanelToggleButton';
 import { useAutoLayout, useLayoutChild } from '../hooks/useAutoLayout';
+import { useConstraints } from '../hooks/useConstraints';
+import { useTransform } from '../hooks/useTransform';
 import { Properties } from '../index';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
-import {
-  AutoLayoutDetails,
-  AutoLayoutModeSelector,
-  AutoLayoutSettings,
-  AutoLayoutSettingsToggle,
-} from './AutoLayoutSection';
+import { AlignDistributeInputs } from './AlignDistributeInputs';
+import { AutoLayoutSection } from './AutoLayoutSection';
+import { ConstraintsSection } from './ConstraintsSection';
+import { ConstraintsToggleButton } from './ConstraintsToggleButton';
 import { SizeInputs } from './SizeInputs';
 import {
   SizeLimitInputs,
   SizeLimitsToggle,
   hasSizeLimit,
 } from './SizeLimitInputs';
+import { TransformInputs } from './TransformInputs';
 
 /**
- * The Layout section, present for every node: its size first; then, for a
- * node that can host auto layout, the layout mode and the layout's own
- * controls; and last, whether a container clips its content.
+ * The Layout section, present for every node, under the row that aligns it:
+ * where the node is, how big it is and how it is turned, two fields to a row;
+ * then, for a node that can host auto layout, the layout's own controls; and
+ * last, whether it clips its content and whether it leaves the flow it is in.
  *
- * Min / max size clamps live here too, behind one header toggle: offered to a
- * child inside an auto layout (whatever its type) and to an auto layout frame
- * clamping its own size, as in Figma. Both read and write the same
- * `layoutChild.bounds`, so the toggle appears once however both apply.
+ * What is rarely changed waits behind a header toggle: the aspect-ratio lock
+ * (a panel preference, not document state), the constraints that pin the node
+ * to its parent, and the min / max size clamps. Clamps are offered to a child
+ * inside an auto layout (whatever its type) and to an auto layout frame
+ * clamping its own size; both read and write the same `layoutChild.bounds`, so
+ * the toggle appears once however both apply.
  */
 export function LayoutSection({
   selection,
+  graph,
 }: {
   selection: PropertyPanelSelection;
+  graph?: SceneGraphLike | null;
 }) {
-  const { clipContent, setClipContent, hasAutoLayout } = useAutoLayout(
-    selection.targets,
-  );
+  const { isLineOrArrow } = useTransform(selection.targets);
+  const { hasAutoLayout } = useAutoLayout(selection.targets);
   const { isInsideAutoLayout, sizeLimits, setSizeLimit } = useLayoutChild(
     selection.targets,
   );
+  const { canConstrain, horizontal, vertical } = useConstraints(
+    selection.targets,
+  );
+  const [ratioLocked, setRatioLocked] = useState(false);
+  const [showConstraints, setShowConstraints] = useState(false);
   const [showLimits, setShowLimits] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const clipContentInputId = useId();
   const firstNodeType = selection.nodes[0]?.type;
   const hostsAutoLayout = firstNodeType
     ? getAutoLayoutConfigByType(firstNodeType).hosts
@@ -58,7 +71,6 @@ export function LayoutSection({
   const offersOwnLimits =
     hostsAutoLayout && hasAutoLayout && !isInsideAutoLayout;
   const offersLimits = (offersChildLimits || offersOwnLimits) && !!sizeLimits;
-  const offersSettings = hostsAutoLayout && hasAutoLayout;
   const limitsOpen = offersLimits && (showLimits || hasSizeLimit(sizeLimits));
   const gateLimits = (control: ReactNode) =>
     childLimitsAvailability ? (
@@ -68,13 +80,43 @@ export function LayoutSection({
     ) : (
       control
     );
+  const gateConstraints = (control: ReactNode) => (
+    <PropertyDecisionBoundary
+      availability={selection.property(PROPERTY_TARGET.constraints.horizontal)}
+    >
+      {control}
+    </PropertyDecisionBoundary>
+  );
 
   return (
-    <Properties.Section
-      label='Layout'
-      action={
-        offersLimits || offersSettings ? (
-          <div className='flex items-center gap-0.5'>
+    <>
+      {/* Layers inside an instance are placed by their main component. */}
+      {selection.nodeIds.length === selection.targets.length && (
+        <AlignDistributeInputs ids={selection.nodeIds} />
+      )}
+      <Properties.Section
+        label='Layout'
+        action={
+          <div className='flex items-center'>
+            {/* Lines and arrows have no ratio to keep. */}
+            {!isLineOrArrow && (
+              <PanelToggleButton
+                active={ratioLocked}
+                label='Lock aspect ratio'
+                tooltipSize='compact'
+                icon={<Link size={14} />}
+                onClick={() => setRatioLocked((locked) => !locked)}
+              />
+            )}
+            {canConstrain &&
+              gateConstraints(
+                <ConstraintsToggleButton
+                  open={showConstraints}
+                  onToggle={() => setShowConstraints((open) => !open)}
+                  horizontal={sharedConstraint(horizontal)}
+                  vertical={sharedConstraint(vertical)}
+                />,
+              )}
             {offersLimits &&
               gateLimits(
                 <SizeLimitsToggle
@@ -83,74 +125,80 @@ export function LayoutSection({
                   onToggle={() => setShowLimits(!limitsOpen)}
                 />,
               )}
-            {offersSettings && (
-              <AutoLayoutSettingsToggle
-                open={settingsOpen}
-                onToggle={() => setSettingsOpen((open) => !open)}
-              />
-            )}
           </div>
-        ) : undefined
-      }
-    >
-      <Properties.Stack gap='1.5'>
-        <SizeInputs selection={selection} />
-        {limitsOpen &&
-          gateLimits(
-            <SizeLimitInputs
-              selection={selection}
-              values={sizeLimits!}
-              onCommit={setSizeLimit}
-            />,
-          )}
-
-        {hostsAutoLayout && (
-          // More room above the mode, setting it apart from the size; the
-          // wrapper collapses when the selector renders nothing.
-          <div className='pt-1.5 empty:hidden'>
-            <AutoLayoutModeSelector selection={selection} />
-          </div>
-        )}
-
-        {hostsAutoLayout && (
-          <PropertyDecisionBoundary
-            availability={selection.property(
-              PROPERTY_TARGET.children.flexLayoutLeaf.distribution.gap,
+        }
+      >
+        <Properties.Stack>
+          <TransformInputs
+            selection={selection}
+            graph={graph}
+            size={
+              <SizeInputs selection={selection} ratioLocked={ratioLocked} />
+            }
+          />
+          {canConstrain &&
+            showConstraints &&
+            gateConstraints(<ConstraintsSection selection={selection} />)}
+          {limitsOpen &&
+            gateLimits(
+              <SizeLimitInputs
+                selection={selection}
+                values={sizeLimits!}
+                onCommit={setSizeLimit}
+              />,
             )}
-          >
-            <AutoLayoutDetails selection={selection} />
-          </PropertyDecisionBoundary>
-        )}
+        </Properties.Stack>
+        {/* Under the last fields there are: an auto layout's, or the frame's own. */}
+        {!hasAutoLayout && <LayoutFlags selection={selection} />}
+        {hostsAutoLayout && <AutoLayoutSection selection={selection} />}
+        {hasAutoLayout && <LayoutFlags selection={selection} />}
+      </Properties.Section>
+    </>
+  );
+}
 
-        {offersSettings && settingsOpen && (
-          <AutoLayoutSettings selection={selection} />
-        )}
-
+/** The yes-or-no layout properties, side by side in the fields' two columns. */
+function LayoutFlags({ selection }: { selection: PropertyPanelSelection }) {
+  const { clipContent, setClipContent } = useAutoLayout(selection.targets);
+  const { isInsideAutoLayout, values, setIsAbsolute } = useLayoutChild(
+    selection.targets,
+  );
+  const participation = values?.participation;
+  return (
+    <div className='grid grid-cols-2 gap-2 pt-2 empty:hidden'>
+      <PropertyDecisionBoundary
+        availability={selection.property(PROPERTY_TARGET.children.clipContent)}
+      >
+        <Properties.Checkbox
+          label='Clip content'
+          checked={valueOrFallback(clipContent, false)}
+          mixed={isMixed(clipContent)}
+          onChange={setClipContent}
+        />
+      </PropertyDecisionBoundary>
+      {/* A child can leave the flow of its auto layout and keep a position of
+          its own. */}
+      {isInsideAutoLayout && (
         <PropertyDecisionBoundary
           availability={selection.property(
-            PROPERTY_TARGET.children.clipContent,
+            PROPERTY_TARGET.layoutChild.participation,
           )}
         >
-          <Properties.Field>
-            <div className='inline-flex items-center gap-2.5'>
-              <label
-                htmlFor={clipContentInputId}
-                className='cursor-pointer text-control text-foreground-secondary'
-              >
-                Clip content
-              </label>
-              <Toggle
-                id={clipContentInputId}
-                checked={valueOrFallback(clipContent, false)}
-                onChange={setClipContent}
-                checkedColor='black'
-                // The size of the panel's other small controls' icons.
-                className='!h-3.5 !w-3.5'
-              />
-            </div>
-          </Properties.Field>
+          <Properties.Checkbox
+            label='Absolute position'
+            checked={valueOrFallback(participation, 'flow') === 'absolute'}
+            mixed={isMixed(participation)}
+            onChange={setIsAbsolute}
+          />
         </PropertyDecisionBoundary>
-      </Properties.Stack>
-    </Properties.Section>
+      )}
+    </div>
   );
+}
+
+/** The constraint the selected nodes share, for the toggle's glyph. */
+function sharedConstraint(
+  value: ReturnType<typeof useConstraints>['horizontal'],
+): ConstraintValue | undefined {
+  return isMixed(value) ? undefined : (value as ConstraintValue | undefined);
 }

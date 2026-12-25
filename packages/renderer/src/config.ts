@@ -150,7 +150,7 @@ export const CONTAINER_LABEL_HOVER_ALPHA = 0.9;
  * hit-tests is the tag render-core paints.
  */
 export const CONTAINER_LABEL_LINE_BOX_EM = 2478 / 2048;
-/** A section's name tag (Figma-style): inset around the glyphs and corner radius, CSS px. */
+/** A section's name tag: inset around the glyphs and corner radius, CSS px. */
 export const SECTION_LABEL_PILL_PAD_X_PX = 8;
 export const SECTION_LABEL_PILL_PAD_Y_PX = 4;
 export const SECTION_LABEL_PILL_RADIUS_PX = 6;
@@ -166,11 +166,10 @@ export const SECTION_LABEL_PILL_DARK = {
   ink: 0xebebeb,
 } as const;
 
-/** Selected ordinary frame/section name and its size badge; outlines use the theme accent. */
-export const CONTAINER_LABEL_ACTIVE_COLOR = 0x0273d7;
-// Component-family chrome colors in wire-straight `0xRRGGBBAA`. Selection and
-// labels intentionally use separate accents; Rust receives the selection color
-// through the chrome header rather than declaring a matching constant.
+// Component-family chrome colors in wire-straight `0xRRGGBBAA`. An ordinary
+// selection takes the theme's `selectionColor` instead, for its outline, its
+// name and its size alike; Rust receives both selection colors through the
+// chrome header rather than declaring matching constants.
 export const COMPONENT_SELECTION_COLOR = 0x9747ffff;
 export const COMPONENT_LABEL_COLOR = 0xa66bffff;
 

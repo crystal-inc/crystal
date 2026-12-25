@@ -1,26 +1,18 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { FormEvent, ReactNode, Ref } from 'react';
 import { CrystalMark } from '@/shared/components/CrystalMark';
 import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { ThemeSwitch } from '@/shared/components/ThemeSwitch';
-
-/** The auth screens' palette for the switch (Crystal UI tokens, see `.auth-screen`). */
-const AUTH_SWITCH_PALETTE = {
-  track: 'var(--auth-control)',
-  thumb: 'var(--auth-surface)',
-  shadow: 'var(--auth-shadow)',
-  ink: 'var(--auth-text)',
-  inkMuted: 'var(--auth-text-tertiary)',
-};
+import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 
 /**
  * The one frame every auth screen sits in (the "Welcome" screens of the design): a centred
  * 310px stack of mark, title group, form and a closing link, with the terms line and the
  * appearance switch pinned to the bottom of the window. It holds no behaviour, so each screen
  * stays a form plus its own wiring and they cannot drift apart in how they look. Colours come
- * from the `.auth-screen` palette in `styles/index.css`, which mirrors the design's Crystal UI
- * Light / Dark tokens.
+ * from the `.auth-screen` scope in `styles/index.css`, which names the editor's own tokens.
  */
 export function AuthScreenFrame({
   title,
@@ -41,13 +33,13 @@ export function AuthScreenFrame({
     >
       <section className='flex w-full max-w-[310px] flex-col items-center gap-8'>
         <header className='flex w-full flex-col items-center gap-6 text-center'>
-          <CrystalMark solid className='size-12 text-[var(--auth-text)]' />
+          <CrystalMark className='size-12 text-[var(--auth-text)]' />
           <div className='flex w-full flex-col items-center gap-2'>
-            <h1 className='text-[24px] leading-8 font-semibold tracking-[-0.025em]'>
+            <h1 className='text-[24px] leading-8 font-semibold tracking-[-0.4px]'>
               {title}
             </h1>
             {description ? (
-              <p className='text-[14px] leading-5 text-[var(--auth-text-tertiary)]'>
+              <p className='text-[13px] leading-5 text-[var(--auth-text-tertiary)]'>
                 {description}
               </p>
             ) : null}
@@ -55,9 +47,9 @@ export function AuthScreenFrame({
         </header>
         {children}
       </section>
-      <footer className='absolute inset-x-0 bottom-8 flex flex-col items-center gap-3 px-6 text-center'>
+      <footer className='absolute inset-x-0 bottom-8 flex flex-col items-center gap-1 px-6 text-center'>
         {footerLink}
-        <p className='text-[12px] leading-4 text-[var(--auth-text-tertiary)]'>
+        <p className='text-[13px] leading-5 text-[var(--auth-text-tertiary)]'>
           By continuing you agree to the{' '}
           <LegalLink href='https://crystal.design/terms'>Terms</LegalLink> and{' '}
           <LegalLink href='https://crystal.design/privacy'>
@@ -66,10 +58,7 @@ export function AuthScreenFrame({
           .
         </p>
       </footer>
-      <ThemeSwitch
-        palette={AUTH_SWITCH_PALETTE}
-        className='absolute right-6 bottom-6'
-      />
+      <ThemeSwitch className='absolute right-6 bottom-6' />
     </main>
   );
 }
@@ -86,7 +75,7 @@ function LegalLink({
     <ExternalBrowserLink
       href={href}
       className={cn(
-        'cursor-default rounded-sm text-[var(--auth-text)] hover:underline hover:underline-offset-4',
+        'rounded-sm font-medium text-[var(--auth-text)] hover:underline hover:underline-offset-4',
         FOCUS_RING,
       )}
     >
@@ -117,7 +106,7 @@ export function AuthForm({
 }
 
 const SURFACE_CONTROL =
-  'h-10 rounded-lg bg-[var(--auth-surface)] shadow-[var(--auth-shadow)] transition-shadow';
+  'h-10 rounded-[8px] bg-[var(--auth-surface)] [box-shadow:var(--auth-shadow)] text-[13px] leading-5 text-[var(--auth-text)]';
 
 /**
  * A large text field: the design shows its placeholder and no visible label, so the label is
@@ -164,7 +153,7 @@ export function AuthField({
         disabled={disabled}
         className={cn(
           SURFACE_CONTROL,
-          'w-full px-3 text-[14px] leading-5 text-[var(--auth-text)] outline-none placeholder:text-[var(--auth-placeholder)] hover:shadow-[var(--auth-shadow-raised)] focus:shadow-[var(--auth-shadow-raised)] disabled:opacity-50',
+          'w-full px-3 outline-none transition-shadow placeholder:text-[var(--auth-placeholder)] focus:ring-2 focus:ring-[var(--auth-text)]/20 disabled:opacity-50',
         )}
       />
     </label>
@@ -174,7 +163,7 @@ export function AuthField({
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-text)]';
 
-/** The large primary action: the theme's highest-contrast fill. */
+/** The large primary action: the raised black button. */
 export function AuthPrimaryButton({
   children,
   disabled,
@@ -192,7 +181,8 @@ export function AuthPrimaryButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--auth-inverse)] px-3 text-[14px] leading-5 font-medium text-[var(--auth-on-inverse)] transition-opacity hover:opacity-90 disabled:opacity-50',
+        'inline-flex h-10 w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[13px] leading-5 font-medium transition-opacity hover:opacity-90 disabled:opacity-50',
+        ACTIVE_SURFACE_CLASS,
         FOCUS_RING,
       )}
     >
@@ -204,7 +194,7 @@ export function AuthPrimaryButton({
 /** A raised surface button the same height as the fields (the provider buttons use it). */
 export const AUTH_SECONDARY_BUTTON_CLASS = cn(
   SURFACE_CONTROL,
-  'inline-flex min-w-0 flex-1 items-center justify-center px-3 text-[14px] leading-5 font-medium text-[var(--auth-text)] hover:shadow-[var(--auth-shadow-raised)] disabled:opacity-50',
+  'inline-flex min-w-0 flex-1 items-center justify-center px-3 font-medium transition-colors hover:bg-[var(--editor-list-hover)] disabled:opacity-50',
   FOCUS_RING,
 );
 
@@ -213,7 +203,7 @@ export function AuthDivider() {
   return (
     <p
       aria-hidden='true'
-      className='w-full text-center text-[12px] leading-4 text-[var(--auth-text-tertiary)]'
+      className='w-full text-center text-[13px] leading-5 text-[var(--auth-text-tertiary)]'
     >
       or
     </p>
@@ -231,7 +221,7 @@ export function AuthAltLink({
   readonly onClick: () => void;
 }) {
   return (
-    <p className='flex flex-wrap items-center justify-center gap-1 text-[14px] leading-5'>
+    <p className='flex flex-wrap items-center justify-center gap-1 text-[13px] leading-5'>
       <span className='text-[var(--auth-text-tertiary)]'>{text}</span>
       <button
         type='button'
@@ -278,8 +268,7 @@ export function AuthTextField({
 }) {
   // Wrapping the input in its label is what gives it an accessible name without an id.
   return (
-    <label className='flex flex-col gap-2 text-label font-medium text-app-menu'>
-      <span>{label}</span>
+    <FormField label={label}>
       <input
         ref={ref}
         type={type}
@@ -291,9 +280,9 @@ export function AuthTextField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
-        className='h-10 rounded-md border border-border bg-app-control px-3 text-title font-normal text-app-ink outline-none transition-colors placeholder:text-app-label-muted focus:border-app-ink/60 disabled:opacity-50'
+        className={FORM_FIELD_CLASS}
       />
-    </label>
+    </FormField>
   );
 }
 

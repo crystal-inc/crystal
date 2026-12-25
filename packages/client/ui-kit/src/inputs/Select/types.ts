@@ -6,18 +6,23 @@
  * pass their options unchanged.
  */
 
+import type { ReactNode } from 'react';
+
 export interface SelectOption {
   value: string;
   label: string;
+  icon?: ReactNode;
+  /** CSS color for the option's icon and label. */
+  accent?: string;
 }
 
 export interface SelectGroup {
   /** Omit to group a note and options without a header or extra indentation. */
   label?: string;
   options: SelectNode[];
-  /** A non-selectable explanatory line under the header, e.g. why the group
-   *  is empty here. Not navigable and not part of typeahead. */
-  note?: string;
+  /** A non-selectable explanatory line under the header — e.g. why the group
+   *  is empty here, or a command chip. Not navigable and not part of typeahead. */
+  note?: ReactNode;
 }
 
 export interface SelectSeparator {
@@ -39,15 +44,13 @@ export function isSelectGroup(node: SelectNode): node is SelectGroup {
 export type SelectRenderItem =
   | { kind: 'separator'; depth: number; key: string }
   | { kind: 'group'; label: string; depth: number; key: string }
-  | { kind: 'note'; text: string; depth: number; key: string }
-  | {
+  | { kind: 'note'; text: ReactNode; depth: number; key: string }
+  | (SelectOption & {
       kind: 'option';
-      value: string;
-      label: string;
       depth: number;
       navIndex: number;
       key: string;
-    };
+    });
 
 /**
  * Flatten the (possibly nested) option tree into a depth-first render sequence
@@ -86,6 +89,8 @@ export function flattenSelect(nodes: SelectNode[]): {
           kind: 'option',
           value: node.value,
           label: node.label,
+          icon: node.icon,
+          accent: node.accent,
           depth,
           navIndex: leafValues.length,
           key,

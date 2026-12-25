@@ -353,9 +353,9 @@ fn empty_polyline_yields_an_empty_path() {
 fn bezier_segment_uses_relative_handles_as_cubic_control_points() {
     // from (0,0) handle_out (10,5); to (60,0) handle_in (−10,5):
     // cubic cp1 = (10,5), cp2 = (50,5); handles are anchor-RELATIVE.
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(
+    let data = PathData::new(
+        FillRule::NonZero,
+        vec![SubPath::new(
             false,
             vec![
                 PathVertex {
@@ -374,7 +374,7 @@ fn bezier_segment_uses_relative_handles_as_cubic_control_points() {
                 },
             ],
         )],
-    };
+    );
     let path = bezier_path(&data, 0.0);
     assert_has_point(&path, 10.0, 5.0, 1e-6);
     assert_has_point(&path, 50.0, 5.0, 1e-6);
@@ -389,9 +389,9 @@ fn bezier_segment_uses_relative_handles_as_cubic_control_points() {
 fn one_null_handle_degrades_the_cubic_toward_a_line() {
     // Only `to.handle_in` set → still a cubic, with cp1 collapsed onto
     // the `from` anchor (PathShape.ts: missing handle contributes 0).
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(
+    let data = PathData::new(
+        FillRule::NonZero,
+        vec![SubPath::new(
             false,
             vec![
                 straight(0.0, 0.0),
@@ -404,7 +404,7 @@ fn one_null_handle_degrades_the_cubic_toward_a_line() {
                 },
             ],
         )],
-    };
+    );
     let path = bezier_path(&data, 0.0);
     assert_eq!(
         path_verbs(&path),
@@ -418,9 +418,9 @@ fn one_null_handle_degrades_the_cubic_toward_a_line() {
 fn closed_sub_path_closes_through_the_last_segment() {
     // Closing segment last→first is a REAL segment (can carry handles),
     // followed by close(): mirrors PathShape.ts drawSubPathInto.
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(
+    let data = PathData::new(
+        FillRule::NonZero,
+        vec![SubPath::new(
             true,
             vec![
                 straight(0.0, 0.0),
@@ -429,7 +429,7 @@ fn closed_sub_path_closes_through_the_last_segment() {
                 straight(0.0, 100.0),
             ],
         )],
-    };
+    );
     let path = bezier_path(&data, 0.0);
     assert!(path.is_last_contour_closed());
     assert!(path.contains((50.0, 50.0)));
@@ -480,9 +480,9 @@ fn silhouette_bounds(path: &Path) -> (f32, f32, f32, f32) {
 /// A triangle contour baked at 100×100: what the engine transports for a
 /// `polygon` node whose committed box is 100×100.
 fn triangle_contour() -> PathData {
-    PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(
+    PathData::new(
+        FillRule::NonZero,
+        vec![SubPath::new(
             true,
             vec![
                 straight(50.0, 0.0),
@@ -490,7 +490,7 @@ fn triangle_contour() -> PathData {
                 straight(0.0, 100.0),
             ],
         )],
-    }
+    )
 }
 
 #[test]
@@ -843,10 +843,10 @@ fn evenodd_fill_rule_maps_to_skia_and_punches_holes() {
             ],
         )
     };
-    let evenodd = PathData {
-        fill_rule: FillRule::EvenOdd,
-        sub_paths: vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
-    };
+    let evenodd = PathData::new(
+        FillRule::EvenOdd,
+        vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
+    );
     let path = bezier_path(&evenodd, 0.0);
     assert_eq!(path.fill_type(), PathFillType::EvenOdd);
     assert!(path.contains((10.0, 50.0))); // between the rings
@@ -854,10 +854,10 @@ fn evenodd_fill_rule_maps_to_skia_and_punches_holes() {
 
     // Same geometry, nonzero rule: both rings wind the same way, so the
     // inner region stays filled.
-    let nonzero = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
-    };
+    let nonzero = PathData::new(
+        FillRule::NonZero,
+        vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
+    );
     let path = bezier_path(&nonzero, 0.0);
     assert_eq!(path.fill_type(), PathFillType::Winding);
     assert!(path.contains((50.0, 50.0)));
@@ -885,10 +885,7 @@ fn ripple_subpath(n: usize) -> SubPath {
 
 #[test]
 fn registry_lod_capability_controls_path_builders() {
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![ripple_subpath(150)],
-    };
+    let data = PathData::new(FillRule::NonZero, vec![ripple_subpath(150)]);
     {
         let kind = Kind::Path;
         let shape = Shape {
@@ -1061,15 +1058,12 @@ fn zero_threshold_path_is_byte_identical_to_the_full_path() {
     // The IDENTITY guarantee: at threshold 0 the LOD path equals the path
     // built ignoring the weights entirely (the normal-zoom / golden case).
     let sp = ripple_subpath(150);
-    let with_weights = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![sp.clone()],
-    };
+    let with_weights = PathData::new(FillRule::NonZero, vec![sp.clone()]);
     // Same vertices, but NO weights → the no-filter branch.
-    let no_weights = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(sp.closed, sp.vertices.clone())],
-    };
+    let no_weights = PathData::new(
+        FillRule::NonZero,
+        vec![SubPath::new(sp.closed, sp.vertices.clone())],
+    );
     let a = bezier_path(&with_weights, 0.0);
     let b = bezier_path(&no_weights, 0.0);
     assert_eq!(a.count_points(), b.count_points());
@@ -1082,10 +1076,7 @@ fn positive_threshold_drops_subthreshold_vertices() {
     // LOD path has STRICTLY fewer points than the full path: fewer segments
     // to tessellate. Endpoints survive (the path doesn't shorten).
     let sp = ripple_subpath(150);
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![sp.clone()],
-    };
+    let data = PathData::new(FillRule::NonZero, vec![sp.clone()]);
     let full = bezier_path(&data, 0.0);
     let simplified = bezier_path(&data, 8.0);
     assert!(
@@ -1105,10 +1096,10 @@ fn positive_threshold_drops_subthreshold_vertices() {
 fn empty_weights_ignore_the_threshold() {
     // A path below the simplify gate carries NO weights, even a positive
     // threshold leaves it at full detail (the parser never simplified it).
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(false, ripple_subpath(20).vertices)],
-    };
+    let data = PathData::new(
+        FillRule::NonZero,
+        vec![SubPath::new(false, ripple_subpath(20).vertices)],
+    );
     let full = bezier_path(&data, 0.0);
     let with_threshold = bezier_path(&data, 100.0);
     assert_eq!(full.count_points(), with_threshold.count_points());
@@ -1133,10 +1124,7 @@ fn simplified_path_stays_visually_close_to_the_full_path() {
     verts.push(straight(0.0, 80.0));
     let mut sp = SubPath::new(true, verts);
     sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![sp],
-    };
+    let data = PathData::new(FillRule::NonZero, vec![sp]);
 
     let full = bezier_path(&data, 0.0);
     let simplified = bezier_path(&data, 4.0);
@@ -1174,10 +1162,7 @@ fn measure_tessellation_reduction_on_a_high_vertex_path() {
     let mut sp = SubPath::new(false, verts);
     sp.effective_areas =
         crate::scene::path_simplify::compute_effective_areas(&sp.vertices, sp.closed);
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![sp],
-    };
+    let data = PathData::new(FillRule::NonZero, vec![sp]);
 
     // Far zoom-out: simplification ON. Threshold from the held band machinery.
     let on = LodFlags {

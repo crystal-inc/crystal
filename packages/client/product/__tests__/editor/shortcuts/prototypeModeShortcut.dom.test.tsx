@@ -1,11 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, screen } from '@testing-library/react';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { installBrowserHost } from '../../_browserHostFixture';
 import { renderWithDoc } from '../../_test-utils';
 import { useInspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
 import { usePropertiesPanelModeStore } from '@/features/editor/core/stores/propertiesPanelMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
+import { usePrototypePlayShortcut } from '@/features/editor/core/hooks/usePrototypePlayShortcut';
+import * as playback from '@/features/editor/core/prototype/prototypePlayback';
+import { createMainCanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import {
+  EditorSpaceProvider,
+  useEditorSpace,
+} from '@/features/editor/core/workspace/EditorSpaceContext';
 import {
   PROTOTYPE_MODE_SHORTCUT,
   SHORTCUTS,
@@ -49,6 +57,39 @@ describe('Prototype mode shortcut', () => {
     useToolStore.getState().setPresenting(true);
     await user.keyboard('{Shift>}e{/Shift}');
     expect(usePropertiesPanelModeStore.getState().mode).toBe('design');
+  });
+
+  it('leaves the canvas alone while a browser tab covers it', async () => {
+    const host = installBrowserHost();
+    const play = vi.spyOn(playback, 'playPrototype').mockReturnValue(false);
+    let editor: ReturnType<typeof useEditorSpace> = null;
+    function CoveredCanvas() {
+      editor = useEditorSpace();
+      usePrototypePlayShortcut();
+      return <ShortcutHost />;
+    }
+    const { doc, user } = await renderWithDoc(
+      <EditorSpaceProvider>
+        <CoveredCanvas />
+      </EditorSpaceProvider>,
+    );
+    documents.push(doc);
+    const canvas = new AbortController();
+    const session = createMainCanvasSession(doc, canvas.signal);
+    act(() => void editor!.space.register(session.content));
+    const press = () =>
+      user.keyboard('{Shift>}e{/Shift}{Control>}{Enter}{/Control}');
+    await press();
+    expect(usePropertiesPanelModeStore.getState().mode).toBe('prototype');
+    expect(play).toHaveBeenCalledOnce();
+
+    act(() => void editor!.browserTabs.open());
+    await press();
+    expect(usePropertiesPanelModeStore.getState().mode).toBe('prototype');
+    expect(play).toHaveBeenCalledOnce();
+    canvas.abort();
+    play.mockRestore();
+    host.restore();
   });
 
   it('collides with no tool or action shortcut', () => {

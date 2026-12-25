@@ -513,6 +513,7 @@ export class ChromeProducer {
             contourCache: this.contourCache,
             selectedIds: new Set<string>(),
             viewportScale: viewport.scale,
+            selectionColor,
             dropTargetFrameId,
             graph: resolvedGraph,
             presence: EVALUATED_SCENE_PRESENCE,
@@ -899,7 +900,7 @@ export class ChromeProducer {
     const selection = ctx.state.getSelection();
     const selectedIds = selectedNodeIds(selection);
     const hoveredId = hoveredNodeId(selection);
-    const { theme } = ctx.state.getTheme();
+    const { theme, selectionColor } = ctx.state.getTheme();
     const labelWindow = this.labelWindow();
     const graph =
       preparedGraph ??
@@ -916,6 +917,7 @@ export class ChromeProducer {
       selectedIds,
       hoveredId,
       theme,
+      selectionColor,
       workingFrameIds: this.workingFrameIds,
       measure: this.measure,
       ...(labelWindow ? { labelWindow } : {}),

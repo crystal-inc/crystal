@@ -12,7 +12,7 @@ import { useApplyMenuFor } from './useApplyMenuFor';
 import { useTokenPillActions } from './useTokenPillActions';
 import type { UseTokenPanelActions } from './useTokenPanelActions';
 
-const MESSAGE = 'px-3 py-2 text-caption text-app-label-muted';
+const MESSAGE = 'px-2 py-1.5 text-label text-app-label-muted';
 
 /** The effective list (spec §4.2): Sections by type, filtered by the query. */
 export function TokenListPane({

@@ -573,7 +573,7 @@ describe('ContextMenu.OpenAt', () => {
     const onBack = vi.fn();
     const onDismiss = vi.fn();
     render(
-      <ContextMenu appearance='inverted' onDismiss={onDismiss}>
+      <ContextMenu onDismiss={onDismiss}>
         <ContextMenu.OpenAt x={40} y={60} />
         <ContextMenu.Content>
           <ContextMenu.Item onSelect={onBack}>Back</ContextMenu.Item>

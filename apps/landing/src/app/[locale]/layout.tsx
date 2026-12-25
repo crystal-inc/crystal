@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
+import { PageViewAnalytics } from '../../components/page-view-analytics';
 import { UmamiAnalytics } from '../../components/umami-analytics';
+import { VisitAttributionProvider } from '../../components/visit-attribution';
 import { getCopy } from '../../content/i18n';
 import { LocaleProvider } from '../../i18n/locale-context';
 import { LOCALES, LOCALE_INFO } from '../../i18n/locales';
@@ -46,9 +48,12 @@ export default async function RootLayout({
   return (
     <html lang={LOCALE_INFO[locale].tag}>
       <body className={inter.variable}>
-        <LocaleProvider copy={getCopy(locale)} locale={locale}>
-          {children}
-        </LocaleProvider>
+        <VisitAttributionProvider>
+          <LocaleProvider copy={getCopy(locale)} locale={locale}>
+            {children}
+            <PageViewAnalytics />
+          </LocaleProvider>
+        </VisitAttributionProvider>
         <UmamiAnalytics />
       </body>
     </html>

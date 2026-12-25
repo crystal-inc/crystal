@@ -10,6 +10,7 @@ import {
 } from '../../domain/tokenAuthoring';
 import { CompositeFieldInput } from './CompositeFieldInput';
 import { EffectValueInput } from './EffectValueInput';
+import { TOKEN_INPUT_CLASS } from '@/features/editor/ui/values/TokenInput';
 
 interface CompositeValueInputProps extends Pick<
   AriaAttributes,
@@ -73,7 +74,7 @@ function CompositeValueFields({
     return (
       <input
         aria-label='Reference'
-        className='h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono'
+        className={`${TOKEN_INPUT_CLASS} w-full`}
         value={value.source}
         onChange={(event) =>
           onChange({ type: value.type, source: event.target.value })

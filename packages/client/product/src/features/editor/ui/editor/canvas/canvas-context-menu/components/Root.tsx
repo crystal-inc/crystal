@@ -10,7 +10,7 @@ import { CanvasContextMenuProvider } from '../context/CanvasContextMenuProvider'
  */
 export function Root({ children }: { children: ReactNode }) {
   return (
-    <ContextMenu appearance='toolbar'>
+    <ContextMenu>
       <CanvasContextMenuProvider>{children}</CanvasContextMenuProvider>
     </ContextMenu>
   );

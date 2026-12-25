@@ -15,7 +15,7 @@ import {
   type EditorTab,
 } from '../editor-tabs/editorTabs';
 import { getClientHost } from '@/platform';
-import { normalizeBrowserUrl } from '@/platform/BrowserHost';
+import { normalizeBrowserUrl, type BrowserHost } from '@/platform/BrowserHost';
 import type { CodeProject } from '@repo/api-contracts';
 import {
   openLoopbackPreview,
@@ -120,20 +120,23 @@ export function useEditorTabActions() {
       ),
     );
   };
-  /** A local preview opens in the system browser. */
+  /** Where a reader asks to see a preview: a browser tab, or outside the app where there is none. */
+  const showPreview = async (browser: BrowserHost, url: string) => {
+    if (!editor?.browserTabs.open({ url })) await browser.openExternal(url);
+  };
   const openBrowserPreview = async (url: string) => {
     const browser = getClientHost().browser;
     if (!browser) return false;
     const outcome = await openLoopbackPreview(
       normalizeBrowserUrl(url),
-      (external) => browser.openExternal(external),
+      (preview) => showPreview(browser, preview),
     );
     return outcome?.ok ?? false;
   };
   /**
-   * A code project's preview opens in the system browser once it is ready.
-   * `launched` is an attempt the agent already started; `signal` withdraws
-   * its request. `null` where this host has no browser to open it with.
+   * Opens a code project's preview once it is ready. `launched` is an attempt
+   * the agent already started: that one opens in the system browser, so it
+   * never covers the page the reader is on; `signal` withdraws its request. `null` where this host has no browser to open it with.
    */
   const openCodeProject = (
     project: { id: string; name: string; workspaceId: string },
@@ -151,7 +154,8 @@ export function useEditorTabActions() {
     const preview = owner.previews.entry(project);
     const outcome = openPreviewExternally(
       preview,
-      (url) => browser.openExternal(url),
+      (url) =>
+        launched ? browser.openExternal(url) : showPreview(browser, url),
       signal,
     );
     if (launched) preview.opened(launched);

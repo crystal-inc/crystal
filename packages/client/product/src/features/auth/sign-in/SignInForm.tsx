@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { AuthActionResult } from '../mutations/useAuthActions';
+import { useAuthDraft } from '../core/authDraft';
 import type { AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,
@@ -18,7 +19,7 @@ export interface SignInFormProps {
 }
 
 /**
- * Presentation only: the actions arrive as callbacks and the form renders what they resolve to.
+ * The actions arrive as callbacks and the form renders what they resolve to.
  * A successful sign-in needs no step of its own here: the session it opened is what switches
  * the product in.
  */
@@ -26,8 +27,8 @@ export function SignInForm({
   onSignIn,
   onResendVerification,
 }: SignInFormProps) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const { draft, change } = useAuthDraft();
+  const { email = '', password = '' } = draft;
   // The address the LAST attempt used, not whatever is typed now: a resend must go to the account
   // that attempt was refused for, even if the field has been edited since.
   const [submittedEmail, setSubmittedEmail] = useState('');
@@ -63,7 +64,7 @@ export function SignInForm({
         type='email'
         autoComplete='email'
         value={email}
-        onChange={setEmail}
+        onChange={(next) => change({ email: next })}
         disabled={pending}
       />
       <AuthField
@@ -72,7 +73,7 @@ export function SignInForm({
         type='password'
         autoComplete='current-password'
         value={password}
-        onChange={setPassword}
+        onChange={(next) => change({ password: next })}
         disabled={pending}
       />
       {error ? (
@@ -86,7 +87,7 @@ export function SignInForm({
                 type='button'
                 onClick={handleResend}
                 disabled={resendStatus === 'sending'}
-                className='text-[14px] leading-5 font-medium text-[var(--auth-text)] hover:underline hover:underline-offset-4 disabled:opacity-50'
+                className='text-[13px] leading-5 font-medium text-[var(--auth-text)] hover:underline hover:underline-offset-4 disabled:opacity-50'
               >
                 Resend confirmation email
               </button>

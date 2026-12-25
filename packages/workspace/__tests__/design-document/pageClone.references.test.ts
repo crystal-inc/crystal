@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PROTOTYPE_TRANSITION,
-  createBehaviorEntry,
   type PrototypeInteraction,
 } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
@@ -38,12 +37,14 @@ async function check(doc: WorkspaceDoc) {
   });
   graph.updateComponent('home', 'behavior', {
     entries: [
-      createBehaviorEntry({
+      {
+        id: 'b1',
         kind: 'load',
         title: 'Refs',
+        enabled: true,
         js: 'void crystal.refs;',
         nodeRefs: { target: 'button', outside: 'elsewhere' },
-      }),
+      },
     ],
   });
   graph.addNode({

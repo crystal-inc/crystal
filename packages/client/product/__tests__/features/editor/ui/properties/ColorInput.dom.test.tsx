@@ -21,6 +21,7 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { renderWithDoc } from '../../../../_test-utils';
 import { addTestSet } from '../../../../_tokenTestUtils';
+import { RIGHT_PANEL_OFFSET } from '@/shared/app-shell/metrics';
 
 const documents: WorkspaceDoc[] = [];
 let localScene: LocalScene;
@@ -115,7 +116,7 @@ async function setup({ image = false, bound = false, second = false } = {}) {
 }
 function ColorFields({ showA, second }: { showA: boolean; second: boolean }) {
   return (
-    <aside data-app-shell-right-panel-surface=''>
+    <aside data-inspector-column=''>
       {showA ? <ColorField key='a' nodeId='a' /> : null}
       {second ? <ColorField key='b' nodeId='b' /> : null}
     </aside>
@@ -172,7 +173,7 @@ describe('ColorInput with its real document and controls', () => {
       if (!element.isConnected) return new DOMRect();
       if (element === document.body || element === document.documentElement)
         return new DOMRect(0, 0, 1024, 768);
-      if (element.hasAttribute('data-app-shell-right-panel-surface'))
+      if (element.hasAttribute('data-inspector-column'))
         return new DOMRect(590, 84, 264, 600);
       if (element.getAttribute('aria-label') === 'Color picker')
         return new DOMRect(
@@ -230,8 +231,10 @@ describe('ColorInput with its real document and controls', () => {
     });
     await waitFor(() => {
       const top = Number(picker.style.transform.match(/, ([\d.-]+)px\)/)?.[1]);
-      expect(top).toBeGreaterThanOrEqual(12);
-      expect(top + measure(picker).height).toBeLessThanOrEqual(756);
+      expect(top).toBeGreaterThanOrEqual(RIGHT_PANEL_OFFSET);
+      expect(top + measure(picker).height).toBeLessThanOrEqual(
+        768 - RIGHT_PANEL_OFFSET,
+      );
     });
     fieldY = 240;
     await act(async () => {
@@ -257,7 +260,7 @@ describe('ColorInput with its real document and controls', () => {
     const original = paint(doc);
     await user.click(screen.getByRole('button', { name: 'Edit a color' }));
     const picker = screen.getByRole('dialog', { name: 'Color picker' });
-    expect(picker.style.width).toBe('264px');
+    expect(picker.style.width).toBe('280px');
     expect(within(picker).getByRole('slider', { name: 'Hue' })).toBeTruthy();
     expect(
       within(picker).getByRole('application', {

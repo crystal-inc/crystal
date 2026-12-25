@@ -115,3 +115,39 @@ it.each(['chromium', 'webkit'])(
     }
   },
 );
+
+it.each(['chromium', 'webkit'])(
+  '%s captures an empty generated box that paints (a photo or scrim behind a panel), and skips one that paints nothing',
+  async (browser) => {
+    const page = await open(
+      browser,
+      `<style>
+    body { margin:0; }
+    #panel { position:relative; isolation:isolate; width:200px; height:120px; background:rgb(233,232,246); }
+    #panel::before { content:''; position:absolute; inset:0; z-index:-1; background:rgb(10,200,30); opacity:.5; }
+    #panel::after { content:''; display:table; clear:both; }
+  </style><div id="panel">Hello</div>`,
+    );
+    try {
+      const originalHtml = await page.content();
+      const snapshot = await evaluateClosure(page, captureDomSnapshot, {
+        maxNodes: 100,
+        maxHeight: 600,
+        maxDepth: 20,
+        maxSnapshotBytes: 1_000_000,
+        stateKey: '__pseudo_box',
+      });
+      const generated = snapshot.layers.filter((layer) =>
+        /::(before|after)$/.test(layer.name),
+      );
+      expect(generated.map((layer) => layer.name)).toEqual(['panel ::before']);
+      expect(generated[0]).toMatchObject({
+        backgroundColor: 'rgb(10, 200, 30)',
+      });
+      expect(generated[0]?.rect).toMatchObject({ width: 200, height: 120 });
+      expect(await page.content()).toBe(originalHtml);
+    } finally {
+      await page.close();
+    }
+  },
+);

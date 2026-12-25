@@ -632,9 +632,9 @@ mod tests {
             records: vec![InstanceNodeOverride {
                 source_id: 11,
                 section_mask: SECTION_BIT_PATH,
-                path: Some(PathData {
-                    fill_rule: crate::scene::paint_data::FillRule::NonZero,
-                    sub_paths: (0..2_000)
+                path: Some(PathData::new(
+                    crate::scene::paint_data::FillRule::NonZero,
+                    (0..2_000)
                         .map(|index| {
                             SubPath::new(
                                 true,
@@ -648,7 +648,7 @@ mod tests {
                             )
                         })
                         .collect(),
-                }),
+                )),
                 ..InstanceNodeOverride::default()
             }],
         });
@@ -729,9 +729,9 @@ mod tests {
         let mut pool = ShapesPool::new();
         pool.upsert(shape(10, ROOT_PARENT, Kind::Frame));
         let mut large_source = shape(11, 10, Kind::Path);
-        large_source.path = Some(PathData {
-            fill_rule: crate::scene::paint_data::FillRule::NonZero,
-            sub_paths: (0..2_000)
+        large_source.path = Some(PathData::new(
+            crate::scene::paint_data::FillRule::NonZero,
+            (0..2_000)
                 .map(|index| {
                     SubPath::new(
                         true,
@@ -745,7 +745,7 @@ mod tests {
                     )
                 })
                 .collect(),
-        });
+        ));
         pool.upsert(large_source);
         let mut instance = shape(20, ROOT_PARENT, Kind::Instance);
         instance.instance_variant = Some(10);

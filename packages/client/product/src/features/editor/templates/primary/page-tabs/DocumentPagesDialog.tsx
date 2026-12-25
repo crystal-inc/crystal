@@ -7,6 +7,7 @@ import { ChevronDown, File, Plus, X } from '@repo/ui-kit/icons';
 import { PageGroupMenu } from './PageGroupMenu';
 import { useDocumentPages } from '@/features/editor/core/hooks/useDocumentPages';
 import { subscribeDocumentPages } from '@/features/editor/core/editor-tabs/documentPagesRequest';
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 export function DocumentPagesDialog() {
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   useMountEffect(() =>
@@ -44,7 +45,6 @@ function DocumentPages({ onClose }: { onClose(): void }) {
             aria-label={`Select ${page.name}`}
             checked={model.selected.includes(page.id)}
             onChange={() => model.toggle(page.id)}
-            className='size-3'
           />
           <File size={14} aria-hidden='true' />
           {editingPage === page.id ? (
@@ -215,7 +215,7 @@ function PageNameInput({
         bindings.onBlur();
         onFinish();
       }}
-      className='h-8 min-w-0 flex-1 bg-transparent px-2 text-label outline-none'
+      className={`h-7 min-w-0 flex-1 rounded-md px-2 text-label outline-none ${FIELD_SURFACE_CLASS}`}
     />
   );
 }

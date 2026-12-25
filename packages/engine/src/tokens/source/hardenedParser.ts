@@ -13,7 +13,7 @@
  * Whitelist stays in sync via `WHITELIST` + `CUSTOM_FNS` here. New helpers
  * for the tokens spec land in this file.
  */
-import { Parser } from 'expr-eval';
+import { Parser } from 'expr-eval-fork';
 
 /** Whitelisted math functions. Any un-whitelisted call returns undefined. */
 export const EXPRESSION_WHITELIST = new Set<string>([

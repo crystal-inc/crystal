@@ -17,6 +17,8 @@ export type InlineNoticeSeverity = NoticeSeverity;
 export interface InlineNoticeAction {
   label: string;
   onClick(): void;
+  /** The follow-up is running or unavailable: shown dimmed and not run. */
+  disabled?: boolean;
 }
 
 export interface InlineNoticeProps {
@@ -122,6 +124,8 @@ export function InlineNotice({
         {action ? (
           <button
             type='button'
+            disabled={action.disabled}
+            aria-disabled={action.disabled || undefined}
             onClick={() => action.onClick()}
             className={cn('shrink-0 -my-1', noticeActionClassName)}
           >

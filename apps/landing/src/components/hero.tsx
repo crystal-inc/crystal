@@ -3,10 +3,10 @@ import { getCopy } from '../content/i18n';
 import type { Locale } from '../i18n/locales';
 import { BlogNews } from './blog-news';
 import { HeroPreview } from './hero-preview';
-import { AppleMark } from './brand-marks';
+import { AppleMark, GitHubMark } from './brand-marks';
 import { DownloadLink } from './download-link';
-import { LocaleLink } from '../i18n/locale-link';
 import { TitleWords } from './title-words';
+import { OutboundLink } from './outbound-link';
 
 export function Hero({ locale }: { locale: Locale }): JSX.Element {
   const landingCopy = getCopy(locale);
@@ -28,12 +28,14 @@ export function Hero({ locale }: { locale: Locale }): JSX.Element {
               <AppleMark className='action-mark' />
               {copy.primaryAction}
             </DownloadLink>
-            <LocaleLink
+            <OutboundLink
               className='hero-secondary hero-action inline-flex items-center justify-center rounded-full font-medium text-ink'
-              href={copy.contactHref}
+              href={landingCopy.sourceHref}
+              placement='hero'
             >
+              <GitHubMark className='action-mark' />
               {copy.secondaryAction}
-            </LocaleLink>
+            </OutboundLink>
           </div>
           <BlogNews className='hero-news' locale={locale} />
         </div>

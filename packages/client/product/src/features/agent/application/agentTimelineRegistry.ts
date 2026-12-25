@@ -1,4 +1,5 @@
 import type { AgentTimelineEvent } from '../domain/agentTimeline';
+import { noteAgentGeneration } from '@/shared/usage-milestones/usageMilestones';
 import {
   createAgentTimelineStream,
   EMPTY_AGENT_TIMELINE_SNAPSHOT,
@@ -75,6 +76,17 @@ export function createAgentTimelineRegistry(input: {
     stream.subscribeEvents((event) => {
       if (entry.stream !== stream) return;
       for (const listener of [...entry.eventListeners]) listener(event);
+    });
+    // A top-level turn finishing live is one agent generation; replayed history is not.
+    stream.observe((observation) => {
+      if (
+        entry.stream === stream &&
+        observation.kind === 'event' &&
+        observation.delivery === 'live' &&
+        observation.event.payload.kind === 'turn.completed' &&
+        observation.event.sessionPath.length === 0
+      )
+        noteAgentGeneration();
     });
   };
   const graceMs = input.graceMs ?? DEFAULT_GRACE_MS;

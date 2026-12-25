@@ -43,7 +43,7 @@ export function AgentChatToolRow({
       aria-label={label}
       open={open}
       onToggle={(event) => onOpenChange(event.currentTarget.open)}
-      className={`min-w-0 text-title text-app-label-muted ${timeline ? 'leading-5' : 'leading-6'}`}
+      className='min-w-0 text-body leading-5 text-app-label-muted'
     >
       <summary
         aria-expanded={open}
@@ -66,7 +66,7 @@ export function AgentChatToolRow({
     <div
       role='group'
       aria-label={label}
-      className={`relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted ${timeline ? 'py-0.5 leading-5' : 'py-1 leading-6'}`}
+      className={`relative flex min-w-0 items-center gap-2 pr-2 text-body leading-5 text-app-label-muted ${timeline ? 'py-0.5' : 'py-1'}`}
     >
       {header}
     </div>

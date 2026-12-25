@@ -38,7 +38,7 @@ addresses (`23589` to `23653`). The selected address is saved in
 `connection.json` for stdio clients and returned to the desktop. A desktop start
 keeps a moved address only while this installation's relay still serves there,
 and otherwise goes back to its own; a stdio client that has to move the relay
-while Crystal is closed moves the agent apps' entries with it. The desktop's
+while Crystal is closed updates only the HTTP entries. The desktop's
 start is answered before any client file is touched. Stdio clients
 refresh discovery and authenticate the relay before reconnecting.
 Selection and publication share a lock for the installation, including when
@@ -139,12 +139,13 @@ each gets:
   `qwen mcp add --transport http` writes).
 - Zed: `~/.config/zed/settings.json`, `context_servers` / `{ "url" }`.
 
-Beyond these, `src/clientCatalog.ts` names some thirty more agents in the same terms (Amp, Factory
-Droid, Kimi Code, Kilo Code, Goose, Hermes, Continue, Devin, …): each one's user-level file and
-the entry its documentation and CLI use, as kept in rulesync's per-tool MCP targets. Clients that
-take only legacy SSE (Warp), or whose remote entry rulesync does not state (Augment, Qoder,
-JetBrains), are left out. The catalogue is the one list: the shell checks only a choice's shape,
-and a client a newer build knows is ignored by an older relay.
+The remaining definitions in `src/clientCatalog.ts` describe each application's user-level
+file and entry format. Auggie, DimCode, Junie, Kimchi, MiniMax Code, Nova and Qoder CLI
+use JSON. Crow CLI initializes its own YAML configuration before Crystal adds a server.
+Poolside nests its HTTP endpoint under `transport`. Autohand keeps a named list in its
+active JSON, YAML or TOML file. siGit uses a TOML array of tables. Stakpak prefers TOML
+and also reads an existing JSON file. The shell checks only a choice's shape, and an older
+relay ignores clients it does not know.
 
 JSON files may hold comments and trailing commas (JSONC), YAML (Goose, Hermes) its comments; an
 edit keeps them and every other setting, and is checked to change nothing but this
@@ -153,8 +154,8 @@ installation's entry before it is written. TOML clients keep each server as its 
 
 Apps that run on another client's configuration get Crystal through it, and the
 inspection names them when their bundle is in `/Applications` or
-`~/Applications`: Conductor and T3 Code on Claude Code's and Codex's, the Codex
-app on Codex's.
+`~/Applications`: Conductor on Claude Code's and Codex's, and the Codex app on
+Codex's.
 
 The native control pipe answers `inspect-clients` (each client: installed, the
 apps that run on it, and `configured` / `outdated` / `absent` / `conflict` /
@@ -162,22 +163,24 @@ apps that run on it, and `configured` / `outdated` / `absent` / `conflict` /
 into the listed clients). An isolated start (`configureClients: false`, E2E)
 answers neither.
 
-The setup's manual way shows the same address: `claude mcp add --scope user --transport http
-crystal <url>`, `codex mcp add crystal --url <url>`, `cursor --add-mcp`,
-`code --add-mcp`, `gemini mcp add --transport http crystal <url>`, `copilot mcp
-add --transport http crystal <url>`, `opencode mcp add crystal --url <url>`, `grok mcp add --transport http crystal
-<url>`, `qwen mcp add --transport http crystal <url>`, the
-settings entry of Windsurf, Antigravity, Kiro, Cline, Mistral Vibe and Zed, or for
-any other app the common `mcpServers` entry
-(`{ "type": "http", "url" }`) and the address alone. Under this
+For an installed client that still needs setup, inspection can return a manual
+example. The same writer used by automatic setup renders a blank configuration
+with the selected client's server key, file format and transport. Only the path
+and the generated example reach the UI. Existing settings and credentials stay
+in the helper. The picker also offers CLI commands for common apps and a generic
+HTTP example for **Other**.
+
+Under this
 installation's name, a loopback Crystal address or the stdio bridge to this
 installation's connection is ours; every start moves such an entry to how this
 installation is reached now (an older build's bridge by path, a moved port) and
 keeps every other field the user set on it (`enabled = false`, timeouts,
-headers). A running desktop does the same when its relay moves (a borrowed stdio
-relay went away) and when it takes discovery back from another process (an older
-stdio bridge that took it for foreign and moved the apps to its own relay). A
-configuration kept as a symlink is written where it points, and
+headers). Startup also restores the installed bridge if an older worker saved
+its temporary script with Crystal's managed runtime and this installation's
+exact connection path and arguments. During a relay move or discovery takeover,
+both the desktop and the worker update only existing HTTP entries. Stdio clients
+keep their launch commands and read the new address from `connection.json`.
+A configuration kept as a symlink is written where it points, and
 keeps its permissions. The
 installation key stays in the app's private `mcp/client-token` file and is never
 sent as a bearer. Stdio clients verify a fresh challenge and derive a bearer scoped to
@@ -285,16 +288,31 @@ from the `edit` schema the agent was last shown (`unread` declared on the asset
 op); tools from before it get the old answer, the whole call refused with the
 same reason. The folder rule itself is unchanged.
 
+## Result sizes
+
+The design tools never refuse a result for size: a large `read`, `grep` or
+`inspect` result comes in pages (`next.offset`), 40 kB each by default, which
+fits every client's tool-result limit. `tools/list` declares
+`_meta["anthropic/maxResultSizeChars"]: 200000` on those three tools
+(`src/resultSizes.ts`), so Claude Code keeps a larger page an agent asks for
+(`read` `maxChars`, up to 200,000) in context instead of writing it to a file.
+Other clients ignore the key. The relay never widens a call itself: `maxChars`
+also widens how many siblings a read window expands.
+
 ## Private agent-turn shim
 
 The built-in AI panel uses a separate private stdio shim bundled with the Local
-AI helper. Each native Claude Code or Codex agent turn launches it with the
-app's Node runtime. A short-lived capability in environment variables
-connects it to that turn's Crystal tool host; the token is never put in argv.
-Local documents use the helper's loopback endpoint. Hosted device turns relay
-tools to the server's scoped turn endpoint, retaining server document authority,
-write journal and Undo. Closing or cancelling the turn revokes the capability.
-The shim refuses redirects and exposes only that turn's tool catalog.
+AI helper. Each native Claude Code or Codex agent session gets one stdio entry:
+the shim command, a `CRYSTAL_MCP_SESSION` session id and a `CRYSTAL_MCP_SOCKET`
+Unix socket in an owner-only (0700) helper directory. The entry holds no secret
+and stays the same across restarts, so an agent that keeps its tool list across
+turns keeps working. The shim is a byte pipe to the helper's session host, which
+routes each call to the conversation's current turn (`turn-ended` between
+turns). Local documents run in the helper. Hosted device turns relay tools to the
+server's scoped turn endpoint, retaining server document authority, write
+journal and Undo. Cancelling a turn aborts its in-flight calls and ends its tool
+binding. Any process of the same macOS user can reach an open session, the same
+exposure as the external relay.
 
 This path needs no external client registration or installation connection file.
 It uses `createMcpServer` and the same tool implementation while the provider CLI

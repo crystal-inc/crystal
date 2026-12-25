@@ -9,6 +9,7 @@ import {
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { FlatAutoLayoutMark, FlatChromeLabel } from './encodeChrome';
+import { labelPlate } from './labelPlate';
 import { visibleSceneRead } from '../../rendering/helpers/visibleSceneRead';
 import type { RendererSceneRead } from '../../selection/projectSceneSelection';
 import {
@@ -20,6 +21,8 @@ import {
 
 const GAP_COLOR = 0xf24eabff;
 const LABEL_FONT_PX = 11;
+/** From a handle's middle to its value's plate: past the end of an upright knob, 7.5px away. */
+const LABEL_GAP_PX = 10;
 
 export interface CollectAutoLayoutCanvasChromeInputs {
   readonly context: SharedEngineContext;
@@ -82,9 +85,9 @@ export function collectAutoLayoutCanvasChrome(
       tangentY: 0,
       normalX: 0,
       normalY: -1,
-      gapPx: 8,
+      gapPx: LABEL_GAP_PX,
       fontSize: LABEL_FONT_PX,
-      color: selectionColor,
+      ...labelPlate(selectionColor),
       align: 'center',
       text: preview.label,
     });
@@ -225,9 +228,11 @@ export function collectAutoLayoutCanvasChrome(
       tangentY: 0,
       normalX: 0,
       normalY: -1,
-      gapPx: 8,
+      gapPx: LABEL_GAP_PX,
       fontSize: LABEL_FONT_PX,
-      color: hit.handle.id.startsWith('padding:') ? selectionColor : GAP_COLOR,
+      ...labelPlate(
+        hit.handle.id.startsWith('padding:') ? selectionColor : GAP_COLOR,
+      ),
       align: 'center',
       text: String(hit.handle.value),
     });
@@ -348,8 +353,11 @@ function screenLabelBox(label: FlatChromeLabel, scale: number): ScreenLabelBox {
   const vx = -uy;
   const vy = ux;
   const outward = vx * label.normalX + vy * label.normalY >= 0 ? 1 : -1;
-  const width = label.text.length * label.fontSize * 0.65 + 4;
-  const height = label.fontSize * 1.3 + 4;
+  const width =
+    label.text.length * label.fontSize * 0.65 +
+    4 +
+    2 * (label.pill?.padXPx ?? 0);
+  const height = label.fontSize * 1.3 + 4 + 2 * (label.pill?.padYPx ?? 0);
   const x0 =
     label.align === 'start' ? 0 : label.align === 'end' ? -width : -width / 2;
   const y0 = outward > 0 ? label.gapPx : -label.gapPx - height;

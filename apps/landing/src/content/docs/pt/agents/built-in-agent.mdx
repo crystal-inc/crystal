@@ -2,7 +2,7 @@ O editor do Crystal tem um agente de design integrado. Você descreve uma tela, 
 
 ## Como o agente integrado funciona
 
-O agente não roda em um modelo próprio do Crystal. Ele roda no **Claude Code**, da Anthropic, ou no **Codex**, da OpenAI, instalado e conectado no seu Mac com a sua conta: uma assinatura do Claude ou do ChatGPT, ou uma chave de API. O Crystal baixa o agente para você e o inicia quando você envia uma mensagem.
+O agente não roda em um modelo próprio do Crystal. Ele roda em um agente de programação instalado no seu Mac e conectado com a sua própria conta: o **Claude Code**, da Anthropic, o **Codex**, da OpenAI, ou um de muitos outros agentes, como Gemini CLI ou OpenCode.
 
 O agente lê e escreve seu design como [texto .crystal](/docs/agents/crystal-format), a forma textual exata de cada camada, token, tema e programa. Ele usa as mesmas ferramentas de um [agente que você mesmo conecta](/docs/agents/connect-your-agent): lê parte de uma página, edita e renderiza o resultado com o próprio renderizador do Crystal para conferir o trabalho.
 
@@ -10,32 +10,38 @@ O agente lê e escreve seu design como [texto .crystal](/docs/agents/crystal-for
 | ------------------------------ | ---------------------------------------------------------- |
 | O app para Mac                 | O agente roda no seu Mac, então não está disponível na web |
 | Um arquivo guardado no seu Mac | O agente trabalha com arquivos da sua biblioteca local     |
-| Claude Code ou Codex           | Conectado em **Settings**, na seção **Agents**             |
+| Um agente de programação       | Conectado em **Settings**, na seção **Agents**             |
 
-## Conecte o Claude Code ou o Codex
+## Conecte um agente
 
-Na primeira vez que você abre o app para Mac, a configuração inicial oferece conectar um agente. Você pode conectar um, ou mudar a forma de login dele, a qualquer momento em **Settings**.
+Na primeira vez que você abre o app para Mac, a configuração inicial oferece conectar os agentes instalados no seu Mac. Você pode adicionar e conectar agentes, ou mudar a forma de login de um deles, a qualquer momento em **Settings**.
 
 <Steps>
 
-1. Abra **Settings** pelo menu da conta, ou pressione <Kbd keys='⌘ ,' />, e vá para **Agents**.
-2. Encontre **Claude Code** ou **Codex** e clique em **Connect**.
-3. Em **Connection method**, escolha **Subscription** para entrar com seu plano do Claude ou do ChatGPT, ou **Direct API** para usar uma chave de API. **Direct API** pede uma **Anthropic API key** ou uma **OpenAI API key**.
-4. Clique em **Connect with subscription** ou **Connect with API**.
+1. Abra **Settings** pelo menu da conta, ou pressione <Kbd keys='⌘ ,' />, e vá para **Agents**. **Integrated agents** lista os agentes do seu Mac.
+2. Se o seu agente não estiver na lista, clique em **Add agents**, procure por ele e clique em **Install** ou **Set up** na linha dele. Se estiver na lista, clique em **Set up** na linha dele.
+3. Na caixa de diálogo **Connect …**, se o agente ainda não estiver instalado, o Crystal o baixa e verifica primeiro, mostrando o progresso.
+4. Em **Connection method**, escolha como o agente entra, por exemplo **Subscription** para usar seu plano do Claude ou do ChatGPT, ou **Direct API** para usar uma chave de API, e clique no botão abaixo.
 5. Com **Subscription**, conclua o login na janela do navegador que se abre e volte ao Crystal.
 
 </Steps>
 
-Se o agente ainda não estiver instalado, o Crystal o baixa e verifica primeiro, mostrando o progresso no mesmo lugar. Você nunca precisa de um terminal. A linha de cada agente mostra o status dele:
+### Agentes que entram por um terminal
 
-| Status           | Significado                                                  |
-| ---------------- | ------------------------------------------------------------ |
-| **Ready**        | Instalado e conectado. O botão mostra **Change connection**. |
-| **Setup needed** | Ainda não instalado ou não conectado. Clique em **Connect**. |
-| **Checking…**    | O Crystal está verificando o agente no seu Mac.              |
-| **Unavailable**  | O Crystal não consegue acessar o agente agora.               |
+Alguns agentes só conseguem entrar por um terminal. A caixa de diálogo **Connect …** deles mostra o comando a rodar; rode-o no Terminal, conclua o login lá e volte ao Crystal.
 
-Você pode conectar os dois agentes e escolher entre os modelos deles em cada conversa.
+### Linhas dos agentes
+
+A linha de cada agente em **Settings** mostra o que ele precisa:
+
+| A linha mostra      | Significado                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Install**         | O agente ainda não está no seu Mac. Clique para baixar o agente e entrar.                                    |
+| **Set up**          | O agente não está conectado, ou foi desconectado. Clique para entrar.                                        |
+| Uma chave e um menu | Pronto. A chave liga ou desliga o agente. O menu tem **Change connection** e **Refresh status**.             |
+| **Disabled**        | Você desligou o agente pela chave dele. Os modelos dele saem do seletor de modelos até você ligá-lo de novo. |
+
+Você pode conectar vários agentes e escolher entre os modelos deles em cada conversa.
 
 ## Comece uma conversa
 
@@ -56,7 +62,7 @@ Você pode conectar os dois agentes e escolher entre os modelos deles em cada co
 
 A conversa se abre no painel de chat ao lado do canvas, e as mensagens seguintes vão no prompt do painel. Pressione <Kbd keys='⌘ E' /> para mostrar ou esconder o chat; ele reabre na última conversa que você deixou aberta, ou em uma nova.
 
-Cada arquivo guarda as próprias conversas. Clique em **New chat** para começar do zero e em **Show chats** para listar as anteriores. As conversas ficam salvas, então continuam lá depois que você reinicia o Crystal. Com o prompt vazio, <Kbd keys='↑' /> traz de volta a última mensagem enviada.
+Cada arquivo guarda as próprias conversas. A barra lateral à esquerda as lista abaixo do nome do arquivo: clique em uma para abri-la ou em **New chat**, ao lado do nome, para começar do zero. As conversas ficam salvas, então continuam lá depois que você reinicia o Crystal. Com o prompt vazio, <Kbd keys='↑' /> traz de volta a última mensagem enviada.
 
 ## Aponte o agente para as camadas certas
 
@@ -78,7 +84,7 @@ Alguns modelos não conseguem ver imagens. Com um deles selecionado, o Crystal a
 
 ## Escolha um modelo
 
-O seletor **AI model** fica no prompt. Os modelos são agrupados pelo agente que os roda: **Claude** ("via your Claude Code sign-in") e **Codex** ("via your Codex sign-in"). Um ícone ao lado do nome do modelo mostra onde ele roda.
+Se um agente que você usa foi desconectado, o seletor diz "You’ve been signed out" no lugar desse agente. Clique em **Reconnect** para entrar de novo do mesmo jeito da última vez.
 
 Você pode trocar de modelo no meio de uma conversa. O Crystal pergunta antes, em uma caixa de diálogo **Switch to …?**: o novo modelo revisa a conversa até ali, então a primeira resposta dele pode demorar mais. Escolha **Switch model** ou **Keep current**.
 
@@ -120,25 +126,29 @@ Para reverter algo que o agente fez, diga isso a ele na mesma conversa, por exem
 
 ## O que sai do seu Mac
 
-Em um arquivo guardado no seu Mac, o agente trabalha em uma cópia do documento mantida no seu Mac, e nada do documento é enviado aos servidores do Crystal. Quando o agente busca uma foto de banco de imagens, só as palavras da busca saem. Seu provedor de IA recebe o que o Claude Code ou o Codex enviam a ele, como em qualquer outro uso dessas ferramentas.
+Em um arquivo guardado no seu Mac, o agente trabalha em uma cópia do documento mantida no seu Mac, e nada do documento é enviado aos servidores do Crystal. Quando o agente busca uma foto de banco de imagens, só as palavras da busca saem. Seu provedor de IA recebe o que o seu agente envia a ele, como em qualquer outro uso desse agente.
 
 ## Solução de problemas
 
-### O prompt diz "Set up your agents"
+### O seletor de modelos diz "Set up your agents"
 
-Nenhum agente está conectado ainda. Clique em **Set up** para abrir **Settings** em **Agents** e conecte o Claude Code ou o Codex como descrito acima.
+Nenhum agente está conectado ainda. Escolha **Set up your agents** para abrir **Settings** em **Agents** e conecte um agente como descrito acima.
 
 ### Settings mostra "Agents are available on desktop"
 
-Você não está no app para Mac. O agente integrado precisa do Claude Code ou do Codex no seu Mac, então só está disponível lá.
+Você não está no app para Mac. O agente integrado precisa de um agente de programação no seu Mac, então só está disponível lá.
 
 ### "Couldn't open the sign-in browser"
 
 O login por **Subscription** abre o seu navegador padrão. Confira se há um navegador padrão definido no macOS e clique em **Connect with subscription** de novo. Se preferir não usar um navegador, escolha **Direct API** e cole uma chave de API.
 
-### "There isn't enough free space for Claude Code"
+### "There isn't enough free space for …"
 
-O Crystal não conseguiu baixar o agente. Libere espaço em disco e clique em **Try again** na linha do agente.
+O Crystal não conseguiu baixar o agente. Libere espaço em disco e clique em **Try again** na caixa de diálogo **Connect …**.
+
+### "This agent is disabled. Choose another model or enable it in Settings."
+
+O modelo selecionado pertence a um agente que você desligou. Escolha um modelo de outro agente, ou ligue o agente de novo pela chave dele em **Settings**, na seção **Agents**.
 
 ### "This file is too large for AI on this device."
 
@@ -146,7 +156,7 @@ O agente no dispositivo tem um limite de tamanho por arquivo. Mova a parte em qu
 
 ### "The AI usage limit was reached"
 
-Seu plano do Claude ou do ChatGPT atingiu o limite. A mensagem diz quando ele é renovado, quando o seu provedor informa isso. Espere até lá ou mude a conexão para **Direct API**.
+Seu plano com o provedor do agente, como Claude ou ChatGPT, atingiu o limite. A mensagem diz quando ele é renovado, quando o seu provedor informa isso. Espere até lá ou mude a conexão para **Direct API**, se o agente oferecer.
 
 ### "This turn gathered more context than the agent can hold"
 

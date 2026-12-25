@@ -34,18 +34,18 @@ import {
   type FloatingContext,
   type UseFloatingReturn,
 } from '../floating';
-import { overlayMiddleware } from '../overlayMiddleware';
+import { capHeightOnly, overlayMiddleware } from '../overlayMiddleware';
 import { useOverlayInteractions } from '../useOverlayInteractions';
-import { FloatingContainer } from '../../containers/FloatingContainer';
-import { menuItemClassName } from '../menuItemClassName';
+import { MenuCard } from '../MenuCard';
+import { MenuRow } from '../MenuRow';
 import {
-  MENU_SURFACE_PADDING_CLASS_NAME,
-  MENU_ROW_RADIUS_CLASS_NAME,
-  MENU_SURFACE_RADIUS,
-} from '../menuSurfaceMetrics';
+  MENU_LAYER_CLASS_NAME,
+  MENU_SEPARATOR_CLASS_NAME,
+} from '../menuStyles';
+import { Tooltip } from '../Tooltip';
 import { cn } from '../../utils/cn';
 
-const SUBMENU_MIN_WIDTH = 200;
+const MENU_MIN_WIDTH_CLASS_NAME = 'min-w-44';
 const AVAILABLE_MENU_ITEM_SELECTOR =
   '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
 
@@ -55,23 +55,6 @@ const AVAILABLE_MENU_ITEM_SELECTOR =
  * retunes the wait instead of silently gutting the negative assertion.
  */
 export const SUBMENU_HOVER_OPEN_DELAY_MS = 75;
-
-/** Glass-surface styling shared by the root menu + every submenu panel. */
-const MENU_SURFACE_STYLE: CSSProperties = {
-  background: 'var(--glass-bg)',
-  backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
-  WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
-  border: '0.5px solid var(--glass-border)',
-  boxShadow: 'var(--glass-shadow)',
-};
-
-/**
- * `glass` is the original translucent menu; `toolbar` the light chrome card;
- * `inverted` the dark card the editor's floating menus use (the zoom menu, a
- * floating `Select`).
- */
-type MenuAppearance = 'glass' | 'toolbar' | 'inverted';
-const MenuAppearanceCtx = createContext<MenuAppearance>('glass');
 
 type GetProps = (
   userProps?: Record<string, unknown>,
@@ -204,7 +187,7 @@ function MenuLevel({
     open,
     onOpenChange: handleOpenChange,
     placement: isRoot ? 'bottom-start' : 'right-start',
-    middleware: overlayMiddleware(),
+    middleware: overlayMiddleware({ applySize: capHeightOnly }),
     whileElementsMounted: autoUpdate,
   });
   const { refs, context, floatingStyles } = floating;
@@ -364,11 +347,9 @@ function useTreeCoordination(
 
 function Root({
   children,
-  appearance = 'glass',
   onDismiss,
 }: {
   children: ReactNode;
-  appearance?: MenuAppearance;
   /**
    * The menu closed without a choice: Escape, or a press outside it. A chosen
    * item reports itself through its own `onSelect`. For a menu its owner
@@ -378,11 +359,9 @@ function Root({
 }): JSX.Element {
   const tree = useFloatingTree();
   const menu = (
-    <MenuAppearanceCtx value={appearance}>
-      <MenuLevel root onDismiss={onDismiss}>
-        {children}
-      </MenuLevel>
-    </MenuAppearanceCtx>
+    <MenuLevel root onDismiss={onDismiss}>
+      {children}
+    </MenuLevel>
   );
   return tree ? menu : <FloatingTree>{menu}</FloatingTree>;
 }
@@ -464,11 +443,14 @@ function Trigger({
 function ButtonTrigger({
   children,
   label,
+  tooltip,
   className,
   disabled = false,
 }: {
   children: ReactNode;
   label: string;
+  /** Names the button under the pointer, until its menu is open. */
+  tooltip?: string;
   className?: string;
   disabled?: boolean;
 }): JSX.Element {
@@ -491,7 +473,7 @@ function ButtonTrigger({
     level.floatingContext.onOpenChange(true);
   };
 
-  return (
+  const button = (
     <button
       type='button'
       ref={setRef}
@@ -522,6 +504,11 @@ function ButtonTrigger({
     >
       {children}
     </button>
+  );
+  return tooltip === undefined ? (
+    button
+  ) : (
+    <Tooltip text={level.open ? '' : tooltip}>{button}</Tooltip>
   );
 }
 
@@ -598,7 +585,6 @@ function Content({
 }): JSX.Element | null {
   const level = useMenuLevel();
   const tree = useFloatingTree();
-  const appearance = use(MenuAppearanceCtx);
   // An explicit `initialFocus` wins. Otherwise a keyboard-opened ButtonTrigger
   // says which end to focus, and anything else (right-click, mouse click on the
   // button) focuses nothing and leaves the caret where the user left it.
@@ -632,12 +618,6 @@ function Content({
       tree?.events.emit('click', null);
     },
   });
-  const items = (
-    <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
-      {children}
-    </FloatingList>
-  );
-
   return (
     <FloatingPortal>
       <FloatingFocusManager
@@ -645,116 +625,25 @@ function Content({
         modal={false}
         initialFocus={focusEnd ? itemRef : -1}
       >
-        {appearance !== 'glass' ? (
-          <FloatingContainer
-            elementRef={setFloating}
-            radius={MENU_SURFACE_RADIUS}
-            tone={appearance === 'inverted' ? 'inverted' : 'light'}
-            data-context-menu-content
-            data-context-menu-portal=''
-            className={cn(
-              'z-50 flex min-w-40 flex-col gap-0.5 outline-none',
-              surfacePaddingClass(appearance),
-              className,
-            )}
-            style={floatingStyles}
-            {...floatingProps}
-          >
-            {items}
-          </FloatingContainer>
-        ) : (
-          <div
-            ref={setFloating}
-            data-context-menu-content
-            data-context-menu-portal=''
-            className={cn(
-              'z-50 min-w-[160px] py-1 rounded-lg outline-none',
-              className,
-            )}
-            style={{ ...floatingStyles, ...MENU_SURFACE_STYLE }}
-            {...floatingProps}
-          >
-            {items}
-          </div>
-        )}
+        <div
+          ref={setFloating}
+          data-context-menu-content
+          data-context-menu-portal=''
+          className={MENU_LAYER_CLASS_NAME}
+          style={floatingStyles}
+          {...floatingProps}
+        >
+          <MenuCard className={cn(MENU_MIN_WIDTH_CLASS_NAME, className)}>
+            <FloatingList
+              elementsRef={level.elementsRef}
+              labelsRef={level.labelsRef}
+            >
+              {children}
+            </FloatingList>
+          </MenuCard>
+        </div>
       </FloatingFocusManager>
     </FloatingPortal>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Menu row: the treatment every row in a menu wears, whether it selects
-// something (`Item`) or opens a submenu (`SubTrigger`). The two differ in what
-// they DO; a reader scanning the menu cannot tell them apart, so the look, the
-// list registration and the disabled state are stated once here.
-// ---------------------------------------------------------------------------
-
-const MENU_ROW_BASE = cn(
-  'flex w-full items-center px-3 py-1.5 text-label text-left outline-none',
-  MENU_ROW_RADIUS_CLASS_NAME,
-);
-const MENU_ROW_DISABLED = 'text-foreground-muted cursor-default';
-const MENU_ROW_ENABLED =
-  'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
-const MENU_ROW_DESTRUCTIVE =
-  'text-red-400 hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
-/** Lit because list navigation is on it, or, for a trigger, because the
- *  submenu it owns is open. A disabled row is never lit. */
-const MENU_ROW_HIGHLIGHTED = 'bg-foreground/8';
-
-/** The inverted card's padding is the zoom menu's; the light card keeps its own. */
-function surfacePaddingClass(appearance: MenuAppearance): string {
-  return appearance === 'inverted' ? 'p-1.5' : MENU_SURFACE_PADDING_CLASS_NAME;
-}
-
-/** Rows on the inverted card: the same row a floating `Select` option wears. */
-const INVERTED_ROW_BASE = cn(
-  'flex w-full min-h-8 items-center gap-2 px-2.5 py-1.5 text-left text-section-label font-medium text-app-inverted-foreground outline-none transition-colors cursor-default',
-  MENU_ROW_RADIUS_CLASS_NAME,
-);
-const INVERTED_ROW_ENABLED =
-  'hover:bg-app-inverted-foreground/10 focus-visible:bg-app-inverted-foreground/10';
-const INVERTED_ROW_DISABLED = 'opacity-40';
-const INVERTED_ROW_HIGHLIGHTED = 'bg-app-inverted-foreground/10';
-
-function menuRowClass(options: {
-  disabled?: boolean;
-  destructive?: boolean;
-  highlighted: boolean;
-  appearance: MenuAppearance;
-}): string {
-  if (options.appearance === 'inverted') {
-    return cn(
-      INVERTED_ROW_BASE,
-      options.disabled ? INVERTED_ROW_DISABLED : INVERTED_ROW_ENABLED,
-      options.destructive && !options.disabled && 'text-red-400',
-      !options.disabled && options.highlighted && INVERTED_ROW_HIGHLIGHTED,
-    );
-  }
-  if (options.appearance === 'toolbar') {
-    return cn(
-      menuItemClassName(
-        options.disabled ? 'disabled' : 'interactive',
-        undefined,
-        {
-          density: 'comfortable',
-          selectionSurface: 'toolbar',
-        },
-      ),
-      !options.disabled &&
-        options.highlighted &&
-        'bg-app-control-hover text-foreground',
-      options.destructive && !options.disabled && 'text-red-400',
-    );
-  }
-  return cn(
-    MENU_ROW_BASE,
-    options.disabled
-      ? MENU_ROW_DISABLED
-      : options.destructive
-        ? MENU_ROW_DESTRUCTIVE
-        : MENU_ROW_ENABLED,
-    !options.disabled && options.highlighted && MENU_ROW_HIGHLIGHTED,
   );
 }
 
@@ -819,22 +708,18 @@ function Item({
 }: ItemProps): JSX.Element {
   const level = useMenuLevel();
   const tree = useFloatingTree();
-  const appearance = use(MenuAppearanceCtx);
   // An Item belongs to the level it renders in.
   const { ref, isActive } = useMenuRow(level, children, disabled);
 
   return (
-    <button
-      type='button'
+    <MenuRow
       ref={ref}
       role='menuitem'
       {...disabledRowProps(disabled)}
-      className={menuRowClass({
-        disabled,
-        destructive,
-        highlighted: isActive,
-        appearance,
-      })}
+      destructive={destructive}
+      highlighted={isActive}
+      icon={icon}
+      trailing={shortcut}
       tabIndex={isActive ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {
@@ -846,30 +731,8 @@ function Item({
         },
       })}
     >
-      {icon && (
-        <span
-          aria-hidden='true'
-          className='flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-full'
-        >
-          {icon}
-        </span>
-      )}
       {children}
-      {shortcut !== undefined && (
-        <span
-          className={
-            appearance === 'toolbar'
-              ? 'ml-auto'
-              : appearance === 'inverted'
-                ? 'ml-auto pl-6 text-app-inverted-foreground/50'
-                : 'ml-auto pl-6 text-foreground-muted'
-          }
-          aria-hidden
-        >
-          {shortcut}
-        </span>
-      )}
-    </button>
+    </MenuRow>
   );
 }
 
@@ -878,7 +741,7 @@ function Item({
 // ---------------------------------------------------------------------------
 
 function Separator(): JSX.Element {
-  return <div className='my-1 h-px bg-foreground/8' role='separator' />;
+  return <div className={MENU_SEPARATOR_CLASS_NAME} role='separator' />;
 }
 
 // ---------------------------------------------------------------------------
@@ -902,7 +765,6 @@ function SubTrigger({
   disabled?: boolean;
 }): JSX.Element {
   const level = useMenuLevel(); // this Sub's own level (the submenu it opens)
-  const appearance = use(MenuAppearanceCtx);
   const parentLevel = useParentLevel(); // the menu this trigger is an item of
   // A SubTrigger renders inside the level it OPENS but belongs to the one
   // around it, so the parent is what decides whether navigation is on this row.
@@ -931,35 +793,25 @@ function SubTrigger({
     : referenceProps;
 
   return (
-    <button
-      type='button'
+    <MenuRow
       ref={ref}
       role='menuitem'
       aria-haspopup='menu'
       aria-expanded={disabled ? undefined : level.open}
       {...disabledRowProps(disabled)}
       tabIndex={isActive ? 0 : -1}
-      // A trigger also stays lit while the submenu it owns is open, and reserves
-      // the trailing edge for its chevron.
-      className={cn(
-        menuRowClass({
-          disabled,
-          highlighted: isActive || level.open,
-          appearance,
-        }),
-        'justify-between',
-      )}
+      // A trigger also stays lit while the submenu it owns is open.
+      highlighted={isActive || level.open}
+      trailing={<ChevronRight size={14} strokeWidth={1.5} />}
       {...mergedProps}
     >
       <span>{children}</span>
-      <ChevronRight size={12} className='ml-2 opacity-60' aria-hidden />
-    </button>
+    </MenuRow>
   );
 }
 
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   const level = useMenuLevel();
-  const appearance = use(MenuAppearanceCtx);
   const { itemRef, setFloating } = useAvailableItemFocus(level, 'first');
 
   if (!level.open) return null;
@@ -971,48 +823,23 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
         modal={false}
         initialFocus={itemRef}
       >
-        {appearance !== 'glass' ? (
-          <FloatingContainer
-            elementRef={setFloating}
-            radius={MENU_SURFACE_RADIUS}
-            tone={appearance === 'inverted' ? 'inverted' : 'light'}
-            role='menu'
-            data-context-menu-portal=''
-            className={cn(
-              'z-50 flex min-w-[200px] flex-col gap-0.5 outline-none',
-              surfacePaddingClass(appearance),
-            )}
-            style={level.floatingStyles}
-            {...level.getFloatingProps()}
-          >
+        <div
+          ref={setFloating}
+          role='menu'
+          data-context-menu-portal=''
+          className={MENU_LAYER_CLASS_NAME}
+          style={level.floatingStyles}
+          {...level.getFloatingProps()}
+        >
+          <MenuCard className={MENU_MIN_WIDTH_CLASS_NAME}>
             <FloatingList
               elementsRef={level.elementsRef}
               labelsRef={level.labelsRef}
             >
               {children}
             </FloatingList>
-          </FloatingContainer>
-        ) : (
-          <div
-            ref={setFloating}
-            role='menu'
-            data-context-menu-portal=''
-            className='z-50 py-1 rounded-lg outline-none'
-            style={{
-              ...level.floatingStyles,
-              minWidth: SUBMENU_MIN_WIDTH,
-              ...MENU_SURFACE_STYLE,
-            }}
-            {...level.getFloatingProps()}
-          >
-            <FloatingList
-              elementsRef={level.elementsRef}
-              labelsRef={level.labelsRef}
-            >
-              {children}
-            </FloatingList>
-          </div>
-        )}
+          </MenuCard>
+        </div>
       </FloatingFocusManager>
     </FloatingPortal>
   );

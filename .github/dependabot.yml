@@ -16,9 +16,23 @@
 # island is renamed with its major, and a format library needs a compatibility
 # plan for shipped clients. Their security alerts still show under Security.
 version: 2
+
+# The repository is public, so Dependabot's own token cannot read the private
+# crystal-server submodule. Without it, .pnpmfile.mjs freezes the lockfile and
+# every npm update fails. The secret is a fine-grained token that can only read
+# crystal-server.
+registries:
+  crystal-server:
+    type: git
+    url: https://github.com
+    username: x-access-token
+    password: ${{secrets.CRYSTAL_SERVER_READ_TOKEN}}
+
 updates:
   - package-ecosystem: npm
     directory: /
+    registries:
+      - crystal-server
     schedule:
       interval: daily
     cooldown:

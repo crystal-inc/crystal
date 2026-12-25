@@ -616,6 +616,141 @@ describe('agent session service', () => {
     }
   });
 
+  it('queues a message on a server that holds queued messages, without waiting for the live turn', async () => {
+    const { agent, service } = setup();
+    agent.listSessions.mockImplementation(async () => ({
+      sessions: [{ ...summary, model: { ...summary.model, canQueue: true } }],
+    }));
+    agent.events.mockImplementation(
+      async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          yield {
+            seq: 1,
+            turnId: 't1',
+            sessionPath: [],
+            createdAt: '2026-10-01T10:00:00Z',
+            payload: {
+              kind: 'turn.queued',
+              ordinal: 1,
+              text: 'Original',
+              attachmentIds: [],
+            },
+          } satisfies AgentSessionEvent;
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })(),
+    );
+    const stop = service.timelines.subscribe('s1', () => {});
+    try {
+      await vi.waitFor(() =>
+        expect(service.timelines.getSnapshot('s1').timeline.lastSeq).toBe(1),
+      );
+      agent.sendMessage.mockImplementationOnce(async () => ({ turnId: 't2' }));
+      const other = { ...crystal, id: 'crystal:other' };
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Over to you',
+        model: other,
+        delivery: 'queue',
+        editorContext,
+      });
+      expect(agent.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          text: 'Over to you',
+          delivery: 'queue',
+          model: { kind: 'crystal', modelId: other.id },
+        }),
+      );
+      expect(service.timelines.getSnapshot('s1').pending).toEqual([
+        expect.objectContaining({ turnId: 't2' }),
+      ]);
+    } finally {
+      stop();
+      service.dispose();
+    }
+  });
+
+  it('holds a queued message itself on a server that cannot, until the live turn ends', async () => {
+    const { agent, service } = setup();
+    let publish!: (events: AgentSessionEvent[]) => void;
+    const later = new Promise<AgentSessionEvent[]>((resolve) => {
+      publish = resolve;
+    });
+    const event = (
+      seq: number,
+      payload: AgentSessionEvent['payload'],
+    ): AgentSessionEvent => ({
+      seq,
+      turnId: 't1',
+      sessionPath: [],
+      createdAt: '2026-10-01T10:00:00Z',
+      payload,
+    });
+    agent.events.mockImplementation(
+      async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          yield event(1, {
+            kind: 'turn.queued',
+            ordinal: 1,
+            text: 'Original',
+            attachmentIds: [],
+          });
+          yield event(2, { kind: 'turn.started', ordinal: 1 });
+          yield* await later;
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })(),
+    );
+    const stop = service.timelines.subscribe('s1', () => {});
+    try {
+      await vi.waitFor(() =>
+        expect(service.timelines.getSnapshot('s1').timeline.lastSeq).toBe(2),
+      );
+      agent.sendMessage.mockImplementationOnce(async () => ({ turnId: 't2' }));
+      const other = { ...crystal, id: 'crystal:other' };
+      let sent = false;
+      const sending = service
+        .sendMessage({
+          documentId: 'd1',
+          sessionId: 's1',
+          text: 'Over to you',
+          model: other,
+          delivery: 'queue',
+          editorContext,
+        })
+        .then(() => (sent = true));
+      await vi.waitFor(() =>
+        expect(service.getOutgoing?.('s1')).toMatchObject({
+          text: 'Over to you',
+          startsTurn: true,
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(agent.sendMessage).not.toHaveBeenCalled();
+      expect(sent).toBe(false);
+
+      publish([event(3, { kind: 'turn.completed' })]);
+      await sending;
+      expect(agent.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          sessionId: 's1',
+          text: 'Over to you',
+          model: { kind: 'crystal', modelId: other.id },
+        }),
+      );
+      // An older server refuses the field: the held message starts a turn plainly.
+      expect(agent.sendMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ delivery: 'queue' }),
+      );
+    } finally {
+      stop();
+      service.dispose();
+    }
+  });
+
   it('keeps a same-turn steering response from replacing pending text or active canvas targets', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
     setCurrentDoc(doc);
@@ -665,6 +800,65 @@ describe('agent session service', () => {
       });
     } finally {
       canvas.release();
+      service.dispose();
+      setCurrentDoc(null);
+      await doc.destroy();
+    }
+  });
+
+  it('honours Send now pressed before the server answered a steering message', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    setCurrentDoc(doc);
+    const { agent, service } = setup();
+    const sendNow = vi.fn(async () => ({ result: 'requested' as const }));
+    Object.assign(agent, { sendNow });
+    agent.events.mockImplementation(
+      async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+          yield* [];
+        })(),
+    );
+    try {
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Original',
+        editorContext,
+      });
+      let answer!: (value: { turnId: string }) => void;
+      agent.sendMessage.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+      const steering = service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Make it blue',
+        editorContext,
+      });
+      await vi.waitFor(() =>
+        expect(agent.sendMessage).toHaveBeenCalledTimes(2),
+      );
+      // The second Enter arrives while the message is on its way.
+      await service.sendNow!({ sessionId: 's1' });
+      expect(service.getOutgoing?.('s1')?.sendNow).toBe(true);
+      expect(sendNow).not.toHaveBeenCalled();
+      answer({ turnId: 't1' });
+      await steering;
+      expect(sendNow).toHaveBeenCalledExactlyOnceWith({ turnId: 't1' });
+      // Answered: the queue head is named directly.
+      await service.sendNow!({
+        sessionId: 's1',
+        turnId: 't1',
+        messageId: 'm1',
+      });
+      expect(sendNow).toHaveBeenLastCalledWith({
+        turnId: 't1',
+        messageId: 'm1',
+      });
+    } finally {
       service.dispose();
       setCurrentDoc(null);
       await doc.destroy();

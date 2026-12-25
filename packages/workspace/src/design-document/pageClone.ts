@@ -23,10 +23,14 @@ import {
 } from '@repo/engine/scene';
 import {
   PAGE_CANVAS_BACKGROUND,
+  PAGE_DARK_CANVAS_COLOR,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
   PAGE_ROLE,
 } from './pageKeys';
-import { parsePageCanvasBackground } from './pageCanvasBackground';
+import {
+  parsePageCanvasBackground,
+  parsePageCanvasColor,
+} from './pageCanvasBackground';
 import { parsePageRole } from './pageRole';
 import { remapPageCopyReference } from './pageCopyReferences';
 
@@ -101,6 +105,8 @@ export function beginPageClone(
     source.get(PAGE_CANVAS_BACKGROUND),
   );
   if (background) yPage.set(PAGE_CANVAS_BACKGROUND, { ...background });
+  const darkColor = parsePageCanvasColor(source.get(PAGE_DARK_CANVAS_COLOR));
+  if (darkColor !== null) yPage.set(PAGE_DARK_CANVAS_COLOR, darkColor);
   const role = parsePageRole(source.get(PAGE_ROLE));
   if (role) yPage.set(PAGE_ROLE, role);
   if (idMap.size === 0) yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);

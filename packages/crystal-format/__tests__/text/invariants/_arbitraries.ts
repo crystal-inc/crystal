@@ -106,6 +106,7 @@ const safeNameArb = fc.stringMatching(/^[A-Za-z][A-Za-z0-9 _-]{0,11}$/);
  */
 type NodeKind =
   | 'frame'
+  | 'group'
   | 'section'
   | 'rect'
   | 'ellipse'
@@ -119,6 +120,7 @@ type NodeKind =
 
 const KIND_TYPE: Readonly<Record<NodeKind, NodeType>> = {
   frame: 'frame',
+  group: 'group',
   section: 'section',
   rect: 'rect',
   ellipse: 'ellipse',
@@ -144,9 +146,9 @@ const LEAF_KINDS: readonly NodeKind[] = [
   'componentSet',
 ];
 
-/** A node that may hold children in a generated document: a plain frame or a section. */
+/** A node that may hold children in a generated document: a plain frame, a group or a section. */
 function isContainer(node: CrystalNode): boolean {
-  if (node.type === 'section') return true;
+  if (node.type === 'section' || node.type === 'group') return true;
   return (
     node.type === 'frame' &&
     node.attrs.of === undefined &&
@@ -229,6 +231,17 @@ const layoutChildArb = fc.record({
   absolute: fc.boolean(),
   minW: fc.option(fc.integer({ min: 0, max: 200 }), { nil: undefined }),
   wrapBasis: fc.option(fc.integer({ min: 0, max: 400 }), { nil: undefined }),
+});
+const constraintArb = fc.constantFrom(
+  'min' as const,
+  'max' as const,
+  'center' as const,
+  'stretch' as const,
+  'scale' as const,
+);
+const constraintsArb = fc.record({
+  horizontal: constraintArb,
+  vertical: constraintArb,
 });
 const flexLayoutArb = fc.record({
   direction: fc.constantFrom('horizontal', 'vertical') as fc.Arbitrary<
@@ -508,6 +521,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
         { nil: undefined },
       ),
       layoutChild: fc.option(layoutChildArb, { nil: undefined }),
+      constraints: fc.option(constraintsArb, { nil: undefined }),
       flexLayout: fc.option(flexLayoutArb, { nil: undefined }),
       fit: fc.constantFrom('fill', 'contain', 'cover') as fc.Arbitrary<
         'fill' | 'contain' | 'cover'
@@ -535,6 +549,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
         effects,
         radius,
         layoutChild,
+        constraints,
         flexLayout,
         fit,
         subPaths,
@@ -586,6 +601,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
               : { wrapBasis: layoutChild.wrapBasis }),
           };
         }
+        if (constraints !== undefined) extra.constraints = constraints;
         if (kind === 'frame' && flexLayout !== undefined) {
           extra.children = {
             ...createNode('frame').components.children,

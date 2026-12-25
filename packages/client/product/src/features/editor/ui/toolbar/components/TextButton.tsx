@@ -38,7 +38,7 @@ export function ToolbarTextButton({
       aria-label={label}
       onClick={onClick}
       className={cn(
-        'flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-label font-medium transition-colors focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:outline-none [&_svg]:shrink-0',
+        'flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-label font-medium transition-colors focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:outline-none [&_svg]:shrink-0',
         tone === 'primary'
           ? 'bg-[var(--prototype,var(--accent))] text-[var(--prototype-foreground,var(--white))] hover:brightness-110'
           : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',

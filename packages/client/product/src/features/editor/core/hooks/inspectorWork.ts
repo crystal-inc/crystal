@@ -1,8 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 
-// Color and behavior aggregation can both run on one selection. Leave most
-// of the main-thread frame budget to canvas input, layout and presentation.
+// Leave most of the main-thread frame budget to canvas input, layout and presentation.
 const INSPECTOR_SLICE_MS = 2;
 
 type Snapshot<T> = { readonly request: unknown } & (

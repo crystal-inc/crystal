@@ -157,7 +157,10 @@ describe('extractPageLayers image fallback', () => {
       return evaluate(fn, arg);
     };
     const out = await extractPageLayers(host, {
-      limits: { ...DEFAULT_CAPTURE_LIMITS, maxTotalAssetBytes: CROP.length },
+      limits: {
+        ...DEFAULT_CAPTURE_LIMITS,
+        maxTotalAssetCharacters: CROP.length,
+      },
     });
     expect(out.layerTree.assets).toHaveLength(1);
     expect(reads).toBe(4);
@@ -165,6 +168,38 @@ describe('extractPageLayers image fallback', () => {
     releases.forEach((release) => release());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(evaluations).toBe(finishedEvaluations);
+  });
+
+  it('keeps one image body for different URLs within the separate image budget', async () => {
+    const layers = ['a', 'b', 'c'].map((name) => ({
+      ...imageLayer,
+      src: `https://cdn.example/${name}.png`,
+    }));
+    const { host } = fakeHost({
+      crop: null,
+      layers,
+      readLoadedAsset: async (url) =>
+        url.endsWith('/c.png') ? CROP.replace('AAAAE', 'AAAAD') : CROP,
+    });
+    const out = await extractPageLayers(host, {
+      limits: {
+        ...DEFAULT_CAPTURE_LIMITS,
+        maxSingleResourceBytes: 1,
+        maxImageAssetCharacters: CROP.length + 1,
+      },
+    });
+    expect(out.layerTree.assets).toHaveLength(1);
+    expect(out.missingImages).toBe(1);
+    expect(out.warnings).toContainEqual(
+      expect.objectContaining({ code: 'CAPTURE_LIMIT_EXCEEDED' }),
+    );
+    const root = out.layerTree.root;
+    expect(
+      root.kind === 'frame' &&
+        root.children
+          .slice(0, 2)
+          .map((child) => (child.kind === 'image' ? child.assetId : null)),
+    ).toEqual(['asset:0', 'asset:0']);
   });
 
   it('leaves an image no fetch could load without pixels, and never crops it', async () => {

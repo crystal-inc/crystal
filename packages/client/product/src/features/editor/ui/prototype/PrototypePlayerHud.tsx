@@ -59,7 +59,6 @@ export function PrototypePlayerHud({
           <Select
             aria-label='Flow'
             appearance='plain'
-            menuSurface='toolbar'
             className='max-w-[200px]'
             value={flow.frameId}
             options={flows.map((option) => ({

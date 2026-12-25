@@ -605,6 +605,7 @@ it('renames with F2 from the actual SidebarHomeView Main owner', async () => {
   const user = userEvent.setup();
   render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
   await screen.findByText('Ready sidebar-f2');
+  await user.click(screen.getByRole('button', { name: 'Layers' }));
   const mainTree = screen.getByRole('tree', { name: 'Main layers' });
   await user.click(
     within(mainTree).getByRole('treeitem', { name: 'Main rename' }),

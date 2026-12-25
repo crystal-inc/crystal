@@ -10,6 +10,7 @@ import type {
   AgentSessionEventPayload as PersistedAgentSessionEventPayload,
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
+  UserMcpToolRef,
 } from '@repo/api-contracts';
 import type { AgentToolCardStatus } from '@/features/ai-agent/domain/aiNotices';
 import { projectAgentActivity, type AgentActivityTrace } from './agentActivity';
@@ -60,6 +61,9 @@ export interface AgentToolItem {
   readonly subject: string | null;
   readonly count: number;
   readonly status: AgentToolCardStatus;
+  readonly failureCode: string | null;
+  readonly mcp?: UserMcpToolRef;
+  readonly detail?: string;
   readonly activitySeq?: number;
   readonly changedIds: readonly string[];
   readonly lint: Readonly<{ errorCount: number; warningCount: number }> | null;
@@ -115,6 +119,7 @@ export interface AgentTimelineTurn {
   readonly phase: AgentTurnPhase;
   readonly recovering?: boolean;
   readonly startedAtMs: number | null;
+  readonly latestAttemptSeq?: number;
   readonly pausedAtMs?: number | null;
   readonly pausedDurationMs?: number;
   readonly endedAtMs: number | null;
@@ -211,6 +216,7 @@ function newTool(toolCallId: string, name: string): AgentToolItem {
     subject: null,
     count: 0,
     status: 'running',
+    failureCode: null,
     changedIds: [],
     lint: null,
     lookAssetRefs: [],
@@ -410,6 +416,7 @@ function applyItem(
           subject: payload.subject,
           count: payload.count,
           activitySeq: tool.activitySeq ?? seq,
+          ...(payload.mcp ? { mcp: payload.mcp } : {}),
         }),
       );
     case 'tool.completed':
@@ -420,6 +427,9 @@ function applyItem(
         (tool) => ({
           ...tool,
           status: 'completed',
+          name: payload.name,
+          failureCode: null,
+          ...(payload.detail ? { detail: payload.detail } : {}),
           subject: payload.subject,
           count: payload.count,
           changedIds: payload.changedIds,
@@ -435,7 +445,12 @@ function applyItem(
         items,
         payload.toolCallId,
         () => newTool(payload.toolCallId, payload.name),
-        (tool) => ({ ...tool, status: 'failed' }),
+        (tool) => ({
+          ...tool,
+          status: 'failed',
+          failureCode: payload.code,
+          ...(payload.detail ? { detail: payload.detail } : {}),
+        }),
       );
     case 'artifact.available':
       if (payload.artifact.kind === 'ui') {
@@ -656,7 +671,10 @@ function applyToTurn(
         ordinal: payload.ordinal,
         phase: isTerminalPhase(turn.phase) ? turn.phase : 'running',
         startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
+        latestAttemptSeq: seq,
       };
+    case 'turn.retry':
+      return { ...turn, latestAttemptSeq: seq };
     case 'turn.paused':
       return isTerminalPhase(turn.phase) || turn.phase === 'paused'
         ? turn

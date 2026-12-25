@@ -15,7 +15,9 @@
 //! rules of its kind: the production app at once, development apps after a window of disuse
 //! (see `cleanup`).
 mod catalog;
+pub use catalog::{architecture, major};
 mod cleanup;
+pub use cleanup::installed_majors;
 mod install;
 
 use crate::local_ai::downloads::{

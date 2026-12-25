@@ -11,39 +11,36 @@ export interface WorkSurfacePanes {
   readonly main: PaneRect;
 }
 
-/**
- * Where the canvas sits in the work area: ALWAYS as a pane nested in it.
- *
- * The work area is the page's container; the canvas is never drawn edge to
- * edge in it but in a rounded pane `inset` from its edges. Every consumer
- * (the canvas, the tray around it, its shadow, the camera's visible rect and
- * the chrome floating over it) reads this one answer, so no state has a
- * geometry of its own.
- *
- * `inset` is a parameter rather than a constant read from the shell so this
- * stays a statement about panes; the shell decides how wide a margin is.
- */
-export function workSurfacePanes(
-  workWidth: number,
-  workHeight: number,
-  inset: number,
-): WorkSurfacePanes {
-  return {
-    main: {
-      left: inset,
-      top: inset,
-      width: Math.max(0, workWidth - inset * 2),
-      height: Math.max(0, workHeight - inset * 2),
-    },
-  };
-}
-
 /** A box's distances from each edge of the work area. */
 export interface PaneInsets {
   readonly top: number;
   readonly right: number;
   readonly bottom: number;
   readonly left: number;
+}
+
+/**
+ * Where the canvas sits in the work area: what the page's container leaves it
+ * once its own rows (the page header) have taken theirs. Every consumer (the
+ * canvas, the camera's visible rect and the chrome floating over it) reads
+ * this one answer, so no state has a geometry of its own.
+ *
+ * `insets` is a parameter rather than a constant read from the shell so this
+ * stays a statement about panes; the shell decides what surrounds one.
+ */
+export function workSurfacePanes(
+  workWidth: number,
+  workHeight: number,
+  insets: PaneInsets,
+): WorkSurfacePanes {
+  return {
+    main: {
+      left: insets.left,
+      top: insets.top,
+      width: Math.max(0, workWidth - insets.left - insets.right),
+      height: Math.max(0, workHeight - insets.top - insets.bottom),
+    },
+  };
 }
 
 /**

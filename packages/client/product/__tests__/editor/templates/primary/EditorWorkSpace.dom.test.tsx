@@ -14,6 +14,7 @@ import {
   setPendingEditorPrompt,
   takePendingEditorPrompt,
 } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
+import { useEditorChromeStore } from '@/features/editor/core/stores/editorChrome';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { renderWithProductData } from '../../../_test-utils';
@@ -37,6 +38,9 @@ const pageView = vi.hoisted(() => ({
     pages: [{ id: 'page-1', name: 'Page 1', emptyCanvasIntroPending: false }],
     activePageId: 'page-1',
   },
+}));
+const pageInspector = vi.hoisted(() => ({
+  current: 'selection' as 'selection' | 'default',
 }));
 const sceneHasRootNodes = vi.hoisted(() => ({ current: false }));
 const navigation = vi.hoisted(() => ({
@@ -67,13 +71,12 @@ vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
-  useInspectorContent: () => 'selection',
+  useInspectorContent: () => pageInspector.current,
   usePages: () => pageView.current,
   // The canvas shows the reader's default background in these tests.
   usePageCanvasBackground: () => ({
     background: { pattern: 'plain', color: '#ffffff' },
-    own: false,
-    setBackground: vi.fn(),
+    setColor: vi.fn(),
   }),
   useSceneHasRootNodes: () => sceneHasRootNodes.current,
   useSelectedIds: () => [],
@@ -81,6 +84,10 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneGraph: () => null,
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
+}));
+// The header names what is selected; these tests open no real document.
+vi.mock('@/features/editor/core/hooks/useSelectionName', () => ({
+  useSelectionName: () => null,
 }));
 vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/navigation/RouterProvider')>()),
@@ -100,6 +107,9 @@ vi.mock('@/features/editor/ui/editor', async () => {
     },
   };
 });
+vi.mock('@/features/editor/ui/values/color/CanvasColorControl', () => ({
+  CanvasColorControl: () => null,
+}));
 vi.mock('@/features/editor/ui/empty-canvas/EmptyCanvasIntro', () => ({
   EmptyCanvasIntro: () => <div role='img' aria-label='Empty page mark' />,
 }));
@@ -123,27 +133,10 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
 }));
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
-  TokensTitlebarActions: () => null,
+  TokensPanelActions: () => null,
 }));
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
-  PrimaryToolbar: ({
-    forceAiOpen,
-    onSubmitAiPrompt,
-  }: {
-    forceAiOpen: boolean;
-    onSubmitAiPrompt(content: string): boolean;
-  }) => (
-    <>
-      {forceAiOpen && <input aria-label='Toolbar AI prompt' />}
-      <button
-        type='button'
-        style={{ pointerEvents: 'auto' }}
-        onClick={() => onSubmitAiPrompt('Build a pricing page')}
-      >
-        Send canvas prompt
-      </button>
-    </>
-  ),
+  PrimaryToolbar: () => <div>Editor toolbar</div>,
 }));
 vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
   PrimaryPropertiesPanel: () => <div>Inspector content</div>,
@@ -154,10 +147,6 @@ vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
 vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
   TopBarResources: () => null,
 }));
-vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
-  TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
-}));
-
 function TestEditor() {
   return (
     <EditorTabsProvider ownerId='test'>
@@ -188,6 +177,12 @@ afterEach(() => {
     activePageId: 'page-1',
   };
   sceneHasRootNodes.current = false;
+  pageInspector.current = 'selection';
+  useEditorChromeStore.getState().update({
+    sidebarOpen: true,
+    headerOpen: true,
+    canvasOptionsOpen: false,
+  });
 });
 
 describe('editor work space', () => {
@@ -207,106 +202,40 @@ describe('editor work space', () => {
     expect(mark()).toBeTruthy();
   });
 
-  it('dismisses the empty page prompt when opening Agents, only for that page', async () => {
-    pageView.current.pages[0]!.emptyCanvasIntroPending = true;
-    const { user, rerender } = await renderEditor();
-    const prompt = () =>
-      screen.queryByRole('textbox', { name: 'Toolbar AI prompt' });
-    const agents = screen.getByRole('button', { name: 'Agents' });
-    expect(prompt()).toBeTruthy();
-
-    await user.click(agents);
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
-    expect(prompt()).toBeNull();
-    await user.click(agents);
-    expect(prompt()).toBeNull();
-
-    pageView.current.pages.push({
-      id: 'page-2',
-      name: 'Page 2',
-      emptyCanvasIntroPending: true,
-    });
-    pageView.current.activePageId = 'page-2';
-    rerender(<TestEditor />);
-    expect(prompt()).toBeTruthy();
-    pageView.current.activePageId = 'page-1';
-    rerender(<TestEditor />);
-    expect(prompt()).toBeNull();
-  });
-
-  it('hands off the dashboard prompt without auto-opening the toolbar prompt on its page', async () => {
-    pageView.current.pages[0]!.emptyCanvasIntroPending = true;
+  it('starts the chat a dashboard prompt asked for', async () => {
     const fake = createFakeAgentSessionService();
-    const { rerender } = await renderEditor(fake, (doc) => {
+    await renderEditor(fake, (doc) => {
       setPendingEditorPrompt(doc.id, 'Build a landing page');
     });
-    const toolbarPrompt = () =>
-      screen.queryByRole('textbox', { name: 'Toolbar AI prompt' });
-    expect(toolbarPrompt()).toBeNull();
-
     await waitFor(() =>
       expect(fake.service.sendMessage).toHaveBeenCalledWith(
         expect.objectContaining({ text: 'Build a landing page' }),
       ),
     );
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
-    expect(toolbarPrompt()).toBeNull();
-
-    pageView.current.pages.push({
-      id: 'page-2',
-      name: 'Page 2',
-      emptyCanvasIntroPending: true,
-    });
-    pageView.current.activePageId = 'page-2';
-    rerender(<TestEditor />);
-    expect(toolbarPrompt()).toBeTruthy();
-
-    pageView.current.activePageId = 'page-1';
-    rerender(<TestEditor />);
-    expect(toolbarPrompt()).toBeNull();
   });
 
-  it('opens the Agents list outside the canvas and supports toggle, focus return and lifetime reset', async () => {
+  it('opens the chat beside the canvas from the sidebar and closes it again', async () => {
     const { user } = await renderEditor();
-    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
+    const start = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'New chat',
+    });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    const chat = () => screen.queryByRole('region', { name: 'Chat' });
+    await user.click(start);
+    // The chat shares the canvas's container.
     expect(
-      screen.queryByRole('group', { name: 'Workspace actions' }) &&
-        within(
-          screen.getByRole('group', { name: 'Workspace actions' }),
-        ).queryByRole('button', { name: 'New chat' }),
-    ).toBeFalsy();
-    const agents = within(titlebar).getByRole('button', { name: 'Agents' });
-    expect(agents.getAttribute('aria-pressed')).toBe('false');
-    await user.click(agents);
-    expect(agents.getAttribute('aria-pressed')).toBe('true');
-    const list = screen.getByRole('navigation', { name: 'Chats' });
-    const canvasFrame = document.querySelector<HTMLElement>(
-      '[data-work-surface-frame]',
-    );
-    // The list sits outside the canvas's container, after it.
-    expect(canvasFrame?.contains(list)).toBe(false);
-    expect(
-      canvasFrame!.compareDocumentPosition(list) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    await user.click(agents);
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+      document.querySelector('[data-work-surface-frame]')?.contains(chat()),
+    ).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
+    expect(chat()).toBeNull();
 
-    await user.click(agents);
-    await user.click(screen.getByRole('button', { name: 'Hide chats' }));
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    expect(document.activeElement).toBe(agents);
-    expect(screen.queryByRole('button', { name: 'Show chats' })).toBeNull();
-
-    await user.click(agents);
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
+    await user.click(start);
     await act(async () => resetE2EEditorTransientState());
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(chat()).toBeNull();
   });
 
-  it('replaces the Agents list with the picked chat and previews history until the pointer leaves', async () => {
+  it('opens a chat picked in the sidebar, outside the canvas and still there beside it', async () => {
     const fake = createFakeAgentSessionService();
     fake.setSessions([
       {
@@ -319,122 +248,71 @@ describe('editor work space', () => {
       },
     ]);
     const { user } = await renderEditor(fake);
-    await user.click(screen.getByRole('button', { name: 'Agents' }));
-    const list = screen.getByRole('navigation', { name: 'Chats' });
-    const row = await within(list).findByRole('button', {
+    const sidebar = screen.getByRole('navigation', { name: 'Projects' });
+    expect(
+      document.querySelector('[data-work-surface-frame]')?.contains(sidebar),
+    ).toBe(false);
+    const row = await within(sidebar).findByRole('button', {
       name: /Account: Emails Review checkout/,
     });
     await user.click(row);
     const chat = screen.getByRole('region', { name: 'Chat' });
-    // Only the chat shares the canvas frame.
-    const canvasFrame = document.querySelector('[data-work-surface-frame]');
-    expect(canvasFrame?.contains(chat)).toBe(true);
     expect(
       within(chat).getByRole('log', { name: 'Agent conversation' }),
     ).toBeTruthy();
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(row.getAttribute('aria-current')).toBe('page');
 
-    const toggleHistory = screen.getByRole('button', { name: 'Show chats' });
-    const composer = within(chat).getByRole('textbox', { name: 'Ask AI' });
-    expect(chat.contains(toggleHistory)).toBe(false);
-    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
-    expect(toggleHistory.getAttribute('aria-controls')).toBe(list.id);
+    await user.click(within(sidebar).getByRole('button', { name: 'New chat' }));
+    // Its tab over the chat says which one is open.
+    const openChat = () =>
+      within(screen.getByRole('tablist', { name: 'Open chats' }))
+        .getAllByRole('tab')
+        .find((tab) => tab.ariaSelected === 'true')?.ariaLabel;
+    expect(openChat()).toBe('New chat');
+    expect(row.getAttribute('aria-current')).toBeNull();
 
-    await user.hover(toggleHistory);
-    expect(toggleHistory.getAttribute('aria-expanded')).toBe('true');
-    expect(canvasFrame?.contains(chat)).toBe(true);
-    const preview = screen.getByRole('navigation', { name: 'Chats' });
-    expect(canvasFrame?.contains(preview)).toBe(false);
-    const current = within(preview).getByRole('button', {
-      name: /Account: Emails Review checkout/,
-    });
-    expect(current.getAttribute('aria-current')).toBe('page');
-    await user.unhover(toggleHistory);
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
-    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
-    expect(within(chat).getByRole('textbox', { name: 'Ask AI' })).toBe(
-      composer,
-    );
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Projects' })).toBe(sidebar);
+  });
 
-    await user.hover(toggleHistory);
-    fireEvent.click(within(preview).getByRole('button', { name: 'New chat' }));
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+  it('folds the sidebar to its icons, and remembers it', async () => {
+    const { user, unmount } = await renderEditor();
+    const sidebar = () => screen.getByRole('navigation', { name: 'Projects' });
+    const toggle = screen.getByRole('button', { name: 'Collapse sidebar' });
+    expect(toggle.getAttribute('aria-controls')).toBe(sidebar().id);
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBe(toggle);
+    expect(sidebar().contains(toggle)).toBe(true);
+    unmount();
+
+    await renderEditor();
+    expect(sidebar()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
     expect(
-      within(chat).getByRole('heading', { name: 'New chat' }),
+      screen.getByRole('button', { name: 'Collapse sidebar' }),
     ).toBeTruthy();
   });
 
-  it('pins the list on click, keeps it across chat changes and hides it on the next click', async () => {
+  it('hides the page header and brings it back from the card over the canvas', async () => {
+    pageInspector.current = 'default';
     const { user } = await renderEditor();
-    await user.click(screen.getByRole('button', { name: 'Agents' }));
-    const list = screen.getByRole('navigation', { name: 'Chats' });
-    const newChat = within(list).getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
-    });
-    await waitFor(() => expect(newChat.disabled).toBe(false));
-    await user.click(newChat);
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
-    const chat = screen.getByRole('region', { name: 'Chat' });
-    const composer = within(chat).getByRole('textbox', { name: 'Ask AI' });
-    const toggleHistory = screen.getByRole('button', { name: 'Show chats' });
-    await user.hover(toggleHistory);
-    await user.click(toggleHistory);
-    expect(screen.getByRole('button', { name: 'Hide chats' })).toBe(
-      toggleHistory,
-    );
-    expect(document.activeElement).toBe(toggleHistory);
-    await user.hover(composer);
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
-    const canvasFrame = document.querySelector('[data-work-surface-frame]');
-    expect(canvasFrame?.contains(chat)).toBe(true);
-    expect(canvasFrame?.contains(list)).toBe(false);
-    await user.click(within(list).getByRole('button', { name: 'New chat' }));
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
-    await user.click(toggleHistory);
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show chats' })).toBe(
-      toggleHistory,
-    );
-    // Swapping the icon under a stationary pointer can fire another pointerover.
-    fireEvent.pointerOver(toggleHistory.querySelector('svg')!, {
-      pointerType: 'mouse',
-    });
-    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
-    await user.unhover(toggleHistory);
-    await user.hover(toggleHistory);
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
-    await user.unhover(toggleHistory);
-    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(toggleHistory);
-    expect(within(chat).getByRole('textbox', { name: 'Ask AI' })).toBe(
-      composer,
-    );
+    const header = () => document.querySelector('[data-page-header]');
+    expect(header()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Hide header' }));
+    expect(header()).toBeNull();
 
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
-    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
-    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
-  });
-
-  it('ignores touch and dragging for previews and lets a tap toggle the list directly', async () => {
-    const { user } = await renderEditor();
-    await user.click(screen.getByRole('button', { name: 'Agents' }));
-    const newChat = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
-    });
-    await waitFor(() => expect(newChat.disabled).toBe(false));
-    await user.click(newChat);
-    const toggle = screen.getByRole('button', { name: 'Show chats' });
-    fireEvent.pointerOver(toggle, { pointerType: 'mouse', buttons: 1 });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.pointerOut(toggle);
-    fireEvent.pointerOver(toggle, { pointerType: 'touch' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    await user.pointer({ target: toggle, keys: '[TouchA]' });
-    expect(screen.getByRole('button', { name: 'Hide chats' })).toBe(toggle);
-    await user.pointer({ target: toggle, keys: '[TouchA]' });
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    const card = screen.getByRole('region', { name: 'Canvas' });
+    await user.click(within(card).getByRole('button', { name: 'Canvas' }));
+    // What the header held is in the card meanwhile.
+    expect(
+      within(card).getByRole('switch', { name: 'Live mode' }),
+    ).toBeTruthy();
+    await user.click(within(card).getByRole('switch', { name: 'Header' }));
+    expect(header()).toBeTruthy();
+    expect(
+      within(card).queryByRole('switch', { name: 'Live mode' }),
+    ).toBeNull();
   });
 
   it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {
@@ -478,16 +356,17 @@ describe('editor work space', () => {
     await waitFor(() => expect(document.activeElement).toBe(reopened));
   });
 
-  it('opens Tokens below the titlebar and keeps its panel beside the Agents list', async () => {
+  it('opens Tokens from the titlebar and keeps its panel across from the chat', async () => {
     const { user } = await renderEditor();
-    const tokens = screen.getByRole('button', { name: 'Tokens' });
+    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
+    const tokens = within(titlebar).getByRole('button', { name: 'Tokens' });
     await user.click(tokens);
     const space = screen.getByRole('region', { name: 'Tokens' });
-    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
     const canvasFrame = document.querySelector<HTMLElement>(
       '[data-work-surface-frame]',
     );
-    expect(space.parentElement).toBe(canvasFrame?.parentElement);
+    // Like the chat, it shares the canvas's container.
+    expect(canvasFrame?.contains(space)).toBe(true);
     expect(
       titlebar.compareDocumentPosition(space) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -497,8 +376,12 @@ describe('editor work space', () => {
     ).toBeTruthy();
     const panel = screen.getByText('Tokens panel');
 
-    await user.click(screen.getByRole('button', { name: 'Agents' }));
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        fireEvent.keyDown(document.body, { key: 'e', metaKey: true }),
+      ).toBe(false),
+    );
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 
     expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
@@ -508,7 +391,7 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
-  it('starts the canvas prompt on an offered model when an excluded family is listed first', async () => {
+  it('starts a dashboard prompt on an offered model when an excluded family is listed first', async () => {
     const argon = {
       ...SCRIPTED_MODEL,
       id: 'crystal:google-vertex:gemini-4-argon',
@@ -524,10 +407,8 @@ describe('editor work space', () => {
         argon,
       ],
     });
-    const { user } = await renderEditor(fake);
-    await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
-    await user.click(
-      screen.getByRole('button', { name: 'Send canvas prompt' }),
+    await renderEditor(fake, (doc) =>
+      setPendingEditorPrompt(doc.id, 'Build a pricing page'),
     );
     await waitFor(() =>
       expect(fake.service.sendMessage).toHaveBeenCalledWith(
@@ -545,7 +426,7 @@ describe('editor work space', () => {
     ['', 'Build a pricing page'],
     ['Keep my unsent text', 'Build a pricing page\nKeep my unsent text'],
   ])(
-    'recovers a refused canvas prompt with existing draft %j',
+    'recovers a refused dashboard prompt with existing draft %j',
     async (initial, expected) => {
       const fake = createFakeAgentSessionService();
       fake.service.createSession = vi.fn(async () => {
@@ -553,10 +434,8 @@ describe('editor work space', () => {
       });
       if (initial)
         fake.service.drafts.get('workspace-1', null).setText(initial);
-      const { user } = await renderEditor(fake);
-      await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
-      await user.click(
-        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      await renderEditor(fake, (doc) =>
+        setPendingEditorPrompt(doc.id, 'Build a pricing page'),
       );
       await waitFor(() =>
         expect(fake.service.createSession).toHaveBeenCalled(),

@@ -18,4 +18,11 @@ export default defineConfig([
     // their width and height so nothing shifts as they load.
     rules: { '@next/next/no-img-element': 'off' },
   },
+  {
+    // A link that opens a new tab names rel="noopener"; it keeps the
+    // referrer, so the sites we link to see the visit came from Crystal.
+    rules: {
+      'react/jsx-no-target-blank': ['warn', { allowReferrer: true }],
+    },
+  },
 ]);

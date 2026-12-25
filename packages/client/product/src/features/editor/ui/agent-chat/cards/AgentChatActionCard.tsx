@@ -1,3 +1,4 @@
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import {
   readCodeProjectPreviewReference,
   type AgentChatAction,
@@ -61,11 +62,13 @@ export function AgentChatActionCard({
           </OverflowFadeText>
         ) : null}
       </div>
-      <div className='flex shrink-0 items-center overflow-hidden rounded-[7px] border border-app-inverted bg-app-inverted'>
+      <div
+        className={`flex shrink-0 items-center rounded-lg ${ACTIVE_SURFACE_CLASS}`}
+      >
         <button
           type='button'
           disabled={disabled}
-          className='flex h-[31px] items-center justify-center bg-app-inverted px-2.5 text-label text-app-inverted-foreground hover:brightness-110 disabled:cursor-default disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-foreground'
+          className='flex h-8 items-center justify-center px-2.5 text-label hover:opacity-80 disabled:cursor-default disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-foreground'
           onClick={openCard}
         >
           {pending ? presentation.pendingLabel : presentation.label}

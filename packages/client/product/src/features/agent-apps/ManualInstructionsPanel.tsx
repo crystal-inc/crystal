@@ -1,8 +1,14 @@
-import { useState } from 'react';
-import type { McpServerEntry } from '@repo/api-contracts/mcp-host/client-setup';
-import { Check, Copy } from '@repo/ui-kit/icons';
+import { useId, useState, type ReactNode } from 'react';
+import type {
+  McpServerEntry,
+  McpSetupClient,
+} from '@repo/api-contracts/mcp-host/client-setup';
+import { Check, ChevronLeft, Copy, X } from '@repo/ui-kit/icons';
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { ClientMark, MANUAL } from './agentApps';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import { IconRail, IconRailItem } from '@/shared/components/IconRail';
+import { ClientMark, manualApp } from './agentApps';
 import {
   MANUAL_CLIENTS,
   manualInstruction,
@@ -10,124 +16,232 @@ import {
   type ManualInstruction,
 } from './manualInstructions';
 
-/*
- * Drawn on the setup's own tokens (`--agent-setup-*`); each surface that shows it maps them onto
- * its own colours (`.onboarding-surface`, `.agent-setup-dashboard`).
- */
+export const MANUAL_SETUP_WIDTH = 'w-[568px] max-w-[calc(100vw-32px)]';
 
-const MANUAL_CAPTION: Readonly<Record<ManualInstruction['kind'], string>> = {
-  command: 'Run in Terminal',
-  file: '',
-  config: 'Add to your app’s MCP config',
+export type ManualPanel = {
+  readonly client: McpSetupClient | 'other';
+  readonly instruction: ManualInstruction;
 };
 
-const MANUAL_FOOTNOTE: Readonly<Record<ManualInstruction['kind'], string>> = {
-  command: '',
-  file: 'Add it beside any servers already there, then restart the app.',
-  config:
-    'Your app may use a different format for its config. Check its documentation and adjust as needed.',
-};
+const focusStyle =
+  'outline-none focus-visible:shadow-[0_0_0_2px_var(--agent-setup-focus)]';
+const iconButton = `flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--agent-setup-text-tertiary)] hover:bg-[var(--agent-setup-chip)] ${focusStyle}`;
 
-function CopyButton({
-  copied,
-  onCopy,
+function AppList({
+  selected,
+  onSelect,
+  panelId,
 }: {
-  readonly copied: boolean;
-  readonly onCopy: () => void;
+  readonly selected: ManualClient;
+  readonly onSelect: (client: ManualClient) => void;
+  readonly panelId: string;
 }) {
   return (
-    <button
-      type='button'
-      onClick={onCopy}
-      className='flex h-6 shrink-0 items-center gap-1 rounded-[5px] bg-[var(--agent-setup-chip)] px-2 text-[12px] leading-4 font-medium text-[var(--agent-setup-text)] outline-none focus-visible:shadow-[0_0_0_2px_var(--agent-setup-focus)]'
+    <IconRail
+      role='tablist'
+      label='Choose an app'
+      className='border-[var(--agent-setup-border-subtle)] bg-[color-mix(in_srgb,var(--agent-setup-chip)_64%,var(--agent-setup-surface))] [--rail-active:var(--agent-setup-surface)] [--rail-muted:var(--agent-setup-text-tertiary)] [--rail-hover:var(--agent-setup-border-subtle)] [--rail-focus:var(--agent-setup-focus)] @min-[520px]:w-44'
     >
-      {copied ? (
-        <Check aria-hidden='true' className='size-3' />
-      ) : (
-        <Copy aria-hidden='true' className='size-3' />
-      )}
-      {copied ? 'Copied' : 'Copy'}
-    </button>
+      <span
+        aria-hidden='true'
+        className={cn(
+          'hidden h-6 shrink-0 select-none items-center px-2 text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)] @min-[520px]:flex',
+        )}
+      >
+        Choose an app
+      </span>
+      {MANUAL_CLIENTS.map((client) => {
+        const name = manualApp(client).name;
+        return (
+          <IconRailItem
+            key={client}
+            name={name}
+            panelId={panelId}
+            selected={selected === client}
+            onSelect={() => onSelect(client)}
+            className='@min-[520px]:justify-start'
+          >
+            <ClientMark client={client} />
+            <span className='hidden truncate @min-[520px]:inline'>{name}</span>
+          </IconRailItem>
+        );
+      })}
+    </IconRail>
   );
 }
 
-/**
- * As written: a line never breaks inside a word or a flag; a long one scrolls sideways. The block
- * is always as tall as its lines (a scroll bar adds to it, never covers them), so it never scrolls
- * down.
- */
-function InstructionText({ text }: { readonly text: string }) {
-  return (
-    <pre className='overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-[6px] bg-[var(--agent-setup-chip)] p-2.5 font-mono text-[11px] leading-4 whitespace-pre text-[var(--agent-setup-text)] select-text'>
-      {text}
-    </pre>
-  );
-}
-
-/** Each app's own way, one at a time: one line, a settings entry, or the common config entry. */
+/** Direct links already identify an app. The shared picker keeps all choices beside the instructions. */
 export function ManualInstructions({
   entry,
-  initial,
+  panel,
+  onBack,
+  onClose,
 }: {
   readonly entry: McpServerEntry;
-  readonly initial: ManualClient;
+  readonly panel?: ManualPanel | null;
+  readonly onBack?: () => void;
+  readonly onClose?: () => void;
 }) {
-  const [client, setClient] = useState<ManualClient>(initial);
-  const [copied, setCopied] = useState<ManualClient | null>(null);
-  const copy = (what: ManualClient, text: string) =>
-    navigator.clipboard.writeText(text).then(() => setCopied(what));
-  const instruction = manualInstruction(client, entry);
+  const [selected, setSelected] = useState<ManualClient>(MANUAL_CLIENTS[0]);
+  const panelId = useId();
+  const client = panel?.client ?? selected;
+  const name = manualApp(client).name;
   return (
-    <div className='flex w-full flex-col gap-3'>
+    <div
+      className={cn(
+        '@container flex w-full overflow-hidden rounded-[12px] bg-[var(--agent-setup-surface)] text-[13px] leading-[18px] text-[var(--agent-setup-text)] [box-shadow:var(--agent-setup-shadow)]',
+        panel
+          ? 'max-h-[calc(100dvh-32px)]'
+          : 'h-[min(360px,calc(100dvh-var(--agent-setup-clearance,32px)))] min-h-[180px]',
+      )}
+    >
+      {!panel && (
+        <AppList selected={selected} onSelect={setSelected} panelId={panelId} />
+      )}
       <div
-        role='tablist'
-        aria-label='Agent app'
-        // Two even rows of four, read from the left.
-        className='grid grid-cols-4 gap-1.5'
+        key={client}
+        id={panelId}
+        role={panel ? undefined : 'tabpanel'}
+        aria-label={panel ? undefined : name}
+        className='flex min-w-0 flex-1 flex-col gap-5 p-4 @min-[520px]:px-5 @min-[520px]:pb-5'
       >
-        {MANUAL_CLIENTS.map((option) => (
-          <button
-            key={option}
-            type='button'
-            role='tab'
-            aria-selected={option === client}
-            onClick={() => setClient(option)}
-            className={cn(
-              'flex h-7 min-w-0 items-center justify-start gap-1.5 rounded-[6px] px-2.5 text-[12px] leading-4 font-medium whitespace-nowrap outline-none focus-visible:shadow-[0_0_0_2px_var(--agent-setup-focus)]',
-              option === client
-                ? 'bg-[var(--agent-setup-inverse)] text-[var(--agent-setup-on-inverse)]'
-                : 'bg-[var(--agent-setup-chip)] text-[var(--agent-setup-text-secondary)] hover:text-[var(--agent-setup-text)]',
-            )}
-          >
-            <span className='shrink-0'>
-              <ClientMark client={option} />
-            </span>
-            <span className='truncate'>{MANUAL[option].name}</span>
-          </button>
-        ))}
-      </div>
-      <div
-        role='tabpanel'
-        className='flex w-full flex-col gap-2 rounded-[8px] bg-[var(--agent-setup-surface)] p-[var(--agent-setup-panel-inset)] shadow-[var(--agent-setup-shadow)]'
-      >
-        <div className='flex items-center justify-between gap-2'>
-          <span className='truncate text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)]'>
-            {instruction.kind === 'file'
-              ? `Add to ${instruction.path}`
-              : MANUAL_CAPTION[instruction.kind]}
-          </span>
-          <CopyButton
-            copied={copied === client}
-            onCopy={() => copy(client, instruction.text)}
-          />
+        <div className='flex min-h-7 shrink-0 items-center gap-2.5'>
+          {onBack && (
+            <button
+              type='button'
+              aria-label='Back to apps'
+              className={`-mr-1 -ml-1.5 ${iconButton}`}
+              onClick={onBack}
+            >
+              <ChevronLeft aria-hidden='true' size={15} />
+            </button>
+          )}
+          <ClientMark client={client} />
+          <h3 className='text-[15px] leading-5 font-semibold tracking-[-0.01em]'>
+            {name}
+          </h3>
+          {onClose && (
+            <button
+              type='button'
+              aria-label='Close'
+              onClick={onClose}
+              className={`-mr-1 ml-auto ${iconButton}`}
+            >
+              <X aria-hidden='true' size={16} />
+            </button>
+          )}
         </div>
-        <InstructionText text={instruction.text} />
-        {MANUAL_FOOTNOTE[instruction.kind] ? (
-          <p className='text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)]'>
-            {MANUAL_FOOTNOTE[instruction.kind]}
-          </p>
-        ) : null}
+        <ManualInstructionPanel
+          instruction={panel?.instruction ?? manualInstruction(selected, entry)}
+        />
       </div>
     </div>
+  );
+}
+
+function Step({
+  number,
+  children,
+}: {
+  readonly number: number;
+  readonly children: ReactNode;
+}) {
+  return (
+    <li className='flex items-start gap-2'>
+      <span
+        aria-hidden='true'
+        className='size-[18px] shrink-0 rounded-full bg-[var(--agent-setup-chip)] text-center text-[11px] font-medium text-[var(--agent-setup-text-tertiary)]'
+      >
+        {number}
+      </span>
+      <div className='min-w-0 flex-1 [overflow-wrap:anywhere]'>{children}</div>
+    </li>
+  );
+}
+
+/** Keep CLI flags together when wrapping. Copy always uses the original text. */
+function CommandText({ text }: { readonly text: string }) {
+  return text.split(/(--[\w-]+)/g).map((part, index) =>
+    index % 2 ? (
+      <span key={index} className='inline-block max-w-full'>
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+function ManualInstructionPanel({
+  instruction,
+}: {
+  readonly instruction: ManualInstruction;
+}) {
+  const [copied, setCopied] = useState(false);
+  const command = instruction.kind === 'command';
+  const label = command ? 'Copy command' : 'Copy configuration';
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(instruction.text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      notify('Couldn’t copy to the clipboard.', { severity: 'error' });
+    }
+  };
+  const Icon = copied ? Check : Copy;
+  return (
+    <>
+      <ol className='flex min-h-0 flex-col gap-3.5 overflow-y-auto leading-[19px] [&>li]:shrink-0'>
+        <Step number={1}>
+          {command ? 'Copy the command below.' : 'Copy the MCP configuration.'}
+          <div className='group relative mt-3.5 rounded-lg bg-[var(--agent-setup-chip)]'>
+            <pre className='py-3 pr-9 pl-3 font-mono text-[12px] leading-[19px] whitespace-pre-wrap select-text [overflow-wrap:anywhere]'>
+              {command ? (
+                <CommandText text={instruction.text} />
+              ) : (
+                instruction.text
+              )}
+            </pre>
+            <button
+              type='button'
+              aria-label='Copy to clipboard'
+              onClick={copy}
+              className={`absolute top-1 right-1 hover:text-[var(--agent-setup-text)] [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 ${iconButton}`}
+            >
+              <Icon size={14} aria-hidden='true' />
+            </button>
+          </div>
+        </Step>
+        <Step number={2}>
+          {instruction.kind === 'command' ? (
+            'Paste it into Terminal and press Return.'
+          ) : instruction.kind === 'file' ? (
+            <>
+              <span>Add to {instruction.path}</span>
+              <p className='mt-1 text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)]'>
+                Keep existing servers, then restart the app.
+              </p>
+            </>
+          ) : (
+            <>
+              <span>Add to your app’s MCP config</span>
+              <p className='mt-1 text-[12px] leading-4 text-[var(--agent-setup-text-tertiary)]'>
+                Your app may use a different format. Check its documentation and
+                adjust as needed.
+              </p>
+            </>
+          )}
+        </Step>
+      </ol>
+      <button
+        type='button'
+        onClick={copy}
+        className={`mt-auto flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium hover:opacity-90 ${ACTIVE_SURFACE_CLASS} ${focusStyle}`}
+      >
+        <Icon aria-hidden='true' size={14} />
+        {copied ? 'Copied' : label}
+      </button>
+    </>
   );
 }

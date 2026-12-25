@@ -1,3 +1,4 @@
+import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
 import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
@@ -11,7 +12,6 @@ import {
   Diamond,
   Eye,
   EyeOff,
-  Loader2,
   Lock,
   Square,
   Unlock,
@@ -70,9 +70,8 @@ const HOVER_REVEALED_ACTION_CLASS =
 
 /** A frame holding an import's place, until the import arrives. */
 const IMPORTING_ICON: NodeIcon = {
-  icon: Loader2,
+  icon: LoadingSpinner,
   props: {
-    className: 'animate-spin motion-reduce:animate-none',
     role: 'img',
     'aria-label': 'Importing',
   },
@@ -290,7 +289,7 @@ const LayersRowContent = memo(function LayersRowContent({
           selectRow(e);
         }
       }}
-      className={`group/layer-row flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`group/layer-row flex items-center justify-between w-full text-left h-7 pr-2 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-foreground bg-primary/8 text-primary'
           : isSelected
@@ -300,25 +299,25 @@ const LayersRowContent = memo(function LayersRowContent({
       style={{
         paddingLeft: layerRowIndent(depth),
         ...(isSelected && !isDropTarget
-          ? { background: 'var(--panel-input-bg)' }
+          ? { background: 'var(--panel-well-bg)' }
           : null),
       }}
     >
-      <span className='flex min-w-0 flex-1 items-center gap-1.5'>
+      <span className='flex min-w-0 flex-1 items-center gap-2'>
         {(() => {
           const { icon: Icon, props: iconProps } = importing
             ? IMPORTING_ICON
             : getNodeIcon(node);
           return (
             <span
-              className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}
+              className='shrink-0 text-app-label-muted'
               onPointerDown={(e) => e.stopPropagation()}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 if (nodeId !== null) focusNodes([nodeId], ports, session);
               }}
             >
-              <Icon size={12} {...iconProps} />
+              <Icon size={16} {...iconProps} />
             </span>
           );
         })()}
@@ -333,7 +332,7 @@ const LayersRowContent = memo(function LayersRowContent({
         )}
       </span>
 
-      <span className='flex shrink-0 items-center'>
+      <span className='flex shrink-0 items-center text-app-label-muted'>
         {/* The padlock and the eye are actions, shown on hover or keyboard
             focus. A locked layer keeps its padlock and a hidden layer its
             crossed eye: that is the row's state. */}
@@ -349,7 +348,7 @@ const LayersRowContent = memo(function LayersRowContent({
               icon={isLocked || lockedByAncestor ? Lock : Unlock}
               variant='compact'
               className='ml-1'
-              size={12}
+              size={14}
               ariaLabel={`${lockAction} ${nodeName}`}
               tooltip={lockAction}
               onClick={() => appearance.toggle('locked')}
@@ -363,7 +362,7 @@ const LayersRowContent = memo(function LayersRowContent({
             role='img'
             aria-label={`${nodeName} is locked`}
           >
-            <Lock size={12} />
+            <Lock size={14} />
           </span>
         ) : null}
         <span
@@ -375,7 +374,7 @@ const LayersRowContent = memo(function LayersRowContent({
             icon={isVisible ? Eye : EyeOff}
             variant='compact'
             className='ml-1'
-            size={12}
+            size={14}
             ariaLabel={`${visibilityAction} ${nodeName}`}
             tooltip={visibilityAction}
             onClick={() => appearance.toggle('visible')}
@@ -392,8 +391,8 @@ const LayersRowContent = memo(function LayersRowContent({
             }}
           >
             <ChevronDown
-              size={12}
-              className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
+              size={14}
+              className={`transition-transform duration-150 ${isCollapsed ? '-rotate-90' : ''}`}
             />
           </span>
         ) : null}

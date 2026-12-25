@@ -1,8 +1,23 @@
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import type { AccessLevel, TeamSummary } from '@repo/api-contracts';
+import { ACCESS_LEVEL_OPTIONS } from '@/shared/components/form/accessLevelOptions';
+import {
+  FORM_FIELD_CLASS,
+  FormField,
+  ReadOnlyField,
+  SelectField,
+} from '@/shared/components/form/fields';
 import type { TeamActions } from '../mutations/useTeamActions';
 import { useTeamInvitations } from '../queries/useTeamMembers';
+
+const INVITATION_ROLE_OPTIONS: {
+  readonly value: 'member' | 'admin';
+  readonly label: string;
+}[] = [
+  { value: 'member', label: 'Member' },
+  { value: 'admin', label: 'Admin' },
+];
 
 export function TeamInvitations({
   team,
@@ -58,8 +73,7 @@ export function TeamInvitations({
             });
         }}
       >
-        <label className='flex min-w-48 flex-1 flex-col gap-1 text-caption'>
-          Email
+        <FormField label='Email' className='min-w-48 flex-1'>
           <input
             required
             type='email'
@@ -69,45 +83,33 @@ export function TeamInvitations({
               setEmail(event.target.value);
               setCreatedEmail(null);
             }}
-            className='h-9 rounded-lg bg-app-control px-3 text-label'
+            className={FORM_FIELD_CLASS}
           />
-        </label>
+        </FormField>
         {team.role === 'owner' ? (
-          <label className='flex flex-col gap-1 text-caption'>
-            Invitation role
-            <select
-              value={role}
-              disabled={actions.isPending}
-              onChange={(event) =>
-                setRole(event.target.value === 'admin' ? 'admin' : 'member')
-              }
-              className='h-9 rounded-lg bg-app-control px-2 text-label'
-            >
-              <option value='member'>Member</option>
-              <option value='admin'>Admin</option>
-            </select>
-          </label>
+          <SelectField
+            label='Invitation role'
+            value={role}
+            options={INVITATION_ROLE_OPTIONS}
+            disabled={actions.isPending}
+            onChange={setRole}
+            className='w-28'
+          />
         ) : null}
-        <label className='flex flex-col gap-1 text-caption'>
-          Default content access
-          {role === 'admin' ? (
-            <span className='py-2 text-label'>Can edit all team content</span>
-          ) : (
-            <select
-              value={contentAccess}
-              disabled={actions.isPending}
-              onChange={(event) =>
-                setContentAccess(
-                  event.target.value === 'edit' ? 'edit' : 'view',
-                )
-              }
-              className='h-9 rounded-lg bg-app-control px-2 text-label'
-            >
-              <option value='view'>Can view</option>
-              <option value='edit'>Can edit</option>
-            </select>
-          )}
-        </label>
+        {role === 'admin' ? (
+          <ReadOnlyField label='Default content access'>
+            Can edit all team content
+          </ReadOnlyField>
+        ) : (
+          <SelectField
+            label='Default content access'
+            value={contentAccess}
+            options={ACCESS_LEVEL_OPTIONS}
+            disabled={actions.isPending}
+            onChange={setContentAccess}
+            className='w-36'
+          />
+        )}
         <Button
           type='submit'
           variant='primary'

@@ -43,14 +43,11 @@ it('keeps the editor titlebar and tools visible while the next workspace opens',
   const user = userEvent.setup();
   render(persistedProduct([first, next], { primaryLayout: true }));
   await screen.findByRole('tab', { name: 'Outgoing Page' });
-  await user.click(
-    await screen.findByRole('button', { name: 'Main project / Main document' }),
-  );
   try {
     await user.click(
-      await screen.findByRole('menuitemradio', { name: 'Side document' }),
+      await screen.findByRole('button', { name: 'Side document' }),
     );
-    const loading = await screen.findByRole('status', { name: 'Opening file' });
+    const loading = await screen.findByRole('region', { name: 'Opening file' });
     const tabs = loading.querySelector('[aria-label="Open views"]');
     expect(tabs?.querySelector('[aria-label="Outgoing Page"]')).toBeTruthy();
     expect(tabs?.closest('[inert]')).toBeTruthy();

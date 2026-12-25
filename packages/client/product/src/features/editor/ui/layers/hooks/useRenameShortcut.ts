@@ -25,7 +25,7 @@ import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrde
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 export function useRenameShortcut(
-  setRenamingNodeId: (id: string | null) => void,
+  startRename: (id: string) => void,
   lastInteractedRowId: string | null,
 ): void {
   const ports = useCanvasPorts();
@@ -64,9 +64,9 @@ export function useRenameShortcut(
 
         if (!candidate) return;
         e.preventDefault();
-        setRenamingNodeId(candidate);
+        startRename(candidate);
       },
-      [setRenamingNodeId, lastInteractedRowId, ports, session, doc],
+      [startRename, lastInteractedRowId, ports, session, doc],
     ),
   );
 }
