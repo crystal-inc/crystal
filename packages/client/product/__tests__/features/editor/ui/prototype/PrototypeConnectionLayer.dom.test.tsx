@@ -431,6 +431,27 @@ describe('PrototypeConnectionLayer', () => {
     ).toHaveLength(1);
   });
 
+  it("says a delay as the interaction's own row does", async () => {
+    const { graph } = await open();
+    prototypeMode();
+    act(() =>
+      graph.updateComponent('home', 'prototype', {
+        interactions: [
+          {
+            id: 'i1',
+            trigger: { kind: 'after-delay', delayMs: 800 },
+            action: {
+              kind: 'navigate',
+              frameId: 'detail',
+              transition: DEFAULT_PROTOTYPE_TRANSITION,
+            },
+          },
+        ],
+      }),
+    );
+    expect(await screen.findByText('800 ms')).toBeTruthy();
+  });
+
   it('holding Delete removes the interaction and never reaches its layer', async () => {
     const user = userEvent.setup();
     const { graph } = await open();

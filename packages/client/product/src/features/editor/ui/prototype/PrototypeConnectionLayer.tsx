@@ -28,6 +28,7 @@ import {
   mergeScreenConnections,
   type PrototypeConnection,
 } from '@/features/editor/core/prototype/collectPrototypeConnections';
+import { formatPrototypeDelay } from '@/features/editor/ui/properties/sections/prototypeInteractionSentence';
 import type { PrototypeFocus } from '@/features/editor/core/stores/prototypeFocus';
 import { ConnectDropMenu } from './ConnectDropMenu';
 import { ConnectHandle, type ConnectDrop } from './ConnectHandle';
@@ -240,9 +241,6 @@ function ConnectionGraphSurface({
   );
 }
 
-const formatDelay = (ms: number) =>
-  ms % 1000 === 0 ? `${ms / 1000} s` : `${Math.round(ms / 100) / 10} s`;
-
 /** A connection whose screen is gone still leaves its element, ending in empty space beside it. */
 function brokenRoute(source: Bounds): ConnectionRoute {
   return routeBetweenPoints(
@@ -359,7 +357,7 @@ function ConnectionNoodles({
             {delay !== null && (
               <NoodleChip at={{ x: route.start.x + 22, y: route.start.y - 12 }}>
                 <Clock size={10} aria-hidden />
-                {formatDelay(delay)}
+                {formatPrototypeDelay(delay)}
               </NoodleChip>
             )}
             {connection.overlayPosition !== null && !broken && (
@@ -509,7 +507,7 @@ function LocalActionLabels({
         {delay !== null && (
           <>
             <Clock size={10} aria-hidden />
-            {formatDelay(delay)}
+            {formatPrototypeDelay(delay)}
           </>
         )}
       </button>
