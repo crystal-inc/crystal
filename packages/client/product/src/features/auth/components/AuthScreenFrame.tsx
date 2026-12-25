@@ -9,7 +9,7 @@ import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 
 /**
  * The one frame every auth screen sits in (the "Welcome" screens of the design): a centred
- * 310px stack of mark, title group, form and a closing link, with the terms line and the
+ * 310px stack of mark, title group, form and closing links, with only the terms line and the
  * appearance switch pinned to the bottom of the window. It holds no behaviour, so each screen
  * stays a form plus its own wiring and they cannot drift apart in how they look. Colours come
  * from the `.auth-screen` scope in `styles/index.css`, which names the editor's own tokens.
@@ -17,22 +17,19 @@ import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 export function AuthScreenFrame({
   title,
   description,
-  footerLink,
   children,
 }: {
   readonly title: string;
   readonly description?: string;
-  /** A closing line pinned above the terms, e.g. the sign-in screen's password reset. */
-  readonly footerLink?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <main
       aria-label={title}
-      className='auth-screen relative flex min-h-dvh flex-col items-center justify-center bg-[var(--auth-bg)] px-6 pt-12 pb-32 font-sans text-[var(--auth-text)]'
+      className='auth-screen relative flex min-h-dvh flex-col items-center justify-center bg-[var(--auth-bg)] px-6 pt-12 pb-20 font-sans text-[var(--auth-text)]'
     >
-      <section className='flex w-full max-w-[310px] flex-col items-center gap-8'>
-        <header className='flex w-full flex-col items-center gap-6 text-center'>
+      <section className='flex w-full max-w-[310px] flex-col items-center gap-6'>
+        <header className='mb-2 flex w-full flex-col items-center gap-6 text-center'>
           <CrystalMark className='size-12 text-[var(--auth-text)]' />
           <div className='flex w-full flex-col items-center gap-2'>
             <h1 className='text-[24px] leading-8 font-semibold tracking-[-0.4px]'>
@@ -47,8 +44,7 @@ export function AuthScreenFrame({
         </header>
         {children}
       </section>
-      <footer className='absolute inset-x-0 bottom-8 flex flex-col items-center gap-1 px-6 text-center'>
-        {footerLink}
+      <footer className='absolute inset-x-0 bottom-8 px-6 text-center'>
         <p className='text-[13px] leading-5 text-[var(--auth-text-tertiary)]'>
           By continuing you agree to the{' '}
           <LegalLink href='https://crystal.design/terms'>Terms</LegalLink> and{' '}
@@ -234,6 +230,28 @@ export function AuthAltLink({
         {action}
       </button>
     </p>
+  );
+}
+
+/** A way out that stands under the closing line and stays quieter than it. */
+export function AuthQuietLink({
+  children,
+  onClick,
+}: {
+  readonly children: ReactNode;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type='button'
+      onClick={onClick}
+      className={cn(
+        'rounded-sm text-[13px] leading-5 text-[var(--auth-text-tertiary)] transition-colors hover:text-[var(--auth-text)] hover:underline hover:underline-offset-4',
+        FOCUS_RING,
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
