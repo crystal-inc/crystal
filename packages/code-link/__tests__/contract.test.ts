@@ -237,6 +237,67 @@ describe('code → design', () => {
   });
 });
 
+describe('a value the design states no more', () => {
+  const gradient = JSON.stringify([
+    {
+      paint: {
+        type: 'linear-gradient',
+        stops: [
+          { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+          { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+        ],
+        angle: 0,
+      },
+      opacity: 1,
+      visible: true,
+      referenceId: 'fill',
+    },
+  ]);
+  it.each<[string, (design: string) => string]>([
+    [
+      'a token was deleted',
+      (design) => design.replace(/\n *(?:accent|color\.accent): [^\n]*/, ''),
+    ],
+    [
+      'a fill was made a gradient',
+      (design) =>
+        design
+          .split('\n')
+          .map((line) =>
+            line.includes('{color.accent}')
+              ? line
+                  .replace(/ fill=\{\[.*?\]\}/, ` fill={${gradient}}`)
+                  .replace(/ bind=\{\{.*?\}\}\}/, '')
+              : line,
+          )
+          .join('\n'),
+    ],
+  ])('stays as it was agreed on when %s', (_, change) => {
+    const without = change(crystal);
+    expect(without).not.toBe(crystal);
+    // the developer changes the constant meanwhile
+    const sources = withSource('src/theme.ts', '#5b3df5', '#0a7cff');
+    const agreed = reagree(contract, verdicts(without, sources), sources);
+    const back = check(
+      agreed,
+      designState(crystal, agreed),
+      render(sources),
+      sources,
+    );
+    expect(planDesignToCode(agreed, back, sources)).toEqual({
+      edits: [],
+      agent: [],
+      conflicts: [],
+    });
+    expect(new Set(back.violations.map((i) => i.verdict))).toEqual(
+      new Set(['code-ahead']),
+    );
+    expect(back.tokens.find((t) => t.path === 'color.accent')?.verdict).toBe(
+      'code-ahead',
+    );
+  });
+});
+
 describe('design → code', () => {
   it('turns a token change into one constant edit that makes the code show the design', () => {
     const design = withToken(crystal, 'color.accent', '#e8590c');

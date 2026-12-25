@@ -392,7 +392,8 @@ export function applyEdits(
  * The contract after design and code met again: every attribute and token
  * both now show the same way (`agreed`, or `ok`) becomes the agreed state,
  * and every binding follows its literal to where it is in `sources` now. What
- * still differs keeps its old agreed value, so it is still reported.
+ * still differs, or the design does not state now, keeps its old agreed value,
+ * so it is still reported.
  */
 export function reagree(
   contract: Contract,
@@ -404,11 +405,11 @@ export function reagree(
   for (const [node, attrs] of Object.entries(contract.assertions))
     assertions[node] = { ...attrs };
   for (const item of report.items) {
-    // a value the design makes no claim about (a size the component's layout
-    // gives an instance's layer) is agreed by the code alone
-    const unclaimed =
-      item.verdict === 'code-ahead' && item.design === undefined;
-    if ((item.verdict !== 'agreed' && !unclaimed) || item.code === undefined)
+    // a size the component's layout gives is agreed by the code alone. Nothing
+    // else is that the design does not state: its layer may be back tomorrow,
+    // saying what was agreed on, and must not pass for a change then
+    const byCode = item.verdict === 'code-ahead' && item.laidOut;
+    if ((item.verdict !== 'agreed' && !byCode) || item.code === undefined)
       continue;
     const attrs = assertions[item.node];
     if (attrs) attrs[item.attr] = item.code;

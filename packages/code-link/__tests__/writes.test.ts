@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { parse, print } from '@repo/crystal-format';
+import { check, type Report } from '../src/check';
 import { designState } from '../src/design';
+import { designFollowsCode } from '../src/follow';
 import { applyEdits, reagree } from '../src/sync';
 import { verifyPlan } from '../src/verify';
 import {
@@ -121,7 +124,9 @@ describe('a card taken out of the design', () => {
   const instanceOf = (name: string) =>
     new RegExp(`<Instance [^>]*"name":"${name}"[^>]*/>`);
 
-  it.each([
+  const other =
+    '<ComponentSet id="other" name="Other" x={0} y={900} w={100} h={100} axes={[]} defaultVariant="other-1" propDefs={[]}><Variant id="other-1" name="Default" x={0} y={0} w={90} h={90} variant={{}}></Variant></ComponentSet>';
+  const TAKEN: Array<[string, (card: string) => string]> = [
     ['deleted', (card: string) => card.replace(/.*/s, '')],
     [
       'shown by another component',
@@ -139,16 +144,18 @@ describe('a card taken out of the design', () => {
           .replace(/ of(Set)?="[^"]*"/g, '')
           .replace(/ props=\{\{.*?\}\}/, ''),
     ],
-  ])('keeps its record in the code when %s', async (_, change) => {
+  ];
+  /** The design with that done to the "Studio" card. */
+  const taken = (design: string, change: (card: string) => string) =>
+    design
+      .replace(instanceOf('Studio'), change)
+      .replace(/<Page [^>]*>/, (page) => page + other);
+
+  it.each(TAKEN)('keeps its record in the code when %s', async (_, change) => {
     const { contract, design } = await linked(sources);
     expect(design).toMatch(instanceOf('Studio'));
-    const other =
-      '<ComponentSet id="other" name="Other" x={0} y={900} w={100} h={100} axes={[]} defaultVariant="other-1" propDefs={[]}><Variant id="other-1" name="Default" x={0} y={0} w={90} h={90} variant={{}}></Variant></ComponentSet>';
     // and the first card costs something now
-    const text = design
-      .replace(instanceOf('Studio'), change)
-      .replace(/<Page [^>]*>/, (page) => page + other)
-      .replace('"price":"$0"', '"price":"$9"');
+    const text = taken(design, change).replace('"price":"$0"', '"price":"$9"');
     const { frame, plan, report } = await planned(
       contract,
       designState(text, contract),
@@ -169,4 +176,62 @@ describe('a card taken out of the design', () => {
     );
     expect(report.notCarried).toHaveLength(1);
   });
+
+  it.each(
+    TAKEN.flatMap(([how, change]) =>
+      [false, true].map(
+        (follows) =>
+          [
+            how,
+            follows ? 'follows the code' : 'is applied',
+            change,
+            follows,
+          ] as const,
+      ),
+    ),
+  )(
+    'keeps what a developer made of it when %s and the design %s, once it is back',
+    async (_, _then, change, follows) => {
+      const { contract, design } = await linked(sources);
+      const theirs = pageSources({
+        plans: plans.map((p) =>
+          p.name === 'Studio' ? { ...p, name: 'Estudio' } : p,
+        ),
+      });
+      const without = taken(design, change);
+      const seen = await planned(
+        contract,
+        designState(without, contract),
+        theirs,
+      );
+      expect(seen.plan.edits).toEqual([]);
+      const now = follows
+        ? print(
+            designFollowsCode(
+              parse(without, { mode: 'strict' }).doc,
+              contract,
+              seen.report,
+            ),
+          )
+        : without;
+      const claims = designState(now, contract);
+      const agreed = reagree(
+        contract,
+        check(contract, claims, seen.frame, theirs),
+        theirs,
+      );
+      const names = ({ items }: Report) =>
+        items
+          .filter((i) => i.attr === 'text' && i.code === 'Estudio')
+          .map((i) => i.verdict);
+      // while the card is away its change waits, and it is still told
+      const away = check(agreed, claims, seen.frame, theirs);
+      expect(names(away)).toEqual(['code-ahead']);
+
+      // the person takes it back: the code is ahead, and nothing is written over it
+      const back = await planned(agreed, designState(design, agreed), theirs);
+      expect(names(back.report)).toEqual(['code-ahead']);
+      expect(back.plan).toEqual({ edits: [], agent: [], conflicts: [] });
+    },
+  );
 });

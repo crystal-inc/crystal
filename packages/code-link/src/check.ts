@@ -35,6 +35,8 @@ export interface Item {
   base: string | number | undefined;
   design: string | number | undefined;
   code: string | number | undefined;
+  /** a size the component's layout gives a layer of an instance; no design states it */
+  laidOut?: true;
   /** literal(s) that decide this attribute, where they are NOW */
   literals: Array<{
     file: string;
@@ -214,6 +216,11 @@ export function check(
           relation: b.relation,
         });
       }
+      const laidOut =
+        (attr === 'w' || attr === 'h') &&
+        info.instance !== undefined &&
+        info.instance !== node &&
+        design.values.has(node);
       items.push({
         verdict: v,
         node,
@@ -221,6 +228,7 @@ export function check(
         base,
         design: d,
         code: c,
+        ...(laidOut ? { laidOut } : {}),
         literals,
       });
     }

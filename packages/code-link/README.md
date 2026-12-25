@@ -71,7 +71,10 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   the user's source is in it. `retargetContract`
   holds the same contract over a copy of its design with other layer ids (a
   variant of a page); a layer that exists only inside an instance moves with
-  its instance and master. Read the file with `readContract`: it refuses a
+  its instance and master. `reagree` moves what is agreed only to what both
+  show; a value the design does not state now (its layer or token was deleted)
+  stays as it was, or it would pass for a change of the design once it is back.
+  Read the file with `readContract`: it refuses a
   contract of another `CONTRACT_VERSION` with a message for people. Raise the
   version whenever what a contract remembers changes shape or meaning.
 - **Emit** (`emit.ts`): the derived design as canonical `.crystal` text — the
