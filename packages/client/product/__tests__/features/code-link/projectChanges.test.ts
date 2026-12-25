@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CaptureBusyError } from '@repo/code-link/probe';
 import { applyPatch, diff, fromWorkspace } from '@repo/crystal-format';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { analyzeLiveProject } from '@/features/code-link/application/analyzeLiveProject';
@@ -7,6 +8,7 @@ import {
   compareProject,
   followCode,
   keepDesign,
+  type WrittenPlan,
 } from '@/features/code-link/application/projectChanges';
 import type {
   Conflict,
@@ -14,6 +16,7 @@ import type {
   Side,
 } from '@/features/code-link/application/decisions';
 import { readContract } from '@/features/code-link/application/savedLink';
+import { makeLive } from '@/features/code-link/application/makeLive';
 import { fakeProject } from './_fakeProject';
 
 async function linked() {
@@ -165,20 +168,20 @@ describe('a linked project', () => {
   });
 });
 
+async function accentConflict() {
+  const { doc, project, opened } = await linked();
+  await setToken(doc, 'color.accent', '#e8590c');
+  edit(project, "accent: '#5b3df5'", "accent: '#1c7ed6'");
+  const { report } = await compareProject(doc, project, opened.contract);
+  const conflicts = report.items.filter((i) => i.verdict === 'conflict');
+  expect(conflicts).toHaveLength(2);
+  return { doc, project, contract: opened.contract, conflicts };
+}
+
 const keep = (side: Side, conflicts: readonly Conflict[]): Decision[] =>
   conflicts.map((on) => ({ on, keep: side }));
 
 describe('a conflict on a constant that paints several layers', () => {
-  async function accentConflict() {
-    const { doc, project, opened } = await linked();
-    await setToken(doc, 'color.accent', '#e8590c');
-    edit(project, "accent: '#5b3df5'", "accent: '#1c7ed6'");
-    const { report } = await compareProject(doc, project, opened.contract);
-    const conflicts = report.items.filter((i) => i.verdict === 'conflict');
-    expect(conflicts).toHaveLength(2);
-    return { doc, project, contract: opened.contract, conflicts };
-  }
-
   it('is not written for the layers nobody decided on', async () => {
     const { doc, project, contract, conflicts } = await accentConflict();
     const outcome = await keepDesign(
@@ -229,6 +232,93 @@ describe('a conflict on a constant that paints several layers', () => {
     expect(outcome.settled).toEqual([]);
     expect(project.files.get('src/app.js')).toContain("accent: '#2f9e44'");
   });
+});
+
+describe('a change is tried on a private copy before it is written', () => {
+  /** Every path that writes source, with the accent changed on the canvas. */
+  const paths: [string, () => Promise<Tried>][] = [
+    [
+      'Apply to code',
+      async () => {
+        const { doc, project, opened } = await linked();
+        await setToken(doc, 'color.accent', '#e8590c');
+        return {
+          project,
+          write: () => applyDesignToCode(doc, project, opened.contract),
+        };
+      },
+    ],
+    [
+      'Keep design',
+      async () => {
+        const { doc, project, contract, conflicts } = await accentConflict();
+        return {
+          project,
+          write: () =>
+            keepDesign(doc, project, contract, keep('design', conflicts)),
+        };
+      },
+    ],
+    [
+      'Make live',
+      async () => {
+        const { doc, project, opened } = await linked();
+        const variant = doc.duplicatePage(opened.pageId, 'Orange');
+        await setToken(doc, 'color.accent', '#e8590c');
+        return {
+          project,
+          write: () => makeLive(doc, project, opened.contract, variant),
+        };
+      },
+    ],
+  ];
+  interface Tried {
+    readonly project: ReturnType<typeof fakeProject>;
+    write(): Promise<Pick<WrittenPlan, 'plan' | 'refused'>>;
+  }
+
+  it.each(paths)(
+    '%s writes nothing the copy shows to do something else',
+    async (_, prepare) => {
+      const { project, write } = await prepare();
+      const before = project.files.get('src/app.js');
+      const capture = project.capture.bind(project);
+      project.capture = async (url, script) => {
+        const frame = await capture(url, script);
+        const orange = frame.nodes.some(
+          (n) => n.paint.fill === 'rgb(232, 89, 12)',
+        );
+        return orange
+          ? { ...frame, nodes: frame.nodes.filter((n) => n.text !== 'Studio') }
+          : frame;
+      };
+      const { plan, refused } = await write();
+      expect(project.files.get('src/app.js')).toBe(before);
+      expect(plan.edits).toEqual([]);
+      expect(refused).toHaveLength(1);
+      // the work goes to an agent, with what the copy showed
+      expect(new Set(plan.agent.map((t) => `${t.to}: ${t.why}`))).toEqual(
+        new Set([`#e8590c: ${refused[0]!.why}`]),
+      );
+      expect(refused[0]!.why).toContain('also removed');
+    },
+  );
+
+  it.each(paths)(
+    '%s writes nothing when the copy could not be looked at',
+    async (_, prepare) => {
+      const { project, write } = await prepare();
+      const before = new Map(project.files);
+      const capture = project.capture.bind(project);
+      let looks = 0;
+      project.capture = async (url, script) => {
+        if (++looks > 1) throw new CaptureBusyError('No page is free.');
+        return capture(url, script);
+      };
+      await expect(write()).rejects.toThrow('No page is free.');
+      expect(project.files).toEqual(before);
+    },
+  );
 });
 
 it('protects an unfamiliar or unreadable saved contract from fresh live analysis', async () => {

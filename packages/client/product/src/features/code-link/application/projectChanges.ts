@@ -20,6 +20,7 @@ import {
   reagree,
   type SyncPlan,
 } from '@repo/code-link/sync';
+import { verifyPlan, type RefusedEdit } from '@repo/code-link/verify';
 import { pageScript } from '@repo/code-link/web';
 import type { Instrumented } from '@repo/code-link/channel';
 import { instrumentAtTier } from '@repo/code-link/link';
@@ -29,6 +30,7 @@ import {
   keptForDesign,
   keyOf,
   standing,
+  taskKey,
   type Conflict,
   type Decision,
 } from './decisions';
@@ -133,27 +135,58 @@ export interface FollowedCode {
   readonly changes: ProjectChanges;
 }
 
-export interface DesignToCodeOutcome extends FollowedCode {
+export interface DesignToCodeOutcome
+  extends FollowedCode, Omit<WrittenPlan, 'after'> {}
+
+export interface WrittenPlan {
+  /** what was carried out: the edits seen to work, and the work left for an agent */
   readonly plan: SyncPlan;
+  /** the edits a copy showed to do something else; `plan` has them as work for an agent */
+  readonly refused: readonly RefusedEdit[];
   /** project files a developer changed since the comparison; not written */
   readonly stale: readonly string[];
+  /** the comparison with what was written */
+  readonly after: ProjectChanges;
 }
 
-/** Writes the plan's edits into the sources they were planned against; answers what a developer changed since. */
-export async function writeEdits(
+/**
+ * The one way a plan reaches the project's files: it is tried on a private copy
+ * first, and only what works there is written. Rejects, with nothing written,
+ * when the copy could not be looked at.
+ */
+export async function writePlan(
+  doc: WorkspaceDoc,
   link: ProjectLink,
-  { sources }: ProjectChanges,
-  { edits }: SyncPlan,
-): Promise<readonly string[]> {
-  if (!edits.length) return [];
-  const { stale } = await link.writeSources(
-    [...applyEdits(sources, edits)].map(([path, text]) => ({
-      path,
-      text,
-      expected: sources.get(path) ?? null,
-    })),
+  contract: Contract,
+  changes: ProjectChanges,
+  planned: SyncPlan,
+): Promise<WrittenPlan> {
+  const { sources, report } = changes;
+  const { plan, refused, copy } = await verifyPlan(
+    contract,
+    planned,
+    { sources, frame: report.frame },
+    link,
   );
-  return stale;
+  if (!copy) return { plan, refused, stale: [], after: changes };
+  const { stale } = plan.edits.length
+    ? await link.writeSources(
+        [...applyEdits(sources, plan.edits)].map(([path, text]) => ({
+          path,
+          text,
+          expected: sources.get(path) ?? null,
+        })),
+      )
+    : { stale: [] };
+  // the copy runs what the project's files say now, unless one was not written
+  const after = stale.length
+    ? await compareProject(doc, link, contract)
+    : checkedAgain(doc, contract, {
+        report: { ...report, frame: copy.frame },
+        sources: copy.sources,
+        live: { url: copy.url, inst: copy.inst },
+      });
+  return { plan, refused, stale, after };
 }
 
 /** Writes what `report` asks of the code, and agrees on everything both now show. */
@@ -162,19 +195,21 @@ async function writeDesign(
   link: ProjectLink,
   contract: Contract,
   changes: ProjectChanges,
-  plan: SyncPlan,
+  planned: SyncPlan,
 ): Promise<DesignToCodeOutcome> {
-  const stale = await writeEdits(link, changes, plan);
-  const after = plan.edits.length
-    ? await compareProject(doc, link, contract)
-    : changes;
+  const { after, ...written } = await writePlan(
+    doc,
+    link,
+    contract,
+    changes,
+    planned,
+  );
   const next = reagree(contract, after.report, after.sources);
   await saveContract(link, next, changes.sources);
   return {
-    plan,
+    ...written,
     contract: next,
     changes: checkedAgain(doc, next, after),
-    stale,
   };
 }
 
@@ -250,7 +285,7 @@ export async function keepDesign(
   );
   const outcome = await writeDesign(doc, link, contract, changes, {
     ...plan,
-    agent: plan.agent.filter((t) => chosen.has(keyOf(t))),
+    agent: plan.agent.filter((t) => chosen.has(taskKey(t))),
   });
   return { ...outcome, settled };
 }

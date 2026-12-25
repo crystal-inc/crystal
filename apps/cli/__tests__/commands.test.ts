@@ -1,6 +1,7 @@
 import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { CaptureBusyError } from '@repo/code-link/probe';
 import { applyProject, followProject, init } from '../src/commands';
 import { replaceFiles } from '../src/project';
 import { pricingHost, pricingProject, VIEWPORT } from './_pricing';
@@ -29,6 +30,40 @@ it('writes a design change into the constant that decides it', async () => {
   await applyProject(dir, pricingHost(dir));
 
   expect(await readFile(code, 'utf8')).toContain("accent: '#e8590c'");
+});
+
+it('does not write a change that does something else too, and says what', async () => {
+  const { dir, code, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const before = await readFile(code, 'utf8');
+  const host = pricingHost(dir);
+  const { exitCode, lines } = await applyProject(dir, {
+    ...host,
+    async capture(url, script) {
+      const frame = await host.capture(url, script);
+      const orange = frame.nodes.some(
+        (n) => n.paint.fill === 'rgb(232, 89, 12)',
+      );
+      return orange
+        ? { ...frame, nodes: frame.nodes.filter((n) => n.text !== 'Studio') }
+        : frame;
+    },
+  });
+  expect(await readFile(code, 'utf8')).toBe(before);
+  expect(exitCode).toBe(1);
+  expect(lines.join('\n')).toContain('also removed');
+});
+
+it('writes nothing when the changed copy could not be looked at', async () => {
+  const { dir, code, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const before = await readFile(code, 'utf8');
+  let looks = 0;
+  const busy = pricingHost(dir, async () => {
+    if (++looks > 1) throw new CaptureBusyError('No page is free.');
+  });
+  await expect(applyProject(dir, busy)).rejects.toThrow('No page is free.');
+  expect(await readFile(code, 'utf8')).toBe(before);
 });
 
 it('refuses to apply over a source file saved while the project was compared', async () => {

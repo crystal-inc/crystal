@@ -1,6 +1,7 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { Contract } from '@repo/code-link/contract';
 import type { AgentTask } from '@repo/code-link/sync';
+import type { RefusedEdit } from '@repo/code-link/verify';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { startAgentTask } from '@/features/agent/application/agentTask';
@@ -13,6 +14,7 @@ import {
   decide,
   keyOf,
   standing,
+  taskKey,
   type Conflict,
   type Decision,
   type Side,
@@ -52,7 +54,7 @@ export function agentBrief(name: string, tasks: readonly AgentTask[]): string {
     '',
     ...tasks.map(
       (t) =>
-        `- ${t.node} ${t.attr}: ${t.from ?? '—'} → ${t.to ?? '—'}${t.literal ? ` (today decided by ${t.literal})` : ''}. ${t.why}`,
+        `- ${t.token ? `token ${t.token}, shown by ${t.node} ${t.attr}` : `${t.node} ${t.attr}`}: ${t.from ?? '—'} → ${t.to ?? '—'}${t.literal ? ` (today decided by ${t.literal})` : ''}. ${t.why}`,
     ),
     '',
     'When you are done, say what you changed and where.',
@@ -70,13 +72,14 @@ async function savedContract(link: ProjectLink): Promise<Contract> {
 function linkedState(
   { contract, changes }: FollowedCode,
   decisions: readonly Decision[],
+  planned: readonly AgentTask[] = [],
 ): Partial<CodeLinkState> {
   return {
     contract,
     changes,
     live: changes.live,
     decisions: standing(changes.report, decisions),
-    agentTasks: agentTasks(contract, changes, decisions),
+    agentTasks: agentTasks(contract, changes, decisions, planned),
     variantId: null,
   };
 }
@@ -105,6 +108,14 @@ function notifyStale(stale: readonly string[]): void {
     notify(
       `${stale.join(', ')} changed in the project meanwhile and was left as it is.`,
       { severity: 'warning' },
+    );
+}
+
+function notifyRefused(refused: readonly RefusedEdit[]): void {
+  if (refused.length)
+    notify(
+      `${refused.length} change${refused.length === 1 ? ' was' : 's were'} not written, because a private copy of the project showed something else: ${refused[0]!.why}.`,
+      { severity: 'warning', durationMs: 10_000 },
     );
 }
 
@@ -216,17 +227,21 @@ export function useProjectChanges(
       return linkedState(outcome, decided);
     }
     const outcome = await keepDesign(doc, link, contract, decided);
-    const { plan, settled, stale } = outcome;
+    const { plan, refused, settled, stale } = outcome;
     notifyStale(stale);
+    notifyRefused(refused);
     if (!settled.some((d) => isAbout(d.on))) notifyOutdated();
-    else if (plan.agent.some(isAbout))
+    else if (
+      !refused.length &&
+      plan.agent.some((t) => taskKey(t) === keyOf(on))
+    )
       notify(
         plan.conflicts.length
           ? 'The code is unchanged: the same constant decides other conflicts. Keep the design there too, or ask an agent to make this change.'
           : 'The code is unchanged: no single constant can make this change. Ask an agent to make it.',
         { severity: 'warning', durationMs: 10_000 },
       );
-    return linkedState(outcome, decided);
+    return linkedState(outcome, decided, plan.agent);
   };
 
   return {
@@ -244,14 +259,15 @@ export function useProjectChanges(
           await savedContract(link),
           decisions,
         );
-        const { plan, stale } = outcome;
+        const { plan, refused, stale } = outcome;
         notifyStale(stale);
+        notifyRefused(refused);
         if (plan.conflicts.length)
           notify(
             `${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? ' was' : 's were'} left as ${plan.conflicts.length === 1 ? 'it is' : 'they are'}. Settle each one with Keep design or Keep code.`,
             { severity: 'warning', durationMs: 10_000 },
           );
-        return linkedState(outcome, decisions);
+        return linkedState(outcome, decisions, plan.agent);
       }),
     followCode: () =>
       run('following', async ({ doc, link: open }) => {
@@ -343,12 +359,13 @@ export function useProjectChanges(
           await savedContract(link),
           pageId,
         );
-        const { changes, contract, plan, stale } = outcome;
+        const { changes, contract, plan, refused, stale } = outcome;
         if (!changes)
           throw new Error(
             'The code changed the same values meanwhile, so nothing was written. Compare with code and settle the conflicts first.',
           );
         notifyStale(stale);
+        notifyRefused(refused);
         notify(
           `The code now shows this page: ${plan.edits.length} value${plan.edits.length === 1 ? '' : 's'} written. The linked page follows it.`,
           { severity: 'info' },
@@ -361,13 +378,18 @@ export function useProjectChanges(
       }),
     askAgent: () =>
       run('asking', async ({ doc }) => {
-        const { contract, changes, decisions, variantId } = stored();
+        const { contract, changes, decisions, variantId, ...state } = stored();
         if (!contract || !changes)
           throw new Error('Compare with the running project first.');
         if (!agents) throw new Error('No agent is available here.');
         // the brief says what the canvas shows now, not when the list was made
         const compared = (held: Contract) =>
-          agentTasks(held, checkedAgain(doc, held, changes), decisions);
+          agentTasks(
+            held,
+            checkedAgain(doc, held, changes),
+            decisions,
+            state.agentTasks,
+          );
         const tasks = variantId
           ? compared(variantContract(doc, contract, variantId))
           : compared(contract);

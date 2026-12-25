@@ -7,7 +7,7 @@
  * code that decides it, and each group settles in one action.
  */
 
-import type { Item } from '@repo/code-link/check';
+import { differs, type Item } from '@repo/code-link/check';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Loader2 } from '@repo/ui-kit/icons';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -25,7 +25,7 @@ import {
 } from '../core/useCodeLink';
 import { useFileProjects } from '../core/useFileProjects';
 import { useProjectChanges } from '../core/useProjectChanges';
-import type { Conflict } from '../application/decisions';
+import { taskKey, type Conflict } from '../application/decisions';
 
 export function CodeView() {
   const doc = useWorkspaceDoc();
@@ -313,9 +313,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
   const changes = useProjectChanges(target);
   const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   const report = changes.changes!.report;
-  const tokenMoves = report.tokens.filter(
-    (t) => t.verdict !== 'ok' && t.verdict !== 'agreed',
-  );
+  const tokenMoves = report.tokens.filter(differs);
   const total = report.violations.length + tokenMoves.length;
   if (total === 0)
     return (
@@ -398,11 +396,11 @@ function Differences({ target }: { target: CodeProjectTarget }) {
         >
           {changes.agentTasks.map((t) => (
             <p
-              key={`${t.node}.${t.attr}`}
+              key={taskKey(t)}
               className='text-label text-foreground-secondary'
             >
-              {changes.nameOf(t.node)} · {t.attr}: {String(t.from ?? '—')} →{' '}
-              {String(t.to ?? '—')} — {t.why}
+              {t.token ?? `${changes.nameOf(t.node)} · ${t.attr}`}:{' '}
+              {String(t.from ?? '—')} → {String(t.to ?? '—')} — {t.why}
             </p>
           ))}
           <Button

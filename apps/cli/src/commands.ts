@@ -4,7 +4,12 @@
 
 import { parse, print } from '@repo/crystal-format';
 import { buildContract, type Contract } from '@repo/code-link/contract';
-import { check, formatReport, type Report } from '@repo/code-link/check';
+import {
+  check,
+  differs,
+  formatReport,
+  type Report,
+} from '@repo/code-link/check';
 import { derive } from '@repo/code-link/derive';
 import { designState } from '@repo/code-link/design';
 import { designTree } from '@repo/code-link/designTree';
@@ -27,6 +32,7 @@ import {
   planDesignToCode,
   reagree,
 } from '@repo/code-link/sync';
+import { verifyPlan } from '@repo/code-link/verify';
 import { pageScript } from '@repo/code-link/web';
 import {
   CONTRACT_PATH,
@@ -127,10 +133,8 @@ export async function checkProject(
   host: LinkHost,
 ): Promise<Output> {
   const { report } = await compare(dir, host);
-  const differs =
-    report.violations.length > 0 ||
-    report.tokens.some((t) => t.verdict !== 'ok' && t.verdict !== 'agreed');
-  return { exitCode: differs ? 1 : 0, lines: [formatReport(report)] };
+  const apart = report.violations.length > 0 || report.tokens.some(differs);
+  return { exitCode: apart ? 1 : 0, lines: [formatReport(report)] };
 }
 
 async function saveAgreement(
@@ -144,21 +148,32 @@ async function saveAgreement(
   return next;
 }
 
-/** Design → code: every design change a constant decides lands in that constant. */
+/**
+ * Design → code: every design change a constant decides lands in that constant,
+ * once a private copy showed that it does what the design says and nothing else.
+ */
 export async function applyProject(
   dir: string,
   host: LinkHost,
+  onStep?: (s: string) => void,
 ): Promise<Output> {
   const { contract, report, sources } = await compare(dir, host);
-  const plan = planDesignToCode(contract, report, sources);
-  if (plan.conflicts.length)
+  const planned = planDesignToCode(contract, report, sources);
+  if (planned.conflicts.length)
     return {
       exitCode: 1,
       lines: [
-        formatPlan(plan),
+        formatPlan(planned),
         'Settle the conflicts first: edit the design or the code so they no longer both moved.',
       ],
     };
+  const { plan, refused } = await verifyPlan(
+    contract,
+    planned,
+    { sources, frame: report.frame },
+    host,
+    onStep,
+  );
   await replaceFiles(
     dir,
     [...applyEdits(sources, plan.edits)].map(([path, text]) => ({
@@ -168,7 +183,8 @@ export async function applyProject(
     })),
   );
   await saveAgreement(dir, host, contract);
-  return { exitCode: plan.agent.length ? 1 : 0, lines: [formatPlan(plan)] };
+  const left = plan.agent.length > 0 || refused.length > 0;
+  return { exitCode: left ? 1 : 0, lines: [formatPlan(plan)] };
 }
 
 /** Code → design: what the code changed is written into the design. */

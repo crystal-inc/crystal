@@ -40,6 +40,10 @@ report when either side moved (each difference names the deciding line), `2`
 on a usage or run error. `apply` exits `1` when part of the design change is
 not one constant and needs an agent (it lists those changes).
 
+`apply` tries every change on a private copy before it writes it. A change that
+does something else as well is not written and is listed for an agent with what
+the copy showed; when the copy could not be looked at, nothing is written.
+
 A command only replaces the text it worked from. When a source or the design is
 saved while the project is being compared, `apply` and `follow` write nothing
 and name the file (exit `2`). `init` never replaces a design that is already

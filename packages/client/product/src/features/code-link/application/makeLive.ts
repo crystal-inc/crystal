@@ -6,14 +6,15 @@
 // stays on the linked page, and design, variant and code agree.
 
 import { retargetContract, type Contract } from '@repo/code-link/contract';
-import { planDesignToCode, type SyncPlan } from '@repo/code-link/sync';
+import { planDesignToCode } from '@repo/code-link/sync';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
   compareProject,
   followCode,
-  writeEdits,
+  writePlan,
   type ProjectChanges,
+  type WrittenPlan,
 } from './projectChanges';
 import type { ProjectLink } from './projectLink';
 
@@ -87,13 +88,11 @@ export function variantContract(
   };
 }
 
-export interface MakeLiveOutcome {
-  readonly plan: SyncPlan;
+export interface MakeLiveOutcome extends Omit<WrittenPlan, 'after'> {
   /** the contract, still on the linked page, now agreed with the code the variant made */
   readonly contract: Contract;
   /** the linked page against that code; null when a conflict kept it from being written */
   readonly changes: ProjectChanges | null;
-  readonly stale: readonly string[];
 }
 
 export async function makeLive(
@@ -108,11 +107,17 @@ export async function makeLive(
   const compared = await compareProject(doc, link, onVariant);
   const plan = planDesignToCode(onVariant, compared.report, compared.sources);
   if (plan.conflicts.length)
-    return { plan, contract, changes: null, stale: [] };
-  const stale = await writeEdits(link, compared, plan);
+    return { plan, refused: [], contract, changes: null, stale: [] };
+  const { after: _after, ...written } = await writePlan(
+    doc,
+    link,
+    onVariant,
+    compared,
+    plan,
+  );
   // The linked page follows the code, and only then is the contract saved, still
   // about that page. Stopped before that, the project keeps the contract it had
   // and the code reads as ahead of the page, which following the code settles.
   const followed = await followCode(doc, link, contract);
-  return { ...followed, plan, stale };
+  return { ...followed, ...written };
 }

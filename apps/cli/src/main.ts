@@ -101,7 +101,7 @@ async function main(argv: readonly string[]): Promise<number> {
         : command === 'check'
           ? await checkProject(dir, host)
           : command === 'apply'
-            ? await applyProject(dir, host)
+            ? await applyProject(dir, host, step)
             : command === 'follow'
               ? await followProject(dir, host)
               : await connectProject(

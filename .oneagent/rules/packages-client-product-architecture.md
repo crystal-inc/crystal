@@ -1068,6 +1068,10 @@ connect a design to a running project.
 - **The Code view** (the file's Code panel, right of the canvas): compares the live canvas with a fresh copy
   of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
   each row with its deciding line. **Apply to code** writes the constants;
+  every change is first tried on a private copy (`verifyPlan`, through
+  `writePlan`, the only way a plan reaches the project's files): one that does
+  something else as well is not written and becomes work for an agent, with what
+  the copy showed, and nothing is written when the copy could not be looked at;
   **Follow code** updates the canvas as one undo step (`Follow code changes`).
   Both compare again first, so an edit made after the list was read is never
   overwritten. Changes no constant expresses become one agent brief; the list

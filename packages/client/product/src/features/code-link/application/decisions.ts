@@ -5,6 +5,7 @@
 // that share it, and is kept until the conflict is gone.
 
 import {
+  differs,
   same,
   type Item,
   type Report,
@@ -25,15 +26,16 @@ export interface Decision {
 
 const tokenKey = (path: string) => `{${path}}`;
 
-/** Names what a conflict, a binding, a token or an agent's task is about. */
-export function keyOf(
+/** Names what a conflict, a binding or a token is about. */
+export const keyOf = (
   x:
     | { readonly path: string }
     | { readonly node: string; readonly attr: string },
-): string {
-  if ('path' in x) return tokenKey(x.path);
-  return x.node === '(token)' ? tokenKey(x.attr) : `${x.node}|${x.attr}`;
-}
+): string => ('path' in x ? tokenKey(x.path) : `${x.node}|${x.attr}`);
+
+/** The same for an agent's task: one about a token also names a layer that shows it. */
+export const taskKey = (t: AgentTask): string =>
+  t.token ? tokenKey(t.token) : keyOf(t);
 
 /** The conflicts of `report` on the attributes that show the token. */
 function drawnBy(contract: Contract, report: Report, path: string): Item[] {
@@ -107,21 +109,31 @@ export function keptForDesign(
         ? ahead(t)
         : t,
     ),
-    violations: items.filter(
-      (i) => i.verdict !== 'ok' && i.verdict !== 'agreed',
-    ),
+    violations: items.filter(differs),
   };
 }
 
-/** The design's changes no constant can make, as the canvas and the code compare in `changes`. */
+/**
+ * The design's changes no constant can make, as the canvas and the code compare
+ * in `changes`. `planned` is work known from before, such as an edit a private
+ * copy showed to do something else: it stays while the canvas asks for that value.
+ */
 export function agentTasks(
   contract: Contract,
   { report, sources }: ProjectChanges,
   decisions: readonly Decision[],
+  planned: readonly AgentTask[] = [],
 ): AgentTask[] {
-  return planDesignToCode(
+  const items = new Map(report.items.map((i) => [keyOf(i), i]));
+  const asked = planned.filter((t) => {
+    const item = items.get(keyOf(t));
+    return item && differs(item) && same(item.design, t.to);
+  });
+  const known = new Set(asked.map(taskKey));
+  const { agent } = planDesignToCode(
     contract,
     keptForDesign(contract, report, decisions),
     sources,
-  ).agent;
+  );
+  return [...asked, ...agent.filter((t) => !known.has(taskKey(t)))];
 }
