@@ -86,6 +86,36 @@ export function documentPreviewAssets(): Plugin {
 }
 
 /**
+ * The PDF engine carries its worker's code three times, about 1 MB each: the worker file the apps
+ * start, the same code as a string for a page whose scripts are on another origin, and a build for
+ * environments without `Worker`. A built app serves its own scripts to browsers with workers, so
+ * leave the last two out. The native dev server is on another origin than its page and does start
+ * the string copy, so only builds drop them.
+ */
+export function documentPreviewSingleEngine(): Plugin {
+  const unused = '\0crystal-pdf-engine-unused-copy';
+  return {
+    name: 'crystal-document-preview-single-engine',
+    apply: 'build',
+    resolveId: {
+      order: 'pre',
+      handler(source, importer) {
+        if (!importer?.includes('/@embedpdf/engine/')) return null;
+        return source === '#inline-transport' ||
+          /^\.\/embedpdf-worker\.source-[\w-]+\.js$/.test(source)
+          ? unused
+          : null;
+      },
+    },
+    load(id) {
+      return id === unused
+        ? `throw new Error('This build starts the PDF engine only from its worker file');`
+        : null;
+    },
+  };
+}
+
+/**
  * The Office viewers each bundle their own copy of the same lazy data modules: the fallback
  * fonts (Arimo, Carlito, Cousine, Tinos, Aptos stand-ins) and the chart engine payload, once
  * for the page and once for their workers. Each copy is a separate chunk, so the app would ship
