@@ -879,15 +879,16 @@ instead of the loading surface. For a file (the Import menu, or a `.crystal`
 dropped on a file list) a file over the format's size limit is refused
 before anything exists; otherwise the new file is created empty and opened at
 once (`useNewFileImport`: after the pick the menu shows nothing more, and a
-failure before the file opens is the same `Import failed` toast), and a job (`importJobs`) reads the input in the background and writes it
-in. The file's route shows its ordinary loading surface (`ImportJobGate`)
+failure before the file opens is the same toast), and a job (`importJobs`)
+reads the input in the background and writes it in. The file's route shows its ordinary loading surface (`ImportJobGate`)
 from the start until the content is in; the gate sits inside the document
 runtime, so the editor's own open and connection states replace it, and a
 failed open releases it. There is no canvas placeholder and
 no warnings step: warnings are counted (`import.warning`), never shown. A
-failure keeps the file, opens it, and shows only the `Import failed` toast with
-its retry (`ImportJobNotice`), which runs the import again with the same input
-held in memory; the reason goes to `import.failed` as a closed code with the
+failure keeps the file, opens it, and shows only a toast with its retry
+(`ImportJobNotice`), which runs the import again with the same input held in
+memory. The toast says why where the error carries copy for the user
+(`describeFailure`), and `Import failed` otherwise; the reason goes to `import.failed` as a closed code with the
 format as its source. A refused design (unreadable, no pages) is such a
 failure: like a page the capture could not load, it is known only once the
 input is read, after the file exists. The job ends with the account, the

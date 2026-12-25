@@ -85,9 +85,15 @@ describe('the native measurement WASM loader', () => {
         return { module, instance: new WebAssembly.Instance(module, imports) };
       },
     );
-    vi.spyOn(WebAssembly, 'instantiate').mockImplementation(
-      () => new Promise<never>(() => {}),
-    );
+    // Only an instance of the compiled module arrives; one from bytes never does.
+    const instantiate = WebAssembly.instantiate.bind(WebAssembly);
+    vi.spyOn(WebAssembly, 'instantiate').mockImplementation(((
+      source: BufferSource | WebAssembly.Module,
+      imports?: WebAssembly.Imports,
+    ) =>
+      source instanceof WebAssembly.Module
+        ? instantiate(source, imports)
+        : new Promise<never>(() => {})) as typeof WebAssembly.instantiate);
 
     await expect(core().whenReady()).resolves.toBeUndefined();
   });
