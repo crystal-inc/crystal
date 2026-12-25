@@ -157,7 +157,7 @@ export async function applyProject(
   host: LinkHost,
   onStep?: (s: string) => void,
 ): Promise<Output> {
-  const { contract, report, sources } = await compare(dir, host);
+  const { contract, design, report, sources } = await compare(dir, host);
   const planned = planDesignToCode(contract, report, sources);
   if (planned.conflicts.length)
     return {
@@ -174,14 +174,19 @@ export async function applyProject(
     host,
     onStep,
   );
-  await replaceFiles(
-    dir,
-    [...applyEdits(sources, plan.edits)].map(([path, text]) => ({
-      path,
-      text,
-      expected: sources.get(path) ?? null,
-    })),
-  );
+  const files = [...applyEdits(sources, plan.edits)].map(([path, text]) => ({
+    path,
+    text,
+    expected: sources.get(path) ?? null,
+  }));
+  if (files.length) {
+    // the values come from the design, so they are held to it as well
+    await replaceFiles(dir, [
+      ...files,
+      { path: DESIGN_PATH, text: design, expected: design },
+    ]);
+    onStep?.(`Wrote ${files.map(({ path }) => path).join(', ')}`);
+  }
   await saveAgreement(dir, host, contract);
   const left = plan.agent.length > 0 || refused.length > 0;
   return { exitCode: left ? 1 : 0, lines: [formatPlan(plan)] };

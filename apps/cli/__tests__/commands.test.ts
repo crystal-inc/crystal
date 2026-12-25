@@ -99,6 +99,28 @@ it('refuses to apply over a source file saved while the project was compared', a
   expect(await readFile(code, 'utf8')).toBe(saved);
 });
 
+it('refuses to apply a design saved while its change was tried', async () => {
+  const { dir, code, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const before = await readFile(code, 'utf8');
+  let looks = 0;
+  const host = pricingHost(dir, async () => {
+    if (++looks === 2) await replaceIn(design, '#e8590c', '#5b3df5');
+  });
+  await expect(applyProject(dir, host)).rejects.toThrow(
+    '.crystal/design.crystal changed while this ran, so nothing was written',
+  );
+  expect(await readFile(code, 'utf8')).toBe(before);
+});
+
+it('names the files it wrote before it goes on', async () => {
+  const { dir, design, replaceIn } = await linkedProject();
+  await replaceIn(design, '#5b3df5', '#e8590c');
+  const steps: string[] = [];
+  await applyProject(dir, pricingHost(dir), (step) => steps.push(step));
+  expect(steps.at(-1)).toContain('src/app.js');
+});
+
 it('refuses to follow the code over a design saved while the project was compared', async () => {
   const { dir, code, design, replaceIn } = await linkedProject();
   await replaceIn(code, 'radius: 14', 'radius: 22');

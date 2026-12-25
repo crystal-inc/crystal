@@ -108,6 +108,7 @@ export async function readState(
 /**
  * Writes files planned against the texts they had (`null`: no file yet). When
  * somebody saved one of them since, nothing is written and the error names it.
+ * One whose text stays the same was only read for the plan, and is not written.
  * When the disk refuses one half way, the error says which files were written.
  */
 export async function replaceFiles(
@@ -126,12 +127,13 @@ export async function replaceFiles(
     throw new Error(
       `${changed.map(({ path }) => path).join(', ')} changed while this ran, so nothing was written. Run the command again.`,
     );
+  const replaced = files.filter(({ text, expected }) => text !== expected);
   const written: string[] = [];
-  for (const { path, text } of files) {
+  for (const { path, text } of replaced) {
     try {
       await writeState(dir, path, text);
     } catch (error) {
-      const waiting = files.slice(written.length + 1).map((f) => f.path);
+      const waiting = replaced.slice(written.length + 1).map((f) => f.path);
       throw new Error(
         [
           `${path} could not be written: ${(error as Error).message}.`,
