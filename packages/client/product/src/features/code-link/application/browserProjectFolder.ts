@@ -43,7 +43,7 @@ export function browserProjectFolder(
         images.set(path, file);
       continue;
     }
-    if (!isSourceFile(leaf) || leaf.endsWith('-lock.json')) continue;
+    if (!isSourceFile(leaf)) continue;
     candidates.push({ path, size: file.size, file });
   }
   if (!name) throw new Error('The selected folder is empty.');
