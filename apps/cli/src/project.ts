@@ -88,3 +88,26 @@ export async function readState(
     throw error;
   }
 }
+
+/**
+ * Writes files planned against the texts they had (`null`: no file yet). When
+ * somebody saved one of them since, nothing is written and the error names it.
+ */
+export async function replaceFiles(
+  dir: string,
+  files: ReadonlyArray<{
+    readonly path: string;
+    readonly text: string;
+    readonly expected: string | null;
+  }>,
+): Promise<void> {
+  const current = await Promise.all(
+    files.map(({ path }) => readState(dir, path)),
+  );
+  const changed = files.filter((file, i) => current[i] !== file.expected);
+  if (changed.length)
+    throw new Error(
+      `${changed.map(({ path }) => path).join(', ')} changed while this ran, so nothing was written. Run the command again.`,
+    );
+  for (const { path, text } of files) await writeState(dir, path, text);
+}

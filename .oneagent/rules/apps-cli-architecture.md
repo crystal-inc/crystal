@@ -49,6 +49,11 @@ report when either side moved (each difference names the deciding line), `2`
 on a usage or run error. `apply` exits `1` when part of the design change is
 not one constant and needs an agent (it lists those changes).
 
+A command only replaces the text it worked from. When a source or the design is
+saved while the project is being compared, `apply` and `follow` write nothing
+and name the file (exit `2`). `init` never replaces a design that is already
+there: `connect` starts from it.
+
 ## Ownership
 
 - `src/project.ts` — the project folder: sources by `@repo/code-link/projectFiles` (the rule the app's helper uses too), config and state files.
@@ -62,6 +67,7 @@ Every comparison runs the program on the live channel at the contract's
 ## Testing
 
 ```bash
+pnpm --filter @crystal/cli test
 pnpm --filter @crystal/cli check-types
 pnpm --filter @crystal/cli lint
 ```

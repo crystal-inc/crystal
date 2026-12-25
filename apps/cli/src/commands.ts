@@ -28,13 +28,12 @@ import {
   reagree,
 } from '@repo/code-link/sync';
 import { pageScript } from '@repo/code-link/web';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import {
   CONTRACT_PATH,
   DESIGN_PATH,
   readSources,
   readState,
+  replaceFiles,
   writeState,
 } from './project';
 
@@ -44,13 +43,20 @@ export interface Output {
   readonly exitCode: 0 | 1;
 }
 
-/** Maps the project and writes the design and the contract next to the code. */
+/**
+ * Maps the project and writes the design and the contract next to the code. A
+ * design that is already there is never replaced: `connect` starts from it.
+ */
 export async function init(
   dir: string,
   host: LinkHost,
   viewport: { w: number; h: number },
   onStep?: (s: string) => void,
 ): Promise<Output> {
+  if ((await readState(dir, DESIGN_PATH)) !== null)
+    throw new Error(
+      `${DESIGN_PATH} already exists in ${dir}. Run \`crystal connect\` to bind it to the code, or move it away to map the project again.`,
+    );
   const sources = await readSources(dir);
   const mapped = await mapThroughChannel(sources, host, { onStep });
   const derived = derive(mapped.map, sources);
@@ -58,11 +64,13 @@ export async function init(
     ...buildContract(derived, mapped.map.baseline.boundary, viewport),
     channelTier: mapped.tier,
   };
-  await writeState(
-    dir,
-    DESIGN_PATH,
-    emitCrystal(derived, { title: 'Live', viewport }),
-  );
+  await replaceFiles(dir, [
+    {
+      path: DESIGN_PATH,
+      text: emitCrystal(derived, { title: 'Live', viewport }),
+      expected: null,
+    },
+  ]);
   await writeState(
     dir,
     CONTRACT_PATH,
@@ -151,8 +159,14 @@ export async function applyProject(
         'Settle the conflicts first: edit the design or the code so they no longer both moved.',
       ],
     };
-  for (const [path, text] of applyEdits(sources, plan.edits))
-    await writeFile(join(dir, path), text);
+  await replaceFiles(
+    dir,
+    [...applyEdits(sources, plan.edits)].map(([path, text]) => ({
+      path,
+      text,
+      expected: sources.get(path) ?? null,
+    })),
+  );
   await saveAgreement(dir, host, contract);
   return { exitCode: plan.agent.length ? 1 : 0, lines: [formatPlan(plan)] };
 }
@@ -170,7 +184,10 @@ export async function followProject(
     );
   const followed = print(designFollowsCode(parsed.doc, contract, report));
   const moved = followed !== design;
-  if (moved) await writeState(dir, DESIGN_PATH, followed);
+  if (moved)
+    await replaceFiles(dir, [
+      { path: DESIGN_PATH, text: followed, expected: design },
+    ]);
   await saveAgreement(dir, host, contract);
   return {
     exitCode: 0,
