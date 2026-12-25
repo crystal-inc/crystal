@@ -161,6 +161,10 @@ describe.each(['one line', 'many lines'] as const)(
           if (now && !elsewhere) allowed.push(written((_, i) => i === card));
           // a token is its constant, on whatever place that record is now
           if (token && moved) allowed.push(written((p) => p === moved));
+          // a record that reads just as the agreed one did is that one: nothing
+          // says it is a copy, and that the original is one of the others
+          for (const twin of plans.filter((p) => text(p) === text(was)))
+            allowed.push(written((p) => p === twin));
         }
         expect(allowed.map((m) => [...m])).toContainEqual([...after]);
       },
