@@ -306,18 +306,7 @@ const GROUPS = [
 
 function Differences({ target }: { target: CodeProjectTarget }) {
   const changes = useProjectChanges(target);
-  const doc = useWorkspaceDoc();
   const report = changes.changes!.report;
-  const pageId = changes.contract?.link?.pageId;
-  const nameOf = (id: string) => {
-    const graph = pageId ? doc.getPage(pageId)?.sceneGraph : undefined;
-    const master = changes.contract?.nodes[id]?.master;
-    return (
-      graph?.getNode(id)?.name ??
-      (master ? graph?.getNode(master)?.name : undefined) ??
-      id
-    );
-  };
   const tokenMoves = report.tokens.filter(
     (t) => t.verdict !== 'ok' && t.verdict !== 'agreed',
   );
@@ -358,7 +347,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
             {rows.map((r) => (
               <Row
                 key={`${r.node}.${r.attr}`}
-                name={`${nameOf(r.node)} · ${r.attr}`}
+                name={`${changes.nameOf(r.node)} · ${r.attr}`}
                 design={r.design}
                 code={r.code}
                 where={where(r)}
@@ -406,7 +395,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
               key={`${t.node}.${t.attr}`}
               className='text-label text-foreground-secondary'
             >
-              {nameOf(t.node)} · {t.attr}: {String(t.from ?? '—')} →{' '}
+              {changes.nameOf(t.node)} · {t.attr}: {String(t.from ?? '—')} →{' '}
               {String(t.to ?? '—')} — {t.why}
             </p>
           ))}

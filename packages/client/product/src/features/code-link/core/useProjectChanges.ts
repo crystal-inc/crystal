@@ -29,6 +29,7 @@ import {
   type FollowedCode,
 } from '../application/projectChanges';
 import { readContract } from '../application/savedLink';
+import { layerName } from '../application/layerName';
 import { connectToPage } from '../application/connectToPage';
 import {
   isVariantOf,
@@ -120,6 +121,8 @@ export interface ProjectChangesApi extends CodeLinkState {
   followCode(): Promise<void>;
   /** settles a conflict of the list, on a layer or on a token */
   resolve(on: Conflict, keep: Side): Promise<void>;
+  /** what the design calls a layer of the list */
+  nameOf(node: string): string;
   /** the side kept on a conflict that still waits for others, if one was */
   keptOn(on: Conflict): Side | null;
   /** calls off what is running for this project; what it already wrote stays */
@@ -262,6 +265,13 @@ export function useProjectChanges(
       run(side === 'design' ? 'applying' : 'following', (current) =>
         keep(current, on, side),
       ),
+    nameOf: (node) => {
+      const doc = getCurrentDoc();
+      const { contract, variantId } = state;
+      if (!contract || doc?.id !== target.workspaceId) return node;
+      const made = variantId ? doc.getPage(variantId)?.sceneGraph : undefined;
+      return made?.getNode(node)?.name ?? layerName(doc, contract, node);
+    },
     keptOn: (on) =>
       state.decisions.find((d) => keyOf(d.on) === keyOf(on))?.keep ?? null,
     connect: (pageId, confirmReplace) =>
