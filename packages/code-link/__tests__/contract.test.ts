@@ -16,7 +16,7 @@ import { designState } from '../src/design';
 import { check, type Report } from '../src/check';
 import { applyEdits, planDesignToCode, reagree } from '../src/sync';
 import { render, rebuild, SOURCES } from './_program';
-import { withToken } from './_designEdits';
+import { withOwnFill, withToken } from './_designEdits';
 
 let der: Derivation;
 let contract: Contract;
@@ -265,9 +265,7 @@ describe('a value the design states no more', () => {
           .split('\n')
           .map((line) =>
             line.includes('{color.accent}')
-              ? line
-                  .replace(/ fill=\{\[.*?\]\}/, ` fill={${gradient}}`)
-                  .replace(/ bind=\{\{.*?\}\}\}/, '')
+              ? withOwnFill(line, `{${gradient}}`)
               : line,
           )
           .join('\n'),
@@ -400,10 +398,7 @@ describe('design → code', () => {
       (l) => l.includes('<Text ') && l.includes('>Pricing<'),
     );
     expect(i).toBeGreaterThan(-1);
-    lines[i] = lines[i]!.replace(
-      / fill=\{\[.*?\]\}/,
-      ' fill="#ff0000"',
-    ).replace(/ bind=\{\{.*?\}\}\}/, '');
+    lines[i] = withOwnFill(lines[i]!, '"#ff0000"');
     const design = lines.join('\n');
     const plan = planDesignToCode(contract, verdicts(design, SOURCES), SOURCES);
     expect(plan.edits).toEqual([]);

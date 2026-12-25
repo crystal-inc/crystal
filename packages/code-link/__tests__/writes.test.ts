@@ -14,6 +14,7 @@ import {
   planned,
   PLANS,
 } from './_records';
+import { withPart } from './_designEdits';
 import { viteHost } from './_viteProject';
 
 /** Whole round trips of a page that is compiled and run. */
@@ -147,9 +148,12 @@ describe('a card taken out of the design', () => {
   ];
   /** The design with that done to the "Studio" card. */
   const taken = (design: string, change: (card: string) => string) =>
-    design
-      .replace(instanceOf('Studio'), change)
-      .replace(/<Page [^>]*>/, (page) => page + other);
+    withPart(
+      design.replace(instanceOf('Studio'), change),
+      '<Page ',
+      '>',
+      (page) => page + other,
+    );
 
   it.each(TAKEN)('keeps its record in the code when %s', async (_, change) => {
     const { contract, design } = await linked(sources);

@@ -11,6 +11,7 @@ import { designState } from '../src/design';
 import { emitCrystal } from '../src/emit';
 import { probe } from '../src/probe';
 import { planDesignToCode } from '../src/sync';
+import { withPart } from './_designEdits';
 import { rebuild, render, SOURCES } from './_program';
 
 let contract: Contract;
@@ -248,9 +249,9 @@ describe('changes of a design that nothing carries into the code', () => {
 
   it('names the outermost of the layers that were added', () => {
     const added = (into: string) =>
-      `<Frame id="note" name="Note" x={0} y={0} w={90} h={40}><Text id="words" name="Words" x={0} y={0} w={80} h={20}><span>New</span></Text></Frame>${into}`;
-    const report = (into: RegExp) => {
-      const text = design.replace(into, (tag) => tag + added(''));
+      `${into}<Frame id="note" name="Note" x={0} y={0} w={90} h={40}><Text id="words" name="Words" x={0} y={0} w={80} h={20}><span>New</span></Text></Frame>`;
+    const report = (tag: string) => {
+      const text = withPart(design, tag, '>', added);
       expect(text).not.toBe(design);
       return check(
         contract,
@@ -260,16 +261,16 @@ describe('changes of a design that nothing carries into the code', () => {
       );
     };
     const note = { node: 'note', name: 'Note', what: 'the layer was added' };
-    const inside = (layer: string) =>
-      new RegExp(`<\\w+ id="${layer}"[^>]*[^/]>`);
-    expect(report(inside(id.row)).notCarried).toEqual([note]);
-    expect(report(inside(id.variant)).notCarried).toEqual([note]);
-    expect(report(/<Page [^>]*>/).notCarried).toEqual([note]);
+    expect(report(` id="${id.row}"`).notCarried).toEqual([note]);
+    expect(report(` id="${id.variant}"`).notCarried).toEqual([note]);
+    expect(report('<Page ').notCarried).toEqual([note]);
   });
 
   it('calls a component on the canvas no layer until an instance shows it', () => {
-    const text = design.replace(
-      /<Page [^>]*>/,
+    const text = withPart(
+      design,
+      '<Page ',
+      '>',
       (page) =>
         `${page}<ComponentSet id="new" name="New" x={0} y={900} w={90} h={90} axes={[]} defaultVariant="new-1" propDefs={[]}><Variant id="new-1" name="Default" x={0} y={0} w={80} h={80} variant={{}}></Variant></ComponentSet>`,
     );
