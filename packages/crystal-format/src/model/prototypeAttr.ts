@@ -2,6 +2,7 @@ import {
   repairPrototypeComponent,
   type PrototypeRepair,
 } from '@repo/engine/nodes';
+import { ownPrototype, withOwnPrototype } from '@repo/engine/scene';
 import { generateId } from '@repo/shared';
 import type { AttrDiagnostic, AttrSpec } from './attrs';
 import type { CrystalAttrValue } from './types';
@@ -73,7 +74,9 @@ function assignIds(
  * generated and a repeated one regenerated, then the engine's repair runs and
  * every change is reported — a dropped interaction as `loss: 'part'`; a value
  * that is not an object, or keeps nothing, drops the whole attribute.
- * A collapsed window line prints only `interactions="<n>"`.
+ * A collapsed window line prints only `interactions="<n>"`. On an Instance the
+ * value is the instance's own prototype, which it keeps among its overrides
+ * (the engine's `ownPrototype`); `overrides` leaves those entries out.
  */
 export const prototypeSpec: AttrSpec<'prototype'> = {
   attr: 'prototype',
@@ -144,9 +147,7 @@ export const prototypeSpec: AttrSpec<'prototype'> = {
     return { value: component as unknown as CrystalAttrValue, problems };
   },
   read(components) {
-    const prototype = components.prototype;
-    if (prototype === undefined) return undefined;
-    return prototype as unknown as CrystalAttrValue;
+    return ownPrototype(components) as unknown as CrystalAttrValue | undefined;
   },
   write(value, draft) {
     const { component, repairs } = repairPrototypeComponent(value);
@@ -156,7 +157,15 @@ export const prototypeSpec: AttrSpec<'prototype'> = {
       return `prototype: ${detail === undefined ? '' : `${detail} `}${repair.message}`;
     }
     // An empty component is no component: `read` prints nothing for one.
-    if (component === null) delete draft.prototype;
+    if (draft.instance !== undefined) {
+      delete draft.prototype;
+      draft.instanceOverrides = {
+        properties: withOwnPrototype(
+          draft.instanceOverrides?.properties ?? [],
+          component ?? undefined,
+        ),
+      };
+    } else if (component === null) delete draft.prototype;
     else draft.prototype = component;
     return undefined;
   },

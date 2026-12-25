@@ -358,12 +358,20 @@ same value under the same key. The property targets are
 `'prototype'` edit capability, which is read-only on instance layers. The
 native snapshot validator accepts only a canonical, non-empty component.
 
+An INSTANCE keeps its own prototype as root `instanceOverrides` entries, one per
+field, and never in its `prototype` component. `ownPrototype(components)` and
+`withOwnPrototype(overrides, prototype)` (`scene/ownPrototype.ts`) are the one
+place that knows it; the player, the editor and the `.crystal` format read and
+write through them. The override reader repairs those entries like the
+component's value (`repairPrototypeField`), and one with nothing valid in it is
+no override. An instance does not inherit its component's prototype.
+
 A target `frameId` is a SOFT reference, like `behavior`'s `navigate`: nothing
 removes it when the frame goes away. `cloneNode` gives every copied interaction
 a fresh id; a forest copy (`deepCloneForest`, duplicate, clipboard) points a
 target copied with it at the copy and keeps one outside it — on the node's own
-component and on an instance's own prototype, which is a root
-`instanceOverrides` entry (`remapPrototypeInteractionsValue`). A page copy
+component and on an instance's own prototype (`remapPrototypeInteractionsValue`).
+A page copy
 (`@repo/workspace`) applies the same remaps, plus `remapBehaviorNodeRefs`.
 A `slide-in` or `push` with no `direction` enters from
 `DEFAULT_PROTOTYPE_DIRECTION` (`'right'`), the one default every reader uses.

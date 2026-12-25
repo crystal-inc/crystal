@@ -1,3 +1,7 @@
+import {
+  isOwnPrototypeOverride,
+  type InstancePropertyOverride,
+} from '@repo/engine/scene';
 import { validateInstanceOverride } from '@repo/engine/serialization';
 import {
   excerptValue,
@@ -43,7 +47,9 @@ function entryProblem(raw: unknown, index: number): string | undefined {
   if (isPreAddressedEntry(raw)) return undefined;
   try {
     validateInstanceOverride(raw, `overrides[${index}]`);
-    return undefined;
+    return isOwnPrototypeOverride(raw as unknown as InstancePropertyOverride)
+      ? "the instance's own prototype is written as prototype={…}"
+      : undefined;
   } catch (cause) {
     return cause instanceof Error ? cause.message : String(cause);
   }
@@ -70,6 +76,7 @@ function refusal(
  * canonical form. Lenient: `repair` drops only the refused entries, each reported.
  * An entry with neither `layerPath` nor `property` is released 1.0.0 text and keeps
  * reading as it did. Reading a stored value never validates: it prints as it is.
+ * The instance's own prototype is not among them: `prototype` reads and writes it.
  */
 export const instanceOverridesSpec: AttrSpec<'instanceOverrides'> = {
   attr: 'overrides',
@@ -101,8 +108,10 @@ export const instanceOverridesSpec: AttrSpec<'instanceOverrides'> = {
     };
   },
   read(components) {
-    return components.instanceOverrides?.properties as
-      CrystalAttrValue | undefined;
+    const properties = components.instanceOverrides?.properties;
+    return (properties?.some(isOwnPrototypeOverride)
+      ? properties.filter((override) => !isOwnPrototypeOverride(override))
+      : properties) as unknown as CrystalAttrValue | undefined;
   },
   write(value, draft): AttrWriteError | undefined {
     if (!Array.isArray(value))

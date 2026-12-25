@@ -1,9 +1,5 @@
-import {
-  hasComponent,
-  type BaseNode,
-  type PrototypeComponent,
-} from '@repo/engine/nodes';
-import { materializeInstancePropertyOverrides } from '@repo/engine/scene';
+import type { BaseNode, PrototypeComponent } from '@repo/engine/nodes';
+import { ownPrototype } from '@repo/engine/scene';
 
 /**
  * What the player and the editor read of a page: node VALUES and the root
@@ -18,21 +14,13 @@ export interface PrototypeScene {
 
 /**
  * The prototype a node carries — what the player runs, the canvas draws and
- * an edit starts from. An INSTANCE's own prototype is an instance override at
- * its root (that is where an edit of an instance writes), so it is read
- * through the engine's root override materialization; a component's
- * interactions are not inherited by its instances. Every other node reads its
- * component.
+ * an edit starts from: the engine's `ownPrototype`, which knows where an
+ * instance keeps it.
  */
 export function prototypeOf(
   node: BaseNode | undefined,
 ): PrototypeComponent | undefined {
-  if (!node) return undefined;
-  const overrides = node.components.instanceOverrides?.properties;
-  if (!overrides?.length || !hasComponent(node, 'instance'))
-    return node.components.prototype;
-  return materializeInstancePropertyOverrides(node, [], overrides).components
-    .prototype;
+  return node && ownPrototype(node.components);
 }
 
 /**

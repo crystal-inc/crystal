@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { SceneGraph } from '../../src/scene/SceneGraph';
+import { ownPrototype, withOwnPrototype } from '../../src/scene/ownPrototype';
 import { PROTOTYPE, componentPrefixOf } from '../../src/scene/keys';
 import type {
   PrototypeComponent,
@@ -248,6 +249,36 @@ describe('prototype targets in a copied forest', () => {
     expect(
       value.value.map((i) => ('frameId' in i.action ? i.action.frameId : null)),
     ).toEqual([screenCopy![0]!.id, outside.id, null]);
+  });
+});
+
+describe('where a node keeps its own prototype', () => {
+  const own: PrototypeComponent = {
+    interactions: [back],
+    flowStart: { name: 'Main' },
+  };
+
+  it('a node: its component; an instance: its root overrides', () => {
+    expect(
+      ownPrototype(createNode('rect', { prototype: own }).components),
+    ).toBe(own);
+    const { components } = createTestNode('frame', {
+      instance: { componentSetId: 'set', variantId: 'variant' },
+      instanceOverrides: { properties: withOwnPrototype([], own) },
+    });
+    expect(components.prototype).toBeUndefined();
+    expect(ownPrototype(components)).toEqual(own);
+  });
+
+  it('replaces only its own entries, and clearing it leaves none', () => {
+    const layer = {
+      layerPath: ['title'],
+      property: { kind: 'component-field', component: 'prototype' },
+    } as never;
+    const written = withOwnPrototype([layer], own);
+    expect(written).toHaveLength(3);
+    expect(withOwnPrototype(written, { interactions: [back] })).toHaveLength(2);
+    expect(withOwnPrototype(written, undefined)).toEqual([layer]);
   });
 });
 

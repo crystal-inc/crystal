@@ -650,6 +650,15 @@ class Writer {
       )
         dirty.add(spec.component);
     }
+    // An Instance keeps its own prototype among its overrides and any other node in the
+    // component (`ownPrototype`), so writing it, or changing kind with one, writes both.
+    if (
+      dirty.delete('prototype') ||
+      (wasInstance !== isInstance && after.prototype !== undefined)
+    ) {
+      for (const key of ['prototype', 'instanceOverrides'] as const)
+        if (node.components[key] ?? built.components[key]) dirty.add(key);
+    }
     // A component-system marker decides where the node may sit and what it may hold, so
     // changing one re-runs placement against the parent and every existing child.
     if ([...dirty].some((key) => PLACEMENT_COMPONENTS.has(key))) {

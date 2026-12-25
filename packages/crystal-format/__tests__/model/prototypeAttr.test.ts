@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { ownPrototype } from '@repo/engine/scene';
+import { createTestNode } from '@repo/engine/testing';
 import { applyPatchToModel } from '../../src/diff/applyToModel';
 import { diff } from '../../src/diff/diff';
 import { merge3 } from '../../src/diff/merge3';
@@ -344,5 +346,133 @@ describe('prototype attribute: workspace', () => {
       { label: 't' },
     );
     expect(result.rejected.map((r) => r.reason)).toEqual(['invalid-attrs']);
+  });
+
+  describe("on an <Instance>: the instance's own prototype", () => {
+    const interactionsTarget = {
+      kind: 'component-field',
+      component: 'prototype',
+      path: ['interactions'],
+    } as const;
+    /** A page holding a component, one plain Frame and one Instance `i`. */
+    async function open(id: string, overrides: readonly unknown[] = []) {
+      workspace = await WorkspaceTesting.open({ workspaceId: id });
+      const graph = workspace.getPages()[0]!.sceneGraph;
+      const frame = (name: string, components: object, parent?: string) =>
+        graph.addNode(
+          { ...createTestNode('frame', components), id: name, name },
+          parent,
+        );
+      frame('home', {});
+      frame('set', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      });
+      frame('variant', { componentVariant: { coordinates: {} } }, 'set');
+      frame('i', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        instanceOverrides: { properties: overrides },
+      });
+      return graph;
+    }
+    const editorOverride = (value: unknown) => ({
+      layerPath: [],
+      property: interactionsTarget,
+      value: { kind: 'value', value },
+    });
+    const name = {
+      layerPath: [],
+      property: { kind: 'node-field', field: 'name' },
+      value: { kind: 'value', value: 'Buy' },
+    };
+    const setAttrs = (attrs: object, unset: readonly string[] = []) =>
+      applyPatch(workspace, [{ op: 'set', id: 'i', attrs, unset } as never], {
+        label: 't',
+      });
+    const printed = () => fromWorkspace(workspace).nodes.get('i')!.attrs;
+
+    it('replaces the interactions the editor wrote', async () => {
+      const graph = await open('ap-prototype-instance-1', [
+        name,
+        editorOverride([toHome]),
+      ]);
+      expect(printed().prototype).toEqual({ interactions: [toHome] });
+      expect(printed().overrides).toEqual([name]);
+
+      const next = { interactions: [back], flowStart: { name: 'Main' } };
+      expect((await setAttrs({ prototype: next })).rejected).toEqual([]);
+      expect(ownPrototype(graph.getNode('i')!.components)).toEqual(next);
+      expect(graph.getNode('i')!.components.prototype).toBeUndefined();
+      expect(printed().prototype).toEqual(next);
+      expect(printed().overrides).toEqual([name]);
+    });
+
+    it('keeps it through an edit of the overrides and removes it whole', async () => {
+      const graph = await open('ap-prototype-instance-2', [
+        editorOverride([toHome]),
+      ]);
+      expect((await setAttrs({ overrides: [name] })).rejected).toEqual([]);
+      expect(printed().prototype).toEqual({ interactions: [toHome] });
+      expect((await setAttrs({}, ['prototype'])).rejected).toEqual([]);
+      expect(ownPrototype(graph.getNode('i')!.components)).toBeUndefined();
+      expect(printed().overrides).toEqual([name]);
+    });
+
+    it('refuses it among the overrides, where a write would be lost', async () => {
+      await open('ap-prototype-instance-5', [editorOverride([toHome])]);
+      const result = await setAttrs({ overrides: [editorOverride([back])] });
+      expect(result.rejected[0]?.message).toContain('prototype={…}');
+      expect(printed().prototype).toEqual({ interactions: [toHome] });
+    });
+
+    it('adds an Instance with one, and prints it back the same', async () => {
+      const graph = await open('ap-prototype-instance-3');
+      const text = wrap(
+        `    <Instance id="j" x={0} y={0} w={10} h={10} of="variant" ofSet="set" prototype={${JSON.stringify({ interactions: [back] })}} />`,
+      );
+      const { doc: parsed, diagnostics } = parse(text, { mode: 'strict' });
+      expect(diagnostics).toEqual([]);
+      const added = parsed.nodes.get('j')!;
+      const result = await applyPatch(
+        workspace,
+        [
+          {
+            op: 'add',
+            node: { ...added, pageId: workspace.getPages()[0]!.id },
+            index: 0,
+          },
+        ],
+        { label: 't' },
+      );
+      expect(result.rejected).toEqual([]);
+      expect(graph.getNode('j')!.components.prototype).toBeUndefined();
+      expect(
+        graph.getNode('j')!.components.instanceOverrides!.properties,
+      ).toEqual([editorOverride([back])]);
+      expect(fromWorkspace(workspace).nodes.get('j')!.attrs.prototype).toEqual({
+        interactions: [back],
+      });
+    });
+
+    it('follows a frame that becomes an Instance and back', async () => {
+      const graph = await open('ap-prototype-instance-4');
+      const patch = (attrs: object, unset: readonly string[] = []) =>
+        applyPatch(
+          workspace,
+          [{ op: 'set', id: 'home', attrs, unset } as never],
+          { label: 't' },
+        );
+      const own = { interactions: [back] };
+      await patch({ prototype: own });
+      expect((await patch({ of: 'variant', ofSet: 'set' })).rejected).toEqual(
+        [],
+      );
+      expect(graph.getNode('home')!.components.prototype).toBeUndefined();
+      expect(ownPrototype(graph.getNode('home')!.components)).toEqual(own);
+      expect((await patch({}, ['of', 'ofSet'])).rejected).toEqual([]);
+      expect(graph.getNode('home')!.components.prototype).toEqual(own);
+      expect(
+        graph.getNode('home')!.components.instanceOverrides,
+      ).toBeUndefined();
+    });
   });
 });
