@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CaptureBusyError } from '@repo/code-link/probe';
-import { applyPatch, diff, fromWorkspace } from '@repo/crystal-format';
+import {
+  applyPatch,
+  diff,
+  fromWorkspace,
+  withNode,
+} from '@repo/crystal-format';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { analyzeLiveProject } from '@/features/code-link/application/analyzeLiveProject';
 import { applyDesignToCode } from '@/features/code-link/application/applyDesignToCode';
@@ -188,11 +193,41 @@ describe('a conflict on a constant that paints several layers', () => {
       keep('design', [conflicts[0]!]),
     );
     expect(project.files.get('src/app.js')).toContain("accent: '#1c7ed6'");
-    // the person hears why: the decision is work for an agent as it stands
-    expect(outcome.plan.agent.map((t) => t.node)).toEqual([conflicts[0]!.node]);
+    // the constant is the token's: it waits, and is no work on this layer alone
+    expect(outcome.plan.agent).toEqual([]);
     expect(outcome.plan.conflicts.map((c) => c.node)).toEqual([
       conflicts[1]!.node,
     ]);
+  });
+
+  it('is not written for a layer that has a value of its own by now', async () => {
+    const { doc, project, contract, conflicts } = await accentConflict();
+    const before = fromWorkspace(doc);
+    const master = contract.nodes[conflicts[0]!.node]!.master!;
+    const own = before.nodes.get(master)!;
+    const { bind: _bind, ...attrs } = own.attrs as Record<string, unknown>;
+    await applyPatch(
+      doc,
+      diff(
+        before,
+        withNode(before, { ...own, attrs: { ...attrs, fill: '#2f9e44' } }),
+      ),
+      { label: 'Own fill', authority: { kind: 'user' } },
+    );
+    const { report } = await compareProject(doc, project, contract);
+    const green = report.items.filter((i) => i.design === '#2f9e44');
+    expect(green.map((i) => i.verdict)).toEqual(green.map(() => 'conflict'));
+    const outcome = await keepDesign(
+      doc,
+      project,
+      contract,
+      keep('design', green),
+    );
+    expect(project.files.get('src/app.js')).toContain("accent: '#1c7ed6'");
+    // the layers go to an agent; what the token became is still undecided
+    expect(outcome.plan.agent.map((t) => [t.node, t.to, t.token])).toEqual(
+      green.map((i) => [i.node, '#2f9e44', undefined]),
+    );
   });
 
   it('is written once every layer it paints was settled for the design', async () => {
@@ -208,6 +243,20 @@ describe('a conflict on a constant that paints several layers', () => {
     expect(
       (await compareProject(doc, project, outcome.contract)).report.violations,
     ).toEqual([]);
+  });
+
+  it('is written for a size as well, which a layer has as a number', async () => {
+    const { doc, project, opened } = await linked();
+    await setToken(doc, 'size.radius', '22px');
+    edit(project, 'radius: 14', 'radius: 8');
+    const { report } = await compareProject(doc, project, opened.contract);
+    const conflicts = report.items.filter((i) => i.verdict === 'conflict');
+    expect(conflicts.map((c) => [c.design, c.code])).toEqual([
+      [22, 8],
+      [22, 8],
+    ]);
+    await keepDesign(doc, project, opened.contract, keep('design', conflicts));
+    expect(project.files.get('src/app.js')).toContain('radius: 22');
   });
 
   it('carries out nothing but the decision', async () => {

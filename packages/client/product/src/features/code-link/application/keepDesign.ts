@@ -21,7 +21,8 @@ export interface KeptDesign extends DesignToCodeOutcome {
  * Conflicts a person settled for the design, and nothing else. The other
  * attributes the same constants decide stay in the report as evidence: while
  * one of them keeps another value, or is a conflict nobody settled, the
- * constant is not written and the decision comes back as an agent task.
+ * constant is not written: the decision comes back as an agent task, or waits
+ * when the constant is a token's, which no single layer can change.
  */
 export async function keepDesign(
   doc: WorkspaceDoc,
@@ -49,19 +50,23 @@ export async function keepDesign(
   const items = kept.items.filter(
     (i) => evidence.has(keyOf(i)) || chosen.has(keyOf(i)),
   );
+  const paths = new Set(
+    contract.tokens
+      .filter((t) => constants.has(t.literal.id))
+      .map((t) => t.path),
+  );
+  const tokens = kept.tokens.filter((t) => paths.has(t.path));
   const plan = planDesignToCode(
     contract,
-    {
-      ...kept,
-      items,
-      tokens: kept.tokens.filter((t) => chosen.has(keyOf(t))),
-      violations: items,
-    },
+    { ...kept, items, tokens, violations: items },
     changes.sources,
   );
+  // the token of a chosen layer is its work too, unless it waits as a conflict
+  const carried = tokens.filter((t) => t.verdict !== 'conflict');
+  const about = new Set([...chosen, ...carried.map((t) => keyOf(t))]);
   const outcome = await writeDesign(doc, link, contract, changes, {
     ...plan,
-    agent: plan.agent.filter((t) => chosen.has(taskKey(t))),
+    agent: plan.agent.filter((t) => about.has(taskKey(t))),
   });
   return { ...outcome, settled };
 }

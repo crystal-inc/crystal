@@ -171,13 +171,17 @@ async function titleConflict() {
 }
 
 describe('settling a conflict on a constant two layers share', () => {
-  it('waits for the second layer, showing the first as work for an agent, then writes the constant', async () => {
+  it('waits for the second layer and says so, then writes the constant', async () => {
     const { hook, conflicts, code } = await accentConflict();
+    const notify = vi.spyOn(notices, 'notify');
     await act(() => hook.current.resolve(conflicts[0]!, 'design'));
     expect(code()).toContain('#1c7ed6');
-    expect(hook.current.agentTasks.map((t) => t.node)).toEqual([
-      conflicts[0]!.node,
+    expect(hook.current.keptOn(conflicts[0]!)).toBe('design');
+    expect(notify.mock.calls.map(([text]) => text)).toEqual([
+      'The code is unchanged: the same constant decides other conflicts. Keep the design there too.',
     ]);
+    // the constant is the token's: no agent changes it for one layer alone
+    expect(hook.current.agentTasks).toEqual([]);
 
     await act(() => hook.current.resolve(conflicts[1]!, 'design'));
     expect(code()).toContain('#e8590c');

@@ -267,14 +267,15 @@ export function useProjectChanges(
     const { plan, refused, settled, stale } = outcome;
     notifyStale(stale);
     notifyRefused(refused);
+    const isTask = plan.agent.some((t) => taskKey(t) === keyOf(on));
+    const waits = standing(outcome.changes.report, decided).some((d) =>
+      isAbout(d.on),
+    );
     if (!settled.some((d) => isAbout(d.on))) notifyOutdated();
-    else if (
-      !refused.length &&
-      plan.agent.some((t) => taskKey(t) === keyOf(on))
-    )
+    else if (!refused.length && !stale.length && (isTask || waits))
       notify(
         plan.conflicts.length
-          ? 'The code is unchanged: the same constant decides other conflicts. Keep the design there too, or ask an agent to make this change.'
+          ? `The code is unchanged: the same constant decides other conflicts. Keep the design there too${isTask ? ', or ask an agent to make this change' : ''}.`
           : 'The code is unchanged: no single constant can make this change. Ask an agent to make it.',
         { severity: 'warning', durationMs: 10_000 },
       );

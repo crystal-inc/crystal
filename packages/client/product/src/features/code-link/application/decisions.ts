@@ -84,9 +84,15 @@ export function standing(
   });
 }
 
+/** Whether a layer shows what its token says, not a value of its own; a token has a size as `22px`. */
+const showsToken = ({ design }: Item, token: TokenItem): boolean =>
+  same(design, token.design) || same(design, parseFloat(String(token.design)));
+
 /**
  * The report with every conflict kept for the design as a change of the design.
- * A token joins once no layer that shows it is still a conflict.
+ * The constant a layer shows through a token is the token's: the token joins
+ * when the design was kept for it or for a layer that shows it, once no layer
+ * bound to it is still a conflict.
  */
 export function keptForDesign(
   contract: Contract,
@@ -104,21 +110,19 @@ export function keptForDesign(
   });
   const items = report.items.map((i) => (kept.has(keyOf(i)) ? ahead(i) : i));
   const settled = { ...report, items };
+  const joins = (t: TokenItem) =>
+    t.verdict === 'conflict' &&
+    (kept.has(keyOf(t)) ||
+      drawnBy(contract, report, t.path).some(
+        (i) => kept.has(keyOf(i)) && showsToken(i, t),
+      )) &&
+    !drawnBy(contract, settled, t.path).length;
   return {
     ...settled,
-    tokens: report.tokens.map((t) =>
-      kept.has(keyOf(t)) && !drawnBy(contract, settled, t.path).length
-        ? ahead(t)
-        : t,
-    ),
+    tokens: report.tokens.map((t) => (joins(t) ? ahead(t) : t)),
     violations: items.filter(differs),
   };
 }
-
-/** Whether the design still wants `value`; a layer has a size as a number, its token as `22px`. */
-const asksFor = ({ design }: Conflict, value: AgentTask['to']): boolean =>
-  same(design, value) ||
-  (typeof value === 'number' && same(parseFloat(String(design)), value));
 
 /**
  * The design's changes no constant can make, as the canvas and the code compare
@@ -132,12 +136,10 @@ export function agentTasks(
   planned: readonly AgentTask[] = [],
 ): AgentTask[] {
   const rows = rowsOf(report);
-  // the canvas may have no layer that shows a token any more: then the token says it
-  const asked = planned.filter((t) =>
-    [rows.get(keyOf(t)), rows.get(taskKey(t))].some(
-      (row) => row && differs(row) && asksFor(row, t.to),
-    ),
-  );
+  const asked = planned.filter((t) => {
+    const row = rows.get(taskKey(t));
+    return row && differs(row) && same(row.design, t.to);
+  });
   const known = new Set(asked.map(taskKey));
   const { agent } = planDesignToCode(
     contract,
