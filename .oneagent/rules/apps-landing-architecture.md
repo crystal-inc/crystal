@@ -47,10 +47,12 @@ Never send form email addresses to analytics.
 The Worker forwards page views (`/api/page-views`), download views and clicks
 (`/api/download-events`) and clicks on download, waitlist, GitHub and X links
 (`/api/click-events`) to PostHog, and counts waitlist signups and failures
-itself. `src/lib/visitor-client.ts` names the visitor's system and browser on
-every event. `VisitAttributionProvider` reads
-the referring domain and approved UTM tags on entry and keeps them in the
-root layout for client-side navigation. A new document starts a new visit.
+itself. A click carries the page it happened on in the properties a page view
+uses (`$pathname`), so the header's and footer's links count for the page they
+were followed from. `src/lib/visitor-client.ts` names the visitor's system and
+browser on every event. `VisitAttributionProvider` reads the referring domain
+and approved UTM tags on entry and keeps them in the root layout for
+client-side navigation. A new document starts a new visit.
 The browser writes no analytics cookies or persistent storage.
 
 `src/lib/visit-attribution.ts` validates those fields and names the
