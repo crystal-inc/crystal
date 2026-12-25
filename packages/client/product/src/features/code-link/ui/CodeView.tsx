@@ -13,6 +13,7 @@ import { Loader2 } from '@repo/ui-kit/icons';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { usePages } from '@/features/editor/core/hooks/usePage';
+import { useWorkspaceEditable } from '@/features/editor/core/hooks/useWorkspaceEditable';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { ProjectFolderButton } from './ProjectFolderButton';
 import {
@@ -30,6 +31,7 @@ export function CodeView() {
   const doc = useWorkspaceDoc();
   const { projects, attach, error } = useFileProjects(doc);
   const open = useOpenSourceProject();
+  const canEdit = useWorkspaceEditable(doc);
   return (
     <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3'>
       <div className='flex gap-1'>
@@ -44,6 +46,7 @@ export function CodeView() {
         ) : null}
         <ProjectFolderButton
           label='Import folder'
+          disabled={!canEdit}
           onSelect={(folder) =>
             open(
               {
@@ -118,6 +121,7 @@ function ProjectRow({
   const actions = useEditorTabActions();
   const changes = useProjectChanges(target);
   const { activePageId: pageId } = usePages();
+  const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   const opening = link.phase === 'running';
   return (
     <section
@@ -142,7 +146,7 @@ function ProjectRow({
         {folder ? (
           <ProjectFolderButton
             label='Refresh from source'
-            disabled={opening}
+            disabled={!canEdit || opening}
             onSelect={(selected) => open(target, selected, confirmRefresh)}
           />
         ) : null}
@@ -158,7 +162,7 @@ function ProjectRow({
         {attached && screens.length ? (
           <Button
             variant='ghost'
-            disabled={opening}
+            disabled={!canEdit || opening}
             onClick={() => void open(target, undefined, confirmRefresh)}
           >
             Refresh from source
@@ -191,7 +195,7 @@ function ProjectRow({
         {canRun && changes.contract && pageId && changes.isVariant(pageId) ? (
           <Button
             variant='primary'
-            disabled={opening || changes.work !== null}
+            disabled={!canEdit || opening || changes.work !== null}
             onClick={() => void changes.makeLive(pageId)}
           >
             {changes.work === 'making-live'
@@ -252,6 +256,7 @@ function ProjectRow({
 /** Design first: what the project does not show yet of the page it is connecting to. */
 function Missing({ target }: { target: CodeProjectTarget }) {
   const changes = useProjectChanges(target);
+  const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   const { match } = changes.missing!;
   return (
     <Group
@@ -270,7 +275,7 @@ function Missing({ target }: { target: CodeProjectTarget }) {
       ))}
       <Button
         variant='primary'
-        disabled={changes.work !== null}
+        disabled={!canEdit || changes.work !== null}
         onClick={() => void changes.askAgentToBuild()}
       >
         {changes.work === 'asking'
@@ -306,6 +311,7 @@ const GROUPS = [
 
 function Differences({ target }: { target: CodeProjectTarget }) {
   const changes = useProjectChanges(target);
+  const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   const report = changes.changes!.report;
   const tokenMoves = report.tokens.filter(
     (t) => t.verdict !== 'ok' && t.verdict !== 'agreed',
@@ -376,7 +382,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
         report.tokens.some((t) => t.verdict === 'code-ahead') ? (
           <Button
             variant='ghost'
-            disabled={changes.work !== null}
+            disabled={!canEdit || changes.work !== null}
             onClick={() => void changes.followCode()}
           >
             {changes.work === 'following'
@@ -401,7 +407,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
           ))}
           <Button
             variant='primary'
-            disabled={changes.work !== null}
+            disabled={!canEdit || changes.work !== null}
             onClick={() => void changes.askAgent()}
           >
             {changes.work === 'asking' ? 'Starting an agent…' : 'Ask an agent'}
@@ -415,6 +421,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
 /** The two ways to settle a conflict, and the one chosen while it waits for others. */
 function Settle({ target, on }: { target: CodeProjectTarget; on: Conflict }) {
   const changes = useProjectChanges(target);
+  const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   if (on.verdict !== 'conflict') return null;
   const kept = changes.keptOn(on);
   return (
@@ -431,7 +438,11 @@ function Settle({ target, on }: { target: CodeProjectTarget; on: Conflict }) {
           <Button
             key={side}
             variant='ghost'
-            disabled={changes.work !== null || kept === side}
+            disabled={
+              changes.work !== null ||
+              kept === side ||
+              (side === 'code' && !canEdit)
+            }
             onClick={() => void changes.resolve(on, side)}
           >
             {side === 'design' ? 'Keep design' : 'Keep code'}

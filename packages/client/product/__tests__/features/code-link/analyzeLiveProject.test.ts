@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   linkPrefix,
   analyzeLiveProject,
@@ -63,5 +67,29 @@ describe('analyzeLiveProject', () => {
       link: project,
     });
     expect(doc.getPages()).toHaveLength(pages);
+  });
+
+  it('tells a person who may only view the file before anything is run for it', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `code-link-${crypto.randomUUID()}`,
+    });
+    bindWorkspaceEditAuthority(
+      doc,
+      createWorkspaceEditAuthority({
+        authorizationVersion: '1',
+        capabilities: { canView: true, canEdit: false },
+      }),
+    );
+    const project = fakeProject();
+    const start = vi.spyOn(project, 'start');
+    await expect(
+      analyzeLiveProject({
+        doc,
+        projectId: 'p1',
+        name: 'Pricing',
+        link: project,
+      }),
+    ).rejects.toThrow('read only');
+    expect(start).not.toHaveBeenCalled();
   });
 });

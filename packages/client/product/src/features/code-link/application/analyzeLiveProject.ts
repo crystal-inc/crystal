@@ -22,6 +22,7 @@ import { mapThroughChannel } from '@repo/code-link/link';
 import type { Instrumented } from '@repo/code-link/channel';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { assertWorkspaceCanEdit } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { LINK_VIEWPORT, type ProjectLink } from './projectLink';
 import { DESIGN_PATH, keepsOtherDesign, saveLink } from './savedLink';
 
@@ -67,6 +68,8 @@ export async function analyzeLiveProject(input: {
   onStep?: (step: string) => void;
 }): Promise<LinkedProject> {
   const { doc, link, onStep } = input;
+  // the design is placed at the end: whoever may not edit hears it at once
+  assertWorkspaceCanEdit(doc);
   const prefix = linkPrefix(input.projectId);
   const pageId = `${prefix}live`;
   onStep?.('Reading the project');
