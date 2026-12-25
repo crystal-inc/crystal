@@ -49,9 +49,29 @@ export function channelSafe(l: Literal, text: string): boolean {
   if (before.trimStart().startsWith('@')) return false;
   if (!before.includes(':')) return false;
   if (/\{/.test(after) && !/;/.test(after.split('{')[0] ?? '')) return false;
+  if (isSass(l.file, text) && computedBySass(before)) return false;
   // inside a url(), an image-set() or a function name position: leave it
   if (/url\([^)]*$/.test(before)) return false;
   return true;
+}
+
+const isSass = (file: string, text: string) =>
+  file.endsWith('.scss') ||
+  (/\.(?:svelte|vue)$/.test(file) && /<style[^>]*\slang=["']scss/.test(text));
+
+/** Functions Sass leaves to the browser, so a `var()` may stand in them. */
+const BROWSER_FUNCTIONS =
+  /^(?:calc|clamp|min|max|var|minmax|repeat|fit-content|translate\w*|scale\w*|rotate\w*|skew\w*|matrix\w*|perspective|blur|drop-shadow|cubic-bezier|steps|[\w-]*gradient)?$/;
+
+/** Whether Sass itself computes with what follows `before`: it cannot with a `var()`. */
+function computedBySass(before: string): boolean {
+  if (/^\s*\$/.test(before)) return true;
+  const open: string[] = [];
+  for (const m of before.matchAll(/([\w.-]*)\(|\)/g)) {
+    if (m[0] === ')') open.pop();
+    else open.push(m[1]!);
+  }
+  return open.some((name) => !BROWSER_FUNCTIONS.test(name));
 }
 
 /** Files that run as JavaScript once the project is built; nothing else can hold a lookup. */

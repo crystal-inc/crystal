@@ -71,6 +71,14 @@ describe('override channel', () => {
     expect(safe).toEqual(['1', '4']);
   });
 
+  it('leaves what Sass computes with as it is written', () => {
+    const scss = `$accent: #112233;\n.a { color: darken($accent, 10%); width: math.div(100px, 3); }\n.b { padding: calc(8px + 2vw); background: linear-gradient(#fff, #000); }`;
+    const safe = scanLiterals('a.scss', scss)
+      .filter((l) => channelSafe(l, scss))
+      .map((l) => l.raw);
+    expect(safe).toEqual(['8', '2', '#fff', '#000']);
+  });
+
   it.each([
     ['a type', 'a.ts', `type Size = 'sm' | 12; const a: 1 | 2 = 2;`, ['2']],
     ['a member of an enum', 'a.ts', `enum Tone { Loud = 'loud' }`, []],
