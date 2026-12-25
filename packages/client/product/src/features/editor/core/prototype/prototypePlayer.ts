@@ -201,16 +201,17 @@ export function clickPrototype(
 }
 
 /**
- * Bring the state up to `now`: fire every due after-delay interaction (at its
- * own due time, so what it starts is timed from then) and end a transition
- * whose duration has passed.
+ * Bring the state up to `now`: close an overlay whose frame has gone (nothing
+ * of it is drawn, so nothing of it may cover the screen), fire every due
+ * after-delay interaction (at its own due time, so what it starts is timed
+ * from then) and end a transition whose duration has passed.
  */
 export function advancePrototype(
   state: PrototypePlayerState,
   scene: PrototypeScene,
   now: number,
 ): PrototypePlayerState {
-  let next = state;
+  let next = withoutGoneOverlays(state, scene);
   for (let fired = 0; fired < MAX_TIMER_FIRINGS_PER_ADVANCE; fired++) {
     const due = earliest(next.timers);
     if (!due || due.dueAt > now) break;
@@ -359,6 +360,18 @@ function closeTopOverlay(state: PrototypePlayerState): PrototypePlayerState {
   return withoutShowings(state, new Set([top.seq]));
 }
 
+function withoutGoneOverlays(
+  state: PrototypePlayerState,
+  scene: PrototypeScene,
+): PrototypePlayerState {
+  const gone = state.overlays.filter(
+    (overlay) => !isPrototypeScreen(scene.getNode(overlay.frameId)),
+  );
+  return gone.length
+    ? withoutShowings(state, new Set(gone.map((overlay) => overlay.seq)))
+    : state;
+}
+
 function closeAllOverlays(state: PrototypePlayerState): PrototypePlayerState {
   return withoutShowings(
     state,
@@ -434,7 +447,10 @@ function clickInteraction(
   return null;
 }
 
-/** Every after-delay interaction in the frame's subtree, armed from `now`. */
+/**
+ * Every after-delay interaction in the frame's subtree, armed from `now`. A
+ * hidden layer and what it holds arm nothing, as they answer no click.
+ */
 function armTimers(
   scene: PrototypeScene,
   frameId: string,
@@ -448,8 +464,9 @@ function armTimers(
     const id = stack.pop()!;
     if (seen.has(id)) continue;
     seen.add(id);
-    for (const interaction of prototypeOf(scene.getNode(id))?.interactions ??
-      []) {
+    const node = scene.getNode(id);
+    if (node?.components.appearance.visible === false) continue;
+    for (const interaction of prototypeOf(node)?.interactions ?? []) {
       if (interaction.trigger.kind !== 'after-delay') continue;
       timers.push({
         ownerSeq,

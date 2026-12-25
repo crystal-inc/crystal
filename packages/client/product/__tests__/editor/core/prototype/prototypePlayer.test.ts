@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
 import {
   advancePrototype,
   backPrototype,
@@ -317,6 +318,32 @@ describe('overlays', () => {
       expect(clickPrototype(state, s, id, 2)).toBe(state);
   });
 
+  it('an overlay whose frame is gone closes, and the screen answers clicks again', () => {
+    const s = new ValueScene()
+      .add('home')
+      .add('menuButton', {
+        parentId: 'home',
+        prototype: interactions(
+          click(openOverlay('menu', { closeOnOutsideClick: false })),
+        ),
+      })
+      .add('next', {
+        parentId: 'home',
+        prototype: interactions(click(navigateTo('detail'))),
+      })
+      .add('menu', {
+        prototype: interactions(afterDelay(500, navigateTo('detail'))),
+      })
+      .add('detail');
+    const state = opened(s);
+    s.remove('menu');
+    const closed = advancePrototype(state, s, 2);
+    expect(closed.overlays).toEqual([]);
+    expect(nextPrototypeWakeAt(closed)).toBeNull();
+    expect(canGoBackPrototype(closed)).toBe(false);
+    expect(clickPrototype(state, s, 'next', 2).screen.frameId).toBe('detail');
+  });
+
   it('reports what a click would do, for the cursor', () => {
     const s = scene();
     const state = opened(s);
@@ -359,6 +386,24 @@ describe('after-delay', () => {
     expect(advancePrototype(started(s, 'splash'), s, 20).screen.frameId).toBe(
       'home',
     );
+  });
+
+  it('arms nothing on a hidden layer or inside one', () => {
+    const { appearance } = createTestNode('frame').components;
+    const s = new ValueScene()
+      .add('splash')
+      .add('hidden', {
+        parentId: 'splash',
+        prototype: interactions(afterDelay(20, navigateTo('home'))),
+        components: { appearance: { ...appearance, visible: false } },
+      })
+      .add('inside', {
+        type: 'rect',
+        parentId: 'hidden',
+        prototype: interactions(afterDelay(20, navigateTo('home'))),
+      })
+      .add('home');
+    expect(nextPrototypeWakeAt(started(s, 'splash'))).toBeNull();
   });
 
   it('is dropped when its screen is left before it fires', () => {
