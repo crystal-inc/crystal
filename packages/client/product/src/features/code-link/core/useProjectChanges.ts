@@ -1,6 +1,7 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
+import type { NotCarried } from '@repo/code-link/check';
 import type { Contract } from '@repo/code-link/contract';
-import type { AgentTask } from '@repo/code-link/sync';
+import type { AgentTask, LiteralEdit } from '@repo/code-link/sync';
 import type { RefusedEdit } from '@repo/code-link/verify';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
@@ -80,6 +81,7 @@ function linkedState(
     live: changes.live,
     decisions: standing(changes.report, decisions),
     agentTasks: agentTasks(contract, changes, decisions, planned),
+    notCarried: changes.report.notCarried,
     variantId: null,
   };
 }
@@ -96,6 +98,7 @@ function failed(error: unknown): Partial<CodeLinkState> {
           changes: null,
           live: null,
           agentTasks: [],
+          notCarried: [],
           decisions: [],
           variantId: null,
         }
@@ -127,23 +130,57 @@ function notifyWritten(files: readonly string[]): void {
   );
 }
 
-/** What the code got of a variant: `written` values, with something of it `left` or not. */
-function notifyMadeLive(written: number, left: boolean): void {
+/** The first three of `all`, and how many there are more. */
+const listed = (all: readonly string[], separator: string): string =>
+  all.length > 3
+    ? `${all.slice(0, 3).join(separator)} and ${all.length - 3} more`
+    : all.join(separator);
+
+/** Where else the written constants are used, which nobody saw on the page. */
+function notifyAlsoUsed(written: readonly LiteralEdit[]): void {
+  const used = written.flatMap(({ file, line, from, to, alsoUsedBy }) =>
+    alsoUsedBy?.length
+      ? [`${from} → ${to} (${file}, line ${line}): ${alsoUsedBy.join(', ')}`]
+      : [],
+  );
+  if (used.length)
+    notify(
+      `The code got values that are also used where this page does not show them. ${listed(used, '; ')}. Look at those places too.`,
+      { severity: 'info', durationMs: 20_000, dismissible: true },
+    );
+}
+
+/**
+ * What the code got of a variant: `written` values, with something of it `left`
+ * or not, and the changes of it that nothing compares.
+ */
+function notifyMadeLive(
+  written: number,
+  left: boolean,
+  notCarried: readonly NotCarried[],
+): void {
   const values = `${written} value${written === 1 ? '' : 's'}`;
-  if (!left)
+  if (!left && !notCarried.length) {
     notify(
       written
         ? `The code now shows this page: ${values} written. The linked page follows it.`
         : 'The code already shows this page, so nothing was written.',
       { severity: 'info' },
     );
-  else
-    notify(
+    return;
+  }
+  const missing = notCarried.map(({ name, what }) => `${name} (${what})`);
+  notify(
+    [
       written
-        ? `The code got ${values} of this page, not all of them. The linked page follows it.`
+        ? `The code got ${values} of this page, but does not show all of it. The linked page follows it.`
         : 'The code does not show this page: none of its values were written.',
-      { severity: 'warning' },
-    );
+      ...(missing.length
+        ? [`Not carried to the code: ${listed(missing, ', ')}.`]
+        : []),
+    ].join(' '),
+    { severity: 'warning', durationMs: 10_000 },
+  );
 }
 
 function notifyOutdated(): void {
@@ -213,6 +250,7 @@ export function useProjectChanges(
           ...outcome,
           changes: null,
           agentTasks: [],
+          notCarried: [],
           variantId: null,
         };
       }
@@ -267,6 +305,7 @@ export function useProjectChanges(
     const { plan, refused, settled, stale } = outcome;
     notifyStale(stale);
     notifyRefused(refused);
+    notifyAlsoUsed(plan.edits);
     const isTask = plan.agent.some((t) => taskKey(t) === keyOf(on));
     const waits = standing(outcome.changes.report, decided).some((d) =>
       isAbout(d.on),
@@ -300,6 +339,7 @@ export function useProjectChanges(
         const { plan, refused, stale } = outcome;
         notifyStale(stale);
         notifyRefused(refused);
+        notifyAlsoUsed(plan.edits);
         if (plan.conflicts.length)
           notify(
             `${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? ' was' : 's were'} left as ${plan.conflicts.length === 1 ? 'it is' : 'they are'}. Settle each one with Keep design or Keep code.`,
@@ -397,20 +437,23 @@ export function useProjectChanges(
           await savedContract(link),
           pageId,
         );
-        const { changes, contract, plan, refused, stale } = outcome;
+        const { changes, contract, plan, refused, stale, notCarried } = outcome;
         if (!changes)
           throw new Error(
             'The code changed the same values meanwhile, so nothing was written. Compare with code and settle the conflicts first.',
           );
         notifyStale(stale);
         notifyRefused(refused);
+        notifyAlsoUsed(plan.edits);
         notifyMadeLive(
           plan.edits.length,
           stale.length > 0 || plan.agent.length > 0,
+          notCarried,
         );
         return {
           ...linkedState({ contract, changes }, stored().decisions),
           agentTasks: plan.agent,
+          notCarried,
           variantId: pageId,
         };
       }),

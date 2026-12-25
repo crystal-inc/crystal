@@ -1,10 +1,13 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CodeProjectLocalInput } from '@repo/api-contracts';
+import * as sync from '@repo/code-link/sync';
 import {
   applyPatch,
+  childrenOf,
   diff,
   fromWorkspace,
+  nodeParentKey,
   withNode,
   withoutNode,
 } from '@repo/crystal-format';
@@ -377,7 +380,7 @@ async function accentChanged() {
   const notify = vi.spyOn(notices, 'notify');
   const told = () => notify.mock.calls.map(([text]) => String(text)).join('\n');
   const code = () => project.files.get('src/app.js')!;
-  return { project, hook, variant, told, code };
+  return { project, hook, doc, variant, told, code };
 }
 
 describe('a run that ends after it wrote the code', () => {
@@ -439,28 +442,30 @@ describe('a run that ends after it wrote the code', () => {
   );
 });
 
+/** The program loses a card as soon as its accent is orange. */
+function loseStudio(project: ReturnType<typeof fakeProject>) {
+  const capture = project.capture.bind(project);
+  vi.spyOn(project, 'capture').mockImplementation(async (url, script) => {
+    const frame = await capture(url, script);
+    return frame.nodes.some((n) => n.paint.fill === 'rgb(232, 89, 12)')
+      ? { ...frame, nodes: frame.nodes.filter((n) => n.text !== 'Studio') }
+      : frame;
+  });
+}
+
 describe('what Make live says it wrote', () => {
   it('is the values it wrote', async () => {
     const { hook, variant, told } = await accentChanged();
     await act(() => hook.current.makeLive(variant));
+    expect(hook.current.notCarried).toEqual([]);
     expect(told()).toContain('The code now shows this page: 1 value written.');
   });
 
   it.each([
     [
       'its only change was refused',
-      ({ project }: Awaited<ReturnType<typeof accentChanged>>) => {
-        const capture = project.capture.bind(project);
-        vi.spyOn(project, 'capture').mockImplementation(async (url, script) => {
-          const frame = await capture(url, script);
-          return frame.nodes.some((n) => n.paint.fill === 'rgb(232, 89, 12)')
-            ? {
-                ...frame,
-                nodes: frame.nodes.filter((n) => n.text !== 'Studio'),
-              }
-            : frame;
-        });
-      },
+      ({ project }: Awaited<ReturnType<typeof accentChanged>>) =>
+        loseStudio(project),
     ],
     [
       'a developer saved the file meanwhile',
@@ -482,6 +487,159 @@ describe('what Make live says it wrote', () => {
     expect(code()).toContain("accent: '#5b3df5'");
     expect(told()).not.toContain('now shows this page');
     expect(told()).not.toMatch(/\d+ values? (of this page )?written/);
+  });
+});
+
+it('hands a refused token of a variant without the layers that show it to an agent once', async () => {
+  const { hook, project, doc, variant, code } = await accentChanged();
+  const buttons = [...fromWorkspace(doc).nodes.values()].filter(
+    (n) => n.pageId === variant && n.attrs.name === 'button',
+  );
+  expect(buttons).toHaveLength(1);
+  await editLayers(doc, [buttons[0]!.id], 'delete');
+  loseStudio(project);
+  await act(() => hook.current.makeLive(variant));
+  expect(code()).toContain("accent: '#5b3df5'");
+  expect(hook.current.agentTasks.map((t) => [t.token, t.from, t.to])).toEqual([
+    ['color.accent', '#5b3df5', '#e8590c'],
+  ]);
+  expect(hook.current.notCarried).toEqual([
+    expect.objectContaining({ name: 'button', what: 'the layer was deleted' }),
+  ]);
+});
+
+/** What a designer does on the canvas: deletes or hides layers of a page. */
+async function editLayers(
+  doc: WorkspaceDoc,
+  ids: readonly string[],
+  how: 'delete' | 'hide',
+) {
+  const before = fromWorkspace(doc);
+  const after = ids.reduce((d, id) => {
+    const node = before.nodes.get(id)!;
+    const at = childrenOf(before, nodeParentKey(node)).indexOf(id);
+    return how === 'delete'
+      ? withoutNode(d, id)
+      : withNode(d, { ...node, attrs: { ...node.attrs, visible: false } }, at);
+  }, before);
+  await applyPatch(doc, diff(before, after), {
+    label: how,
+    authority: { kind: 'user' },
+  });
+}
+
+/** The plan cards of a page. */
+const cardsOf = (doc: WorkspaceDoc, pageId: string) =>
+  [...fromWorkspace(doc).nodes.values()]
+    .filter(
+      (n) =>
+        n.pageId === pageId &&
+        ['Starter', 'Studio'].includes(
+          (n.attrs.props as { name?: string } | undefined)?.name ?? '',
+        ),
+    )
+    .map((n) => n.id);
+
+describe('a change of the design that nothing compares', () => {
+  it('is listed, no work for an agent, and still there after the rest was applied', async () => {
+    const { hook, doc, code } = await accentChanged();
+    const [card] = cardsOf(doc, hook.current.contract!.link!.pageId);
+    await editLayers(doc, [card!], 'hide');
+    await act(() => hook.current.check());
+    const hidden = [expect.objectContaining({ what: 'the layer is hidden' })];
+    expect(hook.current.notCarried).toEqual(hidden);
+    expect(hook.current.agentTasks).toEqual([]);
+
+    await act(() => hook.current.applyToCode());
+    expect(code()).toContain("accent: '#e8590c'");
+    expect(hook.current.notCarried).toEqual(hidden);
+  });
+
+  it('is nothing after the canvas followed the code', async () => {
+    const { hook, project, code } = await accentChanged();
+    project.files.set('src/app.js', code().replace('radius: 14', 'radius: 22'));
+    await act(() => hook.current.followCode());
+    expect(hook.current.notCarried).toEqual([]);
+  });
+
+  it('is said of a page made live, with what the code did get of it', async () => {
+    const { hook, doc, variant, told, code } = await accentChanged();
+    const [card] = cardsOf(doc, variant);
+    await editLayers(doc, [card!], 'delete');
+    await act(() => hook.current.makeLive(variant));
+    expect(code()).toContain("accent: '#e8590c'");
+    expect(code()).toContain("[{ name: 'Starter' }, { name: 'Studio' }]");
+    expect(told()).not.toContain('now shows this page');
+    expect(told()).toMatch(
+      /The code got 1 value of this page, but does not show all of it\..*Not carried to the code: article 1 \(the layer was deleted\)\.$/,
+    );
+    expect(hook.current.notCarried.map((n) => n.what)).toEqual([
+      'the layer was deleted',
+    ]);
+    // the next comparison is about the linked page again, which has the card
+    await act(() => hook.current.check());
+    expect(hook.current.notCarried).toEqual([]);
+  });
+});
+
+describe('a written constant that is used elsewhere too', () => {
+  const paths: [
+    string,
+    () => Promise<{
+      told: () => string;
+      write: () => Promise<void>;
+    }>,
+  ][] = [
+    [
+      'Apply to code',
+      async () => {
+        const { hook, told } = await accentChanged();
+        return { told, write: () => hook.current.applyToCode() };
+      },
+    ],
+    [
+      'Keep design',
+      async () => {
+        const { hook } = await accentConflict();
+        const notify = vi.spyOn(notices, 'notify');
+        const token = hook.current.changes!.report.tokens.find(
+          (t) => t.verdict === 'conflict',
+        )!;
+        return {
+          told: () => notify.mock.calls.map(([text]) => text).join('\n'),
+          write: () => hook.current.resolve(token, 'design'),
+        };
+      },
+    ],
+    [
+      'Make live',
+      async () => {
+        const { hook, told, variant } = await accentChanged();
+        return { told, write: () => hook.current.makeLive(variant) };
+      },
+    ],
+  ];
+  it.each(paths)('is named by %s', async (_, prepare) => {
+    const { told, write } = await prepare();
+    const plan = sync.planDesignToCode;
+    vi.spyOn(sync, 'planDesignToCode').mockImplementation((...args) => {
+      const planned = plan(...args);
+      const alsoUsedBy = ['.mobile-bar (src/styles.css, line 3)', 'and 2 more'];
+      return {
+        ...planned,
+        edits: planned.edits.map((e) => ({ ...e, alsoUsedBy })),
+      };
+    });
+    await act(write);
+    expect(told()).toMatch(
+      /→ '?#e8590c'? \(src\/app\.js, line 1\): \.mobile-bar \(src\/styles\.css, line 3\), and 2 more\./,
+    );
+  });
+
+  it('is not spoken of when it is used nowhere else', async () => {
+    const { hook, told } = await accentChanged();
+    await act(() => hook.current.applyToCode());
+    expect(told()).toBe('');
   });
 });
 

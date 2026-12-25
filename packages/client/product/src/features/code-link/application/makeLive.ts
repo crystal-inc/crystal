@@ -5,6 +5,7 @@
 // then follows the code — so the file keeps both, the contract stays on the
 // linked page, and design, variant and code agree.
 
+import type { NotCarried } from '@repo/code-link/check';
 import { retargetContract, type Contract } from '@repo/code-link/contract';
 import { planDesignToCode } from '@repo/code-link/sync';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -50,6 +51,8 @@ export interface MakeLiveOutcome extends Omit<WrittenPlan, 'after'> {
   readonly contract: Contract;
   /** the linked page against that code; null when a conflict kept it from being written */
   readonly changes: ProjectChanges | null;
+  /** what the variant changed that nothing compares, so the code did not get it */
+  readonly notCarried: readonly NotCarried[];
 }
 
 export async function makeLive(
@@ -70,14 +73,22 @@ export async function makeLive(
   // the variant → the code, or nothing at all while both changed the same value
   const compared = await whileThere(compareProject(doc, link, onVariant));
   const plan = planDesignToCode(onVariant, compared.report, compared.sources);
+  const { notCarried } = compared.report;
   if (plan.conflicts.length)
-    return { plan, refused: [], contract, changes: null, stale: [] };
-  const { after: _after, ...written } = await whileThere(
+    return {
+      plan,
+      refused: [],
+      contract,
+      changes: null,
+      stale: [],
+      notCarried,
+    };
+  const { after, ...written } = await whileThere(
     writePlan(doc, link, onVariant, compared, plan, contract),
   );
   // The linked page follows the code, and only then is the contract saved, still
   // about that page. Stopped before that, the project keeps the contract it had
   // and the code reads as ahead of the page, which following the code settles.
   const followed = await followCode(doc, link, contract);
-  return { ...followed, ...written };
+  return { ...followed, ...written, notCarried: after.report.notCarried };
 }

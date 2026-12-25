@@ -351,6 +351,9 @@ describe('variants and Make live', () => {
     );
     expect(project.files.get('src/app.js')).toBe(code);
     expect(outcome.plan).toEqual({ edits: [], agent: [], conflicts: [] });
+    expect(outcome.notCarried.map((n) => n.what)).toEqual([
+      'the layer was deleted',
+    ]);
   });
 
   it('writes nothing while the code changed the same value as the variant', async () => {

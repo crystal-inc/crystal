@@ -1049,7 +1049,9 @@ connect a design to a running project.
   It derives property bindings on a separate page. This path keeps
   `.crystal/design.crystal` and `.crystal/contract.json` in the project
   (`savedLink`). A design the project already has without a contract about this
-  page is its own: analyzing refuses before it runs anything.
+  page is its own: analyzing refuses before it runs anything. So is one whose
+  contract this version cannot read (`readContract` of the package says why);
+  connecting the project to a page makes a new one.
 - **Connect to this page** (design first): the active page is the spec and is
   never rewritten. While the running project misses part of it, the Code view
   lists what is missing and **Ask an agent to build it** hands the brief to
@@ -1070,7 +1072,12 @@ connect a design to a running project.
   Both compare again first, so an edit made after the list was read is never
   overwritten. Changes no constant expresses become one agent brief; the list
   comes from the comparison on screen, the brief from the canvas as it is when
-  the agent is asked.
+  the agent is asked. A constant that was written and that style rules use where
+  the page does not show it is named with those places (`alsoUsedBy`).
+- **Not carried**: a change of the design that nothing compares (`notCarried`: a
+  hidden or deleted layer, a border) has a list of its own, with nothing to
+  settle. The view says that the canvas and the code agree only when that list,
+  the differences and the work for an agent are all empty.
 - **Conflicts** are settled per row, on a layer or on a token (which settles it
   for every layer that shows it), and hold back only their own value: Apply to
   code writes the rest and says how many are left. Neither **Keep design** nor
@@ -1078,16 +1085,21 @@ connect a design to a running project.
   share (a constant in the code, a token or a component on the canvas) changes
   once all of them are settled the same way; until then the decision is kept
   (`application/decisions`) and its row says that it waits. A layer that shows a
-  token follows through the token and stays bound to it. **Make this page live**
-  writes nothing at all while there is a conflict.
+  token follows through the token and stays bound to it; one given a value of
+  its own is work for an agent and never changes the token. **Make this page
+  live** writes nothing at all while there is a conflict.
 - **A project linked to a page of another file** is refused with an error
   (`LinkedDesignMissingError`); the project can then be connected to a page here.
 - **Variants and Make live**: a duplicate of the linked page is a variant
-  (most of its layers pair with the linked page's, by name and type, then by
-  place). **Make this page live** writes the variant's changes into the
-  constants that decide them, then the linked page follows the code as one
-  undo step — the file keeps both pages, the contract stays on the linked
-  page, and design, variant and code agree. Changes no constant expresses
+  (most of its layers pair with the linked page's, `application/variantIds`). A
+  pair writes one layer's values into the other's constants, so layers pair by
+  name and type; several of one name by their order only while there are as many
+  of them, otherwise by what they say; a renamed one by its place only while
+  nothing was added or removed beside it. A layer without a pair is reported as
+  not carried and never written. **Make this page live** writes the variant's
+  changes into the constants that decide them, then the linked page follows the
+  code as one undo step — the file keeps both pages, the contract stays on the
+  linked page, and design, variant and code agree. Changes no constant expresses
   become agent work, as in Apply to code. The variant's own contract is never
   saved: stopped halfway, the project is still linked to its page, and the code
   reads as ahead of it.

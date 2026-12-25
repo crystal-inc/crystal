@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { NotCarried } from '@repo/code-link/check';
 import type { Contract } from '@repo/code-link/contract';
 import type { AgentTask } from '@repo/code-link/sync';
 import type { Instrumented } from '@repo/code-link/channel';
@@ -29,12 +30,17 @@ export interface CodeLinkState {
   readonly changes: ProjectChanges | null;
   /** design changes no constant expresses in `changes`: work for an agent */
   readonly agentTasks: readonly AgentTask[];
+  /** design changes nothing compares: neither written nor work for an agent */
+  readonly notCarried: readonly NotCarried[];
   /**
    * conflicts of `changes` a person settled that wait for others: a value
    * several layers share changes once all of them are settled the same way
    */
   readonly decisions: readonly Decision[];
-  /** the variant made live last, while `agentTasks` holds what the code misses of it */
+  /**
+   * the variant made live last, while `agentTasks` holds what the code misses
+   * of it; `notCarried` is about that variant until the two are compared again
+   */
   readonly variantId: string | null;
   readonly work: CodeLinkWork;
   /** the project's running copy on the live channel, which a live tab follows */
@@ -55,6 +61,7 @@ export const IDLE_LINK: CodeLinkState = {
   contract: null,
   changes: null,
   agentTasks: [],
+  notCarried: [],
   decisions: [],
   variantId: null,
   work: null,

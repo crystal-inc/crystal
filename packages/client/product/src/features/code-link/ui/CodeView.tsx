@@ -315,7 +315,11 @@ function Differences({ target }: { target: CodeProjectTarget }) {
   const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   const report = changes.changes!.report;
   const tokenMoves = report.tokens.filter(differs);
-  const total = report.violations.length + tokenMoves.length;
+  const total =
+    report.violations.length +
+    tokenMoves.length +
+    changes.notCarried.length +
+    changes.agentTasks.length;
   if (total === 0)
     return (
       <p className='text-label text-foreground-muted'>
@@ -390,6 +394,21 @@ function Differences({ target }: { target: CodeProjectTarget }) {
           </Button>
         ) : null}
       </div>
+      {changes.notCarried.length ? (
+        <Group
+          title={`Changed in the design, not carried to the code (${changes.notCarried.length})`}
+          hint='Crystal does not compare these with the code. Change the code yourself where it should show them.'
+        >
+          {changes.notCarried.map((n) => (
+            <li
+              key={`${n.node ?? n.token} ${n.what}`}
+              className='px-2 py-1.5 text-label text-foreground-secondary'
+            >
+              {n.name}: {n.what}
+            </li>
+          ))}
+        </Group>
+      ) : null}
       {changes.agentTasks.length ? (
         <Group
           title={`Needs a change in the code’s structure (${changes.agentTasks.length})`}
