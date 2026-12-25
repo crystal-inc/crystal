@@ -16,6 +16,7 @@ import type { DesignState } from './design';
 import { LiteralIndex } from './anchor';
 import type { Frame, FrameNode } from './frame';
 import type { Binding } from './derive';
+import { cssHex } from './color';
 import { colorHex } from './literals';
 
 export type Verdict =
@@ -55,19 +56,6 @@ export interface Report {
   frame: Frame;
 }
 
-function rgbToHex(css: string): string {
-  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(css);
-  if (!m) return css;
-  const h = (n: string) => Number(n).toString(16).padStart(2, '0');
-  const a =
-    m[4] !== undefined && Number(m[4]) < 1
-      ? Math.round(Number(m[4]) * 255)
-          .toString(16)
-          .padStart(2, '0')
-      : '';
-  return `#${h(m[1] ?? '0')}${h(m[2] ?? '0')}${h(m[3] ?? '0')}${a}`;
-}
-
 export function codeValue(
   n: FrameNode | undefined,
   tag: string,
@@ -77,7 +65,7 @@ export function codeValue(
   switch (attr) {
     case 'fill': {
       const v = tag === 'Text' ? n.paint.color : n.paint.fill;
-      return typeof v === 'string' ? rgbToHex(v) : undefined;
+      return typeof v === 'string' ? (cssHex(v) ?? v) : undefined;
     }
     case 'radius':
       return typeof n.paint.radius === 'number' ? n.paint.radius : undefined;
@@ -133,7 +121,7 @@ export function check(
   frame: Frame,
   sources: ReadonlyMap<string, string>,
 ): Report {
-  const index = new LiteralIndex(sources);
+  const index = new LiteralIndex(sources, contract.sources);
   const byKey = new Map(frame.nodes.map((n) => [n.key, n]));
   const items: Item[] = [];
   for (const [node, asserted] of Object.entries(contract.assertions)) {
@@ -174,7 +162,7 @@ export function check(
     const now = index.relocate(t.literal);
     const codeVal = now
       ? t.type === 'color'
-        ? colorHex(now.value as number)
+        ? colorHex(now)
         : t.type === 'fontWeight'
           ? String(now.value)
           : `${now.value}px`

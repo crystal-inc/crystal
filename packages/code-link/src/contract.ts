@@ -2,7 +2,13 @@
 // attribute is tied to the literal that decides it. Stored in the project as
 // `.crystal/contract.json`, next to the code it describes.
 
-import type { Binding, Derivation, DesignNode } from './derive';
+import type { AgreedSources } from './anchor';
+import {
+  MOST_ALSO_DECIDES,
+  type Binding,
+  type Derivation,
+  type DesignNode,
+} from './derive';
 
 export interface Contract {
   version: 1;
@@ -25,6 +31,11 @@ export interface Contract {
   >;
   /** design attribute → the literal that determines it */
   bindings: Binding[];
+  /**
+   * The bound files as they were agreed on. A literal is found again by
+   * matching this text to today's; without it, by its own line alone.
+   */
+  sources?: AgreedSources;
   tokens: Derivation['tokens'];
   components: Array<{
     id: string;
@@ -100,6 +111,7 @@ export function buildContract(
     viewport,
     nodes,
     bindings: der.bindings,
+    sources: der.sources,
     tokens: der.tokens,
     components: der.components.map((c) => ({
       id: c.setId,

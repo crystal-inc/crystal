@@ -296,6 +296,7 @@ export function bindDesign(
     assertions[l.id] = a;
   }
   return {
+    sources: derived.sources,
     version: 1,
     boundary: frame.boundary,
     viewport,

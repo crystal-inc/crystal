@@ -16,7 +16,8 @@
 // attribute of the design can say which line of code it lives on.
 
 import { colorHex, type Literal } from './literals';
-import { LiteralIndex } from './anchor';
+import { agreedSources, LiteralIndex, type AgreedSources } from './anchor';
+import { cssHex } from './color';
 import { perturb, type ProvenanceMap, type Effect } from './probe';
 import type { FrameNode, PaintValue } from './frame';
 
@@ -42,6 +43,14 @@ export interface LiteralRef {
   context: string;
   /** which literal of its line this is (0 = the first): the anchor survives a neighbour's edit */
   ordinal?: number;
+  /** the code changed so that nothing says which literal this is any more */
+  lost?: true;
+  /**
+   * What else it decides that no binding says: a colour made from it, a border,
+   * a layer the design does not have. The design cannot say these moved too.
+   * A few names: one is enough to know, and every reference repeats them.
+   */
+  alsoDecides?: string[];
 }
 
 export interface DesignNode {
@@ -96,6 +105,8 @@ export interface Derivation {
 }
 
 const CSS_PROPERTIES = new Set(
+  /** the texts the literal references were taken from */
+  sources: AgreedSources;
   (
     'background color border borderRadius border-radius padding margin marginTop margin-top width height minHeight min-height gap ' +
     'fontSize font-size fontWeight font-weight fontFamily font-family display flexDirection flex-direction boxSizing box-sizing ' +
@@ -728,6 +739,10 @@ function componentSourceName(
 ): string | null {
   const files = [...new Set(lits.map((l) => l.file))];
   for (const f of files) {
+    sources: agreedSources(
+      bindings.map((b) => b.literal.file),
+      texts,
+    ),
     const base = f
       .split('/')
       .pop()!
@@ -799,3 +814,4 @@ export function withIdPrefix(der: Derivation, prefix: string): Derivation {
     unbound: der.unbound.map((u) => ({ ...u, node: rename(u.node) })),
   };
 }
+    sources: der.sources,
