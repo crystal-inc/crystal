@@ -243,6 +243,109 @@ describe('settling a conflict on a constant two layers share', () => {
   );
 });
 
+describe('settling a token next to a layer that has a value of its own by now', () => {
+  const GREEN = '#2f9e44';
+
+  /** Two buttons the accent paints: one shows the token, the other one was given its own fill. */
+  async function ownFill() {
+    const project = fakeProject();
+    // the cards differ, so the buttons are two layers and not one component
+    const capture = project.capture.bind(project);
+    vi.spyOn(project, 'capture').mockImplementation(async (url, script) => {
+      const frame = await capture(url, script);
+      const nodes = frame.nodes.filter((n) => n.key !== 'body/card1/title');
+      return { ...frame, nodes };
+    });
+    installDevice(project);
+    const doc = await openFile();
+    const hook = projectOf(doc);
+    await act(() => hook.current.check());
+    const buttons = hook.current
+      .contract!.bindings.filter((b) => b.token === 'color.accent')
+      .map((b) => b.node);
+    expect(buttons).toHaveLength(2);
+    const [shows, own] = buttons as [string, string];
+
+    const before = fromWorkspace(doc);
+    const node = before.nodes.get(own)!;
+    const { bind: _bind, ...attrs } = node.attrs as Record<string, unknown>;
+    const at = childrenOf(before, nodeParentKey(node)).indexOf(own);
+    const after = withNode(
+      before,
+      { ...node, attrs: { ...attrs, fill: GREEN } },
+      at,
+    );
+    await applyPatch(doc, diff(before, after), {
+      label: 'Own fill',
+      authority: { kind: 'user' },
+    });
+    await setToken(doc, 'color.accent', '#e8590c');
+    const code = () => project.files.get('src/app.js')!;
+    project.files.set('src/app.js', code().replace('#5b3df5', '#1c7ed6'));
+    await act(() => hook.current.check());
+
+    const row = (key: string) => {
+      const { items, tokens } = hook.current.changes!.report;
+      return key === 'token'
+        ? tokens.find((t) => t.path === 'color.accent')!
+        : items.find((i) => i.node === key && i.attr === 'fill')!;
+    };
+    const fills = () => [row(shows).design, row(own).design];
+    expect([row('token'), row(shows), row(own)].map((r) => r.verdict)).toEqual([
+      'conflict',
+      'conflict',
+      'conflict',
+    ]);
+    expect(fills()).toEqual(['#e8590c', GREEN]);
+    const settle = (key: string, side: 'design' | 'code') =>
+      act(() => hook.current.resolve(row(key), side));
+    return { hook, doc, code, row, own, fills, settle };
+  }
+
+  it.each(['design', 'code'] as const)(
+    'leaves that layer as it is, with its own conflict, for the %s',
+    async (side) => {
+      const { hook, row, own, fills, settle, code } = await ownFill();
+      await settle('token', side);
+      expect(fills()).toEqual([side === 'code' ? '#1c7ed6' : '#e8590c', GREEN]);
+      expect(row(own).verdict).toBe('conflict');
+      expect(hook.current.keptOn(row(own))).toBeNull();
+      expect(code()).toContain("accent: '#1c7ed6'");
+    },
+  );
+
+  const both = ['design', 'code'] as const;
+  it.each(
+    both.flatMap((token) =>
+      both.flatMap((layer) =>
+        (['token', 'layer'] as const).map((first) => ({ token, layer, first })),
+      ),
+    ),
+  )(
+    'keeps the $token for the token and the $layer for the layer, the $first first',
+    async ({ token, layer, first }) => {
+      const { hook, doc, own, fills, settle, code } = await ownFill();
+      if (first === 'token') await settle('token', token);
+      await settle(own, layer);
+      if (first === 'layer') await settle('token', token);
+
+      const accent = token === 'code' ? '#1c7ed6' : '#e8590c';
+      expect(accentOnCanvas(doc)).toBe(accent);
+      expect(fills()).toEqual([accent, layer === 'code' ? '#1c7ed6' : GREEN]);
+      // one constant cannot show two colours: what the design kept is for an agent
+      expect(code()).toContain("accent: '#1c7ed6'");
+      expect(
+        hook.current.agentTasks.map((t) => [t.token ?? t.node, t.to]).sort(),
+      ).toEqual(
+        [
+          ...(token === 'design' ? [['color.accent', '#e8590c']] : []),
+          ...(layer === 'design' ? [[own, GREEN]] : []),
+        ].sort(),
+      );
+    },
+  );
+});
+
 describe('settling a conflict on a value one component holds for two layers', () => {
   it('never moves the layer kept for the design along with the one kept for the code', async () => {
     const { hook, conflicts, code, designSizes } = await titleConflict();

@@ -2,7 +2,7 @@ import { same, type Item, type Report } from '@repo/code-link/check';
 import type { Contract } from '@repo/code-link/contract';
 import { designFollowsCode } from '@repo/code-link/follow';
 import type { CrystalDocument } from '@repo/crystal-format';
-import { keyOf, type Conflict, type Decision } from './decisions';
+import { keyOf, tokensShown, type Conflict, type Decision } from './decisions';
 import { designClaims } from './designClaims';
 
 /**
@@ -12,7 +12,7 @@ import { designClaims } from './designClaims';
  * component behind its instances. Such a value moves only when every layer that
  * would move with it was kept for the same code value; until then the decision
  * is `held`. A layer that shows a token follows through the token and is never
- * cut loose from it.
+ * cut loose from it; one with a value of its own follows by itself.
  */
 export function followDecisions(
   design: CrystalDocument,
@@ -24,9 +24,7 @@ export function followDecisions(
     decisions.filter((d) => d.keep === 'code').map((d) => keyOf(d.on)),
   );
   const items = report.items.filter((i) => kept.has(keyOf(i)));
-  const tokenOf = new Map(
-    contract.bindings.flatMap((b) => (b.token ? [[keyOf(b), b.token]] : [])),
-  );
+  const tokenOf = tokensShown(contract, report);
   const shown = new Set(items.map((i) => tokenOf.get(keyOf(i))));
   const tokens = report.tokens.filter(
     (t) =>

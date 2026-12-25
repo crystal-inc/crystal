@@ -41,8 +41,33 @@ export const taskKey = (t: AgentTask): string =>
 export const rowsOf = (report: Report): Map<string, Conflict> =>
   new Map([...report.items, ...report.tokens].map((c) => [keyOf(c), c]));
 
-/** The conflicts of `report` on the attributes that show the token. */
-function drawnBy(contract: Contract, report: Report, path: string): Item[] {
+/** Whether a layer shows what its token says, not a value of its own; a token has a size as `22px`. */
+const showsToken = ({ design }: Item, token: TokenItem): boolean =>
+  same(design, token.design) || same(design, parseFloat(String(token.design)));
+
+/**
+ * The token each attribute shows, by what it is about. A layer that was given a
+ * value of its own is bound to the token in the contract and shows it no more.
+ */
+export function tokensShown(
+  contract: Contract,
+  report: Report,
+): Map<string, string> {
+  const items = new Map(report.items.map((i) => [keyOf(i), i]));
+  const tokens = new Map(report.tokens.map((t) => [t.path, t]));
+  return new Map(
+    contract.bindings.flatMap((b) => {
+      const item = items.get(keyOf(b));
+      const token = b.token ? tokens.get(b.token) : undefined;
+      return item && token && showsToken(item, token)
+        ? [[keyOf(b), token.path] as const]
+        : [];
+    }),
+  );
+}
+
+/** The conflicts of `report` on the attributes bound to the token, whatever they show. */
+function boundTo(contract: Contract, report: Report, path: string): Item[] {
   const bound = new Set(
     contract.bindings.filter((b) => b.token === path).map((b) => keyOf(b)),
   );
@@ -51,7 +76,10 @@ function drawnBy(contract: Contract, report: Report, path: string): Item[] {
   );
 }
 
-/** `decisions` with one more; a token is settled for every layer that shows it. */
+/**
+ * `decisions` with one more. A token is settled for every layer that shows it;
+ * a layer with a value of its own stays a conflict of its own.
+ */
 export function decide(
   contract: Contract,
   report: Report,
@@ -59,8 +87,16 @@ export function decide(
   on: Conflict,
   keep: Side,
 ): Decision[] {
+  const shown = tokensShown(contract, report);
   const settled =
-    'path' in on ? [on, ...drawnBy(contract, report, on.path)] : [on];
+    'path' in on
+      ? [
+          on,
+          ...boundTo(contract, report, on.path).filter(
+            (i) => shown.get(keyOf(i)) === on.path,
+          ),
+        ]
+      : [on];
   const keys = new Set(settled.map((c) => keyOf(c)));
   return [
     ...decisions.filter((d) => !keys.has(keyOf(d.on))),
@@ -84,10 +120,6 @@ export function standing(
   });
 }
 
-/** Whether a layer shows what its token says, not a value of its own; a token has a size as `22px`. */
-const showsToken = ({ design }: Item, token: TokenItem): boolean =>
-  same(design, token.design) || same(design, parseFloat(String(token.design)));
-
 /**
  * The report with every conflict kept for the design as a change of the design.
  * The constant a layer shows through a token is the token's: the token joins
@@ -110,13 +142,12 @@ export function keptForDesign(
   });
   const items = report.items.map((i) => (kept.has(keyOf(i)) ? ahead(i) : i));
   const settled = { ...report, items };
+  const shown = tokensShown(contract, report);
   const joins = (t: TokenItem) =>
     t.verdict === 'conflict' &&
     (kept.has(keyOf(t)) ||
-      drawnBy(contract, report, t.path).some(
-        (i) => kept.has(keyOf(i)) && showsToken(i, t),
-      )) &&
-    !drawnBy(contract, settled, t.path).length;
+      [...kept].some((about) => shown.get(about) === t.path)) &&
+    !boundTo(contract, settled, t.path).length;
   return {
     ...settled,
     tokens: report.tokens.map((t) => (joins(t) ? ahead(t) : t)),
