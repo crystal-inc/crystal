@@ -1,20 +1,243 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import {
   applyPatch,
   diff,
   fromWorkspace,
   withNode,
+  withoutNode,
+  type CrystalDocument,
 } from '@repo/crystal-format';
+import type { SceneGraph } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { analyzeLiveProject } from '@/features/code-link/application/analyzeLiveProject';
 import {
   isVariantOf,
   makeLive,
-  variantIds,
 } from '@/features/code-link/application/makeLive';
+import { variantIds } from '@/features/code-link/application/variantIds';
 import { compareProject } from '@/features/code-link/application/compareProject';
 import { readContract } from '@/features/code-link/application/savedLink';
 import { fakeProject } from './_fakeProject';
+
+describe('which layer of a variant is which of the page', () => {
+  type Card = readonly [id: string, name: string, says?: string];
+
+  /** A page with these cards side by side, each with one text in it. */
+  function page(...cards: Card[]): SceneGraph {
+    const nodes = new Map<string, unknown>();
+    const texts = new Y.Doc();
+    for (const [id, name, says] of cards) {
+      nodes.set(id, { id, name, type: 'frame', components: {} });
+      if (says === undefined) continue;
+      const doc = texts.getXmlFragment(id);
+      setPlainTextOnYFragment(doc, says);
+      const text = { id: `${id}-text`, name: 'Title', type: 'text' };
+      nodes.set(text.id, { ...text, components: { text: { doc } } });
+    }
+    return {
+      getNode: (id: string) => nodes.get(id),
+      getRootIds: () => cards.map(([id]) => id),
+      getChildIds: (id: string) =>
+        nodes.has(`${id}-text`) ? [`${id}-text`] : [],
+    } as never;
+  }
+  /** The pairs of cards; the text in a card is paired exactly when the card is. */
+  function pairsOf(from: SceneGraph, to: SceneGraph) {
+    const pairs = [...variantIds(from, to)];
+    const cards = pairs.filter(([id]) => !id.endsWith('-text'));
+    const texts = pairs.filter(([id]) => id.endsWith('-text'));
+    expect(texts).toEqual(
+      cards.map(([id, other]) => [`${id}-text`, `${other}-text`]),
+    );
+    return Object.fromEntries(cards);
+  }
+
+  const PLANS = page(
+    ['1', 'Basic', 'Basic'],
+    ['2', 'Pro', 'Pro'],
+    ['3', 'Team', 'Team'],
+  );
+  it.each<[string, Card[], Record<string, string>]>([
+    [
+      'by name in another order',
+      [
+        ['b', 'Pro', 'Pro'],
+        ['c', 'Team', 'Team'],
+        ['a', 'Basic', 'Basic'],
+      ],
+      { 1: 'a', 2: 'b', 3: 'c' },
+    ],
+    [
+      'by place when one was renamed',
+      [
+        ['a', 'Free', 'Free'],
+        ['b', 'Pro', 'Pro'],
+        ['c', 'Team', 'Team'],
+      ],
+      { 1: 'a', 2: 'b', 3: 'c' },
+    ],
+    [
+      'not for one that is gone',
+      [
+        ['b', 'Pro', 'Pro'],
+        ['c', 'Team', 'Team'],
+      ],
+      { 2: 'b', 3: 'c' },
+    ],
+    [
+      'not for one renamed while another one was deleted',
+      [
+        ['b', 'Plus', 'Plus'],
+        ['c', 'Team', 'Team'],
+      ],
+      { 3: 'c' },
+    ],
+    [
+      'not for one renamed while another one was added',
+      [
+        ['x', 'New', 'New'],
+        ['a', 'Free', 'Free'],
+        ['b', 'Pro', 'Pro'],
+        ['c', 'Team', 'Team'],
+      ],
+      { 2: 'b', 3: 'c' },
+    ],
+  ])('is found %s', (_, cards, pairs) => {
+    expect(pairsOf(PLANS, page(...cards))).toEqual(pairs);
+  });
+
+  const CARDS = page(
+    ['1', 'Card', 'Basic'],
+    ['2', 'Card', 'Pro'],
+    ['3', 'Card', 'Team'],
+  );
+  it.each<[string, Card[], Record<string, string>]>([
+    [
+      'the first one is deleted',
+      [
+        ['b', 'Card', 'Pro'],
+        ['c', 'Card', 'Team'],
+      ],
+      { 2: 'b', 3: 'c' },
+    ],
+    [
+      'the middle one is deleted',
+      [
+        ['a', 'Card', 'Basic'],
+        ['c', 'Card', 'Team'],
+      ],
+      { 1: 'a', 3: 'c' },
+    ],
+    [
+      'the last one is deleted',
+      [
+        ['a', 'Card', 'Basic'],
+        ['b', 'Card', 'Pro'],
+      ],
+      { 1: 'a', 2: 'b' },
+    ],
+    [
+      'one is deleted and another one says something new',
+      [
+        ['b', 'Card', 'Plus'],
+        ['c', 'Card', 'Team'],
+      ],
+      { 3: 'c' },
+    ],
+    [
+      'one is added at the front',
+      [
+        ['x', 'Card', 'Free'],
+        ['a', 'Card', 'Basic'],
+        ['b', 'Card', 'Pro'],
+        ['c', 'Card', 'Team'],
+      ],
+      { 1: 'a', 2: 'b', 3: 'c' },
+    ],
+    [
+      'one is there twice',
+      [
+        ['a', 'Card', 'Basic'],
+        ['x', 'Card', 'Basic'],
+        ['b', 'Card', 'Pro'],
+        ['c', 'Card', 'Team'],
+      ],
+      { 2: 'b', 3: 'c' },
+    ],
+    [
+      'one is renamed',
+      [
+        ['a', 'Card', 'Basic'],
+        ['b', 'Featured', 'Pro'],
+        ['c', 'Card', 'Team'],
+      ],
+      { 1: 'a', 2: 'b', 3: 'c' },
+    ],
+    [
+      'the first one is deleted and a new one comes last',
+      [
+        ['b', 'Card', 'Pro'],
+        ['c', 'Card', 'Team'],
+        ['x', 'Featured', 'Free'],
+      ],
+      { 2: 'b', 3: 'c' },
+    ],
+    // as many as before: each place shows what the variant has there
+    [
+      'two are swapped',
+      [
+        ['b', 'Card', 'Pro'],
+        ['a', 'Card', 'Basic'],
+        ['c', 'Card', 'Team'],
+      ],
+      { 1: 'b', 2: 'a', 3: 'c' },
+    ],
+    [
+      'all say something new',
+      [
+        ['a', 'Card', 'Pro'],
+        ['b', 'Card', 'Team'],
+        ['c', 'Card', 'Company'],
+      ],
+      { 1: 'a', 2: 'b', 3: 'c' },
+    ],
+  ])('is found among cards of one name when %s', (_, cards, pairs) => {
+    expect(pairsOf(CARDS, page(...cards))).toEqual(pairs);
+  });
+
+  it('is not found for cards that say nothing, when one is gone', () => {
+    const blank = page(['1', 'Card'], ['2', 'Card'], ['3', 'Card']);
+    expect(pairsOf(blank, page(['b', 'Card'], ['c', 'Card']))).toEqual({});
+  });
+
+  it('tells instances of one component apart by their own values', () => {
+    const instances = (...cards: [id: string, plan: string][]) =>
+      ({
+        getNode: (id: string) => {
+          const plan = cards.find(([card]) => card === id)?.[1];
+          const values = { name: plan };
+          return {
+            id,
+            name: 'Card',
+            type: 'frame',
+            components: { componentProperties: { values } },
+          };
+        },
+        getRootIds: () => cards.map(([id]) => id),
+        getChildIds: () => [],
+      }) as never;
+    expect(
+      Object.fromEntries(
+        variantIds(
+          instances(['1', 'Basic'], ['2', 'Pro']),
+          instances(['b', 'Pro']),
+        ),
+      ),
+    ).toEqual({ 2: 'b' });
+  });
+});
 
 describe('variants and Make live', () => {
   it.each([
@@ -82,6 +305,53 @@ describe('variants and Make live', () => {
       ).toEqual([]);
     },
   );
+
+  it('writes nothing of a card into the place of another one that was deleted', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `code-link-${crypto.randomUUID()}`,
+    });
+    const project = fakeProject();
+    const opened = await analyzeLiveProject({
+      doc,
+      projectId: 'p1',
+      name: 'Pricing',
+      link: project,
+    });
+    const cardsOn = (design: CrystalDocument, pageId: string) =>
+      [...design.nodes.values()].filter(
+        (n) => n.pageId === pageId && n.attrs.props,
+      );
+    const change = async (
+      edit: (design: CrystalDocument) => CrystalDocument,
+    ) => {
+      const before = fromWorkspace(doc);
+      await applyPatch(doc, diff(before, edit(before)), {
+        label: 'Edit',
+        authority: { kind: 'user' },
+      });
+    };
+    // both cards have one name, as copies of a card do
+    await change((design) =>
+      cardsOn(design, opened.pageId).reduce(
+        (d, n) => withNode(d, { ...n, attrs: { ...n.attrs, name: 'Card' } }),
+        design,
+      ),
+    );
+    const variantId = doc.duplicatePage(opened.pageId, 'Pricing, one plan');
+    await change((design) =>
+      withoutNode(design, cardsOn(design, variantId)[0]!.id),
+    );
+    const code = project.files.get('src/app.js');
+
+    const outcome = await makeLive(
+      doc,
+      project,
+      (await readContract(project))!,
+      variantId,
+    );
+    expect(project.files.get('src/app.js')).toBe(code);
+    expect(outcome.plan).toEqual({ edits: [], agent: [], conflicts: [] });
+  });
 
   it('writes nothing while the code changed the same value as the variant', async () => {
     const doc = await WorkspaceTesting.open({

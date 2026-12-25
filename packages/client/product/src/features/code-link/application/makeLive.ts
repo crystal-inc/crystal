@@ -1,57 +1,18 @@
 // Variants: a designer duplicates the linked page and works on the copy;
 // "Make live" turns the copy into the code. The copy is held to the contract
-// through its own layers (paired with the linked page's by position in the
-// tree), its changes are written into the constants that decide them, and the
-// linked page then follows the code — so the file keeps both, the contract
-// stays on the linked page, and design, variant and code agree.
+// through its own layers (paired with the linked page's by `variantIds`), its
+// changes are written into the constants that decide them, and the linked page
+// then follows the code — so the file keeps both, the contract stays on the
+// linked page, and design, variant and code agree.
 
 import { retargetContract, type Contract } from '@repo/code-link/contract';
 import { planDesignToCode } from '@repo/code-link/sync';
-import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { compareProject, type ProjectChanges } from './compareProject';
 import { followCode } from './followCode';
+import { variantIds } from './variantIds';
 import { writePlan, type WrittenPlan } from './writePlan';
 import type { ProjectLink } from './projectLink';
-
-/**
- * Pairs the layers of a page with a copy of it: same place in the tree, same
- * layer type. Where the copy's structure differs, that branch stops pairing —
- * a new layer in a variant has no constant yet.
- */
-export function variantIds(
-  from: SceneGraph,
-  to: SceneGraph,
-): Map<string, string> {
-  const pairs = new Map<string, string>();
-  const walk = (a: readonly string[], b: readonly string[]) => {
-    const free = new Set(b);
-    const take = (id: string | undefined) => {
-      const n = id === undefined || !free.has(id) ? undefined : to.getNode(id);
-      if (n) free.delete(n.id);
-      return n;
-    };
-    a.forEach((id, i) => {
-      const na = from.getNode(id);
-      if (!na) return;
-      // a copy keeps its layers' names; their order among siblings may differ
-      const byName = b
-        .filter((x) => free.has(x))
-        .find(
-          (x) =>
-            to.getNode(x)?.name === na.name && to.getNode(x)?.type === na.type,
-        );
-      const nb =
-        take(byName) ??
-        (to.getNode(b[i] ?? '')?.type === na.type ? take(b[i]) : undefined);
-      if (!nb) return;
-      pairs.set(id, nb.id);
-      walk(from.getChildIds(id), to.getChildIds(nb.id));
-    });
-  };
-  walk(from.getRootIds(), to.getRootIds());
-  return pairs;
-}
 
 /** Whether a page is a variant of the linked page: most of its layers pair with it. */
 export function isVariantOf(
