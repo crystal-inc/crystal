@@ -24,7 +24,6 @@ it('keeps the page clickable after the browser releases a resize handle capture'
       size: 240,
       side: 'left',
       offset: 0,
-      topOffset: 0,
     },
     actions: { toggle: vi.fn(), resize: vi.fn(), endResize: ended },
     meta: { minSize: 100, maxSize: 600 },

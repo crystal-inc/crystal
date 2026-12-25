@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode, type Ref } from 'react';
+import { useId, type ReactNode } from 'react';
 import {
   useCanvasOptions,
   usePageHeader,
@@ -8,7 +8,6 @@ import { CanvasColorControl } from '@/features/editor/ui/values/color/CanvasColo
 import {
   PANEL_CARD_CLASS,
   PANEL_CARD_CLOSED_WIDTH,
-  PANEL_CARD_GAP,
   RIGHT_PANEL_MODULE_RADIUS,
 } from '@/shared/app-shell';
 import { Switch } from '@/shared/components/Switch';
@@ -19,86 +18,36 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { CardSectionHeading } from './CardSectionHeading';
 import { EditorZoomControl } from './InspectorControls';
 import { MainCanvasScope } from './MainCanvasScope';
-import { WorkingAgents } from './WorkingAgents';
-import type { WorkSpaceSessionItem } from './WorkSpaceContext';
-
-/** Its heading is the longer one. */
-const AGENTS_CLOSED_WIDTH = 160;
 
 /**
- * The cards over the canvas's top right corner: the agents at work on the
- * file, then the canvas's own options, which give way to the inspector while
- * something is selected.
+ * The canvas's own options, a card over its top right corner that gives way to
+ * the inspector while something is selected.
  */
-export function CanvasCards({
-  elementRef,
+export function CanvasCard({
   width,
-  chats,
-  options,
 }: {
-  elementRef?: Ref<HTMLDivElement>;
-  /** Of an open card; a closed one narrows to its heading. */
-  width: number;
-  chats: readonly WorkSpaceSessionItem[];
-  options: boolean;
+  /** Of the open card; closed, it narrows to its heading. */ width: number;
 }) {
   const canvas = useCanvasOptions();
-  const [agentsOpen, setAgentsOpen] = useState(true);
   return (
-    <div
-      ref={elementRef}
-      className='flex flex-col items-end'
-      style={{ gap: PANEL_CARD_GAP }}
+    <PanelFold
+      open={canvas.open}
+      size={width}
+      foldedSize={PANEL_CARD_CLOSED_WIDTH}
     >
-      {chats.length > 0 ? (
-        <PanelFold
-          open={agentsOpen}
-          size={width}
-          foldedSize={AGENTS_CLOSED_WIDTH}
-        >
-          <Card label='Agents'>
-            <WorkingAgents
-              chats={chats}
-              open={agentsOpen}
-              setOpen={setAgentsOpen}
-            />
-          </Card>
-        </PanelFold>
-      ) : null}
-      {options ? (
-        <PanelFold
-          open={canvas.open}
-          size={width}
-          foldedSize={PANEL_CARD_CLOSED_WIDTH}
-        >
-          <Card label='Canvas' className='has-[>:nth-child(2)]:pb-3'>
-            <CanvasOptions {...canvas} />
-          </Card>
-        </PanelFold>
-      ) : null}
-    </div>
-  );
-}
-
-function Card({
-  label,
-  className,
-  children,
-}: {
-  label: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <FloatingContainer
-      as='section'
-      tone='panel'
-      aria-label={label}
-      radius={RIGHT_PANEL_MODULE_RADIUS}
-      className={cn(PANEL_CARD_CLASS, 'pointer-events-auto', className)}
-    >
-      {children}
-    </FloatingContainer>
+      <FloatingContainer
+        as='section'
+        tone='panel'
+        aria-label='Canvas'
+        radius={RIGHT_PANEL_MODULE_RADIUS}
+        className={cn(
+          PANEL_CARD_CLASS,
+          'pointer-events-auto has-[>:nth-child(2)]:pb-3',
+        )}
+      >
+        <CanvasOptions {...canvas} />
+      </FloatingContainer>
+    </PanelFold>
   );
 }
 

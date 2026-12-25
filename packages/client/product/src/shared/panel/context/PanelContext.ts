@@ -8,7 +8,6 @@ export interface PanelContextValue {
     size: number;
     side: PanelSide;
     offset: number;
-    topOffset: number;
   };
   actions: {
     toggle: () => void;

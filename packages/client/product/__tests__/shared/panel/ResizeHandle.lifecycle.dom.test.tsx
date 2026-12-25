@@ -9,7 +9,6 @@ function setup() {
       size: 240,
       side: 'left',
       offset: 0,
-      topOffset: 0,
     },
     actions: {
       toggle: vi.fn(),

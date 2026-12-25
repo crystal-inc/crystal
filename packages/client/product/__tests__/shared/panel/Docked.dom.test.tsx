@@ -18,7 +18,6 @@ function TestPanelProvider({
       size: 240,
       side: 'left',
       offset: 8,
-      topOffset: 8,
     },
     actions: {
       toggle: () => undefined,
