@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { sha256 } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -10,6 +11,7 @@ import {
 } from '@/features/code-link/application/browserProjectFolder';
 
 it('shows the selected layer’s saved file and line and reads the chosen source as text', async () => {
+  const user = userEvent.setup();
   const doc = await WorkspaceTesting.open({
     workspaceId: crypto.randomUUID(),
     backend: 'yjs',
@@ -44,7 +46,7 @@ it('shows the selected layer’s saved file and line and reads the chosen source
   );
   const mounted = render(view('button'));
   expect(screen.getByText('src/App.tsx:2')).toBeDefined();
-  fireEvent.click(screen.getByRole('button', { name: 'View source' }));
+  await user.click(screen.getByRole('button', { name: 'View source' }));
   expect(
     (await screen.findByLabelText('Source excerpt')).textContent,
   ).toContain('2  <button>Buy</button>');
@@ -62,10 +64,13 @@ it('shows the selected layer’s saved file and line and reads the chosen source
     doc.captureSnapshot().update,
   );
   const restored = render(view('button', reopened));
-  const picker = screen.getByLabelText('Choose folder to view source', {
-    selector: 'input',
-  });
-  fireEvent.change(picker, { target: { files: [other] } });
+  const picker = screen.getByLabelText<HTMLInputElement>(
+    'Choose folder to view source',
+    {
+      selector: 'input',
+    },
+  );
+  await user.upload(picker, other);
   expect((await screen.findByRole('status')).textContent).toContain(
     'original project folder',
   );
