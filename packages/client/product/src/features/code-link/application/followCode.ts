@@ -9,8 +9,7 @@ import { writeCode, type FollowedCode } from './writeCode';
 export interface FollowedChanges extends FollowedCode {
   /**
    * How many changes of the code no layer of the canvas took: the one they are
-   * about was deleted, detached or shows another component. Both sides are
-   * agreed on without them, so they are not listed again.
+   * about was deleted, detached or shows another component.
    */
   readonly unplaced: number;
 }

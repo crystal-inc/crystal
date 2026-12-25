@@ -144,9 +144,9 @@ export async function checkProject(
   const { report } = await compare(dir, host);
   const apart = report.violations.length > 0 || report.tokens.some(differs);
   const lines = [formatReport(report)];
-  if (!apart)
+  if (!apart && !report.notCarried.length)
     lines.push(
-      'Nothing differs in what Crystal compares: text, colors, corner radius, sizes and spacing.',
+      'The linked layers have the same text, colors, corner radius, sizes and spacing in the design and the code.',
     );
   if (report.notCarried.length)
     lines.push(

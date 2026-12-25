@@ -1,6 +1,7 @@
 import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CONTRACT_VERSION } from '@repo/code-link/contract';
 import type { LinkHost } from '@repo/code-link/link';
 import { CaptureBusyError } from '@repo/code-link/probe';
 import * as sync from '@repo/code-link/sync';
@@ -155,6 +156,7 @@ describe('a change of the design that nothing compares', () => {
     expect(exitCode).toBe(0);
     expect(lines.join('\n')).toContain(HIDDEN);
     expect(lines.join('\n')).toContain('do not fail the check');
+    expect(lines.join('\n')).not.toContain('have the same text');
   });
 
   it('is listed by apply next to what it wrote', async () => {
@@ -172,7 +174,7 @@ describe('a change of the design that nothing compares', () => {
     const agreed = await checkProject(dir, pricingHost(dir));
     expect(agreed.exitCode).toBe(0);
     expect(agreed.lines.at(-1)).toBe(
-      'Nothing differs in what Crystal compares: text, colors, corner radius, sizes and spacing.',
+      'The linked layers have the same text, colors, corner radius, sizes and spacing in the design and the code.',
     );
     await replaceIn(design, '#5b3df5', '#e8590c');
     const applied = await applyProject(dir, pricingHost(dir));
@@ -327,7 +329,11 @@ describe.each([
   it.each([
     [
       'of an older version',
-      (text: string) => text.replace('"version": 2', '"version": 1'),
+      (text: string) =>
+        text.replace(
+          `"version": ${CONTRACT_VERSION}`,
+          `"version": ${CONTRACT_VERSION - 1}`,
+        ),
       'made by an older version of Crystal. Link the design and the code again',
     ],
     [

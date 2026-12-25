@@ -80,7 +80,7 @@ async function panel(
 }
 
 const NOTHING_DIFFERED =
-  'At the last comparison nothing differed in what Crystal compares: text, colors, corner radius, sizes and spacing. 1 properties checked.';
+  'At the last comparison, the linked layers had the same text, colors, corner radius, sizes and spacing in the design and the code. 1 properties checked.';
 const agrees = () => screen.queryByText(NOTHING_DIFFERED);
 
 describe('how the canvas and the code compare', () => {
@@ -103,18 +103,45 @@ describe('how the canvas and the code compare', () => {
     expect(agrees()).toBeNull();
   });
 
-  it('lists what the design changed and nothing carries, with nothing to press', async () => {
-    await panel({
-      notCarried: [HIDDEN, { ...HIDDEN, what: 'a fill was added' }],
-    });
-    const title = screen.getByText(
-      'Changed in the design, not carried to the code (2)',
+  const notCarriedList = (count: number) =>
+    within(
+      screen.getByText(
+        `Changed in the design, not carried to the code (${count})`,
+      ).parentElement!,
     );
-    const list = within(title.parentElement!);
+
+  it('lists what the design changed and nothing carries by layer, with nothing to press', async () => {
+    await panel({
+      notCarried: [
+        HIDDEN,
+        // another layer of the same name, and a token
+        { node: 'badge-2', name: 'Badge', what: 'the layer was deleted' },
+        { ...HIDDEN, what: 'a fill was added' },
+        { token: 'size.gap', name: 'size.gap', what: 'the token was deleted' },
+      ],
+    });
+    const list = notCarriedList(4);
     expect(list.getAllByRole('listitem').map((l) => l.textContent)).toEqual([
-      'Badge: the layer is hidden',
-      'Badge: a fill was added',
+      'Badge: the layer is hidden; a fill was added',
+      'Badge: the layer was deleted',
+      'size.gap: the token was deleted',
     ]);
+    expect(list.queryByText(/more$/)).toBeNull();
     expect(list.queryByRole('button')).toBeNull();
+  });
+
+  it('keeps a long list of those short, with the rest one click away', async () => {
+    const notCarried = Array.from({ length: 30 }, (_, i) => ({
+      node: `layer-${i}`,
+      name: `Layer ${i}`,
+      what: 'a fill was added',
+    }));
+    await panel({ notCarried });
+    const list = notCarriedList(30);
+    const rest = list.getByText('and 20 more').closest('details')!;
+    expect(rest.open).toBe(false);
+    const inRest = within(rest).getAllByText(/^Layer/);
+    expect(inRest).toHaveLength(20);
+    expect(list.getAllByText(/^Layer/)).toHaveLength(30);
   });
 });

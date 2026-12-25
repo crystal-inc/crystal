@@ -44,10 +44,10 @@ What lives in `.crystal/`:
 | `design.crystal` | the design, in canonical `.crystal` text — the same file the app opens and saves  |
 | `contract.json`  | the last state design and code agreed on, every binding and the live-channel tier |
 
-`check` exits `0` when nothing differs in what Crystal compares (text, colors,
-corner radius, sizes and spacing), `1` with a report when either side moved (each
-difference names the deciding line), `2` on a usage or run error. It says nothing
-of the rest: a part the code gained, for example, is not looked at.
+`check` exits `0` when the linked layers have the same text, colors, corner
+radius, sizes and spacing in the design and the code, `1` with a report when
+either side moved (each difference names the deciding line), `2` on a usage or run
+error. A layer added only in the code is found when the project is linked again.
 `apply` exits `1` when part of the design change is not one constant and needs an
 agent (it lists those changes).
 

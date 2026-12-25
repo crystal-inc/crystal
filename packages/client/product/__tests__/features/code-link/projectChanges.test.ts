@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CONTRACT_VERSION } from '@repo/code-link/contract';
 import { CaptureBusyError } from '@repo/code-link/probe';
 import {
   applyPatch,
@@ -496,8 +497,16 @@ return { theme, plans };`,
 });
 
 it.each([
-  ['an older version', '{"version":1}', 'made by an older version of Crystal'],
-  ['a newer version', '{"version":3}', 'made by a newer version of Crystal'],
+  [
+    'an older version',
+    `{"version":${CONTRACT_VERSION - 1}}`,
+    'made by an older version of Crystal',
+  ],
+  [
+    'a newer version',
+    `{"version":${CONTRACT_VERSION + 1}}`,
+    'made by a newer version of Crystal',
+  ],
   ['no version', '{}', 'made by an older version of Crystal'],
   ['a damaged file', 'bad data', 'is damaged'],
 ])(

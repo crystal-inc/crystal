@@ -7,7 +7,7 @@
  * code that decides it, and each group settles in one action.
  */
 
-import { differs, type Item } from '@repo/code-link/check';
+import { differs, type Item, type NotCarried } from '@repo/code-link/check';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Loader2 } from '@repo/ui-kit/icons';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -392,19 +392,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
         ) : null}
       </div>
       {changes.notCarried.length ? (
-        <Group
-          title={`Changed in the design, not carried to the code (${changes.notCarried.length})`}
-          hint='Crystal does not compare these with the code. Change the code yourself where it should show them.'
-        >
-          {changes.notCarried.map((n) => (
-            <li
-              key={`${n.node ?? n.token} ${n.what}`}
-              className='px-2 py-1.5 text-label text-foreground-secondary'
-            >
-              {n.name}: {n.what}
-            </li>
-          ))}
-        </Group>
+        <NotCarriedChanges changes={changes.notCarried} />
       ) : null}
       {changes.agentTasks.length ? (
         <Group
@@ -435,7 +423,44 @@ function Differences({ target }: { target: CodeProjectTarget }) {
   );
 }
 
-/** That nothing differed, as long as the file is the one that was compared. */
+/** Layers of a list that are shown before the rest is folded away. */
+const LAYERS_SHOWN = 10;
+
+/** What the design changed that nothing compares, one row for each layer. */
+function NotCarriedChanges({ changes }: { changes: readonly NotCarried[] }) {
+  const layers = new Map<string, { name: string; what: string[] }>();
+  for (const { node, token, name, what } of changes) {
+    const layer = layers.get(node ?? token ?? name) ?? { name, what: [] };
+    layer.what.push(what);
+    layers.set(node ?? token ?? name, layer);
+  }
+  const rows = [...layers].map(([key, { name, what }]) => (
+    <li
+      key={key}
+      className='px-2 py-1.5 text-label text-foreground-secondary'
+    >{`${name}: ${what.join('; ')}`}</li>
+  ));
+  return (
+    <Group
+      title={`Changed in the design, not carried to the code (${changes.length})`}
+      hint='Crystal does not compare these with the code. Change the code yourself where it should show them.'
+    >
+      {rows.slice(0, LAYERS_SHOWN)}
+      {rows.length > LAYERS_SHOWN ? (
+        <li>
+          <details className='text-label text-foreground-secondary'>
+            <summary className='px-2 py-1.5'>
+              {`and ${rows.length - LAYERS_SHOWN} more`}
+            </summary>
+            <ul className='flex flex-col gap-1'>{rows.slice(LAYERS_SHOWN)}</ul>
+          </details>
+        </li>
+      ) : null}
+    </Group>
+  );
+}
+
+/** That the linked layers were the same, as long as the file is the one that was compared. */
 function NothingDiffers({
   changes: { report, revision },
 }: {
@@ -446,7 +471,7 @@ function NothingDiffers({
     <p className='text-label text-foreground-muted'>
       {changed
         ? 'This file changed after the last comparison. Compare with the running project to see whether something differs now.'
-        : `At the last comparison nothing differed in what Crystal compares: text, colors, corner radius, sizes and spacing. ${report.items.length} properties checked.`}
+        : `At the last comparison, the linked layers had the same text, colors, corner radius, sizes and spacing in the design and the code. ${report.items.length} properties checked.`}
     </p>
   );
 }

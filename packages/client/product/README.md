@@ -1077,12 +1077,13 @@ connect a design to a running project.
   the agent is asked. A constant that was written and that style rules use where
   the page does not show it is named with those places (`alsoUsedBy`).
 - **Not carried**: a change of the design that nothing compares (`notCarried`: a
-  hidden, deleted or added layer, a border, a shadow) has a list of its own, with nothing to
-  settle. With that list, the differences and the work for an agent all empty the
-  view says that nothing differed at the last comparison in what Crystal compares:
-  text, colors, corner radius, sizes and spacing. It never says more than that: a
-  part the code gained, for example, is not looked at. Once the file
-  changes (`ProjectChanges.revision`) it says that the comparison is out of date.
+  hidden, deleted or added layer, a border, a shadow) has a list of its own, by
+  layer, with nothing to settle. With that list, the differences and the work for
+  an agent all empty the view says that at the last comparison the linked layers
+  had the same text, colors, corner radius, sizes and spacing, and never more than
+  that. A layer added only in the code is found when the project is linked again.
+  Once the file changes (`ProjectChanges.revision`) the view says that the
+  comparison is out of date.
 - **Conflicts** are settled per row, on a layer or on a token (which settles it
   for every layer that shows it), and hold back only their own value: Apply to
   code writes the rest and says how many are left. Neither **Keep design** nor
