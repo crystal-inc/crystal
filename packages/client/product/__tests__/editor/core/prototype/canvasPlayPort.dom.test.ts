@@ -22,7 +22,7 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useToolStore, type ToolId } from '@/features/editor/core/stores/tools';
+import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
   interactionContext,
@@ -56,6 +56,7 @@ beforeEach(async () => {
   context.textEditing = {
     enterEditing: state.enterEditing,
     exitEditing: state.exitEditing,
+    destroy: () => {},
   };
   context.spatialIndex.insert('box', {
     x: 400,
@@ -118,8 +119,7 @@ describe('a gesture held when a play starts', () => {
   ] as const)(
     'stops drawing with the %s tool where the play began',
     async (tool, subTool) => {
-      useToolStore.getState().setTool(tool as ToolId);
-      useToolStore.getState().setSubTool(tool as ToolId, subTool);
+      useToolStore.getState().setSubTool(tool, subTool);
       await route('pointerdown', 20, 20);
       await route('pointermove', 120, 80);
       const steps = doc.undo.undoStackLength;
