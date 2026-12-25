@@ -10,11 +10,7 @@ import {
 } from '@repo/engine/geometry';
 import type { CanvasStateBinding } from '@/features/editor/core/engine/canvasStateBinding';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
-import {
-  decodeLayerLocation,
-  pageSourceProject,
-  readLayerLocation,
-} from './sourceLocations';
+import { pageSourceProject } from './sourceLocations';
 import { sourceScreenNodeId } from './sourceScreenNodeId';
 
 function sourceScreenViewport(bounds: Bounds, visible: Bounds): ViewportState {
@@ -39,9 +35,7 @@ function frameSourcePage(
 ): () => void {
   const { document: doc, signal, state } = binding;
   if (!binding.isCurrent()) return () => {};
-  const project = pageSourceProject(doc, pageId);
-  if (!project) return () => {};
-  const { projectId, origin } = project;
+  if (!pageSourceProject(doc, pageId)) return () => {};
   // Attaching a page's scene and measuring the visible canvas run independently of tab selection.
   let release: (() => void)[] = [];
   function stop() {
@@ -77,21 +71,8 @@ function frameSourcePage(
 
     stop();
     const roots = graph.getRootIds();
-    let frameId = sourceScreenNodeId(pageId, 0);
-    if (!roots.includes(frameId)) {
-      // Older producers can identify the viewport by its link to the whole source file.
-      const linked = roots.filter((id) => {
-        if (graph.getNode(id)?.type !== 'frame') return false;
-        const link = decodeLayerLocation(readLayerLocation(doc, id));
-        return (
-          link?.start === 0 &&
-          link.projectId === projectId &&
-          link.origin === origin
-        );
-      });
-      if (linked.length !== 1) return true;
-      frameId = linked[0]!;
-    }
+    const frameId = sourceScreenNodeId(pageId, 0);
+    if (!roots.includes(frameId)) return true;
     const frame = graph.getNode(frameId);
     if (
       frame?.type !== 'frame' ||
