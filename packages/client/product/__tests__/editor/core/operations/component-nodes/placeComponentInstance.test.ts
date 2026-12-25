@@ -101,24 +101,35 @@ describe('placeComponentInstance', () => {
   });
 });
 
-describe('placeComponentInstance during a play', () => {
+describe('placeComponentInstance while the canvas is not being edited', () => {
+  /** The canvas as the editor mounts it, in the space its tabs share. */
+  async function mounted() {
+    const opened = await component();
+    const canvas = new AbortController();
+    const space = createEditorSpace();
+    const release = registerMainCanvasSession(
+      space,
+      createMainCanvasSession(
+        opened.doc,
+        canvas.signal,
+        () => space.getFocusedCanvasSession()?.main === true,
+      ),
+    );
+    cleanups.push(() => {
+      useToolStore.getState().setPresenting(false);
+      release();
+      canvas.abort();
+    });
+    return { ...opened, space, signal: canvas.signal };
+  }
+
   it.each([
     ['Insert and the preview', { kind: 'center' }],
     ['a drop', { kind: 'pointer', clientX: 450, clientY: 240 }],
   ] as const)(
     '%s adds nothing to the played canvas, and works again after it',
     async (_, placement) => {
-      const { doc, graph, setId } = await component();
-      const canvas = new AbortController();
-      const release = registerMainCanvasSession(
-        createEditorSpace(),
-        createMainCanvasSession(doc, canvas.signal),
-      );
-      cleanups.push(() => {
-        useToolStore.getState().setPresenting(false);
-        release();
-        canvas.abort();
-      });
+      const { graph, setId } = await mounted();
       const before = graph.getAllNodes().size;
 
       useToolStore.getState().setPresenting(true);
@@ -130,6 +141,26 @@ describe('placeComponentInstance during a play', () => {
       expect(graph.getAllNodes().size).toBe(before + 1);
     },
   );
+
+  it('still inserts with a browser tab in front of the canvas', async () => {
+    const { graph, setId, space, signal } = await mounted();
+    space.register({
+      descriptor: {
+        viewId: 'browser',
+        paneId: 'main',
+        resource: { kind: 'browser', key: 'tab' },
+      },
+      signal,
+      commands: {},
+      release: () => {},
+    });
+    space.focus('browser');
+    const before = graph.getAllNodes().size;
+    expect((await placeComponentInstance(setId, { kind: 'center' }))?.ok).toBe(
+      true,
+    );
+    expect(graph.getAllNodes().size).toBe(before + 1);
+  });
 });
 
 describe('revealComponent', () => {
