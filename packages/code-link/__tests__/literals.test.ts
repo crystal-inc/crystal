@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatHex, scanLiterals } from '../src/literals';
+import { colorHex, formatHex, scanLiterals } from '../src/literals';
 
 const raws = (file: string, text: string, kind?: string) =>
   scanLiterals(file, text)
@@ -27,6 +27,67 @@ describe('scanLiterals', () => {
     expect(lit).toMatchObject({ kind: 'color', value: 0x5b3df5 });
     expect(formatHex(0xe8590c, '0x5B3DF5')).toBe('0xE8590C');
     expect(formatHex(0xe8590c, '#5b3df5')).toBe('#e8590c');
+  });
+
+  it('keeps the alpha a colour spells out, first in the languages of Android and Flutter', () => {
+    const color = (file: string, text: string) => {
+      const [l] = scanLiterals(file, text);
+      return l && [l.kind, colorHex(l), l.alpha];
+    };
+    expect(color('a.css', 'a{color:#11223380}')).toEqual([
+      'color',
+      '#11223380',
+      0x80,
+    ]);
+    expect(color('a.css', 'a{color:#1238}')).toEqual([
+      'color',
+      '#11223388',
+      0x88,
+    ]);
+    expect(color('a.ts', `const a = '#112233FF'`)).toEqual([
+      'color',
+      '#112233',
+      0xff,
+    ]);
+    expect(color('a.kt', 'Color(0x80112233)')).toEqual([
+      'color',
+      '#11223380',
+      0x80,
+    ]);
+    // the channels of rgba() and hsl() are numbers, never a colour without alpha
+    expect(
+      raws('a.css', 'a{color:rgba(1, 2, 3, .5);fill:hsl(10 20% 30% / .5)}'),
+    ).toEqual([
+      'number:1',
+      'number:2',
+      'number:3',
+      'number:.5',
+      'number:10',
+      'number:20%',
+      'number:30%',
+      'number:.5',
+    ]);
+  });
+
+  it('is not misled by an apostrophe in prose', () => {
+    expect(
+      raws(
+        'a.tsx',
+        `<p>\n  Don't (yet)\n</p>\n<p>It's 3 days</p>\n<b title='Pro' size={4} />`,
+      ),
+    ).toEqual(["string:It's 3 days", 'string:Pro', 'number:4']);
+  });
+
+  // a match that tries every split of the digits does not end in a lifetime
+  it('reads a long run of digits, and a large generated file, in one pass', () => {
+    const digits = '1234567890'.repeat(20);
+    expect(raws('a.ts', `const id = '${digits}x-${digits}';`)).toEqual([
+      `string:${digits}x-${digits}`,
+    ]);
+    const entry = `"integrity": "sha512-${digits}==", "size": 12, `;
+    const lock = `{${entry.repeat(4000)}"v": 1}`;
+    expect(lock.length).toBeGreaterThan(900_000);
+    expect(scanLiterals('data.json', lock).length).toBeGreaterThan(12_000);
   });
 
   it('splits a string of measurements into its numbers', () => {

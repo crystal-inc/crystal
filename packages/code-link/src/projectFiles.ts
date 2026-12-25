@@ -27,9 +27,12 @@ export const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
 const SOURCE_EXTENSIONS =
   /\.(tsx?|jsx?|mjs|cjs|css|scss|svelte|vue|html?|svg|swift|kt|kts|dart|rs|go|java|json|crystal)$/i;
 
-/** Whether a file of this name can be a source (by its extension). */
+/** Written by a package manager: large, and no value in them is one a person set. */
+const LOCK_FILE = /(?:^|[\\/])(?:.*[-.]lock|npm-shrinkwrap)\.json$/i;
+
+/** Whether a file of this name can be a source (by its extension; a lock file is not one). */
 export function isSourceFile(name: string): boolean {
-  return SOURCE_EXTENSIONS.test(name);
+  return SOURCE_EXTENSIONS.test(name) && !LOCK_FILE.test(name);
 }
 
 function sourcePriority(path: string): number {

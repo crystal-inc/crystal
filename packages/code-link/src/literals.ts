@@ -8,6 +8,8 @@
 // perturbation never lands in dead text. A production version would use
 // tree-sitter grammars for exactness; the contract below does not change.
 
+import { packedHex } from './color';
+
 /**
  * `symbol`: one token of a list of symbols written as a string — a utility
  * class (`bg-ink`, `gap-3`), a variant name. Its value is not a quantity but a
@@ -27,63 +29,76 @@ export interface Literal {
   readonly raw: string;
   /** Numeric value (number), packed 0xRRGGBB (color), or text (string). */
   readonly value: number | string;
+  /** The alpha (0-255) a colour spells out; absent when its spelling has none. */
+  readonly alpha?: number;
   /** Unit or suffix that followed a number (px, %, f, …). */
   readonly unit: string;
   /** For strings: the quote character. */
   readonly quote?: string;
   /** Source text around the literal, for humans and agents. */
   readonly context: string;
+  /** Where in `context` it starts (past its end on a very long line). */
+  readonly contextAt: number;
   /** Which language the literal is written in at its position. */
   readonly region: Region;
 }
 
 export type Region = 'js' | 'css' | 'markup';
 
-/** Which language a position of a file is in (a Svelte/Vue/HTML file holds three). */
-export function regionAt(file: string, text: string, pos: number): Region {
-  if (/\.(css|scss)$/.test(file)) return 'css';
-  if (/\.(svelte|vue|html?)$/.test(file)) {
-    const open = (tag: string) => text.lastIndexOf(`<${tag}`, pos);
-    const close = (tag: string) => text.lastIndexOf(`</${tag}>`, pos);
-    if (open('style') > close('style')) return 'css';
-    if (open('script') > close('script')) return 'js';
-    return 'markup';
+/** Which language each position of a file is in (a Svelte/Vue/HTML file holds three). */
+function regionsOf(file: string, text: string): (pos: number) => Region {
+  if (/\.(css|scss)$/.test(file)) return () => 'css';
+  if (!/\.(svelte|vue|html?|svg)$/.test(file)) return () => 'js';
+  const starts: number[] = [];
+  const regions: Region[] = [];
+  const inside = { style: false, script: false };
+  for (const m of text.matchAll(/<(style|script)|<\/(style|script)>/g)) {
+    if (m[1]) inside[m[1] as 'style' | 'script'] = true;
+    else inside[m[2] as 'style' | 'script'] = false;
+    starts.push(m.index);
+    regions.push(inside.style ? 'css' : inside.script ? 'js' : 'markup');
   }
-  return 'js';
+  return (pos) => regions[lastAtOrBefore(starts, pos)] ?? 'markup';
+}
+
+/** Index of the last entry of an ascending list that is not after `pos`; -1 when all are. */
+function lastAtOrBefore(starts: readonly number[], pos: number): number {
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid]! <= pos) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
 }
 
 const HEX =
-  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_])/y;
+  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![0-9a-zA-Z_])/y;
 const NUM = /(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?/y;
 const UNIT = /(?:px|rem|em|%|vh|vw|pt|dp|sp|f|deg|ms|s)?/y;
 
-function lineCol(text: string, offset: number): { line: number; col: number } {
-  let line = 1;
-  let last = -1;
-  for (let i = 0; i < offset; i++) {
-    if (text.charCodeAt(i) === 10) {
-      line++;
-      last = i;
-    }
-  }
-  return { line, col: offset - last };
-}
+// A string made of measurements ('12px 22px', '100vh') is a list of numbers,
+// not text. Each part ends where the next can only begin after a space, so the
+// match takes one pass however long the string is.
+const MEASURE = '-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:px|rem|em|%|vh|vw|deg|ms|s)?';
+const MEASUREMENTS = new RegExp(`^\\s*${MEASURE}(?:\\s+${MEASURE})*\\s*$`);
 
-function contextOf(text: string, start: number, end: number): string {
-  const ls = text.lastIndexOf('\n', start - 1) + 1;
-  let le = text.indexOf('\n', end);
-  if (le < 0) le = text.length;
-  return text.slice(ls, le).trim().slice(0, 160);
-}
+/** Languages of Android and Flutter: a colour with alpha is `AARRGGBB` there. */
+const ALPHA_FIRST = /\.(?:kts?|dart|java)$/;
 
-function expandHex(h: string): number {
-  let s = h.slice(1);
-  if (s.length === 3)
-    s = s
-      .split('')
-      .map((c) => c + c)
-      .join('');
-  return parseInt(s.slice(0, 6), 16);
+const colorDigits = (raw: string) =>
+  raw.replace(/^(#|0[xX])/, '').replace(/_/g, '');
+
+/** A colour spelling as its packed rgb and the alpha it spells out, if it does. */
+function readColor(raw: string, file: string): { rgb: number; alpha?: number } {
+  let digits = colorDigits(raw);
+  if (digits.length < 6) digits = [...digits].map((d) => d + d).join('');
+  if (digits.length === 6) return { rgb: parseInt(digits, 16) };
+  const [alpha, rgb] = ALPHA_FIRST.test(file)
+    ? [digits.slice(0, 2), digits.slice(2)]
+    : [digits.slice(6), digits.slice(0, 6)];
+  return { rgb: parseInt(rgb, 16), alpha: parseInt(alpha, 16) };
 }
 
 function isIdentChar(c: string | undefined): boolean {
@@ -102,6 +117,10 @@ export function isCrystalState(file: string): boolean {
 export function scanLiterals(file: string, text: string): Literal[] {
   if (isCrystalState(file)) return [];
   const out: Literal[] = [];
+  const regionOf = regionsOf(file, text);
+  const lineStarts = [0];
+  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1))
+    lineStarts.push(at + 1);
   const push = (
     start: number,
     end: number,
@@ -111,7 +130,11 @@ export function scanLiterals(file: string, text: string): Literal[] {
     unit = '',
     quote?: string,
   ) => {
-    const { line, col } = lineCol(text, start);
+    const line = lastAtOrBefore(lineStarts, start) + 1;
+    const lineStart = lineStarts[line - 1]!;
+    const lineEnd = (lineStarts[line] ?? text.length + 1) - 1;
+    const whole = text.slice(lineStart, lineEnd);
+    const color = kind === 'color' ? readColor(raw, file) : undefined;
     out.push({
       id:
         kind === 'symbol' ? `${file}@${start}:${end}~sym` : `${file}@${start}`,
@@ -119,28 +142,33 @@ export function scanLiterals(file: string, text: string): Literal[] {
       start,
       end,
       line,
-      col,
+      col: start - lineStart + 1,
       kind,
       raw,
-      value,
+      value: color?.rgb ?? value,
+      ...(color?.alpha === undefined ? {} : { alpha: color.alpha }),
       unit,
       quote,
-      context: contextOf(text, start, end),
-      region: regionAt(file, text, start),
+      context: whole.trim().slice(0, 160),
+      contextAt: start - lineStart - (whole.length - whole.trimStart().length),
+      region: regionOf(start),
     });
   };
 
   // In markup (JSX, Svelte, Vue, HTML) copy is written between tags without
   // quotes; it is a literal all the same.
   const markup = /\.(svelte|vue|html?|jsx|tsx)$/.test(file);
+  // languages where three quotes open a block of text
+  const textBlocks = /\.(swift|kts?|java|dart)$/.test(file);
   let i = 0;
   const n = text.length;
   while (i < n) {
     const c = text[i];
     const next = text[i + 1];
     if (markup && c === '>') {
-      const end = text.indexOf('<', i + 1);
-      if (end > i) {
+      let end = i + 1;
+      while (end < n && text[end] !== '<' && text[end] !== '>') end++;
+      if (text[end] === '<') {
         const body = text.slice(i + 1, end);
         const lead = body.length - body.trimStart().length;
         const copy = body.trim();
@@ -160,6 +188,9 @@ export function scanLiterals(file: string, text: string): Literal[] {
             '',
             '',
           );
+          // it is prose: an apostrophe in it opens no string, a number is a word
+          i = end;
+          continue;
         }
       }
       i++;
@@ -183,23 +214,33 @@ export function scanLiterals(file: string, text: string): Literal[] {
     }
     // strings
     if (c === '"' || c === "'" || c === '`') {
+      if (textBlocks && c !== '`' && text.startsWith(c + c + c, i)) {
+        const e = text.indexOf(c + c + c, i + 3);
+        i = e < 0 ? n : e + 3;
+        continue;
+      }
+      // only a template and an attribute of markup go on over the end of a line;
+      // any other quote that does is an apostrophe in prose
+      const oneLine =
+        c !== '`' &&
+        !(markup && /=\s*$/.test(text.slice(Math.max(0, i - 8), i)));
       let j = i + 1;
-      while (j < n && text[j] !== c) {
+      while (j < n && text[j] !== c && !(oneLine && text[j] === '\n')) {
         if (text[j] === '\\') j++;
         if (c === '`' && text[j] === '$' && text[j + 1] === '{') break; // template with holes: treat head only
         j++;
       }
+      if (oneLine && text[j] !== c) {
+        i++;
+        continue;
+      }
       const body = text.slice(i + 1, j);
-      const hex = /^#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(
+      const hex = /^#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})$/.test(
         body,
       );
-      // A string made of measurements ('12px 22px', '100vh') is a list of
-      // numbers, not text: each number is its own design value.
-      const measurements =
-        /^\s*(?:-?(?:\d+\.\d*|\.\d+|\d+)(?:px|rem|em|%|vh|vw|deg|ms|s)?\s*)+$/.test(
-          body,
-        );
-      if (hex) push(i + 1, j, 'color', body, expandHex(body));
+      // each number of a list of measurements is its own design value
+      const measurements = MEASUREMENTS.test(body);
+      if (hex) push(i + 1, j, 'color', body, 0);
       else if (measurements) scanNumbersIn(body, i + 1);
       else if (body.length > 0 && !/[\n]/.test(body))
         push(i + 1, j, 'string', body, body, '', c);
@@ -218,7 +259,7 @@ export function scanLiterals(file: string, text: string): Literal[] {
       HEX.lastIndex = i;
       const m = HEX.exec(text);
       if (m) {
-        push(i, i + m[0].length, 'color', m[0], expandHex(m[0]));
+        push(i, i + m[0].length, 'color', m[0], 0);
         i += m[0].length;
         continue;
       }
@@ -233,13 +274,7 @@ export function scanLiterals(file: string, text: string): Literal[] {
       if (m?.[1] && !isIdentChar(text[i + m[0].length])) {
         const digits = m[1].replace(/_/g, '');
         if (digits.length === 6 || digits.length === 8)
-          push(
-            i,
-            i + m[0].length,
-            'color',
-            m[0],
-            parseInt(digits.slice(0, 6), 16),
-          );
+          push(i, i + m[0].length, 'color', m[0], 0);
         else push(i, i + m[0].length, 'number', m[0], parseInt(digits, 16));
         i += m[0].length;
         continue;
@@ -334,7 +369,33 @@ export function formatHex(rgb: number, like: string): string {
   return prefix + (upper ? h.toUpperCase() : h);
 }
 
-/** The #rrggbb a colour literal stands for, whatever its spelling. */
-export function colorHex(rgb: number): string {
-  return '#' + rgb.toString(16).padStart(6, '0');
+/** The colour a literal stands for, alpha included, in canonical hex. */
+export function colorHex(l: Pick<Literal, 'value' | 'alpha'>): string {
+  return packedHex(l.value as number, l.alpha);
+}
+
+/**
+ * A canonical colour in the spelling of a literal: its prefix, its case, where
+ * its language puts the alpha. Null when that spelling cannot hold it: a number
+ * without an alpha (`0x5B3DF5`) is read by code that expects none.
+ */
+export function formatColor(
+  color: string,
+  like: Pick<Literal, 'raw' | 'file'>,
+): string | null {
+  const rgb = formatHex(parseInt(color.slice(1, 7), 16), like.raw);
+  const digits = colorDigits(like.raw);
+  const spellsAlpha = digits.length === 8 || digits.length === 4;
+  const alpha = color.slice(7) || (spellsAlpha ? 'ff' : '');
+  if (!alpha) return rgb;
+  const prefix = /^(#|0[xX])/.exec(rgb)![0];
+  if (!spellsAlpha && prefix !== '#') return null;
+  const channels = rgb.slice(prefix.length);
+  const cased =
+    digits === digits.toUpperCase() && /[A-F]/.test(digits)
+      ? alpha.toUpperCase()
+      : alpha;
+  return (
+    prefix + (ALPHA_FIRST.test(like.file) ? cased + channels : channels + cased)
+  );
 }
