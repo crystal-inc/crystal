@@ -56,6 +56,88 @@ export type BrowserCaptureResult =
     }
   | BrowserCaptureFailure;
 
+/** Observed engine state, including provisional URLs. Entry text belongs to the product. */
+export interface BrowserState {
+  readonly url: string | null;
+  readonly title: string;
+  readonly loading: boolean;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly error: string | null;
+  /** Failed navigation target, separate from the current engine address. */
+  readonly errorUrl: string | null;
+  readonly notice: string | null;
+  readonly focused: boolean;
+  readonly profilePersistent: boolean;
+}
+
+/** Shared overlay composition: panels reveal trusted chrome; backdrops keep
+ * the live guest painted, tint it, and route pointer input to the modal. */
+export interface BrowserViewOcclusion {
+  readonly kind?: 'cutout' | 'backdrop';
+  readonly interactive?: boolean;
+  readonly color?: readonly [number, number, number, number];
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly radius: number;
+}
+
+/** Content bounds in the main webview's CSS pixels, below browser controls. */
+export interface BrowserViewRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Where the page lies, and how far the container's own corners cut into it. */
+export interface BrowserViewFrame extends BrowserViewRect {
+  /** Radii of the page's bottom corners, left then right; square when absent. */
+  readonly bottomCorners?: readonly [number, number];
+}
+
+/** One live page, kept by the host until it is closed. */
+export interface BrowserSession {
+  /** Rejects if native creation fails; the snapshot also reports the error. */
+  readonly readiness: Promise<void>;
+  /** The same immutable snapshot is returned until observable state changes. */
+  getSnapshot(): BrowserState;
+  subscribe(listener: () => void): () => void;
+  /** Commands report failures in the snapshot and resolve after settlement. */
+  navigate(url: string): Promise<void>;
+  back(): Promise<void>;
+  forward(): Promise<void>;
+  reload(): Promise<void>;
+  stop(): Promise<void>;
+  focus(): Promise<void>;
+  /** Hidden sessions keep their page; hiding is not closing. */
+  updateView(
+    frame: BrowserViewFrame,
+    visible: boolean,
+    occlusions?: readonly BrowserViewOcclusion[],
+  ): Promise<void>;
+  /**
+   * Terminal and idempotent, including while native creation is pending.
+   * Resolves only after guest closure is confirmed; rejects and reports failures
+   * in the snapshot. Calling again after rejection retries native closure.
+   */
+  close(): Promise<void>;
+}
+
+export interface BrowserSessionOptions {
+  /** Unique identity for this session lifetime, not a reusable tab identity. */
+  readonly id: string;
+  /** A page asked for a new window. */
+  readonly onOpenUrl?: (url: string) => void;
+  /** Shortcuts pressed while the page has the keyboard, handed back to the editor. */
+  readonly onFocusAddress?: () => void;
+  readonly onNewTab?: () => void;
+  /** Closes the editor's tab, never the window. */
+  readonly onCloseTab?: () => void;
+}
+
 /** System-registered HTTP(S) applications; IDs are opaque to product code. */
 export interface ExternalBrowserApplication {
   readonly id: string;
@@ -76,6 +158,8 @@ export interface BrowserHost {
   checkServerCaptureOrigin?(
     origin: string,
   ): Promise<'public' | 'private' | 'unknown'>;
+  /** Opens a live page inside the app. Present when the host can embed one. */
+  createSession?(options: BrowserSessionOptions): BrowserSession;
   /**
    * Captures a fresh, hidden load of a page. Present when the host
    * can. Never rejects: every failure resolves `ok: false`, and `busy` when the host is

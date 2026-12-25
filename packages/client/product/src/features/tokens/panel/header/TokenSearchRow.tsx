@@ -1,25 +1,24 @@
-import type { ReactNode } from 'react';
 import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
+import { AddTokenButton } from './AddTokenButton';
 
+/** Finds a token, or adds the one that is missing. */
 export function TokenSearchRow({
   query,
   onQueryChange,
-  action,
+  onCreate,
 }: {
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
-  readonly action: ReactNode;
+  readonly onCreate: (anchor: DOMRect, trigger: HTMLButtonElement) => void;
 }) {
   return (
-    <div className='flex flex-col gap-1'>
-      <div className='flex'>
-        <EditorListSearch
-          label='Search tokens'
-          query={query}
-          onQueryChange={onQueryChange}
-        />
-      </div>
-      {action}
+    <div className='flex gap-2'>
+      <EditorListSearch
+        label='Search tokens'
+        query={query}
+        onQueryChange={onQueryChange}
+      />
+      <AddTokenButton onCreate={onCreate} />
     </div>
   );
 }

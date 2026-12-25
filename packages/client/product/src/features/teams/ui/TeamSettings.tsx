@@ -22,6 +22,11 @@ import { teamDisplayName } from './teamLabels';
 import { TeamNavigation } from './TeamNavigation';
 import { TeamInvitations } from './TeamInvitations';
 import { TransferTeamOwnershipDialog } from './TransferTeamOwnershipDialog';
+import {
+  FORM_FIELD_CLASS,
+  FORM_TEXT_AREA_CLASS,
+  FormField,
+} from '@/shared/components/form/fields';
 
 /** Route identity, never the selected personal workspace preference, owns these settings. */
 export function TeamSettings({
@@ -292,28 +297,26 @@ function GeneralSettings({
           ) : null}
         </div>
       </div>
-      <label className='flex max-w-xl flex-col gap-1 text-label'>
-        Team name
+      <FormField label='Team name' className='max-w-xl'>
         <input
           required
           maxLength={RESOURCE_NAME_MAX_LENGTH}
           disabled={!canManage || actions.isPending}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          className='h-9 rounded-lg bg-app-control px-3'
+          className={FORM_FIELD_CLASS}
         />
-      </label>
-      <label className='flex max-w-xl flex-col gap-1 text-label'>
-        Description
+      </FormField>
+      <FormField label='Description' className='max-w-xl'>
         <textarea
           maxLength={RESOURCE_DESCRIPTION_MAX_LENGTH}
           rows={3}
           disabled={!canManage || actions.isPending}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
-          className='resize-y rounded-lg bg-app-control px-3 py-2'
+          className={`${FORM_TEXT_AREA_CLASS} resize-y`}
         />
-      </label>
+      </FormField>
       {canManage ? (
         <Button
           type='submit'

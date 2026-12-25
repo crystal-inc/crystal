@@ -236,7 +236,11 @@ it('hierarchy: opening a project from another local collection selects its ownin
 it('hierarchy: New file on Recents creates a draft without asking for a project', async () => {
   const app = fixture('/');
   await screen.findByRole('heading', { name: 'Recents' });
-  await app.user.click(screen.getByRole('button', { name: 'New file' }));
+  await app.user.click(
+    within(
+      screen.getByRole('toolbar', { name: 'Workspace actions' }),
+    ).getByRole('button', { name: 'New file' }),
+  );
   await waitFor(() =>
     expect(app.fake.catalog.createWorkspace).toHaveBeenCalledOnce(),
   );

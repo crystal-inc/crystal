@@ -15,10 +15,14 @@ const drag = vi.hoisted(() => ({
   addPickedFiles: vi.fn(),
   native: true,
   attachmentsAvailable: true,
+  draft: '',
+  providedMeta: [] as Record<string, unknown>[],
 }));
-vi.mock('@/features/agent/context/AgentSessionContext', () => ({
-  useAgentSessionService: () => ({ subscribeProjectChanges: () => () => {} }),
-}));
+vi.mock('@/features/agent/context/AgentSessionContext', () => {
+  // The service comes from context: one instance for the panel's lifetime.
+  const service = { subscribeProjectChanges: () => () => {} };
+  return { useAgentSessionService: () => service };
+});
 vi.mock('@/platform', () => ({
   getClientHost: () => ({
     files: drag.native
@@ -50,12 +54,24 @@ vi.mock('@/features/agent/hooks/useAgentChat', () => ({
   useAgentChat: () => ({
     actions: { addPickedFiles: drag.addPickedFiles },
     meta: {},
-    state: { attachmentsAvailable: drag.attachmentsAvailable },
+    state: {
+      attachmentsAvailable: drag.attachmentsAvailable,
+      draft: drag.draft,
+    },
   }),
 }));
 vi.mock('@/features/editor/ui/agent-chat/AgentChat', () => ({
   AgentChat: {
-    Provider: ({ children }: { children: React.ReactNode }) => children,
+    Provider: ({
+      children,
+      value,
+    }: {
+      children: React.ReactNode;
+      value: { meta: Record<string, unknown> };
+    }) => {
+      drag.providedMeta.push(value.meta);
+      return children;
+    },
     Timeline: () => <p>Chat message</p>,
     Composer: () => null,
     LookThumbnail: () => null,
@@ -68,6 +84,8 @@ afterEach(() => {
   drag.addPickedFiles.mockClear();
   drag.native = true;
   drag.attachmentsAvailable = true;
+  drag.draft = '';
+  drag.providedMeta = [];
   Reflect.deleteProperty(document, 'elementFromPoint');
   vi.restoreAllMocks();
 });
@@ -177,4 +195,33 @@ describe('AgentChatPanel native file drop', () => {
     act(() => drag.listener?.({ type: 'leave' }));
     expect(panel.hasAttribute('data-chat-file-drop-active')).toBe(false);
   });
+});
+
+it('keeps its message renderers while the user types, so the conversation is not re-rendered per key', () => {
+  const props = {
+    documentId: 'd1',
+    sessionId: 's1',
+    draftModelId: null,
+    onOpenSession: vi.fn(),
+    onNewChat: vi.fn(),
+  };
+  const { rerender } = render(<AgentChatPanel {...props} />);
+  const before = drag.providedMeta.at(-1)!;
+  drag.draft = 'make it blue';
+  rerender(<AgentChatPanel {...props} />);
+  const after = drag.providedMeta.at(-1)!;
+  expect(after).not.toBe(before);
+  for (const name of [
+    'renderComponent',
+    'renderImageInspection',
+    'renderFileMention',
+    'renderFile',
+    'renderLookImage',
+  ])
+    expect(after[name], name).toBe(before[name]);
+
+  rerender(<AgentChatPanel {...props} sessionId='s2' />);
+  expect(drag.providedMeta.at(-1)!.renderLookImage).not.toBe(
+    before.renderLookImage,
+  );
 });

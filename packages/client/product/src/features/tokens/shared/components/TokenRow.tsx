@@ -1,3 +1,4 @@
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { useMemo, type ReactNode } from 'react';
 import { rgbaToCss } from '@repo/paint';
 import {
@@ -275,7 +276,7 @@ export function TokenRow({
             ? 'active:scale-95 motion-reduce:active:scale-100'
             : 'cursor-default opacity-60',
           applied
-            ? 'bg-foreground text-primary-foreground'
+            ? ACTIVE_SURFACE_CLASS
             : 'bg-[var(--panel-input-bg)] text-[var(--foreground)]',
           unresolved && 'border-l-2 border-danger/60 pl-2',
         )}

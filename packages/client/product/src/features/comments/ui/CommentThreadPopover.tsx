@@ -24,7 +24,7 @@ import {
 import {
   TOP_BAR_ICON_BUTTON_CLASS_NAME,
   TOP_BAR_TEXT_BUTTON_CLASS_NAME,
-} from '@/features/editor/templates/primary/topBarStyles';
+} from '@/shared/app-shell/titlebarStyles';
 
 /** What the thread can do with the agent, when the agent is available here. */
 export interface CommentHandOffControl {
@@ -201,7 +201,7 @@ function Message({
           </span>
           {own && !message.deleted && draft === null ? (
             <>
-              <ContextMenu appearance='toolbar'>
+              <ContextMenu>
                 <ContextMenu.ButtonTrigger
                   label='Message actions'
                   className='ml-auto flex size-6 items-center justify-center rounded-[6px] text-[var(--dashboard-text-tertiary)] opacity-0 transition-[opacity,background-color] group-hover/message:opacity-100 hover:bg-[var(--dashboard-hover)] hover:text-[var(--dashboard-text)] focus-visible:opacity-100 focus-visible:outline-none aria-expanded:bg-[var(--dashboard-hover)] aria-expanded:opacity-100'

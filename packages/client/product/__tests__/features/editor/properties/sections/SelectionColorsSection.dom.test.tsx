@@ -269,6 +269,45 @@ describe('Selection colors inspector', () => {
     );
   });
 
+  it('shows the first six colors, two to a row, and the rest on request', async () => {
+    const { user, doc } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const rows = () =>
+      screen.getAllByRole('group', { name: /^Selection color \d+$/ });
+    const paintLayers = (from: number, to: number) =>
+      act(() => {
+        for (let index = from; index < to; index++)
+          graph.addNode(
+            {
+              ...createTestNode('rect', {
+                fills: {
+                  fills: [
+                    fill({
+                      type: 'solid',
+                      color: { r: 0, g: index / 10, b: 0, a: 1 },
+                    }),
+                  ],
+                },
+              }),
+              id: `shade-${index}`,
+            },
+            'frame',
+          );
+      });
+
+    // Red, blue and six shades: a line for the last two would take their place.
+    paintLayers(1, 7);
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    expect(screen.queryByRole('button', { name: /^Show/ })).toBeNull();
+
+    paintLayers(7, 8);
+    await waitFor(() => expect(rows()).toHaveLength(6));
+    await user.click(screen.getByRole('button', { name: 'Show 3 more' }));
+    expect(rows()).toHaveLength(9);
+    await user.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(rows()).toHaveLength(6);
+  });
+
   it('is offered across several layers, including layers that share just one color', async () => {
     const { doc } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
@@ -610,16 +649,19 @@ describe('Selection colors inspector', () => {
         }),
       ).toBeTruthy(),
     );
-    const input = screen.getByRole('textbox', {
-      name: 'Selection color brand.alpha opacity',
-    });
-    await user.click(input);
-    await user.clear(input);
-    await user.type(input, '50{Enter}');
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color brand.alpha' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Solid' }));
+    const slider = screen.getByRole('slider', { name: 'Opacity' });
+    // The slider says what is painted: the token's half, whole.
+    expect(slider.getAttribute('aria-valuenow')).toBe('50');
+    act(() => slider.focus());
+    await user.keyboard('{ArrowLeft}');
     await waitFor(() =>
-      expect(graph.getNode('second')?.components.fills?.fills[0]?.opacity).toBe(
-        0.5,
-      ),
+      expect(
+        graph.getNode('second')?.components.fills?.fills[0]?.opacity,
+      ).toBeCloseTo((128 / 255 - 0.01) / (128 / 255)),
     );
     const item = graph.getNode('second')?.components.fills?.fills[0];
     expect(

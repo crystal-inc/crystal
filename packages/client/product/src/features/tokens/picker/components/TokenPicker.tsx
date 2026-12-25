@@ -1,5 +1,9 @@
-import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
-import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
+import {
+  capHeightOnly,
+  MenuCard,
+  OverlayPortal,
+  useOverlay,
+} from '@repo/ui-kit/overlays';
 import { TOKEN_PICKER_Z_INDEX } from '@/shared/overlays/stacking';
 import { TokenPickerBody, type TokenPickerBodyProps } from './TokenPickerBody';
 
@@ -25,6 +29,7 @@ export function TokenPicker({
     trigger: triggerElement,
     placement: 'bottom-start',
     role: 'dialog',
+    applySize: capHeightOnly,
   });
 
   return (
@@ -32,14 +37,12 @@ export function TokenPicker({
       <div
         ref={setFloating}
         {...getFloatingProps({ 'aria-label': 'Token picker' })}
-        className='w-[240px] rounded-[12px] p-1.5'
-        style={{
-          ...floatingStyles,
-          ...PANEL_SURFACE_STYLE,
-          zIndex: TOKEN_PICKER_Z_INDEX,
-        }}
+        className='outline-none'
+        style={{ ...floatingStyles, zIndex: TOKEN_PICKER_Z_INDEX }}
       >
-        <TokenPickerBody {...body} />
+        <MenuCard className='w-[240px]'>
+          <TokenPickerBody {...body} />
+        </MenuCard>
       </div>
     </OverlayPortal>
   );

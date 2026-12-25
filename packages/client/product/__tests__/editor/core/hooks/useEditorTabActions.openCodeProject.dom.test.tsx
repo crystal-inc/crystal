@@ -21,6 +21,7 @@ const mock = vi.hoisted(() => {
   const entry = vi.fn();
   return {
     openExternal: vi.fn(async (_url: string) => undefined),
+    openTab: vi.fn(() => false),
     getProject: vi.fn<() => Promise<{ project: CodeProject }>>(),
     doc,
     owner: {
@@ -35,7 +36,7 @@ vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
   useOptionalEditorTabsOwner: () => mock.owner,
 }));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
-  useEditorSpace: () => null,
+  useEditorSpace: () => ({ browserTabs: { open: mock.openTab } }),
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   useWorkspaceDoc: () => mock.doc,
@@ -120,7 +121,7 @@ const previews = () =>
     },
   }));
 
-it('opens the project preview in the system browser', async () => {
+it('opens the project preview in the system browser where the app shows no pages', async () => {
   vi.useFakeTimers();
   const owned = previews();
   mock.entry.mockImplementation(((ref: typeof project) =>
@@ -181,7 +182,7 @@ it('starts nothing for a request already withdrawn', async () => {
   expect(mock.openExternal).not.toHaveBeenCalled();
 });
 
-it('opens a local preview address in the system browser, and nothing else', async () => {
+it('opens a local preview address, and nothing else', async () => {
   const actions = renderHook(() => useEditorTabActions()).result.current;
   await expect(
     actions.openBrowserPreview('http://127.0.0.1:3000'),
@@ -193,6 +194,27 @@ it('opens a local preview address in the system browser, and nothing else', asyn
     false,
   );
   expect(mock.openExternal).toHaveBeenCalledOnce();
+});
+
+it('shows a preview the reader asks for in a browser tab where the app has them', async () => {
+  vi.useFakeTimers();
+  mock.openTab.mockReturnValue(true);
+  const owned = previews();
+  mock.entry.mockImplementation(((ref: typeof project) =>
+    owned.entry(ref)) as never);
+  const actions = renderHook(() => useEditorTabActions()).result.current;
+  await actions.openBrowserPreview('http://127.0.0.1:3000');
+  expect(mock.openTab).toHaveBeenLastCalledWith({
+    url: 'http://127.0.0.1:3000/',
+  });
+  const outcome = actions.openCodeProject(project);
+  await vi.advanceTimersByTimeAsync(0);
+  await expect(outcome).resolves.toMatchObject({ ok: true });
+  expect(mock.openTab).toHaveBeenLastCalledWith({
+    url: 'http://localhost:5173/',
+  });
+  expect(mock.openExternal).not.toHaveBeenCalled();
+  mock.openTab.mockReturnValue(false);
 });
 
 it.each([

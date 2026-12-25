@@ -49,10 +49,10 @@ describe('selected node position in the inspector', () => {
     const inOrder = [
       x,
       y,
-      screen.getByLabelText('Rotation'),
       screen.getByLabelText('Width'),
       screen.getByLabelText('Height'),
-      screen.getByRole('button', { name: 'Vertical layout' }),
+      screen.getByLabelText('Rotation'),
+      screen.getByRole('button', { name: 'Add auto layout' }),
     ];
     for (let i = 1; i < inOrder.length; i++) {
       expect(

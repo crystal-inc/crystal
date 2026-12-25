@@ -5,7 +5,6 @@ import {
   agentToolGroupLabel,
 } from '@/features/ai-agent/domain/aiNotices';
 import type { AgentChatToolGroup as ToolGroup } from '@/features/agent/domain/agentChatBlocks';
-import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { AgentChatActivityItems } from './AgentChatActivity';
 import { AgentChatToolRow } from './AgentChatToolRow';
 
@@ -59,12 +58,14 @@ export function ImageSearchLabel({ label }: { label: string }) {
   return (
     <>
       {label.slice(0, index)}
-      <ExternalBrowserLink
+      <a
         href={AGENT_IMAGE_SEARCH_PROVIDER.url}
+        target='_blank'
+        rel='noopener noreferrer'
         className='underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
       >
         {name}
-      </ExternalBrowserLink>
+      </a>
       {label.slice(index + name.length)}
     </>
   );

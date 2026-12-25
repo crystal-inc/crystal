@@ -223,6 +223,7 @@ describe('effective instance-root geometry', () => {
 
     const chrome = collectSelectionChrome({
       viewportScale: 1,
+      selectionColor: 0x1336c4ff,
       selectedIds,
       dropTargetFrameId: null,
       graph,

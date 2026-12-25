@@ -54,8 +54,9 @@ export function LocaleSwitcher(): JSX.Element {
           const next = event.target.value;
           if (!isLocale(next)) return;
           remember(next);
-          // This page in that language, at the same place on it.
-          router.push(`${localizePath(next, pagePath)}${window.location.hash}`);
+          // This page in that language: the same view, at the same place on it.
+          const { search, hash } = window.location;
+          router.push(`${localizePath(next, pagePath)}${search}${hash}`);
         }}
         value={locale}
       >

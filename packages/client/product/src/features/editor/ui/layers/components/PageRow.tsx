@@ -2,6 +2,7 @@ import { Tooltip } from '@repo/ui-kit/overlays';
 import { X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 
 interface PageRowProps {
   name: string;
@@ -41,7 +42,7 @@ export function PageRow({
   return (
     <div
       className={cn(
-        'group relative flex items-center w-full text-left h-7 rounded-md text-label text-foreground cursor-default transition-colors',
+        'group relative flex items-center w-full text-left h-7 rounded-md text-label text-foreground transition-colors',
         isActive ? 'bg-app-control-hover' : 'hover:bg-app-control',
       )}
     >
@@ -49,7 +50,7 @@ export function PageRow({
         type='button'
         onClick={onActivate}
         onDoubleClick={onStartRename}
-        className='flex-1 flex items-center text-left h-full pl-3 pr-1 cursor-default'
+        className='flex-1 flex items-center text-left h-full pl-3 pr-1'
       >
         <span className='truncate'>{name}</span>
       </button>
@@ -99,7 +100,7 @@ function RenameInput({
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       {...bindings}
-      className='h-7 w-full rounded-md bg-app-control-hover pl-3 text-label text-foreground outline-none'
+      className={`h-7 w-full rounded-md pl-3 text-label text-foreground outline-none ${FIELD_SURFACE_CLASS}`}
     />
   );
 }

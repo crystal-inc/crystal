@@ -1,158 +1,17 @@
-import type {
-  AgentAvailabilityDiagnostic,
-  AgentModelSummary,
-} from '@repo/api-contracts';
-import { useState } from 'react';
-import { useModelPickerView } from '@/features/ai-agent/core/hooks/useModelPickerView';
-import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
-import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
-  useAiMode,
   useToolShortcuts,
   useActiveTool,
   usePendingDrop,
 } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
-import {
-  AiChatInput,
-  AiNotices,
-  aiNoticesDescriptionId,
-} from '@/features/editor/ui/ai';
-import {
-  composerNotices,
-  type AgentModelCatalogStatus,
-} from '@/features/ai-agent/domain/aiNotices';
 import { Toolbar } from '@/features/editor/ui/toolbar';
-import { EditorToolBars } from './EditorToolBars';
+import { EditorToolBar } from './EditorToolBar';
 
-function ToolbarAiChatInput({
-  autoFocus,
-  availableModels,
-  agentAvailabilityDiagnostics,
-  modelCatalogStatus,
-  onReloadModels,
-  modelId,
-  onSelectModel,
-  onSubmit,
-}: {
-  autoFocus: boolean;
-  availableModels: readonly AgentModelSummary[];
-  agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
-  modelCatalogStatus: AgentModelCatalogStatus;
-  onReloadModels?(): void;
-  modelId: string;
-  onSelectModel(modelId: string): void;
-  onSubmit(content: string, modelId?: string): boolean;
-}) {
-  const pickerView = useModelPickerView({
-    models: availableModels,
-    diagnostics: agentAvailabilityDiagnostics,
-    value: modelId,
-    status: modelCatalogStatus,
-  });
-  const [value, setValue] = useState('');
-  const notices = composerNotices({
-    catalog: {
-      status: modelCatalogStatus,
-      models: availableModels,
-      diagnostics: agentAvailabilityDiagnostics ?? [],
-    },
-  });
-
-  return (
-    <>
-      <AiNotices
-        scope='editor-ai-prompt-notice'
-        notices={notices}
-        handlers={{
-          'reload-models': onReloadModels,
-        }}
-      />
-      <AiChatInput
-        id='editor-ai-prompt'
-        descriptionId={aiNoticesDescriptionId(
-          'editor-ai-prompt-notice',
-          notices,
-        )}
-        actionLeading={
-          <AiModelSelect
-            value={modelId}
-            onChange={onSelectModel}
-            models={availableModels}
-            diagnostics={agentAvailabilityDiagnostics}
-            status={modelCatalogStatus}
-          />
-        }
-        submitDisabled={
-          pickerView.needsAction || pickerView.layout === 'set-up'
-        }
-        value={value}
-        onValueChange={setValue}
-        onSubmit={(content) => {
-          if (onSubmit(content, modelId || undefined)) setValue('');
-        }}
-        autoFocus={autoFocus}
-      />
-    </>
-  );
-}
-
-interface PrimaryToolbarProps {
-  forceAiOpen?: boolean;
-  availableModels?: readonly AgentModelSummary[];
-  agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
-  modelCatalogStatus?: AgentModelCatalogStatus;
-  onReloadModels?(): void;
-  onSubmitAiPrompt?(content: string, modelId?: string): boolean;
-}
-
-const EMPTY_MODELS: readonly AgentModelSummary[] = [];
-
-export function PrimaryToolbar({
-  forceAiOpen = false,
-  availableModels = EMPTY_MODELS,
-  agentAvailabilityDiagnostics,
-  modelCatalogStatus = 'ready',
-  onReloadModels,
-  onSubmitAiPrompt,
-}: PrimaryToolbarProps) {
+export function PrimaryToolbar() {
   const samplingEditor = useToolShortcuts();
   const { activeTool } = useActiveTool();
   const { pendingDrop } = usePendingDrop();
-  const { aiActive, toggleAi, available: aiAvailable } = useAiMode();
-  const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
-  const [introDismissed, setIntroDismissed] = useState(false);
-  const [chosenModelId, setChosenModelId] = useState<string | null>(null);
-  const choices = modelPickerChoices(availableModels);
-  const modelId =
-    choices.find((model) => model.id === chosenModelId)?.id ??
-    choices[0]?.id ??
-    '';
-  const aiOpen =
-    aiAvailable &&
-    (aiActive || (forceAiOpen && !aiPromptHandedOff && !introDismissed));
-  const shouldFocusAiInput = aiActive && !forceAiOpen;
-
-  const submitAiPrompt = (
-    content: string,
-    selectedModelId?: string,
-  ): boolean => {
-    const accepted = selectedModelId
-      ? onSubmitAiPrompt?.(content, selectedModelId)
-      : onSubmitAiPrompt?.(content);
-    if (!accepted) return false;
-    setAiPromptHandedOff(true);
-    if (aiActive) toggleAi();
-    return true;
-  };
-
-  const toggleAiOpen = () => {
-    if (aiOpen) {
-      if (forceAiOpen) setIntroDismissed(true);
-      if (aiActive) toggleAi();
-    } else toggleAi();
-  };
 
   return (
     <ReactProfilerBoundary id='toolbar'>
@@ -167,7 +26,7 @@ export function PrimaryToolbar({
         />
       )}
       <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
-        <div className='relative flex flex-col items-stretch gap-2'>
+        <div className='relative'>
           {pendingDrop ? (
             <div
               className='pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg px-3 py-1.5 text-section-label text-foreground'
@@ -179,23 +38,7 @@ export function PrimaryToolbar({
               Click where you want to place · Escape to cancel
             </div>
           ) : null}
-          {aiOpen ? (
-            <ToolbarAiChatInput
-              autoFocus={shouldFocusAiInput}
-              availableModels={availableModels}
-              agentAvailabilityDiagnostics={agentAvailabilityDiagnostics}
-              modelCatalogStatus={modelCatalogStatus}
-              onReloadModels={onReloadModels}
-              modelId={modelId}
-              onSelectModel={setChosenModelId}
-              onSubmit={submitAiPrompt}
-            />
-          ) : null}
-          <EditorToolBars
-            aiOpen={aiOpen}
-            aiAvailable={aiAvailable}
-            onToggleAi={toggleAiOpen}
-          />
+          <EditorToolBar />
         </div>
       </Toolbar.Provider>
     </ReactProfilerBoundary>

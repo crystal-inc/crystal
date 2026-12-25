@@ -10,10 +10,10 @@ import {
   sendAnalyticsEvent,
   whenPageFirstVisible,
 } from '../lib/send-analytics-event';
-import { useVisitAttribution } from './visit-attribution';
+import { useVisitDetails } from './use-visit-details';
 
 function PageView(): null {
-  const attribution = useVisitAttribution();
+  const visit = useVisitDetails();
   useMountEffect(() =>
     whenPageFirstVisible(() => {
       const path = window.location.pathname;
@@ -21,7 +21,7 @@ function PageView(): null {
       sendAnalyticsEvent('/api/page-views', {
         pageId: randomUuid(),
         path,
-        attribution,
+        ...visit,
       });
     }),
   );

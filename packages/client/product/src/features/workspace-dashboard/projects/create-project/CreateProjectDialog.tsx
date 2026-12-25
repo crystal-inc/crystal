@@ -5,6 +5,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import type { ProjectId, TeamId } from '@repo/workspace';
 import { useCreateProjectMutation } from '@/features/workspace-catalog';
 import { FormDialog } from '../../shared/form-dialog';
+import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 
 interface CreateProjectDialogProps {
   teamId?: TeamId;
@@ -50,23 +51,18 @@ export function CreateProjectDialog({
           Create a project in {teamName ?? 'this team'}. New files in this
           project belong to the same team.
         </p>
-        <label
-          htmlFor='create-project-name'
-          className='text-label text-foreground-muted'
-        >
-          Project name
-        </label>
-        <input
-          id='create-project-name'
-          autoFocus
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-            if (createMutation.isError) createMutation.reset();
-          }}
-          disabled={createMutation.isPending}
-          className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-foreground disabled:opacity-50'
-        />
+        <FormField label='Project name'>
+          <input
+            autoFocus
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              if (createMutation.isError) createMutation.reset();
+            }}
+            disabled={createMutation.isPending}
+            className={FORM_FIELD_CLASS}
+          />
+        </FormField>
         {createMutation.isError ? (
           <InlineNotice appearance='surface' severity='error'>
             {messageForCode(

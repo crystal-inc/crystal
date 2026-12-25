@@ -1,5 +1,5 @@
 import { workSurfacePanes } from '@/features/editor/core/editor-space/workSurfacePanes';
-import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
+import { usePageHeader } from '@/features/editor/core/hooks/useEditorChrome';
 import { useCallback, type RefCallback } from 'react';
 import type { MotionValue } from 'framer-motion';
 import { useMountEffect } from '@repo/shared/react';
@@ -13,13 +13,14 @@ export function usePublishCanvasViewportRect(
   dockedLeadingInset: number | MotionValue<number>,
 ): RefCallback<HTMLDivElement> {
   const editor = useEditorSpace();
+  const { paneInsets } = usePageHeader();
   const session = useOptionalCanvasSession();
   const publishWorkArea = editor?.publishWorkArea;
   useMountEffect(() => () => {
     if (!session || session.binding.isCurrent())
       useCanvasViewportSizeStore.getState().setVisible(EMPTY_RECT, EMPTY_RECT);
   });
-  // A callback ref reconnects only when the shell inset or ownership changes.
+  // A callback ref reconnects only when the shell's insets or ownership change.
   return useCallback(
     (surface) => {
       if (!surface) return;
@@ -27,13 +28,9 @@ export function usePublishCanvasViewportRect(
         if (session && !session.binding.isCurrent()) return;
         const { x, y, width, height } = surface.getBoundingClientRect();
         publishWorkArea?.({ x, y, width, height });
-        // Main is always a pane NESTED in the work area, inset on every side;
-        // the camera centres and fits in that pane, not in the whole area.
-        const pane = workSurfacePanes(
-          width,
-          height,
-          WORK_SURFACE_PANE_INSET,
-        ).main;
+        // Main's pane is what the container's header row leaves of the work
+        // area; the camera centres and fits in that pane, not the whole area.
+        const pane = workSurfacePanes(width, height, paneInsets).main;
         const mainX = x + pane.left;
         const mainY = y + pane.top;
         const leadingInset =
@@ -59,6 +56,6 @@ export function usePublishCanvasViewportRect(
         window.removeEventListener('resize', publish);
       };
     },
-    [dockedLeadingInset, publishWorkArea, session],
+    [dockedLeadingInset, paneInsets, publishWorkArea, session],
   );
 }

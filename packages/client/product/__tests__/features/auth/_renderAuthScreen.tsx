@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { AuthDraftProvider } from '@/features/auth/core/authDraft';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
 import type { SessionCarrier } from '@/platform';
@@ -52,7 +53,7 @@ export function renderAuthScreen(
     <RouterProvider>
       <QueryClientProvider client={queryClient}>
         <AuthServicesProvider session={session} api={api}>
-          {children}
+          <AuthDraftProvider>{children}</AuthDraftProvider>
           <CurrentRoute />
         </AuthServicesProvider>
       </QueryClientProvider>

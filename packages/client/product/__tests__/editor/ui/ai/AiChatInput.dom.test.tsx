@@ -1,3 +1,4 @@
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -32,7 +33,6 @@ function Harness({
   disabled = false,
   action = 'send',
   onStop,
-  surface,
   attachments = [],
   actionLeading,
   onAddAttachments,
@@ -42,7 +42,6 @@ function Harness({
   disabled?: boolean;
   action?: 'send' | 'stop';
   onStop?: () => void;
-  surface?: 'floating' | 'work-surface';
   attachments?: readonly AiAttachmentRef[];
   actionLeading?: ReactNode;
   onAddAttachments?: () => void;
@@ -62,7 +61,7 @@ function Harness({
       disabled={disabled}
       action={action}
       onStop={onStop}
-      surface={surface}
+      surface='work-surface'
       autoFocus
       attachments={attachments}
       actionLeading={actionLeading}
@@ -111,99 +110,7 @@ describe('AiChatInput', () => {
     },
   );
 
-  it('keeps floating attachment previews usable, compact, and wired to their actions', async () => {
-    const user = userEvent.setup();
-    const onAddAttachments = vi.fn();
-    const onRemoveAttachment = vi.fn();
-    const longName = 'very-long-product-requirements-document.md';
-    const attachments: readonly AiAttachmentRef[] = [
-      ...ATTACHMENTS,
-      {
-        id: 'attachment-long-file',
-        path: `/Users/test/Desktop/${longName}`,
-        name: longName,
-        kind: 'file',
-      },
-    ];
-    const onSubmit = vi.fn();
-    const { rerender } = render(
-      <Harness
-        onSubmit={onSubmit}
-        attachments={attachments}
-        onAddAttachments={onAddAttachments}
-        onRemoveAttachment={onRemoveAttachment}
-      />,
-    );
-
-    const image = screen.getByRole<HTMLImageElement>('img', {
-      name: 'hero.png',
-    });
-    expect(image.src).toBe('asset://hero');
-    expect(image.classList.contains('size-[84px]')).toBe(true);
-    const imageTile = Array.from(
-      screen.getByLabelText('Attached files').children,
-    ).find((tile) => tile.contains(image));
-    expect(imageTile?.classList.contains('border')).toBe(true);
-    expect(imageTile?.classList.contains('border-border/60')).toBe(true);
-    expect(screen.getByText('brief.md')).toBeTruthy();
-    const label = screen.getByText(longName);
-    const tile = Array.from(
-      screen.getByLabelText('Attached files').children,
-    ).find((child) => child.contains(label));
-    expect(tile?.classList.contains('size-[84px]')).toBe(true);
-    expect(tile?.classList.contains('border')).toBe(true);
-    expect(tile?.classList.contains('border-border/60')).toBe(true);
-    expect(label.classList.contains('w-full')).toBe(true);
-    expect(label.classList.contains('truncate')).toBe(true);
-    expect(label.classList.contains('text-center')).toBe(true);
-    const input = screen.getByRole('textbox', { name: 'Ask AI' });
-    expect(input.classList.contains('pl-10')).toBe(false);
-    expect(input.classList.contains('pr-10')).toBe(false);
-    expect(input.classList.contains('pb-10')).toBe(false);
-    expect(
-      screen.getByLabelText('Attached files').classList.contains('h-[84px]'),
-    ).toBe(true);
-    expect(
-      screen
-        .getByRole('region', { name: 'AI prompt' })
-        .classList.contains('min-h-[192px]'),
-    ).toBe(true);
-
-    await user.click(
-      screen.getByRole('button', { name: 'Open image: hero.png' }),
-    );
-    expect(
-      within(screen.getByRole('dialog', { name: 'hero.png' }))
-        .getByRole('img')
-        .getAttribute('src'),
-    ).toBe('asset://hero');
-    await user.click(
-      screen.getByRole('button', { name: 'Close image preview' }),
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Remove hero.png' }));
-    expect(onRemoveAttachment).toHaveBeenCalledWith('attachment-image');
-
-    const addAttachments = screen.getByRole('button', {
-      name: 'Add attachments',
-    });
-    expect(addAttachments.classList.contains('rounded-[12px]')).toBe(true);
-    await user.click(addAttachments);
-    expect(onAddAttachments).toHaveBeenCalledOnce();
-
-    rerender(<Harness onSubmit={onSubmit} attachments={attachments} />);
-    expect(
-      screen.queryByRole('button', { name: 'Remove hero.png' }),
-    ).toBeNull();
-
-    fireEvent.error(screen.getByRole('img', { name: 'hero.png' }));
-    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
-    expect(
-      screen.getByRole('img', { name: 'Image file hero.png' }),
-    ).toBeTruthy();
-  });
-
-  it('keeps the work-surface composer stable through hint and attachment changes', async () => {
+  it('keeps the work-surface composer stable through draft and attachment changes', async () => {
     const user = userEvent.setup();
     const onAddAttachments = vi.fn();
     const onRemoveAttachment = vi.fn();
@@ -213,14 +120,12 @@ describe('AiChatInput', () => {
       onSubmit: () => undefined,
       surface: 'work-surface' as const,
       placeholder: 'What do you want to create?',
-      focusHint: '⌘E to focus',
       onAddAttachments,
       onRemoveAttachment,
     };
     const { rerender } = render(<AiChatInput {...props} value='' />);
     const input = screen.getByRole('textbox', { name: 'Ask AI' });
     expect(input.getAttribute('placeholder')).toBe(props.placeholder);
-    expect(screen.getByText(props.focusHint)).toBeTruthy();
     expect(screen.queryByLabelText('Attached files')).toBeNull();
     await user.click(
       screen.getByRole('button', { name: 'Add images or files' }),
@@ -228,11 +133,7 @@ describe('AiChatInput', () => {
     expect(onAddAttachments).toHaveBeenCalledOnce();
 
     rerender(<AiChatInput {...props} value='Unsent draft' />);
-    expect(screen.queryByText(props.focusHint)).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBe(input);
-
-    rerender(<AiChatInput {...props} value='' />);
-    expect(screen.getByText(props.focusHint)).toBeTruthy();
 
     rerender(<AiChatInput {...props} value='' attachments={ATTACHMENTS} />);
     const chips = screen.getByRole('list', { name: 'Attached files' });
@@ -270,27 +171,18 @@ describe('AiChatInput', () => {
     const actions = screen.getByRole('group', { name: 'Composer actions' });
     const leading = screen.getByTestId('leading-control');
     expect(Array.from(actions.children)).toEqual([leading, send]);
-    expect(actions.parentElement?.classList.contains('justify-between')).toBe(
-      true,
-    );
     expect(actions.classList.contains('min-w-0')).toBe(true);
 
-    const composer = screen.getByRole('region', { name: 'AI prompt' });
-    expect(composer.classList.contains('focus-within:ring-1')).toBe(true);
-    expect(composer.classList.contains('focus-within:ring-foreground/15')).toBe(
-      true,
-    );
-    expect(composer.style.borderRadius).toBe('12px');
-    expect(send.classList.contains('rounded-[12px]')).toBe(true);
+    expect(send.classList.contains('rounded-[6px]')).toBe(true);
     expect(input.classList.contains('text-title')).toBe(true);
     expect(input.classList.contains('text-label')).toBe(false);
 
     expect(send.disabled).toBe(true);
     expect(send.classList.contains('disabled:opacity-50')).toBe(false);
-    expect(send.classList.contains('disabled:bg-[var(--panel-input-bg)]')).toBe(
-      true,
-    );
-    expect(send.classList.contains('disabled:text-foreground/35')).toBe(true);
+    expect(
+      send.classList.contains('disabled:[background:var(--app-field-bg)]'),
+    ).toBe(true);
+    expect(send.classList.contains('disabled:text-app-label-faint')).toBe(true);
     expect(send.classList.contains('disabled:opacity-100')).toBe(true);
     const icon = send.querySelector('svg');
     expect(icon?.getAttribute('width')).toBe('16');
@@ -339,58 +231,48 @@ describe('AiChatInput', () => {
     expect(input.value).toBe('');
   });
 
-  it.each(['floating', 'work-surface'] as const)(
-    'uses one action for stopping or sending a running %s draft',
-    async (surface) => {
-      const user = userEvent.setup();
-      const onSubmit = vi.fn();
-      const onStop = vi.fn();
-      render(
-        <Harness
-          onSubmit={onSubmit}
-          action='stop'
-          onStop={onStop}
-          surface={surface}
-        />,
-      );
-      const actions = screen.getByRole('group', { name: 'Composer actions' });
-      const action = within(actions).getByRole('button', {
-        name: 'Stop generation',
-      });
-      const input = screen.getByRole('textbox', { name: 'Ask AI' });
-      expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-      expect(action).toHaveProperty('disabled', false);
-      expect(action.classList.contains('rounded-[12px]')).toBe(true);
-      expect(
-        action.firstElementChild?.classList.contains('rounded-[2px]'),
-      ).toBe(true);
-      await user.click(input);
-      await user.keyboard('{Enter}');
-      expect(onSubmit).not.toHaveBeenCalled();
-      expect(onStop).not.toHaveBeenCalled();
+  it('uses one action for stopping or sending a running draft', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const onStop = vi.fn();
+    render(<Harness onSubmit={onSubmit} action='stop' onStop={onStop} />);
+    const actions = screen.getByRole('group', { name: 'Composer actions' });
+    const action = within(actions).getByRole('button', {
+      name: 'Stop generation',
+    });
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(action).toHaveProperty('disabled', false);
+    expect(action.classList.contains('rounded-[6px]')).toBe(true);
+    expect(action.firstElementChild?.classList.contains('rounded-[2px]')).toBe(
+      true,
+    );
+    await user.click(input);
+    await user.keyboard('{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
 
-      await user.click(action);
-      expect(onStop).toHaveBeenCalledOnce();
-      await user.type(input, '   ');
-      expect(within(actions).getAllByRole('button')).toEqual([action]);
-      expect(action.getAttribute('aria-label')).toBe('Stop generation');
-      await user.type(input, 'Follow-up');
-      expect(within(actions).getAllByRole('button')).toEqual([action]);
-      expect(action.getAttribute('aria-label')).toBe('Send');
-      expect(
-        screen.queryByRole('button', { name: 'Stop generation' }),
-      ).toBeNull();
-      await user.click(action);
-      expect(onSubmit).toHaveBeenCalledExactlyOnceWith('Follow-up');
-      expect(onStop).toHaveBeenCalledOnce();
-      expect(within(actions).getAllByRole('button')).toEqual([action]);
-      expect(action.getAttribute('aria-label')).toBe('Stop generation');
-      await user.type(input, 'Another draft');
-      await user.clear(input);
-      expect(within(actions).getAllByRole('button')).toEqual([action]);
-      expect(action.getAttribute('aria-label')).toBe('Stop generation');
-    },
-  );
+    await user.click(action);
+    expect(onStop).toHaveBeenCalledOnce();
+    await user.type(input, '   ');
+    expect(within(actions).getAllByRole('button')).toEqual([action]);
+    expect(action.getAttribute('aria-label')).toBe('Stop generation');
+    await user.type(input, 'Follow-up');
+    expect(within(actions).getAllByRole('button')).toEqual([action]);
+    expect(action.getAttribute('aria-label')).toBe('Send');
+    expect(
+      screen.queryByRole('button', { name: 'Stop generation' }),
+    ).toBeNull();
+    await user.click(action);
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith('Follow-up');
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(within(actions).getAllByRole('button')).toEqual([action]);
+    expect(action.getAttribute('aria-label')).toBe('Stop generation');
+    await user.type(input, 'Another draft');
+    await user.clear(input);
+    expect(within(actions).getAllByRole('button')).toEqual([action]);
+    expect(action.getAttribute('aria-label')).toBe('Stop generation');
+  });
 
   it('sends an attachment-only draft both before and during a run', async () => {
     const user = userEvent.setup();
@@ -401,7 +283,8 @@ describe('AiChatInput', () => {
     );
     const send = screen.getByRole('button', { name: 'Send' });
     expect(send).toHaveProperty('disabled', false);
-    expect(send.classList.contains('bg-app-inverted')).toBe(true);
+    for (const name of ACTIVE_SURFACE_CLASS.split(' '))
+      expect(send.classList.contains(name)).toBe(true);
     await user.click(send);
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith('');
 
@@ -425,6 +308,7 @@ describe('AiChatInput', () => {
     const onValueChange = vi.fn();
     const view = render(
       <AiChatInput
+        surface='work-surface'
         id='test-ai-input'
         value=''
         previousValue='Previous prompt'
@@ -439,6 +323,7 @@ describe('AiChatInput', () => {
     onValueChange.mockClear();
     view.rerender(
       <AiChatInput
+        surface='work-surface'
         id='test-ai-input'
         value='Current draft'
         previousValue='Previous prompt'
@@ -454,6 +339,7 @@ describe('AiChatInput', () => {
     const onStop = vi.fn();
     render(
       <AiChatInput
+        surface='work-surface'
         id='test-ai-input'
         value=''
         onValueChange={vi.fn()}

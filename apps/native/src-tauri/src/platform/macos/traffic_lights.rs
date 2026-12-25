@@ -5,11 +5,28 @@
 //! AppKit's own titlebar layout (at launch, on every resize, on leaving full
 //! screen) wins, and the buttons sit at the system default, out of line with
 //! the titlebar row the product lays out around them. This module re-applies
-//! the configured position on the window events after which AppKit lays the
-//! titlebar out again, using the same placement tao defines for it.
-use objc2_app_kit::{NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::NSRect;
+//! the configured position whenever AppKit lays the titlebar out again, using
+//! the same placement tao defines for it: at once on the window events it does
+//! so after, and otherwise as the titlebar itself is seen to move. The end of
+//! screen sharing, whose indicator stands in for the buttons, is no window event.
+use objc2::{
+    define_class, msg_send, rc::Retained, runtime::NSObject, sel, DefinedClass, MainThreadMarker,
+    MainThreadOnly,
+};
+use objc2_app_kit::{
+    NSView, NSViewFrameDidChangeNotification, NSWindow, NSWindowButton, NSWindowStyleMask,
+};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol, NSRect};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 use tauri::{Manager, Window, WindowEvent};
+
+thread_local! {
+    /// By window label, until the window is destroyed.
+    static WATCHES: RefCell<HashMap<String, Watch>> = RefCell::new(HashMap::new());
+}
 
 /// Where the configured position puts the titlebar container and the buttons,
 /// in AppKit points (origin bottom-left, as the window's own frame).
@@ -45,7 +62,101 @@ fn configured_position(window: &Window) -> Option<(f64, f64)> {
         .map(|position| (position.x, position.y))
 }
 
-fn apply(native: &NSWindow, x: f64, y: f64) {
+struct WatcherState {
+    window: Window,
+    /// This module is moving the views itself.
+    placing: Cell<bool>,
+    /// A placement is already on its way.
+    pending: Cell<bool>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "CrystalTitlebarWatcher"]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = WatcherState]
+    struct TitlebarWatcher;
+    unsafe impl NSObjectProtocol for TitlebarWatcher {}
+    impl TitlebarWatcher {
+        /// AppKit moves the container and the buttons one by one, inside its own
+        /// layout, so the placement waits for it to end.
+        #[unsafe(method(titlebarMoved:))]
+        fn titlebar_moved(&self, _notification: &NSNotification) {
+            let state = self.ivars();
+            if state.placing.get() || state.pending.replace(true) {
+                return;
+            }
+            let window = state.window.clone();
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                WATCHES.with_borrow(|watches| {
+                    if let Some(watch) = watches.get(window.label()) {
+                        watch.watcher.ivars().pending.set(false);
+                    }
+                });
+                reapply(&window);
+            });
+        }
+    }
+);
+
+/// The views of one window's titlebar whose moves are watched.
+struct Watch {
+    watcher: Retained<TitlebarWatcher>,
+    views: [Retained<NSView>; 2],
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // SAFETY: the watcher was registered with this same center, on this thread.
+        unsafe { NSNotificationCenter::defaultCenter().removeObserver(&self.watcher) };
+    }
+}
+
+/// Watch these views from now on, in place of any AppKit has since replaced.
+fn watch(window: &Window, views: [Retained<NSView>; 2]) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    WATCHES.with_borrow_mut(|watches| {
+        if watches
+            .get(window.label())
+            .is_some_and(|watch| watch.views == views)
+        {
+            return;
+        }
+        let watcher = TitlebarWatcher::alloc(mtm).set_ivars(WatcherState {
+            window: window.clone(),
+            placing: Cell::new(false),
+            pending: Cell::new(false),
+        });
+        // SAFETY: NSObject's plain initializer; the ivars are set.
+        let watcher: Retained<TitlebarWatcher> = unsafe { msg_send![super(watcher), init] };
+        for view in &views {
+            view.setPostsFrameChangedNotifications(true);
+            // SAFETY: the selector is the watcher's own and takes the notification.
+            unsafe {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    &watcher,
+                    sel!(titlebarMoved:),
+                    Some(NSViewFrameDidChangeNotification),
+                    Some(view),
+                );
+            }
+        }
+        watches.insert(window.label().to_owned(), Watch { watcher, views });
+    });
+}
+
+/// Whether this module, not AppKit, is the one moving `window`'s titlebar.
+fn set_placing(window: &Window, placing: bool) {
+    WATCHES.with_borrow(|watches| {
+        if let Some(watch) = watches.get(window.label()) {
+            watch.watcher.ivars().placing.set(placing);
+        }
+    });
+}
+
+fn apply(window: &Window, native: &NSWindow, x: f64, y: f64) {
     // Full screen hides the buttons in the menu-bar reveal; AppKit owns them there.
     if native.styleMask().contains(NSWindowStyleMask::FullScreen) {
         return;
@@ -74,6 +185,11 @@ fn apply(native: &NSWindow, x: f64, y: f64) {
         spacing,
     );
 
+    watch(
+        window,
+        [container.clone(), close.clone().into_super().into_super()],
+    );
+    set_placing(window, true);
     let mut container_frame: NSRect = container.frame();
     container_frame.origin.y = at.container_y;
     container_frame.size.height = at.container_height;
@@ -84,6 +200,7 @@ fn apply(native: &NSWindow, x: f64, y: f64) {
         let view: &NSView = button;
         view.setFrameOrigin(origin);
     }
+    set_placing(window, false);
 }
 
 /// Re-apply the configured position to `window` now.
@@ -99,11 +216,15 @@ pub(crate) fn reapply(window: &Window) {
     }
     // SAFETY: Tauri owns this live NSWindow; window events and setup run on the
     // main thread, and the reference never leaves this call.
-    apply(unsafe { &*pointer.cast::<NSWindow>() }, x, y);
+    apply(window, unsafe { &*pointer.cast::<NSWindow>() }, x, y);
 }
 
 /// The window events after which AppKit lays the titlebar out again.
 pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
+    if matches!(event, WindowEvent::Destroyed) {
+        WATCHES.with_borrow_mut(|watches| watches.remove(window.label()));
+        return;
+    }
     if matches!(
         event,
         WindowEvent::Resized(_)

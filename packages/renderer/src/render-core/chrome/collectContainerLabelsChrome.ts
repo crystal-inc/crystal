@@ -30,7 +30,6 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import type { ViewportState } from '@repo/engine/geometry';
 import {
-  CONTAINER_LABEL_ACTIVE_COLOR,
   CONTAINER_LABEL_COLOR_DARK,
   CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_HOVER_ALPHA,
@@ -58,6 +57,8 @@ export interface CollectContainerLabelsChromeInputs {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   theme: 'light' | 'dark';
+  /** The theme's selection accent, `0xRRGGBBAA`: a selected name's ink. */
+  selectionColor: number;
   workingFrameIds?: ReadonlySet<string>;
   /**
    * Measure rendered text extent. Injected so the host can supply a real canvas
@@ -91,16 +92,20 @@ export function createCanvasLabelMeasurer():
   };
 }
 
-function labelColors(
-  theme: CollectContainerLabelsChromeInputs['theme'],
-): ContainerLabelColors {
+function labelColors({
+  theme,
+  selectionColor,
+}: Pick<
+  CollectContainerLabelsChromeInputs,
+  'theme' | 'selectionColor'
+>): ContainerLabelColors {
   return {
     ordinary: {
       idle:
         theme === 'dark'
           ? CONTAINER_LABEL_COLOR_DARK
           : CONTAINER_LABEL_COLOR_LIGHT,
-      active: CONTAINER_LABEL_ACTIVE_COLOR,
+      active: selectionColor >>> 8,
     },
     component: {
       idle: COMPONENT_LABEL_COLOR >>> 8,
@@ -121,7 +126,7 @@ export function restyledContainerLabels(
     graph: inputs.graph,
     selectedIds: inputs.selectedIds,
     hoveredId: inputs.hoveredId,
-    colors: labelColors(inputs.theme),
+    colors: labelColors(inputs),
     pill:
       inputs.theme === 'dark'
         ? SECTION_LABEL_PILL_DARK
@@ -142,7 +147,7 @@ export function laidOutContainerLabels(
   inputs: CollectContainerLabelsChromeInputs,
   prepared?: readonly PreparedContainerLabel[],
 ): LaidOutContainerLabel[] {
-  const colors = labelColors(inputs.theme);
+  const colors = labelColors(inputs);
 
   const sources = prepared ?? prepareContainerLabels(inputs);
   return layoutPreparedContainerLabels(sources, {

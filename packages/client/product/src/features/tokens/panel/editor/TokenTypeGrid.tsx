@@ -7,6 +7,8 @@ import { Tooltip } from '@repo/ui-kit/overlays';
 import { TOKEN_TYPE_ICONS } from '../../shared/domain/tokenTypeIcons';
 import type { TokenTypeCatalogEntry } from '../../shared/domain/tokenTypeGroups';
 import { splitTypeGrid } from '../domain/editorTypes';
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 
 const { common: COMMON, more: MORE } = splitTypeGrid();
 
@@ -34,8 +36,8 @@ export function TokenTypeGrid({ value, onChange }: TokenTypeGridProps) {
           className={cn(
             'flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-caption transition-colors',
             checked
-              ? 'bg-foreground text-primary-foreground'
-              : 'bg-[var(--panel-input-bg)] text-foreground hover:bg-surface-hover',
+              ? ACTIVE_SURFACE_CLASS
+              : `text-foreground hover:bg-surface-hover ${FIELD_SURFACE_CLASS}`,
           )}
         >
           <Icon aria-hidden='true' size={12} strokeWidth={1.5} />
@@ -69,12 +71,11 @@ export function TokenTypeGrid({ value, onChange }: TokenTypeGridProps) {
           leadingIcon={
             <OtherIcon aria-hidden='true' size={12} strokeWidth={1.5} />
           }
-          menuMinWidth={184}
-          menuZIndex={60}
-          menuSurface='floating'
           className={cn(
             'h-7 min-w-0 gap-1 px-1.5 text-caption',
-            other && 'bg-foreground! text-primary-foreground',
+            // Over the field the trigger draws on, its icon and arrow included.
+            other &&
+              '[background:var(--app-active-bg)]! [box-shadow:var(--app-active-shadow)]! text-[var(--app-active-fg)] [&>*]:text-inherit',
           )}
         />
       </div>

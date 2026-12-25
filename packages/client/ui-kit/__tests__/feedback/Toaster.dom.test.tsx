@@ -30,7 +30,7 @@ describe('<Toaster> + notify()', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Try again' }).className,
-    ).toContain('bg-foreground');
+    ).toContain('--app-active-bg');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
       expect(screen.queryByText('Could not save your changes.')).toBeNull(),

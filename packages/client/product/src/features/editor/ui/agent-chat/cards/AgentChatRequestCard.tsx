@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import {
   useCallback,
   useId,
@@ -143,7 +144,7 @@ export function AgentChatRequestCard({ item }: { item: RequestItem }) {
       aria-labelledby={headingId}
       aria-busy={state === 'sending'}
       onKeyDown={onKeyDown}
-      className='flex w-full min-w-0 flex-col gap-2 rounded-[10px] border border-border bg-app-surface p-3.5 text-label leading-5'
+      className={`flex w-full min-w-0 flex-col gap-2 rounded-[12px] p-3.5 text-label leading-5 ${FIELD_SURFACE_CLASS}`}
     >
       <div
         id={headingId}

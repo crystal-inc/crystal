@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FormDialog } from '@/features/workspace-dashboard/shared/form-dialog';
 import { useTeamActions } from '../mutations/useTeamActions';
+import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 
 export function CreateTeamDialog({ onClose }: { onClose(): void }) {
   const actions = useTeamActions('');
@@ -37,24 +38,22 @@ export function CreateTeamDialog({ onClose }: { onClose(): void }) {
           A shared space for your team’s projects and files. Your personal
           Drafts stay separate.
         </p>
-        <label htmlFor='create-team-name' className='text-label font-medium'>
-          Team name
-        </label>
-        <input
-          id='create-team-name'
-          autoFocus
-          required
-          maxLength={RESOURCE_NAME_MAX_LENGTH}
-          placeholder='e.g. Design studio'
-          value={name}
-          disabled={actions.isPending}
-          onChange={(event) => {
-            setName(event.target.value);
-            setIdempotencyKey(crypto.randomUUID());
-            actions.reset();
-          }}
-          className='h-10 w-full rounded-lg bg-app-control px-3 text-label outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent'
-        />
+        <FormField label='Team name'>
+          <input
+            autoFocus
+            required
+            maxLength={RESOURCE_NAME_MAX_LENGTH}
+            placeholder='e.g. Design studio'
+            value={name}
+            disabled={actions.isPending}
+            onChange={(event) => {
+              setName(event.target.value);
+              setIdempotencyKey(crypto.randomUUID());
+              actions.reset();
+            }}
+            className={FORM_FIELD_CLASS}
+          />
+        </FormField>
         <p className='text-caption text-foreground-muted'>
           You’ll be the owner. Next, create a project and invite people to join.
         </p>

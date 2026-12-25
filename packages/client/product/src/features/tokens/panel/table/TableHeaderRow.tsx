@@ -36,7 +36,7 @@ export function TableHeaderRow({
           group.id === UNGROUPED_TOKEN_THEME_GROUP_ID ? 'Themes' : group.name,
       }))}
       aria-label='Compare themes'
-      className='!h-[30px] w-[128px] min-w-0 shrink font-medium'
+      className='!h-[30px] w-full !rounded-[8px] font-medium'
     />
   );
 }

@@ -160,7 +160,7 @@ export function ComponentPropertiesEditor({
   return (
     <div className='flex flex-col gap-1'>
       <Properties.Label>Properties</Properties.Label>
-      <Properties.Stack gap='2'>
+      <Properties.Stack>
         {data.properties.map((def) => (
           <PropertyRow
             key={def.id}

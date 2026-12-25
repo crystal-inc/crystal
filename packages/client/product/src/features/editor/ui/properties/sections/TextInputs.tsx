@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useState, type ReactNode } from 'react';
 import {
@@ -748,7 +749,7 @@ function MaxLinesInput({
         max={MAX_TEXT_LINES}
         step={1}
         placeholder={mixed ? 'Mixed' : '∞'}
-        className='h-control w-full rounded border-0 bg-[var(--panel-input-bg)] px-2 text-control text-foreground outline-none'
+        className={`h-control w-full rounded-md border-0 px-2 text-control text-foreground outline-none ${FIELD_SURFACE_CLASS}`}
       />
     </div>
   );

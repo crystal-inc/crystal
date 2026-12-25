@@ -10,13 +10,13 @@ import {
   useTabWorkspaceOptions,
 } from '@/features/workspace-catalog';
 import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
-import { WORK_SURFACE_TRAY_RADIUS } from '@/shared/app-shell/metrics';
+import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 
 /** The floating chrome's own surface, so search reads as the editor's tab palette does. */
 const SURFACE_STYLE: CSSProperties = {
   background: 'var(--floating-bg)',
   boxShadow: 'var(--floating-shadow)',
-  borderRadius: WORK_SURFACE_TRAY_RADIUS,
+  borderRadius: WORK_SURFACE_CORNER_RADIUS,
 };
 
 /** Results shown at once; typing narrows them. */
@@ -148,7 +148,7 @@ function SearchBody({ onClose }: { onClose(): void }) {
               open(active);
             }
           }}
-          className='h-full min-w-0 flex-1 border-0 bg-transparent text-title text-foreground outline-none placeholder:text-app-label-faint'
+          className='h-full min-w-0 flex-1 border-0 bg-transparent text-[13px] leading-5 text-app-ink outline-none placeholder:text-app-label-faint'
         />
         <kbd className='shrink-0 font-sans text-caption text-app-label-faint'>
           esc
@@ -178,9 +178,9 @@ function SearchBody({ onClose }: { onClose(): void }) {
               onMouseEnter={() => setActiveIndex(results.indexOf(item))}
               onClick={() => open(item)}
               className={cn(
-                'flex h-8 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] outline-none transition-colors',
+                'flex h-[30px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-[13px] leading-5 outline-none transition-colors',
                 selected
-                  ? 'bg-app-control-hover text-foreground'
+                  ? 'bg-[var(--editor-list-control)] text-app-ink'
                   : 'text-app-label-muted',
               )}
             >

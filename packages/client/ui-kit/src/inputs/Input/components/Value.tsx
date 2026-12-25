@@ -17,6 +17,10 @@ type ValueProps = Omit<
 > & {
   /** Fade overflow in the idle readout while preserving native editing. */
   fadeText?: boolean;
+  /** Which edge the value sits on: `start` right after the label. */
+  align?: 'start' | 'end';
+  /** A unit drawn against the value in the idle readout (needs `fadeText`). */
+  unit?: string;
 };
 
 /**
@@ -31,7 +35,13 @@ type ValueProps = Omit<
  * stale draft under the next branch's `value` and either hide the "Mixed"
  * placeholder or show the wrong displayValue.
  */
-export function Value({ fadeText = false, ...props }: ValueProps) {
+export function Value({
+  fadeText = false,
+  align = 'end',
+  unit = '',
+  ...props
+}: ValueProps) {
+  const alignClass = align === 'start' ? 'text-left' : 'text-right';
   const { state, actions, meta } = useInputContext();
   const [editingDraft, setEditingDraft] = useState('');
   const editingTouchedRef = useRef(false);
@@ -111,7 +121,7 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
         {readout !== undefined && (
           <OverflowFadeText
             aria-hidden='true'
-            align='end'
+            align={align}
             className='pointer-events-none absolute inset-0 text-foreground-secondary text-control tabular-nums'
           >
             {readout}
@@ -162,7 +172,10 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
                 (e.currentTarget as HTMLInputElement).blur();
               }
             }}
-            className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control placeholder:text-foreground-muted'
+            className={cn(
+              'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-control placeholder:text-foreground-muted',
+              alignClass,
+            )}
           />,
         )}
         {focused && meta.mixedDetails && inputEl ? (
@@ -225,7 +238,10 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
             setEditingDraft('');
           }
         }}
-        className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control tabular-nums'
+        className={cn(
+          'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-control tabular-nums',
+          alignClass,
+        )}
       />,
     );
   }
@@ -251,11 +267,12 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
         /* read-only: intercepted into edit-mode via onFocus */
       }}
       className={cn(
-        'min-w-0 text-right text-foreground-secondary cursor-text bg-transparent border-none text-control tabular-nums focus:outline-none',
+        'min-w-0 text-foreground-secondary cursor-text bg-transparent border-none text-control tabular-nums focus:outline-none',
+        alignClass,
         fadeText ? 'w-full opacity-0' : 'flex-1 truncate',
       )}
     />
   );
 
-  return renderValue(idleInput, state.displayValue);
+  return renderValue(idleInput, `${state.displayValue}${unit}`);
 }

@@ -11,15 +11,14 @@ export function OnboardingStepHeader({
   return (
     <header className='flex w-full flex-col items-center gap-6'>
       <CrystalMark
-        solid
         aria-hidden='true'
         className='size-12 text-[var(--onboarding-text)]'
       />
       <div className='flex w-full flex-col items-center gap-2 text-center'>
-        <h1 className='text-[24px] leading-8 font-semibold tracking-[-0.025em] text-[var(--onboarding-text)]'>
+        <h1 className='text-[24px] leading-8 font-semibold tracking-[-0.4px] text-[var(--onboarding-text)]'>
           {title}
         </h1>
-        <p className='text-[14px] leading-5 text-[var(--onboarding-text-tertiary)]'>
+        <p className='text-[13px] leading-5 text-[var(--onboarding-text-tertiary)]'>
           {description}
         </p>
       </div>

@@ -101,7 +101,7 @@ export function Provider({
   });
   const editValue =
     precision > 0
-      ? scrubDisplayValue.toFixed(precision)
+      ? String(Number(scrubDisplayValue.toFixed(precision)))
       : String(Math.round(scrubDisplayValue));
   const displayValue = scrubbing
     ? editValue

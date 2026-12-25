@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectId } from '@repo/workspace';
 import type { DashboardRoute } from '@/navigation/routes';
 import { WorkspaceTopBar } from '@/features/workspace-dashboard';
-import { AppShell } from '@/shared/app-shell';
 
 const navigation = vi.hoisted(() => ({
   route: { screen: 'dashboard' } as const,
@@ -69,13 +68,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const shellActions = {
-  toggleLeft: vi.fn(),
-  toggleRight: vi.fn(),
-  back: vi.fn(),
-  forward: vi.fn(),
-};
-
 function renderTopBar(route: DashboardRoute, actions?: ReactNode) {
   const fake = createFakeWorkspaceCatalog();
   const value: WorkspaceCatalogContextValue = {
@@ -93,30 +85,24 @@ function renderTopBar(route: DashboardRoute, actions?: ReactNode) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <WorkspaceCatalogContext value={{ status: 'ready', value }}>
-        <AppShell.Provider
-          state={{ leftCollapsed: false, rightCollapsed: false }}
-          actions={shellActions}
-          meta={{}}
-        >
-          <WorkspaceTopBar route={route} actions={actions} />
-        </AppShell.Provider>
+        <WorkspaceTopBar route={route} actions={actions} />
       </WorkspaceCatalogContext>
     </QueryClientProvider>,
   );
 }
 
 describe('WorkspaceTopBar', () => {
-  it('keeps custom actions after Back and hides New file when the team does not hold the project', () => {
+  it('keeps custom actions and hides New file when the team does not hold the project', () => {
     renderTopBar(
       { screen: 'project', projectId: 'project-2' as ProjectId },
       <button type='button'>Route action</button>,
     );
     const bar = screen.getByRole('toolbar', { name: 'Workspace actions' });
-    const back = within(bar).getByRole('button', { name: 'Go to dashboard' });
-    const action = within(bar).getByRole('button', { name: 'Route action' });
     expect(
-      back.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      within(bar)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Route action']);
     expect(screen.queryByRole('button', { name: 'New file' })).toBeNull();
   });
 });

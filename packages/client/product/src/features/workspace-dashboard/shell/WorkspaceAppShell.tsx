@@ -16,8 +16,8 @@ const PROMPTED_SCREENS: ReadonlySet<DashboardRoute['screen']> = new Set([
 ]);
 
 /**
- * The dashboard window: the shared tray window with the dashboard's sidebar, its action bar as the
- * tray's first row, and the compact prompt on the collections that start files.
+ * The dashboard window: the shared window with the dashboard's sidebar, its action bar over the
+ * page, and the compact prompt on the collections that start files.
  * `actions` are the route's own controls (view mode, import), placed before New file.
  */
 export function WorkspaceAppShell({
@@ -31,7 +31,7 @@ export function WorkspaceAppShell({
   actions?: ReactNode;
   /** A page of the window that is not a collection (Settings) brings its own bar. */
   bar?: ReactNode;
-  /** False while the tray shows such a page: no sidebar row is then the open one. */
+  /** False while the window shows such a page: no sidebar row is then the open one. */
   current?: boolean;
   children: ReactNode;
 }) {
@@ -39,10 +39,10 @@ export function WorkspaceAppShell({
     <TrayWindow
       label='Workspace dashboard'
       sidebar={<DashboardSidebar route={route} current={current} />}
+      bar={bar ?? <WorkspaceTopBar route={route} actions={actions} />}
     >
-      {bar ?? <WorkspaceTopBar route={route} actions={actions} />}
       {current && PROMPTED_SCREENS.has(route.screen) ? (
-        <div className='shrink-0 px-10 pb-2'>
+        <div className='shrink-0 px-10 py-5'>
           <DashboardPrompt variant='compact' />
         </div>
       ) : null}

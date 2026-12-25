@@ -16,9 +16,9 @@ export function EffectFields({
   if (type === 'blur' || type === 'backgroundBlur')
     return renderField('radius');
   return (
-    <div className='flex flex-col gap-1.5'>
+    <div className='flex flex-col gap-2'>
       {renderField('color')}
-      <PropertyGrid className='gap-1.5'>
+      <PropertyGrid className='gap-2'>
         {renderField('offsetX')}
         {renderField('offsetY')}
         {renderField('radius')}

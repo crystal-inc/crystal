@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import type { KeyboardEvent } from 'react';
 import { isInputOwnedEvent, isKey } from '@repo/shared';
 import type { FlexAlignment, FlexDirection } from '@repo/engine/layout';
@@ -170,11 +171,7 @@ export function AlignmentGrid({
       }
       aria-keyshortcuts={onToggleAutoSpacing ? 'X' : undefined}
       onKeyDown={handleKeyDown}
-      className='grid min-h-0 w-full flex-1 grid-cols-3 grid-rows-3 rounded-md gap-px'
-      style={{
-        background: 'var(--panel-input-bg)',
-        padding: 3,
-      }}
+      className={`grid min-h-0 w-full flex-1 grid-cols-3 grid-rows-3 gap-px rounded-md p-[3px] ${FIELD_SURFACE_CLASS}`}
     >
       {autoChoices
         ? POSITIONS.map((position, index) => {

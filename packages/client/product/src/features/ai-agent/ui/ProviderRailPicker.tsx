@@ -3,6 +3,7 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, Cloud } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { MenuRow } from '@repo/ui-kit/overlays';
 import { SelectTrigger } from '@repo/ui-kit/inputs/Select';
 import { AGENT_SIGNED_OUT_COPY } from '@/features/ai-agent/domain/aiNotices';
 import {
@@ -44,7 +45,7 @@ function RailTile({
       {children}
       {warning ? (
         <PickerWarningDot
-          ring={selected ? '--toast-bg' : '--app-tile-bg'}
+          ring={selected ? '--floating-bg' : '--app-shell-bg'}
           className='absolute top-1 right-1'
         />
       ) : null}
@@ -52,7 +53,7 @@ function RailTile({
   );
 }
 
-/** A model row: Select's floating-row metrics, a 12 px check slot, the current model checked. */
+/** The models to pick from, the current one checked. */
 function ModelRows({
   label,
   models,
@@ -72,30 +73,26 @@ function ModelRows({
       role='listbox'
       aria-label={label}
       onKeyDown={moveFocusWithArrows}
-      className='flex flex-col'
+      className='flex flex-col gap-px'
     >
       {models.map((model) => {
         const current = model.id === value;
         return (
-          <button
+          <MenuRow
             key={model.id}
-            type='button'
             role='option'
             aria-selected={current}
             tabIndex={model.id === tabStop ? 0 : -1}
             {...NAV_ITEM}
             onClick={() => onSelectModel(model.id)}
-            className={`flex min-h-8 w-full items-center gap-1.5 rounded-[6px] py-1.5 pr-2 pl-2.5 text-left text-section-label font-medium outline-none hover:bg-[var(--app-control-hover-bg)] focus-visible:ring-2 focus-visible:ring-[var(--toast-text)]/30 ${
-              current ? 'bg-[var(--app-control-hover-bg)]' : ''
-            }`}
+            trailing={
+              current ? <Check size={14} strokeWidth={1.75} /> : undefined
+            }
           >
-            <span className='flex w-3 shrink-0 items-center justify-center'>
-              {current ? <Check size={12} /> : null}
-            </span>
             <span className='min-w-0 flex-1 break-words'>
               {model.displayName}
             </span>
-          </button>
+          </MenuRow>
         );
       })}
     </div>
@@ -155,7 +152,8 @@ function ProviderPane({
   );
 }
 
-function RailCard({
+/** The two panes on the popover's card. */
+function RailPanes({
   view,
   value,
   pendingAgentId,
@@ -182,10 +180,10 @@ function RailCard({
   const showsCrystal = shown === CRYSTAL_PANE && hasCrystal;
 
   return (
-    <div className='flex min-h-0 w-[340px] flex-1 overflow-hidden rounded-[12px] bg-[var(--toast-bg)] text-[var(--toast-text)] shadow-[var(--toast-shadow)]'>
+    <>
       <IconRail
         label='Providers'
-        className='border-[var(--panel-separator)] bg-[var(--app-tile-bg)] [--rail-active:var(--toast-bg)] [--rail-muted:var(--toast-text-muted)] [--rail-hover:var(--panel-separator)] [--rail-focus:color-mix(in_srgb,var(--toast-text)_30%,transparent)]'
+        className='border-[var(--app-hairline)] bg-[var(--app-shell-bg)] [--rail-active:var(--floating-bg)] [--rail-muted:var(--app-label-muted)] [--rail-hover:var(--editor-list-control)] [--rail-focus:color-mix(in_srgb,var(--floating-fg)_30%,transparent)]'
       >
         {view.providers.map((candidate) => (
           <RailTile
@@ -217,7 +215,7 @@ function RailCard({
       </IconRail>
       <div
         key={shown}
-        className='flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain p-1.5'
+        className='flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain p-1'
       >
         {provider ? (
           <ProviderPane
@@ -243,7 +241,7 @@ function RailCard({
           </>
         ) : null}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -317,12 +315,10 @@ export function ProviderRailPicker({
           anchor={anchor}
           placement='bottom-start'
           gap={6}
-          surface='bare'
-          scroll='none'
-          className='h-60'
+          className='h-60 w-[340px] flex-row gap-0 overflow-hidden p-0'
           onClose={() => setOpen(false)}
         >
-          <RailCard
+          <RailPanes
             view={view}
             value={value}
             pendingAgentId={pendingAgentId}

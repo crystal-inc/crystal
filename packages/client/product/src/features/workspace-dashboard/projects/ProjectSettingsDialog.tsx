@@ -13,6 +13,21 @@ import {
 } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import {
+  FORM_FIELD_CLASS,
+  FORM_TEXT_AREA_CLASS,
+  FormField,
+  SelectField,
+} from '@/shared/components/form/fields';
+
+const TEAM_ACCESS_OPTIONS: {
+  readonly value: ProjectAccess;
+  readonly label: string;
+}[] = [
+  { value: 'inherit', label: 'Inherit team access' },
+  { value: 'view', label: 'Can view' },
+  { value: 'invited-only', label: 'Invited only' },
+];
 
 export function ProjectSettingsDialog({
   projectId,
@@ -100,63 +115,52 @@ function SettingsForm({
           void mutation.mutateAsync().catch(() => undefined);
       }}
     >
-      <label className='flex flex-col gap-1'>
-        Project name
+      <FormField label='Project name'>
         <input
-          className='rounded-lg bg-app-control p-2'
+          className={FORM_FIELD_CLASS}
           value={name}
           disabled={!canEdit || pending}
           onChange={(e) => setName(e.target.value)}
           maxLength={RESOURCE_NAME_MAX_LENGTH}
           required
         />
-      </label>
-      <label className='flex flex-col gap-1'>
-        Description
+      </FormField>
+      <FormField label='Description'>
         <textarea
-          className='rounded-lg bg-app-control p-2'
+          className={FORM_TEXT_AREA_CLASS}
           value={description}
           disabled={!canEdit || pending}
           maxLength={RESOURCE_DESCRIPTION_MAX_LENGTH}
           onChange={(e) => setDescription(e.target.value)}
         />
-      </label>
-      <label className='flex flex-col gap-1'>
-        Project position
-        <select
-          className='rounded-lg bg-app-control p-2'
-          value={position}
-          disabled={
-            !canEdit ||
-            pending ||
-            settings.projects.isPending ||
-            settings.projects.isError
-          }
-          onChange={(e) => setPosition(e.target.value)}
-        >
-          <option value='current'>Keep current position</option>
-          <option value='first'>First</option>
-          {settings.siblings.map((sibling) => (
-            <option key={sibling.id} value={`after:${sibling.id}`}>
-              After {sibling.name}
-            </option>
-          ))}
-          <option value='last'>Last</option>
-        </select>
-      </label>
-      <label className='flex flex-col gap-1'>
-        Team default access
-        <select
-          className='rounded-lg bg-app-control p-2'
-          value={policy}
-          disabled={!canPolicy || pending}
-          onChange={(e) => setPolicy(e.target.value as ProjectAccess)}
-        >
-          <option value='inherit'>Inherit team access</option>
-          <option value='view'>Can view</option>
-          <option value='invited-only'>Invited only</option>
-        </select>
-      </label>
+      </FormField>
+      <SelectField
+        label='Project position'
+        value={position}
+        options={[
+          { value: 'current', label: 'Keep current position' },
+          { value: 'first', label: 'First' },
+          ...settings.siblings.map((sibling) => ({
+            value: `after:${sibling.id}`,
+            label: `After ${sibling.name}`,
+          })),
+          { value: 'last', label: 'Last' },
+        ]}
+        disabled={
+          !canEdit ||
+          pending ||
+          settings.projects.isPending ||
+          settings.projects.isError
+        }
+        onChange={setPosition}
+      />
+      <SelectField
+        label='Team default access'
+        value={policy}
+        options={TEAM_ACCESS_OPTIONS}
+        disabled={!canPolicy || pending}
+        onChange={setPolicy}
+      />
       <p className='text-caption text-foreground-muted'>
         Team owners and administrators retain editing access, including to
         private projects.

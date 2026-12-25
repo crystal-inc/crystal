@@ -9,28 +9,29 @@ import {
   useProductCapability,
 } from '@/features/product-access/useProductAccess';
 import { ProfileScreen } from '@/features/profile';
-import { useNavigation } from '@/navigation/RouterProvider';
-import type { SettingsSection, SettingsReturnRoute } from '@/navigation/routes';
-import { DashboardBackButton } from '@/shared/app-shell/controls/DashboardBackButton';
+import type { SettingsSection } from '@/navigation/routes';
+import { WindowBar } from '@/shared/app-shell/controls/WindowBar';
+import { PlaceTab } from '@/shared/app-shell/tabs/PlaceTab';
 import { AppearanceSettings } from './AppearanceSettings';
+import { useCloseSettings } from './useCloseSettings';
 import { AccountDangerZone, AccountSettings } from './AccountSettings';
 import { AgentsSettings } from './AgentsSettings';
 import { McpSettings } from './McpSettings';
 import { UserMcpServersSettings } from './UserMcpServersSettings';
 import { SettingsSection as SettingsBlock } from './components/SettingsGroup';
 
-/** The tray's bar in Settings: the way back, and the page's name. */
-export function SettingsBar({ returnTo }: { returnTo?: SettingsReturnRoute }) {
-  const { navigate } = useNavigation();
+/** The window's bar in Settings: the dashboard's own, with Settings as the open tab, which closes. */
+export function SettingsBar() {
+  const closeSettings = useCloseSettings();
   return (
-    <div className='flex h-12 shrink-0 items-end gap-2 px-4'>
-      <DashboardBackButton
-        onClick={() => navigate(returnTo ?? { screen: 'dashboard' })}
-      />
-      <h1 className='truncate text-[14px] font-semibold leading-8 tracking-[-0.01em] text-[var(--dashboard-text)]'>
-        Settings
-      </h1>
-    </div>
+    <WindowBar
+      lead={
+        <>
+          <h1 className='sr-only'>Settings</h1>
+          <PlaceTab name='Settings' onClose={closeSettings} />
+        </>
+      }
+    />
   );
 }
 

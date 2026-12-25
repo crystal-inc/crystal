@@ -1,26 +1,22 @@
 import { usePanelController, type PanelPersistence } from '@/shared/panel';
 import {
-  NAVIGATION_PANEL_DEFAULT_WIDTH,
-  SIDEBAR_MAX_WIDTH,
-  SIDEBAR_MIN_WIDTH,
-  SIDEBAR_OFFSET,
+  LEFT_CARD_MAX_WIDTH,
+  LEFT_CARD_MIN_WIDTH,
+  PROPERTIES_PANEL_DEFAULT_WIDTH,
 } from '../metrics';
 
-interface AppShellLeftPanelControllerOptions {
-  defaultSize?: number;
-  persistence?: PanelPersistence;
-}
-
+/** The width of a card at the canvas's left, as wide as the inspector until it is dragged. */
 export function useAppShellLeftPanelController({
-  defaultSize = NAVIGATION_PANEL_DEFAULT_WIDTH,
   persistence,
-}: AppShellLeftPanelControllerOptions = {}) {
+}: {
+  persistence?: PanelPersistence;
+} = {}) {
   return usePanelController({
     side: 'left',
-    defaultSize,
-    minSize: SIDEBAR_MIN_WIDTH,
-    maxSize: SIDEBAR_MAX_WIDTH,
-    offset: SIDEBAR_OFFSET,
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    minSize: LEFT_CARD_MIN_WIDTH,
+    maxSize: LEFT_CARD_MAX_WIDTH,
+    offset: 0,
     persistence,
   });
 }

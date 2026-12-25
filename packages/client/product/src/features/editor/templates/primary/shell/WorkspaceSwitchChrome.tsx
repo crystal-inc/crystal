@@ -12,7 +12,8 @@ import {
 interface ChromeSnapshot {
   workspaceKey: string;
   header: HTMLElement;
-  back: { left: number; top: number } | null;
+  /** Whether the Projects sidebar stood beside the titlebar. */
+  sidebarOpen: boolean;
   tools: { row: HTMLElement; center: number; top: number } | null;
 }
 
@@ -62,12 +63,16 @@ export function useWorkspaceSwitchChrome() {
 }
 
 /** Keep a visual copy of shared controls while the outgoing document retires. */
-export function useWorkspaceChromeCapture() {
+export function useWorkspaceChromeCapture(sidebarOpen: boolean) {
   const scope = use(Context);
   const handoff = scope?.handoff;
   const workspaceKey = scope?.workspaceKey;
   const titlebarRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
+  const sidebarOpenRef = useRef(sidebarOpen);
+  useLayoutEffect(() => {
+    sidebarOpenRef.current = sidebarOpen;
+  }, [sidebarOpen]);
   useLayoutEffect(() => {
     const titlebar = titlebarRef.current;
     const toolContainer = toolsRef.current;
@@ -75,29 +80,24 @@ export function useWorkspaceChromeCapture() {
     handoff.publish(null);
     return () => {
       const header = titlebar.cloneNode(true) as HTMLElement;
-      const backSelector = '[aria-label="Go to dashboard"]';
       const origin = titlebar.getBoundingClientRect();
-      const back = titlebar
-        .querySelector(backSelector)
-        ?.getBoundingClientRect();
-      header
-        .querySelector<HTMLElement>(backSelector)
-        ?.style.setProperty('visibility', 'hidden');
       // The toolbar row can remount when the active Page changes.
       const tools = toolContainer?.querySelector('[role="toolbar"]');
       const toolsRect = tools?.getBoundingClientRect();
+      // The titlebar starts where the sidebar ends; the frame is the window.
+      const frame =
+        titlebar.closest('[data-app-shell-frame]')?.getBoundingClientRect() ??
+        origin;
       handoff.publish({
         workspaceKey,
         header,
-        back: back
-          ? { left: back.left - origin.left, top: back.top - origin.top }
-          : null,
+        sidebarOpen: sidebarOpenRef.current,
         tools:
           tools && toolsRect && !tools.closest('[inert]')
             ? {
                 row: tools.cloneNode(true) as HTMLElement,
-                center: toolsRect.left - origin.left + toolsRect.width / 2,
-                top: toolsRect.top - origin.top,
+                center: toolsRect.left - frame.left + toolsRect.width / 2,
+                top: toolsRect.top - frame.top,
               }
             : null,
       });

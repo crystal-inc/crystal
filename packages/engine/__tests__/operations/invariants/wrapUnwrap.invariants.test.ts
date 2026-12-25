@@ -74,8 +74,23 @@ function cornersOf(graph: SceneGraphLike, ids: readonly string[]) {
   );
 }
 
+/**
+ * The child's exact position after the unwrap is (-96.5, 55.5): both axes snap
+ * by exactly half a unit, so its corners move by the whole snap tolerance.
+ */
+const HALF_UNIT_SNAP_ON_BOTH_AXES: Scenario = {
+  outer: null,
+  container: { x: 0, y: 0, width: 4, height: 156, rotation: -90 },
+  containerType: 'frame',
+  children: [{ x: 0, y: 0, width: 45, height: 4, rotation: -105 }],
+  siblingsBefore: 0,
+  siblingsAfter: 0,
+};
+
 describe('unwrapContainer invariants', () => {
-  it.prop([scenarioArb, fc.boolean()])(
+  it.prop([scenarioArb, fc.boolean()], {
+    examples: [[HALF_UNIT_SNAP_ON_BOTH_AXES, false]],
+  })(
     'keeps every child’s world corners and puts the children in the container’s slot, in order',
     (scenario, batched) => {
       const { graph, parentId, childIds } = build(scenario);

@@ -1,5 +1,5 @@
-//! The guest profile every hidden capture session starts from, and the
-//! address policy no guest may leave.
+//! The guest profile the browser and every hidden capture session share, and
+//! the address policy no guest may leave.
 use objc2::{rc::Retained, AnyThread, MainThreadMarker};
 use objc2_foundation::{NSString, NSUUID};
 use objc2_web_kit::{WKWebViewConfiguration, WKWebsiteDataStore};
@@ -38,8 +38,8 @@ pub(super) fn denied_origins(app: &tauri::AppHandle) -> Vec<url::Origin> {
         .into_iter()
         .collect()
 }
-/// A configuration on the shared guest profile, as every capture session
-/// starts, so all of them carry the same login.
+/// A configuration on the shared guest profile, as the browser and every
+/// capture session start, so a page answers all of them alike, login included.
 pub(super) fn guest_configuration(
     identifier: &str,
     mtm: MainThreadMarker,
@@ -51,6 +51,10 @@ pub(super) fn guest_configuration(
         // layout. Preserve the system WebKit UA and append its frozen Safari
         // compatibility token; keep it stable across resize to retain page state.
         config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
+        // A page opens another only when it is pressed, never on its own.
+        config
+            .preferences()
+            .setJavaScriptCanOpenWindowsAutomatically(false);
     }
     config
 }

@@ -4,7 +4,7 @@ import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { CardSectionHeading } from '@/features/editor/templates/primary/CardSectionHeading';
-import { EditorToolBars } from '@/features/editor/templates/primary/EditorToolBars';
+import { EditorToolBar } from '@/features/editor/templates/primary/EditorToolBar';
 import { ZoomCapsule } from '@/features/editor/templates/primary/InspectorControls';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { layerRowIndent } from '@/features/editor/ui/layers/layerRowMetrics';
@@ -83,7 +83,7 @@ const card = renderToStaticMarkup(
 
 const toolbar = renderToStaticMarkup(
   <Toolbar.Provider orientation='horizontal'>
-    <EditorToolBars />
+    <EditorToolBar />
   </Toolbar.Provider>,
 );
 

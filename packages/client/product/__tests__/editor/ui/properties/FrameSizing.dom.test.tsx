@@ -88,7 +88,7 @@ it.each([
       });
     }
     await user.click(
-      await screen.findByRole('button', { name: 'Horizontal layout' }),
+      await screen.findByRole('button', { name: 'Add auto layout' }),
     );
     const sizing = () => frame().children?.flexLayout?.sizing;
     await waitFor(() =>

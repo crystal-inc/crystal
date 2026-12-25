@@ -1,7 +1,6 @@
 import { createRef, useImperativeHandle, type ReactNode } from 'react';
 import { screen, within } from '@testing-library/react';
 import { renderWithDoc, type RenderWithDocOptions } from '../../../_test-utils';
-import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { DocumentPagesDialog } from '@/features/editor/templates/primary/page-tabs/DocumentPagesDialog';
 import {
@@ -39,9 +38,7 @@ export async function renderTopBar(options?: RenderWithDocOptions) {
       <EditorTabsProvider ownerId={crypto.randomUUID()}>
         <EditorSpaceProvider>
           <Bindings>
-            <PageTabWorkSurfaceBridge canvasColor='#f7f7f7'>
-              <TopBarPages />
-            </PageTabWorkSurfaceBridge>
+            <TopBarPages />
             <DocumentPagesDialog />
           </Bindings>
         </EditorSpaceProvider>

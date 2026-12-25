@@ -615,9 +615,18 @@ export function createLocalAgentDocuments(
 
 export type LocalAgentDocuments = ReturnType<typeof createLocalAgentDocuments>;
 
-/** The active editor registration per UI document ID; replacements retire their exact library lifetime. */
+/**
+ * The active editor registration per UI document ID; replacements retire their exact library lifetime.
+ * One per window: a hot reload that runs this module again keeps the registry, because the services
+ * already running answer from it. With a second one, a canvas mounted after the reload would be open
+ * only there, and the agent would lose its connection to the file until the window reloads.
+ */
 export const localAgentDocuments: LocalAgentDocuments =
+  (import.meta.hot?.data.localAgentDocuments as
+    LocalAgentDocuments | undefined) ??
   createLocalAgentDocuments({
     editorRequestHandler: createLocalAgentEditorRequestHandler,
     retainEditorWork: retainLocalAgentEditorWork,
   });
+if (import.meta.hot)
+  import.meta.hot.data.localAgentDocuments = localAgentDocuments;

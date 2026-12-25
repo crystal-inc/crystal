@@ -526,6 +526,23 @@ describe('createNativeHost', () => {
     unsubscribe();
   });
 
+  it.each([
+    { platform: 'macos', embeds: true },
+    { platform: 'windows', embeds: false },
+    { platform: 'linux', embeds: false },
+  ])(
+    'embeds pages inside the app on $platform: $embeds, and opens the system browser everywhere',
+    async ({ platform, embeds }) => {
+      const { browser } = createNativeHost({ platform, enableBrowser: true });
+
+      expect(browser?.createSession !== undefined).toBe(embeds);
+      expect(browser?.capturePage !== undefined).toBe(embeds);
+      expect(browser?.checkServerCaptureOrigin !== undefined).toBe(!embeds);
+      await browser!.openExternal('https://example.com/');
+      expect(openUrl).toHaveBeenCalledWith('https://example.com/');
+    },
+  );
+
   it('uses the restricted native auth transport only for the bundled Windows origin', async () => {
     const carrierFor = (origin: string) =>
       createNativeHost({

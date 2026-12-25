@@ -1,11 +1,12 @@
 import type { NextRequest } from 'next/server';
 
+import { isLocale } from '../../i18n/locales';
 import {
-  inviteErrorCode,
   inviteTokenPattern,
   isInviteAcceptance,
   isInviteReservation,
 } from '../../lib/access-invite';
+import { responseErrorCode } from '../../lib/post-json';
 import { readSameOriginJsonObject } from '../http/read-json-object-request';
 import { readInviteSession } from './browser-session';
 import { requestInviteApi } from './request-invite-api';
@@ -38,7 +39,7 @@ export async function forwardInviteRequest(
   const body = await readSameOriginJsonObject(request, MAX_BODY_BYTES);
   if (!body.ok) return json({ error: body.code }, body.status);
 
-  const { token, email } = body.value;
+  const { token, email, locale } = body.value;
   if (typeof token !== 'string' || !inviteTokenPattern.test(token)) {
     return json({ error: 'INVITE_UNAVAILABLE' }, 410);
   }
@@ -53,6 +54,7 @@ export async function forwardInviteRequest(
       operation === 'redeem'
         ? { token, browserSession, email }
         : { token, browserSession },
+      isLocale(locale) ? locale : undefined,
     );
     if (!response) return unavailable();
 
@@ -65,7 +67,7 @@ export async function forwardInviteRequest(
         return json({ status: 'accepted' });
       }
     }
-    const code = inviteErrorCode(value);
+    const code = responseErrorCode(value);
     if (code === 'INVITE_UNAVAILABLE' && response.status === 410) {
       return json({ error: code }, 410);
     }

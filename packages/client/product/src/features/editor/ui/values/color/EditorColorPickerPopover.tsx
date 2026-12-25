@@ -110,9 +110,7 @@ export function EditorColorPickerPopover({
   const imagePreviewSrc = useImagePaintPreviewSrc(doc, paint);
   const sidecarBoundaryElement =
     capabilities.placement === 'inspector-sidecar'
-      ? anchorElement.closest<HTMLElement>(
-          '[data-app-shell-right-panel-surface]',
-        )
+      ? anchorElement.closest<HTMLElement>('[data-inspector-column]')
       : null;
 
   return (

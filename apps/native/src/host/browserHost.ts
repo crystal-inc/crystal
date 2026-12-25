@@ -7,6 +7,7 @@ import {
   type BrowserCaptureRequest,
   type BrowserCaptureResult,
   type BrowserHost,
+  type BrowserSessionOptions,
   type ExternalBrowserHost,
 } from '@repo/product/platform';
 import {
@@ -20,6 +21,10 @@ import {
   type CaptureHost,
   type CaptureResult,
 } from '@repo/web-capture';
+import {
+  createNativeBrowserSession,
+  type BrowserChannelFactory,
+} from './browserSession';
 import { createAppFontNormalizer } from './fontNormalizerHost';
 import {
   CaptureTooLargeError,
@@ -125,6 +130,8 @@ export interface NativeBrowserHostOptions {
   readonly externalBrowsers?: ExternalBrowserHost;
   /** Only shells with an isolated guest browser can run the capture pipeline. */
   readonly enableCapture?: boolean;
+  /** Event channels to native; without them the host embeds no live page. */
+  readonly channel?: BrowserChannelFactory;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
   readonly normalizeFont?: CaptureHost['normalizeFont'];
 }
@@ -139,7 +146,10 @@ function capturedResult({
   return { ok: true, layerTree, warnings };
 }
 
-/** System browser links work independently of the optional hidden capture profile. */
+/**
+ * System browser links, and over native sessions the live pages and hidden page captures a shell
+ * with a guest browser offers. IPC stays in the composition root.
+ */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
   openExternal: (url: string) => Promise<void> = async () => {
@@ -147,17 +157,24 @@ export function createNativeBrowserHost(
   },
   options: NativeBrowserHostOptions = {},
 ): BrowserHost {
-  const links: BrowserHost = {
+  const { channel } = options;
+  const pages: BrowserHost = {
     ...(options.externalBrowsers
       ? { externalBrowsers: options.externalBrowsers }
       : {}),
     async openExternal(url) {
       await openExternal(normalizeBrowserUrl(url));
     },
+    ...(channel
+      ? {
+          createSession: (session: BrowserSessionOptions) =>
+            createNativeBrowserSession(invoke, channel, session),
+        }
+      : {}),
   };
   if (options.enableCapture === false)
     return {
-      ...links,
+      ...pages,
       async checkServerCaptureOrigin(origin) {
         const answer = await invoke('browser_resolve_host', {
           url: origin,
@@ -257,7 +274,7 @@ export function createNativeBrowserHost(
     }
   };
   return {
-    ...links,
+    ...pages,
     async resolvePageHost(url) {
       // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
       const answer: unknown = await invoke('browser_resolve_host', {

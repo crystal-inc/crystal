@@ -1,12 +1,14 @@
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { Ruler } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import type { BindingTarget, TokenValue } from '@repo/engine/tokens';
 import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
 import { useAutoLayoutCanvasPreview } from '../hooks/useAutoLayoutCanvasPreview';
 import { Properties } from '../index';
+import { FIELD_LABEL_CLASS } from './text/fieldLabel';
 import {
   createTokenTypeForTarget,
   numberTokenValue,
@@ -92,8 +94,9 @@ export function SizeLimitsToggle({
   return (
     <Tooltip label='Min / max size' size='compact'>
       <ToolIconButton
-        icon={<Ruler size={12} />}
+        icon={<Ruler size={14} />}
         active={open}
+        activeClassName=''
         showIndicator={false}
         onMouseEnter={() => preview.show({ kind: 'bounds' })}
         onMouseLeave={preview.clear}
@@ -101,7 +104,10 @@ export function SizeLimitsToggle({
         onBlur={preview.clear}
         aria-label='Toggle size limits'
         aria-pressed={open}
-        className={cn('h-5 w-5 rounded-md', open && PANEL_TOGGLE_ACTIVE_CLASS)}
+        className={cn(
+          SECTION_HEADER_ACTION_CLASS,
+          open && PANEL_TOGGLE_ACTIVE_CLASS,
+        )}
         onClick={(e) => {
           e.stopPropagation();
           onToggle();
@@ -213,9 +219,7 @@ function SizeLimitInput({
         nodeId={nodeId}
         target={target}
         fieldLabel={ariaLabel}
-        label={
-          <Properties.Label className='shrink-0'>{label}</Properties.Label>
-        }
+        label={<span className={FIELD_LABEL_CLASS}>{label}</span>}
         currentValue={sizeLimitTokenValue(target, value)}
         copyText={value === MIXED || value === undefined ? null : String(value)}
         renderInput={(inputClassName) => (
@@ -225,7 +229,7 @@ function SizeLimitInput({
             placeholder={mixed ? 'Mixed' : '–'}
             inputMode='numeric'
             className={cn(
-              'min-w-0 flex-1 border-none bg-transparent text-right text-control tabular-nums text-foreground outline-none',
+              'min-w-0 flex-1 border-none bg-transparent text-left text-control tabular-nums text-foreground outline-none',
               inputClassName,
             )}
           />

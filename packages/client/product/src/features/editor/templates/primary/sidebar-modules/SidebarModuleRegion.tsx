@@ -37,7 +37,7 @@ interface SidebarModuleRegionProps {
   width: PanelContextValue;
   /** Accessible name of this card's own right-edge width control. */
   widthHandleLabel: string;
-  /** A collapsed card fits its heading and offers no resize handles. */
+  /** A collapsed card is its heading alone and offers no resize handles. */
   collapsed?: boolean;
   /** The card radius the hover affordance follows around either corner. */
   surfaceRadius: number;
@@ -133,8 +133,7 @@ export function SidebarModuleRegion({
         className={className}
         style={{
           height: undefined,
-          width: collapsed ? 'fit-content' : width.state.size,
-          maxWidth: collapsed ? width.state.size : undefined,
+          width: width.state.size,
           flexShrink: shrink,
           // Three states, and the middle one is the whole of the fix: squeeze
           // freely (Layers), claim a stated floor while pinned (Tokens), or

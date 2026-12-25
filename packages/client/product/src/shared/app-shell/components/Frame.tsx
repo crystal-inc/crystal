@@ -30,6 +30,7 @@ export function AppShellFrame({
         'relative isolate grid h-screen min-h-0 overflow-hidden',
         className,
       )}
+      data-app-shell-frame=''
       style={frameStyle}
       {...props}
     >

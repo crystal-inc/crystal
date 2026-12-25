@@ -230,7 +230,26 @@ export const landingCopy = {
     title: 'Start designing today.',
     lead: 'The beta is free on any Mac, Apple Silicon or Intel.',
     action: 'Download beta',
-    windowsNote: 'On Windows or Linux? Don’t worry, we’re working on it.',
+  },
+  /** /download on Windows and Linux, in the Mac page's place (download-page.tsx). */
+  waitlist: {
+    /** `{system}` is Windows, Linux or `anySystem`. */
+    title: 'Crystal for {system}.',
+    /** From a Mac or a phone, whose browser names neither. */
+    anySystem: 'Windows and Linux',
+    titleLead: 'Coming soon.',
+    lead: 'We’re working on it. Leave your email and we’ll tell you when you can download it.',
+    /** On the landing and the Mac's /download, before `join` as a link. */
+    linkLead: 'On Windows or Linux?',
+    /** The link, and the form's button. */
+    join: 'Join the waitlist',
+    joining: 'Joining…',
+    joined: 'You’re on the list.',
+    joinedLead: 'We’ll email {email} when it’s ready.',
+    /** Followed by `invite.retry`. */
+    failed: 'We couldn’t add you to the waitlist.',
+    /** Before the link to the Mac's download. */
+    macLead: 'On a Mac?',
   },
   /** /contact: a message window addressed to the team, and two more ways. */
   contact: {

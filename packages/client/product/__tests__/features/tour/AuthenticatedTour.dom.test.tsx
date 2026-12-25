@@ -19,7 +19,7 @@ import type {
 } from '@/features/tour/core/tour.types';
 import { endTourReplay, replayTour } from '@/features/tour/dev/tourReplay';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
-import { LiveModeTool } from '@/features/editor/ui/toolbar/tools/LiveModeTool';
+import { LiveModeSwitch } from '@/features/editor/ui/live-mode/LiveModeSwitch';
 import {
   DEFAULT_CANVAS_PREFERENCES,
   useCanvasPreferencesStore,
@@ -302,7 +302,7 @@ describe('the tour', () => {
       announcements: [],
     };
     anchor('first');
-    show(tour, { seen: {} }, <LiveModeTool />);
+    show(tour, { seen: {} }, <LiveModeSwitch />);
     const toggle = screen.getByRole('switch', { name: 'Live mode' });
     toggle.getBoundingClientRect = () => new DOMRect(10, 10, 44, 40);
     act(() => {

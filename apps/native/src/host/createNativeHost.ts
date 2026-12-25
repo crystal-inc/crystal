@@ -269,7 +269,14 @@ export function createNativeHost(
             (command, args) => invoke(command, args),
             (url) => openUrl(url),
             {
+              // Only macOS has the guest browser both of these run in.
               enableCapture: options.platform === 'macos',
+              ...(options.platform === 'macos'
+                ? {
+                    channel: (receive: (event: unknown) => void) =>
+                      new Channel<unknown>(receive),
+                  }
+                : {}),
               externalBrowsers: createExternalBrowserHost((command, args) =>
                 invoke(command, args),
               ),

@@ -40,7 +40,6 @@ export interface ColorPickerSurface {
 
 export interface ColorPickerStacking {
   surfaceZIndex: number;
-  nestedOverlayZIndex: number;
 }
 
 /** A caller-owned tab beside the paint categories (e.g. the editor's Tokens). */
@@ -541,7 +540,6 @@ export function ColorPickerPopover({
                 selectedStopId={selectedGradientStopId}
                 deletionDisabled={interactionActive || sampling}
                 capabilities={capabilities}
-                menuZIndex={stacking?.nestedOverlayZIndex}
                 onTypeChange={handlePaintTypeChange}
                 documentColors={
                   capabilities.documentColors ? documentColors : undefined

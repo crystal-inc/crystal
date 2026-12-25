@@ -34,10 +34,7 @@ import {
   useRefreshDeviceAgentSetup,
 } from '@/features/agent-apps/queries/useDeviceAgentSetup';
 import { getClientHost, type McpClientSetupHost } from '@/platform';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { AgentSettingsRow } from './components/AgentSettingsRow';
 import { AddAgentsButton } from './components/AddAgentsButton';
@@ -254,7 +251,6 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
                   ref={manualButton}
                   aria-haspopup='dialog'
                   className={SURFACE_BUTTON_CLASS}
-                  style={SURFACE_BUTTON_STYLE}
                   onClick={() => openManual(null)}
                 >
                   Set up manually

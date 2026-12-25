@@ -58,19 +58,19 @@ describe('CanvasColorControl', () => {
       await user.keyboard('{Escape}');
     };
 
-    expect(swatch().textContent).toContain('#F8F8F8');
+    expect(swatch().textContent).toBe('F8F8F8');
     await choose('#abcdef');
     await waitFor(() => expect(page.canvasBackground?.color).toBe('#abcdef'));
     switchTheme();
-    expect(swatch().textContent).toContain('#242424');
+    expect(swatch().textContent).toBe('242424');
     expect(page.darkCanvasColor).toBeNull();
     await choose('#132835');
     await waitFor(() => expect(page.darkCanvasColor).toBe('#132835'));
     const undoLength = doc.undo.undoStackLength;
     switchTheme();
-    expect(swatch().textContent).toContain('#ABCDEF');
+    expect(swatch().textContent).toBe('ABCDEF');
     switchTheme();
-    expect(swatch().textContent).toContain('#132835');
+    expect(swatch().textContent).toBe('132835');
     expect(doc.undo.undoStackLength).toBe(undoLength);
   });
 

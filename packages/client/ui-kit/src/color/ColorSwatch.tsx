@@ -8,7 +8,7 @@ export type ColorSwatchAppearance = 'default' | 'flat';
 
 const COLOR_SWATCH_SHADOW: Record<ColorSwatchAppearance, string> = {
   default: '0 0.5px 2px rgba(0,0,0,0.06)',
-  flat: '0 0.5px 1px rgba(0, 0, 0, 0.1)',
+  flat: '0 0 0 1px var(--app-hairline), 0 0.5px 1px rgba(0, 0, 0, 0.1)',
 };
 
 const COLOR_SWATCH_APPEARANCE_CLASS_NAME: Record<

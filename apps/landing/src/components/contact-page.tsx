@@ -5,6 +5,7 @@ import { mailtoHref } from '../lib/mailto';
 import { XMark } from './brand-marks';
 import { ContactMessage } from './contact-message';
 import { SkyPage } from './sky-page';
+import { OutboundLink } from './outbound-link';
 
 /**
  * Contact, a sky page as pricing is: the title, then a new message to the
@@ -31,16 +32,15 @@ export function ContactPage({ locale }: { locale: Locale }): JSX.Element {
           </a>
         </li>
         <li>
-          <a
+          <OutboundLink
             aria-label={copy.xLabel}
             className='hero-secondary contact-pill inline-flex items-center justify-center rounded-full font-medium text-ink'
             href={landingCopy.xHref}
-            rel='noopener'
-            target='_blank'
+            placement='contact'
           >
             <XMark className='action-mark' />
             {landingCopy.xHandle}
-          </a>
+          </OutboundLink>
         </li>
       </ul>
       <p className='contact-ways'>
@@ -50,9 +50,9 @@ export function ContactPage({ locale }: { locale: Locale }): JSX.Element {
         </span>
         <span>
           {copy.bug.label}{' '}
-          <a href={copy.bug.href} rel='noopener' target='_blank'>
+          <OutboundLink href={copy.bug.href} placement='contact'>
             {copy.bug.action}
-          </a>
+          </OutboundLink>
         </span>
       </p>
     </SkyPage>

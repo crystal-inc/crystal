@@ -1,2 +1,2 @@
 export { TokensView } from './TokensView';
-export { TokensTitlebarActions } from './header/TokensTitlebarActions';
+export { TokensPanelActions } from './header/TokensPanelActions';

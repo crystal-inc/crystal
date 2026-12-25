@@ -135,6 +135,7 @@ async function fixture(
     collectSelectionChrome({
       selectedIds: new Set(ids),
       viewportScale: state.getViewport().scale,
+      selectionColor: state.getTheme().selectionColor,
       dropTargetFrameId: null,
       graph,
       presence: ctx.presence,

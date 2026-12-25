@@ -46,6 +46,14 @@ type PanelAction =
   | { type: 'resize'; size: number }
   | { type: 'reset'; collapsed: boolean; size: number };
 
+/**
+ * A size in whole pixels: the edge a panel shares with its neighbour is a
+ * one-pixel line, which a fraction from the pointer would blur across two.
+ */
+function panelSize(size: number, min: number, max: number): number {
+  return clampPanelSize(Math.round(size), min, max);
+}
+
 function panelReducer(state: PanelState, action: PanelAction): PanelState {
   switch (action.type) {
     case 'setCollapsed':
@@ -73,11 +81,7 @@ function initialSize(
     storage && sizeKey
       ? storage.get<number>(sizeKey, defaultSize)
       : defaultSize;
-  return clampPanelSize(
-    Number.isFinite(stored) ? stored : defaultSize,
-    min,
-    max,
-  );
+  return panelSize(Number.isFinite(stored) ? stored : defaultSize, min, max);
 }
 
 export function usePanelController({
@@ -124,7 +128,7 @@ export function usePanelController({
           }
         },
         resize: (size: number) => {
-          const nextSize = clampPanelSize(size, minSize, maxSize);
+          const nextSize = panelSize(size, minSize, maxSize);
           sizeRef.current = nextSize;
           dispatch({ type: 'resize', size: nextSize });
           schedulePersist();

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { SidebarHeading } from '@/shared/app-shell/sidebar/SidebarHeading';
 
 interface DashboardSectionProps {
   /** Names the section for sighted readers and for its landmark alike. */
@@ -9,8 +10,8 @@ interface DashboardSectionProps {
 }
 
 /**
- * One band of the dashboard: its heading (`type.heading`, 16/600, in the quieter tertiary
- * text so the greeting and the work lead), an optional action, and whatever the collection renders under it.
+ * One band of the dashboard: a quiet heading like the sidebar's, 12px in as every line of the page
+ * is, an optional action, and whatever the collection renders under it.
  */
 export function DashboardSection({
   title,
@@ -18,13 +19,10 @@ export function DashboardSection({
   children,
 }: DashboardSectionProps) {
   return (
-    <section aria-label={title} className='flex min-w-0 flex-col gap-3'>
-      <div className='flex h-6 items-center justify-between gap-2 px-0.5'>
-        <h2 className='text-[16px] font-semibold leading-6 tracking-[-0.01em] text-[var(--dashboard-text-tertiary)]'>
-          {title}
-        </h2>
-        {action}
-      </div>
+    <section aria-label={title} className='flex min-w-0 flex-col gap-1'>
+      <SidebarHeading action={action} className='my-0 h-[30px] pr-2 pl-3'>
+        {title}
+      </SidebarHeading>
       {children}
     </section>
   );

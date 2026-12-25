@@ -1,5 +1,5 @@
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
+import { MenuRow } from '@repo/ui-kit/overlays';
 import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
 
 interface ImportCrystalButtonProps {
@@ -8,19 +8,20 @@ interface ImportCrystalButtonProps {
   readonly disabled?: boolean;
 }
 
+/** The import menu's row for a `.crystal` file. */
 export function ImportCrystalButton({
   importer,
   disabled = false,
 }: ImportCrystalButtonProps) {
   return (
-    <Button
-      icon={<FileUp aria-hidden='true' size={15} />}
+    <MenuRow
+      icon={<FileUp strokeWidth={1.5} />}
       onClick={() => {
         importer.pick();
       }}
       disabled={disabled}
     >
       Import .crystal
-    </Button>
+    </MenuRow>
   );
 }

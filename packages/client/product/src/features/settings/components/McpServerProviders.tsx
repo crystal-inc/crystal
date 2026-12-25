@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Popover } from '@repo/ui-kit/containers/Popover';
-import { Check, X } from '@repo/ui-kit/icons';
+import { Check } from '@repo/ui-kit/icons';
+import { MENU_LABEL_CLASS_NAME } from '@repo/ui-kit/overlays';
 import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
 import type { McpServerGroup } from '../mcpServerGroups';
 
@@ -54,21 +55,10 @@ export function McpServerProviders({
           aria-label={label}
           placement='bottom-end'
           gap={6}
-          surface='bare'
-          className='dashboard-surface w-[234px] max-w-[calc(100vw-24px)] rounded-[13px] bg-[var(--dashboard-raised)] p-1.5 text-[var(--dashboard-text)] shadow-[var(--dashboard-shadow-raised)]'
+          className='w-[234px] max-w-[calc(100vw-24px)]'
           onClose={() => setAnchor(null)}
         >
-          <div className='mx-1 mb-1 flex items-center justify-between border-b border-[var(--dashboard-border-subtle)] px-1.5 pt-1 pb-2 text-[12px] font-medium'>
-            {count}
-            <button
-              type='button'
-              aria-label='Close'
-              className='flex size-5 items-center justify-center rounded hover:bg-[var(--dashboard-hover)]'
-              onClick={() => setAnchor(null)}
-            >
-              <X size={14} />
-            </button>
-          </div>
+          <p className={MENU_LABEL_CLASS_NAME}>{count}</p>
           <ul
             className='max-h-48 overflow-y-auto overscroll-contain'
             tabIndex={0}
@@ -77,17 +67,17 @@ export function McpServerProviders({
             {providers.map((p) => (
               <li
                 key={p.id}
-                className='flex min-h-8 items-center gap-2.5 px-2.5 text-[13px]'
+                className='flex min-h-[30px] items-center gap-2 px-2 text-body text-[var(--editor-list-text)]'
               >
                 <AiProviderLogo
                   provider={p.provider}
-                  className='size-[15px] shrink-0'
+                  className='size-4 shrink-0'
                 />
                 <span className='flex-1'>{p.label}</span>
                 {p.ready ? (
-                  <Check size={14} aria-label='Enabled' />
+                  <Check size={14} strokeWidth={1.75} aria-label='Enabled' />
                 ) : (
-                  <span className='text-[12px] text-[var(--dashboard-text-tertiary)]'>
+                  <span className='text-label text-app-label-muted'>
                     {p.status}
                   </span>
                 )}

@@ -1,9 +1,7 @@
-import { useState, type ReactNode } from 'react';
-import { Link } from '@repo/ui-kit/icons';
+import type { ReactNode } from 'react';
 import type { FlexContainerSizing, FlexItemSizing } from '@repo/engine/layout';
 import { type SelectOption } from '@repo/ui-kit/inputs/Select';
 import { PropertySelect } from '../components/PropertySelect';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
   MIXED,
   isMixed,
@@ -15,7 +13,7 @@ import { useTransform } from '../hooks/useTransform';
 import { useAutoLayout, useLayoutChild } from '../hooks/useAutoLayout';
 import { useTextSizing } from '../hooks/useTextSizing';
 import { PropertyInput } from '../inputs';
-import { PanelToggleButton } from '../components/PanelToggleButton';
+import { FIELD_WITH_END_INPUT, FieldWithEnd } from '../components/FieldWithEnd';
 import { MixedValuesPopover } from '../components/MixedValuesPopover';
 import { roundPanelValue } from '../utils/roundPanelValue';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
@@ -40,11 +38,6 @@ function sizingChoice(
   return container === 'hug' ? 'hug' : 'fixed';
 }
 
-const INLINE_INPUT = {
-  variant: 'inline',
-  className: 'min-w-0 gap-0 !px-0',
-} as const;
-
 /** Hug and Fill replace the number while idle, as Gap shows `Auto`. */
 function sizingDisplay(choice: WithMixed<SizingChoice>): string | undefined {
   if (choice === 'hug') return 'Hug';
@@ -61,23 +54,19 @@ function SizeField({
   children: ReactNode;
 }): ReactNode {
   if (!select) return children;
-  return (
-    <InputRow className='min-w-0 gap-0'>
-      <div className='min-w-0 flex-1'>{children}</div>
-      {select}
-    </InputRow>
-  );
+  return <FieldWithEnd end={select}>{children}</FieldWithEnd>;
 }
 
 /** Width and height, each with its sizing mode (Fixed / Hug / Fill) when the
- *  node's layout offers more than one, and a toggle that keeps their ratio.
- *  The lock is a panel preference, not document state. */
+ *  node's layout offers more than one: two cells for the grid they sit in. */
 export function SizeInputs({
   selection,
+  ratioLocked = false,
 }: {
   selection: PropertyPanelSelection;
+  /** Editing one side scales the other. */
+  ratioLocked?: boolean;
 }) {
-  const [ratioLocked, setRatioLocked] = useState(false);
   const {
     width,
     height,
@@ -204,7 +193,6 @@ export function SizeInputs({
             aria-label={`${horizontal ? 'Width' : 'Height'} sizing`}
             appearance='plain'
             className='w-4 shrink-0 [&>span]:sr-only'
-            menuMinWidth={128}
             value={isMixed(current) ? '' : current}
             placeholder='Mixed'
             options={options}
@@ -222,79 +210,51 @@ export function SizeInputs({
   const heightSizing = sizingField('vertical');
 
   return (
-    <div
-      data-transform-column='layout'
-      className='relative grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-    >
-      {/* The W | H divider, broken in the middle by the ratio lock: the lock
-            joins the two sides it binds. Lines and arrows have no ratio. */}
-      <div className='absolute inset-y-0 left-1/2 flex -translate-x-1/2 flex-col items-center'>
-        <div
-          aria-hidden='true'
-          className='w-0 flex-1 border-l border-[var(--panel-separator)]'
-        />
-        {!isLineOrArrow && (
-          <PanelToggleButton
-            active={ratioLocked}
-            label='Lock aspect ratio'
-            icon={<Link size={12} />}
-            onClick={() => setRatioLocked((locked) => !locked)}
-            className='!size-4'
+    <>
+      <PropertyDecisionBoundary
+        availability={selection.property(PROPERTY_TARGET.transform.width)}
+      >
+        <SizeField select={widthSizing.select}>
+          <PropertyInput
+            nodeId={firstId}
+            sceneTarget={singleSceneTarget}
+            target={{ kind: 'transform', field: 'width' }}
+            label='W'
+            ariaLabel='Width'
+            value={valueOrFallback<number>(width, 0)}
+            onChange={setWidth}
+            editBinding={widthEdit}
+            readOnly={isLineOrArrow}
+            min={1}
+            mixed={isMixed(width)}
+            mixedDetails={popover('width')}
+            displayValueOverride={sizingDisplay(widthSizing.current)}
+            {...(widthSizing.select ? FIELD_WITH_END_INPUT : {})}
           />
-        )}
-        <div
-          aria-hidden='true'
-          className='w-0 flex-1 border-l border-[var(--panel-separator)]'
-        />
-      </div>
-      <div className={isLineOrArrow ? 'min-w-0 pr-2' : 'min-w-0 pr-4'}>
-        <PropertyDecisionBoundary
-          availability={selection.property(PROPERTY_TARGET.transform.width)}
-        >
-          <SizeField select={widthSizing.select}>
-            <PropertyInput
-              nodeId={firstId}
-              sceneTarget={singleSceneTarget}
-              target={{ kind: 'transform', field: 'width' }}
-              label='W'
-              ariaLabel='Width'
-              value={valueOrFallback<number>(width, 0)}
-              onChange={setWidth}
-              editBinding={widthEdit}
-              readOnly={isLineOrArrow}
-              min={1}
-              mixed={isMixed(width)}
-              mixedDetails={popover('width')}
-              displayValueOverride={sizingDisplay(widthSizing.current)}
-              {...(widthSizing.select ? INLINE_INPUT : {})}
-            />
-          </SizeField>
-        </PropertyDecisionBoundary>
-      </div>
-      <div className={isLineOrArrow ? 'min-w-0 pl-2' : 'min-w-0 pl-4'}>
-        <PropertyDecisionBoundary
-          availability={selection.property(PROPERTY_TARGET.transform.height)}
-        >
-          <SizeField select={heightSizing.select}>
-            <PropertyInput
-              nodeId={firstId}
-              sceneTarget={singleSceneTarget}
-              target={{ kind: 'transform', field: 'height' }}
-              label='H'
-              ariaLabel='Height'
-              value={valueOrFallback<number>(height, 0)}
-              onChange={setHeight}
-              editBinding={heightEdit}
-              readOnly={isLineOrArrow}
-              min={1}
-              mixed={isMixed(height)}
-              mixedDetails={popover('height')}
-              displayValueOverride={sizingDisplay(heightSizing.current)}
-              {...(heightSizing.select ? INLINE_INPUT : {})}
-            />
-          </SizeField>
-        </PropertyDecisionBoundary>
-      </div>
-    </div>
+        </SizeField>
+      </PropertyDecisionBoundary>
+      <PropertyDecisionBoundary
+        availability={selection.property(PROPERTY_TARGET.transform.height)}
+      >
+        <SizeField select={heightSizing.select}>
+          <PropertyInput
+            nodeId={firstId}
+            sceneTarget={singleSceneTarget}
+            target={{ kind: 'transform', field: 'height' }}
+            label='H'
+            ariaLabel='Height'
+            value={valueOrFallback<number>(height, 0)}
+            onChange={setHeight}
+            editBinding={heightEdit}
+            readOnly={isLineOrArrow}
+            min={1}
+            mixed={isMixed(height)}
+            mixedDetails={popover('height')}
+            displayValueOverride={sizingDisplay(heightSizing.current)}
+            {...(heightSizing.select ? FIELD_WITH_END_INPUT : {})}
+          />
+        </SizeField>
+      </PropertyDecisionBoundary>
+    </>
   );
 }

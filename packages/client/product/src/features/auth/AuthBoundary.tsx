@@ -11,6 +11,7 @@ import { flushSync } from 'react-dom';
 import { useMountEffect } from '@repo/shared/react';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { isAuthRoute, type Route } from '@/navigation/routes';
+import { AuthDraftProvider } from './core/authDraft';
 import { useAuthServices } from './core/authServices';
 import { SignInScreen } from './sign-in/SignInScreen';
 import { SignUpScreen } from './sign-up/SignUpScreen';
@@ -151,10 +152,18 @@ export function AuthBoundary({
         </Fragment>
       );
     case 'unauthenticated':
-      return <AuthScreen route={route} />;
+      return (
+        <AuthDraftProvider>
+          <AuthScreen route={route} />
+        </AuthDraftProvider>
+      );
     case 'failed': {
       if (allowReauthentication && isAuthRoute(route))
-        return <AuthScreen route={route} />;
+        return (
+          <AuthDraftProvider>
+            <AuthScreen route={route} />
+          </AuthDraftProvider>
+        );
       const fallback = (
         <UnavailableScreen
           title='Crystal could not restore your session.'

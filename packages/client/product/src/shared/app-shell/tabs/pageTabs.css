@@ -1,0 +1,166 @@
+/* The tabs stand 8px above the container, the first one level with its edge.
+   The strip clips what scrolls, so it keeps room at its ends for the open tab's
+   shadow and gives it back outside. */
+.editor-tab-strip {
+  --tab-strip-paint-gutter: 4px;
+  /* A tab being renamed narrows with the window from 900px to 620px. */
+  --tab-shrink: clamp(0px, calc((900px - 100vw) / 7), 40px);
+  display: flex;
+  align-items: center;
+  min-height: 0;
+}
+
+.editor-tab-lane {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.editor-tab-viewport {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  margin-inline-start: calc(-1 * var(--tab-strip-paint-gutter));
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.editor-tab-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.editor-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  inline-size: max-content;
+  height: 100%;
+  padding: 8px var(--tab-strip-paint-gutter);
+}
+
+/* As wide as its tab. A tab hugs its name; the open one also keeps the room its
+   trailing control stands in, and so does one an agent works in. Pointing at a
+   tab moves nothing. */
+.editor-tab-slot {
+  flex: none;
+  min-inline-size: 0;
+}
+
+.page-tab {
+  --page-tab-start: 12px;
+  --page-tab-end: 12px;
+}
+
+.page-tab[data-has-room='true'] {
+  --page-tab-end: 28px;
+}
+
+.page-tab-sizer {
+  display: block;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: 200px;
+  padding-inline: var(--page-tab-start) var(--page-tab-end);
+  overflow: hidden;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+/* Room to type a longer name. */
+.page-tab[data-wide='true'] .page-tab-sizer {
+  min-inline-size: calc(148px - var(--tab-shrink));
+}
+
+.page-tab-content {
+  padding-inline: var(--page-tab-start) var(--page-tab-end);
+}
+
+/* Keep the separator's width reserved: revealing it must not create overflow
+   itself or change the threshold as the titlebar grows and shrinks. */
+.editor-tab-overflow-separator {
+  visibility: hidden;
+}
+
+[data-editor-canvas-titlebar]:has(
+    [data-titlebar-pages] .editor-tab-viewport[data-scroll-overflowing]
+  )
+  .editor-tab-overflow-separator {
+  visibility: visible;
+}
+
+/* Every trailing state (options, close, an agent at work) takes turns in one
+   20px box, in the room kept for it after the name. */
+.page-tab-trailing-control {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 5px;
+  width: 20px;
+  height: 20px;
+  margin-block: auto;
+}
+
+/* A shortcut's number stands in the middle of whatever room follows the name. */
+.page-tab-shortcut {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--page-tab-end);
+}
+
+/* One tab-local rule switches both icons; no ancestor group or DOM-content
+   selector is needed to discover work that React already knows about. */
+.page-tab {
+  --page-tab-work-display: flex;
+  --page-tab-control-display: none;
+}
+
+.page-tab[data-idle-control='true']:not([data-working='true']) {
+  --page-tab-control-display: flex;
+}
+
+.page-tab[data-has-control='true']:is(
+    :hover,
+    :focus-within,
+    :has(> * > .page-tab-close[aria-expanded='true'])
+  ) {
+  --page-tab-work-display: none;
+  --page-tab-control-display: flex;
+}
+
+.page-tab-work-indicator {
+  display: var(--page-tab-work-display);
+}
+
+.page-tab-close {
+  display: var(--page-tab-control-display);
+  --page-tab-close-surface: var(--page-tab-hover-bg);
+}
+
+.page-tab[data-idle-control='true'] .page-tab-close {
+  --page-tab-close-surface: var(--page-tab-active-bg);
+}
+
+.page-tab-close:is(:hover, :focus-visible) {
+  background-color: color-mix(
+    in srgb,
+    var(--foreground) var(--page-tab-control-hover-ink),
+    var(--page-tab-close-surface)
+  );
+}
+
+/* A tab being dragged along the strip lifts above its sliding neighbours:
+   the look of the active tab, raised by a floating shadow. */
+.editor-tab-slot[data-strip-dragging]:not([data-strip-detached])
+  [data-page-tab-id] {
+  background: var(--page-tab-active-bg);
+  color: var(--foreground);
+  box-shadow: var(--floating-shadow);
+  cursor: grabbing;
+  /* The lift eases in rather than snapping on the moment it is grabbed. */
+  transition-duration: 120ms;
+  transition-timing-function: var(--motion-ease-out);
+}

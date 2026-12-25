@@ -4,6 +4,7 @@
 // `ContextMenu` carry. Disable it for this file.
 /* eslint-disable react-hooks/refs */
 import {
+  useCallback,
   useRef,
   useState,
   type AriaAttributes,
@@ -12,16 +13,22 @@ import {
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Check } from '../../icons';
-import { cn } from '../../utils/cn';
 import { OverflowFadeText } from '../../layout/OverflowFadeText';
-import { FloatingContainer } from '../../containers/FloatingContainer';
-import { menuItemClassName } from '../../overlays/menuItemClassName';
+import { cn } from '../../utils/cn';
 import {
-  MENU_ROW_RADIUS_CLASS_NAME,
-  MENU_SURFACE_PADDING_CLASS_NAME,
-  MENU_SURFACE_RADIUS,
-} from '../../overlays/menuSurfaceMetrics';
-import {
+  MENU_ICON_CLASS_NAME,
+  MENU_LABEL_CLASS_NAME,
+  MENU_LAYER_CLASS_NAME,
+  MENU_NOTE_CLASS_NAME,
+  MENU_SEPARATOR_CLASS_NAME,
+  MENU_TRAILING_CLASS_NAME,
+  FIELD_MENU_ROW_CLASS_NAME,
+  FieldMenu,
+  MenuCard,
+  enclosingField,
+  fieldMenuSize,
+  menuSide,
+  menuRowClassName,
   useFloating,
   useInteractions,
   useClick,
@@ -43,17 +50,20 @@ interface SelectBaseProps extends Pick<
   AriaAttributes,
   'aria-invalid' | 'aria-describedby'
 > {
+  /** The trigger's id, for a label of its own. */
+  id?: string;
   /** Flat options, or nested `{ label, options }` groups for a tree. */
   options: SelectNode[];
   /** Transient option hover / keyboard focus; null on dismissal or selection. */
   onOptionActivity?: (value: string | null) => void;
   className?: string;
-  /** Visual treatment for the trigger. The menu surface stays unchanged. */
+  /**
+   * Visual treatment for the trigger. A `surface` is a field, and its menu comes
+   * out of it; so does the menu of a `plain` trigger inside an `InputRow`, out
+   * of the whole row. Any other opens on a card of its own.
+   */
   appearance?: 'surface' | 'plain';
-  /** The menu's surface: the panel's own, the editor's inverted floating card, or the light
-   *  chrome card `ContextMenu appearance='toolbar'` draws (the dashboard's menus). */
-  menuSurface?: 'panel' | 'floating' | 'toolbar';
-  /** Menu width may exceed the trigger, while remaining inside the viewport. */
+  /** A menu on a card is as wide as its trigger or its longest option; no narrower than this. */
   menuMinWidth?: number;
   /** Optional icon before the current selection. */
   leadingIcon?: ReactNode;
@@ -71,8 +81,6 @@ interface SelectBaseProps extends Pick<
    * something else, a `leadingIcon`, already says which group it is in.
    */
   selectionLabel?: 'path' | 'option';
-  /** Inline z-index for the portaled menu when nested inside another overlay. */
-  menuZIndex?: number;
   /** Called with the new open state whenever the menu opens or closes. */
   onOpenChange?: (open: boolean) => void;
   /** Shown on the trigger when nothing is selected. */
@@ -128,8 +136,21 @@ interface SelectMultipleProps extends SelectBaseProps {
  */
 export type SelectProps = SelectSingleProps | SelectMultipleProps;
 
-const INDENT_BASE = 8;
 const INDENT_STEP = 12;
+/** A longer option wraps, unless its trigger is wider still. */
+const MENU_MAX_WIDTH = 320;
+const sizeFieldMenu = fieldMenuSize(MENU_MAX_WIDTH);
+
+/** Where a row's text starts: under the field's own, or 8px into a card's row. */
+function rowStart(attached: boolean, steps: number): string {
+  const base = attached ? 'var(--field-inset, 8px) - 4px' : '8px';
+  return `calc(${base} + ${steps * INDENT_STEP}px)`;
+}
+
+/** The rows of a top-level group stand under its label, not further in. */
+function rowSteps(depth: number): number {
+  return Math.max(0, depth - 1);
+}
 
 /**
  * Custom dropdown select: a drop-in replacement for a native `<select>` that
@@ -150,7 +171,6 @@ export function Select(props: SelectProps): JSX.Element {
     options,
     className,
     appearance = 'surface',
-    menuSurface = 'panel',
     menuMinWidth = 0,
     leadingIcon,
     trigger: triggerVariant = 'label',
@@ -159,7 +179,6 @@ export function Select(props: SelectProps): JSX.Element {
     chevronSize = 10,
     selectionLabel = 'path',
     disabled = false,
-    menuZIndex,
     placeholder = '',
     'aria-label': ariaLabel,
   } = props;
@@ -204,22 +223,39 @@ export function Select(props: SelectProps): JSX.Element {
   const selectedOption =
     selectedItem?.kind === 'option' ? selectedItem : undefined;
 
+  // An icon by itself is a button, wherever it stands.
+  const [inField, setInField] = useState(false);
+  const attached = !iconOnly && (appearance === 'surface' || inField);
   const nodeId = useFloatingNodeId();
-  const { refs, floatingStyles, context } = useFloating({
+  const { refs, floatingStyles, context, placement } = useFloating({
     nodeId,
     open,
     onOpenChange: changeOpen,
     placement: 'bottom-start',
     whileElementsMounted: autoUpdate,
-    middleware: overlayMiddleware({
-      gap: menuSurface === 'panel' ? 4 : 6,
-      applySize({ rects, availableHeight, availableWidth, elements }) {
-        // Long option labels can have more room than the compact trigger.
-        elements.floating.style.width = `${Math.min(Math.max(rects.reference.width, menuMinWidth), Math.max(0, availableWidth))}px`;
-        elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
-      },
-    }),
+    middleware: attached
+      ? overlayMiddleware({ attached, applySize: sizeFieldMenu })
+      : overlayMiddleware({
+          applySize({ rects, availableHeight, availableWidth, elements }) {
+            const room = Math.max(0, availableWidth);
+            const { style } = elements.floating;
+            // A compact trigger's options are read whole, not cut to its width.
+            style.minWidth = `${Math.min(Math.max(rects.reference.width, menuMinWidth), room)}px`;
+            style.maxWidth = `${Math.min(Math.max(rects.reference.width, menuMinWidth, MENU_MAX_WIDTH), room)}px`;
+            style.maxHeight = `${Math.max(0, availableHeight)}px`;
+          },
+        }),
   });
+
+  const setTrigger = useCallback(
+    (node: HTMLButtonElement | null) => {
+      const field = enclosingField(node);
+      refs.setReference(node);
+      refs.setPositionReference(field ?? node);
+      if (node) setInField(field !== null);
+    },
+    [refs],
+  );
 
   const listRef = useRef<Array<HTMLElement | null>>([]);
   // Leaf labels in nav order, for type-to-jump. A ref (not the array) keeps the
@@ -289,14 +325,7 @@ export function Select(props: SelectProps): JSX.Element {
                 key={item.key}
                 role='separator'
                 aria-orientation='horizontal'
-                className={cn(
-                  'my-1 border-t',
-                  menuSurface === 'floating'
-                    ? 'border-app-inverted-foreground/15'
-                    : menuSurface === 'toolbar'
-                      ? 'mx-2 border-foreground/8'
-                      : 'border-[var(--panel-border)]',
-                )}
+                className={cn(MENU_SEPARATOR_CLASS_NAME, attached && 'mx-1')}
               />
             );
           }
@@ -304,17 +333,8 @@ export function Select(props: SelectProps): JSX.Element {
             return (
               <div
                 key={item.key}
-                style={{
-                  paddingLeft:
-                    (menuSurface === 'floating' ? 10 : INDENT_BASE) +
-                    item.depth * INDENT_STEP,
-                }}
-                className={cn(
-                  'pr-3 py-1 text-caption font-semibold uppercase tracking-wide select-none',
-                  menuSurface === 'floating'
-                    ? 'text-app-inverted-foreground/50'
-                    : 'text-foreground-muted',
-                )}
+                style={{ paddingLeft: rowStart(attached, item.depth) }}
+                className={MENU_LABEL_CLASS_NAME}
               >
                 {item.label}
               </div>
@@ -325,16 +345,9 @@ export function Select(props: SelectProps): JSX.Element {
               <div
                 key={item.key}
                 style={{
-                  paddingLeft:
-                    (menuSurface === 'floating' ? 10 : INDENT_BASE) +
-                    item.depth * INDENT_STEP,
+                  paddingLeft: rowStart(attached, rowSteps(item.depth)),
                 }}
-                className={cn(
-                  'pr-3 py-1 text-caption leading-4 select-none',
-                  menuSurface === 'floating'
-                    ? 'text-app-inverted-foreground/60'
-                    : 'text-foreground-muted',
-                )}
+                className={MENU_NOTE_CLASS_NAME}
               >
                 {item.text}
               </div>
@@ -349,6 +362,7 @@ export function Select(props: SelectProps): JSX.Element {
               key={item.key}
               type='button'
               role='option'
+              value={item.value}
               aria-selected={isSelected}
               ref={(node) => {
                 listRef.current[item.navIndex] = node;
@@ -361,74 +375,47 @@ export function Select(props: SelectProps): JSX.Element {
                 onFocus: () => props.onOptionActivity?.(item.value),
               })}
               style={
-                menuSurface === 'toolbar' && item.depth === 0
-                  ? undefined
-                  : {
-                      paddingLeft:
-                        (menuSurface === 'panel' ? INDENT_BASE : 10) +
-                        item.depth * INDENT_STEP,
-                    }
+                item.depth > 1
+                  ? { paddingLeft: rowStart(attached, rowSteps(item.depth)) }
+                  : undefined
               }
-              className={
-                menuSurface === 'toolbar'
-                  ? cn(
-                      menuItemClassName('interactive', undefined, {
-                        density: 'comfortable',
-                        selectionSurface: 'toolbar',
-                      }),
-                      'outline-none',
-                      isSelected
-                        ? 'bg-[var(--app-toolbar-active-bg)] text-foreground'
-                        : active && 'bg-app-control-hover text-foreground',
-                    )
-                  : cn(
-                      'flex w-full items-center gap-1.5 pr-2 text-left outline-none transition-colors',
-                      MENU_ROW_RADIUS_CLASS_NAME,
-                      menuSurface === 'floating'
-                        ? 'min-h-8 py-1.5 text-section-label font-medium text-app-inverted-foreground hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30'
-                        : 'h-7 text-label',
-                      menuSurface === 'floating'
-                        ? isSelected || active
-                          ? 'bg-app-inverted-foreground/10'
-                          : undefined
-                        : isSelected
-                          ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
-                          : active
-                            ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
-                            : 'text-foreground-secondary hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]',
-                    )
-              }
-            >
-              {menuSurface === 'toolbar' ? null : (
-                <span className='w-3 shrink-0 flex items-center justify-center'>
-                  {isSelected && <Check size={12} />}
-                </span>
+              className={menuRowClassName(
+                { highlighted: active },
+                attached ? FIELD_MENU_ROW_CLASS_NAME : undefined,
               )}
+            >
               {item.icon ? (
                 <span
                   aria-hidden='true'
-                  className='flex size-3.5 shrink-0 items-center justify-center'
+                  className={MENU_ICON_CLASS_NAME}
                   style={accentStyle}
                 >
                   {item.icon}
                 </span>
               ) : null}
-              {fadeText && menuSurface !== 'floating' ? (
+              {fadeText ? (
                 <OverflowFadeText style={accentStyle}>
                   {item.label}
                 </OverflowFadeText>
               ) : (
                 <span
                   style={accentStyle}
-                  className={
-                    menuSurface === 'floating'
-                      ? 'min-w-0 flex-1 break-words'
-                      : 'truncate'
-                  }
+                  className='min-w-0 flex-1 [overflow-wrap:anywhere]'
                 >
                   {item.label}
                 </span>
               )}
+              {isSelected ? (
+                <span
+                  className={cn(MENU_TRAILING_CLASS_NAME, attached && 'pl-1')}
+                >
+                  <Check
+                    aria-hidden='true'
+                    size={attached ? 12 : 14}
+                    strokeWidth={1.75}
+                  />
+                </span>
+              ) : null}
             </button>
           );
         })
@@ -436,7 +423,8 @@ export function Select(props: SelectProps): JSX.Element {
 
   const trigger = (
     <SelectTrigger
-      ref={refs.setReference}
+      id={props.id}
+      ref={setTrigger}
       value={props.multiple ? undefined : props.value}
       aria-label={
         iconOnly
@@ -462,6 +450,7 @@ export function Select(props: SelectProps): JSX.Element {
       fadeText={fadeText}
       disabled={disabled}
       open={open}
+      menuSide={attached ? menuSide(placement) : undefined}
       className={className}
       // `aria-disabled` rather than `disabled`: the trigger keeps its place in
       // the tab order and still reads its summary out, it just has nothing to
@@ -487,45 +476,13 @@ export function Select(props: SelectProps): JSX.Element {
               ref={refs.setFloating}
               {...getFloatingProps()}
               aria-multiselectable={props.multiple ? true : undefined}
-              style={{
-                ...floatingStyles,
-                ...(menuSurface === 'panel'
-                  ? {
-                      background: 'var(--panel-bg)',
-                      border: '0.5px solid var(--panel-border)',
-                      boxShadow: 'var(--panel-shadow)',
-                    }
-                  : {}),
-                zIndex: menuZIndex,
-                minWidth: menuMinWidth,
-              }}
-              className={cn(
-                'z-50 outline-none',
-                menuSurface === 'panel' && 'rounded-md p-1',
-              )}
+              style={{ ...floatingStyles, width: 'max-content' }}
+              className={MENU_LAYER_CLASS_NAME}
             >
-              {menuSurface === 'floating' ? (
-                <FloatingContainer
-                  tone='inverted'
-                  className='overflow-y-auto p-1.5'
-                  style={{ maxHeight: 'inherit' }}
-                >
-                  {menuItems}
-                </FloatingContainer>
-              ) : menuSurface === 'toolbar' ? (
-                <FloatingContainer
-                  tone='light'
-                  radius={MENU_SURFACE_RADIUS}
-                  className={cn(
-                    'flex flex-col gap-0.5 overflow-y-auto',
-                    MENU_SURFACE_PADDING_CLASS_NAME,
-                  )}
-                  style={{ maxHeight: 'inherit' }}
-                >
-                  {menuItems}
-                </FloatingContainer>
+              {attached ? (
+                <FieldMenu placement={placement}>{menuItems}</FieldMenu>
               ) : (
-                menuItems
+                <MenuCard>{menuItems}</MenuCard>
               )}
             </div>
           </FloatingFocusManager>

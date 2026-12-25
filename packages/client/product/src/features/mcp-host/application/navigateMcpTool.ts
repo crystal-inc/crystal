@@ -16,10 +16,8 @@ import { focusNodes } from '@/features/editor/core/operations/interactive/focusN
 import { focusBounds } from '@/features/editor/core/operations/interactive/focusBounds';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
-import {
-  parseToolInput,
-  type EditorMcpTool,
-} from './editorMcpTools';
+import { showMainCanvas } from '@/features/editor/core/workspace/currentMainCanvasSession';
+import { parseToolInput, type EditorMcpTool } from './editorMcpTools';
 
 const LISTED_MISSING = 10;
 
@@ -77,6 +75,8 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
           `pages-differ: the elements are on page ${nodePage.name} (${nodePage.id}), not ${requested.name}.`,
         );
       const target = requested ?? nodePage;
+      if (target || request.select || request.zoomTo !== undefined)
+        showMainCanvas();
       if (target && activePage() !== target)
         ports.page.getState().setActivePageId(target.id);
 

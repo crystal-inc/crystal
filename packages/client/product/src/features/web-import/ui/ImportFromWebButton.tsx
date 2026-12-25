@@ -10,19 +10,13 @@ import {
  * lands. URLs without a scheme are accepted (`stripe.com`): `importWebPage`
  * prepends `https://`.
  */
-import { useState, type ComponentType, type ReactNode, type Ref } from 'react';
+import { useState, type ComponentType, type Ref } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { Globe, Loader2 } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
 import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
-import {
-  DASHBOARD_FIELD_CLASS,
-  DASHBOARD_FIELD_LABEL_CLASS,
   DASHBOARD_PRIMARY_BUTTON_CLASS,
-  DASHBOARD_PRIMARY_BUTTON_STYLE,
   DashboardDialog,
 } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
@@ -31,6 +25,10 @@ import {
   useImportWebPageMutation,
   useWebImportAvailable,
 } from '../mutations/useImportWebPageMutation';
+import {
+  FORM_FIELD_CLASS,
+  FORM_LABEL_CLASS,
+} from '@/shared/components/form/fields';
 
 interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
@@ -38,12 +36,11 @@ interface ImportFromWebButtonProps {
   location: WorkspaceLocation;
   origin?: ResourceOrigin;
   disabled?: boolean;
-  children?: ReactNode;
-  /** Replaces the default button that opens the dialog, e.g. with a home-screen tile. */
-  Trigger?: ComponentType<WebImportTriggerProps>;
+  /** The button that opens the dialog, in the clothes of where it stands. */
+  Trigger: ComponentType<WebImportTriggerProps>;
 }
 
-/** What a custom trigger wires onto its own button. */
+/** What the trigger wires onto its own button. */
 export interface WebImportTriggerProps {
   readonly ref: Ref<HTMLButtonElement>;
   readonly disabled: boolean;
@@ -62,7 +59,6 @@ function AvailableImportFromWebButton({
   location,
   origin,
   disabled = false,
-  children = 'Import from website',
   Trigger,
 }: ImportFromWebButtonProps) {
   const [open, setOpen] = useState(false);
@@ -98,25 +94,11 @@ function AvailableImportFromWebButton({
 
   return (
     <>
-      {/* The shared Button, not a hand-rolled one: this sits beside Import .fig
-          in a collection toolbar, so it takes the same h-7 / rounded-md metrics
-          rather than carrying its own taller, rounder shape. */}
-      {Trigger ? (
-        <Trigger
-          ref={triggerRef}
-          disabled={disabled}
-          onClick={() => setOpen(true)}
-        />
-      ) : (
-        <Button
-          icon={<Globe aria-hidden='true' size={15} />}
-          disabled={disabled}
-          ref={triggerRef}
-          onClick={() => setOpen(true)}
-        >
-          {children}
-        </Button>
-      )}
+      <Trigger
+        ref={triggerRef}
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      />
 
       {open ? (
         <DashboardDialog
@@ -134,7 +116,7 @@ function AvailableImportFromWebButton({
           >
             {!pending ? (
               <label className='flex flex-col gap-2'>
-                <span className={DASHBOARD_FIELD_LABEL_CLASS}>Website</span>
+                <span className={FORM_LABEL_CLASS}>Website</span>
                 <span className='relative flex'>
                   <Globe
                     aria-hidden='true'
@@ -153,7 +135,7 @@ function AvailableImportFromWebButton({
                     }}
                     placeholder='stripe.com'
                     aria-label='Website URL'
-                    className={`${DASHBOARD_FIELD_CLASS} pl-9`}
+                    className={`${FORM_FIELD_CLASS} pl-9`}
                   />
                 </span>
               </label>
@@ -177,7 +159,6 @@ function AvailableImportFromWebButton({
                 type='button'
                 onClick={handleClose}
                 className={SURFACE_BUTTON_CLASS}
-                style={SURFACE_BUTTON_STYLE}
               >
                 Cancel
               </button>
@@ -185,7 +166,6 @@ function AvailableImportFromWebButton({
                 <Button
                   variant='primary'
                   className={DASHBOARD_PRIMARY_BUTTON_CLASS}
-                  style={DASHBOARD_PRIMARY_BUTTON_STYLE}
                   disabled={disabled}
                   onClick={openPendingImport}
                 >
@@ -195,7 +175,6 @@ function AvailableImportFromWebButton({
                 <Button
                   variant='primary'
                   className={DASHBOARD_PRIMARY_BUTTON_CLASS}
-                  style={DASHBOARD_PRIMARY_BUTTON_STYLE}
                   onClick={() => void handleImport()}
                   icon={
                     importing ? (

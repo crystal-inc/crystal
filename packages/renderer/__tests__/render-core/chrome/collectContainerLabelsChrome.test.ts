@@ -78,7 +78,7 @@ function inputs(
     hoveredId: null,
     theme: 'light' as const,
     // Accent arrives packed 0xRRGGBBAA (the chrome-wire format getTheme now emits).
-    selectionColor: 0x0d99ffff,
+    selectionColor: 0x1336c4ff,
     measure,
     ...over,
   };
@@ -151,7 +151,7 @@ describe('collectContainerLabelsChrome', () => {
     );
     for (const name of ['Section', 'Frame A', 'Frame B']) {
       expect(labels.find((label) => label.text === name)?.color).toBe(
-        ((0x0273d7 << 8) | 0xff) >>> 0,
+        0x1336c4ff,
       );
     }
     expect(selectedIds).toEqual(new Set(['section']));
@@ -172,7 +172,7 @@ describe('collectContainerLabelsChrome', () => {
       inputs({ graph, selectedIds }),
     );
     expect(childOnly.find((label) => label.text === 'Frame B')?.color).toBe(
-      ((0x0273d7 << 8) | 0xff) >>> 0,
+      0x1336c4ff,
     );
     for (const name of ['Section', 'Frame A']) {
       expect(childOnly.find((label) => label.text === name)?.color).toBe(

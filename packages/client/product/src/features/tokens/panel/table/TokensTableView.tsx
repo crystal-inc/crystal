@@ -29,7 +29,7 @@ export function TokensTableView({
   return (
     <section
       aria-label='Token table'
-      className='flex min-h-0 min-w-0 flex-1 flex-col overflow-auto px-3 pb-3'
+      className='flex min-h-0 min-w-0 flex-1 flex-col overflow-auto px-3 pt-2 pb-3'
     >
       <ThemeColumnsTable groupId={groupId} query={query} editor={editor} />
     </section>

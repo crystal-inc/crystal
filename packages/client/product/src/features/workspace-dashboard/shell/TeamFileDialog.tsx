@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import type { Project, ProjectId, TeamId } from '@repo/workspace';
-import { Select } from '@repo/ui-kit/inputs/Select';
 import { Folder } from '@repo/ui-kit/icons';
 import {
   useCatalogNavigation,
@@ -14,15 +13,12 @@ import {
   ProjectFileButton,
 } from '../projects/CreateFileButton';
 import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
-import {
-  DASHBOARD_FIELD_CLASS,
-  DASHBOARD_FIELD_LABEL_CLASS,
-  DASHBOARD_FIELD_SURFACE_CLASS,
-  DashboardDialog,
-} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+  FORM_FIELD_CLASS,
+  FormField,
+  SelectField,
+} from '@/shared/components/form/fields';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
+import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 
 /** The file a new file is named until its author says otherwise. */
 const DEFAULT_FILE_NAME = 'Untitled';
@@ -83,38 +79,28 @@ export function TeamFileDialog({
         className='flex flex-col gap-4'
         onSubmit={(event: FormEvent) => event.preventDefault()}
       >
-        <label className='flex flex-col gap-2'>
-          <span className={DASHBOARD_FIELD_LABEL_CLASS}>Name</span>
+        <FormField label='Name'>
           <input
             autoFocus
             value={name}
             disabled={busy}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => setName(event.target.value)}
-            className={DASHBOARD_FIELD_CLASS}
+            className={FORM_FIELD_CLASS}
           />
-        </label>
+        </FormField>
 
         <div className='flex flex-col gap-2'>
-          <span
-            id='new-file-project-label'
-            className={DASHBOARD_FIELD_LABEL_CLASS}
-          >
-            Project
-          </span>
-          <Select
-            aria-label='Project'
-            menuSurface='toolbar'
-            className={`${DASHBOARD_FIELD_SURFACE_CLASS} pl-3 pr-9`}
+          <SelectField
+            label='Project'
             leadingIcon={
               <Folder
                 aria-hidden='true'
                 size={16}
                 strokeWidth={1.5}
-                className='mr-1 text-[var(--dashboard-text-tertiary)]'
+                className='text-app-label-muted'
               />
             }
-            chevronSize={16}
             options={[
               { value: DRAFTS, label: 'Drafts' },
               ...(choices.length > 0 ? [{ type: 'separator' as const }] : []),
@@ -171,7 +157,6 @@ export function TeamFileDialog({
             disabled={busy}
             onClick={close}
             className={SURFACE_BUTTON_CLASS}
-            style={SURFACE_BUTTON_STYLE}
           >
             Cancel
           </button>

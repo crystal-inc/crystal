@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from 'react';
+import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 
 /**
- * One block of a settings page, in the design's shape: a heading in `type.heading`
- * (`color.text.tertiary`), an optional line under it, then the card of rows it names.
+ * One block of a settings page: a heading, an optional line under it, then the card of rows it names.
  */
 export function SettingsSection({
   title,
@@ -19,7 +19,7 @@ export function SettingsSection({
       <div className='flex flex-col gap-1 px-0.5'>
         <h2
           id={headingId}
-          className='text-[16px] font-semibold leading-6 tracking-[-0.01em] text-[var(--dashboard-text-tertiary)]'
+          className='text-[16px] font-semibold leading-6 text-[var(--dashboard-text-secondary)]'
         >
           {title}
         </h2>
@@ -59,15 +59,12 @@ export function SettingsSubsection({
   );
 }
 
-/** The card a section's rows sit on: `color.bg.surface`, `radius.card`, the ring + drop shadow. */
+/** The card a section's rows sit on, with the edge and corners of every card. */
 export function SettingsGroup({ children }: { children: ReactNode }) {
   return (
     <div
-      className='flex flex-col rounded-[18px] px-5 py-1'
-      style={{
-        background: 'var(--dashboard-surface)',
-        boxShadow: 'var(--dashboard-shadow)',
-      }}
+      className='flex flex-col bg-[var(--dashboard-surface)] px-5 py-1 [box-shadow:var(--app-card-shadow)]'
+      style={{ borderRadius: WORK_SURFACE_CORNER_RADIUS }}
     >
       {children}
     </div>

@@ -12,7 +12,6 @@ import type { ResolveAttachmentPreview } from './AiAttachmentTrigger';
 import { AiPromptTextarea } from './composer/AiPromptTextarea';
 import { bindComposerFocus } from './composer/bindComposerFocus';
 import './AiChatInput.css';
-import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { PickedFile } from '@/platform';
 import {
   acceptsAgentDraftEdit,
@@ -23,16 +22,20 @@ import {
   type AiPromptEditorHandle,
 } from './composer/AiPromptEditor';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { ChevronRight, PlaySolid, Plus } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiAttachmentChip } from './AiAttachmentChip';
-import { AiAttachmentPreview } from './AiAttachmentPreview';
 import { caretLineEdges } from './composer/caretLineEdges';
 import { TOOLBAR_SURFACE_RADIUS } from '../toolbar/metrics';
 import {
-  WORK_SURFACE_CARD_STYLE,
-  WORK_SURFACE_TRAY_STYLE,
+  PROMPT_CARD_CLASS,
+  PROMPT_TRAY_CLASS,
+} from '@/shared/styles/promptSurface';
+import {
+  WORK_SURFACE_CARD_CLASS,
+  WORK_SURFACE_TRAY_CLASS,
 } from '@/shared/app-shell/workSurfaceCard';
 
 const EMPTY_ATTACHMENTS: readonly AiAttachmentRef[] = [];
@@ -42,11 +45,9 @@ const ACTION_LABELS = {
   stop: 'Stop generation',
   resume: 'Resume generation',
 };
-const PROMPT_GUIDANCE_CLASS = 'leading-6 text-foreground/64';
 
 /** Surface hosting the composer in the editor. */
-export type AiChatInputSurface =
-  'floating' | 'work-surface' | 'chat' | 'request-answer';
+export type AiChatInputSurface = 'work-surface' | 'chat' | 'request-answer';
 
 export interface AiChatInputProps {
   id: string;
@@ -74,7 +75,6 @@ export interface AiChatInputProps {
   resolveAttachmentPreview?: ResolveAttachmentPreview;
   editorRef?: Ref<AiPromptEditorHandle>;
   canvasReferenceState?: CanvasReferenceDraftState;
-  focusHint?: string;
   onDraftAttachmentsChange?(attachments: readonly AiAttachmentRef[]): void;
   onAttachFiles?(files: readonly PickedFile[]): readonly AiAttachmentRef[];
   onStop?(): void;
@@ -93,7 +93,7 @@ export interface AiChatInputProps {
   onFocus?: FocusEventHandler<HTMLDivElement>;
 }
 
-/** Multiline AI prompt surface shown above the toolbar while AI mode is on. */
+/** The multiline prompt an agent is written to in, on the surface that hosts it. */
 export function AiChatInput({
   id,
   value,
@@ -114,7 +114,6 @@ export function AiChatInput({
   resolveAttachmentPreview,
   editorRef,
   canvasReferenceState,
-  focusHint,
   onAttachFiles,
   onDraftAttachmentsChange,
   onStop,
@@ -125,7 +124,7 @@ export function AiChatInput({
   attachments = EMPTY_ATTACHMENTS,
   onAddAttachments,
   onRemoveAttachment,
-  surface = 'floating',
+  surface = 'work-surface',
   cardMinHeight,
   placeholder = 'What would you like to create?',
   inputLabel = 'Ask AI',
@@ -297,95 +296,35 @@ export function AiChatInput({
         ref={bindComposer}
         onFocus={onFocus}
         data-agent-request-composer=''
-        className='flex min-h-[30px] min-w-0 items-center rounded-md bg-[var(--panel-input-bg)] px-2 text-label font-medium leading-5 text-foreground has-focus-visible:outline-2 has-focus-visible:outline-foreground [&_.ai-prompt-editor]:w-full [&_.ai-prompt-editor]:py-[5px] [&_.ai-prompt-editor]:text-label [&_.ai-prompt-editor]:leading-5'
+        className={cn(
+          'flex min-h-[30px] min-w-0 items-center rounded-md px-2 text-label font-medium leading-5 text-foreground has-focus-visible:outline-2 has-focus-visible:outline-foreground [&_.ai-prompt-editor]:w-full [&_.ai-prompt-editor]:py-[5px] [&_.ai-prompt-editor]:text-label [&_.ai-prompt-editor]:leading-5',
+          FIELD_SURFACE_CLASS,
+        )}
       >
         {promptInput}
       </div>
     );
   const field = (
-    <div className='flex min-h-0 flex-1 flex-col gap-2'>
-      {surface === 'floating' && attachments.length > 0 ? (
-        <div
-          aria-label='Attached files'
-          className='flex h-[84px] shrink-0 gap-2 overflow-x-auto overflow-y-hidden'
-        >
-          {attachments.map((attachment) => (
-            <AiAttachmentPreview
-              key={attachment.id}
-              attachment={attachment}
-              removable={Boolean(onRemoveAttachment)}
-              onRemove={onRemoveAttachment}
-            />
-          ))}
-        </div>
+    <div className='flex min-h-0 flex-1 flex-col gap-2'>{promptInput}</div>
+  );
+  const attachControls = (
+    <div className='flex shrink-0 items-center gap-1'>
+      {onAddAttachments ? (
+        <Tooltip label='Add images or files'>
+          <button
+            type='button'
+            disabled={inputDisabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onAddAttachments}
+            className='flex h-6 shrink-0 cursor-pointer items-center rounded-[7px] px-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
+          >
+            Add images or files
+          </button>
+        </Tooltip>
       ) : null}
-      {surface === 'work-surface' && focusHint ? (
-        <div className='ai-chat-input-field'>
-          <div className='ai-chat-input-editor'>
-            {promptInput}
-            {!value && inputPlaceholder ? (
-              <span aria-hidden='true' className='ai-chat-input-placeholder'>
-                <OverflowFadeText
-                  className={`text-title ${PROMPT_GUIDANCE_CLASS} [--overflow-fade-width:16px]`}
-                >
-                  {inputPlaceholder}
-                </OverflowFadeText>
-              </span>
-            ) : null}
-          </div>
-          {!value ? (
-            <span
-              className={`ai-chat-focus-hint text-label ${PROMPT_GUIDANCE_CLASS}`}
-            >
-              {focusHint}
-            </span>
-          ) : null}
-        </div>
-      ) : (
-        promptInput
-      )}
+      {attachmentActions}
     </div>
   );
-  const attachControls =
-    surface !== 'floating' ? (
-      <div className='flex shrink-0 items-center gap-1'>
-        {onAddAttachments ? (
-          <Tooltip label='Add images or files'>
-            <button
-              type='button'
-              disabled={inputDisabled}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={onAddAttachments}
-              className='flex h-6 shrink-0 cursor-pointer items-center rounded-[7px] px-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
-            >
-              Add images or files
-            </button>
-          </Tooltip>
-        ) : null}
-        {attachmentActions}
-      </div>
-    ) : (
-      <div className='flex shrink-0 items-center gap-1'>
-        {onAddAttachments ? (
-          <Tooltip label='Add attachments'>
-            <button
-              type='button'
-              aria-label='Add attachments'
-              disabled={inputDisabled}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={onAddAttachments}
-              className='flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
-            >
-              <Plus aria-hidden='true' size={16} strokeWidth={1.7} />
-            </button>
-          </Tooltip>
-        ) : null}
-        {attachmentActions}
-      </div>
-    );
-  const disabledSend = inChat
-    ? 'disabled:bg-app-tile disabled:text-app-label-faint'
-    : 'disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35';
   const actionGroup = (
     <div
       role='group'
@@ -402,10 +341,11 @@ export function AiChatInput({
             primaryAction === 'send' ? () => submit() : onGenerationAction
           }
           className={cn(
-            'flex size-[30px] shrink-0 cursor-pointer items-center justify-center bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed',
-            inChat ? 'rounded-[6px]' : 'rounded-[12px]',
+            'flex size-[30px] shrink-0 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed',
+            inChat ? 'rounded-[8px]' : 'rounded-[6px]',
+            ACTIVE_SURFACE_CLASS,
             primaryAction === 'send'
-              ? [disabledSend, 'disabled:opacity-100']
+              ? 'disabled:[background:var(--app-field-bg)] disabled:text-app-label-faint disabled:opacity-100 disabled:[box-shadow:var(--app-control-shadow)]'
               : 'disabled:opacity-50',
           )}
         >
@@ -421,109 +361,87 @@ export function AiChatInput({
       </Tooltip>
     </div>
   );
-  const fieldHeight = attachments.length > 0 ? 'min-h-[192px]' : 'min-h-24';
-
-  if (surface !== 'floating') {
-    return (
-      <section
-        ref={bindComposer}
-        id={id}
-        aria-label='AI prompt'
-        className={cn(
-          'relative z-30 flex w-full flex-col',
-          inChat && 'ai-chat-input-chat rounded-[16px] bg-app-tile',
-        )}
-        style={inChat ? undefined : WORK_SURFACE_TRAY_STYLE}
-      >
-        <div
-          className={cn(
-            'flex flex-col',
-            inChat
-              ? 'rounded-[inherit] bg-app-surface px-4 pt-4 pb-3 [box-shadow:var(--app-split-pane-shadow)]'
-              : 'min-h-24 gap-2 p-3',
-            cardMinHeight !== undefined && 'justify-between',
-          )}
-          style={
-            inChat
-              ? undefined
-              : { ...WORK_SURFACE_CARD_STYLE, minHeight: cardMinHeight }
-          }
-        >
-          {field}
-          <div className='flex min-h-[30px] shrink-0 items-center justify-end gap-2'>
-            {actionGroup}
-          </div>
-        </div>
-        {attachments.length === 0 && onAddAttachments && !attachmentActions ? (
-          // The whole strip is the one action: its label at the start, a plus
-          // where the files will appear, one hover and one click.
-          <button
-            type='button'
-            disabled={inputDisabled}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onAddAttachments}
-            className='flex h-9 w-full min-w-0 cursor-pointer items-center justify-between rounded-b-[inherit] px-3.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
-          >
-            Add images or files
-            <Plus aria-hidden='true' size={16} strokeWidth={1.75} />
-          </button>
-        ) : (
-          <div
-            className={cn(
-              'flex min-w-0 gap-2 px-2',
-              attachments.length > 0
-                ? 'items-center py-1.5'
-                : 'h-9 items-center',
-            )}
-          >
-            <div className='flex shrink-0'>{attachControls}</div>
-            {attachments.length > 0 ? (
-              <ul
-                aria-label='Attached files'
-                // Room above and to the right for each tile's remove control.
-                className='ml-auto flex min-w-0 items-center gap-2 overflow-x-auto pt-1.5 pr-1.5 [scrollbar-width:none]'
-              >
-                {attachments.map((attachment, index) => (
-                  <AiAttachmentChip
-                    key={attachment.id}
-                    attachment={attachment}
-                    number={index + 1}
-                    resolvePreview={resolveAttachmentPreview}
-                    {...(onRemoveAttachment
-                      ? {
-                          onRemove: (id: string) => {
-                            if (
-                              !onAttachFiles ||
-                              !localEditorRef.current?.removeAttachment(id)
-                            )
-                              onRemoveAttachment(id);
-                          },
-                        }
-                      : {})}
-                  />
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        )}
-      </section>
-    );
-  }
 
   return (
-    <FloatingContainer
-      elementRef={bindComposer}
-      as='section'
+    <section
+      ref={bindComposer}
       id={id}
       aria-label='AI prompt'
-      radius={TOOLBAR_SURFACE_RADIUS}
-      className={`relative z-30 flex w-full flex-col gap-2 p-3 focus-within:ring-1 focus-within:ring-foreground/15 ${fieldHeight}`}
+      className={cn(
+        'relative z-30 flex w-full flex-col',
+        inChat
+          ? ['ai-chat-input-chat', PROMPT_TRAY_CLASS]
+          : ['ai-chat-input-work-surface', WORK_SURFACE_TRAY_CLASS],
+      )}
+      style={inChat ? { borderRadius: TOOLBAR_SURFACE_RADIUS } : undefined}
     >
-      {field}
-      <div className='flex min-h-[30px] shrink-0 items-center justify-between gap-2'>
-        {attachControls}
-        {actionGroup}
+      <div
+        className={cn(
+          'flex flex-col',
+          inChat
+            ? ['gap-1 rounded-[inherit] p-2', PROMPT_CARD_CLASS]
+            : ['min-h-24 gap-2 p-3', WORK_SURFACE_CARD_CLASS],
+          cardMinHeight !== undefined && 'justify-between',
+        )}
+        style={inChat ? undefined : { minHeight: cardMinHeight }}
+      >
+        {inChat ? <div className='flex px-1 pt-1'>{field}</div> : field}
+        <div className='flex min-h-[30px] shrink-0 items-center justify-end gap-2'>
+          {actionGroup}
+        </div>
       </div>
-    </FloatingContainer>
+      {attachments.length === 0 && onAddAttachments && !attachmentActions ? (
+        // The whole strip is the one action: its label at the start, a plus
+        // where the files will appear, one hover and one click.
+        <button
+          type='button'
+          disabled={inputDisabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onAddAttachments}
+          className='flex h-9 w-full min-w-0 cursor-pointer items-center justify-between rounded-b-[inherit] px-3 text-label font-normal whitespace-nowrap text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
+        >
+          Add images or files
+          <Plus aria-hidden='true' size={16} strokeWidth={1.75} />
+        </button>
+      ) : (
+        <div
+          className={cn(
+            'flex min-w-0 gap-2',
+            // The plus starts where the prompt's text does.
+            inChat ? 'px-1' : 'px-2',
+            attachments.length > 0 ? 'items-center py-1.5' : 'h-9 items-center',
+          )}
+        >
+          <div className='flex shrink-0'>{attachControls}</div>
+          {attachments.length > 0 ? (
+            <ul
+              aria-label='Attached files'
+              // Room above and to the right for each tile's remove control.
+              className='ml-auto flex min-w-0 items-center gap-2 overflow-x-auto pt-1.5 pr-1.5 [scrollbar-width:none]'
+            >
+              {attachments.map((attachment, index) => (
+                <AiAttachmentChip
+                  key={attachment.id}
+                  attachment={attachment}
+                  number={index + 1}
+                  resolvePreview={resolveAttachmentPreview}
+                  {...(onRemoveAttachment
+                    ? {
+                        onRemove: (id: string) => {
+                          if (
+                            !onAttachFiles ||
+                            !localEditorRef.current?.removeAttachment(id)
+                          )
+                            onRemoveAttachment(id);
+                        },
+                      }
+                    : {})}
+                />
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      )}
+    </section>
   );
 }

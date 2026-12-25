@@ -4,7 +4,7 @@ import { createTestNode } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
 
@@ -15,7 +15,7 @@ afterEach(() => {
 
 async function renderSize(ids: readonly string[]) {
   return renderWithDoc(
-    <PropertyPanelSelectionHarness ids={[...ids]} component={SizeInputs} />,
+    <PropertyPanelSelectionHarness ids={[...ids]} component={LayoutSection} />,
     {
       setup: (doc) => {
         const graph = doc.getPages()[0]!.sceneGraph;
@@ -61,7 +61,7 @@ const size = (rendered: Awaited<ReturnType<typeof renderSize>>, id: string) => {
   return { width: transform.width, height: transform.height };
 };
 
-describe('SizeInputs: aspect ratio lock', () => {
+describe('Layout section: aspect ratio lock', () => {
   it('keeps unlocked width independent and locks either edit axis in the same sidebar', async () => {
     const rendered = await renderSize(['wide']);
     const lock = screen.getByRole('button', { name: 'Lock aspect ratio' });

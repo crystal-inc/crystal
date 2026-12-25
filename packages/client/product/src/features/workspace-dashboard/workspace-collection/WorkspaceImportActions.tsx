@@ -3,7 +3,12 @@ import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportCrystalButton } from '@/features/crystal-file';
 import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
 import { ImportFigButton } from '@/features/figma-import';
-import { ImportFromWebButton } from '@/features/web-import';
+import {
+  ImportFromWebButton,
+  type WebImportTriggerProps,
+} from '@/features/web-import';
+import { Globe } from '@repo/ui-kit/icons';
+import { MenuRow } from '@repo/ui-kit/overlays';
 
 interface WorkspaceImportActionsProps {
   location: WorkspaceLocation;
@@ -15,7 +20,15 @@ interface WorkspaceImportActionsProps {
   web?: boolean;
 }
 
-/** Every file format a new workspace can be imported from, into one location. */
+function WebImportRow(props: WebImportTriggerProps) {
+  return (
+    <MenuRow {...props} icon={<Globe strokeWidth={1.5} />}>
+      Import from web
+    </MenuRow>
+  );
+}
+
+/** Every format a new workspace can be imported from, as rows of the import menu. */
 export function WorkspaceImportActions({
   location,
   origin,
@@ -39,9 +52,8 @@ export function WorkspaceImportActions({
           location={location}
           origin={origin}
           disabled={disabled}
-        >
-          Import from web
-        </ImportFromWebButton>
+          Trigger={WebImportRow}
+        />
       ) : null}
     </>
   );

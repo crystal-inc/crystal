@@ -174,7 +174,7 @@ function HostedProjectActions({
       className='flex shrink-0 flex-wrap items-center gap-2 px-6 pt-6'
     >
       {hasOptions ? (
-        <ContextMenu appearance='toolbar'>
+        <ContextMenu>
           <ContextMenu.ButtonTrigger
             label='Project options'
             disabled={disabled || trash.isPending}
