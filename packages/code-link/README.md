@@ -18,7 +18,7 @@ components, tokens and bindings, and compares changes in either direction.
 sources (path → text) ── probe ──▶ ProvenanceMap ── derive ──▶ Derivation
         ▲                   │                                 ├─ emitCrystal → .crystal text
         │              Execution (host)                       └─ buildContract → Contract
-   applyEdits ◀── planDesignToCode ◀── check(contract, designState, frame, sources)
+   applyEdits ◀── verifyPlan ◀── planDesignToCode ◀── check(contract, designState, frame, sources)
 ```
 
 - **Frame** (`frame.ts`): what a program shows, captured at a system boundary
@@ -43,17 +43,25 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 - **Derive** (`derive.ts`): turns the evidence into design structure:
   - a binding is a literal that equals a property, or the only number that
     moves it when the property is a multiple of that number (`rem`). A computed
-    property (a width made of text and paddings) stays unbound;
+    property (a width made of text and paddings), a share of something (`50%`,
+    `vh`) and one of several numbers of a corner radius stay unbound;
   - a reference lists what else its literal decides that no binding says
     (`alsoDecides`);
   - a token is a NAMED constant;
   - a component is a set of siblings driven by the same literals, and its props
-    are the literals that differ per instance, named after their field;
+    are the texts that differ per instance, named after their field. Siblings
+    that differ in anything else are no component: it would state one value for
+    all of them;
   - auto layout is confirmed by a gap or padding literal.
+- **Layout and radius** (`layout.ts`, `radius.ts`): the one way gap, padding and
+  corners are read, when a design is derived and in every comparison after it.
+  A radius is a number, or `"tl tr br bl"` when the corners differ.
 - **Contract** (`contract.ts`): the last state design and code agreed on, with
-  every binding, the text of the bound files as they were agreed on (`sources`)
-  and the live-channel tier it was mapped at (`channelTier`). It
-  is stored next to the code as `.crystal/contract.json`. `retargetContract`
+  every binding, the lines of the bound files as they were agreed on (`lines`),
+  what moves on the page by itself (`unstable`) and the live-channel tier it was
+  mapped at (`channelTier`). It is stored next to the code as
+  `.crystal/contract.json` and may be committed: `lines` holds hashes, so none of
+  the user's source is in it. `retargetContract`
   holds the same contract over a copy of its design with other layer ids (a
   variant of a page); a layer that exists only inside an instance moves with
   its instance and master.
@@ -61,16 +69,31 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   spelling every later write of the file produces, so a sync changes only what
   moved.
 - **Check** (`check.ts`): three-way verdicts per attribute and token:
-  `code-ahead`, `design-ahead`, `agreed` or `conflict`. Each comes with the
-  literal that decides it, relocated in today's sources.
-- **Anchor** (`anchor.ts`): finds a literal again by matching the agreed text to
-  today's, line by line. It answers the literal itself or nothing: a line that
-  its surroundings do not tell from a twin is lost, and a lost reference is
-  never written to.
+  `code-ahead`, `design-ahead`, `agreed` or `conflict` (`differs` for the ones
+  somebody has to act on). Each comes with the literal that decides it, relocated
+  in today's sources. A gap or padding no constant decides is what the content
+  leaves free: it is reported only when the design moved it.
+- **Anchor** (`anchor.ts`): finds a literal again by matching the agreed lines to
+  today's as a tree: a block by the names in it, a line by its block and by the
+  lines beside it, a value by the name it is written under. It answers the
+  literal itself or nothing: where a twin fits as well, there is no answer and
+  nothing is written. A reference that is not found stays as it was last seen, so
+  it is found when its text comes back.
 - **Sync** (`sync.ts`): carries design moves into the code. The design diff
   decides the reach of a change: when every attribute a constant decides
   moved, the constant changes; otherwise the change becomes an agent task
   with the reason. An attribute the check does not compare counts as not moved.
+  A constant is changed only while its record says what the layers bound to it
+  show: in a list whose entries moved, a layer shows another entry than it did.
+- **Verify** (`verify.ts`): the last step before a write. The plan was worked out
+  from a program that ran earlier, so it is tried on a private copy first.
+  `verifyPlan` accepts an edit when the layers it is for (`intends`) show the
+  design's value and nothing else on the page moved. The accepted edits have run
+  together; each refused one becomes an agent task that says what else moved.
+  When a look is not clean it looks at the same programs again: what differs
+  between two looks at ONE program moves by itself (time, random, data) and
+  counts for nothing. A host writes only what this returns, and nothing when it
+  rejects (`CaptureBusyError`, `CaptureCancelledError`).
 - **Spelling** (`spell.ts`): the source text that makes a literal hold a value,
   escaped for its place and read back through the grammar. A value the place
   cannot surely hold (a token reference, a colour in another space, a line break
@@ -78,7 +101,8 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 - **Channel** (`channel.ts`): rewrites literals once into lookups with their
   value as fallback (a JS table, CSS `var()`), so a running program takes new
   values with no rebuild. `channelSafe` marks literals (CSS declaration
-  values) that can go on the channel without a prior probe.
+  values) that can go on the channel without a prior probe; what Sass computes
+  with while it compiles is not one of them.
 - **Design** (`design.ts`, `designTree.ts`): what a `.crystal` text claims,
   read with Crystal's parser, with instances resolved. A token is followed to
   the constant value it ends at (`designTokens.ts`); an expression or a modifier
@@ -86,13 +110,15 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 - **Web boundary** (`web.ts`): code a host runs in a page. `pageScript`
   freezes the clock (`Date`, `performance.now`, frame timestamps) and hands
   the program its overrides. `captureFrameInPage` pins animations and reads
-  boxes and computed paint once the document holds still.
+  boxes and computed paint once the document holds still. Corners are in pixels
+  as they are drawn: shares of the box resolved, overlapping ones shrunk.
 - **Link** (`link.ts`): maps a project through the channel behind a
   `LinkHost`, which runs private copies of the project and captures them.
   It measures a reference copy and its noise floor, then puts literals on the
   channel at the widest `CHANNEL_TIERS` tier (`code` → `values` → `styles`)
   whose instrumented copy, with no override, shows exactly the reference. A
-  tier that changes the program is narrowed, never trusted. Literals left
+  tier that changes the program, or fails while it is looked at, is narrowed,
+  never trusted. Literals left
   off the channel, or never measured, are reported as `unmapped`. A host's
   `capture` rejects with `CaptureBusyError` when it gave up waiting for a free
   capture (no verdict on any literal, no narrower tier) and with
@@ -139,6 +165,7 @@ Tests drive a small in-memory program (`__tests__/_program.ts`) whose
 renderer reads its sources by value through a theme object, records and a
 style, so the probe has to find the mapping exactly as on real code.
 `__tests__/_viteProject.ts` is a React and TypeScript project that is really
-compiled and run through the channel. The properties in `__tests__/invariants`
-hold every write to one rule: the file still parses and only the intended
-literal changed.
+compiled and run through the channel, and `__tests__/_records.ts` a page of
+records on it. The properties in `__tests__/invariants` hold every write to one
+rule: the file still parses and only the intended literal changed, or nothing
+did, whatever ordinary edits the code went through since it was agreed.
