@@ -147,7 +147,16 @@ it('follow calls no layer deleted for a size inside a card', async () => {
   );
   await replaceIn(code, 'button: 200', 'button: 180');
   const { lines } = await followProject(dir, pricingHost(dir));
-  expect(lines.join('\n')).not.toContain('deleted');
+  expect(lines).toEqual([
+    ".crystal/design.crystal now shows the code's changes",
+    expect.stringContaining(
+      '2 changes of the code are values the design does not set',
+    ),
+  ]);
+  // the design still says 200, so nothing passes for agreement
+  const { exitCode, lines: left } = await checkProject(dir, pricingHost(dir));
+  expect(exitCode).toBe(1);
+  expect(left.join('\n')).toContain('CODE AHEAD — the design follows (2)');
 });
 
 describe('a change of the design that nothing compares', () => {

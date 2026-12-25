@@ -43,8 +43,9 @@ error. A layer added only in the code is found when the project is linked again.
 agent (it lists those changes).
 
 A change of the design that nothing compares (a hidden, deleted or added layer, a
-border, a shadow) is listed by both as not carried to the code. It never changes the exit
-code: no line of code settles it, so CI would not pass again.
+border, a shadow, a layer styled inside one instance) is listed by both as not
+carried to the code. It never changes the exit code: no line of code settles it,
+so CI would not pass again.
 
 A contract this version cannot read (made by another version, or damaged) is
 refused before the project runs (exit `2`); `connect` makes a new one from the

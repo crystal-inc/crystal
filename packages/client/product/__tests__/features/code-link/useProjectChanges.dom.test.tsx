@@ -765,7 +765,15 @@ describe('a change of the code for a card the canvas no longer has', () => {
       code().replace('button: 200', 'button: 180'),
     );
     await act(() => hook.current.followCode());
-    expect(told()).not.toContain('deleted');
+    expect(told()).toMatch(
+      /^2 changes of the code are values the canvas does not set/,
+    );
+    const { violations } = hook.current.changes!.report;
+    const ahead = violations.filter((v) => v.verdict === 'code-ahead');
+    expect(ahead.map((v) => [v.attr, v.code])).toEqual([
+      ['w', 180],
+      ['w', 180],
+    ]);
   });
 
   it('makes Keep code on it out of date when the card went after it was listed', async () => {
