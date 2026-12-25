@@ -26,7 +26,7 @@
 //!
 //! This module does not compute ink; it reports `CachedText::paint_ink`. The
 //! measurement lives with the layout because its primitives
-//! (`Paragraph::extended_visit` for glyphs, `get_rects_for_range` for the
+//! (`Paragraph::visit` for glyphs, `get_rects_for_range` for the
 //! decoration bands) are pre-pass primitives, and because the tile index, the
 //! per-tile cull and the export framing need the same number without being able
 //! to lay anything out. One measurement, four consumers; see `ink.rs` for what

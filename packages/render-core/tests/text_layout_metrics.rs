@@ -151,7 +151,7 @@ fn auto_width_alignment_keeps_ink_in_the_content_box() {
                 "{mode:?}/{align:?}: auto-width alignment escaped the content box: {ink:?}"
             );
             for paragraph in cached.stroke_paragraphs.as_mut().unwrap() {
-                paragraph.extended_visit(|_, info| {
+                paragraph.visit(|_, info| {
                     if let Some(info) = info {
                         assert!(
                             info.origin().x.abs() < 1000.0,

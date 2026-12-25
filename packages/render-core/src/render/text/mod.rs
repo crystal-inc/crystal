@@ -456,7 +456,7 @@ pub struct CachedText {
     /// the vertical-align shift). `None` when nothing with area is painted
     /// (empty or whitespace-only text).
     ///
-    /// Computed ONCE here, at layout time, because `extended_visit` and
+    /// Computed ONCE here, at layout time, because paragraph glyph visits and
     /// `get_rects_for_range` are pre-pass primitives: the paint walk, the tile
     /// indexer and the export framing all read it and none of them may lay out.
     /// Free to be negative and to exceed the box: legal overhang belongs outside
