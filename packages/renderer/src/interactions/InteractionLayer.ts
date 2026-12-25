@@ -97,8 +97,15 @@ export type InteractionCancelReason =
   | 'window-blur'
   | 'page-hidden'
   | 'context-changed'
+  | 'taken-over'
   | 'reset'
   | 'destroy';
+
+interface ModeHolder {
+  readonly mode: InteractionMode;
+  /** Tells the holder to stop, when another takes the canvas over. */
+  readonly end?: () => void;
+}
 
 interface DeferredInputPress {
   readonly event: PointerEvent;
@@ -162,7 +169,8 @@ export abstract class BaseInputHandler implements InputHandler {
 
 // TODO: Add prototyping after the interaction and presentation runtime model are approved.
 export class InteractionLayer extends EngineLayer {
-  private mode: InteractionMode = 'select';
+  /** Who holds the canvas in a mode, the latest last; see {@link enterMode}. */
+  private readonly modeHolders: ModeHolder[] = [];
   private activeHandler: InputHandler | null = null;
   private deferredInputPress: DeferredInputPress | null = null;
   private activePointerId: number | null = null;
@@ -356,7 +364,7 @@ export class InteractionLayer extends EngineLayer {
     if (event.type === 'pointerdown') {
       devTrace('interaction.pointer-down', () => ({
         pointerId: event.pointerId,
-        mode: this.mode,
+        mode: this.getMode(),
         activeHandler: this.activeHandler?.name ?? null,
         activePointerId: this.activePointerId,
       }));
@@ -395,7 +403,7 @@ export class InteractionLayer extends EngineLayer {
             handler.name === 'navigation' ||
             handler.name === 'program-interaction' ||
             handler.name === 'play-interaction') &&
-          handler.isActiveInMode(this.mode) &&
+          handler.isActiveInMode(this.getMode()) &&
           handler.canHandle(event, canvas)
         ) {
           this.pointerStream += 1;
@@ -408,7 +416,7 @@ export class InteractionLayer extends EngineLayer {
             pointerId: event.pointerId,
             handler: handler.name,
             priority: handler.priority,
-            mode: this.mode,
+            mode: this.getMode(),
             pageId: this.activePageId,
             graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
           }));
@@ -417,7 +425,7 @@ export class InteractionLayer extends EngineLayer {
       }
       devTrace('interaction.no-handler', () => ({
         pointerId: event.pointerId,
-        mode: this.mode,
+        mode: this.getMode(),
       }));
       return { handled: false };
     } else if (event.type === 'pointermove') {
@@ -464,7 +472,7 @@ export class InteractionLayer extends EngineLayer {
         let handled = false;
         for (const plugin of this.plugins) {
           const handler = plugin as InputHandler;
-          if (handler.isActiveInMode(this.mode)) {
+          if (handler.isActiveInMode(this.getMode())) {
             handled = true;
             this.track(handler.onPointerMove(event, canvas));
           }
@@ -683,7 +691,9 @@ export class InteractionLayer extends EngineLayer {
     return (
       (this.plugins.find((plugin) => {
         const handler = plugin as InputHandler;
-        return handler.isActiveInMode(this.mode) && handler.isEscapeActive();
+        return (
+          handler.isActiveInMode(this.getMode()) && handler.isEscapeActive()
+        );
       }) as InputHandler | undefined) ?? null
     );
   }
@@ -765,11 +775,32 @@ export class InteractionLayer extends EngineLayer {
     this.activeGraph = null;
   }
 
-  setMode(mode: InteractionMode): void {
-    this.mode = mode;
+  /**
+   * Hold the canvas in `mode` until the returned function is called. The latest
+   * holder decides the mode, and one that lets go gives up only its own place:
+   * ending late never takes the canvas from whoever came after it.
+   */
+  enterMode(mode: InteractionMode, end?: () => void): () => void {
+    const holder: ModeHolder = { mode, end };
+    this.modeHolders.push(holder);
+    return () => {
+      const index = this.modeHolders.indexOf(holder);
+      if (index >= 0) this.modeHolders.splice(index, 1);
+    };
   }
+
+  /**
+   * {@link enterMode} for a mode under which nothing else may go on: the gesture
+   * in flight is cancelled and every other holder is told to end first.
+   */
+  takeOver(mode: InteractionMode): () => void {
+    this.cancelActive('taken-over');
+    for (const holder of [...this.modeHolders].reverse()) holder.end?.();
+    return this.enterMode(mode);
+  }
+
   getMode(): InteractionMode {
-    return this.mode;
+    return this.modeHolders.at(-1)?.mode ?? 'select';
   }
 
   destroy(): void {

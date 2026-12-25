@@ -23,16 +23,13 @@ export function createCanvasPlayPort(
   if (!handler) return undefined;
   return {
     start(session) {
-      const previousMode = interactions.getMode();
-      interactions.setMode('play');
+      // A drag still held, or a colour being picked, ends here: neither may
+      // write to the canvas once it is played.
+      const release = interactions.takeOver('play');
       const end = handler.activate(session);
-      let ended = false;
       return () => {
-        if (ended) return;
-        ended = true;
         end();
-        if (interactions.getMode() === 'play')
-          interactions.setMode(previousMode);
+        release();
       };
     },
   };

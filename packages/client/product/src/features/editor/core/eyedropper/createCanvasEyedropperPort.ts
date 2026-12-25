@@ -44,7 +44,6 @@ export function createCanvasEyedropperPort(
         return () => {};
       }
       handler.cancel();
-      const previousMode = interactions.getMode();
       const preview = document.createElement('div');
       preview.className =
         'pointer-events-none fixed z-[2000] flex flex-col items-center gap-1.5 text-label';
@@ -114,9 +113,11 @@ export function createCanvasEyedropperPort(
         canvas.removeEventListener('pointerenter', enter);
         canvas.removeEventListener('pointermove', movePreview);
         window.removeEventListener('keydown', keydown, true);
-        interactions.setMode(previousMode);
+        release();
       };
-      interactions.setMode('eyedropper');
+      const release = interactions.enterMode('eyedropper', () =>
+        handler.cancel(),
+      );
       handler.activate(
         (color, sample) => {
           finish();

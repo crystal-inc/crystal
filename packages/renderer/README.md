@@ -170,6 +170,12 @@ painted. A click is a press and a release over the same node. The session's
 sits beside the interaction layer, so programs keep reading the pointer while
 a canvas is played. It is admitted for view-only documents, like navigation.
 
+A temporary mode is HELD on `InteractionLayer`, never set and restored:
+`enterMode` returns the function that lets it go, the latest holder decides the
+mode, and one that ends late gives up only its own place. A play enters with
+`takeOver`, which first cancels the gesture in flight and ends every other
+holder, so a drag or a colour pick begun before it writes nothing under it.
+
 `CanvasStateProvider.isPresenting?()` is the matching chrome switch: while it
 answers true `ChromeProducer` draws no editor chrome at all — no selection,
 hover, container labels, guides, grids or collaborators — and container labels

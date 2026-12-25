@@ -632,6 +632,8 @@ export function createStateProvider(
       updateView(
         () =>
           isWorkspaceEditable(getDocument()) &&
+          // A text box whose drag a play cut short still asks for its editor.
+          !useToolStore.getState().presenting &&
           state.editing
             .getState()
             .enterEditing(
