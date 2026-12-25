@@ -129,8 +129,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   does not apply to then hangs from further out, unless it would cover what CSS
   paints above it. Otherwise the clip goes if it hides nothing else, or moves to a
   frame inside its box that holds the rest. A clip on one axis (`overflow-x: clip`)
-  gets the same frame, as long as the content on the open axis. If neither keeps the
-  paint order, the clip stays. A picked element keeps the clip of its own box.
+  gets the same frame, as long as the content on the open axis. If none of these keeps
+  the paint order of the whole page, or there are too many boxes to compare, the clip
+  stays; a box that paints nothing itself then clips nothing, as it could hide all it
+  holds. A picked element keeps the clip of its own box.
 - Generated `::before`/`::after` styles are read before materializing any spans
   or suppressing the source pseudos. Changing the DOM between those reads can
   change selectors such as `:has(span)` and forces repeated style flushes.

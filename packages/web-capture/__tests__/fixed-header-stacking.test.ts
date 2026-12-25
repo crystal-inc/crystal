@@ -399,6 +399,12 @@ const SPARED_LAYOUTS: Record<string, string> = {
       ${box('header', '#f00', 'position:absolute;left:0;top:0;width:100%;height:60px')}
       ${box('hero', '#0f0', 'position:relative;height:300px')}
     </div>`,
+  'a backdrop that starts above its clip, under an earlier nav': `
+    <header>${box('nav', '#0f0', 'position:relative;z-index:10;height:40px')}</header>
+    <main style="overflow:hidden;min-height:536px">
+      ${box('sky', '#00f', 'position:absolute;left:0;top:0;width:800px;height:400px')}
+      ${box('content', '#ff0', 'position:relative;z-index:10;height:40px')}
+    </main>`,
   'a fixed button outside a section that hides a larger shape': `
     ${box('before', '#ddd', 'height:100px')}
     <section style="position:relative;z-index:1;overflow:hidden;height:200px">
