@@ -84,6 +84,43 @@ export async function captureFrameInPage(
   };
   const read = (): FrameNode[] => {
     const out: FrameNode[] = [];
+    // the four corners as they are drawn: a share resolved against the box, all
+    // of them shrunk together where two would overlap
+    const radiusOf = (cs: CSSStyleDeclaration, box: DOMRect) => {
+      const written = [
+        cs.borderTopLeftRadius,
+        cs.borderTopRightRadius,
+        cs.borderBottomRightRadius,
+        cs.borderBottomLeftRadius,
+      ];
+      if (written.some((v) => v.includes('('))) return written.join(' ');
+      const px = (v: string, side: number) =>
+        v.endsWith('%') ? (parseFloat(v) / 100) * side : parseFloat(v) || 0;
+      const corners = written.map((v) => {
+        const [x = '0', y = x] = v.split(' ');
+        return [px(x, box.width), px(y, box.height)] as const;
+      });
+      const fit = Math.min(
+        1,
+        ...corners.map(([x, y], i) => {
+          // the corner beside it: along the width for one, the height for the next
+          const next = corners[(i + 1) % 4]!;
+          const [side, both] =
+            i % 2 === 0 ? [box.width, x + next[0]] : [box.height, y + next[1]];
+          return both > side ? side / both : 1;
+        }),
+      );
+      const all = corners.map(([x, y]) => [x * fit, y * fit] as const);
+      const [first] = all[0]!;
+      if (all.every((c) => c.every((v) => Math.abs(v - first) < 0.01)))
+        return first;
+      const short = (v: number) => String(Math.round(v * 100) / 100);
+      return all
+        .map(([x, y]) =>
+          Math.abs(x - y) < 0.01 ? short(x) : `${short(x)}/${short(y)}`,
+        )
+        .join(' ');
+    };
     const transparent = (c: string) =>
       c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
     const walk = (el: Element, parentKey: string | null, key: string) => {
@@ -92,9 +129,8 @@ export async function captureFrameInPage(
       const r = el.getBoundingClientRect();
       const paint: Record<string, string | number> = {};
       if (!transparent(cs.backgroundColor)) paint.fill = cs.backgroundColor;
-      const radius = parseFloat(cs.borderTopLeftRadius);
-      if (radius > 0)
-        paint.radius = Math.min(radius, Math.min(r.width, r.height) / 2);
+      const radius = radiusOf(cs, r);
+      if (radius) paint.radius = radius;
       const bw = parseFloat(cs.borderTopWidth);
       if (bw > 0 && cs.borderTopStyle !== 'none') {
         paint.strokeWidth = bw;
