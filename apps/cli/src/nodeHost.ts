@@ -77,15 +77,17 @@ async function waitForServer(
   output: () => string,
   closing: AbortSignal,
 ): Promise<void> {
-  const deadline = Date.now() + START_TIMEOUT_MS;
-  while (Date.now() < deadline) {
+  const deadline = AbortSignal.timeout(START_TIMEOUT_MS);
+  // a server may take a request and hold it while it compiles its first page
+  const waiting = AbortSignal.any([closing, deadline]);
+  while (!deadline.aborted) {
     closing.throwIfAborted();
     if (child.exitCode !== null)
       throw new Error(
         `The project's run command exited (${child.exitCode}):\n${output().slice(-2000)}`,
       );
     try {
-      if ((await fetch(url)).status < 500) return;
+      if ((await fetch(url, { signal: waiting })).status < 500) return;
     } catch {
       // not listening yet
     }
