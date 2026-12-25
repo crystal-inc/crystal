@@ -1093,10 +1093,10 @@ connect a design to a running project.
 - **Variants and Make live**: a duplicate of the linked page is a variant
   (most of its layers pair with the linked page's, `application/variantIds`). A
   pair writes one layer's values into the other's constants, so layers pair by
-  name and type; several of one name by their order only while there are as many
-  of them, otherwise by what they say; a renamed one by its place only while
-  nothing was added or removed beside it. A layer without a pair is reported as
-  not carried and never written. **Make this page live** writes the variant's
+  name and type; several of one name by what they say, and the ones left over by
+  their order only while as many are left on both sides; a renamed one by its
+  place only while nothing was added or removed beside it. A layer without a pair
+  is never written and is listed as not matched, not as deleted. **Make this page live** writes the variant's
   changes into the constants that decide them, then the linked page follows the
   code as one undo step — the file keeps both pages, the contract stays on the
   linked page, and design, variant and code agree. Changes no constant expresses

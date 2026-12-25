@@ -55,6 +55,27 @@ export interface MakeLiveOutcome extends Omit<WrittenPlan, 'after'> {
   readonly notCarried: readonly NotCarried[];
 }
 
+/**
+ * What a variant changed that nothing compares. A layer still named by its id on
+ * the linked page has no pair on the variant: it may be gone, or be there and
+ * only not be recognized.
+ */
+function notCarriedOf(
+  doc: WorkspaceDoc,
+  contract: Contract,
+  changed: readonly NotCarried[],
+): NotCarried[] {
+  const linked = doc.getPage(contract.link?.pageId ?? '')?.sceneGraph;
+  return changed.map((change) =>
+    change.node && linked?.getNode(change.node)
+      ? {
+          ...change,
+          what: 'it could not be matched to a layer of the linked page',
+        }
+      : change,
+  );
+}
+
 export async function makeLive(
   doc: WorkspaceDoc,
   link: ProjectLink,
@@ -73,7 +94,6 @@ export async function makeLive(
   // the variant → the code, or nothing at all while both changed the same value
   const compared = await whileThere(compareProject(doc, link, onVariant));
   const plan = planDesignToCode(onVariant, compared.report, compared.sources);
-  const { notCarried } = compared.report;
   if (plan.conflicts.length)
     return {
       plan,
@@ -81,7 +101,7 @@ export async function makeLive(
       contract,
       changes: null,
       stale: [],
-      notCarried,
+      notCarried: notCarriedOf(doc, contract, compared.report.notCarried),
     };
   const { after, ...written } = await whileThere(
     writePlan(doc, link, onVariant, compared, plan, contract),
@@ -90,5 +110,9 @@ export async function makeLive(
   // about that page. Stopped before that, the project keeps the contract it had
   // and the code reads as ahead of the page, which following the code settles.
   const followed = await followCode(doc, link, contract);
-  return { ...followed, ...written, notCarried: after.report.notCarried };
+  return {
+    ...followed,
+    ...written,
+    notCarried: notCarriedOf(doc, contract, after.report.notCarried),
+  };
 }

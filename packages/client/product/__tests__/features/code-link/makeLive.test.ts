@@ -8,6 +8,7 @@ import {
   withNode,
   withoutNode,
   type CrystalDocument,
+  type CrystalNode,
 } from '@repo/crystal-format';
 import type { SceneGraph } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -184,7 +185,6 @@ describe('which layer of a variant is which of the page', () => {
       ],
       { 2: 'b', 3: 'c' },
     ],
-    // as many as before: each place shows what the variant has there
     [
       'two are swapped',
       [
@@ -192,13 +192,23 @@ describe('which layer of a variant is which of the page', () => {
         ['a', 'Card', 'Basic'],
         ['c', 'Card', 'Team'],
       ],
-      { 1: 'b', 2: 'a', 3: 'c' },
+      { 1: 'a', 2: 'b', 3: 'c' },
     ],
+    [
+      'two are swapped and the third says something new',
+      [
+        ['b', 'Card', 'Pro'],
+        ['a', 'Card', 'Basic'],
+        ['c', 'Card', 'Company'],
+      ],
+      { 1: 'a', 2: 'b', 3: 'c' },
+    ],
+    // nothing else is left to go by than their order
     [
       'all say something new',
       [
-        ['a', 'Card', 'Pro'],
-        ['b', 'Card', 'Team'],
+        ['a', 'Card', 'Free'],
+        ['b', 'Card', 'Plus'],
         ['c', 'Card', 'Company'],
       ],
       { 1: 'a', 2: 'b', 3: 'c' },
@@ -306,55 +316,71 @@ describe('variants and Make live', () => {
     },
   );
 
-  it('writes nothing of a card into the place of another one that was deleted', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: `code-link-${crypto.randomUUID()}`,
-    });
-    const project = fakeProject();
-    const opened = await analyzeLiveProject({
-      doc,
-      projectId: 'p1',
-      name: 'Pricing',
-      link: project,
-    });
-    const cardsOn = (design: CrystalDocument, pageId: string) =>
-      [...design.nodes.values()].filter(
-        (n) => n.pageId === pageId && n.attrs.props,
-      );
-    const change = async (
-      edit: (design: CrystalDocument) => CrystalDocument,
-    ) => {
-      const before = fromWorkspace(doc);
-      await applyPatch(doc, diff(before, edit(before)), {
-        label: 'Edit',
-        authority: { kind: 'user' },
+  it.each<
+    [
+      string,
+      (d: CrystalDocument, cards: CrystalNode[]) => CrystalDocument,
+      string[],
+    ]
+  >([
+    [
+      'that was deleted',
+      (d, [first]) => withoutNode(d, first!.id),
+      ['it could not be matched to a layer of the linked page'],
+    ],
+    [
+      'that it was swapped with',
+      (d, [first]) => withNode(d, first!),
+      ['its layers are in another order'],
+    ],
+  ])(
+    'writes nothing of a card into the place of another one %s',
+    async (_, edit, left) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `code-link-${crypto.randomUUID()}`,
       });
-    };
-    // both cards have one name, as copies of a card do
-    await change((design) =>
-      cardsOn(design, opened.pageId).reduce(
-        (d, n) => withNode(d, { ...n, attrs: { ...n.attrs, name: 'Card' } }),
-        design,
-      ),
-    );
-    const variantId = doc.duplicatePage(opened.pageId, 'Pricing, one plan');
-    await change((design) =>
-      withoutNode(design, cardsOn(design, variantId)[0]!.id),
-    );
-    const code = project.files.get('src/app.js');
+      const project = fakeProject();
+      const opened = await analyzeLiveProject({
+        doc,
+        projectId: 'p1',
+        name: 'Pricing',
+        link: project,
+      });
+      const cardsOn = (design: CrystalDocument, pageId: string) =>
+        [...design.nodes.values()].filter(
+          (n) => n.pageId === pageId && n.attrs.props,
+        );
+      const change = async (
+        edit: (design: CrystalDocument) => CrystalDocument,
+      ) => {
+        const before = fromWorkspace(doc);
+        await applyPatch(doc, diff(before, edit(before)), {
+          label: 'Edit',
+          authority: { kind: 'user' },
+        });
+      };
+      // both cards have one name, as copies of a card do
+      await change((design) =>
+        cardsOn(design, opened.pageId).reduce(
+          (d, n) => withNode(d, { ...n, attrs: { ...n.attrs, name: 'Card' } }),
+          design,
+        ),
+      );
+      const variantId = doc.duplicatePage(opened.pageId, 'Pricing, one plan');
+      await change((design) => edit(design, cardsOn(design, variantId)));
+      const code = project.files.get('src/app.js');
 
-    const outcome = await makeLive(
-      doc,
-      project,
-      (await readContract(project))!,
-      variantId,
-    );
-    expect(project.files.get('src/app.js')).toBe(code);
-    expect(outcome.plan).toEqual({ edits: [], agent: [], conflicts: [] });
-    expect(outcome.notCarried.map((n) => n.what)).toEqual([
-      'the layer was deleted',
-    ]);
-  });
+      const outcome = await makeLive(
+        doc,
+        project,
+        (await readContract(project))!,
+        variantId,
+      );
+      expect(project.files.get('src/app.js')).toBe(code);
+      expect(outcome.plan).toEqual({ edits: [], agent: [], conflicts: [] });
+      expect(outcome.notCarried.map((n) => n.what)).toEqual(left);
+    },
+  );
 
   it('writes nothing while the code changed the same value as the variant', async () => {
     const doc = await WorkspaceTesting.open({

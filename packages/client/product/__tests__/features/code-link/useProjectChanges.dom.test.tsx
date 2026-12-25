@@ -504,7 +504,10 @@ it('hands a refused token of a variant without the layers that show it to an age
     ['color.accent', '#5b3df5', '#e8590c'],
   ]);
   expect(hook.current.notCarried).toEqual([
-    expect.objectContaining({ name: 'button', what: 'the layer was deleted' }),
+    expect.objectContaining({
+      name: 'button',
+      what: 'it could not be matched to a layer of the linked page',
+    }),
   ]);
 });
 
@@ -571,10 +574,10 @@ describe('a change of the design that nothing compares', () => {
     expect(code()).toContain("[{ name: 'Starter' }, { name: 'Studio' }]");
     expect(told()).not.toContain('now shows this page');
     expect(told()).toMatch(
-      /The code got 1 value of this page, but does not show all of it\..*Not carried to the code: article 1 \(the layer was deleted\)\.$/,
+      /The code got 1 value of this page, but does not show all of it\..*Not carried to the code: article 1 \(it could not be matched to a layer of the linked page\)\.$/,
     );
     expect(hook.current.notCarried.map((n) => n.what)).toEqual([
-      'the layer was deleted',
+      'it could not be matched to a layer of the linked page',
     ]);
     // the next comparison is about the linked page again, which has the card
     await act(() => hook.current.check());

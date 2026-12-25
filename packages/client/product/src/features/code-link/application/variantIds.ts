@@ -49,8 +49,8 @@ function groupBy<K>(
  * the code of the one shows what the other became, so a layer nothing surely
  * tells apart has none:
  *
- * - layers of one name and type pair in their order while there are as many of
- *   them; after one was added or removed, only by what they say;
+ * - layers of one name and type pair by what they say, wherever they stand now;
+ *   the ones left over in their order, while as many are left on both sides;
  * - a renamed layer pairs by its place, unless one was added or removed beside it.
  */
 export function variantIds(
@@ -72,15 +72,21 @@ export function variantIds(
     const now = groupBy(b, kindIn(to));
     for (const [kind, as] of before) {
       const bs = now.get(kind) ?? [];
-      if (as.length === bs.length) {
+      // the one of its name is the one, whatever it says: no text has to be read
+      if (as.length === 1 && bs.length === 1) {
         pair(as, bs);
         continue;
       }
+      const free = new Set(bs);
       const saying = groupBy(bs, (id) => contentOf(to, id));
       for (const [said, alike] of groupBy(as, (id) => contentOf(from, id))) {
         const same = saying.get(said) ?? [];
-        if (alike.length === same.length) pair(alike, same);
+        if (alike.length !== same.length) continue;
+        pair(alike, same);
+        for (const id of same) free.delete(id);
       }
+      const left = as.filter((id) => !found.has(id));
+      if (left.length === free.size) pair(left, [...free]);
     }
     if (a.length === b.length)
       a.forEach((id, i) => {
