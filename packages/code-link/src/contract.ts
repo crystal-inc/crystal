@@ -2,13 +2,15 @@
 // attribute is tied to the literal that decides it. Stored in the project as
 // `.crystal/contract.json`, next to the code it describes.
 
-import type { AgreedSources } from './anchor';
+import type { AgreedLines } from './anchor';
 import {
+  layoutChildren,
   MOST_ALSO_DECIDES,
   type Binding,
   type Derivation,
   type DesignNode,
 } from './derive';
+import { LAYOUT_ATTRS, layoutValue } from './layout';
 
 export interface Contract {
   version: 1;
@@ -27,15 +29,18 @@ export interface Contract {
       component?: string;
       instance?: string;
       master?: string;
+      /** the frame keys of the boxes its gap and padding are measured between */
+      children?: string[];
     }
   >;
   /** design attribute → the literal that determines it */
   bindings: Binding[];
   /**
-   * The bound files as they were agreed on. A literal is found again by
-   * matching this text to today's; without it, by its own line alone.
+   * The lines of the bound files as they were agreed on, as hashes: a literal is
+   * found again by matching them to today's text. None of the text is here, so
+   * the file can be committed whatever the sources hold.
    */
-  sources?: AgreedSources;
+  lines: AgreedLines;
   tokens: Derivation['tokens'];
   components: Array<{
     id: string;
@@ -46,6 +51,8 @@ export interface Contract {
   }>;
   /** what the design asserts, checked against every capture */
   assertions: Record<string, Record<string, string | number>>;
+  /** observables (`frameKey|property`) that move on their own, run to run */
+  unstable: string[];
   unbound: Derivation['unbound'];
   /** where the design lives: the page of the file, and the code project it was read from */
   link?: { pageId: string; projectId: string };
@@ -82,6 +89,7 @@ export function buildContract(
     nodes[d.id] = {
       frameKey: d.frameKey,
       tag: d.tag,
+      ...(d.layout ? { children: layoutChildren(d) } : {}),
       ...(ctx
         ? {
             component: ctx.set,
@@ -98,6 +106,14 @@ export function buildContract(
     if (d.text !== undefined) a.text = d.text;
     if (d.textStyle?.size) a.fontSize = d.textStyle.size;
     if (d.textStyle?.weight) a.fontWeight = d.textStyle.weight;
+    for (const attr of d.layout ? LAYOUT_ATTRS : []) {
+      const value = layoutValue(d.layout!, attr);
+      // the space a text leaves free differs per instance, and only the
+      // component's layer states it
+      const stated = ctx?.master.layout;
+      if (!stated || Math.abs(layoutValue(stated, attr) - value) < 0.5)
+        a[attr] = value;
+    }
     assertions[d.id] = a;
     d.children.forEach((c, i) => {
       const master = ctx?.master.children[i];
@@ -111,7 +127,7 @@ export function buildContract(
     viewport,
     nodes,
     bindings: der.bindings,
-    sources: der.sources,
+    lines: der.lines,
     tokens: der.tokens,
     components: der.components.map((c) => ({
       id: c.setId,
@@ -121,6 +137,7 @@ export function buildContract(
       props: c.propDefs.map((p) => p.id),
     })),
     assertions,
+    unstable: der.unstable,
     unbound: der.unbound,
   };
 }

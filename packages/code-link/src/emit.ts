@@ -1,6 +1,8 @@
 // Derivation → a Crystal document (.crystal text) and the contract beside it.
 
 import { parse, print } from '@repo/crystal-format';
+import { bindKey, LAYOUT_ATTRS } from './layout';
+import { radiusAttr } from './radius';
 import type {
   Binding,
   Derivation,
@@ -62,8 +64,11 @@ export function emitCrystal(der: Derivation, opts: EmitOptions): string {
         bind['fill:fill:paint'] = { source: `{${fillTok.token}}` };
       } else parts.push(`fill=${q(d.attrs.fill)}`);
     } else if (d.tag === 'Frame') parts.push('fill={[]}');
-    if (typeof d.attrs.radius === 'number') {
-      parts.push(`radius={${num(d.attrs.radius)}}`);
+    if (d.attrs.radius !== undefined) {
+      const radius = radiusAttr(d.attrs.radius);
+      parts.push(
+        `radius={${typeof radius === 'number' ? num(radius) : JSON.stringify(radius)}}`,
+      );
       const r = bound.find((b) => b.attr === 'radius');
       if (r) bind['cornerRadius:all'] = { source: `{${r.token}}` };
     }
@@ -74,14 +79,9 @@ export function emitCrystal(der: Derivation, opts: EmitOptions): string {
         `gap={${num(d.layout.gap)}}`,
         `padding={[${[t, r, b, l].map(num).join(',')}]}`,
       );
-      const g = bound.find((x) => x.attr === 'gap');
-      if (g) bind['layout:gap'] = { source: `{${g.token}}` };
-      for (const [edge, key] of [
-        ['top', 'paddingTop'],
-        ['left', 'paddingLeft'],
-      ] as const) {
-        const p = bound.find((x) => x.attr === `padding.${edge}`);
-        if (p) bind[`layout:${key}`] = { source: `{${p.token}}` };
+      for (const attr of LAYOUT_ATTRS) {
+        const token = bound.find((x) => x.attr === attr)?.token;
+        if (token) bind[bindKey(attr)] = { source: `{${token}}` };
       }
     }
     if (Object.keys(bind).length) parts.push(`bind={${JSON.stringify(bind)}}`);

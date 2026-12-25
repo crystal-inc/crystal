@@ -11,7 +11,9 @@
 
 import { cssHex } from './color';
 import { withoutBindings, type Contract } from './contract';
-import type { Binding, Derivation } from './derive';
+import { same, shownIn } from './check';
+import { layoutChildren, type Binding, type Derivation } from './derive';
+import { isLayoutAttr } from './layout';
 import type { DesignLayer, DesignTree } from './designTree';
 import type { Frame, FrameNode } from './frame';
 
@@ -212,11 +214,43 @@ export function bindDesign(
 ): Contract {
   const m = matchDesign(tree, frame);
   const derivedNodes = new Map<string, { frameKey: string; tag: string }>();
+  const boxesIn = new Map<string, string[]>();
   const walk = (d: Derivation['root']) => {
     derivedNodes.set(d.id, { frameKey: d.frameKey, tag: d.tag });
+    if (d.layout) boxesIn.set(d.frameKey, layoutChildren(d));
     d.children.forEach(walk);
   };
   walk(derived.root);
+  const nodes: Contract['nodes'] = {};
+  const assertions: Contract['assertions'] = {};
+  for (const l of tree.layers) {
+    const n = m.byLayer.get(l.id);
+    if (!n) continue;
+    nodes[l.id] = {
+      frameKey: n.key,
+      tag: l.text !== undefined ? 'Text' : 'Frame',
+      ...(l.instance ? { instance: l.instance, master: l.master } : {}),
+      ...(boxesIn.has(n.key) ? { children: boxesIn.get(n.key)! } : {}),
+    };
+    const a: Record<string, string | number> = {};
+    if (l.text !== undefined) {
+      a.text = l.text;
+      if (l.fontSize) a.fontSize = l.fontSize;
+      if (l.fontWeight) a.fontWeight = l.fontWeight;
+    } else if (!l.instance || l.id === l.instance) {
+      a.w = l.w;
+      a.h = l.h;
+    }
+    if (l.fill) a.fill = l.fill;
+    if (l.radius !== undefined) a.radius = l.radius;
+    assertions[l.id] = a;
+  }
+  // a gap is agreed where the program has it too; elsewhere the boxes say it all
+  const shown = shownIn({ nodes }, frame);
+  for (const l of tree.layers)
+    for (const [attr, value] of Object.entries(l.layout))
+      if (assertions[l.id] && same(shown(l.id, attr), value))
+        assertions[l.id]![attr] = value;
   const layersByKey = new Map<string, DesignLayer[]>();
   for (const l of tree.layers) {
     const n = m.byLayer.get(l.id);
@@ -230,7 +264,9 @@ export function bindDesign(
     const layer =
       candidates.find((l) => (d?.tag === 'Text') === (l.text !== undefined)) ??
       (b.attr === 'text' ? undefined : candidates[0]);
-    if (layer)
+    const compared =
+      !isLayoutAttr(b.attr) || assertions[layer?.id ?? '']?.[b.attr];
+    if (layer && compared !== undefined)
       held.push({
         node: layer.id,
         attr: b.attr,
@@ -267,39 +303,17 @@ export function bindDesign(
       if (x.literal.id === b.literal.id && x.relation.kind === 'equals')
         x.token = path;
   }
-  const nodes: Contract['nodes'] = {};
-  const assertions: Contract['assertions'] = {};
-  for (const l of tree.layers) {
-    const n = m.byLayer.get(l.id);
-    if (!n) continue;
-    nodes[l.id] = {
-      frameKey: n.key,
-      tag: l.text !== undefined ? 'Text' : 'Frame',
-      ...(l.instance ? { instance: l.instance, master: l.master } : {}),
-    };
-    const a: Record<string, string | number> = {};
-    if (l.text !== undefined) {
-      a.text = l.text;
-      if (l.fontSize) a.fontSize = l.fontSize;
-      if (l.fontWeight) a.fontWeight = l.fontWeight;
-    } else if (!l.instance || l.id === l.instance) {
-      a.w = l.w;
-      a.h = l.h;
-    }
-    if (l.fill) a.fill = l.fill;
-    if (l.radius !== undefined) a.radius = l.radius;
-    assertions[l.id] = a;
-  }
   return {
     version: 1,
     boundary: frame.boundary,
     viewport,
     nodes,
     bindings,
-    sources: derived.sources,
+    lines: derived.lines,
     tokens,
     components: [],
     assertions,
+    unstable: derived.unstable,
     unbound: [],
     channelTier,
   };

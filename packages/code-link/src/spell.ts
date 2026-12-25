@@ -13,6 +13,7 @@ import {
   formatColor,
   formatNumber,
   formatNumberLike,
+  isBareZero,
   rewrite,
   type Literal,
 } from './literals';
@@ -72,9 +73,15 @@ export function explains(
   return String(text).trim() === String(shown).trim();
 }
 
-function spellNumber(l: Literal, value: number): string | null {
+function spellNumber(
+  l: Literal,
+  value: number,
+  site: Site | null,
+): string | null {
   // nothing the design binds is negative, and a sign can join one before it
   if (value < 0 || value > 1e9) return null;
+  if (isBareZero(l) && value !== 0 && isStyleText(l, site))
+    return `${formatNumber(value)}px`;
   const written = Number.isInteger(value)
     ? formatNumberLike(value, l.raw)
     : formatNumber(value);
@@ -87,6 +94,10 @@ function spellNumber(l: Literal, value: number): string | null {
   if (l.raw.includes('.')) return whole ? `${written}.0` : written;
   return whole || l.unit === 'f' ? written : null;
 }
+
+/** Whether a number is read as CSS: in a style sheet, or in a string (`padding: '0 8px'`). */
+const isStyleText = (l: Literal, site: Site | null) =>
+  l.region === 'css' || site?.form === 'string' || site?.form === 'template';
 
 const readsAsWeb = (l: Literal) => l.region !== 'js' || hasSites(l);
 
@@ -155,7 +166,7 @@ export function spell(
   if (hasSites(l) && !site) return null;
   const spelled =
     typeof value === 'number'
-      ? spellNumber(l, value)
+      ? spellNumber(l, value, site)
       : l.kind === 'color'
         ? value
         : spellText(l, value, site);

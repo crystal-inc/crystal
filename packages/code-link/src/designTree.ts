@@ -4,6 +4,8 @@
 
 import { parse } from '@repo/crystal-format';
 import { tokenValues, type TokenValue } from './designTokens';
+import { bindKey, LAYOUT_ATTRS, statedLayout, type LayoutAttr } from './layout';
+import { radiusOf } from './radius';
 
 export interface DesignLayer {
   /** design node id; a layer inside an instance is `${instance}/${masterLayer}` */
@@ -15,7 +17,10 @@ export interface DesignLayer {
   w: number;
   h: number;
   fill?: string;
-  radius?: number;
+  /** one number, or `"tl tr br bl"` */
+  radius?: number | string;
+  /** the gap and padding it states */
+  layout: Partial<Record<LayoutAttr, number>>;
   text?: string;
   fontSize?: number;
   fontWeight?: number;
@@ -100,7 +105,8 @@ export function designTree(source: string): DesignTree {
       if (!m?.[1]) continue;
       if (k.startsWith('fill:')) out.fill = m[1];
       else if (k.startsWith('cornerRadius')) out.radius = m[1];
-      else if (k === 'layout:gap') out.gap = m[1];
+      const attr = LAYOUT_ATTRS.find((x) => bindKey(x) === k);
+      if (attr) out[attr] = m[1];
     }
     return out;
   };
@@ -114,11 +120,7 @@ export function designTree(source: string): DesignTree {
     plainToken(tokenRefs(a).fill) ?? hexOf(a.fill);
   const resolvedRadius = (a: Record<string, unknown>) => {
     const bound = parseFloat(plainToken(tokenRefs(a).radius) ?? '');
-    return Number.isFinite(bound)
-      ? bound
-      : typeof a.radius === 'number'
-        ? a.radius
-        : undefined;
+    return Number.isFinite(bound) ? bound : radiusOf(a.radius);
   };
 
   const emit = (
@@ -155,6 +157,7 @@ export function designTree(source: string): DesignTree {
       h: Number(a.h) || 0,
       fill: resolvedFill(a),
       radius: resolvedRadius(a),
+      layout: statedLayout(a, tokens),
       parent,
       tokens: tokenRefs(a),
       ...(inst ? { instance: inst.instance, master: id } : {}),
@@ -179,6 +182,7 @@ export function designTree(source: string): DesignTree {
       }
       base.fill = resolvedFill(va);
       base.radius = resolvedRadius(va);
+      base.layout = statedLayout(va, tokens);
       base.tokens = tokenRefs(va);
       base.instance = outId;
       base.master = variant;

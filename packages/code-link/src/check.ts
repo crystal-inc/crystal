@@ -17,7 +17,9 @@ import { LiteralIndex } from './anchor';
 import type { Frame, FrameNode } from './frame';
 import type { Binding } from './derive';
 import { cssHex } from './color';
-import { colorHex } from './literals';
+import { constantAsToken } from './designTokens';
+import { isLayoutAttr, layoutValue, measureLayout } from './layout';
+import { radiusOf } from './radius';
 
 export type Verdict =
   'ok' | 'code-ahead' | 'design-ahead' | 'agreed' | 'conflict' | 'missing';
@@ -49,9 +51,14 @@ export interface TokenItem {
   where: string;
 }
 
+/** Whether design and code say different things now, in an attribute or a token. */
+export const differs = (x: Pick<Item | TokenItem, 'verdict'>): boolean =>
+  x.verdict !== 'ok' && x.verdict !== 'agreed';
+
 export interface Report {
   items: Item[];
   tokens: TokenItem[];
+  /** the items that `differs`; tokens are asked one by one */
   violations: Item[];
   frame: Frame;
 }
@@ -68,7 +75,7 @@ export function codeValue(
       return typeof v === 'string' ? (cssHex(v) ?? v) : undefined;
     }
     case 'radius':
-      return typeof n.paint.radius === 'number' ? n.paint.radius : undefined;
+      return radiusOf(n.paint.radius);
     case 'text':
       return n.text;
     case 'fontSize':
@@ -87,6 +94,44 @@ export function codeValue(
   return undefined;
 }
 
+/** What a frame shows for an attribute of a layer; undefined when it shows no such thing. */
+export function shownIn(
+  contract: Pick<Contract, 'nodes'>,
+  frame: Frame,
+): (node: string, attr: string) => string | number | undefined {
+  const byKey = new Map(frame.nodes.map((n) => [n.key, n]));
+  const layers = new Set(Object.values(contract.nodes).map((n) => n.frameKey));
+  const layoutOf = (info: Contract['nodes'][string]) => {
+    const parent = byKey.get(info.frameKey);
+    const known = info.children?.map((key) => byKey.get(key));
+    if (!parent || !known || known.some((n) => !n)) return null;
+    // what came between or after them since is part of the row or column too
+    const added = known.every((n) => n!.parent === info.frameKey);
+    const boxes = added
+      ? frame.nodes.filter(
+          (n) =>
+            n.parent === info.frameKey &&
+            (known.includes(n) || !layers.has(n.key)),
+        )
+      : known;
+    return measureLayout(
+      parent.box,
+      boxes.map((n) => n!.box),
+    );
+  };
+  const layouts = new Map<string, ReturnType<typeof layoutOf>>();
+  return (node, attr) => {
+    const info = contract.nodes[node];
+    if (!info) return undefined;
+    if (!isLayoutAttr(attr))
+      return codeValue(byKey.get(info.frameKey), info.tag, attr);
+    if (!layouts.has(node)) layouts.set(node, layoutOf(info));
+    const layout = layouts.get(node);
+    return layout ? layoutValue(layout, attr) : undefined;
+  };
+}
+
+/** Same colour, whatever its case; the same text; a size within half a pixel. */
 export function same(
   a: string | number | undefined,
   b: string | number | undefined,
@@ -94,7 +139,8 @@ export function same(
   if (a === undefined || b === undefined) return a === b;
   if (typeof a === 'number' && typeof b === 'number')
     return Math.abs(a - b) < 0.5;
-  return String(a).toLowerCase() === String(b).toLowerCase();
+  const [x, y] = [String(a), String(b)];
+  return x === y || (/^#/.test(x) && x.toLowerCase() === y.toLowerCase());
 }
 
 function verdict(base: unknown, design: unknown, code: unknown): Verdict {
@@ -121,8 +167,13 @@ export function check(
   frame: Frame,
   sources: ReadonlyMap<string, string>,
 ): Report {
-  const index = new LiteralIndex(sources, contract.sources);
-  const byKey = new Map(frame.nodes.map((n) => [n.key, n]));
+  const index = new LiteralIndex(sources, contract);
+  const shown = shownIn(contract, frame);
+  const boundTo = new Map<string, Binding[]>();
+  for (const b of contract.bindings) {
+    const at = `${b.node}|${b.attr}`;
+    boundTo.set(at, [...(boundTo.get(at) ?? []), b]);
+  }
   const items: Item[] = [];
   for (const [node, asserted] of Object.entries(contract.assertions)) {
     const info = contract.nodes[node];
@@ -130,12 +181,19 @@ export function check(
       // geometry of layers is the layout's business unless the design changed it
       const d = design.values.get(node)?.[attr];
       if (!info) continue;
-      const c = codeValue(byKey.get(info.frameKey), info.tag, attr);
+      const c = shown(node, attr);
       const v = verdict(base, d, c);
+      const bound = boundTo.get(`${node}|${attr}`) ?? [];
+      // a space no constant decides is whatever the content leaves free, and
+      // one that cannot be measured says nothing: only the design can move it
+      if (
+        isLayoutAttr(attr) &&
+        (bound.length === 0 || c === undefined) &&
+        (d === undefined || same(d, base))
+      )
+        continue;
       const literals = [];
-      for (const b of contract.bindings.filter(
-        (x) => x.node === node && x.attr === attr,
-      )) {
+      for (const b of bound) {
         const now = index.relocate(b.literal);
         literals.push({
           file: b.literal.file,
@@ -160,13 +218,7 @@ export function check(
   const tokens: TokenItem[] = [];
   for (const t of contract.tokens) {
     const now = index.relocate(t.literal);
-    const codeVal = now
-      ? t.type === 'color'
-        ? colorHex(now)
-        : t.type === 'fontWeight'
-          ? String(now.value)
-          : `${now.value}px`
-      : undefined;
+    const codeVal = now ? constantAsToken(now, t.type) : undefined;
     const d = design.tokens.get(t.path);
     tokens.push({
       verdict: verdict(t.value, d, codeVal),
@@ -177,10 +229,7 @@ export function check(
       where: `${t.literal.file}:${now?.line ?? t.literal.line}`,
     });
   }
-  const violations = items.filter(
-    (i) => i.verdict !== 'ok' && i.verdict !== 'agreed',
-  );
-  return { items, tokens, violations, frame };
+  return { items, tokens, violations: items.filter(differs), frame };
 }
 
 export function formatReport(r: Report): string {

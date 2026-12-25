@@ -1,47 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { LiteralIndex } from '../src/anchor';
 import { scanLiterals } from '../src/literals';
-import type { LiteralRef } from '../src/derive';
+import { agreedOn, refTo } from './_linked';
 
 const before = `// theme\nconst theme = { surface: '#ffffff', accent: '#5b3df5', radius: 14 };\n`;
 
-function refOf(raw: string): LiteralRef {
-  const l = scanLiterals('theme.ts', before).find((x) => x.raw === raw)!;
-  return {
-    ...l,
-    ordinal: new LiteralIndex(new Map([['theme.ts', before]])).ordinal(l),
-  };
+function followedIn(after: string, raw: string) {
+  return followed('theme.ts', before, after, raw);
 }
 
 describe('LiteralIndex.relocate', () => {
   it('finds a literal after a neighbour on its line changed value', () => {
     const after = before.replace('#5b3df5', '#e8590c');
-    expect(
-      new LiteralIndex(new Map([['theme.ts', after]])).relocate(refOf('14'))
-        ?.raw,
-    ).toBe('14');
-    expect(
-      new LiteralIndex(new Map([['theme.ts', after]])).relocate(
-        refOf('#ffffff'),
-      )?.raw,
-    ).toBe('#ffffff');
+    expect(followedIn(after, '14')?.raw).toBe('14');
+    expect(followedIn(after, '#ffffff')?.raw).toBe('#ffffff');
   });
 
   it('follows a literal whose own value changed, and lines inserted above it', () => {
     const after =
       `import x from './x';\n\n` + before.replace('radius: 14', 'radius: 18');
-    const found = new LiteralIndex(new Map([['theme.ts', after]])).relocate(
-      refOf('14'),
-    );
-    expect(found).toMatchObject({ raw: '18', line: 4 });
+    expect(followedIn(after, '14')).toMatchObject({ raw: '18', line: 4 });
   });
 
   it('answers null once the line is gone', () => {
-    expect(
-      new LiteralIndex(new Map([['theme.ts', '// nothing here\n']])).relocate(
-        refOf('14'),
-      ),
-    ).toBeNull();
+    expect(followedIn('// nothing here\n', '14')).toBeNull();
   });
 });
 
@@ -53,14 +35,23 @@ function followed(
   raw: string,
   nth = 0,
 ) {
-  const l = scanLiterals(file, source).filter((x) => x.raw === raw)[nth]!;
-  const ordinal = new LiteralIndex(new Map([[file, source]])).ordinal(l);
-  return (agreed: boolean) =>
-    new LiteralIndex(
-      new Map([[file, after]]),
-      agreed ? { [file]: source } : undefined,
-    ).relocate({ ...l, ordinal });
+  const sources = new Map([[file, source]]);
+  const index = new LiteralIndex(sources);
+  const refs = scanLiterals(file, source)
+    .filter((l) => l.kind !== 'symbol')
+    .map((l) => refTo(sources, l, index));
+  const ref = refs.filter((r) => r.raw === raw)[nth]!;
+  return new LiteralIndex(
+    new Map([[file, after]]),
+    agreedOn(sources, refs),
+  ).relocate(ref);
 }
+
+/** Records of one colour, a field on each line. */
+const blocks = (...names: string[]) =>
+  `const tags = [\n${names
+    .map((name) => `  {\n    label: '${name}',\n    color: '#e8e4ff',\n  },\n`)
+    .join('')}];\n`;
 
 describe('telling a line from its twins', () => {
   const plans = `const plans = [
@@ -122,7 +113,73 @@ describe('telling a line from its twins', () => {
       { raw: '#111111', line: 3 },
     ],
   ])('finds it when %s', (_, file, source, after, raw, found) => {
-    expect(followed(file, source, after, raw)(true)).toMatchObject(found);
+    expect(followed(file, source, after, raw)).toMatchObject(found);
+  });
+
+  const card = `export function Card({ name }: Props) {
+  return (
+    <div className="card" style={{ paddingTop: 16, borderRadius: 16 }}>
+      <h3 style={{ fontSize: 20 }}>{name}</h3>
+      <p style={{ fontSize: 28 }}>Choose plan</p>
+    </div>
+  );
+}
+`;
+  /** the sizes and the text of the component, in the order they are written */
+  const constants = (source: string) =>
+    scanLiterals('x.tsx', source).filter(
+      (l) => l.kind === 'number' || l.raw === 'Choose plan',
+    );
+  it.each([
+    ['its component gets a prop', card.replace('{ name }', '{ name, note }')],
+    ['its component is renamed', card.replace('Card(', 'PlanCard(')],
+    [
+      'the element around it gets a handler',
+      card.replace('"card"', '"card" onClick={open}'),
+    ],
+    ['a class of its line is renamed', card.replace('"card"', '"card-lg"')],
+    [
+      'a block is put around it',
+      card
+        .replace('    <div', '    <article>\n    <div')
+        .replace('    </div>\n', '    </div>\n    </article>\n')
+        .replace(/ {4}<div[\s\S]*<\/div>/, (m) => m.replace(/^/gm, '  ')),
+    ],
+  ])('finds every constant of a component when %s', (_, after) => {
+    const sources = new Map([['x.tsx', card]]);
+    const index = new LiteralIndex(sources);
+    const refs = constants(card).map((l) => refTo(sources, l, index));
+    const now = new LiteralIndex(
+      new Map([['x.tsx', after]]),
+      agreedOn(sources, refs),
+    );
+    expect(refs.map((r) => now.relocate(r)?.start)).toEqual(
+      constants(after).map((l) => l.start),
+    );
+  });
+
+  it.each([
+    [
+      'a layer is put around the rules',
+      `@layer base {\n${css.replace(/^(?=.)/gm, '  ')}}\n`,
+      '16',
+      6,
+    ],
+    [
+      'its rule gets a selector',
+      css.replace('.card {', '.card,\n.tile {'),
+      '16',
+      6,
+    ],
+    ['its rule is renamed', css.replace('.card', '.plan'), '16', 5],
+  ])('finds a declaration when %s', (_, after, raw, line) => {
+    expect(followed('a.css', css, after, raw)).toMatchObject({ raw, line });
+  });
+
+  it('finds every field when all the records get one more', () => {
+    const after = plans.replaceAll(' },', ', popular: true },');
+    for (const raw of ['Starter', '#111111', 'Studio', '#222222', 'Scale'])
+      expect(followed('plans.ts', plans, after, raw)?.raw).toBe(raw);
   });
 
   it.each([
@@ -142,6 +199,13 @@ describe('telling a line from its twins', () => {
         .replace('];', `  { name: 'Team', color: '#444444' },\n];`),
       '#222222',
     ],
+    [
+      'the first of its records, all of one colour, is gone and one was added last',
+      'plans.ts',
+      blocks('Free', 'Pro', 'Team'),
+      blocks('Pro', 'Team', 'Max'),
+      '#e8e4ff',
+    ],
     ['its rule is gone', 'a.css', css, css.replace(/\.btn[^}]*\}\n/, ''), '12'],
     [
       'one of two equal lines is gone',
@@ -151,18 +215,21 @@ describe('telling a line from its twins', () => {
       '4',
     ],
   ])('finds nothing when %s', (_, file, source, after, raw) => {
-    expect(followed(file, source, after, raw)(true)).toBeNull();
-    // without the agreed text it may be found where it reads the same, never elsewhere
-    const guess = followed(file, source, after, raw)(false);
-    expect(guess?.raw ?? raw).toBe(raw);
+    expect(followed(file, source, after, raw)).toBeNull();
   });
 
-  it('does not trust a reference that was not taken from the agreed text', () => {
-    const [l] = scanLiterals('plans.ts', plans);
-    const index = new LiteralIndex(new Map([['plans.ts', plans]]), {
-      'plans.ts': `\n${plans}`,
-    });
-    expect(index.relocate({ ...l!, ordinal: 0 })).toBeNull();
+  it('keeps nothing of the text it remembers', () => {
+    const secret = `const key = 'sk-live-1234';\n`;
+    const { lines } = agreedOn(new Map([['plans.ts', secret + plans]]), []);
+    expect(JSON.stringify(lines)).not.toMatch(/sk-live|Studio|222222/);
+  });
+
+  it('finds nothing without the lines it was seen among, unless the file is the same', () => {
+    const sources = new Map([['plans.ts', plans]]);
+    const ref = refTo(sources, scanLiterals('plans.ts', plans)[1]!);
+    expect(new LiteralIndex(sources).relocate(ref)?.raw).toBe('#111111');
+    const moved = new Map([['plans.ts', `\n${plans}`]]);
+    expect(new LiteralIndex(moved).relocate(ref)).toBeNull();
   });
 
   it('stays quick on a long list of records alike', () => {
@@ -176,7 +243,7 @@ describe('telling a line from its twins', () => {
       `const rows = [\n${rows(0)}\n];`,
       `import a from 'a';\nconst rows = [\n${rows(1)}\n];`,
       '700',
-    )(true);
+    );
     expect([null, '700']).toContain(at?.raw ?? null);
   });
 });

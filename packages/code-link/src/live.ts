@@ -11,7 +11,7 @@ import type { Contract } from './contract';
 import type { DesignState } from './design';
 import type { Instrumented } from './channel';
 import type { Relation } from './derive';
-import { formatNumber } from './literals';
+import { formatNumber, isBareZero } from './literals';
 import { literalValue } from './spell';
 
 export const LIVE_PARAM = 'crystal-live';
@@ -95,8 +95,10 @@ export function liveOverrides(
   ) => {
     const id = inst.channel.get(literal.id);
     const value = literalValue(literal, relation, now);
-    if (id && value !== null)
-      out.set(id, typeof value === 'number' ? formatNumber(value) : value);
+    if (!id || value === null) return;
+    const bare =
+      inst.meta.get(id)!.region === 'css' && isBareZero(literal) ? 'px' : '';
+    out.set(id, typeof value === 'number' ? formatNumber(value) + bare : value);
   };
   for (const t of contract.tokens) {
     const now = design.tokens.get(t.path);

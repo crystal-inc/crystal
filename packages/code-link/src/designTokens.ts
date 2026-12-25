@@ -2,6 +2,7 @@
 
 import type { CrystalDocument } from '@repo/crystal-format';
 import { cssHex } from './color';
+import { colorHex, type Literal } from './literals';
 
 export interface TokenValue {
   type: string;
@@ -23,6 +24,17 @@ const LENGTHS = new Set([
   'strokeWidth',
   'fontSize',
 ]);
+
+/** Units a design's own pixel stands for; a number of a program has none. */
+const PIXEL_UNITS = /^(?:px|f|dp|sp)?$/;
+
+/** What a constant says as a token of a design. Only a size in pixels, or zero, is one in `px`. */
+export function constantAsToken(l: Literal, type: string): string {
+  if (l.kind === 'color') return colorHex(l);
+  if (type !== 'dimension') return String(l.value);
+  const plain = l.unit === '' && l.region === 'css' && l.value !== 0;
+  return `${l.value}${PIXEL_UNITS.test(l.unit) && !plain ? 'px' : l.unit}`;
+}
 
 /** Every token of a design by path, references followed to the value they end at. */
 export function tokenValues(

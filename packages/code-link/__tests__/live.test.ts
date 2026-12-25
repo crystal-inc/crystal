@@ -14,6 +14,7 @@ import {
 } from '../src/live';
 import { rebuild, SOURCES } from './_program';
 import { withToken } from './_designEdits';
+import { linkedPlan } from './_linked';
 
 /** Runs the prelude against a tiny page: an address, a head, listeners. */
 function page(hash: string, hostTable?: Record<string, unknown>) {
@@ -127,5 +128,23 @@ describe('live', () => {
     expect(decodeURIComponent(liveHash(inst.meta, overrides))).toContain(
       '"#e8590c"',
     );
+  });
+
+  it('gives the zero of a style sheet a unit with its new size', () => {
+    const sources = new Map([['a.css', '.a { border-radius: 0; }']]);
+    const { contract } = linkedPlan({
+      sources,
+      bindings: [
+        { node: 'a', attr: 'radius', file: 'a.css', literal: () => true },
+      ],
+      shows: { a: { radius: 0 } },
+      design: {},
+    });
+    const overrides = liveOverrides(
+      contract,
+      { values: new Map([['a', { radius: 16 }]]), tokens: new Map() },
+      instrument(sources, scanLiterals('a.css', sources.get('a.css')!)),
+    );
+    expect([...overrides.values()]).toEqual(['16px']);
   });
 });

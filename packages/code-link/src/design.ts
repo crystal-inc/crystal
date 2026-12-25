@@ -7,6 +7,8 @@
 import { parse } from '@repo/crystal-format';
 import type { Contract } from './contract';
 import { tokenValues } from './designTokens';
+import { statedLayout } from './layout';
+import { radiusOf } from './radius';
 
 type Attrs = Record<string, string | number>;
 
@@ -74,7 +76,9 @@ export function designState(text: string, contract: Contract): DesignState {
     if (typeof attrs.h === 'number') a.h = attrs.h;
     const fill = hexOf(attrs.fill);
     if (fill) a.fill = fill;
-    if (typeof attrs.radius === 'number') a.radius = attrs.radius;
+    const radius = radiusOf(attrs.radius);
+    if (radius !== undefined) a.radius = radius;
+    Object.assign(a, statedLayout(attrs, known));
     if (n.text) {
       a.text = plainText(n.text);
       const s = textStyle(n.text);

@@ -121,6 +121,28 @@ describe('bindings', () => {
     );
   });
 
+  it('binds a radius only to a constant that is the radius', async () => {
+    const p = await program(
+      `export const theme = { avatar: '50%', head: '12px 12px 0 0', card: '12px' };`,
+      (t) => [
+        // as a page resolves them: a share of the box, corner by corner
+        { fill: '#eeeeee', radius: parseFloat(t.avatar) * 0.48 },
+        { fill: '#eeeeee', radius: t.head.replaceAll('px', '') },
+        { fill: '#eeeeee', radius: parseFloat(t.card) },
+      ],
+    );
+    expect(p.bindings).toEqual(['radius ← 12']);
+    expect(p.plan(2, { radius: 20 }).after).toContain(`card: '20px'`);
+    for (const [i, radius] of [
+      [0, 20],
+      [1, '20 20 0 0'],
+    ] as const) {
+      const { edits, agent } = p.plan(i, { radius });
+      expect(edits).toEqual([]);
+      expect(agent).toMatchObject([{ attr: 'radius', to: radius }]);
+    }
+  });
+
   it('names every constant after itself, also when two hold the same value', async () => {
     const p = await program(
       `export const theme = { card: 14, chip: 14, inner: { chip: 9 } };`,

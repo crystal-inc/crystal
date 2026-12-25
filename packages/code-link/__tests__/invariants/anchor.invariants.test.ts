@@ -2,6 +2,7 @@ import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
 import { LiteralIndex } from '../../src/anchor';
 import { scanLiterals } from '../../src/literals';
+import { agreedOn, refTo } from '../_linked';
 
 /**
  * A reference finds its own literal in the edited source or nothing. Every
@@ -92,6 +93,13 @@ const program = (list: Row[], head: string[], print: (r: Row) => string[]) => {
   return { text: [...lines, '];', ''].join('\n'), lineOf };
 };
 
+const refsIn = (sources: ReadonlyMap<string, string>) =>
+  [...sources].flatMap(([file, text]) =>
+    scanLiterals(file, text)
+      .filter((l) => l.kind !== 'symbol')
+      .map((l) => refTo(sources, l)),
+  );
+
 describe.each(layouts)('a reference into $name', ({ file, print }) => {
   const sizeAt = (text: string, line: number) =>
     scanLiterals(file, text)
@@ -109,10 +117,10 @@ describe.each(layouts)('a reference into $name', ({ file, print }) => {
     const sources = new Map([[file, before.text]]);
     for (const r of list) {
       const l = sizeAt(before.text, before.lineOf.get(r.mark)!);
-      const ordinal = new LiteralIndex(sources).ordinal(l);
-      const now = new LiteralIndex(new Map([[file, after.text]]), {
-        [file]: before.text,
-      }).relocate({ ...l, ordinal });
+      const now = new LiteralIndex(
+        new Map([[file, after.text]]),
+        agreedOn(sources, refsIn(sources)),
+      ).relocate(refTo(sources, l));
       expect(now?.line).toBe(after.lineOf.get(r.mark));
     }
   });
@@ -124,15 +132,14 @@ describe.each(layouts)('a reference into $name', ({ file, print }) => {
     const before = program(list, [], print);
     const edited = apply(list, change);
     const after = program(edited, [], print);
-    const index = new LiteralIndex(new Map([[file, after.text]]), {
-      [file]: before.text,
-    });
+    const sources = new Map([[file, before.text]]);
+    const index = new LiteralIndex(
+      new Map([[file, after.text]]),
+      agreedOn(sources, refsIn(sources)),
+    );
     for (const r of list) {
       const l = sizeAt(before.text, before.lineOf.get(r.mark)!);
-      const ordinal = new LiteralIndex(new Map([[file, before.text]])).ordinal(
-        l,
-      );
-      const now = index.relocate({ ...l, ordinal });
+      const now = index.relocate(refTo(sources, l));
       if (!now) continue;
       const own = after.lineOf.get(r.mark);
       if (now.line === own) continue;

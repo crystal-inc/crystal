@@ -2,13 +2,35 @@
 // attribute, what the program shows, and what the design says now. The check
 // and the plan are the real ones.
 
-import { agreedSources, LiteralIndex } from '../src/anchor';
+import { agreedLines, LiteralIndex, type Agreed } from '../src/anchor';
 import { check, type Report } from '../src/check';
 import type { Contract } from '../src/contract';
-import type { Binding } from '../src/derive';
+import type { Binding, LiteralRef } from '../src/derive';
 import type { Frame } from '../src/frame';
 import { scanLiterals, type Literal } from '../src/literals';
 import { planDesignToCode, type SyncPlan } from '../src/sync';
+
+/** The reference a contract holds to a literal of `sources`. */
+export function refTo(
+  sources: ReadonlyMap<string, string>,
+  l: Literal,
+  index = new LiteralIndex(sources),
+): LiteralRef {
+  const { id, file, line, col, raw, unit, kind } = l;
+  return { id, file, line, col, raw, unit, kind, ...index.placeOf(l)! };
+}
+
+/** What a contract over `sources` remembers for these references. */
+export function agreedOn(
+  sources: ReadonlyMap<string, string>,
+  refs: readonly LiteralRef[],
+): Agreed {
+  return {
+    lines: agreedLines(sources.keys(), sources),
+    bindings: refs.map((literal) => ({ literal })),
+    tokens: [],
+  };
+}
 
 type Values = Record<string, Record<string, string | number>>;
 
@@ -40,7 +62,7 @@ export function linkedContract(l: Linked): Contract {
   const refOf = (b: Linked['bindings'][number]): Binding['literal'] => {
     const found = scanLiterals(b.file, l.sources.get(b.file)!).find(b.literal);
     if (!found) throw new Error(`no literal for ${b.node}.${b.attr}`);
-    return { ...found, ordinal: index.ordinal(found) };
+    return refTo(l.sources, found, index);
   };
   const bindings = l.bindings.map((b) => ({
     node: b.node,
@@ -60,7 +82,7 @@ export function linkedContract(l: Linked): Contract {
       ]),
     ),
     bindings,
-    sources: agreedSources(l.sources.keys(), l.sources),
+    lines: agreedLines(l.sources.keys(), l.sources),
     tokens: (l.tokens ?? []).map((t) => ({
       path: t.path,
       type: t.type,
@@ -69,6 +91,7 @@ export function linkedContract(l: Linked): Contract {
     })),
     components: [],
     assertions: l.shows,
+    unstable: [],
     unbound: [],
   };
 }

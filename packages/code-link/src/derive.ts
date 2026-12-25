@@ -16,10 +16,18 @@
 // attribute of the design can say which line of code it lives on.
 
 import { colorHex, type Literal } from './literals';
-import { agreedSources, LiteralIndex, type AgreedSources } from './anchor';
+import { agreedLines, LiteralIndex, type AgreedLines } from './anchor';
 import { cssHex } from './color';
+import {
+  LAYOUT_ATTRS,
+  layoutValue,
+  measureLayout,
+  type Layout,
+} from './layout';
+import { radiusOf } from './radius';
+import { constantAsToken } from './designTokens';
 import { perturb, type ProvenanceMap, type Effect } from './probe';
-import type { FrameNode, PaintValue } from './frame';
+import { staysRound, type FrameNode, type PaintValue } from './frame';
 
 export type Relation =
   { kind: 'equals' } | { kind: 'linear'; coefficient: number; offset: number };
@@ -40,11 +48,12 @@ export interface LiteralRef {
   raw: string;
   unit: string;
   kind: Literal['kind'];
-  context: string;
-  /** which literal of its line this is (0 = the first): the anchor survives a neighbour's edit */
-  ordinal?: number;
-  /** the code changed so that nothing says which literal this is any more */
-  lost?: true;
+  /** the text it was read in (`textVersion`), which says what `line` and `ordinal` count in */
+  seen: string;
+  /** which literal of its line this is (0 = the first), names of a class list not counted */
+  ordinal: number;
+  /** the name it is written under on its line: it outlives a field added beside it */
+  slot?: string;
   /**
    * What else it decides that no binding says: a colour made from it, a border,
    * a layer the design does not have. The design cannot say these moved too.
@@ -68,11 +77,7 @@ export interface DesignNode {
   attrs: Record<string, PaintValue>;
   text?: string;
   textStyle?: { family?: string; size?: number; weight?: number };
-  layout?: {
-    dir: 'row' | 'column';
-    gap: number;
-    padding: [number, number, number, number];
-  };
+  layout?: Layout;
   children: DesignNode[];
   instanceOf?: { set: string; variant: string; props: Record<string, string> };
 }
@@ -105,9 +110,14 @@ export interface Derivation {
   bindings: Binding[];
   /** design attributes with no literal behind them (computed by layout, inherited, …) */
   unbound: Array<{ node: string; attr: string }>;
-  /** the texts the literal references were taken from */
-  sources: AgreedSources;
+  /** observables that move on their own, run to run */
+  unstable: string[];
+  /** the lines of the texts the literal references were taken from */
+  lines: AgreedLines;
 }
+
+/** Units that are a share of another size. */
+const RELATIVE_UNITS = /^(?:%|vh|vw)$/;
 
 const CSS_PROPERTIES = new Set(
   (
@@ -130,7 +140,8 @@ function ref(l: Literal): LiteralRef {
     raw: l.raw,
     unit: l.unit,
     kind: l.kind,
-    context: l.context,
+    seen: '',
+    ordinal: 0,
   };
 }
 
@@ -294,7 +305,8 @@ export function derive(
     const attrs: Record<string, PaintValue> = {};
     const fillHex = cssHex(cur.paint.fill);
     if (fillHex) attrs.fill = fillHex;
-    if (typeof cur.paint.radius === 'number') attrs.radius = cur.paint.radius;
+    const radius = radiusOf(cur.paint.radius);
+    if (radius !== undefined) attrs.radius = radius;
     const node: DesignNode = {
       id,
       name: cur.text ? cur.text.slice(0, 40) : cur.role,
@@ -387,13 +399,13 @@ export function derive(
     return undefined;
   };
 
-  const bestSource = (
-    obs: string,
+  const solve = (
+    moving: ReadonlyArray<{ lit: Literal; effect: Effect }>,
     value: PaintValue | undefined,
-  ): Binding['relation'] extends never
-    ? never
-    : { lit: Literal; relation: Relation } | null => {
-    const cands = sources.get(obs) ?? [];
+  ): { lit: Literal; relation: Relation } | null => {
+    // a share of something else is no size: it gives another one elsewhere
+    const cands = moving.filter(({ lit }) => !RELATIVE_UNITS.test(lit.unit));
+    if (cands.length < moving.length) return null;
     // exact value match wins: the literal IS this property
     for (const { lit } of cands) {
       if (lit.kind === 'color' && colorHex(lit) === value)
@@ -445,7 +457,7 @@ export function derive(
       if (value === undefined) continue;
       const obs = obsFor(d, attr);
       if (!obs) continue;
-      const src = bestSource(obs, value);
+      const src = solve(sources.get(obs) ?? [], value);
       if (!src) {
         if (attr !== 'w') unbound.push({ node: d.id, attr });
         continue;
@@ -460,93 +472,65 @@ export function derive(
   });
 
   // ---- auto layout read from geometry, confirmed by provenance
+  const after = new Map<string, Map<string, PaintValue | undefined>>();
+  for (const [id, role] of map.roles)
+    if (role.kind === 'visual')
+      after.set(id, new Map(role.effects.map((e) => [e.obs, e.after])));
+  const boxOf = new Map(frame.nodes.map((n) => [n.key, n.box]));
+  const EDGES = ['x', 'y', 'w', 'h'] as const;
   visit(root, (d) => {
-    const ch = d.children.filter((c) => !c.id.endsWith('-label'));
-    const first = ch[0];
-    if (!first || ch.length < 2) return;
-    // each child with the one before it
-    const pairs = ch.slice(1).map((c, i) => [ch[i] ?? first, c] as const);
-    const row = pairs.every(
-      ([p, c]) => Math.abs(c.y - first.y) < 0.5 && c.x >= p.x + p.w - 0.5,
-    );
-    const col = pairs.every(([p, c]) => c.y >= p.y + p.h - 0.5);
-    if (!row && !col) return;
-    const gaps = pairs.map(([p, c]) =>
-      row ? c.x - (p.x + p.w) : c.y - (p.y + p.h),
-    );
-    const gap = gaps[0] ?? 0;
-    if (gaps.some((g) => Math.abs(g - gap) > 0.5)) return;
-    const top = Math.min(...ch.map((c) => c.y));
-    const left = Math.min(...ch.map((c) => c.x));
-    const right = d.w - Math.max(...ch.map((c) => c.x + c.w));
-    const bottom = d.h - Math.max(...ch.map((c) => c.y + c.h));
-    // a column whose children are not flush with the start edge is not one we can state
-    if (col && ch.some((c) => Math.abs(c.x - left) > 0.5)) return;
-    if (row && ch.some((c) => Math.abs(c.y - top) > 0.5)) return;
-    d.layout = {
-      dir: row ? 'row' : 'column',
-      gap,
-      padding: [top, Math.max(0, right), Math.max(0, bottom), left],
+    const keys = layoutChildren(d);
+    const boxes = [d.frameKey, ...keys];
+    /** What is measured when a literal has its other value (none: as it is). */
+    const measured = (id?: string) => {
+      const moved = id === undefined ? undefined : after.get(id);
+      const [parent, ...children] = boxes.map((key) => {
+        const box = { ...boxOf.get(key)! };
+        for (const edge of EDGES) {
+          const value = moved?.get(`${key}|${edge}`);
+          if (typeof value === 'number') box[edge] = value;
+        }
+        return box;
+      });
+      return measureLayout(parent!, children);
     };
-    // gap literal: moves child i along the axis by exactly i
-    const axis = row ? 'x' : 'y';
-    const cand = new Map<string, number>();
-    ch.forEach((c, i) => {
-      for (const { lit, effect } of sources.get(`${c.frameKey}|${axis}`) ??
-        []) {
-        if (lit.kind !== 'number') continue;
-        const k =
-          ((effect.after as number) - (effect.before as number)) /
-          literalDelta(lit);
-        if (Math.abs(k - i) < 1e-6)
-          cand.set(lit.id, (cand.get(lit.id) ?? 0) + 1);
-      }
-    });
-    for (const [id, hits] of cand) {
-      const lit = litById.get(id)!;
-      if (hits === ch.length - 1 && lit.value === gap) {
-        bindings.push({
-          node: d.id,
-          attr: 'gap',
-          literal: ref(lit),
-          relation: { kind: 'equals' },
-        });
-        break;
-      }
-    }
-    // padding literal: moves every child by exactly 1 along the start edge
-    for (const [edge, prop, value] of [
-      ['top', 'y', top],
-      ['left', 'x', left],
-    ] as const) {
-      const shared = ch.map(
-        (c) =>
-          new Set(
-            (sources.get(`${c.frameKey}|${prop}`) ?? [])
-              .filter(
-                ({ lit, effect }) =>
-                  lit.kind === 'number' &&
-                  Math.abs(
-                    (effect.after as number) -
-                      (effect.before as number) -
-                      literalDelta(lit),
-                  ) < 1e-6,
-              )
-              .map(({ lit }) => lit.id),
-          ),
+    const layout = measured();
+    if (!layout) return;
+    d.layout = layout;
+    const moving = new Set(
+      boxes.flatMap((key) =>
+        EDGES.flatMap((edge) =>
+          (sources.get(`${key}|${edge}`) ?? []).map(({ lit }) => lit),
+        ),
+      ),
+    );
+    const others = [...moving].map((lit) => [lit, measured(lit.id)] as const);
+    for (const attr of LAYOUT_ATTRS) {
+      const value = layoutValue(layout, attr);
+      const hit = solve(
+        others.flatMap(([lit, other]) => {
+          const now = other && layoutValue(other, attr);
+          return now === null || Math.abs(now - value) < 1e-6
+            ? []
+            : [
+                {
+                  lit,
+                  effect: {
+                    obs: `${d.frameKey}|${attr}`,
+                    before: value,
+                    after: now,
+                  },
+                },
+              ];
+        }),
+        value,
       );
-      const common = [...(shared[0] ?? [])].filter((id) =>
-        shared.every((s) => s.has(id)),
-      );
-      const hit = common
-        .map((id) => litById.get(id)!)
-        .find((l) => l.value === value);
       if (hit)
         bindings.push({
           node: d.id,
-          attr: `padding.${edge}`,
-          literal: ref(hit),
-          relation: { kind: 'equals' },
+          attr,
+          literal: ref(hit.lit),
+          relation: hit.relation,
         });
     }
   });
@@ -588,6 +572,8 @@ export function derive(
           if (litSets.every((x) => x.has(s)))
             shared.add(s.slice(s.indexOf('=') + 1));
         const texts = per.map((n) => n.text ?? '');
+        // a component states one value for all its instances; only texts are props
+        if (per.some((n) => !sameLook(n, leadPaths[p]![1]))) explained = false;
         if (new Set(texts).size > 1) {
           // a varying text must come from a per-instance literal
           const own = per.every((n) =>
@@ -665,6 +651,15 @@ export function derive(
     if (lit.kind === 'string') continue;
     const name = constantName(lit);
     if (!name) continue;
+    // a plain number of a style sheet is no length there (`--lines: 3`)
+    if (
+      lit.region === 'css' &&
+      lit.kind === 'number' &&
+      lit.unit === '' &&
+      lit.value !== 0 &&
+      b.attr !== 'fontWeight'
+    )
+      continue;
     const kind =
       lit.kind === 'color'
         ? 'color'
@@ -680,12 +675,7 @@ export function derive(
     tokens.push({
       path,
       type: kind,
-      value:
-        lit.kind === 'color'
-          ? colorHex(lit)
-          : kind === 'fontWeight'
-            ? String(lit.value)
-            : `${lit.value}px`,
+      value: constantAsToken(lit, kind),
       literal: ref(lit),
     });
   }
@@ -706,6 +696,20 @@ export function derive(
       (bound.get(b.literal.id) ?? new Set()).add(obs ?? ''),
     );
   }
+  const nodeOf = new Map(frame.nodes.map((n) => [n.key, n]));
+  /** Whether a radius moved only because the box, fully round, changed size. */
+  const followsBox = (id: string, obs: string) => {
+    const [key, prop] = obs.split('|');
+    const node = nodeOf.get(key!);
+    const moved = after.get(id);
+    if (prop !== 'radius' || !node || !moved) return false;
+    const at = (edge: string) => moved.get(`${key}|${edge}`);
+    const { w, h } = node.box;
+    return staysRound(node, {
+      box: { ...node.box, w: Number(at('w') ?? w), h: Number(at('h') ?? h) },
+      paint: { radius: at('radius') ?? node.paint.radius! },
+    });
+  };
   const alsoDecides = (id: string): string[] => {
     const role = map.roles.get(id);
     return role?.kind === 'visual'
@@ -714,7 +718,8 @@ export function derive(
           .filter(
             (obs) =>
               !/\|(?:x|y|w|h|lineHeight)$/.test(obs) &&
-              !bound.get(id)?.has(obs),
+              !bound.get(id)?.has(obs) &&
+              !followsBox(id, obs),
           )
           .slice(0, MOST_ALSO_DECIDES)
       : [];
@@ -724,12 +729,10 @@ export function derive(
   // same line (a theme written on one line) does not lose it
   const index = new LiteralIndex(texts);
   const placed = (r: LiteralRef): LiteralRef => {
-    const lit = litById.get(r.id);
-    const ordinal = lit && texts.has(lit.file) ? index.ordinal(lit) : -1;
     const also = alsoDecides(r.id);
     return {
       ...r,
-      ...(ordinal >= 0 ? { ordinal } : {}),
+      ...index.placeOf(litById.get(r.id)!),
       ...(also.length > 0 ? { alsoDecides: also } : {}),
     };
   };
@@ -739,11 +742,44 @@ export function derive(
     tokens: tokens.map((t) => ({ ...t, literal: placed(t.literal) })),
     bindings: bindings.map((b) => ({ ...b, literal: placed(b.literal) })),
     unbound,
-    sources: agreedSources(
+    unstable: [...map.unstable],
+    lines: agreedLines(
       bindings.map((b) => b.literal.file),
       texts,
     ),
   };
+}
+
+/** The layers whose boxes the layout of a layer is measured between. */
+export function layoutChildren(d: DesignNode): string[] {
+  return d.children
+    .filter((c) => !c.id.endsWith('-label'))
+    .map((c) => c.frameKey);
+}
+
+/** Whether two layers show the same but for their text and what it stretches. */
+function sameLook(a: DesignNode, b: DesignNode): boolean {
+  const look = (d: DesignNode) => {
+    const [top, , , left] = d.layout?.padding ?? [];
+    return [
+      d.attrs.fill,
+      d.attrs.radius,
+      d.textStyle?.size,
+      d.textStyle?.weight,
+      d.textStyle?.family,
+      d.layout?.dir,
+      d.layout?.gap,
+      top,
+      left,
+    ];
+  };
+  const other = look(b);
+  return look(a).every((v, i) => {
+    const w = other[i];
+    if (typeof v !== 'number' || typeof w !== 'number') return v === w;
+    // a value the capture lacks (NaN) is lacking in both
+    return Object.is(v, w) || Math.abs(v - w) < 0.05;
+  });
 }
 
 /** Name of the code unit the component's own literals live in: a function, or the file. */
@@ -822,6 +858,7 @@ export function withIdPrefix(der: Derivation, prefix: string): Derivation {
     tokens: der.tokens,
     bindings: der.bindings.map((b) => ({ ...b, node: rename(b.node) })),
     unbound: der.unbound.map((u) => ({ ...u, node: rename(u.node) })),
-    sources: der.sources,
+    unstable: der.unstable,
+    lines: der.lines,
   };
 }
