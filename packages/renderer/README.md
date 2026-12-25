@@ -173,7 +173,8 @@ a canvas is played. It is admitted for view-only documents, like navigation.
 `CanvasStateProvider.isPresenting?()` is the matching chrome switch: while it
 answers true `ChromeProducer` draws no editor chrome at all — no selection,
 hover, container labels, guides, grids or collaborators — and container labels
-take no clicks.
+take no clicks. A host that is presenting also answers `acceptsCommands?.()`
+with false, so its keyboard and clipboard commands leave the document alone.
 
 ## Live edits and presence
 

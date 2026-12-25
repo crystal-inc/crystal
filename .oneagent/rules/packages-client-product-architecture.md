@@ -1129,8 +1129,9 @@ SWITCHES to it, keeping the play and what Exit restores.
   overlay. Outside the top overlay a click closes it when it says
   `closeOnOutsideClick` and is otherwise swallowed; the screen beneath answers
   nothing. A missing or non-screen target makes its interaction do nothing.
-  After-delay interactions are armed whenever their screen or overlay is shown
-  and dropped when it goes; each waits at least one frame
+  After-delay interactions are armed whenever their screen or overlay is shown,
+  except on a hidden layer or inside one, and dropped when it goes. An overlay
+  whose screen left the page closes. Each delay waits at least one frame
   (`MIN_AFTER_DELAY_MS`), so a cycle of zero delays advances a frame at a time
   instead of spinning in one instant, and `back` history keeps the newest
   `MAX_PROTOTYPE_HISTORY` (50) screens. Clicks and the clock are its only
@@ -1151,8 +1152,8 @@ SWITCHES to it, keeping the play and what Exit restores.
   start once, schedules itself only while something is pending (an animation
   frame per transition frame, one timer for the next after-delay) and on exit
   releases the layer, animates the camera back and restores the selection
-  presenting cleared. It ends on Exit, Esc, or when its flow start leaves the
-  page; a page, page-graph, LocalScene or canvas change underneath ends it
+  presenting cleared. It ends on Exit, Esc, when a browser tab covers the
+  canvas (as an Exit), or when its flow start leaves the page; a page, page-graph, LocalScene or canvas change underneath ends it
   too, without touching the camera or the selection, which belong to whatever
   replaced it. A start that throws never leaves the canvas presented.
 - **Play mode.** The canvas engine's `PlayInteractionHandler` (`@repo/renderer`)
@@ -1160,8 +1161,10 @@ SWITCHES to it, keeping the play and what Exit restores.
   on, read through the effective scene, so a screen moved onto the stage is hit
   where it is painted; the cursor is a pointer over a node a click would act on.
   `useToolStore.presenting` is the editing switch: the tool is held at Move,
-  selection and hover are cleared, tool and canvas shortcuts and paste do
-  nothing, and `isPresenting` turns off every editor chrome. The cards over the
+  selection and hover are cleared, the canvas takes no command (tool, selection
+  and layer shortcuts, cut and paste, dropped files, undo and redo; the state
+  provider's `acceptsCommands` is the one gate, and zoom still works), and
+  `isPresenting` turns off every editor chrome. The cards over the
   canvas (layers and tokens on the left, the canvas's options, the agents at
   work and the inspector on the right) are hidden (`HiddenWhilePlaying`: still
   mounted, inert) and come back as they were.
@@ -1193,8 +1196,8 @@ reads the same state as the panel's tab), session state of the tab and never
 the document. It is entered and left from the `Design | Prototype` tabs heading
 the properties panel, with **Shift+E** (`PROTOTYPE_MODE_SHORTCUT`, toggled by
 `useToolShortcuts` ahead of the tool table and ignored while playing), or from
-the **Prototype** chip in the top-left corner of the visible canvas
-(`PrototypeModeChip`, with ✕ to leave). Esc and clearing the selection keep
+the **Prototype** chip above the toolbar (`PrototypeModeChip`, with ✕ to
+leave). Esc and clearing the selection keep
 it. The tab edits a layer's `NodeComponents.prototype` (the engine contract in
 `@repo/engine/nodes`); playing a flow is the player's.
 
@@ -1271,8 +1274,10 @@ fan out 12 px apart in the order of their sources (`layoutConnectionRoutes`).
   (the Prototype tab opens its row) and selects its layer
   (`usePrototypeNoodleFocus`). While that canvas focus stands — nothing
   refocused it and the selection is still exactly that layer — Delete /
-  Backspace removes the interaction instead of the layer; otherwise Delete is
-  the layer's.
+  Backspace removes the interaction instead of the layer, and the repeats of
+  that press, while the key is held, do nothing; otherwise Delete is the
+  layer's. This is the canvas, so a noodle or a Start flag does not pick a
+  locked layer, and Delete leaves its interactions alone.
 - **Connecting.** A ● handle sits on the right edge of the selected layer AND
   of the hovered one (kept while the pointer moves from the layer onto the
   handle). Dragging it draws a live noodle and outlines the screen under the
