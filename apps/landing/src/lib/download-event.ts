@@ -1,23 +1,29 @@
+import { parseVisitDetails, type VisitDetails } from './visit-details';
+
 export const downloadReceiptPattern = /^[A-Za-z0-9_-]{64}$/;
-const pageIdPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export type DownloadArchitecture = 'aarch64' | 'x86_64';
+/** What /download offers: the Mac installers, or the waitlist elsewhere. */
+export type DownloadView = 'download' | 'waitlist';
 export type DownloadEvent =
-  | { event: 'download_page_viewed'; pageId: string }
+  | { event: 'download_page_viewed'; view: DownloadView }
   | {
       event: 'download_clicked';
-      pageId: string;
       architecture: DownloadArchitecture;
       receipt?: string;
+      optOut?: boolean;
     };
 
 export function parseDownloadEvent(
   body: Record<string, unknown>,
-): DownloadEvent | undefined {
-  const { event, pageId, architecture, receipt } = body;
-  if (typeof pageId !== 'string' || !pageIdPattern.test(pageId)) return;
-  if (event === 'download_page_viewed') return { event, pageId };
+): (DownloadEvent & VisitDetails) | undefined {
+  const { event, architecture, receipt } = body;
+  const visit = parseVisitDetails(body);
+  if (!visit) return;
+  if (event === 'download_page_viewed') {
+    const view = body.view === 'waitlist' ? 'waitlist' : 'download';
+    return { event, view, ...visit };
+  }
   if (
     event !== 'download_clicked' ||
     (architecture !== 'aarch64' && architecture !== 'x86_64')
@@ -25,9 +31,10 @@ export function parseDownloadEvent(
     return;
 
   return {
+    ...visit,
     event,
-    pageId,
     architecture,
+    optOut: body.optOut === true,
     receipt:
       typeof receipt === 'string' && downloadReceiptPattern.test(receipt)
         ? receipt

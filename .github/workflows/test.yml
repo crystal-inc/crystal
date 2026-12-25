@@ -76,6 +76,8 @@ jobs:
           flag plugin_runtime '^packages/plugins/plugin-runtime-native/'
           flag native '^(apps/native/|packages/render-core/|packages/plugins/plugin-runtime-native/)'
           flag protocol '^(packages/renderer/src/render-core/|packages/render-core/src/delta/)'
+          # The bundled notices name the skia-bindings version these lockfiles resolve.
+          flag notices '^(packages/render-core|apps/native/src-tauri)/Cargo\.lock$'
           if [ "$everything" = true ]; then base=; else base="origin/$BASE_REF"; fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
 
@@ -91,17 +93,26 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # allowUnusedPatches lets a bump of a patched package install it unpatched.
+      # Checked here, before scoping, so every pull request runs it.
+      - name: Verify patched dependencies
+        run: pnpm verify:patches
+
       # The affected set follows package dependencies: a change to engine also
       # tests product. An empty base lists every package.
       - name: List affected packages
         id: affected
         env:
           BASE: ${{ steps.scope.outputs.base }}
+          NOTICES: ${{ steps.scope.outputs.notices }}
         run: |
           if [ -n "$BASE" ]; then
             names=$(TURBO_SCM_BASE="$BASE" pnpm turbo ls --affected --output=json | jq -c '[.packages.items[].name]')
           else
             names=$(pnpm turbo ls --output=json | jq -c '[.packages.items[].name]')
+          fi
+          if [ "$NOTICES" = true ]; then
+            names=$(jq -c '. + ["@repo/third-party-licenses"] | unique' <<< "$names")
           fi
           echo "packages=$names" >> "$GITHUB_OUTPUT"
           if jq -e 'index("@repo/product")' <<< "$names" >/dev/null; then product=true; else product=false; fi

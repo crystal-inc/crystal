@@ -53,10 +53,10 @@ export function OnboardingOption({
       <kbd
         aria-hidden='true'
         className={cn(
-          'flex size-5 shrink-0 items-center justify-center rounded-[4px] font-sans text-[11px] leading-[14px] font-medium',
+          'flex size-5 shrink-0 items-center justify-center rounded-[4px] font-sans text-[11px] leading-[14px]',
           selected
             ? 'bg-[var(--selection)] text-[var(--white)]'
-            : 'bg-[var(--onboarding-chip)] text-[var(--onboarding-text-secondary)]',
+            : 'bg-[var(--onboarding-chip)] text-[var(--onboarding-text-tertiary)]',
         )}
       >
         {shortcut}

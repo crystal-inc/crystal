@@ -49,7 +49,7 @@ What happens depends on what you selected:
 
 Crystal looks at how the children are already arranged and picks the direction and spacing that match, so a row of buttons becomes a horizontal layout and a stack of text becomes a vertical one.
 
-To take auto layout off, press <Kbd keys='⌥ ⇧ A' />, choose **Remove auto layout**, or click **No layout** in the Layout section. The children stay where they are and become freely positioned.
+To take auto layout off, press <Kbd keys='⌥ ⇧ A' />, choose **Remove auto layout**, or click the minus beside **Auto layout** in the properties panel. The children stay where they are and become freely positioned.
 
 <Figure
   id='auto-layout-canvas'
@@ -69,7 +69,7 @@ Select the auto layout frame. The **Layout** section shows its settings.
 
 | Setting      | What it does                                                                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Layout mode  | **No layout**, **Vertical layout** or **Horizontal layout**.                                                                                           |
+| Direction    | **Vertical layout** or **Horizontal layout**.                                                                                                          |
 | Alignment    | A three-by-three grid. Click a cell to place the children within the frame, for example top left or centre.                                            |
 | Gap          | The space between children. Its menu switches between a fixed number and **Auto**.                                                                     |
 | **Spacing**  | With the gap set to **Auto**, how the free space is shared: **Between**, **Around** or **Evenly**.                                                     |
@@ -124,7 +124,7 @@ Width and height each have a sizing mode, shown in the **W** and **H** fields. C
 
 A common pattern: the card hugs its content in height and has a fixed width, while the text inside it uses **Fill** for width so it wraps at the card's edge.
 
-To keep a hugging or filling layer within bounds, click **Min / max size** beside the size fields and set **Min W**, **Max W**, **Min H** or **Max H**. **Lock aspect ratio** keeps width and height in proportion when you type one of them.
+To keep a hugging or filling layer within bounds, click **Min / max size** in the **Layout** heading and set **Min W**, **Max W**, **Min H** or **Max H**. **Lock aspect ratio** keeps width and height in proportion when you type one of them.
 
 ## Take a child out of the flow
 
@@ -133,7 +133,7 @@ Sometimes one child needs to sit on top of the others, such as a badge in a card
 <Steps>
 
 1. Select the child inside the auto layout frame.
-2. Click **Toggle absolute position** next to its position fields.
+2. Check **Absolute position** in the Layout section.
 3. Move it where you want. Its siblings close the gap it left.
 
 </Steps>
@@ -196,7 +196,7 @@ just the auto layout frames and try again.
 
 ### A layer ignores the gap and sits on top of its siblings
 
-It has absolute position turned on. Select it and click **Toggle absolute position** to put it back in the flow.
+It has absolute position turned on. Select it and uncheck **Absolute position** to put it back in the flow.
 
 ## Where next?
 

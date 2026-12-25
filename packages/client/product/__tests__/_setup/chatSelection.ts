@@ -47,10 +47,9 @@ export const chatSelectionCommands = {
   selectChatReference: (async ({ page, iframe }, side: 'left' | 'right') => {
     const editor = iframe.getByRole('textbox', { name: 'Ask AI' });
     if (await editor.count()) await editor.focus();
-    const reference = iframe.getByRole('button', {
-      name: 'Preview photo.png',
-      exact: true,
-    });
+    const reference = iframe
+      .locator('.chat-inline-node')
+      .getByRole('button', { name: 'Preview photo.png', exact: true });
     const bounds = await reference.boundingBox();
     const host = iframe.locator('[data-selection-test]');
     const text = await host.evaluate((element, side) => {

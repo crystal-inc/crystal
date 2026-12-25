@@ -15,8 +15,16 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EMPTY_ONBOARDING_ANSWERS,
+  type AgentCatalog,
+  type AgentSessionModelOption,
   type OnboardingState,
 } from '@repo/api-contracts';
+import { OverlayProvider } from '@repo/ui-kit/overlays';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import { useDeviceAgentPreferences } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { OnboardingBoundary } from '@/features/onboarding/OnboardingBoundary';
 import { OnboardingCanvas } from '@/features/onboarding/ui/OnboardingCanvasView';
 import { OnboardingTasks } from '@/features/onboarding/ui/OnboardingTasks';
@@ -30,7 +38,7 @@ import { act } from '@testing-library/react';
 import type { LocalAiHost, McpClientSetupHost } from '@/platform';
 import type { McpSetupChoice } from '@repo/api-contracts/mcp-host/client-setup';
 import { endDeviceSetupReplay } from '@/features/onboarding/device/useDeviceSetup';
-import { CONTROL_ROW_INSET, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
+import { RIGHT_PANEL_OFFSET } from '@/shared/app-shell';
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), complete: vi.fn() }));
 const analytics = vi.hoisted(() => ({ track: vi.fn(), complete: vi.fn() }));
@@ -38,16 +46,28 @@ vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
   trackProduct: analytics.track,
   bindProductTracker: () => analytics.complete,
 }));
-vi.mock('@/shared/api/client', () => ({
+vi.mock('@/shared/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/api/client')>()),
   apiClient: { onboarding: transport },
 }));
 const host = vi.hoisted(() => ({
   localAi: undefined as
-    Pick<LocalAiHost, 'prepareProvider' | 'connectProvider'> | undefined,
+    | Pick<
+        LocalAiHost,
+        | 'prepareProvider'
+        | 'connectProvider'
+        | 'agentCatalog'
+        | 'prepareAgent'
+        | 'connectAgent'
+      >
+    | undefined,
   mcp: undefined as
     { relayOrigin: string; clientSetup: McpClientSetupHost } | undefined,
 }));
-vi.mock('@/platform/clientHostRegistry', () => ({ getClientHost: () => host }));
+vi.mock('@/platform/clientHostRegistry', () => ({
+  getClientHost: () => host,
+  getOptionalClientHost: () => host,
+}));
 const privacy = vi.hoisted(() => ({ update: vi.fn() }));
 vi.mock(
   '@/features/analytics-privacy/analyticsPrivacy',
@@ -139,15 +159,24 @@ const taskNames = () =>
     .getAllByRole('button')
     .map((row) => row.textContent);
 
-function setup(userId = 'first', client?: QueryClient, blocking = true) {
+function setup(
+  userId = 'first',
+  client?: QueryClient,
+  blocking = true,
+  agent?: AgentSessionService,
+) {
   const queryClient =
     client ??
     new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (id: string) => (
     <QueryClientProvider client={queryClient}>
-      <OnboardingBoundary key={id} userId={id} blocking={blocking}>
-        {product()}
-      </OnboardingBoundary>
+      <OverlayProvider>
+        <OnboardingBoundary key={id} userId={id} blocking={blocking}>
+          <AgentSessionProvider service={agent}>
+            {product()}
+          </AgentSessionProvider>
+        </OnboardingBoundary>
+      </OverlayProvider>
     </QueryClientProvider>
   );
   const result = render(tree(userId));
@@ -227,8 +256,8 @@ describe('in-editor onboarding', () => {
     const zoom = await screen.findByRole('button', {
       name: 'Reset zoom, 100%',
     });
-    expect(zoom.parentElement?.style.top).toBe(`${CONTROL_ROW_INSET}px`);
-    expect(zoom.parentElement?.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(zoom.parentElement?.style.top).toBe(`${RIGHT_PANEL_OFFSET}px`);
+    expect(zoom.parentElement?.style.right).toBe(`${RIGHT_PANEL_OFFSET}px`);
 
     fireEvent.keyDown(window, { key: '+', metaKey: true });
     await waitFor(() =>
@@ -332,6 +361,169 @@ describe('in-editor onboarding', () => {
         );
     },
   );
+
+  it('starts with installed agents and adds an ACP agent through the shared catalog and connection dialog', async () => {
+    let installed = false;
+    let signedIn = false;
+    let models: AgentSessionModelOption[] = [];
+    const prepareAgent = vi.fn<NonNullable<LocalAiHost['prepareAgent']>>(
+      async (_agentId, report) => {
+        installed = true;
+        report({ phase: 'ready' });
+      },
+    );
+    const connectAgent = vi.fn<NonNullable<LocalAiHost['connectAgent']>>(
+      async () => {
+        signedIn = true;
+        return { phase: 'connected' };
+      },
+    );
+    const agentCatalog = vi.fn(async (): Promise<AgentCatalog> => ({
+      registry: 'current',
+      agents: [
+        {
+          id: 'codex',
+          displayName: 'Codex',
+          tier: 'popular',
+          installed: 'user',
+        },
+        { id: 'claude', displayName: 'Claude Code', tier: 'popular' },
+        {
+          id: 'acp:cline',
+          displayName: 'Cline',
+          tier: 'popular',
+          ...(installed
+            ? {
+                installed: 'crystal',
+                signIn: signedIn ? 'signed-in' : 'not-signed-in',
+                signInMethods: [
+                  { id: 'oauth', name: 'Sign in with Cline', kind: 'agent' },
+                ],
+              }
+            : {}),
+        },
+      ],
+    }));
+    host.localAi = {
+      agentCatalog,
+      prepareAgent,
+      connectAgent,
+      prepareProvider: vi.fn(),
+      connectProvider: vi.fn(),
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const queries = createAgentMetadataQueries(client, {
+      models: async () => ({ models, diagnostics: [] }),
+      sessions: async () => [],
+    });
+    const { agent } = createTestProductServices();
+    transport.get.mockResolvedValue(
+      pending('discovery_source', { role: 'founder' }),
+    );
+    const { user, unmount } = setup('first', client, true, {
+      ...agent,
+      queries,
+    });
+    try {
+      await user.click(await screen.findByRole('radio', { name: /Reddit/ }));
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByRole('heading', { name: 'Connect agents' });
+      await waitFor(() => expect(agentCatalog).toHaveBeenCalled());
+      await screen.findByRole('heading', { name: 'Codex' });
+      expect(
+        (await screen.findByRole('button', { name: 'Connect Codex' }))
+          .textContent,
+      ).toBe('Connect');
+      expect(screen.queryByRole('heading', { name: 'Claude Code' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Cline' })).toBeNull();
+
+      models = [
+        {
+          id: 'device:claude-code-cli:model',
+          displayName: 'Claude',
+          executionLocation: 'device',
+          availability: 'available',
+          vision: true,
+        },
+      ];
+      await act(() => queries.invalidateModels());
+      const connected = await screen.findByRole('status', {
+        name: 'Claude Code connected',
+      });
+      expect(connected.textContent).toBe('Connected');
+      expect(connected.closest('button')).toBeNull();
+      expect(screen.queryByRole('switch')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Manage / })).toBeNull();
+
+      act(() =>
+        useDeviceAgentPreferences.getState().setDisabled('codex', true),
+      );
+      await user.click(screen.getByRole('button', { name: 'Enable Codex' }));
+      expect(
+        screen.getByRole('button', { name: 'Connect Codex' }),
+      ).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Add agents' }));
+      const catalog = screen.getByRole('dialog', { name: 'Add agents' });
+      expect(
+        within(catalog).queryByRole('heading', { name: 'Codex' }),
+      ).toBeNull();
+      await user.type(within(catalog).getByRole('searchbox'), 'cline');
+      expect(
+        within(catalog).queryByRole('heading', { name: 'Claude Code' }),
+      ).toBeNull();
+      expect(prepareAgent).not.toHaveBeenCalled();
+
+      await user.click(
+        within(catalog).getByRole('button', { name: 'Install' }),
+      );
+      const connector = await screen.findByRole('dialog', {
+        name: 'Connect Cline',
+      });
+      expect(prepareAgent).toHaveBeenCalledExactlyOnceWith(
+        'acp:cline',
+        expect.any(Function),
+      );
+      await user.click(
+        await within(connector).findByRole('button', {
+          name: 'Sign in with Cline',
+        }),
+      );
+      expect(connectAgent).toHaveBeenCalledExactlyOnceWith(
+        'acp:cline',
+        'oauth',
+        expect.any(AbortSignal),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Connect Cline' }),
+        ).toBeNull(),
+      );
+      expect(fireEvent.pointerDown(catalog, { button: 0 })).toBe(true);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(
+        (await screen.findByRole('status', { name: 'Cline connected' }))
+          .textContent,
+      ).toBe('Connected');
+      expect(screen.queryByRole('switch')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Manage / })).toBeNull();
+      act(() =>
+        useDeviceAgentPreferences.getState().setDisabled('acp:cline', true),
+      );
+      await user.click(screen.getByRole('button', { name: 'Enable Cline' }));
+      expect(
+        screen.getByRole('status', { name: 'Cline connected' }),
+      ).toBeTruthy();
+    } finally {
+      unmount();
+      useDeviceAgentPreferences.setState({ disabledAgents: [] });
+      queries.dispose();
+      client.clear();
+    }
+  });
 
   it('skipping a question records no answer for it', async () => {
     transport.get.mockResolvedValue(pending());
@@ -623,7 +815,7 @@ describe('device agent setup', () => {
       name: /Codex, Already added/,
     });
     const cursor = screen.getByRole('checkbox', {
-      name: /Grok Build, Has another/,
+      name: /Grok Build/,
     });
     const gemini = screen.getByRole('checkbox', { name: /Gemini CLI/ });
     // Found apps are ticked; one holding another server is offered but never ticked.
@@ -632,6 +824,13 @@ describe('device agent setup', () => {
     expect(gemini.getAttribute('aria-checked')).toBe('true');
     expect(cursor.getAttribute('aria-checked')).toBe('false');
     expect(cursor.hasAttribute('disabled')).toBe(true);
+    await user.click(
+      screen.getByRole('button', { name: 'Setup needed for Grok Build' }),
+    );
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toBe('Crystal could not identify which server entry to manage.');
+    await user.keyboard('{Escape}');
     expect(screen.queryByRole('checkbox', { name: /Windsurf/ })).toBeNull();
     await user.click(codex);
     await user.click(gemini);
@@ -763,27 +962,27 @@ describe('device agent setup', () => {
     expect(
       await screen.findByRole('heading', { name: 'Add Crystal yourself' }),
     ).toBeTruthy();
-    const command = () =>
-      screen.getByRole('tabpanel').querySelector('pre')!.textContent;
-    expect(command()).toBe(
+    expect(screen.getByRole('tablist', { name: 'Choose an app' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Claude' })).toBeNull();
+    expect(screen.getByText(/^claude mcp add /).textContent).toBe(
       'claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp',
     );
-    await user.click(screen.getByRole('tab', { name: /Codex/ }));
-    expect(command()).toBe(
+    await user.click(
+      screen.getByRole('tab', { name: 'Codex' }).querySelector('svg')!,
+    );
+    expect(screen.getByText(/^codex mcp add /).textContent).toBe(
       'codex mcp add crystal --url http://127.0.0.1:23589/mcp',
     );
-    // Any app not listed: the common config entry.
+    await user.click(screen.getByRole('button', { name: 'Copy command' }));
+    expect(await navigator.clipboard.readText()).toBe(
+      'codex mcp add crystal --url http://127.0.0.1:23589/mcp',
+    );
     await user.click(screen.getByRole('tab', { name: 'Other' }));
-    expect(JSON.parse(command()!)).toEqual({
+    expect(JSON.parse(screen.getByText(/mcpServers/).textContent!)).toEqual({
       mcpServers: {
         crystal: { type: 'http', url: 'http://127.0.0.1:23589/mcp' },
       },
     });
-    expect(screen.getByRole('tabpanel').querySelectorAll('pre')).toHaveLength(
-      1,
-    );
-    // Claude's desktop app takes no address in its settings: only the automatic setup reaches it.
-    expect(screen.queryByRole('tab', { name: /^Claude$/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() =>
       expect(

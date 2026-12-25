@@ -4,6 +4,7 @@ import { Pause, Play, Volume, VolumeOff } from '@repo/ui-kit/icons';
 import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
 
 import type { VideoPlayback } from './videoPlayback';
+import { RangeSlider } from '@repo/ui-kit/inputs/RangeSlider';
 
 function formatTime(seconds: number) {
   const whole = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
@@ -36,8 +37,7 @@ export function VideoControls({ playback }: { playback: VideoPlayback }) {
       <span className='shrink-0 text-label tabular-nums text-foreground-secondary'>
         {formatTime(currentTime)}
       </span>
-      <input
-        type='range'
+      <RangeSlider
         aria-label='Video position'
         min={0}
         max={seekable ? duration : 0}
@@ -45,10 +45,8 @@ export function VideoControls({ playback }: { playback: VideoPlayback }) {
         value={seekable ? Math.min(currentTime, duration) : 0}
         disabled={!seekable}
         aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
-        className='min-w-0 flex-1 cursor-pointer accent-foreground disabled:cursor-default disabled:opacity-40'
-        onChange={(event) => {
-          playback.seek(Number(event.currentTarget.value));
-        }}
+        className='min-w-0 flex-1'
+        onChange={playback.seek}
       />
       <span className='shrink-0 text-label tabular-nums text-foreground-secondary'>
         {formatTime(duration)}

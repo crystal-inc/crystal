@@ -1,6 +1,13 @@
 import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import '../../onboarding/_existingAccountRpc';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -95,11 +102,75 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
 });
 
 describe('Dashboard page', () => {
+  it('leaves Settings back to where they were opened, or by any row of the sidebar', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [
+      project(fakeProjectId, 'Launch'),
+    ]);
+    renderDashboard(fake.catalog);
+    const sidebar = within(
+      await screen.findByRole('navigation', { name: 'Dashboard navigation' }),
+    );
+    const row = (name: string | RegExp) =>
+      sidebar.findByRole('button', { name });
+    const current = async (name: string | RegExp) =>
+      waitFor(async () =>
+        expect((await row(name)).getAttribute('aria-current')).toBe('page'),
+      );
+    const openSettings = async () => {
+      await user.click(await row('Account menu'));
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Settings' }),
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    };
+
+    await user.click(await row('Recents'));
+    await current('Recents');
+    await openSettings();
+    await user.click(screen.getByRole('button', { name: 'Close Settings' }));
+    await current('Recents');
+    expect(
+      screen.queryByRole('heading', { level: 1, name: 'Settings' }),
+    ).toBeNull();
+
+    for (const name of ['Home', 'Recents', /^Drafts/, 'Launch']) {
+      await openSettings();
+      await user.click(await row(name));
+      await current(name);
+    }
+  });
+
+  it('keeps its sidebar open, with the places and the projects as groups of their own', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [
+      project(fakeProjectId, 'Launch'),
+    ]);
+    renderDashboard(fake.catalog);
+    const sidebar = within(
+      await screen.findByRole('navigation', { name: 'Dashboard navigation' }),
+    );
+
+    const projects = within(
+      await sidebar.findByRole('group', { name: 'Projects' }),
+    );
+    expect(
+      await projects.findByRole('button', { name: 'Launch' }),
+    ).toBeTruthy();
+    expect(projects.queryByRole('button', { name: 'Home' })).toBeNull();
+    expect(sidebar.getByRole('button', { name: 'Home' })).toBeTruthy();
+    expect(
+      sidebar.queryByRole('button', { name: /(collapse|expand) sidebar/i }),
+    ).toBeNull();
+  });
+
   it('shows projects beside Recents and pages an updated recent collection', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
@@ -116,13 +187,12 @@ describe('Dashboard page', () => {
     // Recents fill the screen; projects live in the SIDEBAR, which is on
     // every dashboard screen: a project is one click from anywhere, not
     // only from a band on this one.
-    expect(await screen.findByText('Atlas')).toBeTruthy();
-    const recents = screen.getByRole('region', { name: 'Recents' });
+    const recents = await screen.findByRole('region', { name: 'Recents' });
+    expect(await within(recents).findByText('Atlas')).toBeTruthy();
     const sidebar = screen.getByRole('navigation', {
       name: 'Dashboard navigation',
     });
 
-    expect(within(recents).getByText('Atlas')).toBeTruthy();
     const home = within(sidebar).getByRole('button', { name: 'Home' });
     expect(home.getAttribute('aria-current')).toBe('page');
     const recentsButton = within(sidebar).getByRole('button', {
@@ -140,9 +210,9 @@ describe('Dashboard page', () => {
       name: 'Account menu',
     });
     expect(within(account).getByText('test@crystal.local')).toBeTruthy();
-    // One control: Settings is in the account's menu, not a button beside it.
+    // Settings is reached through the account's menu, not by a row of its own.
     expect(
-      within(sidebar).queryByRole('button', { name: 'Settings' }),
+      within(sidebar).queryByRole('button', { name: /^Settings/ }),
     ).toBeNull();
     // No route title in the bar: the prompt's question titles the page, and
     // the dashboard's bands are sections under it.
@@ -153,13 +223,11 @@ describe('Dashboard page', () => {
       }),
     ).toBeTruthy();
     // The ways to start something come first, then what was opened lately.
-    const sections = screen
-      .getAllByRole('heading', { level: 2 })
-      .map((heading) => heading.textContent);
-    expect(sections.indexOf('Start something')).toBeGreaterThanOrEqual(0);
-    expect(sections.indexOf('Start something')).toBeLessThan(
-      sections.indexOf('Recents'),
-    );
+    expect(
+      screen
+        .getByRole('list', { name: 'Quick actions' })
+        .compareDocumentPosition(recents) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).toBeNull();
 
     for (const name of ['Previous recent files', 'Next recent files'])
@@ -240,10 +308,16 @@ describe('Dashboard page', () => {
     expect(
       within(actions).getByRole('button', { name: /Import a file/ }),
     ).toBeTruthy();
-    expect(within(actions).getByText('Figma, .crystal')).toBeTruthy();
     expect(
       within(actions).getByRole('button', { name: /Import from web/ }),
     ).toBeTruthy();
+
+    // The corner keeps Import and the page's one filled button.
+    expect(
+      within(screen.getByRole('toolbar', { name: 'Workspace actions' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Import', 'New file']);
 
     const sidebar = await screen.findByRole('navigation', {
       name: 'Dashboard navigation',

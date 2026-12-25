@@ -1,12 +1,22 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
+import type { DeviceAgentSignIn } from './deviceAgents';
+import type { PickerProviderView, SignedOutFix } from './modelPicker';
 import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
+  AgentApprovalAnswer,
   AgentAvailabilityDiagnostic,
+  AgentId,
   AgentModelSummary,
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
+  AgentUserRequest,
+} from '@repo/api-contracts';
+import {
+  USER_MCP_SIGN_IN_CODES,
+  USER_MCP_TOOL_NAME,
+  type UserMcpToolRef,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import type { AgentSubagentStatus } from '@/features/agent/domain/agentTimeline';
@@ -31,7 +41,7 @@ export type AiNoticeAction =
   | 'retry-turn'
   | 'retry-connection'
   | 'reload-models'
-  | 'set-up-agents'
+  | 'reconnect-agent'
   | 'dismiss';
 
 export interface AiNotice {
@@ -49,9 +59,42 @@ export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
     'retry-turn': 'Try again',
     'retry-connection': 'Retry',
     'reload-models': 'Reload',
-    'set-up-agents': 'Set up',
+    'reconnect-agent': 'Reconnect',
     dismiss: 'Dismiss',
   };
+
+/** The title of an agent that was signed in and no longer is, wherever it shows. */
+export const AGENT_SIGNED_OUT_COPY = 'You’ve been signed out';
+
+/**
+ * `Run <cmd> in your terminal.`: the words around the command of a terminal fix. Text joins
+ * them with the command; `TerminalFix` puts the command in its chip between them.
+ */
+export const TERMINAL_FIX_COPY = {
+  before: 'Run ',
+  after: ' in your terminal.',
+} as const;
+
+/**
+ * An agent that was signed in and no longer is. One fix, never both: a
+ * terminal fix names the command and has no button; a reconnect fix gets
+ * `Reconnect`. `modelPickerView` decides which one applies.
+ */
+export function agentSignedOutNotice(
+  agent: Readonly<{ agentId: AgentId; fix: SignedOutFix }>,
+): AiNotice {
+  const base = {
+    id: `agent-signed-out:${agent.agentId}`,
+    severity: 'warning',
+    message: AGENT_SIGNED_OUT_COPY,
+  } as const;
+  return agent.fix.kind === 'terminal'
+    ? {
+        ...base,
+        detail: `${TERMINAL_FIX_COPY.before}${agent.fix.command}${TERMINAL_FIX_COPY.after}`,
+      }
+    : { ...base, action: 'reconnect-agent' };
+}
 
 type AvailabilityCode = NonNullable<AgentModelSummary['unavailableReason']>;
 
@@ -114,32 +157,6 @@ export function localModelsNote(
   return code === undefined ? null : availabilityMessage(code);
 }
 
-/**
- * The notice for the model a conversation is bound to: shown only when THAT
- * model cannot run, because only then does it change what the user can do.
- */
-export function selectedModelNotice(
-  models: readonly AgentModelSummary[],
-  selectedModelId: string,
-): AiNotice | null {
-  if (selectedModelId === '') return null;
-  const model = models.find((candidate) => candidate.id === selectedModelId);
-  if (!model)
-    return {
-      id: 'model:missing',
-      severity: 'warning',
-      message: 'This model is no longer available. Start a new conversation.',
-    };
-  if (model.availability === 'available') return null;
-  return {
-    id: `model:${model.unavailableReason ?? 'unavailable'}`,
-    severity: 'warning',
-    message: `${model.displayName} is unavailable. ${availabilityMessage(
-      model.unavailableReason,
-    )}`,
-  };
-}
-
 export type AgentModelCatalogStatus = 'loading' | 'ready' | 'error';
 
 /** Nothing is wrong: no device CLI is installed or signed in yet. */
@@ -152,7 +169,7 @@ const NOT_SET_UP: ReadonlySet<AvailabilityCode> = new Set([
  * The notice for the model catalog as a whole: it failed to load, or it loaded
  * and offers nothing to run. `null` while loading or while anything is usable.
  * A catalog that is empty only because no agent has been set up yet is not a
- * problem: it offers the setup instead of a warning.
+ * problem: the picker offers the setup, so there is no notice.
  */
 export function modelCatalogNotice({
   status,
@@ -180,14 +197,9 @@ export function modelCatalogNotice({
       model.unavailableReason ? [model.unavailableReason] : [],
     ),
   ];
+  // Nothing is wrong when no agent is set up yet: the picker offers the setup.
   if (reasons.length > 0 && reasons.every((code) => NOT_SET_UP.has(code)))
-    return {
-      id: 'catalog:set-up',
-      severity: 'info',
-      message: 'Set up your agents',
-      detail: 'Connect Claude or Codex to work with AI on this device.',
-      action: 'set-up-agents',
-    };
+    return null;
   const reason =
     diagnostics.find(
       (diagnostic) => diagnostic.code !== 'agent.device-required',
@@ -200,6 +212,31 @@ export function modelCatalogNotice({
       reason === undefined
         ? 'No AI models are currently available.'
         : `No AI models are currently available. ${availabilityMessage(reason)}`,
+  };
+}
+
+/**
+ * The notice of a picker provider's pane or text-list group: `You’ve been
+ * signed out` with its one fix, or the provider's own words (else the generic
+ * copy) when its model is unavailable for another reason. `null` when ready.
+ */
+export function providerPaneNotice(
+  provider: PickerProviderView,
+  selectedModel?: AgentModelSummary,
+): AiNotice | null {
+  const { state } = provider;
+  if (state.kind === 'ready') return null;
+  if (state.kind === 'signed-out')
+    return agentSignedOutNotice({
+      agentId: provider.agentId,
+      fix: state.fix,
+    });
+  return {
+    id: selectedModel
+      ? `model:${selectedModel.unavailableReason ?? 'unavailable'}`
+      : 'model:missing',
+    severity: 'warning',
+    message: state.message,
   };
 }
 
@@ -255,6 +292,8 @@ const KNOWN_FAILURES: Readonly<Record<string, string>> = {
   LOCAL_AI_LOGIN_REQUIRED: 'Sign in again to use local AI.',
   LOCAL_AI_SESSION_CHANGED: 'The session changed during the response.',
   AI_EXECUTION_UNAVAILABLE: 'AI is not available in this editor.',
+  DEVICE_AGENT_DISABLED:
+    'This agent is disabled. Choose another model or enable it in Settings.',
   // The on-device agent (local documents), by the helper's own codes.
   LOCAL_AGENT_UNAVAILABLE: AVAILABILITY_MESSAGES['agent.device-disconnected'],
   LOCAL_AGENT_UNAUTHORIZED: AVAILABILITY_MESSAGES['agent.device-disconnected'],
@@ -311,7 +350,6 @@ export function composerNotices({
   catalog,
   selectedModel,
   submissionFailure,
-  runInProgress = false,
   imageAttachmentsInvisible = false,
   onDeviceDocument,
 }: Readonly<{
@@ -321,7 +359,6 @@ export function composerNotices({
     id: string;
   }>;
   submissionFailure?: string | null;
-  runInProgress?: boolean;
   imageAttachmentsInvisible?: boolean;
   /** Why the on-device agent cannot work on this (local) document right now. */
   onDeviceDocument?: 'unavailable' | 'too-large' | 'legacy-history-retained';
@@ -353,10 +390,6 @@ export function composerNotices({
   );
   if (catalogNotice && (catalogNotice.id !== 'catalog:empty' || !canContinue))
     notices.push(catalogNotice);
-  else if (selectedModel && !runInProgress) {
-    const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
-    if (notice) notices.push(notice);
-  }
   if (submissionFailure)
     notices.push({
       id: 'submission:failed',
@@ -387,6 +420,55 @@ export const AGENT_TOOL_STATUS_LABELS: Readonly<
   completed: null,
   failed: 'Failed',
 };
+
+export const AGENT_REQUEST_WAITING_LABELS = {
+  approval: 'Waiting for your approval',
+  question: 'Waiting for your answer',
+} as const;
+
+export const AGENT_REQUEST_DETAILS = {
+  denied: 'You denied this.',
+  cancelled: 'The request was cancelled.',
+  allowedForConversation: 'Allowed for this conversation.',
+} as const;
+
+export const AGENT_REQUEST_APPROVAL_LABELS: Readonly<
+  Record<AgentApprovalAnswer, string>
+> = {
+  allow: 'Allow',
+  'allow-for-conversation': 'Always allow for this conversation',
+  deny: 'Deny',
+};
+
+export const AGENT_REQUEST_OTHER_ANSWER_LABEL = 'Other answer…';
+
+export function agentRequestHeader(agentName: string): string {
+  return `${agentName} is asking`;
+}
+
+export function agentRequestQuestion(request: AgentUserRequest): string {
+  switch (request.kind) {
+    case 'command':
+      return 'Run this command?';
+    case 'edit':
+      return 'Edit this file?';
+    case 'tool':
+      return 'Use this tool?';
+    case 'question':
+      return request.question;
+  }
+}
+
+export function agentRequestRowLabel(
+  kind: AgentUserRequest['kind'],
+  subject: string | null,
+): string {
+  if (kind === 'question') return subject ?? '';
+  const label = { command: 'Run command', edit: 'Edit file', tool: 'Use tool' }[
+    kind
+  ];
+  return subject ? `${label} · ${subject}` : label;
+}
 
 export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<
   Record<AgentSubagentStatus, string | null>
@@ -452,6 +534,29 @@ const NATIVE_TOOL_LABELS: Readonly<Record<string, ActivityLabels>> = {
   'native:codex:web.run': { running: 'Searching web' },
 };
 
+export function userMcpToolLabel({ server, tool }: UserMcpToolRef): string {
+  const words = tool
+    .replace(/[_\s-]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return `${server} · ${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+export function userMcpSignInNotice(
+  server: string,
+  code: string | null,
+): { detail: string; detailNote: string } | undefined {
+  const name = server.charAt(0).toUpperCase() + server.slice(1);
+  const detailNote = 'Connect it in Settings → Agents.';
+  if (code === USER_MCP_SIGN_IN_CODES.required)
+    return {
+      detail: `${name} needs a separate sign-in for agents in Crystal.`,
+      detailNote,
+    };
+  if (code === USER_MCP_SIGN_IN_CODES.signedOut)
+    return { detail: `You’ve been signed out of ${name}.`, detailNote };
+}
+
 /** A tool card's one-line title, from the event's structured facts. */
 export function agentToolCardLabel(
   input: Readonly<{
@@ -460,8 +565,11 @@ export function agentToolCardLabel(
     count: number;
     status: AgentToolCardStatus;
     hasPreview?: boolean;
+    mcp?: UserMcpToolRef;
   }>,
 ): string {
+  if (input.name === USER_MCP_TOOL_NAME && input.mcp)
+    return userMcpToolLabel(input.mcp);
   if (input.name === 'manage_agents') return agentManagementLabel(input);
   if (input.name === 'browser')
     return input.hasPreview && input.status === 'completed'
@@ -615,6 +723,44 @@ export function agentTurnFailureNotice(
     message,
     action: 'retry-turn',
   };
+}
+
+/**
+ * The P2 outcome of a failed turn. The latest failed turn of a conversation, failed
+ * `model-failed` while its agent is signed out now, reads as a sign-out; every other turn
+ * keeps its stored text (`agentTurnFailureNotice`).
+ */
+export function agentTurnOutcomeNotice(
+  input: Readonly<{
+    code: AgentTurnFailureCode;
+    usageLimitResetsAt?: number;
+    failureMessage?: string;
+    /** This is the conversation's latest failed turn. */
+    latestFailed: boolean;
+    /** The turn's agent as it is now; absent when unknown (a hosted model, no catalog). */
+    agent?: Readonly<{ signIn: DeviceAgentSignIn; displayName?: string }>;
+  }>,
+): AiNotice {
+  if (
+    input.latestFailed &&
+    input.code === 'model-failed' &&
+    input.agent?.signIn === 'signed-out'
+  ) {
+    const name = input.agent.displayName?.trim();
+    return {
+      id: 'agent-turn:signed-out',
+      severity: 'error',
+      message: name
+        ? `You’ve been signed out of ${name}.`
+        : 'You’ve been signed out.',
+      action: 'retry-turn',
+    };
+  }
+  return agentTurnFailureNotice(
+    input.code,
+    input.usageLimitResetsAt,
+    input.failureMessage,
+  );
 }
 
 export const AGENT_TURN_CANCELLED_NOTICE: AiNotice = {

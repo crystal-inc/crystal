@@ -44,7 +44,7 @@ export function CommentPin({
         left,
         top,
         background: 'var(--dashboard-raised)',
-        boxShadow: 'var(--dashboard-shadow-raised)',
+        boxShadow: 'var(--floating-shadow)',
       }}
     >
       <CommentAvatar author={author} />

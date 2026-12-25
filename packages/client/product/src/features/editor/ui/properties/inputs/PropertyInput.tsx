@@ -61,7 +61,11 @@ interface PropertyInputProps {
   editBinding?: NumberEditBinding;
   /** Discard invalid authored text without retaining a diagnostic source. */
   invalidSourcePolicy?: 'retain' | 'discard';
-  bindingSize?: 'default' | 'compact';
+  /**
+   * Which edge the value sits on. `start` reads on from the label; `end` is for
+   * a field that closes a row it shares, as a colour's opacity does.
+   */
+  valueAlign?: 'start' | 'end';
 }
 
 export function PropertyInput({
@@ -89,7 +93,7 @@ export function PropertyInput({
   labelTooltip,
   editBinding,
   invalidSourcePolicy,
-  bindingSize,
+  valueAlign = 'start',
 }: PropertyInputProps) {
   const inputId = useId();
   // The field's box anchors its picker and editor. Held as state (a callback
@@ -124,18 +128,12 @@ export function PropertyInput({
   // An atomic binding shows its pill over the idle value, and the pill is then
   // the field's binding readout and control. A part of a composite style keeps
   // showing its number (the style is named in the section header), so its
-  // trigger stays pinned beside the label. Unbound, the trigger appears beside
-  // the label on hover. The label itself stays the plain scrub handle.
-  //
-  // A labelled field puts the trigger over the empty left edge of its
-  // right-aligned value, reserving no width. A field with no label (a paint's
-  // opacity) is too narrow for that (the value would run under it) so its
-  // trigger keeps a small slot of its own where a label would sit.
-  const labelled = Boolean(label);
+  // trigger stays pinned at the field's end. Unbound, the trigger appears there
+  // on hover, over the space the value leaves empty, reserving no width. The
+  // label itself stays the plain scrub handle.
   const pill = boundPath !== null && !field.fromComposite;
   const valueOverlay = pill ? (
     <BoundTokenPill
-      size={bindingSize}
       path={boundPath}
       openLabel={`Token binding: ${fieldName}`}
       openValue={boundPath}
@@ -152,13 +150,9 @@ export function PropertyInput({
         triggerRef={field.triggerRef}
         fieldLabel={fieldName}
         pinned={boundPath !== null}
-        placement={labelled ? 'value-start' : 'inline'}
-        className={labelled ? undefined : 'w-3'}
         anchor={anchor}
       />
     ) : null;
-  const valueLeading = labelled ? trigger : null;
-  const beforeValue = labelled ? null : trigger;
 
   const plainInputAriaLabel =
     ariaLabel !== undefined && ariaLabel !== stringLabel
@@ -166,6 +160,17 @@ export function PropertyInput({
       : undefined;
   const fieldTooltip = labelTooltip ?? ariaLabel ?? stringLabel;
 
+  const plainValue = (
+    <Input.Value
+      id={inputId}
+      aria-label={plainInputAriaLabel}
+      aria-describedby={ariaDescribedBy}
+      align={valueAlign}
+      // The bound Token's pill stands in for the readout.
+      fadeText={!valueOverlay}
+      unit={valueAlign === 'start' ? suffix : undefined}
+    />
+  );
   const plain = (
     <Input.Provider
       value={value}
@@ -197,29 +202,21 @@ export function PropertyInput({
             {label}
           </Input.DragLabel>
         )}
-        {beforeValue}
-        {valueOverlay || valueLeading ? (
+        {valueOverlay || trigger ? (
           <IdleValueCell
             overlay={valueOverlay}
-            leading={valueLeading}
+            trigger={trigger}
+            align={valueAlign}
             className='min-w-0'
           >
-            <Input.Value
-              id={inputId}
-              aria-label={plainInputAriaLabel}
-              aria-describedby={ariaDescribedBy}
-              fadeText
-            />
+            {plainValue}
           </IdleValueCell>
         ) : (
-          <Input.Value
-            id={inputId}
-            aria-label={plainInputAriaLabel}
-            aria-describedby={ariaDescribedBy}
-            fadeText
-          />
+          plainValue
         )}
-        {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
+        {suffix && valueAlign === 'end' && (
+          <Input.Suffix>{suffix}</Input.Suffix>
+        )}
       </Input.Root>
     </Input.Provider>
   );
@@ -248,8 +245,8 @@ export function PropertyInput({
       ariaLabel={ariaLabel}
       ariaDescribedBy={ariaDescribedBy}
       labelTooltip={fieldTooltip}
-      valueLeading={valueLeading}
-      beforeValue={beforeValue}
+      valueAlign={valueAlign}
+      valueTrigger={trigger}
       valueOverlay={valueOverlay}
       onTokenPickerRequest={
         offersBinding ? () => field.openPicker(anchor()) : undefined

@@ -20,6 +20,7 @@ import { DocumentColorSwatches } from './DocumentColorSwatches';
 import { HUE_CYCLE_DEGREES } from './metrics';
 import { PaintTypeSelect } from './PaintTypeSelect';
 import type { ColorPickerCapabilities } from './types';
+import { FIELD_SURFACE_CLASS } from '../inputs/fieldSurface';
 
 /**
  * A rotation (degrees, about the normalized box centre) → the 2×3 gradient
@@ -67,7 +68,6 @@ interface GradientPanelProps {
   selectedStopId: string | undefined;
   deletionDisabled?: boolean;
   capabilities: ColorPickerCapabilities;
-  menuZIndex?: number;
   onTypeChange: (type: GradientPaint['type']) => void;
   onChange: (paint: GradientPaint) => void;
   documentColors?: readonly RGBA[];
@@ -84,7 +84,6 @@ export function GradientPanel({
   selectedStopId,
   deletionDisabled = false,
   capabilities,
-  menuZIndex,
   onTypeChange,
   onChange,
   documentColors = [],
@@ -178,7 +177,6 @@ export function GradientPanel({
       <PaintTypeSelect
         paint={paint}
         capabilities={capabilities}
-        menuZIndex={menuZIndex}
         onChange={onTypeChange}
       />
       <GradientStopBar
@@ -197,8 +195,7 @@ export function GradientPanel({
           <span className='w-10 text-caption text-foreground-muted'>Angle</span>
           <input
             type='number'
-            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-foreground'
-            style={{ background: 'var(--panel-input-bg)' }}
+            className={`h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-foreground ${FIELD_SURFACE_CLASS}`}
             value={Math.round(
               cssDegreesFromModelAngle(paint.type, paint.angle),
             )}
@@ -221,8 +218,7 @@ export function GradientPanel({
           </span>
           <input
             type='number'
-            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-foreground'
-            style={{ background: 'var(--panel-input-bg)' }}
+            className={`h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-foreground ${FIELD_SURFACE_CLASS}`}
             value={rotationFromGradientTransform(paint.transform)}
             onChange={(e) => handleRotateChange(Number(e.target.value))}
             min={0}

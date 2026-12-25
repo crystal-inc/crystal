@@ -51,7 +51,12 @@
 .markdown-content a {
   color: var(--foreground);
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 28%, transparent);
   text-underline-offset: 3px;
+}
+
+.markdown-content a:hover {
+  text-decoration-color: currentColor;
 }
 
 .markdown-content a:focus-visible {
@@ -65,6 +70,9 @@
   border-radius: 4px;
   background: var(--panel-input-bg);
   font-size: 0.9em;
+  /* A name broken across lines stays a chip on each of them. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .markdown-content pre {

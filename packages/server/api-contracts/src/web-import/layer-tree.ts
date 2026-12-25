@@ -418,10 +418,17 @@ export const WebImportFontAssetSchema = z.object({
 });
 export type WebImportFontAsset = z.infer<typeof WebImportFontAssetSchema>;
 
+export const MAX_WEB_IMPORT_FONT_RECORDS = 256;
+/** Maximum binary size of one renderer-ready font admitted by web import. */
+export const MAX_WEB_IMPORT_FONT_BYTES = 5_000_000;
+
 export const WebImportLayerTreeSchema = z.object({
   root: WebImportLayerNodeSchema,
   assets: z.array(WebImportAssetSchema).default([]),
-  fonts: z.array(WebImportFontAssetSchema).max(256).optional(),
+  fonts: z
+    .array(WebImportFontAssetSchema)
+    .max(MAX_WEB_IMPORT_FONT_RECORDS)
+    .optional(),
 });
 
 export type WebImportLayerTree = z.infer<typeof WebImportLayerTreeSchema>;

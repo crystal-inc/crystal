@@ -1,6 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { Tooltip, OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
+import {
+  capHeightOnly,
+  MENU_LAYER_CLASS_NAME,
+  MenuCard,
+  OverlayPortal,
+  Tooltip,
+  useOverlay,
+} from '@repo/ui-kit/overlays';
 import { File, Folder, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -172,6 +179,7 @@ function FileAttachmentTrigger({
     anchor,
     placement: 'top-start',
     gap: 8,
+    applySize: capHeightOnly,
     dismiss: { outsidePress: true },
   });
   const openViewer = async (requestedSource = source) => {
@@ -225,49 +233,51 @@ function FileAttachmentTrigger({
             {...getFloatingProps()}
             data-attachment-preview
             aria-label={`Attachment preview: ${attachment.name}`}
-            className='max-w-[calc(100vw-24px)] rounded-xl border border-border/60 bg-app-surface p-2 shadow-lg'
-            style={{ ...floatingStyles, zIndex: 50 }}
+            className={MENU_LAYER_CLASS_NAME}
+            style={floatingStyles}
           >
-            {showThumbnail ? (
-              <button
-                type='button'
-                aria-label={`Open ${source?.kind ?? 'image'}: ${attachment.name}`}
-                className='block cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-foreground'
-                onClick={() => void openViewer()}
-              >
-                <img
-                  src={thumbnail}
-                  alt={attachment.name}
-                  decoding='async'
-                  onError={() => setFailedSource(thumbnail)}
-                  className='block rounded-lg object-cover'
-                  style={{
-                    minWidth: 40,
-                    minHeight: 40,
-                    maxWidth: `min(${width}px, calc(100vw - 40px))`,
-                    maxHeight: `min(${height}px, calc(100vh - 40px))`,
-                  }}
-                />
-              </button>
-            ) : (
-              <button
-                type='button'
-                disabled={!source}
-                onClick={() => void openViewer()}
-                aria-label={
-                  source?.kind === 'external'
-                    ? `Open in default app: ${attachment.name}`
-                    : `Open document: ${attachment.name}`
-                }
-                className='flex max-w-full flex-col items-center justify-center gap-1.5 px-2 text-app-label-faint enabled:cursor-pointer'
-                style={{ width: 88, height: 64 }}
-              >
-                <AiAttachmentIcon attachment={attachment} size={20} />
-                <span className='max-w-full truncate text-label'>
-                  {attachment.name}
-                </span>
-              </button>
-            )}
+            <MenuCard className='max-w-[calc(100vw-24px)]'>
+              {showThumbnail ? (
+                <button
+                  type='button'
+                  aria-label={`Open ${source?.kind ?? 'image'}: ${attachment.name}`}
+                  className='block cursor-zoom-in rounded-[8px] focus-visible:outline-2 focus-visible:outline-foreground'
+                  onClick={() => void openViewer()}
+                >
+                  <img
+                    src={thumbnail}
+                    alt={attachment.name}
+                    decoding='async'
+                    onError={() => setFailedSource(thumbnail)}
+                    className='block rounded-[8px] object-cover'
+                    style={{
+                      minWidth: 40,
+                      minHeight: 40,
+                      maxWidth: `min(${width}px, calc(100vw - 40px))`,
+                      maxHeight: `min(${height}px, calc(100vh - 40px))`,
+                    }}
+                  />
+                </button>
+              ) : (
+                <button
+                  type='button'
+                  disabled={!source}
+                  onClick={() => void openViewer()}
+                  aria-label={
+                    source?.kind === 'external'
+                      ? `Open in default app: ${attachment.name}`
+                      : `Open document: ${attachment.name}`
+                  }
+                  className='flex max-w-full flex-col items-center justify-center gap-1.5 px-2 text-app-label-faint enabled:cursor-pointer'
+                  style={{ width: 88, height: 64 }}
+                >
+                  <AiAttachmentIcon attachment={attachment} size={20} />
+                  <span className='max-w-full truncate text-label'>
+                    {attachment.name}
+                  </span>
+                </button>
+              )}
+            </MenuCard>
           </div>
         </OverlayPortal>
       ) : null}

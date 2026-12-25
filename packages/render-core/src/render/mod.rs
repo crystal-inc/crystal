@@ -38,6 +38,7 @@ pub mod images;
 pub mod instances;
 pub mod lod;
 pub mod paint;
+pub(crate) mod paint_extent;
 pub mod paints;
 pub(crate) mod subtree_paint_bounds;
 // Idle pipeline warm-up: a private probe scene rendered on its own context

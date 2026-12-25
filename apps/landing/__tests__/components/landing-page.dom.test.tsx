@@ -20,17 +20,16 @@ afterEach(() => {
 });
 
 describe('LandingPage', () => {
-  it('pairs the official solid Crystal mark with the download action in navigation', () => {
+  it('pairs the Crystal mark with the download action in navigation', () => {
     render(<LandingPage locale='en' />);
     const navigation = screen.getByRole('navigation', {
       name: landingCopy.navigationLabel,
     });
     const mark = navigation.querySelector('[data-brand-mark="crystal"]');
 
-    expect(mark?.getAttribute('viewBox')).toBe('-32 -32 452 450');
+    expect(mark?.getAttribute('viewBox')).toBe('-6.75 -6.75 94.5 94.5');
     expect(mark?.querySelectorAll('path')).toHaveLength(2);
     expect(mark?.getAttribute('fill')).toMatch(/^url\(#.+\)$/);
-    expect(mark?.getAttribute('stroke')).toBe('none');
     expect(
       within(navigation).getByRole('link', { name: landingCopy.brandName }),
     ).toBeTruthy();
@@ -151,13 +150,18 @@ describe('LandingPage', () => {
       within(section)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual([copy.action]);
+    ).toEqual([copy.action, landingCopy.waitlist.join]);
     expect(
       within(section)
         .getByRole('link', { name: copy.action })
         .getAttribute('href'),
     ).toBe('/download');
-    expect(within(section).getByText(copy.windowsNote)).toBeTruthy();
+    expect(within(section).getByText(/On Windows or Linux\?/)).toBeTruthy();
+    expect(
+      within(section)
+        .getByRole('link', { name: 'Join the waitlist' })
+        .getAttribute('href'),
+    ).toBe('/download?for=waitlist');
     expect(
       within(section).getByRole('heading', { level: 2, name: copy.title }),
     ).toBeTruthy();
@@ -385,7 +389,7 @@ describe('LandingPage', () => {
     ]);
     expect(actions.map((link) => link.getAttribute('href'))).toEqual([
       '/download',
-      '/contact',
+      landingCopy.sourceHref,
     ]);
     expect(within(copy as HTMLElement).queryAllByRole('textbox')).toHaveLength(
       0,

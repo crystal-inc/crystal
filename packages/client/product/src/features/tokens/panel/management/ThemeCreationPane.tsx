@@ -16,18 +16,12 @@ import {
   WORK_SURFACE_SECONDARY_ACTION_CLASS,
 } from '@/shared/app-shell/workSurfaceCard';
 import { membershipOf } from '../../shared/domain/themeMembership';
+import { PANEL_SEGMENTS_CLASS } from '../panelSegments';
 import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagement';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 
-/**
- * One type scale and one radius for the whole form: labels are captions, every
- * 30px control (field, select, segments, buttons) is `text-label` at 12px
- * radius; the radius the panel's action buttons use.
- */
+/** Labels are captions; every control under one is 30px tall with the same corners. */
 const FIELD_LABEL = 'text-caption text-app-label-muted';
-
-/** A text field in the panel's standard input fill. */
-const FIELD =
-  'h-[30px] w-full rounded-[12px] bg-[var(--panel-input-bg)] px-2.5 text-label text-foreground outline-none placeholder:text-app-label-faint focus-visible:ring-2 focus-visible:ring-foreground/15 disabled:opacity-60 aria-invalid:ring-2 aria-invalid:ring-danger/40';
 
 /** Name and set membership are saved together; creation does not activate a theme. */
 export function ThemeCreationPane({
@@ -90,7 +84,7 @@ export function ThemeCreationPane({
   };
   return (
     <div
-      className='flex flex-col gap-5 px-[18px] pb-3'
+      className='flex flex-col gap-4'
       onKeyDown={(event) => {
         if (
           event.key === 'Enter' &&
@@ -116,7 +110,7 @@ export function ThemeCreationPane({
             setError(null);
           }}
           disabled={saving}
-          className={FIELD}
+          className={FORM_FIELD_CLASS}
           placeholder='e.g. High contrast'
         />
       </label>
@@ -139,10 +133,10 @@ export function ThemeCreationPane({
               .filter((group) => group.id !== UNGROUPED_TOKEN_THEME_GROUP_ID)
               .map((group) => ({ value: group.id, label: group.name })),
           ]}
-          className='!h-[30px] w-full !rounded-[12px] !text-label'
+          className='!h-[30px] w-full !rounded-[8px] !text-label'
         />
       </div>
-      <div className='flex flex-col gap-1.5'>
+      <div className='flex flex-col gap-3'>
         <h3 className={FIELD_LABEL}>Sets used by this theme</h3>
         {sets.length === 0 ? (
           <p className='text-label leading-5 text-app-label-faint'>
@@ -154,13 +148,13 @@ export function ThemeCreationPane({
             key={set.id}
             role='group'
             aria-label={`${set.name} membership`}
-            className='flex flex-col gap-1.5 pt-1'
+            className='flex flex-col gap-1.5'
           >
             <span className='truncate text-label font-medium text-foreground'>
               {set.name}
             </span>
             <SegmentedControl
-              className='h-[30px] !rounded-[12px] [&>button]:!h-[30px] [&>button]:!text-label [&>button:first-child]:!rounded-l-[12px] [&>button:last-child]:!rounded-r-[12px]'
+              className={PANEL_SEGMENTS_CLASS}
               value={membership.get(set.id) ?? 'disabled'}
               onChange={(status) =>
                 setMembership((previous) =>
@@ -175,7 +169,9 @@ export function ThemeCreationPane({
                 },
                 {
                   value: 'reference-only' as const,
-                  content: 'Reference only',
+                  // The whole phrase would touch its segment's edges in a narrow panel.
+                  content: 'Reference',
+                  ariaLabel: 'Reference only',
                   disabled: saving,
                 },
                 {

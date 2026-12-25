@@ -24,14 +24,22 @@ import {
  * Only the canvas is substituted: it needs WASM and a GL surface.
  */
 vi.mock('@/features/editor/templates/primary', async () => {
-  const { TopBarWorkspace } =
-    await import('@/features/editor/templates/primary/TopBarWorkspace');
+  const { HomeRow } =
+    await import('@/features/editor/templates/primary/projects-sidebar/HomeRow');
+  const { SidebarContext } =
+    await import('@/shared/app-shell/sidebar/SidebarContext');
+  const { useNavigation } = await import('@/navigation/RouterProvider');
   return {
-    PrimaryLayout: () => (
-      <header aria-label='Editor titlebar'>
-        <TopBarWorkspace panelCloseVisible={false} />
-      </header>
-    ),
+    PrimaryLayout: () => {
+      const { navigate } = useNavigation();
+      return (
+        <header aria-label='Editor titlebar'>
+          <SidebarContext value={{ id: 'sidebar', open: true }}>
+            <HomeRow onClick={() => navigate({ screen: 'dashboard' })} />
+          </SidebarContext>
+        </header>
+      );
+    },
   };
 });
 

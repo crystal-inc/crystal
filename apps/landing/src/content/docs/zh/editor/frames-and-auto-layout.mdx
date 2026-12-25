@@ -49,7 +49,7 @@ Frame 工具处于激活状态时，属性面板会按分组列出预设尺寸�
 
 Crystal 会参考子图层现有的排列方式，选出与之匹配的方向和间距，所以一排按钮会变成水平布局，一摞文字会变成垂直布局。
 
-要去掉自动布局，按 <Kbd keys='⌥ ⇧ A' />，选择 **Remove auto layout**，或在 Layout 区域点击 **No layout**。子图层会留在原位，变成自由定位。
+要去掉自动布局，按 <Kbd keys='⌥ ⇧ A' />，选择 **Remove auto layout**，或在属性面板中点击 **Auto layout** 旁的减号。子图层会留在原位，变成自由定位。
 
 <Figure
   id='auto-layout-canvas'
@@ -69,7 +69,7 @@ Crystal 会参考子图层现有的排列方式，选出与之匹配的方向和
 
 | 设置                     | 作用                                                                                               |
 | ------------------------ | -------------------------------------------------------------------------------------------------- |
-| Layout mode（布局模式）  | **No layout**、**Vertical layout** 或 **Horizontal layout**。                                      |
+| 方向                     | **Vertical layout** 或 **Horizontal layout**。                                                     |
 | Alignment（对齐）        | 一个三乘三的网格。点击其中一格，决定子图层在画框中的位置，例如左上或居中。                         |
 | Gap（间距）              | 子图层之间的距离。它的菜单可以在固定数值和 **Auto** 之间切换。                                     |
 | **Spacing**              | 当间距设为 **Auto** 时，剩余空间如何分配：**Between**、**Around** 或 **Evenly**。                  |
@@ -124,7 +124,7 @@ Crystal 会参考子图层现有的排列方式，选出与之匹配的方向和
 
 一种常见做法：卡片宽度固定、高度贴合内容，卡片里的文字宽度设为 **Fill**，这样文字会在卡片边缘换行。
 
-要让 Hug 或 Fill 的图层保持在一定范围内，点击尺寸字段旁的 **Min / max size**，设置 **Min W**、**Max W**、**Min H** 或 **Max H**。**Lock aspect ratio** 会在你输入宽或高时保持两者的比例。
+要让 Hug 或 Fill 的图层保持在一定范围内，点击 **Layout** 标题中的 **Min / max size**，设置 **Min W**、**Max W**、**Min H** 或 **Max H**。**Lock aspect ratio** 会在你输入宽或高时保持两者的比例。
 
 ## 让子图层脱离布局流
 
@@ -133,7 +133,7 @@ Crystal 会参考子图层现有的排列方式，选出与之匹配的方向和
 <Steps>
 
 1. 选中自动布局画框里的这个子图层。
-2. 点击位置字段旁的 **Toggle absolute position**。
+2. 在 Layout 区域勾选 **Absolute position**。
 3. 把它移到想要的位置。它的兄弟图层会补上它留下的空位。
 
 </Steps>
@@ -196,7 +196,7 @@ Crystal 会参考子图层现有的排列方式，选出与之匹配的方向和
 
 ### 某个图层无视间距，叠在兄弟图层上方
 
-它开启了绝对定位。选中它，点击 **Toggle absolute position**，让它回到布局流中。
+它开启了绝对定位。选中它，取消勾选 **Absolute position**，让它回到布局流中。
 
 ## 接下来看什么？
 

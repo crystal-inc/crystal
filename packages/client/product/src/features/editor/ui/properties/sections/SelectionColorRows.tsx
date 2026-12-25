@@ -4,13 +4,16 @@ import {
   type Range,
 } from '@tanstack/react-virtual';
 import { useCallback, useLayoutEffect, useState, type ReactNode } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
 import type { SelectionColor } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
 
-const CONTROL_HEIGHT = 28;
-const ROW_GAP = 4;
+const CONTROL_HEIGHT = 24;
+const ROW_GAP = 8;
+const COLUMNS = 2;
 const OVERSCAN = 4;
-const ROWS_UNTIL_MEASURED = 12;
+const COLORS_UNTIL_MEASURED = 12;
 const estimateSize = () => CONTROL_HEIGHT;
+const rowOf = (index: number) => Math.floor(index / COLUMNS);
 
 interface SelectionColorRowsProps {
   readonly colors: readonly SelectionColor[];
@@ -18,6 +21,7 @@ interface SelectionColorRowsProps {
   readonly children: (entry: SelectionColor, index: number) => ReactNode;
 }
 
+/** The colors, two to a row; a long list mounts only the rows in view. */
 export function SelectionColorRows({
   colors,
   pinnedIndex,
@@ -28,7 +32,7 @@ export function SelectionColorRows({
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const viewport =
     list?.closest<HTMLElement>('[data-properties-scroll]') ?? null;
-  const windowed = viewport !== null && colors.length > ROWS_UNTIL_MEASURED;
+  const windowed = viewport !== null && colors.length > COLORS_UNTIL_MEASURED;
   const getScrollElement = useCallback(() => viewport, [viewport]);
   // Keep the picker anchor and the focused form control mounted when the user
   // scrolls. The JSX key also keeps the anchor when colors regroup in an edit.
@@ -36,7 +40,7 @@ export function SelectionColorRows({
     (range: Range) => {
       const indexes = new Set(defaultRangeExtractor(range));
       for (const index of [pinnedIndex, focusedIndex])
-        if (index !== null && index < colors.length) indexes.add(index);
+        if (index !== null && index < colors.length) indexes.add(rowOf(index));
       return [...indexes].sort((a, b) => a - b);
     },
     [colors.length, focusedIndex, pinnedIndex],
@@ -44,7 +48,7 @@ export function SelectionColorRows({
   // The slot height is fixed, so its measurement belongs to the index.
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual keeps mutable state the compiler cannot memoize.
   const virtual = useVirtualizer({
-    count: colors.length,
+    count: Math.ceil(colors.length / COLUMNS),
     enabled: windowed,
     getScrollElement,
     estimateSize,
@@ -69,42 +73,50 @@ export function SelectionColorRows({
     return () => observer.disconnect();
   }, [list, viewport, windowed]);
 
-  const rows = windowed
-    ? virtual.getVirtualItems()
-    : (list ? colors : colors.slice(0, ROWS_UNTIL_MEASURED)).map(
-        (_, index) => ({
-          index,
-          start: 0,
-        }),
+  const cells = windowed
+    ? virtual
+        .getVirtualItems()
+        .flatMap(({ index: row, start }) =>
+          Array.from(
+            { length: Math.min(COLUMNS, colors.length - row * COLUMNS) },
+            (_, column) => ({ index: row * COLUMNS + column, start }),
+          ),
+        )
+    : (list ? colors : colors.slice(0, COLORS_UNTIL_MEASURED)).map(
+        (_, index) => ({ index, start: 0 }),
       );
   return (
     <div
       ref={setList}
-      className={windowed ? 'relative' : 'flex flex-col gap-1'}
+      className={windowed ? 'relative' : 'grid grid-cols-2 gap-2'}
       style={{ height: windowed ? virtual.getTotalSize() : undefined }}
       onFocusCapture={(event) => {
-        const row = event.target.closest<HTMLElement>(
+        const cell = event.target.closest<HTMLElement>(
           '[data-selection-color-index]',
         );
-        if (row) setFocusedIndex(Number(row.dataset.selectionColorIndex));
+        if (cell) setFocusedIndex(Number(cell.dataset.selectionColorIndex));
       }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget))
           setFocusedIndex(null);
       }}
     >
-      {rows.map((row) => (
+      {cells.map(({ index, start }) => (
         <div
-          key={colors[row.index]!.key}
-          data-selection-color-index={row.index}
-          className={windowed ? 'absolute inset-x-0 top-0' : undefined}
+          key={colors[index]!.key}
+          data-selection-color-index={index}
+          className={cn(
+            'min-w-0',
+            windowed && 'absolute top-0 w-[calc(50%-4px)]',
+            windowed && (index % COLUMNS === 0 ? 'left-0' : 'right-0'),
+          )}
           style={
             windowed
-              ? { transform: `translateY(${row.start - scrollMargin}px)` }
+              ? { transform: `translateY(${start - scrollMargin}px)` }
               : undefined
           }
         >
-          {children(colors[row.index]!, row.index)}
+          {children(colors[index]!, index)}
         </div>
       ))}
     </div>

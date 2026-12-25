@@ -13,25 +13,28 @@ afterEach(() => {
 });
 
 describe('CanvasStateProvider theme', () => {
-  it('feeds the approved selection blue to the renderer in both themes', () => {
+  it('feeds the brand’s blue to the renderer, a lighter step of it on a dark canvas', () => {
     const provider = createStateProvider();
 
     useAppThemeStore.getState().setTheme('light');
-    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
+    expect(provider.getTheme().selectionColor).toBe(0x1336c4ff);
 
     useAppThemeStore.getState().setTheme('dark');
-    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
+    expect(provider.getTheme().selectionColor).toBe(0x6b8affff);
   });
 
-  it('feeds the lighter dark canvas color to the native renderer', () => {
-    useCanvasPreferencesStore
-      .getState()
-      .setBackground({ color: DEFAULT_WORK_SURFACE_COLOR });
-    useAppThemeStore.getState().setTheme('dark');
-
-    expect(createStateProvider().getTheme()).toMatchObject({
+  it('updates the live renderer when the saved canvas default changes theme', () => {
+    const provider = createStateProvider();
+    useCanvasPreferencesStore.getState().setBackground({ color: '#f8f8f8' });
+    const { setTheme } = useAppThemeStore.getState();
+    setTheme('light');
+    expect(provider.getTheme().background).toBe(0xf8f8f8);
+    setTheme('dark');
+    expect(provider.getTheme()).toMatchObject({
       canvasColor: '#242424',
       background: 0x242424,
     });
+    setTheme('light');
+    expect(provider.getTheme().background).toBe(0xf8f8f8);
   });
 });

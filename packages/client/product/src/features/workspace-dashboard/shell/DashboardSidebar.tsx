@@ -1,21 +1,21 @@
 import { useNavigation as useRootNavigation } from '@/navigation/RouterProvider';
-import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { LocalLibraryEntry } from '@/features/product-access/LocalLibraryEntry';
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { matchesShortcut } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { isApplePlatform } from '@/shared/utils/keyboard';
 import {
   Clock,
+  Cloud,
+  File,
   Folder,
   Group,
-  File,
-  Plus,
-  Search,
   Home,
+  Search,
 } from '@repo/ui-kit/icons';
 import { type TeamId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
@@ -26,7 +26,7 @@ import {
   useWorkspaceCatalog,
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
-import { SidebarAccount } from '@/features/auth/account-menu/SidebarAccount';
+import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import {
   CreateProjectAction,
   type ProjectCreationTeam,
@@ -34,28 +34,27 @@ import {
 import { useTeams } from '@/features/teams/queries/useTeams';
 import { teamDisplayName } from '@/features/teams/ui/teamLabels';
 import {
-  SidebarBrand,
-  SidebarGroup,
-  SidebarNav,
-  SidebarNavRow,
-} from '@/shared/app-shell/sidebar/SidebarNav';
+  SIDEBAR_QUIET_TEXT_CLASS_NAME,
+  SIDEBAR_FIELD_CLASS_NAME,
+  SIDEBAR_ROW_CLASS_NAME,
+  SIDEBAR_TRAILING_TEXT_CLASS_NAME,
+} from '@/shared/app-shell/sidebar/rowStyles';
+import { Sidebar } from '@/shared/app-shell/sidebar/Sidebar';
+import { SidebarGroup } from '@/shared/app-shell/sidebar/SidebarGroup';
+import { SidebarNotice } from '@/shared/app-shell/sidebar/SidebarNotice';
+import { SidebarPlusButton } from '@/shared/app-shell/sidebar/SidebarPlusButton';
+import { SidebarRow } from '@/shared/app-shell/sidebar/SidebarRow';
+import { useSidebarPanel } from '@/shared/app-shell/sidebar/useSidebarPanel';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { DashboardSearch } from './DashboardSearch';
 import { NewWorkspaceButton } from './NewWorkspaceButton';
 import { useProjectRoute } from '../projects/queries/useProjectRoute';
 
 /**
- * One place in the product decides where the dashboard can go, and it is
- * always on screen: Recents, then every project, then the way to make a new
- * one. Before this, projects were tiles on ONE screen, entering a project
- * lost the overview, and moving project → project meant going back through
- * the dashboard every time.
- *
- * It sits ON THE SHELL, to the left of the work-surface sheet, the way an AI
- * app's sidebar does and the way the editor's own left panel pushes the
- * canvas aside: navigation is chrome, so it shares the chrome's colour rather
- * than floating as a card inside the content it navigates.
+ * Where the dashboard can go, on every one of its pages: Search and New file, then the places,
+ * then the projects. It is the editor's sidebar, except that it does not fold.
  */
-
 export function DashboardSidebar({
   route,
   current = true,
@@ -74,71 +73,72 @@ export function DashboardSidebar({
   const rootNavigation = useRootNavigation();
   const cloud =
     useProductCapability('collaboration') && catalog.origin?.kind !== 'local';
+  const sidebar = useSidebarPanel({ open: true });
 
   return (
-    <SidebarNav label='Dashboard navigation'>
-      <SidebarHeader route={route} cloud={cloud} />
-      <NewWorkspaceButton route={route} appearance='row' />
-      {cloud ? (
-        <LocalLibraryEntry />
-      ) : full ? (
-        <button
-          type='button'
-          className='px-2 py-2 text-left text-label'
-          onClick={() => rootNavigation.navigate({ screen: 'dashboard' })}
-        >
-          Cloud projects
-        </button>
-      ) : null}
-      <div aria-hidden='true' className='h-2 shrink-0' />
-      <SidebarNavRow
-        icon={<Home aria-hidden='true' size={16} strokeWidth={1.5} />}
-        label='Home'
-        active={current && route.screen === 'dashboard'}
-        onClick={() => navigate({ screen: 'dashboard' })}
-      />
-      <SidebarNavRow
-        icon={<Clock aria-hidden='true' size={16} strokeWidth={1.5} />}
-        label='Recents'
-        active={current && route.screen === 'recents'}
-        onClick={() => navigate({ screen: 'recents' })}
-      />
-      <SidebarNavRow
-        icon={<File aria-hidden='true' size={16} strokeWidth={1.5} />}
-        label='Drafts'
-        trailing={<DraftsCount />}
-        active={current && route.screen === 'drafts'}
-        onClick={selection.selectPersonalSpace}
-      />
-      {cloud ? (
-        <SidebarNavRow
-          icon={<Group aria-hidden='true' size={16} strokeWidth={1.5} />}
-          label='Shared with me'
-          active={current && route.screen === 'shared-with-me'}
-          onClick={() => navigate({ screen: 'shared-with-me' })}
+    <Sidebar
+      id='dashboard-navigation'
+      label='Dashboard navigation'
+      resizeLabel='Resize sidebar'
+      sidebar={sidebar}
+      head={<AccountMenu appearance='head' />}
+      lead={
+        <div className='flex min-w-0 flex-col gap-1'>
+          <SearchRow />
+          <NewWorkspaceButton route={route} appearance='sidebar' />
+        </div>
+      }
+    >
+      <SidebarGroup>
+        {cloud ? <RouteTeamSwitcher route={route} /> : null}
+        <SidebarRow
+          icon={Home}
+          label='Home'
+          active={current && route.screen === 'dashboard'}
+          onClick={() => navigate({ screen: 'dashboard' })}
         />
-      ) : null}
+        <SidebarRow
+          icon={Clock}
+          label='Recents'
+          active={current && route.screen === 'recents'}
+          onClick={() => navigate({ screen: 'recents' })}
+        />
+        <SidebarRow
+          icon={File}
+          label='Drafts'
+          trailing={<DraftsCount />}
+          active={current && route.screen === 'drafts'}
+          onClick={selection.selectPersonalSpace}
+        />
+        {cloud ? (
+          <SidebarRow
+            icon={Group}
+            label='Shared with me'
+            active={current && route.screen === 'shared-with-me'}
+            onClick={() => navigate({ screen: 'shared-with-me' })}
+          />
+        ) : null}
+        {cloud ? (
+          <LocalLibraryEntry />
+        ) : full ? (
+          <SidebarRow
+            icon={Cloud}
+            label='Cloud projects'
+            onClick={() => rootNavigation.navigate({ screen: 'dashboard' })}
+          />
+        ) : null}
+      </SidebarGroup>
       {cloud ? (
         <RouteTeamProjects route={route} />
       ) : (
         <LocalProjects route={route} />
       )}
-      <SidebarAccount />
-    </SidebarNav>
+    </Sidebar>
   );
 }
 
-/**
- * The sidebar's head: the product's name (or, for an account with teams, the team switcher) over
- * a search field that finds any file or project (⌘K / Ctrl+K anywhere on the dashboard).
- */
-function SidebarHeader({
-  route,
-  cloud,
-}: {
-  route: DashboardRoute;
-  cloud: boolean;
-}) {
+/** Finds any file or project, from here or with ⌘K / Ctrl+K anywhere on the dashboard. */
+function SearchRow() {
   const [searching, setSearching] = useState(false);
   const apple = isApplePlatform;
   useKeyDown((event) => {
@@ -147,41 +147,24 @@ function SidebarHeader({
     setSearching(true);
   });
   return (
-    <div className='flex shrink-0 flex-col gap-1'>
-      {cloud ? (
-        <RouteTeamSwitcher route={route} />
-      ) : (
-        // One library, on this machine: the product's own name heads it.
-        // Centred between the window's controls above and the search field below: the same gap on
-        // both sides of the name.
-        <SidebarBrand />
-      )}
-      <button
-        type='button'
+    <>
+      <SidebarRow
+        icon={Search}
+        label='Search'
+        trailing={
+          <kbd className={SIDEBAR_TRAILING_TEXT_CLASS_NAME}>
+            {apple ? '⌘K' : 'Ctrl K'}
+          </kbd>
+        }
+        className={SIDEBAR_FIELD_CLASS_NAME}
         aria-label='Search files and projects'
         aria-keyshortcuts={apple ? 'Meta+K' : 'Control+K'}
         onClick={() => setSearching(true)}
-        className='flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-left text-[13px] leading-5 text-[var(--dashboard-text-tertiary)] transition-colors hover:text-[var(--dashboard-text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
-        style={{
-          background: 'var(--dashboard-raised)',
-          boxShadow: 'var(--dashboard-shadow)',
-        }}
-      >
-        <Search
-          aria-hidden='true'
-          size={16}
-          strokeWidth={1.5}
-          className='shrink-0'
-        />
-        <span className='min-w-0 flex-1 truncate'>Search</span>
-        <kbd className='shrink-0 font-sans text-[11px] font-medium leading-4'>
-          {apple ? '⌘K' : 'Ctrl K'}
-        </kbd>
-      </button>
+      />
       {searching ? (
         <DashboardSearch onClose={() => setSearching(false)} />
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -195,9 +178,7 @@ function DraftsCount() {
     (workspace) => workspace.trashedAt === null,
   ).length;
   return count > 0 ? (
-    <span className='shrink-0 text-[12px] leading-4 tabular-nums text-[var(--dashboard-text-tertiary)]'>
-      {count}
-    </span>
+    <span className={SIDEBAR_TRAILING_TEXT_CLASS_NAME}>{count}</span>
   ) : null;
 }
 
@@ -207,16 +188,19 @@ function LocalProjects({ route }: { route: DashboardRoute }) {
   const team = current.data ?? teams.data?.[0];
   if (!team) return null;
   return (
-    <ProjectsSection>
+    <SidebarGroup
+      label='Projects'
+      action={
+        <NewProjectButton
+          teamId={team.id}
+          teamName={teamDisplayName(team)}
+          local
+        />
+      }
+    >
       <ProjectRows teamId={team.id} local route={route} />
-      <NewProjectRow teamId={team.id} teamName={teamDisplayName(team)} local />
-    </ProjectsSection>
+    </SidebarGroup>
   );
-}
-
-/** "Projects" over the current team's projects: one flat list, then the way to make one. */
-function ProjectsSection({ children }: { children: ReactNode }) {
-  return <SidebarGroup label='Projects'>{children}</SidebarGroup>;
 }
 
 function RouteTeamSwitcher({ route }: { route: DashboardRoute }) {
@@ -294,16 +278,20 @@ function CurrentTeamProjects({
   const local = !hostedTeam;
   const canCreate = !hostedTeam || team.capabilities.canCreateChild;
   return (
-    <ProjectsSection>
+    <SidebarGroup
+      label='Projects'
+      action={
+        canCreate ? (
+          <NewProjectButton
+            teamId={team.id}
+            teamName={teamDisplayName(team)}
+            local={local}
+          />
+        ) : null
+      }
+    >
       <ProjectRows teamId={team.id} local={local} route={route} />
-      {canCreate ? (
-        <NewProjectRow
-          teamId={team.id}
-          teamName={teamDisplayName(team)}
-          local={local}
-        />
-      ) : null}
-    </ProjectsSection>
+    </SidebarGroup>
   );
 }
 function ProjectRows({
@@ -324,53 +312,68 @@ function ProjectRows({
   return (
     <>
       {projects.isPending ? (
-        <p role='status' className='px-2 text-caption text-foreground-muted'>
-          Loading projects…
-        </p>
+        <SidebarNotice role='status'>Loading projects…</SidebarNotice>
       ) : projects.isError ? (
-        <p role='alert' className='px-2 text-caption'>
+        <SidebarNotice role='alert'>
           Projects could not load.{' '}
-          <button onClick={() => void projects.refetch()}>Retry</button>
-        </p>
+          <button
+            type='button'
+            className='underline'
+            onClick={() => void projects.refetch()}
+          >
+            Retry
+          </button>
+        </SidebarNotice>
       ) : visible.length === 0 ? (
-        <p className='px-2 py-1 text-caption text-foreground-muted'>
+        <p
+          className={cn(
+            'px-[var(--sidebar-row-inset)] py-1.5',
+            SIDEBAR_QUIET_TEXT_CLASS_NAME,
+          )}
+        >
           No projects yet
         </p>
       ) : null}
-      {visible.length > 0 ? (
-        <div className='contents' {...REPLAY_PRIVATE}>
-          {visible.map((project) => (
-            <SidebarNavRow
-              key={project.id}
-              icon={<Folder aria-hidden='true' size={16} strokeWidth={1.5} />}
-              label={project.name}
-              active={
-                route.screen === 'project' && route.projectId === project.id
-              }
-              onClick={() =>
-                local
-                  ? selection.selectProject(teamId, project.id)
-                  : navigate({ screen: 'project', projectId: project.id })
-              }
+      {visible.map((project) => {
+        const active =
+          route.screen === 'project' && route.projectId === project.id;
+        return (
+          <button
+            key={project.id}
+            type='button'
+            aria-current={active ? 'page' : undefined}
+            className={SIDEBAR_ROW_CLASS_NAME}
+            onClick={() =>
+              local
+                ? selection.selectProject(teamId, project.id)
+                : navigate({ screen: 'project', projectId: project.id })
+            }
+          >
+            <Folder
+              aria-hidden='true'
+              size={16}
+              strokeWidth={1.5}
+              className='shrink-0'
             />
-          ))}
-        </div>
-      ) : null}
+            <OverflowFadeText
+              title={project.name}
+              tooltipPlacement='right'
+              className='min-w-0 flex-1'
+              {...REPLAY_PRIVATE}
+            >
+              {project.name}
+            </OverflowFadeText>
+          </button>
+        );
+      })}
     </>
   );
 }
 
-/** The create affordance lives WITH the list it extends, as its last row. */
-function NewProjectRow(team: ProjectCreationTeam) {
+function NewProjectButton(team: ProjectCreationTeam) {
   return (
     <CreateProjectAction {...team}>
-      {(start) => (
-        <SidebarNavRow
-          icon={<Plus aria-hidden='true' size={16} strokeWidth={1.5} />}
-          label='New project'
-          onClick={start}
-        />
-      )}
+      {(start) => <SidebarPlusButton label='New project' onClick={start} />}
     </CreateProjectAction>
   );
 }

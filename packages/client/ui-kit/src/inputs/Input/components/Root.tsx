@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { FieldTooltip } from '../../../overlays/Tooltip';
 import { cn } from '../../../utils/cn';
+import { FIELD_SURFACE_CLASS } from '../../fieldSurface';
 import { useInputContext } from '../context';
 
 interface RootProps {
@@ -22,15 +23,11 @@ export function Root({
   const field = (
     <div
       className={cn(
-        'flex items-center h-control rounded-md px-2 gap-1 text-control group transition-colors',
+        'flex items-center h-control rounded-md px-2 gap-1.5 text-control group transition-colors',
+        variant === 'default' && FIELD_SURFACE_CLASS,
         state.scrubbing && 'ring-1 ring-foreground',
         className,
       )}
-      style={
-        variant === 'default'
-          ? { background: 'var(--panel-input-bg)' }
-          : undefined
-      }
     >
       {children}
     </div>

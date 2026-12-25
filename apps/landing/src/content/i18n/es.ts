@@ -2,9 +2,9 @@ import type { Copy } from './copy-type';
 
 export const es: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: herramienta de diseño con IA para Mac',
+  metadataTitle: 'Crystal: la herramienta de diseño con IA de código abierto',
   metadataDescription:
-    'Crystal es una herramienta de diseño gratuita y de código abierto con un agente de IA integrado. Diseña interfaces con Claude o ChatGPT. Descárgala para Mac.',
+    'Crystal es una herramienta de diseño gratuita y de código abierto con un agente de IA integrado. Diseña interfaces con Claude Code, Codex, Gemini CLI y decenas de agentes más. Descárgala para Mac.',
   navigationLabel: 'Navegación principal',
   menuLabel: 'Menú',
   navigationAction: 'Descargar',
@@ -38,12 +38,11 @@ export const es: Copy = {
   },
   framer: {
     hero: {
-      title: 'Una herramienta de diseño\ncon agentes integrados.',
+      title: 'Un editor de diseño\nagéntico y de código abierto.',
       description:
         'Itera rápido con tus agentes sin perder el control.\nTrabajan en capas, frames y componentes reales, así que cada cambio queda en tus manos para editarlo.',
       primaryAction: 'Descargar para Mac',
-      secondaryAction: 'Habla con el equipo',
-      contactHref: '/contact',
+      secondaryAction: 'Danos una estrella en GitHub',
       editorAlt:
         'El editor de Crystal: un agente desarrolla una identidad de marca en el lienzo, desde los moodboards hasta una landing page y sus aplicaciones',
     },
@@ -134,8 +133,9 @@ export const es: Copy = {
       },
       {
         id: 'plan',
-        capability: 'Funciona con el plan de Claude o ChatGPT que ya tienes',
-        detail: 'Sin créditos que comprar ni una segunda factura.',
+        capability: 'Funciona con el agente que ya tienes',
+        detail:
+          'Claude Code, Codex, OpenCode y 37 más. Sin créditos que comprar ni una segunda factura.',
       },
       {
         id: 'components',
@@ -178,7 +178,7 @@ export const es: Copy = {
       {
         question: '¿Con qué IA funciona el agente?',
         answer:
-          'Con el plan de Claude o ChatGPT que ya tienes, sin créditos que comprar ni una segunda factura. También puedes conectar Claude Code, Cursor o tu propio agente mediante el servidor MCP de Crystal, gratis e ilimitado.',
+          'Con el agente de programación que ya usas: Claude Code, Codex, Gemini CLI, Mistral Vibe, OpenCode y decenas más, cada uno con tu propio plan o clave de API. Sin créditos que comprar ni una segunda factura. También puedes conectar cualquier cliente mediante el servidor MCP de Crystal, gratis e ilimitado.',
       },
       {
         question: '¿Qué son los efectos de GPU?',
@@ -216,7 +216,19 @@ export const es: Copy = {
     title: 'Empieza a diseñar hoy.',
     lead: 'La beta es gratis en cualquier Mac, Apple Silicon o Intel.',
     action: 'Descargar beta',
-    windowsNote: '¿Usas Windows o Linux? Tranquilo, estamos en ello.',
+  },
+  waitlist: {
+    title: 'Crystal para {system}.',
+    anySystem: 'Windows y Linux',
+    titleLead: 'Próximamente.',
+    lead: 'Estamos en ello. Déjanos tu email y te avisaremos cuando puedas descargarlo.',
+    linkLead: '¿Usas Windows o Linux?',
+    join: 'Únete a la lista',
+    joining: 'Enviando…',
+    joined: 'Ya estás en la lista.',
+    joinedLead: 'Escribiremos a {email} cuando esté listo.',
+    failed: 'No pudimos añadirte a la lista de espera.',
+    macLead: '¿Usas un Mac?',
   },
   contact: {
     metadataTitle: 'Contacto - Crystal',

@@ -9,9 +9,7 @@ import {
 import { useEditorTabsOwner } from './useEditorTabs';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { usePageActions } from './usePage';
-
-/** The element a tab occupies in the strip; the strip slides these. */
-export const EDITOR_TAB_SLOT_CLASS_NAME = 'editor-tab-slot';
+import { TAB_SLOT_CLASS_NAME } from '@/shared/app-shell/tabs/styles';
 
 /** Reorders the strip's page tabs, which reorders the document's pages. */
 export function useEditorTabDrag() {
@@ -38,9 +36,7 @@ export function useEditorTabDrag() {
         [],
     ).flatMap((row) => {
       const tab = tabOf(row.dataset.pageTabId ?? '');
-      const element = row.closest<HTMLElement>(
-        `.${EDITOR_TAB_SLOT_CLASS_NAME}`,
-      );
+      const element = row.closest<HTMLElement>(`.${TAB_SLOT_CLASS_NAME}`);
       return tab && element ? [{ id: tab.id, element }] : [];
     });
 

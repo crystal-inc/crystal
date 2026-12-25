@@ -88,10 +88,7 @@ pub fn radial_path(
     if sub_path.vertices.len() > SIMPLIFY_MIN_VERTICES {
         sub_path.effective_areas = compute_effective_areas(&sub_path.vertices, true);
     }
-    let data = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![sub_path],
-    };
+    let data = PathData::new(FillRule::NonZero, vec![sub_path]);
     Some(bezier_path(&data, path_area_threshold))
 }
 

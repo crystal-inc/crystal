@@ -53,17 +53,13 @@ function WorkDuration({
     <span
       role={duration !== null ? 'timer' : undefined}
       aria-live='off'
-      className='flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted'
+      className='min-w-0 text-label leading-5 text-app-label-muted'
     >
       <span>
         {label}
         {duration ? (stopped ? ' after ' : ' for ') : ''}
       </span>
-      {duration ? (
-        <span className='inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums'>
-          {duration}
-        </span>
-      ) : null}
+      {duration ? <span className='tabular-nums'>{duration}</span> : null}
     </span>
   );
 }

@@ -50,6 +50,7 @@ export function LocalLibraryFailureView({
   return (
     <aside
       role='alert'
+      data-browser-overlay=''
       className='fixed inset-x-4 bottom-4 z-[200] mx-auto flex max-w-xl items-start gap-3 rounded-[16px] bg-app-surface p-4 [box-shadow:var(--app-raised-shadow)]'
     >
       {/* The status message's own mark, so this reads as the same family. */}

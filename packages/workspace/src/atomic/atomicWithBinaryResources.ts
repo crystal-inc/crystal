@@ -2,15 +2,13 @@ import type {
   WorkspaceBinaryResourceBundle,
   WorkspaceDoc,
 } from '../design-document/WorkspaceDoc';
+import { copyFontResourceForQueue } from '../resources/prepareSourceFonts';
 
 function copyResources(
   resources: WorkspaceBinaryResourceBundle,
 ): WorkspaceBinaryResourceBundle {
   return {
-    fonts: resources.fonts.map((font) => ({
-      ...font,
-      bytes: font.bytes.slice(),
-    })),
+    fonts: resources.fonts.map(copyFontResourceForQueue),
     images: resources.images.map(({ id, bytes }) => ({
       id,
       bytes: bytes.slice(),
@@ -32,13 +30,7 @@ export function atomicWithBinaryResources<T>(
   resources: WorkspaceBinaryResourceBundle,
   fn: () => T | Promise<T>,
 ): Promise<T> {
-  doc.assertPersistenceCapacity(
-    resources.fonts.reduce((size, font) => size + font.bytes.byteLength, 0) +
-      resources.images.reduce(
-        (size, image) => size + image.bytes.byteLength,
-        0,
-      ),
-  );
+  doc.assertBinaryResourceCapacity(resources);
   const staged = copyResources(resources);
   return doc.atomic(label, () => {
     doc.stageBinaryResourcesForAtomic(staged);

@@ -1,5 +1,5 @@
 /**
- * `CodeView` — the left-panel "Code" view (registered in `SIDEBAR_VIEWS`): the
+ * `CodeView` — the open file's Code panel, right of the canvas: the
  * code projects of this file, and for each one opened in the design, how the
  * canvas and the code compare — what the design changed that the code does
  * not show yet, what the code changed that the design does not, and where
@@ -67,33 +67,30 @@ export function CodeView() {
     visible.set(project.projectId, row);
   }
   return (
-    <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3'>
-      <div className='flex items-center justify-between'>
-        <strong className='text-section-label text-foreground'>Code</strong>
-        <div className='flex gap-1'>
-          {projects.available ? (
-            <Button
-              variant='ghost'
-              disabled={projects.pending}
-              onClick={() => void projects.pickProject()}
-            >
-              Attach project
-            </Button>
-          ) : null}
-          <ProjectFolderButton
-            label='Import folder'
-            onSelect={(folder) =>
-              open(
-                {
-                  workspaceId: doc.id,
-                  projectId: `folder-${crypto.randomUUID()}`,
-                  name: folder.name,
-                },
-                folder,
-              )
-            }
-          />
-        </div>
+    <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3'>
+      <div className='flex gap-1'>
+        {projects.available ? (
+          <Button
+            variant='ghost'
+            disabled={projects.pending}
+            onClick={() => void projects.pickProject()}
+          >
+            Attach project
+          </Button>
+        ) : null}
+        <ProjectFolderButton
+          label='Import folder'
+          onSelect={(folder) =>
+            open(
+              {
+                workspaceId: doc.id,
+                projectId: `folder-${crypto.randomUUID()}`,
+                name: folder.name,
+              },
+              folder,
+            )
+          }
+        />
       </div>
       {projects.error ? (
         <p className='text-label text-destructive'>{projects.error}</p>

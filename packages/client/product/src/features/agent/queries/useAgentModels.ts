@@ -5,6 +5,10 @@ import type { AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotic
 import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
 import { agentQueryKeys } from './queryKeys';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  isDisabledDeviceModel,
+  useDeviceAgentPreferences,
+} from '@/features/ai-agent/core/stores/deviceAgentPreferences';
 
 /**
  * The catalogue's status from its last SETTLED answer. A query that never succeeded goes back
@@ -26,8 +30,11 @@ export function modelCatalogStatus(
 }
 
 /** Local documents and hosted sessions discover their own model catalogues. */
-export function useAgentModels() {
+export function useAgentModels({ includeDisabled = false } = {}) {
   const service = useOptionalAgentSessionService();
+  const disabledAgents = useDeviceAgentPreferences(
+    (state) => state.disabledAgents,
+  );
   const binding = useOptionalWorkspaceDocumentBinding();
   const local = binding?.ref.origin.kind === 'local' ? binding.ref : undefined;
   const subscribe = useCallback(
@@ -51,6 +58,15 @@ export function useAgentModels() {
       }),
       refetchInterval: 60_000,
       refetchOnWindowFocus: true,
+      select: (catalog) =>
+        includeDisabled || !disabledAgents.length
+          ? catalog
+          : {
+              ...catalog,
+              models: catalog.models.filter(
+                (model) => !isDisabledDeviceModel(model, disabledAgents),
+              ),
+            },
     },
     service?.queries.client,
   );

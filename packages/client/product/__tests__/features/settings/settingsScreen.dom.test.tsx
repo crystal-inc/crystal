@@ -62,14 +62,17 @@ function RouteSurface() {
   const { route } = useNavigation();
   return route.screen === 'settings' ? (
     // The app draws Settings in the dashboard's window; its account row is what Settings needs.
-    <TrayWindow label='Settings' sidebar={<AccountMenu appearance='sidebar' />}>
-      <SettingsBar returnTo={route.returnTo} />
+    <TrayWindow
+      label='Settings'
+      sidebar={<AccountMenu appearance='sidebar' />}
+      bar={<SettingsBar />}
+    >
       <SettingsPage section={route.section} />
     </TrayWindow>
   ) : (
     <>
       <h1>{route.screen}</h1>
-      <AccountMenu compact />
+      <AccountMenu />
     </>
   );
 }
@@ -130,7 +133,7 @@ describe('Settings navigation and account menu', () => {
     ).toBeTruthy();
     expect(within(agents).queryByRole('button')).toBeNull();
     expect(within(agents).queryByRole('radio')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+    await user.click(screen.getByRole('button', { name: 'Close Settings' }));
     expect(window.location.pathname).toBe('/editor/workspace-1');
     expect(screen.getByRole('heading', { name: 'editor' })).toBeTruthy();
   });
@@ -146,7 +149,7 @@ describe('Settings navigation and account menu', () => {
     ).toContain('Grace');
     await user.click(screen.getByRole('button', { name: 'Account menu' }));
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getByText('Grace')).toBeTruthy();
+    // The name is on the button; its menu says which account that is.
     expect(within(menu).getByText('test@crystal.local')).toBeTruthy();
   });
   it('requires explicit shared deletion consent and sends the reviewed scope for email confirmation', async () => {
@@ -350,7 +353,7 @@ describe('Settings navigation and account menu', () => {
     expect(light.getAttribute('aria-checked')).toBe('true');
     await user.click(screen.getByRole('radio', { name: 'Dark appearance' }));
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+    await user.click(screen.getByRole('button', { name: 'Close Settings' }));
     expect(window.location.pathname).toBe('/');
   });
 });

@@ -6,6 +6,7 @@ export * from './candidateRevisionDigest';
 export {
   isImageContentHash,
   validateComponents as validateNativeSceneComponents,
+  validateInstanceOverride,
   validatePathSubPaths,
   withPathSubPathDefaults,
 } from './nativeSceneComponentValidation';

@@ -27,8 +27,10 @@ src/
 │   ├── Button.tsx              # general button primitive
 │   ├── IconButton.tsx          # variant-aware icon button
 │   ├── ToolIconButton.tsx      # icon (+ optional label) button with active-indicator treatment: hover color, accent (+ optional icon fill); icon-only buttons also lift + show a dot, labelled ones mark active by accent alone (toolbar tools + left-rail nav)
+│   ├── activeSurface.ts        # the raised black surface of what is in effect, or of the one action to take
 │   └── SectionAddButton.tsx    # the always-visible "+" on a section header, shared across the left panel (Pages, Token groups) and the right properties panel (Fill/Stroke/Effects)
-├── containers/                 # glass morphism surfaces
+├── containers/                 # floating and glass surfaces
+│   ├── FloatingContainer.tsx   # the card everything floating stands on: one hairline and one soft shadow
 │   ├── Glass.tsx               # applies styling to child via cloneElement (no wrapper div)
 │   ├── Pill.tsx
 │   ├── Popover.tsx
@@ -37,15 +39,17 @@ src/
 ├── inputs/
 │   ├── Input/                  # base text input (folder for variants)
 │   ├── HexInput.tsx
-│   ├── Select/                # custom dropdown: nested groups (with an optional non-selectable `note` line), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged); `selectionLabel='option'` names a nested selection by its option alone (default `path`) when a `leadingIcon` already says which group it is in
+│   ├── Select/                # custom dropdown: nested groups (with an optional non-selectable `note` line, which may be a node such as a command chip), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged); `selectionLabel='option'` names a nested selection by its option alone (default `path`) when a `leadingIcon` already says which group it is in; `onOpenChange` reports the menu opening and closing; `SelectTrigger` is the closed control, shared by `Select` and any picker that must look like one
 │   ├── InputRow.tsx
+│   ├── RangeSlider.tsx         # the browser's own range input, drawn as a raised knob on a sunken track
 │   ├── Toggle.tsx
 │   ├── SegmentedControl.tsx
+│   ├── fieldSurface.ts         # the fill and edge every control that holds a value shares
 │   └── parseCssShorthand.ts    # pure parser + expandShorthandToSides/Corners helpers (1/2/3/4-value CSS-spec rules)
 ├── feedback/
 │   ├── notify.ts               # framework-neutral notification publisher
 │   ├── Toaster.tsx             # notification viewport
-│   └── InlineNotice.tsx        # in-flow info / warning / error line (icon + message + optional action); `role="alert"` for errors, `role="status"` otherwise; appearances `surface` (the quick-action tile's shape; the whole notice can be one button with `onClick`) and `plain` (field caption)
+│   └── InlineNotice.tsx        # in-flow info / warning / error line (icon + message + optional action, which can be `disabled` while it runs); `role="alert"` for errors, `role="status"` otherwise; appearances `surface` (the quick-action tile's shape; the whole notice can be one button with `onClick`) and `plain` (field caption)
 ├── layout/
 │   ├── Section.tsx             # collapsible section
 │   └── PropertyGrid.tsx
@@ -53,6 +57,9 @@ src/
 │   ├── floating.ts             # the ONLY @floating-ui/react import; curated re-export (single dependency boundary)
 │   ├── useOverlay.ts           # useFloating + useDismiss + useRole composition (anchor: element | DOMRect | point)
 │   ├── overlayMiddleware.ts    # shared preset: offset+flip+shift+size (fits any anchored overlay to the viewport)
+│   ├── FieldMenu.tsx           # the choices of a field, drawn out of the field itself
+│   ├── MenuCard.tsx            # the card of a menu opened by anything but a field
+│   ├── MenuRow.tsx, MenuSearch.tsx, menuStyles.ts  # the rows, labels, notes and search both share
 │   ├── constants.ts            # OVERLAY_VIEWPORT_PADDING, MAX_OFFSCREEN_RATIO
 │   ├── drag/                   # clampOffscreen (pure) + useDragBounds + DragBounds (keep a free-dragged modal ≥20% on screen)
 │   └── context-menu/           # Floating-UI nested menu (FloatingTree + useListNavigation + useHover/safePolygon); Sub/SubTrigger/SubContent compound
@@ -97,7 +104,7 @@ Benefits: explicit imports mirror the directory structure, tree-shaking works pe
 
 ### Glass morphism via `cloneElement`
 
-`Glass` applies styling directly to its child element using `cloneElement`: no extra wrapper `div`. `Panel`, `Pill`, `Popover` compose it for their shapes. CSS variables drive the look: `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`.
+`Glass` applies styling directly to its child element using `cloneElement`: no extra wrapper `div`. `Pill` composes it for its shape. CSS variables drive the look: `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`.
 
 ### CSS variable theming
 
@@ -143,11 +150,13 @@ Generic controller for text inputs that need to validate before committing. Mirr
 
 `ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus on Floating UI's nested-menu pattern (`FloatingTree` + per-level `FloatingNode`): submenus portal to the body and flip/shift to stay in the viewport, open on `safePolygon`-aware hover or `→`, close on `←` / `Esc`, with `useListNavigation` roving-tabindex keyboard nav. One submenu branch is open at a time (the tree collapses siblings). The public compound API is unchanged; the old hand-rolled `useContextMenu` state hook is gone.
 
-`<ContextMenu appearance>` picks the surface: `glass` (the default translucent menu), `toolbar` (the light chrome card) or `inverted` (the dark card the editor's floating menus use: the zoom menu, a floating `Select`). Rows, shortcuts and submenus follow it.
+### One look for everything that opens
+
+What opens from a field (`Select`, a picker behind a `SelectTrigger`) is a `FieldMenu`: the field's own fill, edge and width, joined to it, with `data-menu-side` on the trigger straightening the corners where the two meet. What opens from anything else (a context menu, a button's menu) stands on a `MenuCard`. Both hold the same rows (`menuRowClassName`), lit by the pointer or the keyboard and quietly filled when checked. There is no native `<select>`, and no second menu appearance.
 
 ### Dialogs & popovers
 
-`Dialog` and `Popover` render through `FloatingPortal` and position via the overlay subsystem (Floating UI `autoUpdate` + the `overlayMiddleware` preset). `Popover` accepts an `HTMLElement` or `DOMRect` anchor; `ColorPickerPopover` passes a rect from the click target. The draggable `Dialog` variant is a non-modal movable panel (drag-bounds via `useDragBounds`); centered dialogs are modal. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (Token manager dialog uses `opacity={0.92}`).
+`Dialog` and `Popover` render through `FloatingPortal` and position via the overlay subsystem (Floating UI `autoUpdate` + the `overlayMiddleware` preset). `Popover` accepts an `HTMLElement` or `DOMRect` anchor; `ColorPickerPopover` passes a rect from the click target. The draggable `Dialog` variant is a non-modal movable panel (drag-bounds via `useDragBounds`); centered dialogs are modal.
 
 ## Overlay subsystem (`@repo/ui-kit/overlays`)
 

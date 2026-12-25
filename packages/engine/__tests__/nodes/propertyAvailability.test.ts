@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
 import {
-  createInstanceNode,
   createNode,
   preparePropertyAvailability,
   componentFieldTarget,
@@ -69,43 +68,21 @@ it('keeps distinct read-only and occurrence decisions in one shape kind, whateve
   }
 });
 
-it('offers behavior on any non-slice node, read-only on instance layers', () => {
-  const target = componentFieldTarget('behavior', ['entries']);
-  const rect = createNode('rect');
+it('keeps legacy behavior data out of editable properties', () => {
+  const node = createNode('rect', {
+    behavior: {
+      entries: [{ id: 'entry', kind: 'hover', title: 'Lift', enabled: true }],
+    },
+  });
   expect(
     resolvePropertyAvailability({
-      property: target,
-      targets: [{ node: rect, target: nodeSceneTarget(rect.id) }],
+      property: componentFieldTarget('behavior', ['entries']),
+      targets: [{ node, target: nodeSceneTarget(node.id) }],
     }),
-  ).toEqual({ supported: true, decision: { enabled: true } });
-  const slice = createNode('slice');
-  expect(
-    resolvePropertyAvailability({
-      property: target,
-      targets: [{ node: slice, target: nodeSceneTarget(slice.id) }],
-    }).supported,
-  ).toBe(false);
-  const layer = {
-    node: createNode('rect'),
-    target: { kind: 'instance-layer', instanceId: 'i', layerPath: [] },
-  } as const;
-  expect(
-    resolvePropertyAvailability({ property: target, targets: [layer] }),
   ).toEqual({
-    supported: true,
-    decision: { enabled: false, reason: 'restricted-by-instance' },
+    supported: false,
+    decision: { enabled: false, reason: 'unsupported' },
   });
-  const root = createInstanceNode({
-    transform: rect.components.transform,
-    componentSetId: 's',
-    variantId: 'v',
-  });
-  expect(
-    resolvePropertyAvailability({
-      property: target,
-      targets: [{ node: root, target: nodeSceneTarget(root.id) }],
-    }).decision,
-  ).toEqual({ enabled: true });
 });
 
 it('offers Clip content on a frame but not on a section, which never clips', () => {

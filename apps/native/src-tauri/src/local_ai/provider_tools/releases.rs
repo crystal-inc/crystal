@@ -14,9 +14,9 @@ fn unavailable() -> String {
     "PROVIDER_RELEASE_LOOKUP_FAILED".into()
 }
 
-pub(super) async fn latest(current: &Artifact) -> Result<Option<Artifact>, String> {
+fn client() -> Result<reqwest::Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reqwest::Client::builder()
+    reqwest::Client::builder()
         .user_agent("Crystal-provider-release-resolver")
         .https_only(true)
         .connect_timeout(Duration::from_secs(10))
@@ -29,7 +29,21 @@ pub(super) async fn latest(current: &Artifact) -> Result<Option<Artifact>, Strin
             }
         }))
         .build()
-        .map_err(|_| unavailable())?;
+        .map_err(|_| unavailable())
+}
+
+/// The production metadata reader: the client settings and headers the provider release
+/// resolvers use, for callers outside this module that read public release metadata.
+pub(crate) fn production_source() -> Result<impl MetadataSource, String> {
+    let client = client()?;
+    Ok(Reader(move |url: String, limit: usize| {
+        let client = client.clone();
+        async move { metadata(&client, &url, limit).await }
+    }))
+}
+
+pub(super) async fn latest(current: &Artifact) -> Result<Option<Artifact>, String> {
+    let client = client()?;
     latest_from(current, |url, limit| {
         let client = client.clone();
         async move { metadata(&client, &url, limit).await }

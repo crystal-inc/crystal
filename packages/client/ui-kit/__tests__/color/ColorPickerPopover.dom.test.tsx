@@ -232,7 +232,7 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(screen.queryByText('Advanced')).toBeNull();
   });
 
-  it('places the picker and its portaled paint menu on the requested stack', async () => {
+  it('places the picker on the requested stack, with its menus over it', async () => {
     const user = userEvent.setup();
     render(
       <ColorPickerPopover
@@ -241,7 +241,7 @@ describe('<ColorPickerPopover> floating surface', () => {
         opacity={1}
         capabilities={FULL_CAPABILITIES}
         surface={SURFACE}
-        stacking={{ surfaceZIndex: 1001, nestedOverlayZIndex: 1002 }}
+        stacking={{ surfaceZIndex: 1001 }}
         className='legacy-picker-layer'
         onChange={noop}
         onClose={noop}
@@ -254,7 +254,11 @@ describe('<ColorPickerPopover> floating surface', () => {
 
     await user.click(screen.getByRole('button', { name: 'Gradient' }));
     await user.click(screen.getByRole('combobox', { name: 'Gradient type' }));
-    expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
+    // Its own menus open over it, whatever stack it stands on.
+    const layer = Number(
+      /z-\[(\d+)\]/.exec(screen.getByRole('listbox').className)?.[1],
+    );
+    expect(layer).toBeGreaterThan(1001);
   });
 
   it('opens Image without a paint write, then uploads with the existing opacity', async () => {

@@ -15,6 +15,7 @@ import {
   HUE_CYCLE_DEGREES,
   RGB_CHANNEL_MAX,
 } from './metrics';
+import { FIELD_SURFACE_CLASS } from '../inputs/fieldSurface';
 
 type InputMode = 'hex' | 'rgb' | 'hsl';
 
@@ -154,8 +155,7 @@ function HexField({
   return (
     <input
       aria-label='Hex color'
-      className='h-7 w-full rounded-md px-2 text-label tracking-wide text-foreground outline-none transition-shadow focus:ring-1 focus:ring-foreground'
-      style={{ background: 'var(--panel-input-bg)' }}
+      className={`h-7 w-full rounded-md px-2 text-label tracking-wide text-foreground outline-none transition-shadow focus:ring-1 focus:ring-foreground ${FIELD_SURFACE_CLASS}`}
       {...bindings}
     />
   );
@@ -188,8 +188,7 @@ function NumberField({
   return (
     <input
       aria-label={label}
-      className='h-7 w-full rounded-md px-1.5 text-center text-label text-foreground outline-none transition-shadow focus:ring-1 focus:ring-foreground'
-      style={{ background: 'var(--panel-input-bg)' }}
+      className={`h-7 w-full rounded-md px-1.5 text-center text-label text-foreground outline-none transition-shadow focus:ring-1 focus:ring-foreground ${FIELD_SURFACE_CLASS}`}
       {...bindings}
     />
   );

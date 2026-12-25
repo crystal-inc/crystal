@@ -4,7 +4,7 @@ import { Tooltip } from '@repo/ui-kit/overlays';
 import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
+import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from '@/shared/app-shell/titlebarStyles';
 
 export function TopBarShare() {
   const doc = useOptionalWorkspaceDoc();

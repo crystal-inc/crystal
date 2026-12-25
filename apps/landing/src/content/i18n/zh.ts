@@ -2,9 +2,9 @@ import type { Copy } from './copy-type';
 
 export const zh: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: Mac 上的 AI 设计工具',
+  metadataTitle: 'Crystal: 开源 AI 设计工具',
   metadataDescription:
-    'Crystal 是一款内置 AI 智能体的免费开源设计工具。用 Claude 或 ChatGPT 设计界面。下载 Mac 版。',
+    'Crystal 是一款内置 AI 智能体的免费开源设计工具。用 Claude Code、Codex、Gemini CLI 等数十种智能体设计界面。下载 Mac 版。',
   navigationLabel: '主导航',
   menuLabel: '菜单',
   navigationAction: '下载',
@@ -38,12 +38,11 @@ export const zh: Copy = {
   },
   framer: {
     hero: {
-      title: '一款设计工具，\n内置智能体。',
+      title: '开源的\n智能体设计编辑器。',
       description:
         '和智能体一起快速迭代，掌控权始终在你手里。\n它们直接在真实的图层、画框和组件中工作，每一处改动你都能继续编辑。',
       primaryAction: '下载 Mac 版',
-      secondaryAction: '联系团队',
-      contactHref: '/contact',
+      secondaryAction: '在 GitHub 上加星标',
       editorAlt:
         'Crystal 编辑器：智能体在画布上打造一套品牌形象，从情绪板到落地页及其各类应用',
     },
@@ -131,8 +130,9 @@ export const zh: Copy = {
       },
       {
         id: 'plan',
-        capability: '使用你已有的 Claude 或 ChatGPT 订阅',
-        detail: '无需购买点数，也没有第二份账单。',
+        capability: '使用你已有的智能体',
+        detail:
+          'Claude Code、Codex、OpenCode 等另外 37 种。无需购买点数，也没有第二份账单。',
       },
       {
         id: 'components',
@@ -173,7 +173,7 @@ export const zh: Copy = {
       {
         question: '智能体用的是哪个 AI？',
         answer:
-          '用你已有的 Claude 或 ChatGPT 订阅，无需购买点数，也没有第二份账单。你还可以通过 Crystal 免费、无限量的 MCP 服务器接入 Claude Code、Cursor 或你自己的智能体。',
+          '用你已经在用的编程智能体：Claude Code、Codex、Gemini CLI、Mistral Vibe、OpenCode 等数十种，各自用你自己的订阅或 API 密钥登录。无需购买点数，也没有第二份账单。你还可以通过 Crystal 免费、无限量的 MCP 服务器接入任何客户端。',
       },
       {
         question: 'GPU 效果是什么？',
@@ -211,7 +211,19 @@ export const zh: Copy = {
     title: '今天就开始设计。',
     lead: 'Beta 版在任何 Mac 上免费使用，Apple Silicon 和 Intel 均可。',
     action: '下载 Beta 版',
-    windowsNote: '用的是 Windows 或 Linux？别担心，我们正在做。',
+  },
+  waitlist: {
+    title: '{system} 版 Crystal。',
+    anySystem: 'Windows 和 Linux',
+    titleLead: '即将推出。',
+    lead: '我们正在开发。留下邮箱，可以下载时我们会通知你。',
+    linkLead: '用的是 Windows 或 Linux？',
+    join: '加入等候名单',
+    joining: '正在加入…',
+    joined: '你已加入名单。',
+    joinedLead: '准备好后，我们会发邮件到 {email}。',
+    failed: '我们无法将你加入等候名单。',
+    macLead: '用的是 Mac？',
   },
   contact: {
     metadataTitle: '联系我们 - Crystal',

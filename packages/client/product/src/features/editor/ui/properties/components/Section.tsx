@@ -23,7 +23,8 @@ export function PropertiesSection({
   open,
   onOpenChange,
   empty,
-  showDisclosure,
+  // A section with nothing in it has nothing to disclose.
+  showDisclosure = !empty,
   labelSize,
   children,
 }: PropertiesSectionProps) {
@@ -50,13 +51,19 @@ export function PropertiesSection({
   return (
     <UiSection
       label={label}
-      action={action}
+      action={
+        // In the same ink as the section's name.
+        action && <div className='[&_button]:text-app-menu'>{action}</div>
+      }
       defaultOpen={defaultOpen}
       open={resolvedOpen}
       onOpenChange={resolvedOnOpenChange}
       toggleDisabled={managesEmptyState && empty}
       showDisclosure={showDisclosure}
       labelSize={labelSize}
+      // The header's action lines up with the rows' gutter buttons.
+      headerClassName='h-6 pl-4 pr-3'
+      bodyClassName='px-4 pt-1'
     >
       {children}
     </UiSection>

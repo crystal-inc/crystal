@@ -36,9 +36,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
-import type { ComponentProps } from 'react';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
-import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import { renderWithDoc } from '../../../../_test-utils';
 import {
   PANEL_HEIGHT_PER_ELEMENT,
@@ -47,16 +45,6 @@ import {
   PANEL_X_PER_ELEMENT,
   PANEL_Y_PER_ELEMENT,
 } from './__goldens__/panelTransformFields';
-
-/** Position and size, which the panel now shows in two sections. */
-function TransformAndSize(props: ComponentProps<typeof TransformInputs>) {
-  return (
-    <>
-      <TransformInputs {...props} />
-      <SizeInputs {...props} />
-    </>
-  );
-}
 
 interface Member {
   readonly id: string;
@@ -94,7 +82,7 @@ async function renderSelection(
   rendered.rerender(
     <PropertyPanelSelectionHarness
       ids={order ?? members.map((m) => m.id)}
-      component={TransformAndSize}
+      component={LayoutSection}
     />,
   );
   return { doc: rendered.doc, user: rendered.user };
@@ -251,7 +239,7 @@ describe('TransformInputs: a multi-selection field writes per element', () => {
       rendered.rerender(
         <PropertyPanelSelectionHarness
           ids={[path.id]}
-          component={TransformAndSize}
+          component={LayoutSection}
         />,
       );
       if (locked)
@@ -306,7 +294,7 @@ describe('TransformInputs: a multi-selection field writes per element', () => {
       rendered.rerender(
         <PropertyPanelSelectionHarness
           ids={[node.id, rect.id]}
-          component={TransformAndSize}
+          component={LayoutSection}
         />,
       );
       await typeInto(rendered.user, 'W', 200);
@@ -568,7 +556,7 @@ describe('TransformInputs: parent-local affine scrub contract', () => {
       rendered.rerender(
         <PropertyPanelSelectionHarness
           ids={['held-drag']}
-          component={TransformAndSize}
+          component={LayoutSection}
         />,
       );
 
@@ -666,7 +654,7 @@ describe('TransformInputs: parent-local affine scrub contract', () => {
         rendered.rerender(
           <PropertyPanelSelectionHarness
             ids={[id]}
-            component={TransformAndSize}
+            component={LayoutSection}
           />,
         );
 
@@ -760,7 +748,7 @@ describe('TransformInputs: parent-local affine scrub contract', () => {
       rendered.rerender(
         <PropertyPanelSelectionHarness
           ids={['affine-child']}
-          component={TransformAndSize}
+          component={LayoutSection}
         />,
       );
 

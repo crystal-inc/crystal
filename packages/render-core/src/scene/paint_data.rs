@@ -492,10 +492,37 @@ impl SubPath {
 }
 
 /// Bezier path data for the `path` kind.
+///
+/// `bounds` is the contour's exact local extent, derived once from the vertices
+/// at construction (`scene::path_bounds`): the vertices are NOT bound to the
+/// node's box, and every consumer that clips, culls, indexes or frames the node
+/// reads this instead of re-walking the vertices each frame. It is a function of
+/// `sub_paths`, so it adds nothing to equality. Construct through
+/// [`PathData::new`] and do not move vertices afterwards (re-weighting
+/// `effective_areas` or toggling nothing geometric is fine).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PathData {
     pub fill_rule: FillRule,
     pub sub_paths: Vec<SubPath>,
+    bounds: Option<[f32; 4]>,
+}
+
+impl PathData {
+    pub fn new(fill_rule: FillRule, sub_paths: Vec<SubPath>) -> Self {
+        let bounds = super::path_bounds::contour_bounds(&sub_paths);
+        Self {
+            fill_rule,
+            sub_paths,
+            bounds,
+        }
+    }
+
+    /// `[left, top, right, bottom]` of the drawn contour in the coordinates the
+    /// vertices are authored in (the committed box), or `None` for an empty or
+    /// non-finite contour.
+    pub fn bounds(&self) -> Option<[f32; 4]> {
+        self.bounds
+    }
 }
 
 // `crop` / `tile` fit bytes. The generated enum front-loads only

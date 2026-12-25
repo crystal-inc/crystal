@@ -10,16 +10,15 @@ interface ToggleProps extends Omit<
   /** Selected values disagree. The next activation resolves the batch to on. */
   mixed?: boolean;
   onChange: (checked: boolean) => void;
-  /** Opt into a black checked state in light mode. */
-  checkedColor?: 'primary' | 'black';
   className?: string;
 }
 
 /**
  * Panel boolean toggle, a themed checkbox that reads exactly like the rest of
- * the property panel: a subtle {@link `--panel-input-bg`} square when off, the
- * primary accent (or an opted-in black fill) + a check when on in light mode.
- * In dark mode, the input surface stays constant and the check shows state.
+ * the property panel: a square as big as the fields' icons (14px), raised like
+ * a field when off, and black with a check when on, as a switch is (white with a
+ * dark check on a dark panel).
+ * The browser's own checkboxes are drawn the same way (`--app-check-*`).
  * Built on a real (overlaid, transparent) `<input type="checkbox">` so it keeps
  * native checkbox semantics: `role="checkbox"`,
  * a readable `.checked`, keyboard/label toggling, and any forwarded `aria-*`
@@ -30,7 +29,6 @@ export function Toggle({
   checked,
   mixed = false,
   onChange,
-  checkedColor = 'primary',
   className,
   disabled,
   ...rest
@@ -38,16 +36,13 @@ export function Toggle({
   return (
     <label
       className={cn(
-        'relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors dark:border-border dark:bg-[var(--panel-input-bg)]',
+        'relative inline-flex size-3.5 shrink-0 items-center justify-center rounded-[4px] text-[var(--app-check-mark)] shadow-[var(--app-control-shadow)] has-focus-visible:ring-2 has-focus-visible:ring-foreground/30',
         disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
         checked
-          ? checkedColor === 'black'
-            ? 'border-black bg-black text-white'
-            : 'border-primary bg-primary text-primary-foreground'
-          : 'border-border text-transparent',
+          ? '[background:var(--app-check-bg)]'
+          : 'bg-[var(--app-field-bg)]',
         className,
       )}
-      style={checked ? undefined : { background: 'var(--panel-input-bg)' }}
     >
       <input
         {...rest}
@@ -62,14 +57,10 @@ export function Toggle({
         className='absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed'
       />
       {mixed ? (
-        <span className='pointer-events-none h-0.5 w-2 rounded bg-foreground-muted' />
+        <span className='pointer-events-none h-[1.5px] w-1.5 rounded-full bg-foreground-muted' />
       ) : (
         checked && (
-          <Check
-            size={11}
-            strokeWidth={3}
-            className='pointer-events-none dark:text-foreground-muted'
-          />
+          <Check size={10} strokeWidth={2.5} className='pointer-events-none' />
         )
       )}
     </label>

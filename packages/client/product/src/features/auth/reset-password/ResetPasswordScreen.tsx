@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigation } from '@/navigation/RouterProvider';
+import { useAuthDraft } from '../core/authDraft';
 import { useAuthActions } from '../mutations/useAuthActions';
 import { MIN_PASSWORD_LENGTH, type AuthErrorView } from '../core/authErrors';
 import {
@@ -28,6 +29,7 @@ export function ResetPasswordScreen({
   const [repeated, setRepeated] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<AuthErrorView | null>(null);
+  const { change } = useAuthDraft();
   const [mismatch, setMismatch] = useState(false);
 
   const requestNewLink = () => navigate({ screen: 'forgot-password' });
@@ -65,6 +67,8 @@ export function ResetPasswordScreen({
     const result = await resetPassword({ token, newPassword: password });
     setPending(false);
     if (result.ok) {
+      // The one typed at sign-in, if any, is the password this just replaced.
+      change({ password: undefined });
       navigate({ screen: 'sign-in', notice: 'password-changed' });
       return;
     }

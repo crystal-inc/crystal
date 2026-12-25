@@ -3,10 +3,11 @@ import { useQueryClient, type QueryFilters } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { useAuthServices } from '@/features/auth/core/authServices';
+import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
+import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 
-/** Native download/account adoption starts in Rust; warm the session catalogue
- * before a route needs it and refresh after verified tools become available. */
+/** Warm model and device agent discovery before a route needs them. */
 export function AgentDiscoveryStartup() {
   const host = getClientHost().localAi;
   return host ? <StartupQuery host={host} /> : null;
@@ -18,6 +19,7 @@ function StartupQuery({ host }: { host: LocalAiHost }) {
   const client = service?.queries.client ?? defaultClient;
   const { session } = useAuthServices();
   useAgentModels();
+  useAgentCatalog();
   useMountEffect(() => {
     if (!host.onProviderToolsReady) return;
     let stopped = false;
@@ -26,7 +28,7 @@ function StartupQuery({ host }: { host: LocalAiHost }) {
       const snapshot = session.getSnapshot();
       if (stopped || snapshot.status !== 'authenticated') return;
       const filters = {
-        queryKey: ['agent', 'models'],
+        queryKey: agentQueryKeys.allModels(),
         exact: false,
         type: 'active',
       } satisfies QueryFilters;

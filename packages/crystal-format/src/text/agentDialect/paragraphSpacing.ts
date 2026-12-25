@@ -31,7 +31,7 @@ export const TEXT_PARAGRAPH_SPACING_ATTR = 'paragraphSpacing';
 
 export const PARAGRAPH_SPACING_EXPECTED = '{<n>} or "<n>px", at least 0';
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 type Block = {
   type: string;

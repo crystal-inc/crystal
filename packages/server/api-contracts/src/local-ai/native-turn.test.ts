@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalAiAssignmentSchema, LocalAiPublicationSchema } from './execution';
+import { NativeTurnEventSchema } from './native-turn';
 
 describe('hosted native agent turns', () => {
   it('round trips an assignment and its native event without a bounded model step', () => {
@@ -95,4 +96,11 @@ it.each([
       command,
     }).success,
   ).toBe(false);
+});
+
+it('accepts a refused end to a native turn, with or without the agent\'s words', () => {
+  const done = { kind: 'done', status: 'failed', reason: 'refused' };
+  expect(NativeTurnEventSchema.parse(done)).toEqual(done);
+  const withMessage = { ...done, message: 'I can\u2019t help with that.' };
+  expect(NativeTurnEventSchema.parse(withMessage)).toEqual(withMessage);
 });

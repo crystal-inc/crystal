@@ -23,9 +23,25 @@ import {
   type CodeProject,
   type CodeProjectLocalInput,
 } from './code-project';
+import { AgentCatalogSchema } from './agents/catalog';
+import {
+  AgentConnectionRequestSchema,
+  AgentConnectionResultSchema,
+} from './agents/connection';
+import { AcpAgentIdSchema } from './agents/identity';
+import { AgentBindingsSchema, AgentInstallPlanSchema } from './agents/install';
 import { ManagedProviderSchema } from './providers/identity';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
+import {
+  UserMcpConnectionRequestSchema,
+  UserMcpConnectionResultSchema,
+  UserMcpPreferenceChangeSchema,
+  UserMcpPreferencesSchema,
+  UserMcpServerIdSchema,
+  UserMcpServerListSchema,
+  UserMcpServerStatusListSchema,
+} from './user-mcp';
 import {
   ProviderConnectionRequestSchema,
   ProviderConnectionResultSchema,
@@ -829,6 +845,85 @@ const ProviderControlEnvelopeSchema = z
           kind: z.literal('provider-binaries'),
           codex: z.string().startsWith('/').max(4096).optional(),
           claude: z.string().startsWith('/').max(4096).optional(),
+        })
+        .strict(),
+      // The local agent catalog: asked of the helper, answered with the list.
+      z.object({ kind: z.literal('agent-catalog') }).strict(),
+      z
+        .object({
+          kind: z.literal('agent-catalog-result'),
+          catalog: AgentCatalogSchema,
+        })
+        .strict(),
+      // ACP agent install: the helper decides what to run, native installs and binds it.
+      z
+        .object({
+          kind: z.literal('agent-install-plan'),
+          agentId: AcpAgentIdSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('agent-install-plan-result'),
+          plan: AgentInstallPlanSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('agent-binaries'),
+          agents: AgentBindingsSchema,
+        })
+        .strict(),
+      // An ACP agent's sign-in, checked again or repeated: device data, answered before a principal.
+      z
+        .object({
+          kind: z.literal('agent-connect'),
+          agentId: AcpAgentIdSchema,
+          request: AgentConnectionRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('agent-connection'),
+          result: AgentConnectionResultSchema,
+        })
+        .strict(),
+      z.object({ kind: z.literal('user-mcp-servers') }).strict(),
+      z.strictObject({
+        kind: z.literal('user-mcp-server-status'),
+        refresh: z.boolean(),
+        refreshId: UserMcpServerIdSchema.optional(),
+        providerDetails: z.literal(true).optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('user-mcp-server-status-result'),
+        list: UserMcpServerStatusListSchema,
+      }),
+      z.strictObject({
+        kind: z.literal('user-mcp-preferences'),
+        change: UserMcpPreferenceChangeSchema.optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('user-mcp-preferences-result'),
+        preferences: UserMcpPreferencesSchema,
+      }),
+      z
+        .object({
+          kind: z.literal('user-mcp-servers-result'),
+          list: UserMcpServerListSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('user-mcp-connect'),
+          serverId: UserMcpServerIdSchema,
+          request: UserMcpConnectionRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('user-mcp-connection'),
+          result: UserMcpConnectionResultSchema,
         })
         .strict(),
       // The on-device design agent: its oRPC contract, served by the helper and streamed back.

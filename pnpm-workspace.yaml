@@ -7,11 +7,11 @@ packages:
   - "packages/plugins/*"
   - "packages/tooling/*"
 
-# Strict mode: `pnpm add` of a cataloged dependency writes `catalog:`, and
-# fails for a version outside the catalog's range. Reference cataloged deps
-# via `catalog:` (or `catalog:<name>`); a literal of the same range still
-# installs (the private server package keeps its own literals).
-catalogMode: strict
+# Manual mode: a dependency joins a catalog only when someone moves it there,
+# once it is or will be shared. `pnpm add` of a cataloged dependency writes
+# `catalog:` (or `catalog:<name>`); `.pnpmfile.mjs` refuses any other version
+# of it (the private server package keeps its own literals).
+catalogMode: manual
 
 # Default catalog: shared deps that are NOT a strategic version island.
 # Bumping these doesn't ripple through the rest of the toolchain.
@@ -24,6 +24,7 @@ catalog:
   yjs: ^13.6.33
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
+  "@agentclientprotocol/sdk": 2.13.0
   esbuild: 0.28.2
 
 # Named catalogs: strategic version islands. Each group bumps as a unit
@@ -52,7 +53,7 @@ catalogs:
     typescript: ^5.9.3
 
   eslint-9:
-    eslint: ^9.39.4
+    eslint: ^9.39.5
     "@eslint/js": ^9.39.5
     "typescript-eslint": ^8.75.0
     "eslint-plugin-react": ^7.37.5
@@ -77,6 +78,11 @@ catalogs:
     "@vitest/browser-playwright": 5.1.2
     "@stryker-mutator/core": ^10.1.1
     "@stryker-mutator/vitest-runner": ^10.1.1
+    # e2e and the server start the same containers: one version for all four.
+    testcontainers: 12.2.3
+    "@testcontainers/minio": 12.2.3
+    "@testcontainers/postgresql": 12.2.3
+    "@testcontainers/redis": 12.2.3
 
   tailwind-4:
     tailwindcss: ^4.3.5
@@ -86,7 +92,7 @@ catalogs:
   prosemirror:
     prosemirror-model: ^1.25.13
     prosemirror-state: ^1.4.4
-    prosemirror-view: ^1.44.2
+    prosemirror-view: ^1.44.4
     prosemirror-commands: ^1.7.2
     prosemirror-keymap: ^1.2.3
     prosemirror-schema-list: ^1.6.1
@@ -128,18 +134,25 @@ publicHoistPattern:
   - tslib
 
 overrides:
+  "fflate@>=0.7.0 <0.7.5": 0.7.5
+  "typed-rest-client>qs": ^6.16.1
+  # cheerio 1.2.0 (webdriverio, e2e only) still asks for parse5 7, which a
+  # malformed surrogate pair crashes (GHSA-wp8c-jm64-5g84). It works on parse5 8.
+  "cheerio>parse5": ^8.1.1
+  "cheerio>parse5-htmlparser2-tree-adapter": ^8.0.2
+  "cheerio>parse5-parser-stream": ^8.1.1
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
 
 # Each patch is keyed to one exact version. allowUnusedPatches keeps an install
 # (and a Dependabot bump) working when the patched package moves to another
 # version: pnpm then only warns and installs it unpatched. `pnpm verify:patches`
-# (part of `pnpm lint`) fails until the patch is remade for the new version or
-# dropped.
+# (run by CI on every pull request and by `pnpm lint`) fails until the patch is
+# remade for the new version or dropped.
 allowUnusedPatches: true
 
 patchedDependencies:
   "wawoff2@2.0.1": "patches/wawoff2@2.0.1.patch"
   "@extend-ai/react-docx@0.15.5": "patches/@extend-ai__react-docx@0.15.5.patch"
-  "@extend-ai/react-xlsx@0.26.0": "patches/@extend-ai__react-xlsx@0.26.0.patch"
+  "@extend-ai/react-xlsx@0.26.1": "patches/@extend-ai__react-xlsx@0.26.1.patch"
   "yjs@13.6.33": "patches/yjs@13.6.33.patch"

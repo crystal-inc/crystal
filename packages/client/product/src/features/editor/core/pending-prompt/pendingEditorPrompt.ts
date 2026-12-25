@@ -43,6 +43,11 @@ export function setPendingEditorPrompt(
       : null;
 }
 
+/** An empty chat, to be written in the file itself: a prompt without text or files. */
+export function setPendingNewChat(workspaceId: string) {
+  pending = { workspaceId, text: '' };
+}
+
 /** The prompt waiting for this workspace, removed as it is returned. */
 export function takePendingEditorPrompt(
   workspaceId: string,

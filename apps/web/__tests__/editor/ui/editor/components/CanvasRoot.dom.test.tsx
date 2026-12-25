@@ -137,7 +137,7 @@ describe('EditorCanvasRoot', () => {
 
     const root = container.querySelector('[data-canvas-probe]')?.parentElement;
     expect(root?.style.backgroundColor).toBe(
-      'var(--native-canvas-reveal, #fafafa)',
+      'var(--native-canvas-reveal, #f8f8f8)',
     );
   });
 });

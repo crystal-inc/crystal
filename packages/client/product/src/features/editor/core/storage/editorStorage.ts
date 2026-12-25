@@ -29,6 +29,7 @@ export const EDITOR_STORAGE_KEYS = {
   /** Whether the whole sidebar cluster is folded away (the titlebar toggle). */
   sidebarCollapsed: 'panelsCollapsed',
   inspectorWidth: 'panel:inspector:width',
+  inspectorHeight: 'panel:inspector:height',
   inspectorCollapsed: 'panel:inspector:collapsed',
   workSpaceWidth: 'panel:workSpace:width',
   tokensPanelCollapsed: 'panel:tokens:collapsed',
@@ -37,6 +38,8 @@ export const EDITOR_STORAGE_KEYS = {
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
   canvasPreferences: 'canvasPreferences',
+  /** What the reader keeps open around the canvas (sidebar, header, Layers, Canvas). */
+  editorChrome: 'editorChrome',
   /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
   customFramePresets: 'customFramePresets',
   /** Collapsed page groups, keyed by workspace id then group id. */

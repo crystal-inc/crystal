@@ -149,11 +149,14 @@ describe('responsive native auto-layout', () => {
         ctx.graph.getNode(text.id)!.components.layoutChild?.sizing.horizontal ??
           'fixed',
       ).toBe('fixed');
+      expect(
+        ctx.graph.getNode(frame.id)!.components.children!.flexLayout?.sizing,
+      ).toEqual({ horizontal: 'fixed', vertical: 'hug' });
       ctx.graph.updateComponent(frame.id, 'transform', { width: 340 });
       materializeSceneGeometry(ctx.graph, [frame.id], geometryProjection);
       [frame, text, next].forEach((node, i) =>
         expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(
-          baseline[i],
+          node === frame ? { ...baseline[i], width: 340 } : baseline[i],
         ),
       );
       ctx.graph.updateComponent(frame.id, 'transform', { width: 640 });

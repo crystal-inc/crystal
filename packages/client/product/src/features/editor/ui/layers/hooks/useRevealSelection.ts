@@ -98,38 +98,38 @@ export function useRevealSelection(): SelectionRevealRequest | null {
     actions: { setCollapsedKeys },
   } = useLayersContext();
   const [request, setRequest] = useState<SelectionRevealRequest | null>(null);
-  useMountEffect(() =>
-    ports.selection.subscribe((state, previous) => {
-      if (state.selectionCommitVersion === previous.selectionCommitVersion)
-        return;
-      const target = state.selection.targets.values().next().value;
-      if (!target) {
-        setRequest(null);
-        return;
-      }
-      const graph = ports.scene.getState().graph;
-      const attachment = getSceneGraphAttachmentToken(ports.scene);
-      if (!graph || !attachment) {
-        setRequest(null);
-        return;
-      }
-      const ancestors = hierarchyAncestorKeys(target, graph);
-      if (ancestors.length > 0)
-        setCollapsedKeys((collapsed) => {
-          if (!ancestors.some((key) => collapsed.has(key))) return collapsed;
-          const next = new Set(collapsed);
-          for (const key of ancestors) next.delete(key);
-          return next;
-        });
-      setRequest(
-        createSelectionRevealRequest(
-          sceneTargetKey(target),
-          state.selectionCommitVersion,
-          attachment,
-          { ...ports, isCurrent: session?.binding.isCurrent },
-        ),
-      );
-    }),
-  );
+  const reveal = (state: ReturnType<typeof ports.selection.getState>) => {
+    const target = state.selection.targets.values().next().value;
+    const graph = ports.scene.getState().graph;
+    const attachment = getSceneGraphAttachmentToken(ports.scene);
+    if (!target || !graph || !attachment) {
+      setRequest(null);
+      return;
+    }
+    const ancestors = hierarchyAncestorKeys(target, graph);
+    if (ancestors.length > 0)
+      setCollapsedKeys((collapsed) => {
+        if (!ancestors.some((key) => collapsed.has(key))) return collapsed;
+        const next = new Set(collapsed);
+        for (const key of ancestors) next.delete(key);
+        return next;
+      });
+    setRequest(
+      createSelectionRevealRequest(
+        sceneTargetKey(target),
+        state.selectionCommitVersion,
+        attachment,
+        { ...ports, isCurrent: session?.binding.isCurrent },
+      ),
+    );
+  };
+  useMountEffect(() => {
+    // A tree opened on a selection starts at the selected row.
+    reveal(ports.selection.getState());
+    return ports.selection.subscribe((state, previous) => {
+      if (state.selectionCommitVersion !== previous.selectionCommitVersion)
+        reveal(state);
+    });
+  });
   return request;
 }

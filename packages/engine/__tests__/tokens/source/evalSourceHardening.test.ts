@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { resolveTokenValue as resolveTokenValueResult } from '../../../src/tokens/resolution';
+import { hardenedParser } from '../../../src/tokens/source/hardenedParser';
 import { resolvedValue } from '../resolution/_resultTestUtils';
 
 const resolveTokenValue = (
@@ -47,4 +48,15 @@ describe('evalSource: expression evaluator hardening', () => {
       ),
     ).toBeUndefined();
   });
+
+  // The parser refuses to reach a prototype: `constructor` would otherwise
+  // hand the expression the Object function, and `__proto__` Object.prototype.
+  it.each([['constructor'], ['__proto__'], ['x.__proto__']])(
+    'prototype access %j throws',
+    (source) => {
+      expect(() => hardenedParser.parse(source).evaluate({ x: 1 })).toThrow(
+        /prototype access/,
+      );
+    },
+  );
 });

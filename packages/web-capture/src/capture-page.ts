@@ -63,7 +63,12 @@ export async function capturePage(
     options.signal,
     options.log,
     async (deadline) => {
-      const preparation = await prepare(host, options.viewport, limits);
+      const preparation = await prepare(
+        host,
+        options.viewport,
+        limits,
+        !options.root,
+      );
       return captureContent(host, preparation, options.root, {
         limits,
         startedAt,
@@ -184,6 +189,7 @@ async function prepare(
   host: CaptureHost,
   viewport: CapturePageOptions['viewport'],
   limits: CaptureLimits,
+  captureWholePage = false,
 ): Promise<Preparation> {
   await withinMs(
     host.evaluate(scrollToTop, undefined),
@@ -194,6 +200,7 @@ async function prepare(
     host,
     viewport.fullHeight,
     limits,
+    viewport.fullHeight && captureWholePage,
   );
   return { viewport, height, warnings };
 }
@@ -278,6 +285,7 @@ async function captureContent(
     }
     const deps = {
       limits,
+      signal: deadline,
       ...(probeControls === false ? { probeControls } : {}),
       // An element's own box bounds its capture; the page height bounds a page capture.
       ...(rootKey ? { rootKey } : { pageHeight }),
@@ -378,12 +386,13 @@ async function captureContent(
     const { layerTree, warnings: normalizeWarnings } = extraction;
     // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
     // step, the tree keeps its CSS families and the capture says so.
-    const sourceFonts = await step(
-      'capture exact source fonts',
+    const sourceFonts = await withinMs(
       captureSourceFonts(host, layerTree, limits, {
         signal: fontJobs.signal,
         faces: extraction.sourceFontFaces ?? [],
       }),
+      limits.maxSourceFontCaptureMs,
+      'capture exact source fonts',
     ).catch((error: unknown) => {
       if (!(error instanceof CaptureTimeoutError)) throw error;
       fontJobs.abort(error);

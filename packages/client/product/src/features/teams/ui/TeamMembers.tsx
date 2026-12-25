@@ -7,6 +7,13 @@ import type {
   ManagedTeamMember,
   TeamRole,
 } from '@repo/api-contracts';
+import { ACCESS_LEVEL_OPTIONS } from '@/shared/components/form/accessLevelOptions';
+import {
+  FORM_FIELD_CLASS,
+  FormField,
+  ReadOnlyField,
+  SelectField,
+} from '@/shared/components/form/fields';
 import type { TeamActions } from '../mutations/useTeamActions';
 import type { useTeamMembers } from '../queries/useTeamMembers';
 
@@ -24,16 +31,15 @@ export function TeamMembers({
   } | null>(null);
   return (
     <section aria-label='Team members' className='flex flex-col gap-4'>
-      <label className='flex max-w-sm flex-col gap-1 text-label'>
-        Search members
+      <FormField label='Search members' className='max-w-sm'>
         <input
           maxLength={TEAM_MEMBER_SEARCH_MAX_LENGTH}
           type='search'
           value={query.search}
           onChange={(event) => query.setSearch(event.target.value)}
-          className='h-9 rounded-lg bg-app-control px-3'
+          className={FORM_FIELD_CLASS}
         />
-      </label>
+      </FormField>
       <p className='text-label text-foreground-muted'>
         Owners and admins can edit all team projects and files, including
         private content. Members use their default content access on projects
@@ -206,6 +212,12 @@ export function TeamMembers({
   );
 }
 
+const ROLE_LABELS: Record<TeamRole, string> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  member: 'Member',
+};
+
 function MemberRow({
   row,
   actions,
@@ -243,51 +255,41 @@ function MemberRow({
             <p className='text-caption text-foreground-muted'>{member.email}</p>
           ) : null}
         </div>
-        <label className='flex flex-col gap-1 text-caption'>
-          Role
-          {commands.allowedRoles.length > 1 ? (
-            <select
-              value={role}
-              disabled={actions.isPending}
-              onChange={(event) => setRole(event.target.value as TeamRole)}
-              className='h-8 rounded-md bg-app-control px-2 text-label'
-            >
-              {commands.allowedRoles.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className='py-1 text-label'>{member.role}</span>
-          )}
-        </label>
-        <label className='flex flex-col gap-1 text-caption'>
-          Default content access
-          {commands.canSetContentAccess && role === 'member' ? (
-            <select
-              value={contentAccess}
-              disabled={actions.isPending}
-              onChange={(event) =>
-                setContentAccess(event.target.value as AccessLevel)
-              }
-              className='h-8 rounded-md bg-app-control px-2 text-label'
-            >
-              <option value='view'>Can view</option>
-              <option value='edit'>Can edit</option>
-            </select>
-          ) : (
-            <span className='py-1 text-label'>
-              {role === 'owner'
-                ? 'Can edit (owner)'
-                : role === 'admin'
-                  ? 'Can edit (admin)'
-                  : member.contentAccess === 'edit'
-                    ? 'Can edit'
-                    : 'Can view'}
-            </span>
-          )}
-        </label>
+        {commands.allowedRoles.length > 1 ? (
+          <SelectField
+            label='Role'
+            value={role}
+            options={commands.allowedRoles.map((value) => ({
+              value,
+              label: ROLE_LABELS[value],
+            }))}
+            disabled={actions.isPending}
+            onChange={setRole}
+            className='w-28'
+          />
+        ) : (
+          <ReadOnlyField label='Role'>{ROLE_LABELS[member.role]}</ReadOnlyField>
+        )}
+        {commands.canSetContentAccess && role === 'member' ? (
+          <SelectField
+            label='Default content access'
+            value={contentAccess}
+            options={ACCESS_LEVEL_OPTIONS}
+            disabled={actions.isPending}
+            onChange={setContentAccess}
+            className='w-36'
+          />
+        ) : (
+          <ReadOnlyField label='Default content access'>
+            {role === 'owner'
+              ? 'Can edit (owner)'
+              : role === 'admin'
+                ? 'Can edit (admin)'
+                : member.contentAccess === 'edit'
+                  ? 'Can edit'
+                  : 'Can view'}
+          </ReadOnlyField>
+        )}
         {(commands.canSetContentAccess && role === 'member') ||
         commands.allowedRoles.length > 1 ? (
           <Button type='submit' disabled={!dirty || actions.isPending}>

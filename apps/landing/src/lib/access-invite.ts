@@ -25,14 +25,3 @@ export function isInviteAcceptance(
     value.status === 'accepted'
   );
 }
-
-export function inviteErrorCode(value: unknown): string | undefined {
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    'error' in value &&
-    typeof value.error === 'string'
-  ) {
-    return value.error;
-  }
-}

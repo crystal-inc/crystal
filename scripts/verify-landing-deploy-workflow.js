@@ -108,8 +108,18 @@ assert.match(deployBlock, cfDeploy);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
 assert.doesNotMatch(source, /DATABASE_URL/);
-// The landing has no database: a deploy migrates nothing.
-assert.doesNotMatch(source, /\bd1\b/);
+// Each deployment migrates its own waitlist database, and before its Worker
+// ships. apps/landing/scripts/verify-cloudflare-config.js holds the same ids.
+for (const [block, databaseId] of [
+  [developmentBlock, 'ee2f253e-3e0f-4643-9181-a63899e34d80'],
+  [deployBlock, '7f2105cc-0f34-4748-a38e-1e192d7cfa55'],
+]) {
+  const migration = `run: pnpm exec cf d1 migrations apply ${databaseId} --dir db/migrations\n`;
+  assert.equal(block.split('cf d1 ').length - 1, 1);
+  assert.ok(block.includes(migration), `the deploy must migrate ${databaseId}`);
+  assert.ok(block.indexOf(migration) < block.indexOf('cf deploy --prebuilt'));
+}
+assert.doesNotMatch(validateBlock, /cf d1 /);
 assert.equal(
   packageJson.scripts['web:landing'],
   'pnpm --filter=landing exec vinext dev --port 3002',

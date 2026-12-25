@@ -123,7 +123,7 @@ describe('PropertyInput: Token binding from the field', () => {
   });
   afterEach(cleanup);
 
-  it('a field with no label keeps its trigger in a small slot of its own, not over the value', async () => {
+  it('a field with no label overlays its trigger on the value’s empty end, as a labelled one does', async () => {
     const { doc, rect } = await setup();
     render(
       <WorkspaceDocProvider value={doc}>
@@ -137,11 +137,10 @@ describe('PropertyInput: Token binding from the field', () => {
       </WorkspaceDocProvider>,
     );
     const trigger = slot();
-    expect(trigger.className).not.toContain('absolute');
-    expect(trigger.className).toContain('w-3');
-    // A flex sibling BEFORE the value cell, not an overlay inside it.
+    expect(trigger.className).toContain('absolute');
+    expect(trigger.className).toContain('right-0');
     expect(
-      trigger.nextElementSibling?.contains(
+      trigger.parentElement?.contains(
         screen.getByRole('textbox', { name: 'Width' }),
       ),
     ).toBe(true);

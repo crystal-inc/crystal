@@ -5,8 +5,13 @@ import {
   ProviderConnectionResultSchema,
 } from '@repo/api-contracts/local-ai/helper';
 import {
+  AcpAgentIdSchema,
+  AgentConnectionRequestSchema,
+  AgentConnectionResultSchema,
+  type AgentConnectionRequest,
   LocalFilePreviewSchema,
   LocalFileRequestSchema,
+  AgentCatalogSchema,
   AgentModelDiscoverySchema,
   BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS,
   BrowserExecutionSchema,
@@ -23,6 +28,13 @@ import {
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
   LocalAiIdSchema,
+  UserMcpConnectionRequestSchema,
+  UserMcpConnectionResultSchema,
+  UserMcpPreferenceChangeSchema,
+  UserMcpPreferencesSchema,
+  UserMcpServerIdSchema,
+  UserMcpServerStatusListSchema,
+  type UserMcpConnectionRequest,
 } from '@repo/api-contracts';
 import type {
   LocalAiHost,
@@ -61,6 +73,59 @@ type CodeProjectWorkspace = {
 
 function nativeError(code: string): Error {
   return new Error(`LOCAL_AI_${code}`);
+}
+
+/** How long a provider sign-in is polled. */
+const PROVIDER_CONNECTION_DEADLINE_MS = 5 * 60_000;
+/**
+ * How long an ACP agent sign-in is polled: the helper's own bound on the agent's browser sign-in
+ * (`AUTHENTICATE_TIMEOUT_MS`, 10 minutes) and a minute for the check after it.
+ */
+const AGENT_CONNECTION_DEADLINE_MS = 10 * 60_000 + 60_000;
+const USER_MCP_CONNECTION_DEADLINE_MS = 5 * 60_000 + 1000;
+const CONNECTION_POLL_MS = 1000;
+
+type ConnectionCommand<Result> = (
+  request:
+    | { action: 'status'; attemptId: string }
+    | { action: 'cancel'; attemptId: string },
+) => Promise<Result>;
+
+/**
+ * Polls a pending sign-in attempt by `status` once a second until it settles. The deadline counts
+ * from the call. Abort rejects with `AUTH_CANCELLED` and a missed deadline with `AUTH_TIMEOUT`; in
+ * both cases the caller cancels the attempt.
+ */
+async function pollConnection<
+  Result extends { phase: string; attemptId?: string },
+>(
+  first: Result,
+  command: ConnectionCommand<Result>,
+  signal: AbortSignal,
+  options: { deadlineMs: number; available: () => void },
+): Promise<Result> {
+  const deadline = Date.now() + options.deadlineMs;
+  let result = first;
+  while (result.phase === 'pending' && result.attemptId !== undefined) {
+    await new Promise<void>((resolve, reject) => {
+      const stop = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+        reject(nativeError('AUTH_CANCELLED'));
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', stop);
+        resolve();
+      }, CONNECTION_POLL_MS);
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+    });
+    signal.throwIfAborted();
+    options.available();
+    if (Date.now() >= deadline) throw nativeError('AUTH_TIMEOUT');
+    result = await command({ action: 'status', attemptId: result.attemptId });
+  }
+  return result;
 }
 
 /** IPC serialization may reorder fields; compare the received values, keys sorted. */
@@ -120,6 +185,33 @@ export function createNativeLocalAiHost(
   const available = () => {
     if (disposed) throw nativeError('DISPOSED');
   };
+
+  /** The progress channel both prepare commands share; Rust is validated like any other frame. */
+  const preparationChannel = (
+    onProgress: (progress: ProviderPreparationProgress) => void,
+  ) =>
+    channel((value) => {
+      if (!value || typeof value !== 'object')
+        throw nativeError('INVALID_PROGRESS');
+      const progress = value as ProviderPreparationProgress;
+      if (progress.phase === 'downloading') {
+        if (
+          !Number.isSafeInteger(progress.receivedBytes) ||
+          !Number.isSafeInteger(progress.totalBytes) ||
+          progress.receivedBytes < 0 ||
+          progress.totalBytes <= 0 ||
+          progress.receivedBytes > progress.totalBytes
+        )
+          throw nativeError('INVALID_PROGRESS');
+      } else if (
+        progress.phase !== 'installing' &&
+        progress.phase !== 'verifying' &&
+        progress.phase !== 'ready'
+      ) {
+        throw nativeError('INVALID_PROGRESS');
+      }
+      if (!disposed) onProgress(progress);
+    });
 
   const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
     new Promise<T>((resolve, reject) => {
@@ -377,29 +469,10 @@ export function createNativeLocalAiHost(
           available();
           onBrowserOpened?.();
         }
-        const deadline = Date.now() + 5 * 60_000;
-        while (result.phase === 'pending') {
-          await new Promise<void>((resolve, reject) => {
-            const stop = () => {
-              clearTimeout(timer);
-              signal.removeEventListener('abort', stop);
-              reject(nativeError('AUTH_CANCELLED'));
-            };
-            const timer = setTimeout(() => {
-              signal.removeEventListener('abort', stop);
-              resolve();
-            }, 1000);
-            signal.addEventListener('abort', stop, { once: true });
-            if (signal.aborted) stop();
-          });
-          signal.throwIfAborted();
-          available();
-          if (Date.now() >= deadline) throw nativeError('AUTH_TIMEOUT');
-          result = await command({
-            action: 'status',
-            attemptId: result.attemptId,
-          });
-        }
+        result = await pollConnection(result, command, signal, {
+          deadlineMs: PROVIDER_CONNECTION_DEADLINE_MS,
+          available,
+        });
         signal.throwIfAborted();
         return result;
       } finally {
@@ -407,30 +480,108 @@ export function createNativeLocalAiHost(
         cancel();
       }
     },
+    async connectAgent(agentId, methodId, signal, apiKey) {
+      available();
+      if (!AcpAgentIdSchema.safeParse(agentId).success)
+        throw nativeError('INVALID_AGENT');
+      signal.throwIfAborted();
+      let attemptId: string | null = null;
+      const command = async (request: AgentConnectionRequest) =>
+        AgentConnectionResultSchema.parse(
+          await invoke('local_ai_connect_agent', {
+            agentId,
+            request: AgentConnectionRequestSchema.parse(request),
+          }),
+        );
+      const cancel = () => {
+        if (!disposed && attemptId)
+          void command({ action: 'cancel', attemptId }).catch(() => undefined);
+        attemptId = null;
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        // The key goes into this one request and nowhere else: it is not traced, logged or kept.
+        let result = await command(
+          methodId === undefined
+            ? { action: 'start' }
+            : apiKey === undefined
+              ? { action: 'start', methodId }
+              : { action: 'start', methodId, apiKey },
+        );
+        if (result.phase === 'pending') attemptId = result.attemptId;
+        signal.throwIfAborted();
+        available();
+        result = await pollConnection(result, command, signal, {
+          deadlineMs: AGENT_CONNECTION_DEADLINE_MS,
+          available,
+        });
+        // Settled: the helper has already forgotten the attempt.
+        attemptId = null;
+        signal.throwIfAborted();
+        return result;
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        cancel();
+      }
+    },
+    async connectUserMcp(serverId, signal) {
+      available();
+      const id = UserMcpServerIdSchema.parse(serverId);
+      if (signal.aborted) return 'cancelled';
+      const command = async (request: UserMcpConnectionRequest) =>
+        UserMcpConnectionResultSchema.parse(
+          await invoke('local_ai_connect_user_mcp', {
+            serverId: id,
+            request: UserMcpConnectionRequestSchema.parse(request),
+          }),
+        );
+      let attemptId: string | null = null;
+      const cancel = () => {
+        if (!attemptId) return;
+        void command({ action: 'cancel', attemptId }).catch(() => undefined);
+        attemptId = null;
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        let result = await command({ action: 'start' });
+        if (result.phase === 'pending') attemptId = result.attemptId;
+        signal.throwIfAborted();
+        available();
+        if (result.phase === 'pending') {
+          await openAuthUrl(result.authorizationUrl);
+          signal.throwIfAborted();
+          available();
+          result = await pollConnection(result, command, signal, {
+            deadlineMs: USER_MCP_CONNECTION_DEADLINE_MS,
+            available,
+          });
+        }
+        signal.throwIfAborted();
+        if (result.phase === 'pending') return 'failed';
+        attemptId = null;
+        return result.phase;
+      } catch {
+        return signal.aborted ? 'cancelled' : 'failed';
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        cancel();
+      }
+    },
     async prepareProvider(provider, onProgress) {
       available();
-      const events = channel((value) => {
-        if (!value || typeof value !== 'object')
-          throw nativeError('INVALID_PROGRESS');
-        const progress = value as ProviderPreparationProgress;
-        if (progress.phase === 'downloading') {
-          if (
-            !Number.isSafeInteger(progress.receivedBytes) ||
-            !Number.isSafeInteger(progress.totalBytes) ||
-            progress.receivedBytes < 0 ||
-            progress.totalBytes <= 0 ||
-            progress.receivedBytes > progress.totalBytes
-          )
-            throw nativeError('INVALID_PROGRESS');
-        } else if (
-          progress.phase !== 'verifying' &&
-          progress.phase !== 'ready'
-        ) {
-          throw nativeError('INVALID_PROGRESS');
-        }
-        if (!disposed) onProgress(progress);
+      await invoke('local_ai_prepare_provider', {
+        provider,
+        channel: preparationChannel(onProgress),
       });
-      await invoke('local_ai_prepare_provider', { provider, channel: events });
+    },
+    async prepareAgent(agentId, onProgress) {
+      available();
+      if (!AcpAgentIdSchema.safeParse(agentId).success)
+        throw nativeError('INVALID_AGENT');
+      await invoke('local_ai_prepare_agent', {
+        agentId,
+        channel: preparationChannel(onProgress),
+      });
     },
     async codeProject(workspaceId, input, operationId, signal) {
       available();
@@ -529,6 +680,34 @@ export function createNativeLocalAiHost(
         await invoke(
           'local_ai_discover',
           provider === undefined ? undefined : { provider },
+        ),
+      );
+    },
+    async agentCatalog(signal) {
+      available();
+      signal?.throwIfAborted();
+      return AgentCatalogSchema.parse(await invoke('local_ai_agent_catalog'));
+    },
+    async userMcpServers(signal, refresh = false, refreshId) {
+      available();
+      signal?.throwIfAborted();
+      const list = await invoke('local_ai_user_mcp_servers', {
+        status: true,
+        providerDetails: true,
+        refresh,
+        ...(refresh && refreshId ? { refreshId } : {}),
+      });
+      signal?.throwIfAborted();
+      return UserMcpServerStatusListSchema.parse(list);
+    },
+    async userMcpPreferences(change) {
+      available();
+      return UserMcpPreferencesSchema.parse(
+        await invoke(
+          'local_ai_user_mcp_preferences',
+          change
+            ? { change: UserMcpPreferenceChangeSchema.parse(change) }
+            : undefined,
         ),
       );
     },

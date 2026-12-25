@@ -368,10 +368,7 @@ fn spread_on_path_kind_falls_back_to_dilate() {
     };
     let mut s = filled_rect(100.0, 100.0, 60.0, 60.0, RED);
     s.kind = Kind::Path;
-    s.path = Some(PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![square],
-    });
+    s.path = Some(PathData::new(FillRule::NonZero, vec![square]));
     s.effects = vec![drop_shadow(BLACK, (0.0, 0.0), 0.0, 6.0)];
     let mut surface = shadow_surface(&s, 1.0);
 
@@ -1192,10 +1189,7 @@ fn build_effects_scene() -> ShapesPool {
     let mut g = filled_rect(60.0, 360.0, 80.0, 80.0, 0xFFAA00FF);
     g.id = 8;
     g.kind = Kind::Path;
-    g.path = Some(PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![square],
-    });
+    g.path = Some(PathData::new(FillRule::NonZero, vec![square]));
     g.effects = vec![drop_shadow(BLACK, (6.0, 6.0), 0.0, 6.0)];
     pool.upsert(g);
 

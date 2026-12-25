@@ -33,6 +33,64 @@ both built from `landingCopy` so they cannot drift from the page:
 
 Never send form email addresses to analytics.
 
+## Analytics
+
+The Worker forwards page views (`/api/page-views`), download views and clicks
+(`/api/download-events`) and clicks on download, waitlist, GitHub and X links
+(`/api/click-events`) to PostHog, and counts waitlist signups and failures
+itself. `src/lib/visitor-client.ts` names the visitor's system and browser on
+every event. `VisitAttributionProvider` reads
+the referring domain and approved UTM tags on entry and keeps them in the
+root layout for client-side navigation. A new document starts a new visit.
+The browser writes no analytics cookies or persistent storage.
+
+`src/lib/visit-attribution.ts` validates those fields and names the
+`acquisition_source`. With `ANALYTICS_VISITOR_SALT`, the Worker groups events
+by a visitor ID that changes at UTC midnight: a keyed hash of the date, address
+and browser, of which only the result leaves the Worker. Events never carry an
+IP address, a full user agent, a query string, an email or an invitation
+receipt. Without `ANALYTICS_POSTHOG_HOST` and `ANALYTICS_POSTHOG_TOKEN` nothing
+is sent to PostHog.
+
+Both PostHog and Umami exclude invitation pages and honor Do Not Track and
+Global Privacy Control. The Worker checks privacy headers before redirecting
+`/api/umami` to the tracker. Umami's before-send filter checks each navigation.
+Verifying an invitation receipt on download works independently of analytics.
+
+## Waitlist
+
+`/download` is one page with two views (`src/lib/download-view.ts`): the Mac
+installers, or, on Windows and Linux, the waitlist. The server picks the view
+from the user agent; `?for=waitlist` and `?for=mac` override it for the links
+between the two. Only the words and the action differ.
+
+`POST /api/waitlist` saves the email, the visitor's system, processor and
+language to D1, one row per email, and has Crystal's server email a new signup a
+confirmation (`LANDING_API_KEY`; without it none is sent). To run it locally, create the tables once:
+
+```bash
+pnpm --filter=landing exec cf d1 migrations apply 7f2105cc-0f34-4748-a38e-1e192d7cfa55 --dir db/migrations --local
+```
+
+The schema is `db/migrations`. Never edit an applied file; add a new one. It
+must work with the Worker already deployed, because a deploy migrates first.
+
+## Build and deploy
+
+`cloudflare.config.ts` configures the Worker, and the Cloudflare Vite plugin
+builds it into `.cloudflare/output/`. To check a production build without
+publishing it:
+
+```bash
+pnpm verify:landing-deploy
+pnpm --filter=landing build:vinext
+pnpm --filter=landing verify:cloudflare:built
+pnpm --filter=landing exec cf deploy --prebuilt --dry-run
+```
+
+A push to `main` that touches the landing deploys development; production is a
+manual run of **Landing CI and deployment**. Pull requests only validate.
+
 ## Languages
 
 The site is in English, Simplified Chinese, Hindi, Japanese, Spanish and

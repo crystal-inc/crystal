@@ -311,3 +311,58 @@ describe('a Group, drawn where what it holds is', () => {
     expect(diff(d, echoed)).toEqual([]);
   });
 });
+
+describe('a box the projection only snapped to whole pixels', () => {
+  /** A fractional Path in a plain frame, as an SVG import (or the agent's own write) stores it. */
+  const ICON = `<Frame id="icon" name="Icon" x={0} y={0} w={12} h={12}>
+  <Path id="p" name="Path" x={1.71} y={1.71} w={9.43} h={0.86} subPaths={[{"closed":false,"vertices":[{"x":0,"y":0},{"x":9.43,"y":0.86}]}]} />
+</Frame>`;
+  /** The renderer builds its scene through the write path, which stores a Path's box whole. */
+  const SNAPPED = new Map([
+    ['icon', { x: 0, y: 0, width: 12, height: 12 }],
+    ['p', { x: 2, y: 2, width: 9, height: 1 }],
+  ]);
+
+  it('is not shown geometry: the reader sees the stored values', () => {
+    const d = doc(ICON);
+    expect(shownGeometry(d, SNAPPED).size).toBe(0);
+    expect(
+      attrsOf(withShownGeometry(d, shownGeometry(d, SNAPPED)), 'p'),
+    ).toMatchObject({ x: 1.71, y: 1.71, w: 9.43, h: 0.86 });
+  });
+
+  it('lets a whole number written over the fractional value land, and an echo change nothing', () => {
+    const d = doc(ICON);
+    const shown = shownGeometry(d, SNAPPED);
+    const p = d.nodes.get('p')!;
+    const moved = withNode(d, {
+      ...p,
+      attrs: { ...p.attrs, x: 2, y: 2, w: 11, h: 1 },
+    });
+    const restored = restoreShownGeometry(
+      d,
+      moved,
+      shown,
+      wrote({ p: ['x', 'y', 'w', 'h'] }),
+    );
+    expect(attrsOf(restored, 'p')).toMatchObject({ x: 2, y: 2, w: 11, h: 1 });
+    // What the reader was shown, written back, is no change.
+    const echoed = restoreShownGeometry(
+      d,
+      echo(withShownGeometry(d, shown)),
+      shown,
+      wroteAll,
+    );
+    expect(diff(d, echoed)).toEqual([]);
+  });
+
+  it('still shows a layout result that differs by more than rounding', () => {
+    const d = doc(ICON);
+    const shown = shownGeometry(
+      d,
+      new Map([...SNAPPED, ['p', { x: 3, y: 2, width: 9.43, height: 0.86 }]]),
+    );
+    // y is the stored 1.71 snapped, so only x is shown.
+    expect(shown.get('p')).toEqual({ x: 3 });
+  });
+});

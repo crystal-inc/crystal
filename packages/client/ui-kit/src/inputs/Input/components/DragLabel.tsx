@@ -19,7 +19,8 @@ export function DragLabel({ children, htmlFor, cursor }: DragLabelProps) {
   const props = {
     onPointerDown: state.readOnly ? undefined : actions.startScrub,
     className: cn(
-      'text-foreground-muted shrink-0 flex items-center select-none',
+      // Quieter than the value, which starts on one line under every label.
+      'flex min-w-3 shrink-0 select-none items-center text-app-label-muted',
       canScrub && 'cursor-ew-resize',
     ),
     style: canScrub && cursor ? { cursor } : undefined,

@@ -1,5 +1,6 @@
 import { createNode } from '../nodes/factory';
 import type { BaseNode } from '../nodes/types';
+import type { Affine2D } from '../geometry/affine';
 
 const DEFAULT_SVG_SIZE = 100;
 
@@ -142,6 +143,35 @@ export function computeViewBoxTransform(
   par: PreserveAspectRatio = DEFAULT_PAR,
 ): string {
   if (!viewBox) return '';
+  const { sx, sy, tx, ty } = viewBoxScaleAndOffset(viewBox, frameSize, par);
+  return `translate(${tx} ${ty}) scale(${sx} ${sy}) translate(${-viewBox.x} ${-viewBox.y})`;
+}
+
+/**
+ * `computeViewBoxTransform` as a matrix: viewBox space → frame space, for geometry already
+ * held as vertices rather than path data.
+ */
+export function viewBoxAffine(
+  viewBox: ViewBox,
+  frameSize: { width: number; height: number },
+  par: PreserveAspectRatio = DEFAULT_PAR,
+): Affine2D {
+  const { sx, sy, tx, ty } = viewBoxScaleAndOffset(viewBox, frameSize, par);
+  return {
+    a: sx,
+    b: 0,
+    c: 0,
+    d: sy,
+    tx: tx - sx * viewBox.x,
+    ty: ty - sy * viewBox.y,
+  };
+}
+
+function viewBoxScaleAndOffset(
+  viewBox: ViewBox,
+  frameSize: { width: number; height: number },
+  par: PreserveAspectRatio,
+): { sx: number; sy: number; tx: number; ty: number } {
   const sxRaw = frameSize.width / viewBox.width;
   const syRaw = frameSize.height / viewBox.height;
 
@@ -167,10 +197,12 @@ export function computeViewBoxTransform(
     if (align === 'Max') return remaining;
     return remaining / 2;
   };
-  const tx = slack(frameSize.width, viewBox.width, sx, par.alignX);
-  const ty = slack(frameSize.height, viewBox.height, sy, par.alignY);
-
-  return `translate(${tx} ${ty}) scale(${sx} ${sy}) translate(${-viewBox.x} ${-viewBox.y})`;
+  return {
+    sx,
+    sy,
+    tx: slack(frameSize.width, viewBox.width, sx, par.alignX),
+    ty: slack(frameSize.height, viewBox.height, sy, par.alignY),
+  };
 }
 
 /** Create the root frame node for an imported SVG. */

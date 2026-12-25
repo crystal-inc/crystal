@@ -23,6 +23,11 @@ import { useMountEffect } from '@repo/shared/react';
 
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import {
+  FORM_FIELD_CLASS,
+  FormField,
+  SelectField,
+} from '@/shared/components/form/fields';
 
 import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
 
@@ -184,44 +189,39 @@ function TransferDialog({
               </Button>
             </p>
           ) : (
-            <label className='flex flex-col gap-2 text-label'>
-              Destination
-              <select
-                aria-label='Destination'
-                className='rounded-lg border border-border bg-app-control p-2'
-                value={selected}
-                disabled={transfer.isPending}
-                onChange={(e) => {
-                  setSelected(e.target.value);
-                  setReview(false);
-                  setChanged(false);
-                  transfer.reset();
-                }}
-              >
-                <option value=''>Choose a destination</option>
-                {knownProject.data && !knownProject.isError ? (
-                  <option value='known'>{knownProject.data.name}</option>
-                ) : null}
-                {destinations.data.map((d) => (
-                  <option key={d.key} value={d.key}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              label='Destination'
+              value={selected}
+              placeholder='Choose a destination'
+              options={[
+                ...(knownProject.data && !knownProject.isError
+                  ? [{ value: 'known', label: knownProject.data.name }]
+                  : []),
+                ...destinations.data.map((destination) => ({
+                  value: destination.key,
+                  label: destination.label,
+                })),
+              ]}
+              disabled={transfer.isPending}
+              onChange={(next) => {
+                setSelected(next);
+                setReview(false);
+                setChanged(false);
+                transfer.reset();
+              }}
+            />
           )}
           {resource.kind === 'workspace' ? (
             <div className='my-3 space-y-2'>
-              <label className='flex flex-col gap-1 text-label'>
-                Known project URL or ID
+              <FormField label='Known project URL or ID'>
                 <input
                   aria-label='Known project URL or ID'
-                  className='rounded-lg border border-border bg-app-control p-2'
+                  className={FORM_FIELD_CLASS}
                   value={knownInput}
                   disabled={transfer.isPending}
                   onChange={(event) => setKnownInput(event.target.value)}
                 />
-              </label>
+              </FormField>
               <Button
                 disabled={
                   !knownInput.trim() ||

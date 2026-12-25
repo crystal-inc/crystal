@@ -3,6 +3,7 @@ import { PROFILE_DISPLAY_NAME_MAX_LENGTH } from '@repo/api-contracts';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
 import { useAuthProviders } from '../queries/useAuthProviders';
+import { useAuthDraft } from '../core/authDraft';
 import type { AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,
@@ -40,8 +41,8 @@ export function SignUpScreen({
   const { navigate } = useNavigation();
   const { register, signInWithProvider } = useAuthActions();
   const providers = useAuthProviders();
-  const [email, setEmail] = useState(initialEmail ?? '');
-  const [name, setName] = useState(initialName ?? '');
+  const { draft, change } = useAuthDraft();
+  const { email = initialEmail ?? '', name = initialName ?? '' } = draft;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<AuthErrorView | null>(null);
 
@@ -81,7 +82,7 @@ export function SignUpScreen({
             autoComplete='name'
             maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
             value={name}
-            onChange={setName}
+            onChange={(next) => change({ name: next })}
             disabled={pending}
           />
           <AuthField
@@ -90,7 +91,7 @@ export function SignUpScreen({
             type='email'
             autoComplete='email'
             value={email}
-            onChange={setEmail}
+            onChange={(next) => change({ email: next })}
             disabled={pending}
           />
           {error ? <AuthAlert>{error.message}</AuthAlert> : null}

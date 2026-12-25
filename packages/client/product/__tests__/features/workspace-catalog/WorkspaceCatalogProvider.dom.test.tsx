@@ -2,7 +2,13 @@ import { createTestProductComposition } from '@test/features/product-access/_tes
 import '../onboarding/_existingAccountRpc';
 import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   LocalIdentity,
@@ -251,7 +257,9 @@ describe('WorkspaceCatalogProvider', () => {
     // is the create affordance it gates: it mounts only once `useCurrentTeam`
     // settles against the injected catalog.
     expect(
-      await screen.findByRole('button', { name: 'New project' }),
+      await within(
+        await screen.findByRole('navigation', { name: 'Dashboard navigation' }),
+      ).findByRole('button', { name: 'New project' }),
     ).not.toBeNull();
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledWith({
       kind: 'recent',

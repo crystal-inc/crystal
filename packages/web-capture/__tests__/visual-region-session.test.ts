@@ -69,7 +69,14 @@ describe('extraction visual region sessions', () => {
   it('captures many regions in one scoped session and disposes it once', async () => {
     const { host, create, capture, dispose, standalone } = sessionHost();
     const result = await extractPageLayers(host, deps);
-    expect(result.layerTree.assets).toHaveLength(12);
+    expect(result.layerTree.assets).toHaveLength(1);
+    expect(result.layerTree.root).toMatchObject({
+      children: Array.from({ length: 12 }, (_, index) => ({
+        kind: 'image',
+        rect: { x: index * 20 },
+        assetId: result.layerTree.assets[0]?.id,
+      })),
+    });
     expect(create).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledTimes(12);
     expect(standalone).not.toHaveBeenCalled();
@@ -83,7 +90,15 @@ describe('extraction visual region sessions', () => {
       new DOMException('capture cancelled', 'AbortError'),
     );
     const result = await extractPageLayers(host, deps);
-    expect(result.layerTree.assets).toHaveLength(10);
+    expect(result.layerTree.assets).toHaveLength(1);
+    expect(result.layerTree.root).toMatchObject({
+      children: Array.from({ length: 12 }, (_, index) => ({
+        kind: 'image',
+        rect: { x: index * 20 },
+        assetId:
+          index < 2 ? `missing:${index}` : result.layerTree.assets[0]?.id,
+      })),
+    });
     expect(capture).toHaveBeenCalledTimes(12);
     expect(dispose).toHaveBeenCalledTimes(1);
   });

@@ -3,8 +3,7 @@ import { portOf, closeServer } from './_http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
-import { setTimeout as delay } from 'node:timers/promises';
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { startLocalServer } from '../src/localServer.js';
@@ -95,13 +94,20 @@ test('background reconnect and shutdown never authorize a replacement listener',
     })().catch((error) => {
       if (!polling.signal.aborted) throw error;
     });
+    let streamOpened = false;
+    const relayFetch = createRelayFetch(config, key, origin);
     transport = new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
-      fetch: createRelayFetch(config, key, origin),
+      fetch: async (input, init) => {
+        const response = await relayFetch(input, init);
+        if (init?.method === 'GET' && response.ok) streamOpened = true;
+        return response;
+      },
     });
     client = new Client({ name: 'relay-security-check', version: '1' });
     await client.connect(transport);
-    // Ensure the SDK has established its independent SSE connection.
-    await delay(100);
+    // Wait for the GET to reach the original relay. A delayed first GET must
+    // not count as a reconnect to the replacement.
+    await expect.poll(() => streamOpened, { timeout: 5000 }).toBe(true);
     polling.abort();
     await poll;
     await relay.close();
@@ -110,27 +116,22 @@ test('background reconnect and shutdown never authorize a replacement listener',
       url: string | undefined;
       authorization: string | undefined;
     }[] = [];
-    let sawReconnect!: () => void;
-    const reconnect = new Promise<void>((resolve) => {
-      sawReconnect = resolve;
-    });
     replacement = createServer((request, response) => {
       requests.push({
         url: request.url,
         authorization: request.headers.authorization,
       });
       response.end('another app');
-      sawReconnect();
     });
     replacement.listen(Number(new URL(origin).port), '127.0.0.1');
     await once(replacement, 'listening');
-    await Promise.race([
-      reconnect,
-      delay(5000).then(() => {
-        throw new Error('SDK did not attempt reconnect');
-      }),
-    ]);
-    await transport.terminateSession().catch(() => {});
+    await expect
+      .poll(() => requests.length, { timeout: 5000 })
+      .toBeGreaterThan(0);
+    await assert.rejects(
+      transport.terminateSession(),
+      /MCP_RELAY_IDENTITY_FAILED/,
+    );
     assert.ok(
       requests.length >= 2,
       'both background reconnect and DELETE must check relay identity',

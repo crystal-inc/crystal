@@ -58,46 +58,39 @@ it('lays out the token list and shows the resolved value on each row', async () 
   const list = btn('List');
   const add = btn('Add token');
   const addTheme = btn('Add theme');
-  expect(getComputedStyle(add).opacity).toBe('1');
-  const theme = getComputedStyle(addTheme);
-  expect(getComputedStyle(add).color).toBe(theme.color);
-  expect(getComputedStyle(add).fontWeight).toBe(theme.fontWeight);
-  expect(getComputedStyle(add.querySelector('svg')!).color).toBe(theme.color);
   const color = btn('Color');
   const first = btn('chrome');
   const second = btn('control');
   const radius = btn('row');
-  for (const [el, top] of [
-    [list, 0],
-    [search, 34],
-    [color.parentElement!, 110],
-    [first, 140],
-    [second, 174],
-    [btn('Border radius').parentElement!, 212],
-    [radius, 242],
+  // Every box starts 12px from the panel's edge and ends as far from the other
+  // one; a control beside a field stands 8px after it.
+  for (const [el, top, left, width, height] of [
+    [list, 0, 12, 24, 24],
+    [search, 32, 12, 278, 30],
+    [add, 32, 298, 30, 30],
+    [addTheme, 70, 12, 316, 30],
+    [color.parentElement!, 116, 12, 316, 30],
+    [first, 146, 12, 316, 30],
+    [second, 177, 12, 316, 30],
+    [btn('Border radius').parentElement!, 223, 12, 316, 30],
+    [radius, 253, 12, 316, 30],
   ] as const) {
     const rect = el.getBoundingClientRect();
-    expect(rect.top - bounds.top, el.textContent).toBe(top);
-    expect(rect.height).toBe(30);
-    expect(rect.left - bounds.left).toBe(12);
-    expect(rect.width).toBe(el === list ? 30 : 322);
+    expect(
+      [rect.top - bounds.top, rect.left - bounds.left, rect.width, rect.height],
+      el.textContent || el.ariaLabel || 'search',
+    ).toEqual([top, left, width, height]);
   }
-  const tokenRect = add.getBoundingClientRect();
-  const themeRect = addTheme.getBoundingClientRect();
-  expect(tokenRect.top - bounds.top).toBe(68);
-  expect(themeRect.top).toBe(tokenRect.top);
-  expect(themeRect.left - tokenRect.right).toBe(4);
-  expect(tokenRect.width).toBe(themeRect.width);
-  expect(tokenRect.left).toBe(search.getBoundingClientRect().left);
-  expect(themeRect.right).toBe(search.getBoundingClientRect().right);
-  expect(tokenRect.height).toBe(30);
-  expect(themeRect.height).toBe(30);
-  expect(getComputedStyle(list).backgroundColor).toBe(
-    getComputedStyle(search).backgroundColor,
-  );
+  // The view that is on is grey; the search is a field, raised off the list.
+  expect(getComputedStyle(list).backgroundColor).toBe('rgb(239, 239, 239)');
+  expect(getComputedStyle(search).backgroundColor).toBe('rgb(252, 252, 252)');
   expect(first.textContent).toContain('#F2F2F2');
-  expect(screen.getByText('#E8E8E8').getBoundingClientRect().right).toBe(
-    bounds.right - 18,
+  const value = screen.getByText('#E8E8E8');
+  expect(value.getBoundingClientRect().right).toBe(bounds.right - 20);
+  // A value is quieter than the name it belongs to.
+  expect(getComputedStyle(value).color).toBe('rgb(115, 115, 115)');
+  expect(getComputedStyle(screen.getByText('control')).color).toBe(
+    'rgb(74, 74, 74)',
   );
   expect(getComputedStyle(radius).fontSize).toBe('12px');
   await page.getByRole('button', { name: 'control', exact: true }).hover();
@@ -113,9 +106,9 @@ it('lays out the token list and shows the resolved value on each row', async () 
     getComputedStyle(dialog.firstElementChild!.firstElementChild!)
       .backgroundColor,
   ).toBe('rgb(232, 232, 232)');
-  expect(getComputedStyle(second.parentElement!).backgroundColor).toBe(
-    getComputedStyle(search).backgroundColor,
-  );
+  await expect
+    .poll(() => getComputedStyle(second.parentElement!).backgroundColor)
+    .toBe('rgb(239, 239, 239)');
   await page.getByRole('button', { name: 'chrome', exact: true }).click();
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
     'ui.color.chrome',

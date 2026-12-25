@@ -14,7 +14,6 @@ const KEPT = new Set([
   'sourceHref',
   'xHref',
   'xHandle',
-  'contactHref',
   'to',
   'address',
   'external',
@@ -82,6 +81,10 @@ describe('dictionaries', () => {
     expect(placeholders(copy.macDownload.downloadFor)).toEqual(
       placeholders(landingCopy.macDownload.downloadFor),
     );
+    for (const key of ['title', 'joinedLead'] as const)
+      expect(placeholders(copy.waitlist[key])).toEqual(
+        placeholders(landingCopy.waitlist[key]),
+      );
   });
 
   it.each(LOCALES)('%s has every blog post body', (locale) => {

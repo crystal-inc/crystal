@@ -17,7 +17,6 @@ export function EmptyCanvasIntro() {
       className='pointer-events-none absolute inset-0 flex items-center justify-center'
     >
       <CrystalMark
-        solid
         className='h-auto w-[clamp(160px,31vw,250px)]'
         style={embossedMarkStyle(theme)}
       />

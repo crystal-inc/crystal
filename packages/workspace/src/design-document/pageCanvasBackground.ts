@@ -1,7 +1,6 @@
 /**
- * A page's own canvas background: the colour and pattern its work surface is
- * drawn on. Part of the DOCUMENT, so every collaborator sees the same page the
- * same way; a page without one is drawn with the reader's default.
+ * The page's light canvas colour and the pattern shared by both themes.
+ * An explicit dark colour lives in its own optional page property.
  */
 export type PageCanvasBackgroundPattern = 'dots' | 'plain';
 
@@ -10,29 +9,34 @@ export interface PageCanvasBackground {
   readonly pattern: PageCanvasBackgroundPattern;
 }
 
+export function parsePageCanvasColor(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 && value.length <= 64
+    ? value
+    : null;
+}
+
 /** Reads a stored value back, refusing anything that is not a whole background. */
 export function parsePageCanvasBackground(
   value: unknown,
 ): PageCanvasBackground | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     return null;
-  const { color, pattern } = value as Record<string, unknown>;
-  if (typeof color !== 'string' || color.length === 0 || color.length > 64)
-    return null;
+  const { color: storedColor, pattern } = value as Record<string, unknown>;
+  const color = parsePageCanvasColor(storedColor);
+  if (color === null) return null;
   if (pattern !== 'dots' && pattern !== 'plain') return null;
   return { color, pattern };
 }
 
 /**
- * The colour a page without a background of its own is drawn on, in the light
- * theme. The editor's default work surface and every page preview share it.
+ * Stable light fallback for document previews and saved reader preferences.
+ * The editor resolves its own display colour for the active theme.
  */
 export const DEFAULT_PAGE_CANVAS_COLOR = '#fafafa';
 
 /**
- * The colour a page's preview is drawn on: the page's stored canvas colour, or
- * the light-theme default. Never the viewer's theme or preference: a preview
- * is one picture of the document, the same for every reader.
+ * Previews use the page's light colour or the stable fallback so all readers
+ * see the same picture regardless of their theme or preferences.
  */
 export function pagePreviewBackground(
   page: { readonly canvasBackground: PageCanvasBackground | null } | undefined,

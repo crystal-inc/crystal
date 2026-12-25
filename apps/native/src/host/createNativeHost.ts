@@ -244,6 +244,7 @@ export function createNativeHost(
             (command, args) => invoke(command, args),
             (url) => openUrl(url),
             {
+              channel: (receive) => new Channel<unknown>(receive),
               externalBrowsers: createExternalBrowserHost((command, args) =>
                 invoke(command, args),
               ),

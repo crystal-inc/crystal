@@ -877,6 +877,63 @@ describe('applyPatch', () => {
     expect(childrenOf(after, 'node:f')).toEqual(['c']);
   });
 
+  // Shrunk from the applyPatch invariant (seed -1045144910): the instance's empty
+  // `overrides` stayed on the frame it became and printed as `overrides=[]`.
+  it.each([
+    ['an Instance back into a frame', { of: 'v1', ofSet: 's1' }, {}],
+    ['a frame into an Instance', {}, { of: 'v1', ofSet: 's1' }],
+  ] as const)('reaches the target when a set turns %s', async (_, from, to) => {
+    const { page, model } = await open(`ap-retype-${Object.keys(to).length}`);
+    // A frame always prints its fill, so both sides carry one.
+    const fill = { fill: '#ffffff' };
+    const first = withNode(
+      model,
+      node('s', page, null, 'frame', { ...fill, ...from }),
+    );
+    expect(
+      (await applyPatch(doc, diff(model, first), { label: 'first' })).rejected,
+    ).toEqual([]);
+    const base = fromWorkspace(doc);
+    const target = withNode(
+      base,
+      node('s', page, null, 'frame', { ...fill, ...to }),
+    );
+    const result = await applyPatch(doc, diff(base, target), {
+      label: 'retype',
+    });
+    expect(result.rejected).toEqual([]);
+    expect(fromWorkspace(doc).nodes.get('s')).toEqual(target.nodes.get('s'));
+    expect(documentEquals(fromWorkspace(doc), target)).toBe(true);
+  });
+
+  // The same seed's next counterexample: the children landed while "s" was still an Instance.
+  it.each([
+    ['an Instance into a frame that gains children', true],
+    ['a frame with children into an Instance', false],
+  ] as const)('reaches the target when a diff turns %s', async (_, gains) => {
+    const { page, model } = await open(`ap-retype-children-${gains}`);
+    const fill = { fill: '#ffffff' };
+    const instance = node('s', page, null, 'frame', {
+      ...fill,
+      of: 'v1',
+      ofSet: 's1',
+    });
+    const frame = withNode(
+      withNode(model, node('s', page, null, 'frame', fill)),
+      node('c', page, 's', 'frame', fill),
+    );
+    const [from, to] = gains
+      ? [withNode(model, instance), frame]
+      : [frame, withNode(model, instance)];
+    expect(
+      (await applyPatch(doc, diff(model, from), { label: 'first' })).rejected,
+    ).toEqual([]);
+    const base = fromWorkspace(doc);
+    const result = await applyPatch(doc, diff(base, to), { label: 'retype' });
+    expect(result.rejected).toEqual([]);
+    expect(documentEquals(fromWorkspace(doc), to)).toBe(true);
+  });
+
   it('places an added page at its index', async () => {
     const { page } = await open('ap-page-index');
     const result = await applyPatch(

@@ -1,31 +1,32 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
-import { SlidersHorizontal } from '@repo/ui-kit/icons';
+import { ChevronDown, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
+import { FIELD_BUTTON_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
-import { useSharedInspectorSession } from '@/features/editor/core/hooks/useSharedInspectorSession';
-import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { HEADER_BUTTON_CLASS_NAME } from '@/shared/app-shell/controls/headerButton';
+import { MainCanvasScope } from './MainCanvasScope';
 import { ZoomPanel } from './ZoomPanel';
 import {
   CONTROL_HEIGHT,
   CONTROL_TILE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from '@/shared/app-shell';
-export function EditorZoomControl() {
-  const session = useSharedInspectorSession();
-  const control = <CanvasZoomControl key={session?.descriptor.viewId} />;
-  return session ? (
-    <WorkspaceDocProvider value={session.document}>
-      <CanvasSessionProvider value={session}>{control}</CanvasSessionProvider>
-    </WorkspaceDocProvider>
-  ) : (
-    control
+
+/**
+ * The canvas's zoom, which opens the view options: bare in the page header, and
+ * a named field (`field`) among the canvas's other options.
+ */
+export function EditorZoomControl({ field = false }: { field?: boolean }) {
+  return (
+    <MainCanvasScope>
+      <CanvasZoomControl field={field} />
+    </MainCanvasScope>
   );
 }
 
-function CanvasZoomControl() {
+function CanvasZoomControl({ field }: { field: boolean }) {
   const ports = useCanvasPorts();
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomTrigger, setZoomTrigger] = useState<HTMLButtonElement | null>(
@@ -36,14 +37,42 @@ function CanvasZoomControl() {
 
   return (
     <>
-      <ZoomCapsule
-        triggerRef={setZoomTrigger}
-        open={zoomOpen}
-        label={`${zoomOpen ? 'Close' : 'Open'} view options, ${zoomPercent}`}
+      <button
+        ref={setZoomTrigger}
+        type='button'
+        aria-label={`${zoomOpen ? 'Close' : 'Open'} view options, ${zoomPercent}`}
+        aria-expanded={zoomOpen}
+        aria-controls='zoom-panel'
         onClick={() => setZoomOpen((open) => !open)}
+        className={
+          field
+            ? cn(FIELD_BUTTON_CLASS, 'gap-1 pr-1.5 pl-2')
+            : cn(
+                HEADER_BUTTON_CLASS_NAME,
+                'gap-1.5 px-2 text-foreground-subtle aria-expanded:bg-app-control aria-expanded:text-foreground aria-expanded:hover:bg-app-control-hover',
+              )
+        }
       >
-        {zoomPercent}
-      </ZoomCapsule>
+        {field ? (
+          <span className='flex-1 text-app-label-muted'>Zoom</span>
+        ) : null}
+        {/* As wide as "100%", so a changing zoom moves nothing beside it. */}
+        <span
+          className={cn(
+            'min-w-8 text-right tabular-nums',
+            !field && 'text-label font-[420]',
+          )}
+        >
+          {zoomPercent}
+        </span>
+        {/* In a field, the chevron the selects end in. */}
+        <ChevronDown
+          aria-hidden='true'
+          size={field ? 10 : 12}
+          strokeWidth={1.75}
+          className={cn(field && 'text-app-label-muted')}
+        />
+      </button>
 
       {zoomOpen && zoomTrigger ? (
         <Popover
@@ -51,7 +80,7 @@ function CanvasZoomControl() {
           onClose={() => setZoomOpen(false)}
           placement='bottom-end'
           gap={6}
-          surface='bare'
+          className='w-[220px]'
         >
           <ZoomPanel />
         </Popover>
@@ -60,37 +89,26 @@ function CanvasZoomControl() {
   );
 }
 
-/**
- * The zoom capsule itself: the current zoom, then the view-options glyph. The
- * value is a slot so the loading surface can stand a placeholder in it before
- * the document's viewport is known.
- */
+/** The zoom on a tile of its own, for a canvas without a page header. */
 export function ZoomCapsule({
-  open = false,
   label,
-  triggerRef,
   onClick,
   children,
 }: {
-  open?: boolean;
   label?: string;
-  triggerRef?: Ref<HTMLButtonElement>;
   onClick?: () => void;
   children: ReactNode;
 }) {
   return (
     <button
-      ref={triggerRef}
       type='button'
       aria-label={label}
-      aria-expanded={open}
-      aria-controls='zoom-panel'
       onClick={onClick}
       style={{ height: CONTROL_HEIGHT }}
       className={cn(
         CONTROL_TILE_CLASS,
         // A 30px capsule reads as a pill at the tiles' 12px; the toolbar's controls use 8px.
-        'gap-2 rounded-[8px] px-2.5 aria-expanded:bg-app-control-hover aria-expanded:text-foreground aria-expanded:hover:bg-app-control-hover',
+        'gap-2 rounded-[8px] px-2.5',
         CONTROL_TILE_RESTING_CLASS,
       )}
     >

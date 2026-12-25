@@ -8,7 +8,10 @@ import type { BindingTarget } from '@repo/engine/tokens';
 import { PropertyInput, ColorInput } from './index';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { ColorOpacityRow } from '../../values/color/ColorOpacityRow';
+import {
+  ColorOpacityRow,
+  ROW_OPACITY_INPUT,
+} from '../../values/color/ColorOpacityRow';
 import { FULL_PAINT_PICKER } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 
 interface PaintRowProps {
@@ -80,8 +83,6 @@ export function PaintRow({
         </>
       }
     >
-      {/* Two fields side by side (the colour, then its opacity) each its
-          own surface, with no rule between them. */}
       <ColorOpacityRow
         color={
           <ColorInput
@@ -115,9 +116,9 @@ export function PaintRow({
             max={100}
             // Opacity's Token is bound from the colour picker, beside its
             // opacity slider; this field shows a bound Token's pill but offers no
-            // trigger, so it reserves no trigger width: `100%` fits exactly.
+            // trigger of its own.
             showUnboundTokenPicker={false}
-            className='w-[52px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
+            {...ROW_OPACITY_INPUT}
           />
         }
       />

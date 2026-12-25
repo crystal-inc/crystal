@@ -43,14 +43,22 @@ import { signedInProductAuth } from './features/auth/_testProductRuntime';
  * it is not what decides which contexts the route publishes.
  */
 vi.mock('@/features/editor/templates/primary', async () => {
-  const { TopBarWorkspace } =
-    await import('@/features/editor/templates/primary/TopBarWorkspace');
+  const { HomeRow } =
+    await import('@/features/editor/templates/primary/projects-sidebar/HomeRow');
+  const { SidebarContext } =
+    await import('@/shared/app-shell/sidebar/SidebarContext');
+  const { useNavigation } = await import('@/navigation/RouterProvider');
   return {
-    PrimaryLayout: () => (
-      <header aria-label='Editor titlebar'>
-        <TopBarWorkspace panelCloseVisible={false} />
-      </header>
-    ),
+    PrimaryLayout: () => {
+      const { navigate } = useNavigation();
+      return (
+        <header aria-label='Editor titlebar'>
+          <SidebarContext value={{ id: 'sidebar', open: true }}>
+            <HomeRow onClick={() => navigate({ screen: 'dashboard' })} />
+          </SidebarContext>
+        </header>
+      );
+    },
   };
 });
 
@@ -224,7 +232,7 @@ describe('ProductApp editor route composition', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
-  it('mounts previews and returns to the dashboard from the titlebar Home control', async () => {
+  it('mounts previews and returns to the dashboard from the editor’s Home', async () => {
     const user = userEvent.setup();
     const { catalog } = renderWithCatalog();
 
@@ -235,20 +243,6 @@ describe('ProductApp editor route composition', () => {
     const home = within(titlebar).getByRole('button', {
       name: 'Go to dashboard',
     });
-    const cluster = home.parentElement;
-    const icon = home.querySelector('svg');
-
-    // The host can hide the traffic lights, so the reserve stays a CSS variable.
-    expect(cluster?.style.marginLeft).toBe(
-      'calc(12px + var(--window-controls-reserve, 77px))',
-    );
-    expect(cluster?.classList.contains('h-full')).toBe(true);
-    expect(cluster?.classList.contains('pt-[6px]')).toBe(false);
-    expect(home.classList.contains('size-[30px]')).toBe(true);
-    expect(home.classList.contains('px-3')).toBe(false);
-    expect(home.classList.contains('min-w-0')).toBe(false);
-    expect(icon?.getAttribute('width')).toBe('16');
-    expect(icon?.getAttribute('height')).toBe('16');
     expect(screen.queryByRole('button', { name: /^Switch team:/ })).toBeNull();
     expect(screen.queryByText('Landing page')).toBeNull();
 

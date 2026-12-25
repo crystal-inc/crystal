@@ -198,10 +198,12 @@ describe('ProductApp dashboard routing', () => {
     ).toBeNull();
     expect(
       screen.queryByRole('button', {
-        name: /side panel|sidebar|zoom|view options/i,
+        name: /side panel|zoom|view options/i,
       }),
     ).toBeNull();
-    expect(screen.queryByRole('banner')).toBeNull();
+    expect(
+      screen.queryByRole('banner', { name: 'Editor titlebar' }),
+    ).toBeNull();
     expect(screen.queryByTestId('product-toaster')).toBeNull();
     await waitFor(() =>
       expect(catalog.previews.subscribe).toHaveBeenCalledOnce(),
@@ -209,15 +211,14 @@ describe('ProductApp dashboard routing', () => {
 
     const surface = document.querySelector('[data-work-surface]');
     expect(document.querySelectorAll('[data-work-surface]')).toHaveLength(1);
-    expect(document.querySelectorAll('[data-work-surface-frame]')).toHaveLength(
-      1,
-    );
-    expect(surface?.querySelector('[data-tauri-drag-region]')).toBeNull();
     const toolbar = await screen.findByRole('toolbar', {
       name: 'Workspace actions',
     });
+    // The bar is the top of the window, so it moves it.
+    expect(toolbar.hasAttribute('data-tauri-drag-region')).toBe(true);
     const recents = await screen.findByRole('region', { name: 'Recents' });
-    expect(surface?.contains(toolbar)).toBe(true);
+    // Like the editor's titlebar, it stands over the container, not in it.
+    expect(surface?.contains(toolbar)).toBe(false);
     expect(surface?.contains(recents)).toBe(true);
     expect(
       toolbar.compareDocumentPosition(recents) &
@@ -245,8 +246,7 @@ describe('ProductApp dashboard routing', () => {
         screen.getByRole('navigation', { name: 'Dashboard navigation' }),
       ).toBe(sidebar);
       expect(sidebar.isConnected).toBe(true);
-      // The same controls on every page: nothing appears or vanishes, so
-      // nothing around them moves when the page changes.
+      // New file never leaves the sidebar, nor Import and New file the bar's corner.
       expect(
         within(sidebar).getByRole('button', { name: /^New file/ }),
       ).toBeTruthy();

@@ -32,6 +32,11 @@ export interface WindowOptions {
    * collapsed). Default: the whole subtree. For a focus too large to print whole.
    */
   readonly focusDepth?: number;
+  /**
+   * Print in the agent dialect (`print`'s `agentSyntax`), measuring the budget on that text.
+   * Default: v1, the text every shipped reader gets.
+   */
+  readonly agentSyntax?: 'css';
 }
 export interface WindowResult {
   readonly text: string;
@@ -100,8 +105,14 @@ function indentFor(doc: CrystalDocument, node: CrystalNode): string {
 
 /** The exact overhead of the page's open/close wrapper alone, not the cost of any
  * sibling root the page happens to already carry, which stays collapsed either way. */
-function pageWrapperAllowance(page: CrystalPage): number {
-  const { head, close } = pageWrapper(page, { inlineReferences: true });
+function pageWrapperAllowance(
+  page: CrystalPage,
+  agentSyntax: 'css' | undefined,
+): number {
+  const { head, close } = pageWrapper(page, {
+    inlineReferences: true,
+    ...(agentSyntax ? { agentSyntax } : {}),
+  });
   return `${head}>\n`.length + close.length;
 }
 
@@ -161,6 +172,9 @@ function readWindowWithReferences(
   // Elided before anything is measured, so every marginal cost is a cost of the printed text.
   const doc =
     options.inlineData === 'elide' ? elideDocumentInlineData(source) : source;
+  const syntax = options.agentSyntax
+    ? { agentSyntax: options.agentSyntax }
+    : {};
   const expanded = new Set<string>();
   const focus = options.focusIds
     .map((id) => doc.nodes.get(id))
@@ -273,11 +287,12 @@ function readWindowWithReferences(
           collapse,
           inlineReferences: true,
           agentReferences: references,
+          ...syntax,
         }).length;
       if (!pageSeen.has(node.pageId) && !newPages.has(node.pageId)) {
         newPages.add(node.pageId);
         const page = doc.pages.find((p) => p.id === node.pageId);
-        if (page) cost += pageWrapperAllowance(page);
+        if (page) cost += pageWrapperAllowance(page, options.agentSyntax);
       }
     }
     // Credit every line being replaced first. Only non-negative lengths remain,
@@ -292,6 +307,7 @@ function readWindowWithReferences(
           collapse: after,
           inlineReferences: true,
           agentReferences: references,
+          ...syntax,
         },
         remaining - cost,
       );
@@ -332,6 +348,7 @@ function readWindowWithReferences(
     print(doc, {
       inlineReferences: true,
       agentReferences: references,
+      ...syntax,
       pageIds: pages,
       collapse,
       omitTokens: options.omitTokens,

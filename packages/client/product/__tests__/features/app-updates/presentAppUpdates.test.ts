@@ -33,11 +33,13 @@ it('shows one notice per version and replaces it for a newer one', async () => {
   report('0.1.2');
   report('0.1.2');
   expect(toast.notify).toHaveBeenCalledExactlyOnceWith(
-    'Update ready. Restart the app to use the new version.',
+    'A new version of Crystal is downloaded. Restart to start using it.',
     {
       durationMs: 0,
       placement: 'app',
+      title: 'Update ready',
       dismissible: true,
+      dismissText: 'Later',
       button: {
         text: 'Restart now',
         variant: 'primary',
@@ -86,5 +88,31 @@ it('requests one restart at a time and keeps the notice when it fails', async ()
   );
   expect(toast.dismiss).not.toHaveBeenCalled();
   warning.mockRestore();
+  stop();
+});
+
+it('waits for the tour to release app notices, then shows the update', async () => {
+  const { holdAppNotices } = await import('@/shared/app-notices/appNoticeHold');
+  const release = holdAppNotices();
+  const { updates, report } = host();
+  const stop = presentAppUpdates(updates);
+  await flush();
+  report('0.2.0');
+  expect(toast.notify).not.toHaveBeenCalled();
+  release();
+  expect(toast.notify).toHaveBeenCalledOnce();
+  stop();
+});
+
+it('keeps a shown update when a hold starts afterwards', async () => {
+  const { holdAppNotices } = await import('@/shared/app-notices/appNoticeHold');
+  const { updates, report } = host();
+  const stop = presentAppUpdates(updates);
+  await flush();
+  report('0.2.1');
+  const release = holdAppNotices();
+  expect(toast.notify).toHaveBeenCalledOnce();
+  expect(toast.dismiss).not.toHaveBeenCalled();
+  release();
   stop();
 });

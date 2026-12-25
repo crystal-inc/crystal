@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, X } from '@repo/ui-kit/icons';
+import { Eye, EyeOff, Plus, X } from '@repo/ui-kit/icons';
 import type {
   LayoutGrid,
   LayoutGridAlignment,
@@ -8,9 +8,9 @@ import type {
 import type { RGBA } from '@repo/paint';
 import { PropertySelect } from '../components/PropertySelect';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
+import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ColorSwatch } from '@repo/ui-kit/color';
-import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { ContextMenu } from '@repo/ui-kit/overlays';
 import {
   EditorColorPickerPopover,
   RGBA_COLOR_PICKER,
@@ -53,19 +53,6 @@ export function LayoutGridSection({
     removeGrid,
     toggleGridVisible,
   } = useLayoutGrids(selection.targets);
-  const [showPicker, setShowPicker] = useState(false);
-  const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
-
-  const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
-    open: showPicker,
-    onOpenChange: (o) => {
-      if (!o) setShowPicker(false);
-    },
-    anchor: triggerEl,
-    placement: 'bottom-end',
-    role: 'menu',
-  });
-
   // Self-gate (frame-level overlay): only for a container node (frame / section).
   if (!canEditGrids) return null;
 
@@ -75,44 +62,28 @@ export function LayoutGridSection({
       showDisclosure={grids.length > 0}
       empty={grids.length === 0}
       action={
-        <div className='relative' ref={setTriggerEl}>
-          <SectionAddButton
+        <ContextMenu>
+          <ContextMenu.ButtonTrigger
             label='Add grid'
-            onClick={() => setShowPicker((v) => !v)}
-          />
-          {showPicker && (
-            <OverlayPortal nodeId={nodeId}>
-              <div
-                ref={setFloating}
-                {...getFloatingProps()}
-                className='z-50 rounded shadow-lg py-1 min-w-[120px]'
-                style={{
-                  ...floatingStyles,
-                  background: 'var(--panel-bg)',
-                  border: '0.5px solid var(--panel-separator)',
-                }}
+            tooltip='Add grid'
+            className={SECTION_HEADER_ACTION_CLASS}
+          >
+            <Plus aria-hidden='true' size={14} />
+          </ContextMenu.ButtonTrigger>
+          <ContextMenu.Content>
+            {PATTERN_OPTIONS.map((option) => (
+              <ContextMenu.Item
+                key={option.value}
+                onSelect={() => addGrid(option.value)}
               >
-                {PATTERN_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type='button'
-                    onClick={() => {
-                      addGrid(opt.value);
-                      setShowPicker(false);
-                    }}
-                    className='w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer'
-                    style={{ background: 'transparent' }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </OverlayPortal>
-          )}
-        </div>
+                {option.label}
+              </ContextMenu.Item>
+            ))}
+          </ContextMenu.Content>
+        </ContextMenu>
       }
     >
-      <Properties.Stack gap='1.5'>
+      <Properties.Stack>
         {grids.map((grid, i) => (
           <GridRow
             key={i}
@@ -141,7 +112,7 @@ function GridRow({
   const isUniform = grid.pattern === 'grid';
 
   return (
-    <Properties.Stack gap='1.5'>
+    <Properties.Stack>
       <Properties.Field
         gutter={
           <>

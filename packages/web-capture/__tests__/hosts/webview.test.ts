@@ -125,7 +125,7 @@ describe('WebViewCaptureHost', () => {
       expect(args.source).toContain('readAsDataURL');
       expect(JSON.parse(args.argJson as string)).toEqual({
         url: 'https://a.test/x.png',
-        cap: 5_000_000,
+        cap: DEFAULT_CAPTURE_LIMITS.maxImageBytes,
         timeout: 5_000,
       });
       return JSON.stringify('data:image/png;base64,AA==');
@@ -200,6 +200,7 @@ describe('WebViewCaptureHost', () => {
     const limits = {
       ...DEFAULT_CAPTURE_LIMITS,
       maxSingleResourceBytes: 7,
+      maxImageBytes: 11,
       maxEvaluateMs: 40,
     };
     const host = createWebViewCaptureHost(invoke, 's1', noFonts, { limits });
@@ -207,8 +208,14 @@ describe('WebViewCaptureHost', () => {
     expect(
       JSON.parse(invoke.mock.calls[0]![1]!.argJson as string),
     ).toMatchObject({
-      cap: 7,
+      cap: 11,
       timeout: 20,
+    });
+    await host.readLoadedAsset('https://a.test/x.woff2', 'Font');
+    expect(
+      JSON.parse(invoke.mock.calls[2]![1]!.argJson as string),
+    ).toMatchObject({
+      cap: 7,
     });
   });
 

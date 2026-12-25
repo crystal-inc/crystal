@@ -195,6 +195,7 @@ function badgeFor(box: SceneBox): FlatChromeLabel {
   const graph = makeGraph({ a: makeNode('a', box) });
   const { sizeBadges } = collectSelectionChrome({
     viewportScale: 1,
+    selectionColor: 0x1336c4ff,
     selectedIds: new Set(['a']),
     dropTargetFrameId: null,
     graph,

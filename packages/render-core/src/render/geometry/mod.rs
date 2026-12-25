@@ -234,6 +234,11 @@ fn fit_for_ownership(
 /// commit-time guard), and a non-finite ratio is refused rather than allowed to
 /// poison the path: either leaves that axis alone.
 fn box_scale(shape: &Shape, eff: &EffectiveLocal) -> Option<(f32, f32)> {
+    committed_scale((shape.w, shape.h), eff.w, eff.h)
+}
+
+/// [`box_scale`] from the committed extents to an effective size.
+fn committed_scale((base_w, base_h): (f32, f32), w: f32, h: f32) -> Option<(f32, f32)> {
     let axis = |base: f32, effective: f32| {
         if base == 0.0 {
             return 1.0;
@@ -245,8 +250,8 @@ fn box_scale(shape: &Shape, eff: &EffectiveLocal) -> Option<(f32, f32)> {
             1.0
         }
     };
-    let sx = axis(shape.w, eff.w);
-    let sy = axis(shape.h, eff.h);
+    let sx = axis(base_w, w);
+    let sy = axis(base_h, h);
     // Exact `1.0` on both axes is the resting state (no gesture, or one that
     // moved/turned the node without resizing it). Returning `None` keeps that
     // path byte-identical to the pre-refit output rather than routing it
@@ -265,6 +270,98 @@ fn fit_to_box(path: Path, shape: &Shape, eff: &EffectiveLocal) -> Path {
         Some((sx, sy)) => path.with_transform(&Matrix::scale((sx, sy))),
         None => path,
     }
+}
+
+/// The LOCAL rect `[left, top, right, bottom]` a node's own contour paints in at
+/// the effective size `w × h`, before strokes and effects: its box united with
+/// the contour wherever the contour is authored rather than derived from the
+/// box. Every non-text consumer that clips, culls, indexes, invalidates or
+/// frames a node reads this (through `render::paint_extent::body_paint_extent`).
+///
+/// * Path → the decoded contour's bounds (`PathData::bounds`, computed once at
+///   decode), refit to the effective box exactly as [`silhouette_lod`] refits
+///   the contour. Vertices are not bound to the box: an imported icon or a
+///   path dragged past its frame paints outside it.
+/// * Line / Arrow → the bounds of its points, refit the same way (O(points),
+///   two for an ordinary line).
+/// * Every other kind (box, ellipse, polygon/star, slice, instance) → the box:
+///   their contour is derived from it and never leaves it. A radial contour is
+///   normalised into `[0, w] × [0, h]` and its rounded or smoothed corners cut
+///   inside the polygon's own angles.
+///
+/// It never shrinks the node: a contour inside its box returns exactly the box,
+/// so nothing changes for the common case.
+pub(crate) fn contour_paint_extent(shape: &Shape, w: f32, h: f32) -> [f32; 4] {
+    contour_paint_extent_of(
+        &Contour {
+            kind: &shape.kind,
+            path: shape.path.as_ref(),
+            points: shape.points.as_ref(),
+            committed: (shape.w, shape.h),
+        },
+        w,
+        h,
+    )
+}
+
+/// The parts of a node [`contour_paint_extent`] reads, for a caller that
+/// resolves them per occurrence (an instance override's path or points)
+/// rather than from one stored `Shape`.
+pub(crate) struct Contour<'a> {
+    pub kind: &'a Kind,
+    pub path: Option<&'a crate::scene::paint_data::PathData>,
+    pub points: Option<&'a crate::scene::paint_data::PointsData>,
+    /// The box the vertices were authored at (see [`box_scale`]).
+    pub committed: (f32, f32),
+}
+
+/// [`contour_paint_extent`] over resolved parts.
+pub(crate) fn contour_paint_extent_of(contour: &Contour, w: f32, h: f32) -> [f32; 4] {
+    let w = if w.is_finite() { w } else { 0.0 };
+    let h = if h.is_finite() { h } else { 0.0 };
+    let base = [0.0, 0.0, w, h];
+    let bounds = match geometry_definition(contour.kind).builder {
+        GeometryBuilder::Path => contour.path.and_then(|path| path.bounds()),
+        GeometryBuilder::Polyline => contour.points.and_then(points_bounds),
+        _ => None,
+    };
+    let Some([l, t, r, b]) = bounds else {
+        return base;
+    };
+    let (sx, sy) = committed_scale(contour.committed, w, h).unwrap_or((1.0, 1.0));
+    let (x0, x1) = ordered(l * sx, r * sx);
+    let (y0, y1) = ordered(t * sy, b * sy);
+    if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
+        return base;
+    }
+    let (bl, br) = ordered(0.0, w);
+    let (bt, bb) = ordered(0.0, h);
+    if x0 >= bl && y0 >= bt && x1 <= br && y1 <= bb {
+        // The common case: the box, bit for bit (a mirrored box stays as given).
+        return base;
+    }
+    [x0.min(bl), y0.min(bt), x1.max(br), y1.max(bb)]
+}
+
+fn ordered(a: f32, b: f32) -> (f32, f32) {
+    if a <= b {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+fn points_bounds(points: &crate::scene::paint_data::PointsData) -> Option<[f32; 4]> {
+    points
+        .points
+        .iter()
+        .filter(|(x, y)| x.is_finite() && y.is_finite())
+        .fold(None, |acc, &(x, y)| {
+            Some(match acc {
+                None => [x, y, x, y],
+                Some([l, t, r, b]) => [l.min(x), t.min(y), r.max(x), b.max(y)],
+            })
+        })
 }
 
 /// The full-detail silhouette: `silhouette_lod` with NO path simplification

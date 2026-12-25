@@ -5,6 +5,7 @@ use crate::render::effects::PaintReach;
 use crate::render::engine::resource_walk::{
     EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk,
 };
+use crate::render::geometry::{contour_paint_extent_of, Contour};
 use crate::render::text::{text_paint_extent, TextLayoutProvider};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::{Kind, Shape};
@@ -44,12 +45,19 @@ impl SubtreePaintBounds {
                 continue;
             };
             let eff = modifiers.effective_local(shape);
+            let reach = PaintReach::from(shape);
             let mut node = NodePaintBounds::new(
-                &PaintReach::from(shape),
+                &reach,
                 &eff,
                 shape.clip_content,
                 shape.text.as_ref(),
                 text_layout.layout(nid),
+                Contour {
+                    kind: &shape.kind,
+                    path: shape.path.as_ref(),
+                    points: shape.points.as_ref(),
+                    committed: (shape.w, shape.h),
+                },
             );
             for &child in pool.children_of(nid) {
                 if let (Some(Some(bounds)), Some(child_shape)) =
@@ -101,12 +109,15 @@ impl NodePaintBounds {
         clips: bool,
         text: Option<&crate::text::doc::TextData>,
         layout: Option<&crate::render::text::CachedText>,
+        contour: Contour,
     ) -> Self {
         let [l, t, r, b] = reach.body();
+        // The same union `body_paint_extent` takes, over parts this walk
+        // resolves per occurrence (an override's text, path or points).
         let [x0, y0, x1, y1] = if matches!(reach.kind, Kind::Text) {
             text_paint_extent(text, local.w, local.h, layout)
         } else {
-            [0., 0., local.w, local.h]
+            contour_paint_extent_of(&contour, local.w, local.h)
         };
         Self {
             union: valid_aabb(Aabb {
@@ -219,7 +230,20 @@ pub(crate) fn instance_content_bounds(
                 .or_else(|| layouts.layout(source.id))
         });
         stack.push(OccurrenceBounds {
-            geometry: NodePaintBounds::new(&reach, &node.local, fields.clips, text, layout),
+            geometry: NodePaintBounds::new(
+                &reach,
+                &node.local,
+                fields.clips,
+                text,
+                layout,
+                // An occurrence's path is authored at the occurrence's own box.
+                Contour {
+                    kind: reach.kind,
+                    path: fields.path(pool),
+                    points: reach.points,
+                    committed: (node.local.w, node.local.h),
+                },
+            ),
             to_parent: matrix,
         });
     }

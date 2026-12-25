@@ -1,6 +1,5 @@
 import { type ComponentType } from 'react';
-import { Code, File, Puzzle } from '@repo/ui-kit/icons';
-import { CodeView } from '@/features/code-link/ui/CodeView';
+import { File, Puzzle } from '@repo/ui-kit/icons';
 import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
 import { SidebarHomeView } from './SidebarHomeView';
 
@@ -17,7 +16,6 @@ function FileView() {
 export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
   { key: 'plugins', label: 'Plugins', Icon: Puzzle, View: PluginsView },
-  { key: 'code', label: 'Code', Icon: Code, View: CodeView },
 ] as const satisfies ReadonlyArray<{
   key: string;
   label: string;
@@ -41,7 +39,7 @@ function viewsInOrder(keys: readonly SidebarView[]) {
  *  from `SIDEBAR_VIEWS`. These arrays only decide presence and order, so the
  *  surfaces can't drift apart.
  *
- *  Code: the file's code projects and how they compare with the canvas. */
-const TOP_BAR_VIEW_ORDER = ['code'] as const satisfies readonly SidebarView[];
+ *  No resource chips are currently shown in the top bar. */
+const TOP_BAR_VIEW_ORDER = [] as const satisfies readonly SidebarView[];
 
 export const TOP_BAR_VIEWS = viewsInOrder(TOP_BAR_VIEW_ORDER);

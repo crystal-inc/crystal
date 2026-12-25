@@ -15,9 +15,10 @@ const APPS = [
 ] as const;
 
 /**
- * A Mac's Dock with Crystal in it, over what it is given: the downloads.
- * Pointed at, the Dock magnifies as a Mac's does; pointing at a download
- * makes Crystal's icon bounce, as an app does while it opens.
+ * A Mac's Dock with Crystal in it, over what it is given: the downloads
+ * or the waitlist. Pointed at, the Dock magnifies as a Mac's does; pointing at
+ * a download or the waitlist's button makes the icons bounce, as an app's does
+ * while it opens.
  */
 export function DownloadDock({
   children,

@@ -13,17 +13,14 @@ const OPTIONS: readonly {
   { mode: 'list', label: 'List view', Icon: List },
 ];
 
-/** Switches every file collection between preview cards and rows. */
+/** Switches every file collection between preview cards and rows, flat like the bar it sits in. */
 export function CollectionViewToggle({ className }: { className?: string }) {
   const { mode, setMode } = useCollectionViewMode();
   return (
     <div
       role='group'
       aria-label='File view'
-      className={cn(
-        'inline-flex h-8 shrink-0 items-center rounded-[8px] bg-[var(--dashboard-well,var(--app-control-bg))] p-0.5',
-        className,
-      )}
+      className={cn('flex shrink-0 items-center gap-0.5', className)}
     >
       {OPTIONS.map(({ mode: option, label, Icon }) => {
         const active = option === mode;
@@ -35,10 +32,10 @@ export function CollectionViewToggle({ className }: { className?: string }) {
               aria-pressed={active}
               onClick={() => setMode(option)}
               className={cn(
-                'flex size-7 cursor-pointer items-center justify-center rounded-[6px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
+                'flex size-[26px] cursor-pointer items-center justify-center rounded-[8px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
                 active
-                  ? 'bg-[var(--dashboard-raised,var(--app-surface-bg))] text-[var(--dashboard-text,var(--foreground))] shadow-[var(--dashboard-shadow,var(--app-contour-shadow))]'
-                  : 'bg-transparent text-[var(--dashboard-text-tertiary,var(--foreground-muted))] hover:text-[var(--dashboard-text,var(--foreground))]',
+                  ? 'bg-[var(--dashboard-control)] text-[var(--dashboard-text)]'
+                  : 'text-[var(--dashboard-text-tertiary)] hover:bg-[var(--dashboard-hover)] hover:text-[var(--dashboard-text)]',
               )}
             >
               <Icon aria-hidden size={16} strokeWidth={1.5} />

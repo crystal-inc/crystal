@@ -41,7 +41,7 @@ async function openExport(
 }
 
 describe('ExportSection', () => {
-  it('opens an unsaved default, edits and removes it, then adds a second export row', async () => {
+  it('opens an unsaved default and keeps what is changed in it, on one row', async () => {
     const { user, readSettings } = await renderRect();
     const toggle = screen
       .getAllByRole('button', { name: 'Export' })
@@ -49,7 +49,6 @@ describe('ExportSection', () => {
 
     expect((toggle as HTMLButtonElement).disabled).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByRole('button', { name: 'Add export' })).toBeTruthy();
     expect(screen.queryByLabelText('Export format')).toBeNull();
 
     await user.click(toggle);
@@ -68,15 +67,32 @@ describe('ExportSection', () => {
 
     await waitFor(() => expect(readSettings()[0]?.format).toBe('jpg'));
     expect(readSettings()).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Remove export' }));
-    await waitFor(() => expect(readSettings()).toHaveLength(0));
-
-    await user.click(screen.getByRole('button', { name: 'Add export' }));
-    await waitFor(() => expect(readSettings()).toHaveLength(2));
-    expect(
-      screen.getAllByRole('combobox', { name: 'Export format' }),
-    ).toHaveLength(2);
+    // One setting is all there is to set: nothing adds another or takes it away.
+    expect(screen.queryByRole('button', { name: 'Add export' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove export' })).toBeNull();
     expect(screen.queryByLabelText('Suffix')).toBeNull();
+  });
+
+  it('shows every setting a file already holds, removable down to the last', async () => {
+    const { user, readSettings, doc } = await renderRect();
+    await openExport(user);
+    await doc.atomic('Seed settings', () => {
+      doc.getPages()[0]!.sceneGraph.updateComponent('rect', 'exportSettings', {
+        settings: [
+          { format: 'png', scale: 2, suffix: '@2x', contentsOnly: true },
+          { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+        ],
+      });
+    });
+    const remove = () =>
+      screen.queryAllByRole('button', { name: 'Remove export' });
+    await waitFor(() => expect(remove()).toHaveLength(2));
+
+    await user.click(remove()[0]!);
+    await waitFor(() =>
+      expect(readSettings().map(({ format }) => format)).toEqual(['svg']),
+    );
+    expect(remove()).toHaveLength(0);
   });
 
   it('normalizes scale to 1 and removes the scale editor when switching to SVG', async () => {

@@ -54,11 +54,11 @@ export function ToolbarBar({
       <FloatingContainer
         radius={TOOLBAR_SURFACE_RADIUS}
         className={cn(
-          'flex h-12 items-center',
+          'flex h-11 items-center',
           TOOLBAR_SURFACE_PADDING_CLASS_NAME,
           layoutClassName,
         )}
-        style={style}
+        style={{ boxShadow: 'var(--floating-panel-shadow)', ...style }}
       >
         {children}
       </FloatingContainer>

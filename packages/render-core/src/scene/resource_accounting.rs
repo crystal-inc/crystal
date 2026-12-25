@@ -439,9 +439,9 @@ mod tests {
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
     fn path() -> PathData {
-        PathData {
-            fill_rule: FillRule::NonZero,
-            sub_paths: vec![SubPath {
+        PathData::new(
+            FillRule::NonZero,
+            vec![SubPath {
                 closed: true,
                 vertices: vec![PathVertex {
                     x: 1.0,
@@ -452,7 +452,7 @@ mod tests {
                 }],
                 effective_areas: vec![3.0],
             }],
-        }
+        )
     }
 
     fn text() -> TextData {

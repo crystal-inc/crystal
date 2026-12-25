@@ -56,7 +56,7 @@ export function AgentChatActivity({
       <div
         role='group'
         aria-label={name}
-        className='min-w-0 py-1 text-title leading-6 text-app-label-muted'
+        className='min-w-0 py-1 text-body leading-5 text-app-label-muted'
       >
         {caption}
       </div>
@@ -89,7 +89,7 @@ export function AgentChatDisclosure({
     >
       <summary
         aria-expanded={open}
-        className='flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'
+        className='flex w-fit max-w-full cursor-pointer list-none items-center gap-1 rounded-[8px] pr-2 text-body leading-5 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'
       >
         {label}
         <ChevronDown

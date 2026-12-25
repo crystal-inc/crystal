@@ -6,17 +6,20 @@ import {
 } from '@/shared/work-surface';
 
 describe('work surface color', () => {
-  it('follows the app theme when the canvas uses the default color', () => {
-    expect(resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, 'light')).toBe(
-      DEFAULT_WORK_SURFACE_COLOR,
-    );
-    expect(resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, 'dark')).toBe(
+  it.each([DEFAULT_WORK_SURFACE_COLOR, '#FAFAFA', '#f8f8f8'])(
+    'follows the app theme for the saved reader default %s',
+    (color) => {
+      expect(resolveWorkSurfaceColor(color, 'light')).toBe('#f8f8f8');
+      expect(resolveWorkSurfaceColor(color, 'dark')).toBe(
+        DARK_WORK_SURFACE_COLOR,
+      );
+    },
+  );
+
+  it('treats a pre-existing reader colour as a light theme preference', () => {
+    expect(resolveWorkSurfaceColor('#123456', 'light')).toBe('#123456');
+    expect(resolveWorkSurfaceColor('#123456', 'dark')).toBe(
       DARK_WORK_SURFACE_COLOR,
     );
-  });
-
-  it('preserves a user-selected canvas color in either theme', () => {
-    expect(resolveWorkSurfaceColor('#123456', 'light')).toBe('#123456');
-    expect(resolveWorkSurfaceColor('#123456', 'dark')).toBe('#123456');
   });
 });

@@ -1,3 +1,4 @@
+import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
@@ -6,13 +7,9 @@ import {
 } from '@/shared/markdown/messageReveal';
 import { AgentUserMessageText } from './AgentUserMessageText';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
-import type { ResolveAttachmentPreview } from '../ai/AiAttachmentTrigger';
-import type { AiPromptEditorHandle } from '../ai/composer/AiPromptEditor';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
 import {
-  createAgentArtifactResolver,
   resolveInspectionImages,
-  type AgentArtifactResolver,
   type AgentInspectionImage,
 } from '@/features/agent/domain/agentArtifacts';
 import {
@@ -22,10 +19,11 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import {
+  parseAgentRequestToolName,
   StockImageWireSchema,
+  USER_MCP_TOOL_NAME,
   type AgentPhotoAttribution,
 } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
@@ -43,28 +41,23 @@ import {
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import type {
   AgentChatItemView,
-  AgentChatMeta,
   AgentChatTurnView,
-  AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import {
   AiChatInput,
   AiNotices,
   aiNoticesDescriptionId,
 } from '@/features/editor/ui/ai';
-import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
+import { AgentChatProvider, useAgentChatContext } from './AgentChatContext';
 import { AgentChatProjects } from './AgentChatProjects';
-import {
-  AgentChatComponent,
-  type ChatComponentArtifact,
-} from './AgentChatComponent';
+import { AgentChatComponent } from './AgentChatComponent';
+import { AgentChatRequestCard } from './cards/AgentChatRequestCard';
 import { AgentChatMessage } from './AgentChatArtifacts';
 import {
   AgentChatMarker as Marker,
   AgentChatToolRow,
 } from './AgentChatToolRow';
-import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { AgentChatWork } from './AgentChatWork';
 import { AgentModelSwitchDialog } from './AgentModelSwitchDialog';
 import { modelSwitchNeedsHandoff } from '@/features/agent/domain/modelSwitchNeedsHandoff';
@@ -85,66 +78,13 @@ import {
   type AgentChatToolGroup as AgentChatToolGroupView,
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
+import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  CHAT_BOX_PADDING,
+  CHAT_SCROLLBAR_WIDTH,
+  CHAT_TEXT_INSET,
+} from './chatMetrics';
 import './AgentChat.css';
-import { useOpenSettings } from '@/features/settings/useOpenSettings';
-
-/** Layout for an agent session; data and behavior come through the provider. */
-export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
-  readonly meta: AgentChatMeta & {
-    resolveAttachmentPreview?: ResolveAttachmentPreview;
-    renderFileMention?(
-      mention: import('@repo/api-contracts').AgentFileMention,
-      localFiles: readonly import('@repo/api-contracts').AgentLocalFile[],
-    ): ReactNode;
-    renderFile?(
-      reference: Readonly<{ path: string; deviceId?: string }>,
-      alt?: string,
-    ): ReactNode;
-    renderLookImage(assetRef: string, alt?: string): ReactNode;
-    renderComponent?(artifact: ChatComponentArtifact): ReactNode;
-    projects?: ReturnType<typeof useWorkspaceProjects>;
-    renderImageInspection?(
-      sources: readonly AgentInspectionImage[],
-      render: (preview: ReactNode, loading?: boolean) => ReactNode,
-    ): ReactNode;
-  };
-}
-
-interface AgentChatPresentation extends AgentChatContextValue {
-  readonly resolveArtifact: AgentArtifactResolver;
-  readonly composerRef: RefObject<AiPromptEditorHandle | null>;
-}
-
-const AgentChatContext = createContext<AgentChatPresentation | null>(null);
-
-function useAgentChatContext(): AgentChatPresentation {
-  const value = use(AgentChatContext);
-  if (!value)
-    throw new Error('AgentChat parts must be used within <AgentChat.Provider>');
-  return value;
-}
-
-function Provider({
-  value,
-  children,
-  composerRef: externalComposerRef,
-}: {
-  value: AgentChatContextValue;
-  children: ReactNode;
-  composerRef?: RefObject<AiPromptEditorHandle | null>;
-}) {
-  const localComposerRef = useRef<AiPromptEditorHandle>(null);
-  const composerRef = externalComposerRef ?? localComposerRef;
-  const resolveArtifact = useMemo(
-    () => createAgentArtifactResolver(value.state.artifacts ?? []),
-    [value.state.artifacts],
-  );
-  return (
-    <AgentChatContext value={{ ...value, composerRef, resolveArtifact }}>
-      {children}
-    </AgentChatContext>
-  );
-}
 
 const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
 
@@ -215,7 +155,10 @@ function Timeline() {
         maskImage: TIMELINE_FADE_MASK,
         WebkitMaskImage: TIMELINE_FADE_MASK,
       }}
-      className='min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground'
+      // The scrollbar's width is always taken, so the texts end on one line however short the
+      // conversation: WebKit keeps it for `scroll` and ignores the gutter, Chromium the reverse
+      // where its scrollbars lie over the page.
+      className='min-h-0 flex-1 overflow-y-scroll overscroll-contain [scrollbar-gutter:stable] select-text selection:bg-foreground/15 selection:text-foreground'
     >
       <ol
         ref={listRef}
@@ -223,7 +166,11 @@ function Timeline() {
         aria-label='Agent conversation'
         {...REPLAY_PRIVATE}
         aria-live='polite'
-        className='flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7'
+        className='flex flex-col gap-8 pt-5 pb-6'
+        style={{
+          paddingLeft: CHAT_TEXT_INSET,
+          paddingRight: CHAT_TEXT_INSET - CHAT_SCROLLBAR_WIDTH,
+        }}
       >
         {state.turns.map((turn) => (
           <li key={turn.turnId}>
@@ -236,7 +183,7 @@ function Timeline() {
         {state.loading ? (
           <li
             role='status'
-            className='text-title leading-6 text-app-label-muted'
+            className='text-label leading-5 text-app-label-muted'
           >
             <span className='agent-chat-current-label'>
               Loading conversation…
@@ -302,23 +249,26 @@ function Turn({
       block.key === activity.current?.key &&
       block.status === 'running',
   );
+  const currentRequestKey = activity.work.find(
+    (block) => block.kind === 'request' && block.key === activity.current?.key,
+  )?.key;
   const heldLabel = useAgentToolLabelHold(
-    showRunning ? currentToolStatus(activity, blocks) : null,
-    showRunning,
+    showRunning && !currentRequestKey
+      ? currentToolStatus(activity, blocks)
+      : null,
+    showRunning && !currentRequestKey,
   );
   const currentKey = heldLabel === null ? activity.current?.key : undefined;
   const currentInBlock =
     (activity.current !== null || heldLabel !== null) &&
     activity.liveWorkKey !== null;
   const separateLabel =
+    !currentRequestKey &&
     !currentInBlock &&
     (heldLabel ?? (!currentInStandaloneTool && activity.current?.label));
   return (
     <MessageReveals value={reveals}>
-      <article
-        data-agent-turn={turn.turnId}
-        className='flex flex-col gap-[18px]'
-      >
+      <article data-agent-turn={turn.turnId} className='flex flex-col gap-4'>
         {turn.userText !== null ? (
           <UserMessage
             text={turn.userText}
@@ -327,7 +277,7 @@ function Turn({
             fileMentions={turn.fileMentions}
           />
         ) : null}
-        <div className='flex min-w-0 flex-col gap-1.5 empty:hidden'>
+        <div className='flex min-w-0 flex-col gap-2 empty:hidden'>
           <AgentChatWork
             hasWork={activity.work.length > 0}
             phase={turn.phase}
@@ -336,7 +286,17 @@ function Turn({
             connectionLost={state.connectionLost}
           >
             {blocks.map((block) =>
-              block.kind === 'tool-group' ? (
+              block.kind === 'request' ? (
+                <div key={block.key} className='flex min-w-0 flex-col gap-4'>
+                  <Item item={block} />
+                  {block.key === currentRequestKey && activity.current ? (
+                    <AgentChatActivity
+                      label={activity.current.label}
+                      active={showRunning}
+                    />
+                  ) : null}
+                </div>
+              ) : block.kind === 'tool-group' ? (
                 <ToolGroup
                   key={block.key}
                   group={block}
@@ -377,7 +337,12 @@ function Turn({
           {turn.outcome ? (
             <p
               role={turn.outcome.severity === 'error' ? 'alert' : undefined}
-              className='min-w-0 text-title leading-6 text-foreground'
+              className={cn(
+                'min-w-0 leading-5',
+                turn.outcome.severity === 'error'
+                  ? 'text-body text-[var(--chat-text)]'
+                  : 'text-label text-app-label-muted',
+              )}
             >
               <TextWithLinks text={turn.outcome.message} />
             </p>
@@ -389,12 +354,37 @@ function Turn({
             <Item key={item.key} item={item} showRunning={false} />
           ))}
           <TurnActions turn={turn} />
-          {turn.pendingMessages?.map((item) => (
-            <Item key={item.key} item={item} showRunning={false} />
-          ))}
+          {turn.pendingMessages?.length ? (
+            <QueuedMessages items={turn.pendingMessages} />
+          ) : null}
         </div>
       </article>
     </MessageReveals>
+  );
+}
+
+/** Messages the running turn has not taken in yet; Send now asks it to take them at once. */
+function QueuedMessages({ items }: { items: readonly AgentChatItemView[] }) {
+  const { state, actions } = useAgentChatContext();
+  return (
+    <div className='flex min-w-0 flex-col gap-1.5'>
+      {items.map((item) => (
+        <Item key={item.key} item={item} showRunning={false} />
+      ))}
+      <div className='ml-auto flex items-center gap-3 text-label leading-5 text-foreground-secondary'>
+        <span>Queued</span>
+        {state.canSendNow && actions.sendNow ? (
+          <button
+            type='button'
+            className='cursor-pointer rounded-[6px] text-label leading-5 text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
+            title='Send now (Enter in the empty message box)'
+            onClick={actions.sendNow}
+          >
+            Send now
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -625,7 +615,10 @@ function UserMessage({
   const { meta } = useAgentChatContext();
   const renderFileMention = meta.renderFileMention;
   return (
-    <div className='ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground'>
+    <div
+      className='ml-auto flex min-w-0 max-w-[88%] flex-col gap-1.5 rounded-[10px] bg-[var(--app-well-bg)] py-2 text-body leading-5 text-foreground'
+      style={{ paddingInline: CHAT_BOX_PADDING }}
+    >
       <AgentUserMessageText
         text={text}
         mentions={fileMentions}
@@ -695,7 +688,7 @@ function Item({
     case 'text': {
       const reveal = reveals?.get(item.key);
       return (
-        <div className='min-w-0 text-title leading-6 text-foreground'>
+        <div className='agent-chat-message min-w-0'>
           <AgentChatMessage
             content={item.text}
             streaming={item.streaming}
@@ -715,6 +708,8 @@ function Item({
           <AgentChatComponent artifact={item.artifact} />
         )
       );
+    case 'request':
+      return <AgentChatRequestCard key={item.requestId} item={item} />;
     case 'tool':
       return (
         <ToolCard
@@ -723,6 +718,10 @@ function Item({
           showRunning={showRunning}
           currentKey={currentKey}
           timeline={timeline}
+          inlineDetails={
+            item.name === USER_MCP_TOOL_NAME ||
+            parseAgentRequestToolName(item.name) !== null
+          }
         />
       );
     case 'notice':
@@ -763,7 +762,7 @@ function ChildCard({
   return (
     <details
       aria-label={label}
-      className={`relative min-w-0 text-title text-app-label-muted ${timeline ? 'pl-7 leading-5' : 'leading-6'}`}
+      className={`relative min-w-0 text-body leading-5 text-app-label-muted ${timeline ? 'pl-7' : ''}`}
     >
       <summary
         className={`relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden ${timeline ? 'py-0.5 hover:bg-app-control-hover' : 'w-fit max-w-full'}`}
@@ -780,7 +779,9 @@ function ChildCard({
           className={timeline ? 'ml-auto shrink-0' : 'shrink-0'}
         />
       </summary>
-      <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
+      <div
+        className={`mt-2 rounded-[12px] px-3 py-2 text-label leading-5 text-foreground-secondary ${FIELD_SURFACE_CLASS}`}
+      >
         {!timeline && item.status === 'failed' && item.statusLabel ? (
           <p>
             <TextWithLinks text={item.statusLabel} />
@@ -871,14 +872,23 @@ function ToolCard({
   const [open, setOpen] = useState(
     item.detailSeverity !== undefined && (timeline || item.status !== 'failed'),
   );
-  // Failed tools appear only in an ended turn's history, so the failure is named in place.
+  // A visible failed row names its outcome in place.
   const label = activityLabel(item, timeline || item.status === 'failed');
   const detail = item.detail?.trim() ? (
     <InlineNotice
       severity={item.detailSeverity ?? 'info'}
       appearance={item.detailSeverity ? 'surface' : 'plain'}
     >
-      <TextWithLinks text={item.detail} />
+      {item.name === USER_MCP_TOOL_NAME ? (
+        <>
+          <span className='block'>{item.detail}</span>
+          {item.detailNote ? (
+            <span className='block'>{item.detailNote}</span>
+          ) : null}
+        </>
+      ) : (
+        <TextWithLinks text={item.detail} />
+      )}
     </InlineNotice>
   ) : null;
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);
@@ -1023,12 +1033,14 @@ function PhotoCredits({
               : null;
           return (
             <li key={url + ':' + index}>
-              <ExternalBrowserLink
+              <a
                 href={url}
+                target='_blank'
+                rel='noopener noreferrer'
                 className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
               >
                 by {credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}
-              </ExternalBrowserLink>
+              </a>
               {thumbnail?.success ? (
                 <PexelsThumbnail
                   key={thumbnail.data}
@@ -1043,12 +1055,14 @@ function PhotoCredits({
       {credits.some((photo) => photo.provider === 'pexels') ? (
         <p className='text-label leading-5 text-app-label-muted'>
           Free for commercial use ·{' '}
-          <ExternalBrowserLink
+          <a
             href='https://www.pexels.com/license/'
+            target='_blank'
+            rel='noopener noreferrer'
             className='underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
           >
             Pexels License
-          </ExternalBrowserLink>
+          </a>
         </p>
       ) : null}
     </>
@@ -1095,7 +1109,7 @@ function LookThumbnail({
 }
 
 const TURN_ACTION_CLASS =
-  'flex w-fit cursor-pointer items-center gap-1.5 rounded-[8px] text-title leading-6 text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground';
+  'flex w-fit cursor-pointer items-center gap-1.5 rounded-[8px] text-label leading-5 text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground';
 
 function TurnActions({ turn }: { turn: AgentChatTurnView }) {
   const { actions, meta } = useAgentChatContext();
@@ -1136,7 +1150,6 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 }
 
 function Composer() {
-  const openAgentSettings = useOpenSettings('agents');
   const { state, actions, meta, composerRef } = useAgentChatContext();
   const [pendingModel, setPendingModel] = useState<{
     sessionId: string;
@@ -1146,7 +1159,6 @@ function Composer() {
   } | null>(null);
   const sessionModelId = meta.sessionModelId ?? state.selectedModelId;
   const modelChange =
-    !state.modelLocked &&
     pendingModel?.sessionId === meta.sessionId &&
     pendingModel.from === sessionModelId &&
     pendingModel.previousSelection === state.selectedModelId
@@ -1178,7 +1190,6 @@ function Composer() {
         notices={state.notices}
         handlers={{
           'reload-models': actions.reloadModels,
-          'set-up-agents': openAgentSettings,
           'retry-connection': actions.retryConnection,
           dismiss: actions.dismissNotice,
         }}
@@ -1208,17 +1219,20 @@ function Composer() {
           'agent-chat-notice',
           state.notices,
         )}
-        onSubmit={(text) => void actions.send(text)}
+        onSubmit={(text, delivery) =>
+          void (delivery ? actions.send(text, delivery) : actions.send(text))
+        }
+        canSendNow={state.canSendNow}
+        onSendNow={actions.sendNow}
         action={state.paused ? 'resume' : state.running ? 'stop' : 'send'}
         onStop={actions.stop}
-        onResume={
-          state.sending || state.modelLocked ? undefined : actions.resume
-        }
+        onResume={state.sending || state.busy ? undefined : actions.resume}
         cancelOnDoubleEscape={state.running}
         submitDisabled={
           state.sending ||
           state.selectedModelId === '' ||
-          (state.paused && state.modelLocked)
+          state.modelNeedsAction ||
+          (state.paused && state.busy)
         }
         attachments={state.attachments}
         attachmentActions={
@@ -1235,35 +1249,33 @@ function Composer() {
         }
         onRemoveAttachment={actions.removeAttachment}
         actionLeading={
-          <div className='flex min-w-0 items-center gap-1'>
-            <AiModelSelect
-              value={state.selectedModelId}
-              onChange={(to) => {
-                if (to === state.selectedModelId) return;
-                const hasHistory =
-                  meta.hasConversationHistory ?? state.turns.length > 0;
-                if (
-                  meta.sessionId &&
-                  hasHistory &&
-                  modelSwitchNeedsHandoff(sessionModelId, to)
-                ) {
-                  setPendingModel({
-                    sessionId: meta.sessionId,
-                    from: sessionModelId,
-                    to,
-                    previousSelection: state.selectedModelId,
-                  });
-                } else {
-                  setPendingModel(null);
-                  actions.selectModel(to);
-                }
-              }}
-              models={state.models}
-              allowedModelIds={state.allowedModelIds}
-              diagnostics={state.diagnostics}
-              disabled={state.modelLocked}
-            />
-          </div>
+          <AiModelSelect
+            value={state.selectedModelId}
+            onChange={(to) => {
+              if (to === state.selectedModelId) return;
+              const hasHistory =
+                meta.hasConversationHistory ?? state.turns.length > 0;
+              if (
+                meta.sessionId &&
+                hasHistory &&
+                modelSwitchNeedsHandoff(sessionModelId, to)
+              ) {
+                setPendingModel({
+                  sessionId: meta.sessionId,
+                  from: sessionModelId,
+                  to,
+                  previousSelection: state.selectedModelId,
+                });
+              } else {
+                setPendingModel(null);
+                actions.selectModel(to);
+              }
+            }}
+            models={state.models}
+            allowedModelIds={state.allowedModelIds}
+            diagnostics={state.diagnostics}
+            status={state.modelCatalogStatus}
+          />
         }
         surface='chat'
         placeholder='What do you want to create?'
@@ -1274,7 +1286,7 @@ function Composer() {
 }
 
 export const AgentChat = {
-  Provider,
+  Provider: AgentChatProvider,
   Timeline,
   Turn,
   ToolCard,

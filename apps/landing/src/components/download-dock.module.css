@@ -1,6 +1,6 @@
-/* A Mac's Dock over the downloads (download-dock.tsx), in units of --icon:
-   one place's width. Each icon is drawn as macOS draws it, its face inset
-   from the edges of its place. */
+/* A Mac's Dock over the downloads or the waitlist (download-dock.tsx), in
+   units of --icon: one place's width. Each icon is drawn as macOS draws it,
+   its face inset from the edges of its place. */
 
 .stage {
   display: grid;
@@ -74,7 +74,7 @@
     translate: 0 -2px;
   }
 
-  .stage:has(a:hover) .icon {
+  .stage:has(a:hover, button[type='submit']:hover) .icon {
     animation: bounce 1200ms ease-in-out infinite;
   }
 }

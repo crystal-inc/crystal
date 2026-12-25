@@ -72,3 +72,9 @@ Each feature owns its schemas. Validate incoming values at the transport
 boundary and import schemas from their owner. The server mounts namespaced
 procedures under `/rpc/<namespace>/<procedure>`; `@repo/product` uses one typed
 RPC client for all product surfaces.
+
+`local-ai/agents/` owns the open agent id (`claude`, `codex`, `acp:<registryId>`)
+and the agent catalog. The catalog is local helper/native/product data only,
+carried by the `agent-catalog` helper frames, and never enters
+`AgentModelDiscovery`, whose adapter enum the hosted server parses and which
+therefore stays closed.

@@ -120,7 +120,6 @@ describe('propertyPanelRegistry', () => {
       'text',
       'effects',
       'appearance',
-      'behavior',
       'image',
       'export',
     ]);

@@ -2,15 +2,17 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { AgentFileMention } from '@repo/api-contracts';
 import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
 import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
+import { agentRequestImageAttachments } from '@/features/agent/domain/agentAttachments';
 import type { ResolveAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { useCanvasChatReferences } from '@/features/editor/ui/ai/composer/useCanvasChatReferences';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { AGENT_LOOK_IMAGE_ALT } from '@/features/ai-agent/domain/aiNotices';
 import { useAgentChat } from '@/features/agent/hooks/useAgentChat';
 import type { UseAgentChatInput } from '@/features/agent/hooks/useAgentChatCore';
 import { useAgentLookImage } from '@/features/agent/queries/useAgentLookImage';
 import { AgentChat } from '@/features/editor/ui/agent-chat/AgentChat';
+import type { AgentChatContextValue } from '@/features/editor/ui/agent-chat/AgentChatContext';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { useChatFileDrop } from '@/features/editor/ui/agent-chat/useChatFileDrop';
 import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
@@ -23,18 +25,10 @@ import {
   useAgentLocalFile,
   type AgentFileReference,
 } from '@/features/agent/queries/useAgentLocalFile';
-import {
-  WORK_SURFACE_CORNER_RADIUS,
-  WORK_SURFACE_PANE_INSET,
-} from '@/shared/app-shell/metrics';
+import { CHAT_BOX_INSET } from '@/features/editor/ui/agent-chat/chatMetrics';
 import { AGENTS_CHAT_ATTRIBUTE } from './useChatComposerShortcut';
 
 const CHAT_COLUMN_STYLE = {
-  // The canvas already leaves one pane inset between itself and the chat.
-  marginBlock: WORK_SURFACE_PANE_INSET,
-  marginRight: WORK_SURFACE_PANE_INSET,
-  borderRadius: WORK_SURFACE_CORNER_RADIUS,
-  boxShadow: 'var(--app-split-pane-shadow)',
   '--app-prompt-tray-bg': 'var(--app-shell-bg)',
 } as CSSProperties;
 
@@ -108,12 +102,54 @@ export function AgentChatPanel({
   const service = useAgentSessionService();
   const localComposerRef = useRef<AiPromptEditorHandle>(null);
   const composerRef = editorRef ?? localComposerRef;
-  useCanvasChatReferences(composerRef);
+  const requestEditors = useRef(new Map<string, AiPromptEditorHandle>());
+  const [activeRequestEditor, setActiveRequestEditor] =
+    useState<AiPromptEditorHandle | null>(null);
+  const requestComposer = useMemo(
+    () => ({
+      register(id: string, editor: AiPromptEditorHandle) {
+        requestEditors.current.set(id, editor);
+        setActiveRequestEditor(editor);
+        return () => {
+          if (requestEditors.current.get(id) !== editor) return;
+          requestEditors.current.delete(id);
+          const next = [...requestEditors.current.values()].at(-1) ?? null;
+          setActiveRequestEditor((current) =>
+            current === editor ? next : current,
+          );
+        };
+      },
+      activate(id: string) {
+        const editor = requestEditors.current.get(id);
+        if (editor) setActiveRequestEditor(editor);
+      },
+    }),
+    [],
+  );
+  const canvasComposer = useMemo(
+    () => ({
+      get current() {
+        return activeRequestEditor ?? composerRef.current;
+      },
+    }),
+    [composerRef, activeRequestEditor],
+  );
+  useCanvasChatReferences(canvasComposer);
   const panelRef = useRef<HTMLElement>(null);
   const drop = useChatFileDrop(
     panelRef,
     chat.state.attachmentsAvailable !== false,
-    (files) => {
+    (files, target) => {
+      const answerInput =
+        target instanceof Element
+          ? target.closest('[data-agent-request-composer]')
+          : null;
+      if (answerInput) {
+        requestEditors.current
+          .get(answerInput.id)
+          ?.insertAttachments(agentRequestImageAttachments(files));
+        return;
+      }
       const attached = chat.actions.addPickedFiles(files);
       composerRef.current?.insertAttachments(attached);
     },
@@ -133,13 +169,118 @@ export function AgentChatPanel({
     [service, input.documentId, input.sessionId],
   );
 
+  // Stable across keystrokes: a new renderer would re-render every message of the
+  // conversation, and re-parse its Markdown, on each character typed in the composer.
+  const renderers = useMemo<
+    Pick<
+      AgentChatContextValue['meta'],
+      | 'renderComponent'
+      | 'renderImageInspection'
+      | 'renderFileMention'
+      | 'renderFile'
+      | 'renderLookImage'
+    >
+  >(
+    () => ({
+      renderComponent: (artifact) => (
+        <AgentChatWorkspaceComponent
+          key={artifact.id}
+          artifact={artifact}
+          documentId={input.documentId}
+        />
+      ),
+      renderImageInspection: (sources, render) => (
+        <AgentChatImageInspection
+          scope={`${input.documentId}:${input.sessionId ?? 'draft'}`}
+          sources={sources}
+          read={async (source) => {
+            if (source.kind === 'file') {
+              const file = await service.readLocalFile({
+                documentId: input.documentId,
+                reference: source.file,
+              });
+              return file?.mediaType.startsWith('image/')
+                ? (file.previewUrl ?? null)
+                : null;
+            }
+            if (!input.sessionId) return null;
+            const image = await service.readLookImage({
+              sessionId: input.sessionId,
+              assetRef: source.assetRef,
+            });
+            return `data:${image.mediaType};base64,${image.base64}`;
+          }}
+        >
+          {render}
+        </AgentChatImageInspection>
+      ),
+      renderFileMention: (mention: AgentFileMention, localFiles) => {
+        const number = Number(mention.id.slice(1));
+        const attachment = {
+          id: mention.id,
+          name: mention.name,
+          kind: mention.kind,
+        };
+        if (mention.source.kind !== 'local-file')
+          return (
+            <AiInlineAttachment
+              attachment={{
+                ...attachment,
+                id: mention.source.attachmentId,
+              }}
+              number={number}
+              resolvePreview={resolveAttachmentPreview}
+            />
+          );
+        const path = mention.source.path;
+        const reference = localFiles.find((file) => file.path === path);
+        if (!reference) return null;
+        if (reference.mediaType === 'inode/directory')
+          return (
+            <AiInlineAttachment
+              attachment={{ ...attachment, kind: 'folder', path }}
+              number={number}
+            />
+          );
+        return (
+          <LocalFile
+            workspaceId={input.documentId}
+            reference={reference}
+            render={(file) => (
+              <AiInlineAttachment
+                attachment={{
+                  ...attachment,
+                  path: file.path,
+                  previewUrl: file.previewUrl,
+                }}
+                number={number}
+                resolvePreview={resolveAttachmentPreview}
+              />
+            )}
+          />
+        );
+      },
+      renderFile: (reference, alt) => (
+        <LocalFile
+          workspaceId={input.documentId}
+          reference={reference}
+          alt={alt}
+        />
+      ),
+      renderLookImage: (assetRef, alt) => (
+        <LookImage sessionId={input.sessionId} assetRef={assetRef} alt={alt} />
+      ),
+    }),
+    [service, input.documentId, input.sessionId, resolveAttachmentPreview],
+  );
+
   return (
     <section
       ref={panelRef}
       aria-label='AI conversation'
       {...{ [AGENTS_CHAT_ATTRIBUTE]: '' }}
       data-chat-file-drop-active={drop.active ? '' : undefined}
-      className='relative flex min-h-0 min-w-0 flex-1 flex-col bg-app-surface dark:bg-app-control'
+      className='relative flex min-h-0 min-w-0 flex-1 flex-col'
       style={CHAT_COLUMN_STYLE}
       {...drop.handlers}
     >
@@ -152,113 +293,27 @@ export function AgentChatPanel({
       <AgentChat.Provider
         composerRef={composerRef}
         value={{
-          ...chat,
+          state: chat.state,
+          actions: chat.actions,
           meta: {
             ...chat.meta,
             projects,
             resolveAttachmentPreview,
-            renderComponent: (artifact) => (
-              <AgentChatWorkspaceComponent
-                key={artifact.id}
-                artifact={artifact}
-                documentId={input.documentId}
-              />
-            ),
-            renderImageInspection: (sources, render) => (
-              <AgentChatImageInspection
-                scope={`${input.documentId}:${input.sessionId ?? 'draft'}`}
-                sources={sources}
-                read={async (source) => {
-                  if (source.kind === 'file') {
-                    const file = await service.readLocalFile({
-                      documentId: input.documentId,
-                      reference: source.file,
-                    });
-                    return file?.mediaType.startsWith('image/')
-                      ? (file.previewUrl ?? null)
-                      : null;
-                  }
-                  if (!input.sessionId) return null;
-                  const image = await service.readLookImage({
-                    sessionId: input.sessionId,
-                    assetRef: source.assetRef,
-                  });
-                  return `data:${image.mediaType};base64,${image.base64}`;
-                }}
-              >
-                {render}
-              </AgentChatImageInspection>
-            ),
-            renderFileMention: (mention: AgentFileMention, localFiles) => {
-              const number = Number(mention.id.slice(1));
-              const attachment = {
-                id: mention.id,
-                name: mention.name,
-                kind: mention.kind,
-              };
-              if (mention.source.kind !== 'local-file')
-                return (
-                  <AiInlineAttachment
-                    attachment={{
-                      ...attachment,
-                      id: mention.source.attachmentId,
-                    }}
-                    number={number}
-                    resolvePreview={resolveAttachmentPreview}
-                  />
-                );
-              const path = mention.source.path;
-              const reference = localFiles.find((file) => file.path === path);
-              if (!reference) return null;
-              if (reference.mediaType === 'inode/directory')
-                return (
-                  <AiInlineAttachment
-                    attachment={{ ...attachment, kind: 'folder', path }}
-                    number={number}
-                  />
-                );
-              return (
-                <LocalFile
-                  workspaceId={input.documentId}
-                  reference={reference}
-                  render={(file) => (
-                    <AiInlineAttachment
-                      attachment={{
-                        ...attachment,
-                        path: file.path,
-                        previewUrl: file.previewUrl,
-                      }}
-                      number={number}
-                      resolvePreview={resolveAttachmentPreview}
-                    />
-                  )}
-                />
-              );
-            },
-            renderFile: (reference, alt) => (
-              <LocalFile
-                workspaceId={input.documentId}
-                reference={reference}
-                alt={alt}
-              />
-            ),
-            renderLookImage: (assetRef, alt) => (
-              <LookImage
-                sessionId={input.sessionId}
-                assetRef={assetRef}
-                alt={alt}
-              />
-            ),
+            requestComposer,
+            ...renderers,
           },
         }}
       >
         <ReactProfilerBoundary id='agent-timeline'>
           <AgentChat.Timeline key={input.sessionId ?? 'draft'} />
         </ReactProfilerBoundary>
-        {/* The composer keeps the conversation's side margin (the messages'
-            12px edge) and stands as far off the bottom as the header does
-            off the top. */}
-        <div className='shrink-0 px-3 pb-3'>
+        <div
+          className='shrink-0'
+          style={{
+            paddingInline: CHAT_BOX_INSET,
+            paddingBottom: CHAT_BOX_INSET,
+          }}
+        >
           <ReactProfilerBoundary id='agent-composer'>
             <AgentChat.Composer />
           </ReactProfilerBoundary>

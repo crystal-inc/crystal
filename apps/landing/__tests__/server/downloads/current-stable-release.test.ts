@@ -1,13 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { currentStableRelease } from '../../../src/server/downloads/current-stable-release';
+import {
+  currentStableRelease,
+  FALLBACK_RELEASE,
+} from '../../../src/server/downloads/current-stable-release';
 
-const fallback = {
-  version: '2.0.0',
-  appleSilicon:
-    'https://github.com/crystal-inc/crystal-releases/releases/download/stable-43615095565/Crystal_2.0.0_darwin-aarch64.dmg',
-  intel:
-    'https://github.com/crystal-inc/crystal-releases/releases/download/stable-43615095565/Crystal_2.0.0_darwin-x86_64.dmg',
-};
+const fallback = FALLBACK_RELEASE;
 
 const base =
   'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
@@ -57,7 +54,7 @@ describe('currentStableRelease', () => {
       expect(console.error).toHaveBeenCalledExactlyOnceWith({
         event: 'downloads.release-fallback',
         reason: 'http-error',
-        fallbackVersion: '2.0.0',
+        fallbackVersion: fallback.version,
         status,
         githubRequestId: 'github-request',
         rateLimitRemaining: '0',
@@ -77,7 +74,7 @@ describe('currentStableRelease', () => {
     expect(console.error).toHaveBeenCalledExactlyOnceWith({
       event: 'downloads.release-fallback',
       reason: 'request-failed',
-      fallbackVersion: '2.0.0',
+      fallbackVersion: fallback.version,
       errorName: error.name,
     });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
@@ -147,7 +144,7 @@ describe('currentStableRelease', () => {
     expect(console.error).toHaveBeenCalledExactlyOnceWith({
       event: 'downloads.release-fallback',
       reason: 'invalid-release',
-      fallbackVersion: '2.0.0',
+      fallbackVersion: fallback.version,
       status: 200,
       githubRequestId: null,
       rateLimitRemaining: null,

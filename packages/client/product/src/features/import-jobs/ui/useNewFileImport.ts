@@ -21,7 +21,8 @@ import { useNewFileImportMutation } from '../mutations/useNewFileImportMutation'
 /** Imports a file into a new workspace and opens it; each picked file completes, the latest opens. */
 export interface NewFileImporter {
   pick(): Promise<void>;
-  importFile(file: File): Promise<void>;
+  /** Answers the id of the file it opened, or null when none opened. */
+  importFile(file: File): Promise<string | null>;
 }
 
 /**
@@ -122,18 +123,18 @@ export function useNewFileImport({
     options: ImportIntoNewFileDeps,
     navigate: ReturnType<typeof captureNavigation> | null,
     started: () => void,
-  ) => {
+  ): Promise<string | null> => {
     assertLive();
     const result = await mutation.mutateAsync({ file, options });
     started();
     if (!live()) {
       result.dispose();
-      return;
+      return null;
     }
     // A later file is opened instead; this one stays listed and keeps importing.
     if (!shown(attempt)) {
       result.dispose();
-      return;
+      return null;
     }
     try {
       if (options.hosted) {
@@ -150,33 +151,38 @@ export function useNewFileImport({
       result.dispose();
       throw error;
     }
+    return result.workspaceId;
   };
-  const start = async (choose: () => Promise<File | null>) => {
+  const start = async (
+    choose: () => Promise<File | null>,
+  ): Promise<string | null> => {
     const attempt = begin();
-    if (attempt === null) return;
+    if (attempt === null) return null;
     let jobStarted = false;
     try {
       const navigate = hosted?.version === 2 ? captureNavigation() : null;
       const options = capture();
       const file = await choose();
       // A later gesture supersedes a pick still choosing its file, not one already importing.
-      if (!file || !live() || !shown(attempt)) return;
-      await run(attempt, file, options, navigate, () => {
+      if (!file || !live() || !shown(attempt)) return null;
+      return await run(attempt, file, options, navigate, () => {
         jobStarted = true;
       });
     } catch (error) {
       failed(error, jobStarted);
+      return null;
     }
   };
   return {
     importFile: (file) => start(async () => file),
-    pick: () =>
-      start(async () => {
+    pick: async () => {
+      await start(async () => {
         const files = await pickFilesWithFeedback({
           selection: 'single',
           filters: [accept],
         });
         return files ? files[0].toFile() : null;
-      }),
+      });
+    },
   };
 }

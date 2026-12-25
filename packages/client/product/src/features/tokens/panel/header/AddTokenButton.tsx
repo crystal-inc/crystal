@@ -1,5 +1,4 @@
-import { Plus } from '@repo/ui-kit/icons';
-import { HEADER_TEXT_BUTTON_CLASS } from './headerButtonStyles';
+import { PanelAddButton } from './PanelAddButton';
 
 export function AddTokenButton({
   onCreate,
@@ -7,20 +6,14 @@ export function AddTokenButton({
   readonly onCreate: (anchor: DOMRect, trigger: HTMLButtonElement) => void;
 }) {
   return (
-    <button
-      type='button'
+    <PanelAddButton
+      label='Add token'
       onClick={(event) =>
         onCreate(
           event.currentTarget.getBoundingClientRect(),
           event.currentTarget,
         )
       }
-      className={HEADER_TEXT_BUTTON_CLASS}
-    >
-      <span className='grid size-4 place-items-center'>
-        <Plus aria-hidden='true' size={14} strokeWidth={1.5} />
-      </span>
-      Add token
-    </button>
+    />
   );
 }

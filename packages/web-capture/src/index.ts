@@ -32,7 +32,11 @@ export type {
   PreparedPageCapture,
   PreparePageCaptureOptions,
 } from './capture-options';
-export { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from './capture-limits';
+export {
+  capturedResourceByteLimit,
+  DEFAULT_CAPTURE_LIMITS,
+  type CaptureLimits,
+} from './capture-limits';
 export { assertCapturePixelBudget } from './pipeline/pixel-budget';
 export { raceAbort, withinMs } from './capture-deadline';
 export { fetchAssetInPage } from './in-page/fetch-asset';

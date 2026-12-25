@@ -336,6 +336,7 @@ describe('label source/pose prototype', () => {
           selectedIds: new Set([f.section.id]),
           hoveredId: f.backdrop.id,
           theme,
+          selectionColor: 0x1336c4ff,
           measure: (text: string, size: number) => ({
             width: text.length * size * 0.73,
             height: size,

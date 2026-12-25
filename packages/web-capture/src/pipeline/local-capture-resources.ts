@@ -1,5 +1,6 @@
 import type { WebImportLayerNode } from '@repo/api-contracts';
 import { CaptureLimitError } from '../capture-host';
+import { imageAssetCharacterLimit } from '../capture-limits';
 import type {
   ExtractPageLayersDeps,
   PageLayerExtractionV1,
@@ -30,11 +31,12 @@ export function mergeLocalCaptureResources(
     0,
   );
   const additions = [];
+  const imageLimit = imageAssetCharacterLimit(deps.limits);
   for (const asset of capture.layerTree.assets) {
     let id = existing.get(asset.dataUrl);
     if (!id) {
       bytes += asset.dataUrl.length;
-      if (bytes > deps.limits.maxTotalAssetBytes)
+      if (bytes > imageLimit)
         throw new CaptureLimitError(
           'Local scene assets exceeded the aggregate capture budget',
         );

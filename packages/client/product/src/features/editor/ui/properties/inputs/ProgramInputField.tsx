@@ -183,7 +183,7 @@ function renderBare(
       };
       return (
         <ProgramInputRow name={spec.label} bare>
-          <div className='flex min-w-0 flex-1 gap-1.5'>
+          <div className='flex min-w-0 flex-1 gap-2'>
             {axis(0, 'X')}
             {axis(1, 'Y')}
           </div>
@@ -208,7 +208,6 @@ function renderBare(
               const { r, g, b, a } = paint.color;
               emit([r, g, b, a]);
             }}
-            valueAlign='right'
           />
           {mixed ? <span className='text-foreground-muted'>Mixed</span> : null}
         </ProgramInputRow>
@@ -267,7 +266,7 @@ function renderBare(
 
 /** The quiet name every knob shows, in its pill or beside its control. */
 const KNOB_LABEL =
-  'block w-20 shrink-0 truncate text-left text-property-label text-app-label-muted';
+  'block w-20 shrink-0 truncate text-left text-control text-app-label-muted';
 
 /**
  * One knob row: the knob's name, then its control. A control that is a field
@@ -286,9 +285,7 @@ function ProgramInputRow({
   const body = (
     <>
       <span className={KNOB_LABEL}>{name}</span>
-      <div className='flex min-w-0 flex-1 items-center justify-end gap-1.5'>
-        {children}
-      </div>
+      <div className='flex min-w-0 flex-1 items-center gap-1.5'>{children}</div>
     </>
   );
   return (

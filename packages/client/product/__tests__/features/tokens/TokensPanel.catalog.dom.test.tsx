@@ -27,6 +27,7 @@ import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeToke
 import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestToken } from '../../_tokenTestUtils';
+import { chooseOption } from '../../_helpers/chooseOption';
 
 afterEach(() => {
   cleanup();
@@ -450,8 +451,8 @@ describe('Tokens panel: composite value editors', () => {
     await user.type(byKey('paragraphSpacing'), '8');
     await user.clear(byKey('paragraphIndent'));
     await user.type(byKey('paragraphIndent'), '12');
-    await user.selectOptions(byKey('textCase'), 'upper');
-    await user.selectOptions(byKey('textDecoration'), 'underline');
+    await chooseOption(user, byKey('textCase'), 'upper');
+    await chooseOption(user, byKey('textDecoration'), 'underline');
     await user.click(
       within(completeDialog).getByRole('button', { name: 'Create' }),
     );
@@ -514,8 +515,8 @@ describe('Tokens panel: composite value editors', () => {
     await user.type(displayField('paragraphSpacing'), '8');
     await user.clear(displayField('paragraphIndent'));
     await user.type(displayField('paragraphIndent'), '12');
-    await user.selectOptions(displayField('textCase'), 'upper');
-    await user.selectOptions(displayField('textDecoration'), 'underline');
+    await chooseOption(user, displayField('textCase'), 'upper');
+    await chooseOption(user, displayField('textDecoration'), 'underline');
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(readParts(doc, 'type.display')).toBeTruthy());
 

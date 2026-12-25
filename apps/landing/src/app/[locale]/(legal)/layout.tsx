@@ -24,7 +24,7 @@ export default async function LegalLayout({
         <div className={styles.headerInner}>
           <LegalBackButton className={styles.backButton} />
           <Link aria-label='Crystal home' className={styles.homeLink} href='/'>
-            <CrystalMark className={styles.mark} solid />
+            <CrystalMark className={styles.mark} shaded />
           </Link>
         </div>
       </header>

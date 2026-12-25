@@ -134,7 +134,7 @@ interface ClientHost {
   sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
-  /** Present only when the shell supports isolated embedded browser sessions. */
+  /** Page capture, and `createSession` where the shell can show a live page. */
   browser?: BrowserHost;
 }
 ```
@@ -217,7 +217,7 @@ tokens                # the Token manager: Sets, Themes, the picker, binding UI,
                         the canvas-side module, import/export
 plugin-host           # plugin runtime adapters, permission UI, sandboxed plugin panel
 workspace-catalog     # the workspace list
-workspace-dashboard   # a workspace's landing surface
+workspace-dashboard   # Home, the file lists and their shell (sidebar, bar)
 workspace-preview     # offscreen preview baking (has its own README)
 workspace-surface     # the WorkspaceSurface implementation
 figma-import          # .fig file import
@@ -234,7 +234,8 @@ tour                  # the in-app product tour: coach marks over the UI, after 
 ```
 
 **Page capture**: the device agent's `browser` tool (`features/editor/core/browser`).
-Web links always open in the system browser; the editor has no browser view.
+The browser tabs a user opens beside the canvas are separate (see Pages) and no
+part of this tool.
 `captureFromBrowser` asks the host's `capturePage` for a fresh, hidden load of a
 URL at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), matching the dashboard's **Import
 from web**, optionally rooted at the first match of a CSS `selector`, and
@@ -293,8 +294,8 @@ core/                 # the editor's domain layer (no JSX)
 ## The agent under the AI panel
 
 The editor's active AI work space uses the unified `agent` API. A draft has no
-session until its first message; that message pins a model. The sidebar lists
-server sessions for the open document, and the chat folds a resumable event
+session until its first message; that message pins a model. The Projects sidebar
+lists the open document's sessions, and the chat folds a resumable event
 stream into messages, tool cards and reviews. Reopening the page or another
 tab replays the same event log; these sessions do not use the IndexedDB
 conversation store.
@@ -307,6 +308,8 @@ A new conversation opens on the composer alone: no heading or starter
 prompts. The composer is the work-surface variant of `AiChatInput`: the prompt
 card sits on a tray whose strip carries the attachment chips and **Add images
 or files**, which attaches from the picker; files can also be dropped natively.
+Its card, the chat's cards and their controls take the system edge and shadow
+(the ui-kit's `fieldSurface`), as the properties panel's fields do.
 `AgentSessionService.sendMessage` uploads files for the session
 when the message is sent (`features/agent/application/uploadAgentAttachments`,
 tus), then sends the attachment IDs. For a text-only device model, the composer
@@ -587,29 +590,28 @@ gets the same two steps on their own after sign-in, on the same surface (**Skip 
 tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
 Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
 while a highlight sweeps their rows, ticks every app Crystal can add
-itself to and adds itself on one click (**Add to N apps**); apps that run on another's settings
-(Conductor, T3 Code) are named on its row, and an app holding someone else's `crystal` server,
+itself to and adds itself on one click (**Add to N apps**); apps known to share a client's settings
+are named on its row, and an app holding someone else's `crystal` server,
 or a configuration Crystal cannot read, is shown but never ticked. The list scrolls past a
 bounded height. The apps are looked for as soon as the setup is ahead (while the account's questions
 are answered), so the step opens on them and looks again quietly. With no agent app on the Mac the
 step says so, offers **Look again**, and its
-main action is **Set up manually**. **Set up manually** is the quiet way, as simple as other local design tools make
-it, and it names only the most used apps: one line with Crystal's address for Claude Code
-(`claude mcp add --scope user --transport http crystal <url>`), Codex (`codex mcp add crystal --url <url>`),
-Grok Build (`cursor --add-mcp …`), VS Code (`code --add-mcp …`), Gemini CLI (`gemini mcp add …`)
-and Copilot CLI (`copilot mcp add …`), Antigravity's settings entry, and **Other**: the common
-`mcpServers` entry (`type: "http"`, `url`)
-with a note that an app may want another format, plus the address alone for apps that ask only
-for a server URL (`agent-apps/manualInstructions.ts`). No paths, and no scope but Claude Code's
-`--scope user`, without which it adds Crystal to one folder only. Leaving without a choice records **later**;
+main action is **Set up manually**. Its icon rail shares layout and keyboard navigation with
+the model picker. Each app shows a copyable command or configuration entry.
+**Other** shows a generic HTTP entry and a note about differences between clients
+(`agent-apps/manualInstructions.ts`). Leaving without a choice records **later**;
 any choice ends the setup on the device. Nothing is added to an agent app unasked. The devtools
 Onboarding tab's **Show setup** runs it again on a device that already chose.
 
-Settings has the same choice any time after, under Agents → **External MCP agents**, below **Integrated agents** in the same section: the agent apps found on
-this Mac, the popular ones first and the rest behind **Show N more apps**, each already added,
-ticked, or why it can't be. **Add to N apps** adds Crystal to the ticked ones, and **Set up
-manually** shows the same instructions as the setup. The apps' names, marks, the manual
-instructions and the query for the apps found are shared by both (`features/agent-apps`).
+Settings → Agents lists the integrated agents already on this device and the external apps with
+a Crystal connection or a connection that needs attention. Their add dialogs are searchable and
+lead with popular agents. An integrated agent's **Disable** action removes it from model choices
+and prevents new messages to it from this Crystal installation until it is enabled again.
+For external apps, **Add** configures one connection. **Set up manually** beside the add
+button opens the same picker as onboarding. A row opens only that app's instructions,
+using its command or the example from the native configuration writer. Connected rows
+omit the manual action. App names, marks, instructions and discovery are shared with
+onboarding (`features/agent-apps`).
 
 ## The tour comes after the onboarding
 
@@ -719,12 +721,82 @@ never evicted, and an image whose outbox enqueue fails stays on this device only
 
 ## Pages
 
-The titlebar strip lists the open pages (grouped by document when more than one
-is open), followed by **New page** (`core/editor-tabs/editorTabs.ts`). Clicking
-a page shows it on Main. Tabs and views saved by 1.0.0, which may name browser
-tabs, splits and side panes, are read through `compatibility/editor-tabs` and
-`compatibility/editor-space`: their pages and Main's views are kept, the rest
-is dropped, and what this client writes stays readable by 1.0.0.
+The titlebar strip lists the document's pages, followed by **New page**
+(`core/editor-tabs/editorTabs.ts`). Clicking a page shows it on Main. Tabs and
+views saved by 1.0.0, which may name browser tabs, splits and side panes, are
+read through `compatibility/editor-tabs` and `compatibility/editor-space`: their
+pages and Main's views are kept, the rest is dropped, and what this client writes
+stays readable by 1.0.0.
+
+**The titlebar** stands on the shell, above the container. The chats the reader
+has opened are tabs over the chat (`TopBarChats`), the pages tabs over the canvas
+(`TopBarPages`), each strip starting where its column does; **Code**, **Components**
+and **Tokens** (`TopBarFilePanels`) end it, each opening its panel as a column
+right of the canvas (`FilePanelColumn`). A tab is as wide as its name, the open one a
+white pill with the strip's only close or options control, and a strip out of
+room scrolls and fades at its ends (`shared/scroll/connectScrollFade`).
+
+**The container.** The chat and the canvas are one surface on the shell
+(`AppShell.WorkSurfaceFrame`): rounded at its four corners, with the same gutter
+(`WORK_SURFACE_GUTTER`) at its right and below it. The canvas is a full-window
+layer underneath, so the frame paints the shell over it. Inside, a hairline
+divides the header from the canvas and the chat from the canvas; panels float
+over the canvas instead (`RIGHT_PANEL_OFFSET`).
+
+**The header** (`templates/primary/PageHeader`) is a row over the canvas with
+what the container shows (**Canvas**, the selected layer, the browser tabs), the
+live mode switch and the zoom, as tall as the chat's title row beside it
+(`WORK_SURFACE_HEADER_HEIGHT`), so the two lines under them meet. It is hidden by
+default: an arrow at the canvas's top edge, the open page's tab options and the
+Canvas card show it, and the arrow in its middle hides it again. The choice is
+kept on the device (`core/stores/editorChrome`, read through
+`core/hooks/useEditorChrome`). While it is hidden the canvas fills the container
+(`usePageHeader().paneInsets`). A header holding browser tabs cannot be hidden.
+
+**The Projects sidebar** (`templates/primary/projects-sidebar`) stands on the
+shell left of the container, as tall as the window: Home, New chat and a search
+over files and chats, then the open file with its chats (or the agent at work in
+one), the other files opened lately, and the account at its foot with the button
+that folds the sidebar to a column of icons. Its parts are the dashboard's too
+(`shared/app-shell/sidebar`). **File options** at the end of the open file's row
+hold its pages, its name and its export. A file that is still opening shows the
+same sidebar without the open file's contents. Rows under "Projects" are files:
+a chat belongs to a file, not to a catalog project.
+
+**The cards over the canvas** share one look (`shared/app-shell/panelCard`,
+`FloatingContainer`'s `panel` tone): a 28px heading, arrows at its end on what
+opens and closes, and space rather than lines between their rows. A closed card
+is as wide as its name. **Layers** stands at the left. At the right
+(`CanvasColumn`):
+
+- **Agents** (`CanvasCards`, `WorkingAgents`), while any works: the chats at work
+  with the subagents of their current turn. A chat opens in its column, a
+  subagent frames the frame it works in.
+- **Canvas**, while nothing is selected: the header, the canvas color and, while
+  the header is hidden, the live mode and the zoom.
+- The inspector (`InspectorColumn`), while something is: one card, as tall as the
+  reader gave it. What runs past its end fades over an arrow that opens it whole.
+
+**Browser tabs.** Where the host can show a live page
+(`ClientHost.browser.createSession`, the macOS app), the plus in the header
+opens a **Browser** tab beside the canvas (`core/browser/browserTabs`,
+`ui/editor/components/browser`). A web link pressed in the editor opens there
+too, and in the system browser with Cmd (`core/browser/editorLinkNavigation`). A
+tab on screen covers the canvas and is the editor space's focused view, so canvas
+shortcuts leave it alone. The page is a native view that no CSS can clip or
+cover, so `useBrowserSurface` hands the host its box, the container's corners it
+reaches and the holes the editor's overlays cut in it. Tabs belong to the open
+file, keep their page loaded while out of sight, and are not saved: a reload
+closes them.
+
+## The dashboard stands in the editor's frame
+
+Home, the file lists and Settings use the editor's shell, sidebar and container
+(`features/workspace-dashboard/shell`), so nothing moves between Home and a file.
+The sidebar's head is the account, then Search, New file, Home, Recents, Drafts and
+the projects; it does not fold. The titlebar holds the page's actions (`WindowBar`),
+ending on **New file**, and a file list or a project names itself there as a tab.
+Settings opens from the account's menu.
 
 ### Page previews of a local file
 
@@ -980,7 +1052,7 @@ connect a design to a running project.
   lists what is missing and **Ask an agent to build it** hands the brief to
   an agent of the file; once it shows the page, the page — its own layer ids
   and token names — is bound to the literals that decide it.
-- **The Code view** (left panel): compares the live canvas with a fresh copy
+- **The Code view** (the file's Code panel, right of the canvas): compares the live canvas with a fresh copy
   of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
   each row with its deciding line. **Apply to code** writes the constants;
   **Follow code** updates the canvas as one undo step (`Follow code changes`);
@@ -1026,57 +1098,6 @@ chat, and records an agent message (`Crystal`) carrying the turn, so every
 collaborator sees the hand-off; this client updates its status when it sees the
 turn end. The compact document store does not carry comments yet: there the
 tool is disabled.
-
-The **Behavior** section (after Appearance) edits a layer's
-`NodeComponents.behavior` entries. A single concrete layer lists its own
-entries, editable, followed by everything its descendants carry, aggregated
-like Selection colors (siblings with the same kind and title collapse to ×n;
-a dangling navigate target or a twin diagnostic marks a warning row; a row
-selects its owners). A multi-selection lists only the aggregate. An instance's
-entries come from its component and are read-only: "Behavior is edited on the
-component." The aggregate re-collects only when a change lands inside the
-selected subtrees or a component source they render.
-
-- An entry is one strip like an Effects layer: trigger icon, title, eye,
-  minus. Clicking it opens it (one at a time) to its description and its
-  params; title, kind and the CSS / JS / HTML sit behind a quiet **Code**
-  disclosure inside it. Aggregate rows use the same strip, read-only.
-- Params are ordinary property fields: a number scrubs with its unit and is
-  clamped to its range, a colour opens the colour picker, a select offers its
-  options, a toggle is a checkbox. A scrub previews through the live-edit
-  overlay and commits once on release; every other edit commits at once.
-- Editing the description never writes it. Enter (Shift+Enter for a new line)
-  or **Apply** starts a NEW agent task on the layer
-  (`core/operations/behavior/rewriteBehaviorEntry`, through
-  `AgentSessionService`) asking it to rewrite only that entry (same id and
-  enabled flag, the new description, matching code, params and title) on the
-  document's last-used model, else the first available one. Blur or Escape put
-  the stored text back. While the turn runs the entry shows a spinner and the
-  description is read-only (`useBehaviorRewrite`, state in the
-  `behaviorRewrite` store so it survives reselection); a failed turn's notice
-  shows on the entry for a few seconds.
-- Code fields commit on blur and are measured in the engine's own bytes; a
-  draft over the 16 384-byte limit stays on screen, marked, and is never
-  written. Adding stops at 32 entries.
-- Every add, update and remove (`core/operations/behavior/`) commits the whole
-  list as one `Edit behavior` action through a property intent, so the
-  engine's property decision (slice, instance layer, read-only document) is the only
-  editability rule.
-- **Open in browser** exports the selection as a standalone document whose
-  extra pages are `collectNavigateClosure` of it, so navigate entries work
-  there too. `browserPreviewDocument` presents that document in a sandboxed
-  iframe with view-local 100%, Fit width (default) and Fit viewport modes.
-  The player snapshots the app's chrome theme roles when opened, keeping its
-  compact controls and typography consistent with the surrounding Browser.
-  The export's normalized initial viewport supplies W/H; resizing the Browser
-  pane scales the preview without changing its logical width or reloading its
-  behaviors. W explicitly changes the layout viewport (including Auto Layout
-  and Fill); H is editable in Fit viewport, automatic in the other modes.
-  The wrapped document is charged against the same preview byte budget.
-  A browser cannot run a program, so each visible program fill is drawn
-  ahead as a still of its first frame (`rasterizeProgramFills`, through the
-  detached renderer `look` uses) and emitted as a picture over the box; a
-  program effect is still omitted, with a `program-unsupported` warning.
 
 ## Program knobs
 

@@ -6,7 +6,6 @@ import { paintTypeLabel } from './paintTypeLabel';
 interface PaintTypeSelectProps {
   paint: GradientPaint;
   capabilities: ColorPickerCapabilities;
-  menuZIndex?: number;
   onChange: (type: GradientPaint['type']) => void;
 }
 
@@ -21,7 +20,6 @@ function isGradientType(type: Paint['type']): type is GradientPaint['type'] {
 export function PaintTypeSelect({
   paint,
   capabilities,
-  menuZIndex,
   onChange,
 }: PaintTypeSelectProps) {
   return (
@@ -31,7 +29,6 @@ export function PaintTypeSelect({
       options={capabilities.paintTypes.filter(isGradientType).map(typeToOption)}
       onChange={(value) => onChange(value as GradientPaint['type'])}
       className='w-full'
-      menuZIndex={menuZIndex}
     />
   );
 }

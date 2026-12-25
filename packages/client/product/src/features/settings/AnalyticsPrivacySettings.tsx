@@ -4,16 +4,13 @@ import {
   sharingChoices,
   type PrivacyChoices,
 } from '@/features/analytics-privacy/analyticsPrivacy';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
 import {
   SettingsGroup,
   SettingsRow,
   SettingsSection,
 } from './components/SettingsGroup';
-import { SettingsSwitch } from './components/SettingsSwitch';
+import { Switch } from '@/shared/components/Switch';
 
 /** Whether the account shares, read as the one switch shows it. */
 export function isSharing(choices: PrivacyChoices): boolean {
@@ -37,7 +34,7 @@ export function AnalyticsPrivacySettings() {
             label='Share usage data'
             description='Send usage data and error reports to help improve Crystal.'
           >
-            <SettingsSwitch
+            <Switch
               label='Share usage data'
               checked={isSharing(state.choices)}
               disabled={disabled}
@@ -61,7 +58,6 @@ export function AnalyticsPrivacySettings() {
               disabled={disabled}
               onClick={() => void privacySettings.erase()}
               className={SURFACE_BUTTON_CLASS}
-              style={SURFACE_BUTTON_STYLE}
             >
               Delete data
             </button>

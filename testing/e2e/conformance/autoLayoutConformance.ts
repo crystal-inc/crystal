@@ -53,6 +53,9 @@ export const AUTO_LAYOUT_FLOWS: readonly AutoLayoutFlow[] = [
       'AL-CREATE-EMPTY',
       'AL-CREATE-INFERRED',
       'AL-CREATE-NONRECURSIVE',
+      'AL-CREATE-OPPOSITE-EDGES',
+      'AL-CREATE-AFTER-CONTENT',
+      'AL-CREATE-SHORT-ROW',
     ],
   },
   {
@@ -94,6 +97,7 @@ export const AUTO_LAYOUT_FLOWS: readonly AutoLayoutFlow[] = [
       'AL-PADDING-BOTTOM',
       'AL-CANCEL-ESCAPE',
       'AL-CANCEL-NEXT-DRAG',
+      'AL-WRAP-GAP-ALIGN',
     ],
   },
   {

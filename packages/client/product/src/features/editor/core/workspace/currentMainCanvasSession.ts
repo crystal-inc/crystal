@@ -34,6 +34,11 @@ export function canMainAdoptEditingSession(document: WorkspaceDoc): boolean {
   );
 }
 
+/** Puts the canvas in front of whatever covers it, such as a browser tab. */
+export function showMainCanvas(): void {
+  mainCanvasSession.read()?.space.focus('main-canvas');
+}
+
 /** A published editor owns key routing even when its focused content cannot handle this key. */
 export function dispatchFocusedEditorKeydown(event: KeyboardEvent): boolean {
   const owner = mainCanvasSession.read();

@@ -132,10 +132,7 @@ fn committed_radial_reference(case_name: &str) -> CommittedRadialReference {
         height: case.input.height,
         corner_radius: case.input.corner_radius,
         corner_smoothing: case.input.corner_smoothing,
-        path: PathData {
-            fill_rule: FillRule::NonZero,
-            sub_paths: vec![sub_path],
-        },
+        path: PathData::new(FillRule::NonZero, vec![sub_path]),
     }
 }
 

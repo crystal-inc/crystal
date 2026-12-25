@@ -7,6 +7,7 @@ import type {
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import { useSyncedText } from '@/features/editor/core/values/hooks';
 import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
+import { TOKEN_INPUT_CLASS } from '@/features/editor/ui/values/TokenInput';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */
 const NUMERIC_TYPES: TokenType[] = [
@@ -45,10 +46,8 @@ export function TextValueInput({
 
   function handleCommit(committed: string) {
     if (numeric) {
-      // A cleared numeric field stays CLEARED. It used to fall back to '0',
-      // which is the very accident the empty-by-default seed exists to stop: a
-      // number nobody chose that saves cleanly and reads exactly like one
-      // somebody did. Nothing unresolvable reaches the store, because
+      // A cleared numeric field stays CLEARED rather than falling back to '0',
+      // a number nobody chose that reads exactly like one somebody did. Nothing unresolvable reaches the store, because
       // `useTokenDraft` refuses to save while the value is empty.
       const source = committed.trim();
       onChange({ ...value, source } as TokenValue);
@@ -80,9 +79,8 @@ export function TextValueInput({
       compatibleTypes={numeric ? NUMERIC_TYPES : undefined}
       tokenType={effectiveType}
       excludePath={excludePath}
-      className={`h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none${numeric ? ' font-mono' : ''}`}
-      // Not '0' any more: a placeholder standing in a field that no longer
-      // falls back to zero would promise a value the form will refuse to save.
+      className={`${TOKEN_INPUT_CLASS} w-full`}
+      // Not '0', which would promise a value the form will refuse to save.
       placeholder={numeric ? 'Enter a number' : 'Enter a value'}
     />
   );

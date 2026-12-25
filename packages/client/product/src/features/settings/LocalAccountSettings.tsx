@@ -2,10 +2,7 @@ import { useState } from 'react';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { ChangeEmailDialog } from '@/features/auth/email-change/ChangeEmailDialog';
 import { DeleteAccountDialog } from '@/features/auth/account-deletion/DeleteAccountDialog';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
+import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
 import {
   SettingsGroup,
   SettingsRow,
@@ -31,7 +28,6 @@ export function LocalAccountSettings() {
               type='button'
               onClick={() => setChanging(true)}
               className={SURFACE_BUTTON_CLASS}
-              style={SURFACE_BUTTON_STYLE}
             >
               Change email
             </button>
@@ -71,7 +67,6 @@ export function LocalAccountDangerZone() {
               type='button'
               onClick={() => setDeleting(true)}
               className={`${SURFACE_BUTTON_CLASS} !text-[var(--dashboard-danger)]`}
-              style={SURFACE_BUTTON_STYLE}
             >
               Delete account
             </button>

@@ -1294,6 +1294,10 @@ test('a native start adds Crystal to no client until the user chooses, then only
     const inspection = await next();
     assert.equal(inspection.id, inspectId);
     assert.equal(inspection.result.entry.name, 'crystal');
+    assert.deepEqual(Object.keys(inspection.result).sort(), [
+      'clients',
+      'entry',
+    ]);
     assert.match(
       inspection.result.entry.url,
       /^http:\/\/127\.0\.0\.1:\d+\/mcp$/,
@@ -1311,6 +1315,40 @@ test('a native start adds Crystal to no client until the user chooses, then only
         ['cursor', 'absent'],
       ],
     );
+    const external = new Client({
+      name: 'custom-client',
+      title: 'Custom App',
+      version: '1.0',
+      description: 'A third-party client',
+      icons: [{ src: 'https://example.test/unused.png' }],
+    });
+    const agentAddress = new URL(inspection.result.entry.url);
+    await external.connect(new StreamableHTTPClientTransport(agentAddress));
+    try {
+      const observedId = randomUUID();
+      child.stdin.write(
+        JSON.stringify({ id: observedId, action: 'list-observed-clients' }) +
+          '\n',
+      );
+      assert.deepEqual(await next(), {
+        id: observedId,
+        result: {
+          observedClients: [
+            {
+              name: 'custom-client',
+              title: 'Custom App',
+              description: 'A third-party client',
+            },
+          ],
+        },
+      });
+      assert.equal(
+        (await fetch(agentAddress.origin + '/observed-clients')).status,
+        403,
+      );
+    } finally {
+      await external.close();
+    }
     const configureId = randomUUID();
     child.stdin.write(
       JSON.stringify({
@@ -1330,6 +1368,66 @@ test('a native start adds Crystal to no client until the user chooses, then only
       url: inspection.result.entry.url,
     });
     assert.equal(await claudeServers(), undefined);
+    const observe = async (name: string) => {
+      const client = new Client({ name, version: '1' });
+      await client.connect(new StreamableHTTPClientTransport(agentAddress));
+      await client.close();
+    };
+    const observedNames = async () => {
+      const id = randomUUID();
+      child.stdin.write(
+        JSON.stringify({ id, action: 'list-observed-clients' }) + '\n',
+      );
+      const reply = await next();
+      assert.equal(reply.id, id);
+      return reply.result.observedClients.map(
+        (entry: { name: string }) => entry.name,
+      );
+    };
+    await observe('grok-build');
+    await observe('cursor-vscode');
+    await observe('grok-shell-crystal');
+    assert.deepEqual(await observedNames(), [
+      'custom-client',
+      'grok-build',
+      'cursor-vscode',
+      'grok-shell-crystal',
+    ]);
+    assert.equal(
+      (
+        await fetch(agentAddress.origin + '/observed-clients?client=cursor', {
+          method: 'DELETE',
+        })
+      ).status,
+      403,
+    );
+    const disconnectId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({
+        id: disconnectId,
+        action: 'disconnect-client',
+        client: 'cursor',
+      }) + '\n',
+    );
+    assert.deepEqual(await next(), {
+      id: disconnectId,
+      result: { clients: [{ client: 'cursor', status: 'disconnected' }] },
+    });
+    assert.deepEqual(
+      JSON.parse(await readFile(join(home, '.cursor/mcp.json'), 'utf8'))
+        .mcpServers,
+      {},
+    );
+    assert.deepEqual(await observedNames(), [
+      'custom-client',
+      'grok-shell-crystal',
+    ]);
+    await observe('grok-build');
+    assert.deepEqual(await observedNames(), [
+      'custom-client',
+      'grok-shell-crystal',
+      'grok-build',
+    ]);
     // A client a newer build added is left to that build; a malformed request fails.
     const unknownId = randomUUID();
     child.stdin.write(

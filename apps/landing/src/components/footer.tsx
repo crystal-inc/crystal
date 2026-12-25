@@ -5,6 +5,7 @@ import type { Locale } from '../i18n/locales';
 import { CrystalMark } from './crystal-mark';
 import { DownloadLink } from './download-link';
 import { LocaleSwitcher } from './locale-switcher';
+import { OutboundLink } from './outbound-link';
 
 type FooterLink = {
   readonly label: string;
@@ -39,7 +40,7 @@ export function Footer({ locale }: { locale: Locale }): JSX.Element {
         </nav>
         <div className='footer-foot'>
           <LocaleLink aria-label={common.home} className='footer-logo' href='/'>
-            <CrystalMark solid />
+            <CrystalMark shaded />
           </LocaleLink>
           <div className='footer-end'>
             <LocaleSwitcher />
@@ -59,12 +60,12 @@ function FooterAnchor({ link }: { link: FooterLink }): JSX.Element {
   }
   if (link.external) {
     return (
-      <a href={link.href} rel='noreferrer' target='_blank'>
+      <OutboundLink href={link.href} placement='footer'>
         {link.label}
         <span aria-hidden='true' className='footer-external'>
           ↗
         </span>
-      </a>
+      </OutboundLink>
     );
   }
   return (

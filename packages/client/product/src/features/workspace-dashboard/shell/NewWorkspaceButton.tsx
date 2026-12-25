@@ -14,8 +14,8 @@ import { TeamFileDialog } from './TeamFileDialog';
 /**
  * Creation lands where the reader is: the open project, or personal Drafts, from Drafts itself,
  * Home, and every page that is no location of its own (Recents, Shared with me). Only a team's
- * page asks for a project. It is offered on EVERY page, in the same place,
- * so moving between pages never adds or removes a control and nothing around it shifts.
+ * page asks for a project. The sidebar offers it on EVERY page, and the bar of every page that
+ * lists files, in the same place, so nothing around it shifts between them.
  */
 export function NewWorkspaceButton({
   route,
@@ -34,7 +34,7 @@ export function NewWorkspaceButton({
     return (
       <div
         className={
-          appearance === 'row' || appearance === 'tile'
+          appearance === 'sidebar' || appearance === 'action'
             ? 'contents'
             : 'flex items-center'
         }

@@ -1,6 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight, Folder, Globe, Plus } from '@repo/ui-kit/icons';
 import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
+import {
+  FILE_PANEL_ICON_CLASS,
+  FILE_PANEL_INSET_CLASS,
+  FILE_PANEL_LIST_CLASS,
+  FILE_PANEL_ROW_CLASS,
+  FILE_PANEL_TEXT_CLASS,
+  FILE_PANEL_TRAILING_CLASS,
+} from '@/shared/app-shell/filePanelRows';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
@@ -13,9 +21,6 @@ import {
   CAPTION_CLASS,
   DROP_OVER_CLASS,
   INDENT_PX,
-  ROW_CLASS,
-  ROW_COUNT_CLASS,
-  ROW_ICON_CLASS,
   ROW_INSET_PX,
 } from './rowStyles';
 
@@ -101,14 +106,20 @@ export function ComponentsBrowser({
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
-      <div className='flex shrink-0 pr-1.5 pl-3'>
+      <div className={cn('flex shrink-0', FILE_PANEL_INSET_CLASS)}>
         <EditorListSearch
           label='Search components'
           query={query}
           onQueryChange={onQueryChange}
         />
       </div>
-      <div className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pt-3 pr-1.5 pb-4 pl-3 text-[12px] leading-[18px] font-normal tracking-[-0.07px] text-[var(--editor-list-text)] [scrollbar-width:none]'>
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-4 pb-3 [scrollbar-width:none]',
+          FILE_PANEL_INSET_CLASS,
+          FILE_PANEL_TEXT_CLASS,
+        )}
+      >
         <Group
           label={rootName}
           // The file's own name takes a component out of every folder.
@@ -154,7 +165,7 @@ export function ComponentsBrowser({
           ) : null}
         </Group>
         <Group label='Shared'>
-          <ul className='flex list-none flex-col gap-1 p-0'>
+          <ul className={cn('list-none p-0', FILE_PANEL_LIST_CLASS)}>
             <SharedRow
               icon={<Globe aria-hidden size={16} strokeWidth={1.5} />}
               label='All files'
@@ -208,16 +219,16 @@ function Group({
     </h3>
   );
   return (
-    <section aria-label={label} className='flex flex-col pt-1 first:pt-0'>
+    <section aria-label={label} className='flex flex-col'>
       {menu ? (
-        <ContextMenu appearance='inverted'>
+        <ContextMenu>
           <ContextMenu.Trigger>{caption}</ContextMenu.Trigger>
           <ContextMenu.Content>{menu}</ContextMenu.Content>
         </ContextMenu>
       ) : (
         caption
       )}
-      <div className='flex flex-col gap-1'>{children}</div>
+      <div className={FILE_PANEL_LIST_CLASS}>{children}</div>
     </section>
   );
 }
@@ -236,8 +247,8 @@ function FolderBranch({
     context.renaming?.kind === 'folder' &&
     context.renaming.path === folder.path;
   return (
-    <section aria-label={folder.name} className='flex flex-col gap-1'>
-      <ContextMenu appearance='inverted'>
+    <section aria-label={folder.name} className={FILE_PANEL_LIST_CLASS}>
+      <ContextMenu>
         <ContextMenu.Trigger>
           <div
             role='button'
@@ -256,9 +267,9 @@ function FolderBranch({
               'data-folder-path': folder.path,
             }}
             style={{ paddingLeft: ROW_INSET_PX + depth * INDENT_PX }}
-            className={cn(ROW_CLASS, DROP_OVER_CLASS)}
+            className={cn(FILE_PANEL_ROW_CLASS, DROP_OVER_CLASS)}
           >
-            <span className={ROW_ICON_CLASS}>
+            <span className={FILE_PANEL_ICON_CLASS}>
               <ChevronRight
                 aria-hidden
                 size={16}
@@ -285,7 +296,9 @@ function FolderBranch({
                   {folder.name}
                 </span>
                 <span className='flex-1' />
-                <span className={ROW_COUNT_CLASS}>{folder.total}</span>
+                <span className={FILE_PANEL_TRAILING_CLASS}>
+                  {folder.total}
+                </span>
               </>
             )}
           </div>
@@ -342,7 +355,7 @@ function ComponentRows({
 }) {
   if (entries.length === 0) return null;
   return (
-    <ul className='flex list-none flex-col gap-1 p-0'>
+    <ul className={cn('list-none p-0', FILE_PANEL_LIST_CLASS)}>
       {entries.map((entry) => (
         <ComponentItem
           key={`${entry.pageId}:${entry.componentSetId}`}
@@ -385,9 +398,9 @@ function SharedRow({
       title={title}
       {...{ [DROP_TARGET_ATTRIBUTE]: 'shared', 'data-share-scope': scope }}
       style={{ paddingLeft: ROW_INSET_PX }}
-      className={cn(ROW_CLASS, 'cursor-default', DROP_OVER_CLASS)}
+      className={cn(FILE_PANEL_ROW_CLASS, 'cursor-default', DROP_OVER_CLASS)}
     >
-      <span className={ROW_ICON_CLASS}>{icon}</span>
+      <span className={FILE_PANEL_ICON_CLASS}>{icon}</span>
       <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
         {label}
       </span>
@@ -396,9 +409,5 @@ function SharedRow({
 }
 
 function Note({ children }: { readonly children: ReactNode }) {
-  return (
-    <p className='px-3 py-1 text-[12px] leading-4 text-foreground-subtle'>
-      {children}
-    </p>
-  );
+  return <p className='px-2 py-1 text-app-label-muted'>{children}</p>;
 }

@@ -1,6 +1,13 @@
 import { useState, useRef, useMemo, type AriaAttributes } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
+import {
+  capHeightOnly,
+  MENU_LAYER_CLASS_NAME,
+  MenuCard,
+  MenuRow,
+  OverlayPortal,
+  useOverlay,
+} from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
 import { useParticipatingTokenSets } from '@/features/editor/core/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
@@ -157,6 +164,7 @@ export function ValueSourceInput({
     anchor: inputEl,
     placement: 'bottom-start',
     role: 'listbox',
+    applySize: capHeightOnly,
     dismiss: { outsidePress: false, escapeKey: false },
   });
 
@@ -282,28 +290,28 @@ export function ValueSourceInput({
         <OverlayPortal nodeId={nodeId}>
           <div
             ref={setFloating}
-            style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
-            className='z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto'
+            style={floatingStyles}
+            className={MENU_LAYER_CLASS_NAME}
             {...getFloatingProps()}
           >
-            {suggestions.map(({ path, setName }) => (
-              <button
-                key={path}
-                type='button'
-                className='w-full text-left px-2 py-1 text-caption hover:bg-[var(--surface-hover)] flex items-center gap-2'
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  handleSelect(path);
-                }}
-              >
-                <OverflowFadeText className='font-mono flex-1'>
-                  {path}
-                </OverflowFadeText>
-                <span className='text-[var(--foreground-muted)] shrink-0'>
-                  {setName}
-                </span>
-              </button>
-            ))}
+            <MenuCard
+              style={{ width: Math.max(inputEl?.offsetWidth ?? 0, 200) }}
+            >
+              {suggestions.map(({ path, setName }) => (
+                <MenuRow
+                  key={path}
+                  trailing={setName}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    handleSelect(path);
+                  }}
+                >
+                  <OverflowFadeText className='min-w-0 flex-1'>
+                    {path}
+                  </OverflowFadeText>
+                </MenuRow>
+              ))}
+            </MenuCard>
           </div>
         </OverlayPortal>
       )}

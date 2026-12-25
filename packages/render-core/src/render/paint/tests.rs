@@ -2225,9 +2225,9 @@ fn straight_vertex(x: f32, y: f32) -> PathVertex {
 /// (25,25)–(75,75). Both sub-paths wind clockwise, so the fill rule is
 /// the only thing deciding whether the inner region is a hole.
 fn ring_path_data(rule: FillRule) -> PathData {
-    PathData {
-        fill_rule: rule,
-        sub_paths: vec![
+    PathData::new(
+        rule,
+        vec![
             SubPath {
                 closed: true,
                 vertices: vec![
@@ -2261,7 +2261,7 @@ fn ring_path_data(rule: FillRule) -> PathData {
                 effective_areas: Vec::new(),
             },
         ],
-    }
+    )
 }
 
 fn ring_path_shape(rule: FillRule) -> Shape {

@@ -1,30 +1,14 @@
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
-import { CanvasSessionProvider } from '../../core/workspace/CanvasSessionContext';
-import { WorkspaceDocProvider } from '../../core/workspace/WorkspaceDocContext';
-import { useSharedInspectorSession } from '../../core/hooks/useSharedInspectorSession';
+import { MainCanvasScope } from './MainCanvasScope';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 
-/**
- * The editor-owned contents of the global right-panel surface. AppShell owns
- * positioning, clipping, radius, background, and elevation.
- */
+/** What the inspector's column holds: the properties of the main canvas's selection. */
 export function InspectorContent() {
-  const session = useSharedInspectorSession();
-  const panel = <PrimaryPropertiesPanel />;
   return (
     <ReactProfilerBoundary id='inspector'>
-      {session ? (
-        <WorkspaceDocProvider value={session.document}>
-          <CanvasSessionProvider
-            key={session.descriptor.viewId}
-            value={session}
-          >
-            {panel}
-          </CanvasSessionProvider>
-        </WorkspaceDocProvider>
-      ) : (
-        panel
-      )}
+      <MainCanvasScope>
+        <PrimaryPropertiesPanel />
+      </MainCanvasScope>
     </ReactProfilerBoundary>
   );
 }

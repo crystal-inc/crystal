@@ -3,6 +3,7 @@ import { getCopy } from '../content/i18n';
 import type { Locale } from '../i18n/locales';
 import { AppleMark } from './brand-marks';
 import { DownloadLink } from './download-link';
+import { WaitlistLink } from './waitlist-link';
 
 /**
  * The pills around the download, as rows of keys: each number is a pill's
@@ -29,7 +30,7 @@ const LIVE_SHIFT =
     sum(ROWS[LIVE_ROW].slice(0, LIVE_KEY))) /
   2;
 
-/** The beta's download among its ghosts, with a word for Windows. */
+/** The beta's download among its ghosts, with the waitlist for Windows. */
 export function DownloadSection({ locale }: { locale: Locale }): JSX.Element {
   const landingCopy = getCopy(locale);
   const copy = landingCopy.downloadSection;
@@ -83,7 +84,9 @@ export function DownloadSection({ locale }: { locale: Locale }): JSX.Element {
           </div>
         ))}
       </div>
-      <p className='download-note'>{copy.windowsNote}</p>
+      <p className='download-note'>
+        <WaitlistLink placement='download-section' />
+      </p>
     </section>
   );
 }

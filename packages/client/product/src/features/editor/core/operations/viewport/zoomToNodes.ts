@@ -6,6 +6,7 @@ import {
   type FocusNodesGeometrySource,
 } from '../interactive/focusNodes';
 import type { CanvasViewStatePorts } from '../../engine/canvasStateBinding';
+import { showMainCanvas } from '../../workspace/currentMainCanvasSession';
 
 /**
  * Reveal the first matching node's page and frame the requested nodes on that page.
@@ -35,6 +36,7 @@ export function zoomToNodes(
   const present = ids.filter((id) => page.sceneGraph.getNode(id) !== undefined);
   const bounds = getFramingBounds(page.sceneGraph, present);
   if (!bounds) return false;
+  showMainCanvas();
   const active = ports.page.getState();
   if (active.activePageId !== page.id) active.setActivePageId(page.id);
   if (

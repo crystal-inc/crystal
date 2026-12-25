@@ -1,8 +1,15 @@
+import {
+  parseAgentRequestToolName,
+  USER_MCP_TOOL_NAME,
+} from '@repo/api-contracts';
 import { AGENT_IMAGE_TOOLS } from '@/features/ai-agent/domain/aiNotices';
 import type { AgentChatItemView } from './agentChatView';
 
 type Message = Extract<AgentChatItemView, { kind: 'text' | 'user-message' }>;
-type StandaloneItem = Extract<AgentChatItemView, { kind: 'activity' | 'ui' }>;
+type StandaloneItem = Extract<
+  AgentChatItemView,
+  { kind: 'activity' | 'ui' | 'request' }
+>;
 type ActivityItem = Exclude<AgentChatItemView, Message | StandaloneItem>;
 type Tool = Extract<AgentChatItemView, { kind: 'tool' }>;
 
@@ -10,6 +17,7 @@ type Tool = Extract<AgentChatItemView, { kind: 'tool' }>;
 export const STANDALONE_AGENT_TOOLS: readonly string[] = [
   ...AGENT_IMAGE_TOOLS,
   'search_images',
+  USER_MCP_TOOL_NAME,
 ];
 export type AgentChatActivityBlock = Readonly<{
   kind: 'activity-group';
@@ -21,14 +29,16 @@ export type AgentChatBlock =
 
 /** Adding a standalone item kind makes it a chronology boundary everywhere. */
 export const STANDALONE_AGENT_ITEM_KINDS: readonly AgentChatItemView['kind'][] =
-  ['text', 'user-message', 'activity', 'ui'];
+  ['text', 'user-message', 'activity', 'ui', 'request'];
 
 export function isStandaloneAgentChatItem(
   item: AgentChatItemView,
 ): item is Message | Tool | StandaloneItem {
   return (
     STANDALONE_AGENT_ITEM_KINDS.includes(item.kind) ||
-    (item.kind === 'tool' && STANDALONE_AGENT_TOOLS.includes(item.name))
+    (item.kind === 'tool' &&
+      (STANDALONE_AGENT_TOOLS.includes(item.name) ||
+        parseAgentRequestToolName(item.name) !== null))
   );
 }
 
@@ -86,10 +96,14 @@ export function groupConsecutiveAgentTools<
   let run: { kind: 'tool-group'; key: string; items: Tool[] } | undefined;
   for (const item of items) {
     const previous = groups.at(-1);
-    if (item.kind === 'tool' && run?.items[0]!.name === item.name) {
+    const groupable =
+      item.kind === 'tool' &&
+      item.name !== USER_MCP_TOOL_NAME &&
+      !parseAgentRequestToolName(item.name);
+    if (groupable && run?.items[0]!.name === item.name) {
       run.items.push(item);
     } else if (
-      item.kind === 'tool' &&
+      groupable &&
       previous?.kind === 'tool' &&
       previous.name === item.name
     ) {

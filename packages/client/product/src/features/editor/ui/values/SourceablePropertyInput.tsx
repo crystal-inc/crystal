@@ -84,10 +84,10 @@ interface SourceablePropertyInputProps {
   /** Stable id supplied by a composing property field. Direct callers get a
    * generated id so a string drag label can still use native label semantics. */
   inputId?: string;
-  /** Drawn at the value cell's left edge, just right of the label (the Token trigger). */
-  valueLeading?: ReactNode;
-  /** Drawn between the label and the value cell, taking its own width (a label-less field's trigger). */
-  beforeValue?: ReactNode;
+  /** Which edge of the field the value sits on. */
+  valueAlign?: 'start' | 'end';
+  /** Drawn over the value cell's end, which the value leaves empty (the Token trigger). */
+  valueTrigger?: ReactNode;
   /** Drawn over the idle value (the bound Token's pill); hidden while editing or scrubbing. */
   valueOverlay?: ReactNode;
   /** Typing `{` as the first edit hands the field to its Token picker. */
@@ -112,6 +112,8 @@ type ScrubAwareValueSourceInputProps = Omit<
   /** The selection disagrees about this value; see the blanking below. */
   mixed?: boolean;
   displayValueOverride?: string;
+  /** Drawn against the value whenever it reads as a plain number. */
+  unit: string;
 };
 
 function ScrubAwareValueSourceInput({
@@ -120,6 +122,7 @@ function ScrubAwareValueSourceInput({
   precision,
   mixed,
   displayValueOverride,
+  unit,
   ...props
 }: ScrubAwareValueSourceInputProps) {
   const { state } = useInputContext();
@@ -136,19 +139,26 @@ function ScrubAwareValueSourceInput({
   //
   // Focused is different: the draft is what the reader is typing, and typing
   // into a mixed field is how they make it uniform.
+  const idleText = mixed
+    ? ''
+    : state.scrubbing
+      ? displayText
+      : (displayValueOverride ?? displayText);
   return (
-    <ValueSourceInput
-      {...props}
-      text={
-        focused
-          ? draft
-          : mixed
-            ? ''
-            : state.scrubbing
-              ? displayText
-              : (displayValueOverride ?? displayText)
-      }
-    />
+    <>
+      <ValueSourceInput {...props} text={focused ? draft : idleText} />
+      {unit !== '' && !focused && idleText !== '' ? (
+        // The unit stands right after the number, wherever that ends: an
+        // unseen copy of the number, on top of the real one, places it.
+        <span
+          aria-hidden='true'
+          className='pointer-events-none absolute inset-0 flex items-center overflow-hidden text-control text-foreground-secondary tabular-nums'
+        >
+          <span className='invisible'>{idleText}</span>
+          {unit}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -180,8 +190,8 @@ function ScrubAwareValueSourceInput({
  * bound Token's pill, passed in as `valueOverlay` over the idle value, and a
  * plain number shows no glyph.
  *
- * `valueLeading` (the field's Token trigger) sits just right of the label,
- * over the empty left edge of the right-aligned value, and with
+ * `valueTrigger` (the field's Token trigger) sits over the field's end, which
+ * the left-aligned value leaves empty, and with
  * `onTokenPickerRequest` typing `{` as the first edit of a focus hands the
  * field to that picker instead of starting a reference by hand.
  *
@@ -213,8 +223,8 @@ export function SourceablePropertyInput({
   ariaLabel,
   ariaDescribedBy,
   inputId: suppliedInputId,
-  valueLeading,
-  beforeValue,
+  valueAlign = 'start',
+  valueTrigger,
   valueOverlay,
   onTokenPickerRequest,
   editBinding,
@@ -504,13 +514,12 @@ export function SourceablePropertyInput({
               {label}
             </Input.DragLabel>
           )}
-          {beforeValue}
-
           <IdleValueCell
             overlay={valueOverlay}
-            leading={valueLeading}
+            trigger={valueTrigger}
+            align={valueAlign}
             editing={focused}
-            className='min-w-8'
+            className={valueAlign === 'start' ? 'min-w-8' : 'min-w-0'}
           >
             <ScrubAwareValueSourceInput
               id={inputId}
@@ -532,6 +541,9 @@ export function SourceablePropertyInput({
               precision={precision}
               mixed={mixed}
               displayValueOverride={displayValueOverride}
+              unit={
+                valueAlign === 'start' && !valueOverlay ? (suffix ?? '') : ''
+              }
               onTextChange={handleDraftChange}
               onCommit={commit}
               onFocus={seedDraftOnFocus}
@@ -546,7 +558,10 @@ export function SourceablePropertyInput({
               // (its parent is the block `relative` wrapper) and the input overflows
               // the cell to the right.
               containerClassName='min-w-0 flex-1'
-              className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control tabular-nums'
+              className={cn(
+                'w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-control tabular-nums',
+                valueAlign === 'start' ? 'text-left' : 'text-right',
+              )}
             />
           </IdleValueCell>
 
@@ -559,7 +574,9 @@ export function SourceablePropertyInput({
             </span>
           )}
 
-          {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
+          {suffix && valueAlign === 'end' && (
+            <Input.Suffix>{suffix}</Input.Suffix>
+          )}
         </Input.Root>
       </Input.Provider>
 

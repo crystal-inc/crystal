@@ -5,9 +5,9 @@
  */
 export const landingCopy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: AI design tool for Mac',
+  metadataTitle: 'Crystal: the open-source AI design tool',
   metadataDescription:
-    'Crystal is a free, open-source design tool with an AI agent built in. Design interfaces with Claude or ChatGPT. Download for Mac.',
+    'Crystal is a free, open-source design tool with an AI agent built in. Design interfaces with Claude Code, Codex, Gemini CLI and dozens more agents. Download for Mac.',
   navigationLabel: 'Main navigation',
   menuLabel: 'Menu',
   navigationAction: 'Download',
@@ -44,12 +44,11 @@ export const landingCopy = {
   },
   framer: {
     hero: {
-      title: 'A design tool\nwith agents built in.',
+      title: 'An open source\nagentic design editor.',
       description:
         'Iterate fast with your agents while you stay in control.\nThey work in real layers, frames and components, so every change is yours to edit.',
       primaryAction: 'Download for Mac',
-      secondaryAction: 'Talk to the team',
-      contactHref: '/contact',
+      secondaryAction: 'Star on GitHub',
       editorAlt:
         'The Crystal editor: an agent works out a brand identity on the canvas, from moodboards to a landing page and its applications',
     },
@@ -147,8 +146,9 @@ export const landingCopy = {
       },
       {
         id: 'plan',
-        capability: 'Runs on the Claude or ChatGPT plan you already have',
-        detail: 'No credits to buy and no second bill.',
+        capability: 'Runs on the agent you already have',
+        detail:
+          'Claude Code, Codex, OpenCode and 37 more. No credits to buy and no second bill.',
       },
       {
         id: 'components',
@@ -189,7 +189,7 @@ export const landingCopy = {
       {
         question: 'Which AI does the agent run on?',
         answer:
-          'On the Claude or ChatGPT plan you already have, with no credits to buy and no second bill. You can also connect Claude Code, Cursor or your own agent through Crystal’s free, unlimited MCP server.',
+          'On the coding agent you already use: Claude Code, Codex, Gemini CLI, Mistral Vibe, OpenCode and dozens more, each signed in with your own plan or API key. No credits to buy and no second bill. You can also connect any client through Crystal’s free, unlimited MCP server.',
       },
       {
         question: 'What are GPU effects?',
@@ -230,7 +230,26 @@ export const landingCopy = {
     title: 'Start designing today.',
     lead: 'The beta is free on any Mac, Apple Silicon or Intel.',
     action: 'Download beta',
-    windowsNote: 'On Windows or Linux? Don’t worry, we’re working on it.',
+  },
+  /** /download on Windows and Linux, in the Mac page's place (download-page.tsx). */
+  waitlist: {
+    /** `{system}` is Windows, Linux or `anySystem`. */
+    title: 'Crystal for {system}.',
+    /** From a Mac or a phone, whose browser names neither. */
+    anySystem: 'Windows and Linux',
+    titleLead: 'Coming soon.',
+    lead: 'We’re working on it. Leave your email and we’ll tell you when you can download it.',
+    /** On the landing and the Mac's /download, before `join` as a link. */
+    linkLead: 'On Windows or Linux?',
+    /** The link, and the form's button. */
+    join: 'Join the waitlist',
+    joining: 'Joining…',
+    joined: 'You’re on the list.',
+    joinedLead: 'We’ll email {email} when it’s ready.',
+    /** Followed by `invite.retry`. */
+    failed: 'We couldn’t add you to the waitlist.',
+    /** Before the link to the Mac's download. */
+    macLead: 'On a Mac?',
   },
   /** /contact: a message window addressed to the team, and two more ways. */
   contact: {

@@ -11,7 +11,7 @@ export function AgentChatAttachmentMenu({
 }>) {
   if (!onFiles && !onProject) return null;
   return (
-    <ContextMenu appearance='inverted'>
+    <ContextMenu>
       <ContextMenu.ButtonTrigger
         label='Add'
         className='flex size-6 items-center justify-center rounded-[6px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground'
@@ -20,12 +20,18 @@ export function AgentChatAttachmentMenu({
       </ContextMenu.ButtonTrigger>
       <ContextMenu.Content className='min-w-[210px]'>
         {onProject ? (
-          <ContextMenu.Item icon={<Folder size={14} />} onSelect={onProject}>
+          <ContextMenu.Item
+            icon={<Folder strokeWidth={1.5} />}
+            onSelect={onProject}
+          >
             Connect project
           </ContextMenu.Item>
         ) : null}
         {onFiles ? (
-          <ContextMenu.Item icon={<File size={14} />} onSelect={onFiles}>
+          <ContextMenu.Item
+            icon={<File strokeWidth={1.5} />}
+            onSelect={onFiles}
+          >
             Add files
           </ContextMenu.Item>
         ) : null}

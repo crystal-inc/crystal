@@ -15,17 +15,19 @@ export interface WorkSurfaceLayout {
 }
 
 /**
- * The editor's pane layout: the one geometry the pane, tray, shadow, camera
- * and chrome box are placed by. `null` until the work area has been measured.
- * `inset` is the shell's pane margin, passed in so this core hook stays free
- * of shell metrics.
+ * The editor's pane layout: the one geometry the pane, camera and chrome box
+ * are placed by. `null` until the work area has been measured. `insets` is what
+ * the shell keeps around the pane, passed in so this core hook stays free of
+ * shell metrics.
  */
-export function useWorkSurfaceLayout(inset: number): WorkSurfaceLayout | null {
+export function useWorkSurfaceLayout(
+  insets: PaneInsets,
+): WorkSurfaceLayout | null {
   const editor = useEditorSpace();
   if (!editor) return null;
   const { workArea } = editor;
   if (workArea.width <= 0 || workArea.height <= 0) return null;
-  const panes = workSurfacePanes(workArea.width, workArea.height, inset);
+  const panes = workSurfacePanes(workArea.width, workArea.height, insets);
   return {
     workArea,
     panes,

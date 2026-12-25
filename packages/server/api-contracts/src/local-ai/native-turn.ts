@@ -112,6 +112,9 @@ export const NativeTurnEventSchema = z.union([
           'rate-limited',
           'provider-error',
           'protocol-error',
+          // A refusal the agent ended the turn with. Emitted by ACP turns only,
+          // which stay on the device and never reach a hosted server.
+          'refused',
         ])
         .optional(),
       message: z.string().max(500).optional(),

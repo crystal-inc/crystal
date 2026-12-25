@@ -213,6 +213,65 @@ describe('agent dialect: reading d', () => {
   });
 });
 
+describe('agent dialect: viewBox beside subPaths', () => {
+  const glyph = JSON.stringify([
+    {
+      closed: false,
+      vertices: [
+        v(0, 0, null, { x: 7, y: 0 }, 'mirrored'),
+        v(14, 14, { x: -7, y: 0 }, null, 'mirrored'),
+      ],
+    },
+  ]);
+
+  it('scales the vertices from the viewBox into w h, keeping vertex types', () => {
+    // What a `set` of `x y w h viewBox` reads: the merged element holds the Path's own
+    // subPaths, drawn in its old 14 × 14 box, which the viewBox names.
+    const attrs = attrsOf(
+      `<Path id="m" x={3} y={3} w={8} h={8} viewBox="0 0 14 14" fill="none" stroke="#111111" subPaths={${glyph}} />`,
+    );
+    expect(attrs).toMatchObject({ x: 3, y: 3, w: 8, h: 8 });
+    expect(attrs.subPaths).toEqual([
+      {
+        closed: false,
+        vertices: [
+          v(0, 0, null, { x: 4, y: 0 }, 'mirrored'),
+          v(8, 8, { x: -4, y: 0 }, null, 'mirrored'),
+        ],
+      },
+    ]);
+    expect(attrs).not.toHaveProperty('viewBox');
+    // Written as subPaths, not d: the paint stays as written, no SVG defaults.
+    expect(attrs.stroke).toBe('#111111');
+  });
+
+  it('refits the drawing so the part the viewBox names fills the box', () => {
+    const attrs = attrsOf(
+      `<Path id="m" x={0} y={0} w={14} h={14} viewBox="0 0 7 7" subPaths={${glyph}} />`,
+    );
+    expect(
+      (
+        attrs.subPaths as { vertices: { x: number; y: number }[] }[]
+      )[0]!.vertices.map(({ x, y }) => [x, y]),
+    ).toEqual([
+      [0, 0],
+      [28, 28],
+    ]);
+  });
+
+  it('refuses a viewBox with neither d nor subPaths, and preserveAspectRatio alone', () => {
+    for (const [written, attr] of [
+      [`viewBox="0 0 10 10"`, 'viewBox'],
+      [`preserveAspectRatio="none" subPaths={${glyph}}`, 'preserveAspectRatio'],
+    ] as const) {
+      const result = read(`<Path id="m" x={0} y={0} w={4} h={4} ${written} />`);
+      expect(result.diagnostics, written).toMatchObject([
+        { code: 'invalid-attr', attr },
+      ]);
+    }
+  });
+});
+
 describe('agent dialect: printing d', () => {
   const curved = [
     {
@@ -326,6 +385,40 @@ describe('agent dialect: printing d', () => {
     expect(subPaths[1]!.vertices[1]).toEqual(v(20, 21));
   });
 
+  it('prints d for a stroke icon that stores its empty fill, and reads it back as no change', () => {
+    // A placed or drawn stroke icon keeps `fill={[]}` explicitly beside its stroke.
+    const doc = pathDoc({
+      subPaths: [
+        { closed: false, vertices: [v(10.5, 2.5), v(2, 12), v(12.5, 12)] },
+        {
+          closed: false,
+          vertices: [
+            v(5.4, 8.2, null, { x: 1.1, y: 1 }),
+            v(7, 12, { x: 0, y: -1.5 }),
+          ],
+        },
+      ].map((sub) => ({
+        ...sub,
+        vertices: sub.vertices.map((x) => ({
+          ...x,
+          vertexType: 'disconnected',
+        })),
+      })) as unknown as CrystalAttrValue,
+      fill: [],
+      stroke: '#888888',
+    });
+    expect(agentLine(doc)).toBe(
+      `<Path id='m' x={0} y={0} w={24} h={24} fill='none' stroke='#888888' d='M10.5 2.5L2 12L12.5 12M5.4 8.2C6.5 9.2 7 10.5 7 12' />`,
+    );
+    const back = parse(print(doc, { agentSyntax: 'css' }), {
+      mode: 'strict',
+      dialect: 'agent',
+      sourceDocuments: [doc],
+    });
+    expect(back.diagnostics).toEqual([]);
+    expect(documentEquals(back.doc, doc)).toBe(true);
+  });
+
   it("states the type's default stroke and reads it back to the same model", () => {
     const doc = pathDoc({
       subPaths: [
@@ -369,6 +462,31 @@ describe('agent dialect: printing d', () => {
     });
     expect(back.diagnostics).toEqual([]);
     expect(documentEquals(back.doc, doc)).toBe(true);
+  });
+
+  it('prints a straight closing duplicate folded, as d reads it back', () => {
+    // Found by the agent-view fixed-point property (seed -1483262730): `M0 0L0 0Z` read back
+    // folds the zero-length closing segment, so printing it unfolded never reprinted the same.
+    const doc = pathDoc({
+      subPaths: [
+        { closed: true, vertices: [v(0, 0), v(0, 0)] },
+        { closed: false, vertices: [v(0, 0)] },
+      ] as unknown as CrystalAttrValue,
+    });
+    const text = print(doc, { agentSyntax: 'css' });
+    expect(agentLine(doc)).toBe(
+      `<Path id='m' x={0} y={0} w={24} h={24} fill='none' stroke='#000000' d='M0 0ZM0 0' />`,
+    );
+    const withSource = parse(text, {
+      mode: 'strict',
+      dialect: 'agent',
+      sourceDocuments: [doc],
+    });
+    expect(withSource.diagnostics).toEqual([]);
+    expect(documentEquals(withSource.doc, doc)).toBe(true);
+    const fresh = parse(text, { mode: 'strict', dialect: 'agent' });
+    expect(fresh.diagnostics).toEqual([]);
+    expect(print(fresh.doc, { agentSyntax: 'css' })).toBe(text);
   });
 
   it('prints subPaths as they are when d would not read back to them', () => {

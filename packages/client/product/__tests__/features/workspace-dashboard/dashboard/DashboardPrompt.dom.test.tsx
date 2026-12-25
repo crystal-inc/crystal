@@ -146,12 +146,47 @@ describe('Dashboard prompt', () => {
       screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
     ).toBe(true);
     await waitFor(() => expect(agent.service.listModels).toHaveBeenCalled());
-    expect(
-      screen
-        .getByRole('combobox', { name: 'AI model' })
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
+    // With no agent the picker is the way in: its menu offers the set-up.
+    const modelPicker = screen.getByRole('combobox', { name: 'AI model' });
+    await waitFor(() =>
+      expect(modelPicker.getAttribute('aria-disabled')).toBeNull(),
+    );
     await user.keyboard('{Enter}');
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('disables send with no notice when the only model is signed out, and the picker opens', async () => {
+    const agent = createFakeAgentSessionService({
+      models: [
+        {
+          id: 'device:claude-code-cli:sonnet',
+          displayName: 'Claude Sonnet',
+          executionLocation: 'device',
+          availability: 'unavailable',
+          unavailableReason: 'agent.provider-not-authenticated',
+        } as typeof SCRIPTED_MODEL,
+      ],
+    });
+    const fake = createFakeWorkspaceCatalog();
+    renderDashboard(fake.catalog, agent);
+    const user = userEvent.setup();
+    const input = await screen.findByRole('textbox');
+    input.focus();
+    await user.keyboard('Build a dashboard');
+    await waitFor(() => expect(agent.service.listModels).toHaveBeenCalled());
+    const modelPicker = screen.getByRole('combobox', { name: 'AI model' });
+    await waitFor(() =>
+      expect(modelPicker.getAttribute('aria-disabled')).toBeNull(),
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Set up your agents')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(true);
+    await user.click(modelPicker);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    await user.keyboard('{Escape}');
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 

@@ -1,11 +1,11 @@
 import { INDENT_STEP, setRowIndent } from './tokenRowIndent';
 
-export type TokenSetRowAppearance = 'default' | 'tile';
+export type TokenSetRowAppearance = 'default' | 'panel';
 
-/** Tiles align their names with the other management rows. */
+/** In the panel a name starts on the line of the other rows' icons. */
 export function tokenSetRowIndent(
   level: number,
   appearance: TokenSetRowAppearance,
 ): number {
-  return appearance === 'tile' ? 8 + INDENT_STEP * level : setRowIndent(level);
+  return appearance === 'panel' ? 8 + INDENT_STEP * level : setRowIndent(level);
 }

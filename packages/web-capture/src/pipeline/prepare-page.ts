@@ -20,6 +20,7 @@ export async function preparePageForCapture(
   host: CaptureHost,
   fullHeight: boolean,
   limits: CaptureLimits,
+  requirePageHeight = fullHeight,
 ): Promise<{ height: number; warnings: CaptureWarning[] }> {
   const budgetMs = Math.min(
     MAX_READINESS_MS,
@@ -31,7 +32,7 @@ export async function preparePageForCapture(
   } catch (error) {
     if (!(error instanceof CaptureTimeoutError)) throw error;
     return {
-      height: await pageHeight(host, limits),
+      height: requirePageHeight ? await pageHeight(host, limits) : 0,
       warnings: [
         {
           code: 'EXTRACTOR_PARTIAL',
@@ -55,29 +56,21 @@ export async function preparePageForCapture(
   return { height: result.height, warnings };
 }
 
-/** The document's height without waiting on anything; 0 when even that cannot be read in time. */
-async function pageHeight(
-  host: CaptureHost,
-  limits: CaptureLimits,
-): Promise<number> {
-  try {
-    return await withinMs(
-      host.evaluate(
-        () =>
-          Math.max(
-            innerHeight,
-            document.documentElement.scrollHeight,
-            document.body?.scrollHeight ?? 0,
-          ),
-        undefined,
-      ),
-      limits.maxEvaluateMs,
-      'read page height',
-    );
-  } catch (error) {
-    if (error instanceof CaptureTimeoutError) return 0;
-    throw error;
-  }
+/** A full-page capture requires a measured height, even after readiness expires. */
+function pageHeight(host: CaptureHost, limits: CaptureLimits): Promise<number> {
+  return withinMs(
+    host.evaluate(
+      () =>
+        Math.max(
+          innerHeight,
+          document.documentElement.scrollHeight,
+          document.body?.scrollHeight ?? 0,
+        ),
+      undefined,
+    ),
+    limits.maxEvaluateMs,
+    'read page height',
+  );
 }
 
 function prepare(

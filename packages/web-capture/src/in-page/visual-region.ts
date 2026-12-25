@@ -20,6 +20,9 @@ export interface IsolateVisualRegionArgs {
  * until `restoreVisualRegion` runs, which the host must call even when its pixel grab fails.
  * Returns the document-space movement caused by unclipping, after affine neutralization.
  * Hosts rebase their pixel source by this offset without changing the editable image's box.
+ *
+ * A held animation of a neutralized transform has its transform keyframes taken off until the
+ * restore, so the pixels never depend on what the element's compositor layer showed before.
  */
 export function isolateVisualRegion({
   stateKey,
@@ -93,9 +96,16 @@ export function isolateVisualRegion({
   }
   // The target's affine transform lives in the editable image node.
   // Descendant transforms are part of its pixels and must remain intact.
+  // A held (paused) animation of a neutralized transform still keeps its element on a
+  // compositor layer, and that layer's raster keeps the subpixel phase of whatever the layer
+  // showed before: two photographs of one pose could differ. Its transform keyframes are taken
+  // off for the photograph — its time and play state stay — and put back by the restore.
+  const TRANSFORM_PROPERTIES = ['transform', 'translate', 'rotate', 'scale'];
+  const keyframes: [KeyframeEffect, Keyframe[]][] = [];
+  state[`${savedKey}_keyframes`] = keyframes;
   for (const transformed of (state[`${stateKey}_transforms`] as
     HTMLElement[] | undefined) ?? [])
-    if (ancestors.has(transformed))
+    if (ancestors.has(transformed)) {
       set(transformed, {
         transform: 'matrix(1,0,0,1,0,0)',
         transition: 'none',
@@ -103,6 +113,47 @@ export function isolateVisualRegion({
         scale: 'none',
         translate: 'none',
       });
+      for (const animation of transformed.getAnimations()) {
+        const effect = animation.effect;
+        if (
+          !(effect instanceof KeyframeEffect) ||
+          effect.target !== transformed
+        )
+          continue;
+        // An engine may refuse keyframes it printed itself. The keyframes restore gives back are
+        // set first, exactly as restore will set them: an animation whose own keyframes are refused
+        // is left as it was (the photo loses only its determinism), so the transform is never taken
+        // off an animation that could not be given it back. Recorded only once it was changed.
+        try {
+          const printed = effect.getKeyframes();
+          if (
+            !printed.some((frame) =>
+              TRANSFORM_PROPERTIES.some((name) => name in frame),
+            )
+          )
+            continue;
+          const frames = printed.map((frame) => {
+            const { computedOffset: _computed, ...kept } = frame as Keyframe & {
+              computedOffset?: number;
+            };
+            return kept as Keyframe;
+          });
+          effect.setKeyframes(frames);
+          effect.setKeyframes(
+            frames.map((frame) => {
+              const kept: Keyframe = {};
+              for (const [name, value] of Object.entries(frame))
+                if (!TRANSFORM_PROPERTIES.includes(name))
+                  kept[name] = value as string;
+              return kept;
+            }),
+          );
+          keyframes.push([effect, frames]);
+        } catch {
+          continue;
+        }
+      }
+    }
   // Match the snapshot's neutralized affine coordinate space before unclipping.
   // Overflow changes can discard an ancestor's scroll offset; those pixels then
   // move even though the region's editable geometry must stay where it was.
@@ -408,9 +459,20 @@ export function restoreVisualRegion({ savedKey }: { savedKey: string }): void {
   const saved = state[savedKey] as Map<Element, string | null> | undefined;
   const scrolls = state[`${savedKey}_scrolls`] as
     Map<HTMLElement, { x: number; y: number }> | undefined;
+  const keyframes = state[`${savedKey}_keyframes`] as
+    [KeyframeEffect, Keyframe[]][] | undefined;
   delete state[savedKey];
   delete state[`${savedKey}_shift`];
   delete state[`${savedKey}_scrolls`];
+  delete state[`${savedKey}_keyframes`];
+  // the keyframes isolation set and saw accepted before it took the transform off; one an engine
+  // still refuses must not keep the styles from returning
+  for (const [effect, frames] of keyframes ?? [])
+    try {
+      effect.setKeyframes(frames);
+    } catch {
+      continue;
+    }
   if (!saved) return;
   const put = (el: Element, style: string | null) => {
     if (style !== null) return el.setAttribute('style', style);

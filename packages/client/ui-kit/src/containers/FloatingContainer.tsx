@@ -7,23 +7,24 @@ import {
 import { cn } from '../utils/cn';
 
 /**
- * Surface tone. `light` is the default chrome card; `inverted` is the dark
- * high-contrast card used for transient menus that must read as "on top of"
- * the chrome rather than part of it.
- *
- * A tone is NOT a theme: `inverted` stays dark in light mode and light in dark
- * mode, because its job is contrast against the surrounding chrome.
+ * Surface tone. `light` is the default chrome card, menus included; `panel` is
+ * the card that holds a side of the canvas (layers, properties): the same
+ * surface, with a colour scope of its own for the fields on it. The app points a
+ * panel's field colours at its own scope through `[data-tone='panel']`.
  */
-export type FloatingTone = 'light' | 'inverted';
+export type FloatingTone = 'light' | 'panel';
 
 const TONE_STYLE: Record<FloatingTone, CSSProperties> = {
   light: {
     background: 'var(--floating-bg)',
     color: 'var(--floating-fg)',
+    boxShadow: 'var(--floating-shadow)',
   },
-  inverted: {
-    background: 'var(--floating-inverted-bg)',
-    color: 'var(--floating-inverted-fg)',
+  // It stays where it is, so it lies closer than what opens over it.
+  panel: {
+    background: 'var(--floating-bg)',
+    color: 'var(--floating-fg)',
+    boxShadow: 'var(--floating-panel-shadow)',
   },
 };
 
@@ -89,7 +90,7 @@ export function FloatingContainer({
       style={{
         ...TONE_STYLE[tone],
         borderRadius: radius,
-        boxShadow: elevated ? 'var(--floating-shadow)' : undefined,
+        ...(elevated ? null : { boxShadow: undefined }),
         ...style,
       }}
     >

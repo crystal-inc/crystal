@@ -3,11 +3,11 @@ import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButt
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 
-/** A panel toggle's on state: the inverted surface (black in the light theme),
- *  as a checked checkbox is. `!` because `cn` does not merge and it has to win
- *  over a muted or accent base. */
+/** A panel toggle's on state: the well's grey, pressed into the panel the
+ *  fields are raised off, with the icon at full strength. `!` because it has to win over a
+ *  muted or accent base. */
 export const PANEL_TOGGLE_ACTIVE_CLASS =
-  '!bg-app-inverted !text-app-inverted-foreground';
+  '!bg-[var(--panel-well-bg)] !text-foreground';
 
 /** The on state of a toggle that says "this is a component": no surface, the
  *  icon itself in component purple, as the canvas and the variant list mark
@@ -16,29 +16,35 @@ const COMPONENT_TOGGLE_ACTIVE_CLASS = '!text-component';
 
 /**
  * A small icon toggle in a section header or a row's gutter: bare like the
- * header actions while off, on the inverted surface while on.
+ * header actions while off, on a grey tile while on.
  */
 export function PanelToggleButton({
   active,
+  pressed = active,
   icon,
   label,
   onClick,
   className,
-  tone = 'inverted',
+  tone = 'default',
   disabled = false,
   description,
+  tooltip = label,
   tooltipSize,
 }: {
   active: boolean;
+  /** What assistive tech hears, when the selected layers disagree. */
+  pressed?: boolean | 'mixed';
   icon: ReactNode;
   label: string;
   onClick: () => void;
   className?: string;
   /** Which surface the on state takes. */
-  tone?: 'inverted' | 'component';
+  tone?: 'default' | 'component';
   disabled?: boolean;
   /** Tooltip, when it should say more than the label (e.g. why it is disabled). */
   description?: string;
+  /** Tooltip, when it names the next press rather than the control. */
+  tooltip?: string;
   tooltipSize?: 'default' | 'compact';
 }) {
   const button = (
@@ -46,7 +52,7 @@ export function PanelToggleButton({
       type='button'
       onClick={onClick}
       aria-label={label}
-      aria-pressed={active}
+      aria-pressed={pressed}
       disabled={disabled}
       className={cn(
         SECTION_HEADER_ACTION_CLASS,
@@ -83,7 +89,7 @@ export function PanelToggleButton({
   }
 
   return (
-    <Tooltip label={label} size={tooltipSize}>
+    <Tooltip label={tooltip} size={tooltipSize}>
       {button}
     </Tooltip>
   );

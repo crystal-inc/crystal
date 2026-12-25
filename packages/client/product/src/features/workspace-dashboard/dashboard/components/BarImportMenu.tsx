@@ -2,6 +2,11 @@ import { useRef, useState } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { Download } from '@repo/ui-kit/icons';
+import {
+  MENU_LABEL_CLASS_NAME,
+  MENU_NOTE_CLASS_NAME,
+  MenuCard,
+} from '@repo/ui-kit/overlays';
 import type { WorkspaceLocation } from '@repo/workspace';
 import {
   type ResourceOrigin,
@@ -10,16 +15,8 @@ import {
 } from '@/features/workspace-catalog';
 import { useCrystalImport } from '@/features/crystal-file';
 import { WorkspaceImportActions } from '../../workspace-collection/WorkspaceImportActions';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
-
-/** `bg.raised` with the raised shadow, in the dashboard's design. */
-const MENU_SURFACE_STYLE = {
-  background: 'var(--dashboard-raised)',
-  boxShadow: 'var(--dashboard-shadow-raised)',
-} as const;
+import { TitlebarTextButton } from '@/shared/app-shell/controls/TitlebarTextButton';
+import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
 
 /** Where an import lands, when not in the person's Drafts: an open project, by name. */
 export interface ImportTarget {
@@ -61,27 +58,27 @@ export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
   );
   return (
     <div ref={root} className='relative'>
-      <button
-        type='button'
+      <TitlebarTextButton
+        icon={Download}
         aria-haspopup='dialog'
         aria-expanded={open}
         // A project says where its files go, as the menu's heading does.
         aria-label={target ? `Import into ${target.label}` : undefined}
-        className={SURFACE_BUTTON_CLASS}
-        style={SURFACE_BUTTON_STYLE}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
       >
-        <Download aria-hidden='true' size={16} strokeWidth={1.5} />
         Import
-      </button>
+      </TitlebarTextButton>
       <div
         role='dialog'
         aria-label='Import a file'
         hidden={!open}
-        className='dashboard-surface absolute top-full right-0 z-50 mt-1.5 min-w-48 rounded-[12px] p-1'
-        style={MENU_SURFACE_STYLE}
+        className='absolute top-full right-0 mt-1.5'
+        // Over the edge of the container it hangs onto.
+        style={{ zIndex: APP_SHELL_FOREGROUND_Z_INDEX + 1 }}
       >
-        <TargetImports target={target} />
+        <MenuCard className='min-w-48'>
+          <TargetImports target={target} />
+        </MenuCard>
       </div>
     </div>
   );
@@ -89,7 +86,7 @@ export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
 
 /**
  * The import menu itself, anchored to whatever opened it: the bar's Import button or the home
- * screen's import tile. `web={false}` leaves web import out where it has an entry of its own.
+ * screen's import action. `web={false}` leaves web import out where it has an entry of its own.
  */
 export function ImportMenuPopover({
   anchor,
@@ -108,13 +105,7 @@ export function ImportMenuPopover({
       anchor={anchor}
       placement='bottom-end'
       gap={6}
-      surface='bare'
-      // The card is the popover itself, and it must not scroll: a scroll
-      // container's layer is not clipped to its radius, so a rounded, shadowed
-      // card would show square grey corners.
-      scroll='none'
-      className='dashboard-surface min-w-48 rounded-[12px] p-1'
-      surfaceStyle={MENU_SURFACE_STYLE}
+      className='min-w-48'
       onClose={onClose}
     >
       <TargetImports target={target} web={web} />
@@ -124,7 +115,7 @@ export function ImportMenuPopover({
 
 /**
  * Where an import lands (`target`, else the person's Drafts) and how its new file is opened:
- * shared by the import menu and the home screen's web-import tile.
+ * shared by the import menu and the home screen's web import.
  */
 export function useImportDestination(target?: ImportTarget) {
   const { identity } = useWorkspaceCatalog();
@@ -159,23 +150,11 @@ function TargetImports({
     origin,
     target.disabled,
   );
-  // A menu in the dashboard's design (it renders in a portal, so it carries the
-  // dashboard's token scope itself): `bg.raised`, `radius.xl`, the raised
-  // shadow, 4px padding; rows 32px, `radius.lg` (the Import button's), 13/400, transparent until
-  // hovered. The importers are buttons of their own, restyled here as rows.
   return (
-    <div
-      className={[
-        'flex flex-col items-stretch gap-0.5',
-        '[&_button]:h-8! [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:rounded-[8px]! [&_button]:bg-transparent! [&_button]:px-2! [&_button]:text-[13px]! [&_button]:font-normal! [&_button]:text-[var(--dashboard-text)]!',
-        '[&_button:hover]:bg-[var(--dashboard-hover)]! [&_button:focus-visible]:bg-[var(--dashboard-hover)]! [&_button_svg]:text-[var(--dashboard-text-tertiary)]',
-      ].join(' ')}
-    >
-      <p className='flex h-6 items-center px-2 text-[11px] font-medium leading-4 text-[var(--dashboard-text-tertiary)]'>
-        Into {target.label}
-      </p>
+    <>
+      <p className={MENU_LABEL_CLASS_NAME}>Into {target.label}</p>
       {target.allowed === false ? (
-        <p className='px-2 py-1.5 text-[13px] leading-5 text-[var(--dashboard-text-tertiary)]'>
+        <p className={MENU_NOTE_CLASS_NAME}>
           Ask a project admin for access to add files here.
         </p>
       ) : (
@@ -188,6 +167,6 @@ function TargetImports({
           web={web}
         />
       )}
-    </div>
+    </>
   );
 }

@@ -5,11 +5,8 @@ import {
   type PaneRect,
 } from '@/features/editor/core/editor-space/workSurfacePanes';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
-import {
-  WORK_SURFACE_PANE_INSET,
-  WORK_SURFACE_CORNER_RADIUS,
-} from '@/shared/app-shell/metrics';
-import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
+import { useBrowserTabs } from '@/features/editor/core/hooks/useBrowserTabs';
+import { usePageHeader } from '@/features/editor/core/hooks/useEditorChrome';
 import { CanvasOutlet } from './CanvasOutlet';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import { getClientHost } from '@/platform';
@@ -41,13 +38,14 @@ function canvasSurfaceStyle(
 }
 
 /**
- * The canvas, in its own rounded pane NESTED in the work area (see
- * `workSurfacePanes`). Around it, the tray: the page's own container, painted
- * over the full-window canvas layer everywhere but the pane, with the pane's
- * shadow cast onto it.
+ * The canvas, in its pane of the work area (see `workSurfacePanes`): an opening
+ * over one full-window canvas layer. Everything around it is opaque chrome, and
+ * the frame above rounds the corners it shares with the container.
  */
 export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
+  const { paneInsets } = usePageHeader();
+  const { active: browserTab } = useBrowserTabs();
   const { theme } = useTheme();
   const [mainCanvasOutlet, setMainCanvasOutlet] =
     useState<HTMLDivElement | null>(null);
@@ -56,19 +54,9 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
     area && area.width > 0
       ? area
       : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  const panes = workSurfacePanes(
-    rect.width,
-    rect.height,
-    WORK_SURFACE_PANE_INSET,
-  );
+  const panes = workSurfacePanes(rect.width, rect.height, paneInsets);
   const mainLeft = rect.x + panes.main.left;
   const mainTop = rect.y + panes.main.top;
-  const place = (pane: PaneRect) => ({
-    left: rect.x + pane.left,
-    top: rect.y + pane.top,
-    width: pane.width,
-    height: pane.height,
-  });
   const nativeMainCanvas = getClientHost().renderer.kind === 'native';
 
   return (
@@ -93,50 +81,22 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         aria-label='Main canvas pane'
         data-canvas-opening
         className='absolute z-0 overflow-clip'
-        style={place(panes.main)}
+        style={{
+          left: mainLeft,
+          top: mainTop,
+          width: panes.main.width,
+          height: panes.main.height,
+        }}
       >
         {/* The pane is only an opening over the same full-window surface used
         beneath Tokens. Resizing it never allocates a new Main drawable:
         the surface is offset back by the opening's own origin, so it stays
         pinned to the window wherever the opening moves. */}
         <div ref={setMainCanvasOutlet} className='absolute inset-0' />
-        {/* Notifications about the canvas, at its top. */}
-        <CanvasToaster />
+        {/* Notifications about the canvas, at its top. Under a browser tab
+            they show in the app's corner instead. */}
+        {browserTab ? null : <CanvasToaster />}
       </div>
-      {/* The tray: the page's own container, painted opaque over the canvas
-      everywhere but the pane. The frame above rounds its outer corners;
-      this rounds the pane's. Pointer-transparent: the margins are
-      nobody's canvas. */}
-      <div
-        aria-hidden='true'
-        data-pane-tray=''
-        className='pointer-events-none absolute z-0'
-        style={{
-          left: rect.x,
-          top: rect.y,
-          width: rect.width,
-          height: rect.height,
-          ...paneTraySurfaceLayers({
-            width: rect.width,
-            height: rect.height,
-            holes: [panes.main],
-            radius: WORK_SURFACE_CORNER_RADIUS,
-          }),
-        }}
-      />
-      {/* The pane's shadow, cast onto the tray around it. A box shadow is
-      never painted inside its own box, so this transparent box over the
-      pane shades only the tray and leaves the canvas untouched. */}
-      <div
-        aria-hidden='true'
-        data-pane-shadow=''
-        className='pointer-events-none absolute z-0'
-        style={{
-          ...place(panes.main),
-          borderRadius: WORK_SURFACE_CORNER_RADIUS,
-          boxShadow: 'var(--app-split-pane-shadow)',
-        }}
-      />
     </>
   );
 }

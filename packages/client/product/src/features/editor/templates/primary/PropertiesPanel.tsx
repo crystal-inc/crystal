@@ -3,7 +3,6 @@ import { CanvasPropertyEditScope } from '../../core/workspace/CanvasPropertyEdit
 import { CodeSourceSection } from '@/features/code-link/ui/CodeSourceSection';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
-import { Panel } from '@/shared/panel';
 import {
   useInspectorContent,
   useResolvedSceneTargetGroups,
@@ -11,17 +10,19 @@ import {
 } from '@/features/editor/core/hooks';
 import { hasComponent } from '@repo/engine/nodes';
 import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
+import { PANEL_CARD_CLASS } from '@/shared/app-shell';
+import { cn } from '@repo/ui-kit/utils/cn';
 import {
   nodeSceneTarget,
   resolveStyleTargetIds,
   type SceneTarget,
 } from '@repo/engine/scene';
-import { Properties } from '@/features/editor/ui/properties';
+import { InspectorHeader } from '@/features/editor/ui/properties/components/InspectorHeader';
 import { InstanceOptionsMenu } from '@/features/editor/ui/properties/instance-menu';
+import { Layers } from '@repo/ui-kit/icons';
 import {
   NodeNameInput,
   FramePresetsPanel,
-  TransformInputs,
   LayoutSection,
   FillInputs,
   StrokeInputs,
@@ -29,11 +30,9 @@ import {
   TextInputs,
   EffectsInputs,
   AppearanceInputs,
-  BehaviorSection,
   ImageInputs,
   PathEditSection,
   ComponentSection,
-  AlignDistributeSection,
   ExportSection,
 } from '@/features/editor/ui/properties/sections';
 import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/propertyPanelRegistry';
@@ -42,20 +41,24 @@ import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/Proper
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 
+/**
+ * What the inspector's card holds: its sections, 12px apart with no lines between
+ * them, each name 4px over what it names.
+ */
 export function PrimaryPropertiesPanel() {
   return (
     <CanvasPropertyEditScope>
-      <Panel.Content>
-        <Panel.Body data-properties-scroll=''>
-          {/* The breathing room below the last section scrolls with the content,
-              so the panel itself runs to its bottom edge. */}
-          <div data-properties-panel='' className='pb-12'>
-            <TooltipSizeProvider size='compact'>
-              <PropertiesPanelContent />
-            </TooltipSizeProvider>
-          </div>
-        </Panel.Body>
-      </Panel.Content>
+      <div
+        data-properties-panel=''
+        className={cn(
+          PANEL_CARD_CLASS,
+          'gap-3 empty:hidden has-[>:nth-child(2)]:pb-3',
+        )}
+      >
+        <TooltipSizeProvider size='compact'>
+          <PropertiesPanelContent />
+        </TooltipSizeProvider>
+      </div>
     </CanvasPropertyEditScope>
   );
 }
@@ -77,11 +80,7 @@ function PropertiesPanelContent() {
     case 'selection':
       return <SelectionInspector />;
     case 'frame-presets':
-      return (
-        <div className='pt-3'>
-          <FramePresetsPanel />
-        </div>
-      );
+      return <FramePresetsPanel />;
     case 'default':
       return null;
   }
@@ -156,20 +155,24 @@ function SelectionInspector({
   if (targets.length === 0) return showPathEdit ? <PathEditSection /> : null;
 
   return (
-    <Properties.Stack gap='0'>
-      {selection.nodeIds.length === targets.length && (
-        <AlignDistributeSection
-          ids={selection.nodeIds}
-          action={
-            isMultiInstanceSelection ? (
+    <>
+      {/* What is selected. */}
+      {singleTarget ? (
+        <NodeNameInput selection={selection} />
+      ) : (
+        <InspectorHeader
+          icon={<Layers size={14} aria-hidden='true' />}
+          actions={
+            isMultiInstanceSelection && (
               <InstanceOptionsMenu
                 targets={targets.map(({ target }) => target)}
               />
-            ) : undefined
+            )
           }
-        />
+        >
+          {`${targets.length} layers`}
+        </InspectorHeader>
       )}
-      {singleTarget && <NodeNameInput selection={selection} />}
       {singleTarget && (
         <CodeSourceSection
           nodeId={
@@ -182,13 +185,11 @@ function SelectionInspector({
       {showPathEdit && <PathEditSection />}
       {has('transform') && (
         <ReactProfilerBoundary id='inspector-transform'>
-          <TransformInputs graph={graph} selection={selection} />
+          <LayoutSection graph={graph} selection={selection} />
         </ReactProfilerBoundary>
       )}
-      {/* Below position, rotation and constraints: what the node IS as a
-          component comes after where it sits. */}
+      {/* What the node IS as a component comes after where it sits. */}
       {singleTarget && <ComponentSection selection={selection} />}
-      {has('transform') && <LayoutSection selection={selection} />}
       {/* Layout-grid authoring is unfinished and not needed right now, so its
           section stays hidden. Keep existing grid data and rendering intact. */}
       {has('radialShape') && (
@@ -200,34 +201,46 @@ function SelectionInspector({
           <RadialShapeInputs selection={selection} />
         </PropertyDecisionBoundary>
       )}
-      {fillSelection.property(PROPERTY_TARGET.fills).supported && (
-        <PropertyDecisionBoundary
-          availability={fillSelection.property(PROPERTY_TARGET.fills)}
-        >
-          <ReactProfilerBoundary id='inspector-fill'>
-            <FillInputs selection={fillSelection} />
-          </ReactProfilerBoundary>
-        </PropertyDecisionBoundary>
-      )}
-      {strokeSelection.property(PROPERTY_TARGET.strokes).supported && (
-        <PropertyDecisionBoundary
-          availability={strokeSelection.property(PROPERTY_TARGET.strokes)}
-        >
-          <ReactProfilerBoundary id='inspector-stroke'>
-            <StrokeInputs selection={strokeSelection} />
-          </ReactProfilerBoundary>
-        </PropertyDecisionBoundary>
-      )}
       {has('text') && <TextInputs selection={selection} />}
-      {effectSelection.property(PROPERTY_TARGET.effects).supported && (
+      {/* What it is painted with: names that have nothing under them yet stand
+          together as one list. */}
+      <div className='flex flex-col gap-1 empty:hidden [&>:not(:last-child)_[data-section-body]]:pb-2'>
+        {fillSelection.property(PROPERTY_TARGET.fills).supported && (
+          <PropertyDecisionBoundary
+            availability={fillSelection.property(PROPERTY_TARGET.fills)}
+          >
+            <ReactProfilerBoundary id='inspector-fill'>
+              <FillInputs selection={fillSelection} />
+            </ReactProfilerBoundary>
+          </PropertyDecisionBoundary>
+        )}
+        {strokeSelection.property(PROPERTY_TARGET.strokes).supported && (
+          <PropertyDecisionBoundary
+            availability={strokeSelection.property(PROPERTY_TARGET.strokes)}
+          >
+            <ReactProfilerBoundary id='inspector-stroke'>
+              <StrokeInputs selection={strokeSelection} />
+            </ReactProfilerBoundary>
+          </PropertyDecisionBoundary>
+        )}
+        {effectSelection.property(PROPERTY_TARGET.effects).supported && (
+          <PropertyDecisionBoundary
+            availability={effectSelection.property(PROPERTY_TARGET.effects)}
+          >
+            <ReactProfilerBoundary id='inspector-effects'>
+              <EffectsInputs selection={effectSelection} />
+            </ReactProfilerBoundary>
+          </PropertyDecisionBoundary>
+        )}
+      </div>
+      {has('image') && (
         <PropertyDecisionBoundary
-          availability={effectSelection.property(PROPERTY_TARGET.effects)}
+          availability={selection.property(PROPERTY_TARGET.image.src)}
         >
-          <ReactProfilerBoundary id='inspector-effects'>
-            <EffectsInputs selection={effectSelection} />
-          </ReactProfilerBoundary>
+          <ImageInputs selection={selection} />
         </PropertyDecisionBoundary>
       )}
+      <SelectionColorsSection />
       {has('appearance') && (
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.appearance.opacity)}
@@ -264,19 +277,6 @@ function SelectionInspector({
           </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
       )}
-      {has('behavior') && (
-        <ReactProfilerBoundary id='inspector-behavior'>
-          <BehaviorSection selection={selection} />
-        </ReactProfilerBoundary>
-      )}
-      {has('image') && (
-        <PropertyDecisionBoundary
-          availability={selection.property(PROPERTY_TARGET.image.src)}
-        >
-          <ImageInputs selection={selection} />
-        </PropertyDecisionBoundary>
-      )}
-      <SelectionColorsSection />
       {has('export') && (
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.exportSettings)}
@@ -284,6 +284,6 @@ function SelectionInspector({
           <ExportSection selection={selection} />
         </PropertyDecisionBoundary>
       )}
-    </Properties.Stack>
+    </>
   );
 }

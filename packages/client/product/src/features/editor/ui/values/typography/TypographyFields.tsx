@@ -11,13 +11,13 @@ export function TypographyFields({
   readonly fields: Record<TypographyFieldKey, ReactNode>;
 }) {
   return (
-    <div className='flex flex-col gap-1.5'>
+    <div className='flex flex-col gap-2'>
       {fields.fontFamily}
-      <PropertyGrid className='gap-1.5'>
+      <PropertyGrid className='gap-2'>
         {fields.fontWeight}
         {fields.fontSize}
       </PropertyGrid>
-      <PropertyGrid className='gap-1.5'>
+      <PropertyGrid className='gap-2'>
         {fields.lineHeight}
         {fields.letterSpacing}
       </PropertyGrid>

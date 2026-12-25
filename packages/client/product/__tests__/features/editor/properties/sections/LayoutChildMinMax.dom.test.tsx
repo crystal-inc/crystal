@@ -83,7 +83,10 @@ afterEach(() => {
 
 describe('Layout section: min/max size limits on a layout child', () => {
   it('shows the limits once, editable on a locked child: a lock protects the canvas only', async () => {
-    const { user, readChild } = await renderChild({ max: 200 }, { locked: true });
+    const { user, readChild } = await renderChild(
+      { max: 200 },
+      { locked: true },
+    );
     const toggles = screen.getAllByRole('button', {
       name: 'Toggle size limits',
     });

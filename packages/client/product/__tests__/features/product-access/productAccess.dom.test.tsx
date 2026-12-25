@@ -1,6 +1,6 @@
 import type { ProductAccess } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProductAccessProvider } from '@/features/product-access/ProductAccessProvider';
 import {
@@ -184,6 +184,13 @@ function RunningTask({ started }: { started(signal: AbortSignal): void }) {
   return <p>Task is working</p>;
 }
 
+// The task's text can appear before its mount effect registers the abort signal.
+async function waitForRunningTask(tasks: AbortSignal[]) {
+  await waitFor(() => expect(tasks).toHaveLength(1));
+  expect(screen.getByText('Task is working')).toBeTruthy();
+  expect(tasks[0]!.aborted).toBe(false);
+}
+
 it.each([
   new TypeError('Failed to fetch'),
   new TypeError('Load failed'),
@@ -217,8 +224,7 @@ it.each([
         {() => <RunningTask started={(signal) => owners.push(signal)} />}
       </ProductAccessBoundary>,
     );
-    await screen.findByText('Task is working');
-    expect(owners).toHaveLength(1);
+    await waitForRunningTask(owners);
     read.mockRejectedValueOnce(failure);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
@@ -264,7 +270,7 @@ it('retires a verified runtime on authoritative denial and never resurrects its 
       {() => <RunningTask started={(signal) => owners.push(signal)} />}
     </ProductAccessBoundary>,
   );
-  await screen.findByText('Task is working');
+  await waitForRunningTask(owners);
   read.mockRejectedValueOnce(
     Object.assign(new Error('Could not verify product access'), {
       status: 403,
@@ -326,7 +332,7 @@ it.each([
         {() => <RunningTask started={(signal) => tasks.push(signal)} />}
       </ProductAccessBoundary>,
     );
-    await screen.findByText('Task is working');
+    await waitForRunningTask(tasks);
     if (change === 'expired')
       owner = { ...verified, expiresAt: Date.now() - 1 };
     else if (change === 'signed-out') owner = { status: 'unauthenticated' };

@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
-import { Tooltip } from '@repo/ui-kit/overlays';
+import { MenuRow, Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { menuItemClassName } from '@/shared/app-shell/menu/item/menuItemClassName';
 import { useMenuContext } from './Menu';
 import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import { formatShortcutKeys } from '@/shared/utils/keyboard';
 import { SelectionBubble } from './SelectionBubble';
 import { useToolbarContext } from '../context/ToolbarContext';
-import { toolbarControlGeometryClassName } from '../metrics';
+import {
+  TOOLBAR_SELECTED_INK_CLASS_NAME,
+  toolbarControlGeometryClassName,
+} from '../metrics';
 
 interface ToolbarButtonProps {
   active?: boolean;
@@ -44,8 +46,7 @@ export function ToolbarButton({
   // Inside Menu dropdown: render as item row
   if (menuCtx) {
     return (
-      <button
-        type='button'
+      <MenuRow
         aria-label={label}
         // A menu of sub-tools is a choice among alternatives (exactly one is in
         // effect) so each row is a radio item, not a toggle. `aria-pressed` is
@@ -58,15 +59,12 @@ export function ToolbarButton({
           onClick?.();
           menuCtx.closeMenu();
         }}
-        className={menuItemClassName('interactive', className, {
-          density: 'comfortable',
-          selectionSurface: 'toolbar',
-        })}
+        icon={children}
+        trailing={shortcut ? <MenuShortcutBadge keys={shortcut} /> : undefined}
+        className={className}
       >
-        {children}
         {label && <span className='whitespace-nowrap'>{label}</span>}
-        {shortcut && <MenuShortcutBadge keys={shortcut} active={active} />}
-      </button>
+      </MenuRow>
     );
   }
 
@@ -76,7 +74,9 @@ export function ToolbarButton({
       active={active}
       showIndicator={!isCompact && !isUnifiedHorizontal}
       activeClassName={
-        isUnifiedHorizontal ? 'text-white' : 'text-primary [&_svg]:fill-current'
+        isUnifiedHorizontal
+          ? TOOLBAR_SELECTED_INK_CLASS_NAME
+          : 'text-primary [&_svg]:fill-current'
       }
       onClick={onClick}
       disabled={disabled}

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
+import { MenuRow } from '@repo/ui-kit/overlays';
 import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
 import { importFigFile } from './importFigFile';
 
@@ -14,6 +14,7 @@ interface Props {
   children?: ReactNode;
 }
 
+/** The import menu's row for a `.fig` file. */
 export function ImportFigButton({
   onImported,
   location,
@@ -30,14 +31,14 @@ export function ImportFigButton({
     importer: importFigFile,
   });
   return (
-    <Button
-      icon={<FileUp aria-hidden='true' size={15} />}
+    <MenuRow
+      icon={<FileUp strokeWidth={1.5} />}
       disabled={disabled}
       onClick={() => {
         importer.pick();
       }}
     >
       {children}
-    </Button>
+    </MenuRow>
   );
 }

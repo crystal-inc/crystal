@@ -2,9 +2,9 @@ import type { Copy } from './copy-type';
 
 export const hi: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal: Mac के लिए AI डिज़ाइन टूल',
+  metadataTitle: 'Crystal: ओपन-सोर्स AI डिज़ाइन टूल',
   metadataDescription:
-    'Crystal एक मुफ़्त, ओपन-सोर्स डिज़ाइन टूल है जिसमें AI एजेंट पहले से मौजूद है। Claude या ChatGPT के साथ इंटरफ़ेस डिज़ाइन करें। Mac के लिए डाउनलोड करें।',
+    'Crystal एक मुफ़्त, ओपन-सोर्स डिज़ाइन टूल है जिसमें AI एजेंट पहले से मौजूद है। Claude Code, Codex, Gemini CLI और दर्जनों दूसरे एजेंटों के साथ इंटरफ़ेस डिज़ाइन करें। Mac के लिए डाउनलोड करें।',
   navigationLabel: 'मुख्य नेविगेशन',
   menuLabel: 'मेन्यू',
   navigationAction: 'डाउनलोड',
@@ -38,12 +38,11 @@ export const hi: Copy = {
   },
   framer: {
     hero: {
-      title: 'डिज़ाइन टूल,\nजिसमें एजेंट पहले से हैं।',
+      title: 'ओपन सोर्स\nएजेंटिक डिज़ाइन एडिटर।',
       description:
         'अपने एजेंट्स के साथ तेज़ी से इटरेट करें, कंट्रोल आपके हाथ में रहता है।\nवे असली लेयर, फ़्रेम और कॉम्पोनेंट में काम करते हैं, इसलिए हर बदलाव आप एडिट कर सकते हैं।',
       primaryAction: 'Mac के लिए डाउनलोड करें',
-      secondaryAction: 'टीम से बात करें',
-      contactHref: '/contact',
+      secondaryAction: 'GitHub पर स्टार करें',
       editorAlt:
         'Crystal एडिटर: एक एजेंट कैनवास पर ब्रांड आइडेंटिटी तैयार कर रहा है, मूडबोर्ड से लेकर लैंडिंग पेज और उसके इस्तेमाल तक',
     },
@@ -131,8 +130,9 @@ export const hi: Copy = {
       },
       {
         id: 'plan',
-        capability: 'आपके मौजूदा Claude या ChatGPT प्लान पर चलता है',
-        detail: 'न कोई क्रेडिट खरीदना, न कोई दूसरा बिल।',
+        capability: 'आपके मौजूदा एजेंट पर चलता है',
+        detail:
+          'Claude Code, Codex, OpenCode और 37 और। न कोई क्रेडिट खरीदना, न कोई दूसरा बिल।',
       },
       {
         id: 'components',
@@ -173,7 +173,7 @@ export const hi: Copy = {
       {
         question: 'एजेंट कौन-सा AI इस्तेमाल करता है?',
         answer:
-          'आपका मौजूदा Claude या ChatGPT प्लान, न कोई क्रेडिट खरीदना, न कोई दूसरा बिल। आप Crystal के मुफ़्त, अनलिमिटेड MCP सर्वर के ज़रिए Claude Code, Cursor या अपना एजेंट भी जोड़ सकते हैं।',
+          'वही कोडिंग एजेंट जो आप पहले से इस्तेमाल करते हैं: Claude Code, Codex, Gemini CLI, Mistral Vibe, OpenCode और दर्जनों दूसरे, हर एक आपके अपने प्लान या API की से साइन इन। न कोई क्रेडिट खरीदना, न कोई दूसरा बिल। आप Crystal के मुफ़्त, अनलिमिटेड MCP सर्वर के ज़रिए कोई भी क्लाइंट जोड़ सकते हैं।',
       },
       {
         question: 'GPU इफ़ेक्ट क्या होते हैं?',
@@ -211,7 +211,19 @@ export const hi: Copy = {
     title: 'आज ही डिज़ाइन शुरू करें।',
     lead: 'बीटा हर Mac पर मुफ़्त है, Apple Silicon हो या Intel।',
     action: 'बीटा डाउनलोड करें',
-    windowsNote: 'Windows या Linux पर हैं? चिंता न करें, हम इस पर काम कर रहे हैं।',
+  },
+  waitlist: {
+    title: '{system} के लिए Crystal।',
+    anySystem: 'Windows और Linux',
+    titleLead: 'जल्द आ रहा है।',
+    lead: 'हम इस पर काम कर रहे हैं। अपना ईमेल दें, डाउनलोड तैयार होते ही हम आपको बताएँगे।',
+    linkLead: 'Windows या Linux पर हैं?',
+    join: 'वेटलिस्ट में जुड़ें',
+    joining: 'जुड़ रहे हैं…',
+    joined: 'आप लिस्ट में हैं।',
+    joinedLead: 'तैयार होते ही हम {email} पर ईमेल करेंगे।',
+    failed: 'हम आपको वेटलिस्ट में नहीं जोड़ सके।',
+    macLead: 'Mac पर हैं?',
   },
   contact: {
     metadataTitle: 'संपर्क - Crystal',

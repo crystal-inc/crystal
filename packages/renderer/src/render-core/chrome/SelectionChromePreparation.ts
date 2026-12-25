@@ -62,6 +62,7 @@ interface Key {
   readonly components: ComponentIndexReader;
   readonly componentRevision: number;
   readonly scale: number;
+  readonly selectionColor: number;
   readonly editing: string | null;
   readonly editable: boolean;
   readonly soleHovered: string | null;
@@ -81,6 +82,7 @@ function same(a: Key, b: Key): boolean {
     a.components === b.components &&
     a.componentRevision === b.componentRevision &&
     a.scale === b.scale &&
+    a.selectionColor === b.selectionColor &&
     a.editing === b.editing &&
     a.editable === b.editable &&
     a.soleHovered === b.soleHovered &&
@@ -269,6 +271,7 @@ export class SelectionChromePreparation {
       components,
       componentRevision: this.sources.componentRevision,
       scale: ctx.state.getViewport().scale,
+      selectionColor: ctx.state.getTheme().selectionColor,
       editing: ctx.state.getEditingState().nodeId,
       editable: ctx.state.isEditable(),
       soleHovered:
@@ -312,6 +315,7 @@ export class SelectionChromePreparation {
           summary,
           seed.usesComponentAccent,
           key.scale,
+          key.selectionColor,
         ),
       };
       this.snapshot.current = {
@@ -388,6 +392,7 @@ export class SelectionChromePreparation {
         ? collectConcrete({
             selectedIds,
             viewportScale: key.scale,
+            selectionColor: key.selectionColor,
             dropTargetFrameId: null,
             graph: resolvedGraph,
             presence: EVALUATED_SCENE_PRESENCE,

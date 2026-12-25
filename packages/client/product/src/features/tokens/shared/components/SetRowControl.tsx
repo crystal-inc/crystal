@@ -79,8 +79,8 @@ function SetStatusMenu({
         <ContextMenu.ButtonTrigger
           label={`Status of ${setName}: ${SET_STATUS_LABEL[status]}`}
           className={
-            appearance === 'tile'
-              ? `inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center rounded-md px-2 text-label font-medium transition-colors hover:bg-app-control-hover ${status === 'enabled' ? 'text-foreground' : 'text-app-label-muted'}`
+            appearance === 'panel'
+              ? `inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] px-2 text-label transition-colors hover:text-[var(--editor-list-emphasis)] ${status === 'enabled' ? 'text-[var(--editor-list-text)]' : 'text-app-label-muted'}`
               : `${PILL_BASE} ${PILL_TONE[status]}`
           }
         >

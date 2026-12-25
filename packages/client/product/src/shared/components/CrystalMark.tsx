@@ -1,25 +1,28 @@
-import type { CSSProperties, SVGProps } from 'react';
+import { useId, type CSSProperties, type SVGProps } from 'react';
 
-interface CrystalMarkProps extends Omit<SVGProps<SVGSVGElement>, 'fill'> {
-  solid?: boolean;
-}
+/** The mark's two shapes, the angular C and the dot, their ink filling an 81 × 81 box from (0, 0). */
+export const CRYSTAL_MARK_PATHS = [
+  'M0 40.5C0 38.478 0.805 36.539 2.235 35.111L35.146 2.233C36.577 0.804 38.518 0 40.544 0C42.57 0 44.512 0.805 45.942 2.233L52.765 9.049C54.195 10.477 55 12.416 55 14.439C55 16.462 54.195 18.4 52.765 19.828L45.942 26.644C44.512 28.073 42.57 28.877 40.544 28.877C37.724 28.877 35.205 27.423 32.838 25.815C30.117 23.966 27.8 22.061 25.293 22.061C23.506 22.061 22.088 23.479 22.088 25.264C22.088 27.771 23.996 30.085 25.847 32.805C27.456 35.169 28.912 37.685 28.912 40.5C28.912 43.315 27.456 45.831 25.847 48.195C23.996 50.915 22.088 53.229 22.088 55.736C22.088 57.521 23.506 58.939 25.293 58.939C27.8 58.939 30.117 57.034 32.838 55.185C35.205 53.577 37.724 52.123 40.544 52.123C42.57 52.123 44.512 52.927 45.942 54.356L52.765 61.172C54.195 62.6 55 64.538 55 66.561C55 68.584 54.195 70.523 52.765 71.951L45.942 78.767C44.512 80.195 42.57 81 40.544 81C38.518 81 36.577 80.196 35.146 78.767L2.235 45.89C0.805 44.461 0 42.522 0 40.5Z',
+  'M66.5 25C68.532 25 70.48 25.808 71.916 27.243L78.757 34.084C80.192 35.52 81 37.468 81 39.5C81 41.532 80.192 43.48 78.757 44.916L71.916 51.757C70.48 53.192 68.532 54 66.5 54C64.468 54 62.52 53.192 61.084 51.757L54.243 44.916C52.808 43.48 52 41.532 52 39.5C52 37.468 52.808 35.52 54.243 34.084L61.084 27.243C62.52 25.808 64.468 25 66.5 25Z',
+] as const;
+export const CRYSTAL_MARK_SIZE = { width: 81, height: 81 } as const;
 
-/** The editor's two-part Crystal mark: the arc and the dot. */
-export function CrystalMark({ solid = false, ...props }: CrystalMarkProps) {
+/**
+ * The editor's two-part Crystal mark: the angular C and the dot. Always solid:
+ * drawn as an outline it stops reading as the logo at icon sizes.
+ */
+export function CrystalMark(props: Omit<SVGProps<SVGSVGElement>, 'fill'>) {
   return (
     <svg
       {...props}
-      viewBox='-32 -32 452 450'
-      fill={solid ? 'currentColor' : 'none'}
-      stroke={solid ? 'none' : 'currentColor'}
-      strokeWidth={32}
-      strokeLinecap='round'
-      strokeLinejoin='round'
+      viewBox='-6.75 -6.75 94.5 94.5'
+      fill='currentColor'
       aria-hidden='true'
       focusable='false'
     >
-      <path d='M189.553 0.3652C224.033 -3.5168 254.473 24.0667 257.513 58.1597C258.798 74.3097 253.603 90.308 243.078 102.623C226.123 122.832 207.358 125.37 183.158 125.987C169.548 126.334 150.023 138.031 141.758 148.665C131.193 162.264 124.738 182.266 126.843 199.666C128.653 226.469 149.803 254.822 177.353 259.216C199.953 262.821 213.658 257.702 234.343 274.557C247.993 285.779 256.573 302.007 258.163 319.608C261.133 351.882 233.338 382.907 201.508 385.647C175.118 387.51 154.028 376.974 140.528 353.543C136.223 346.072 134.063 337.076 129.193 328.44C119.538 310.968 106.9829 295.266 92.0579 282.009C80.0179 271.55 66.6779 262.696 52.3629 255.667C40.9879 250.146 33.3929 248.685 23.2129 240.508C10.2029 230.205 1.9329 215.064 0.2929 198.552C-0.6921 188.682 0.8379 180.625 4.4229 171.43C15.7629 142.344 36.2679 139.831 60.4179 126.455C76.1229 117.755 95.143 103.3827 106.888 90.0417C114.058 81.8927 125.703 66.9692 130.078 57.3922C135.923 44.6142 137.203 33.6662 147.053 22.2152C158.408 9.0162 172.413 2.0722 189.553 0.3652Z' />
-      <path d='M318.663 130.937C353.163 127.32 384.058 152.372 387.648 186.876C391.233 221.379 366.158 252.252 331.648 255.811C297.183 259.366 266.358 234.324 262.773 199.861C259.188 165.398 284.203 134.549 318.663 130.937Z' />
+      {CRYSTAL_MARK_PATHS.map((d) => (
+        <path key={d} d={d} />
+      ))}
     </svg>
   );
 }
@@ -36,4 +39,50 @@ export function embossedMarkStyle(theme: 'light' | 'dark'): CSSProperties {
         ? 'drop-shadow(1px 2px 2px rgba(0,0,0,0.24))'
         : 'drop-shadow(-1px -1px 1.5px rgba(255,255,255,0.92)) drop-shadow(1.5px 2px 2.5px rgba(31,36,48,0.055))',
   };
+}
+
+/**
+ * The mark cut into the page: a shade a little darker than it, with a faint shadow inside all the
+ * way round, barely heavier along the upper edges, and a line of light under the lower ones. Its colours are `--pressed-mark-*`.
+ */
+export function PressedCrystalMark(
+  props: Omit<SVGProps<SVGSVGElement>, 'fill'>,
+) {
+  const id = useId();
+  return (
+    <svg
+      {...props}
+      viewBox='-6.75 -6.75 94.5 94.5'
+      aria-hidden='true'
+      focusable='false'
+    >
+      <filter
+        id={id}
+        x='-10%'
+        y='-10%'
+        width='120%'
+        height='120%'
+        colorInterpolationFilters='sRGB'
+      >
+        <feFlood style={{ floodColor: 'var(--pressed-mark-shadow)' }} />
+        <feComposite in2='SourceAlpha' operator='out' />
+        <feGaussianBlur stdDeviation='2.6' />
+        <feOffset dy='1.2' />
+        <feComposite in2='SourceAlpha' operator='in' result='shadow' />
+        <feFlood style={{ floodColor: 'var(--pressed-mark-light)' }} />
+        <feComposite in2='SourceAlpha' operator='in' />
+        <feOffset dy='1' result='light' />
+        <feMerge>
+          <feMergeNode in='light' />
+          <feMergeNode in='SourceGraphic' />
+          <feMergeNode in='shadow' />
+        </feMerge>
+      </filter>
+      <g filter={`url(#${id})`} style={{ fill: 'var(--pressed-mark-fill)' }}>
+        {CRYSTAL_MARK_PATHS.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </g>
+    </svg>
+  );
 }

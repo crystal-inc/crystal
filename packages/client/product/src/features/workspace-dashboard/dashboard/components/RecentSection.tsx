@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from '@repo/ui-kit/icons';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
-import { useAllRecentWorkspaces } from '../queries/useAllRecentWorkspaces';
+import { HEADER_ICON_BUTTON_CLASS_NAME } from '@/shared/app-shell/controls/headerButton';
+import { useAllRecentWorkspaces } from '../../shared/useAllRecentWorkspaces';
 import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { WorkspaceCard } from '../../workspace-collection/WorkspaceCard';
@@ -76,8 +77,7 @@ export function RecentSection() {
   );
 }
 
-const PAGER_BUTTON_CLASS =
-  'flex size-7 items-center justify-center rounded-[8px] text-[var(--dashboard-text-secondary)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:cursor-default disabled:text-[var(--dashboard-text-tertiary)] disabled:opacity-40 disabled:hover:bg-transparent';
+const PAGER_BUTTON_CLASS = `${HEADER_ICON_BUTTON_CLASS_NAME} disabled:pointer-events-none disabled:opacity-40`;
 
 /**
  * Steps a one-row band through the rest of its files. Both arrows are always there, so the header
@@ -97,7 +97,7 @@ function RowPager({
   onForward: () => void;
 }) {
   return (
-    <div className='flex items-center gap-0.5'>
+    <div className='flex items-center gap-1'>
       <button
         type='button'
         aria-label={`Previous ${label}`}
@@ -105,7 +105,7 @@ function RowPager({
         disabled={!canBack}
         onClick={onBack}
       >
-        <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
+        <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
       <button
         type='button'
@@ -114,7 +114,7 @@ function RowPager({
         disabled={!canForward}
         onClick={onForward}
       >
-        <ChevronRight aria-hidden='true' size={16} strokeWidth={1.75} />
+        <ChevronRight aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
     </div>
   );

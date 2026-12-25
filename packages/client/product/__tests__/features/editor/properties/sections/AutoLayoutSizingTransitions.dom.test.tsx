@@ -489,6 +489,35 @@ describe('auto-layout sizing transitions', () => {
     });
   });
 
+  it('keeps Fill and fixes the new main axis when turning a row into a column', async () => {
+    const { user, graph, doc } = await renderFixture(
+      'parent',
+      LayoutSection,
+      'fixed',
+      { ...hugLayout, sizing: { horizontal: 'fixed', vertical: 'hug' } },
+      { verticalSizing: 'fill' },
+      { verticalSizing: 'fixed' },
+    );
+    const layout = () =>
+      graph.getNode('parent')!.components.children!.flexLayout!;
+    doc.undo.stopCapturing();
+    await user.click(screen.getByRole('button', { name: 'Vertical layout' }));
+    await waitFor(() =>
+      expect(layout()).toMatchObject({
+        direction: 'vertical',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      }),
+    );
+    expect(
+      graph.getNode('child')!.components.layoutChild?.sizing.vertical,
+    ).toBe('fill');
+    await doc.undo.undoAsync();
+    expect(layout()).toMatchObject({
+      direction: 'horizontal',
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
+    });
+  });
+
   it('allows one cross-Fill child while a fixed sibling supplies Hug extent', async () => {
     const crossHugParent = {
       ...hugLayout,

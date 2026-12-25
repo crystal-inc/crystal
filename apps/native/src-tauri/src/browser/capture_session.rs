@@ -48,7 +48,7 @@ const MAX_VIEWPORT_EDGE: u32 = 16_384;
 /// The largest device pixel ratio a session accepts.
 const MAX_PIXEL_RATIO: f64 = 4.;
 /// The longest a single `evaluate` may be given. The capture's own deadline
-/// (`maxCaptureMs`, 30 s by default) is the one that normally decides.
+/// (`maxCaptureMs` after navigation) is the one that normally decides.
 const MAX_EVALUATE_MS: u32 = 120_000;
 /// Half a point absorbs the page's fractional layout when a snapshot rect is
 /// checked against the viewport.
@@ -92,7 +92,7 @@ impl Default for SessionConfig {
         Self {
             assets: AssetPolicy::default(),
             idle: Duration::from_secs(60),
-            load_timeout: Duration::from_secs(30),
+            load_timeout: Duration::from_secs(45),
             call_timeout: Duration::from_secs(15),
         }
     }
@@ -992,6 +992,7 @@ mod tests {
         // `timeoutMs`, snapshot and fetch by `call_timeout`.
         let config = SessionConfig::default();
         assert_eq!(config.idle, Duration::from_secs(60));
+        assert_eq!(config.load_timeout, Duration::from_secs(45));
         assert!(config.load_timeout < config.idle);
         assert!(config.call_timeout < config.idle);
         assert!(
