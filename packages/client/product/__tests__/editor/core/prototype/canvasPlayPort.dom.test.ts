@@ -24,6 +24,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   interactionContext,
   pointer,
@@ -75,7 +76,7 @@ beforeEach(async () => {
   ])
     layer.register(handler);
   layer.initAll(context);
-  doc.undo.stopCapturing();
+  doc.undo.clear();
 });
 
 afterEach(async () => {
@@ -115,7 +116,6 @@ describe('a gesture held when a play starts', () => {
   it.each([
     ['frame', 'frame'],
     ['shapes', 'rect'],
-    ['text', 'text'],
   ] as const)(
     'stops drawing with the %s tool where the play began',
     async (tool, subTool) => {
@@ -140,6 +140,55 @@ describe('a gesture held when a play starts', () => {
       expect(boxes().map(({ id }) => id)).toEqual(['box']);
     },
   );
+
+  /** Nobody typed into it, and empty it would stay on the page unseen. */
+  it.each([
+    [
+      'dragged',
+      async () => {
+        await route('pointerdown', 20, 20);
+        await route('pointermove', 120, 80);
+      },
+    ],
+    [
+      'just clicked',
+      async () => {
+        await route('pointerdown', 20, 20);
+        layer.route(pointer('pointerup', { x: 20, y: 20 }), context.canvas);
+      },
+    ],
+  ])('leaves nothing of a text box %s as the play began', async (_, begin) => {
+    useToolStore.getState().setSubTool('text', 'text');
+    await begin();
+    const exit = play();
+    await context.interactionTasks.awaitCurrentTasks();
+    await route('pointerup', 120, 80);
+    expect(useEditingStore.getState().nodeId).toBeNull();
+    exit();
+    expect(boxes().map(({ id }) => id)).toEqual(['box']);
+    expect(doc.undo.canUndo()).toBe(false);
+    expect(doc.undo.canRedo()).toBe(false);
+    expect(context.localScene.isEmpty()).toBe(true);
+  });
+
+  it('takes back only the text box when other work followed it', async () => {
+    useToolStore.getState().setSubTool('text', 'text');
+    await route('pointerdown', 20, 20);
+    await route('pointermove', 120, 80);
+    await runWorkspaceAction(doc, 'Move', () =>
+      graph.updateComponent('box', 'transform', { x: 700 }),
+    );
+    const exit = play();
+    await context.interactionTasks.awaitCurrentTasks();
+    exit();
+    expect(boxes()).toMatchObject([{ id: 'box', x: 700 }]);
+    doc.undo.undo();
+    expect(boxes()).toMatchObject([{ id: 'box', x: 400 }]);
+    doc.undo.undo();
+    expect(boxes()).toMatchObject([{ id: 'box', x: 400 }]);
+    doc.undo.redo();
+    expect(boxes()).toMatchObject([{ id: 'box', x: 400 }]);
+  });
 
   it('drops a stroke the Pencil had not finished', async () => {
     useToolStore.getState().setTool('pen');

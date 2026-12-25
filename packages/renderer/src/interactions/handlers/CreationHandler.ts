@@ -770,12 +770,12 @@ export class CreationHandler extends BaseInputHandler {
     // this closure owns the exact one-shot settlement and its captured target.
     this.reset();
 
-    let created = false;
+    let created: CanvasHistoryReceipt | null = null;
     try {
       const receipt = await task;
       // Refused at admission: nothing was written to settle.
       if (receipt !== null) {
-        created = true;
+        created = receipt;
         let firstApplication = true;
         let reparentPrepared = false;
         let reversibleSiblingReparent: ReversibleSiblingReparent | null = null;
@@ -876,9 +876,32 @@ export class CreationHandler extends BaseInputHandler {
     }
     if (interactionGeneration !== this.interactionGeneration) return;
     if (returnToMove) state.setActiveTool('move');
-    if (created && textEditable && state.getGraph() === graph) {
-      this.context.textEditing?.enterEditing(nodeId, creationProperties);
+    if (created && textEditable && state.getGraph() === graph)
+      await this.editCreatedText(nodeId, created, creationProperties);
+  }
+
+  /**
+   * Open the editor on the text box just created. A play that began meanwhile
+   * keeps it closed, and an empty box nobody can type into is taken back: it
+   * would stay on the page unseen.
+   */
+  private async editCreatedText(
+    nodeId: string,
+    receipt: CanvasHistoryReceipt,
+    creationProperties: TextCreationProperties | undefined,
+  ): Promise<void> {
+    const { state, textEditing } = this.context;
+    if (state.isPresenting?.() !== true) {
+      textEditing?.enterEditing(nodeId, creationProperties);
+      return;
     }
+    const graph = state.getGraph();
+    if (await receipt.withdraw()) return;
+    // Other work followed it: its own step then ends without the box.
+    receipt.amend({
+      apply: () => void maybeCleanupNode(graph, nodeId),
+      revert: () => {},
+    });
   }
 
   /** Build the first-valid authored node in world coordinates. */
@@ -1148,7 +1171,7 @@ export class CreationHandler extends BaseInputHandler {
       transform: localNode.components.transform,
     }));
     const settled = await commitUnlessRefused((refuse) =>
-      state.commit(label, (graph) => {
+      state.commitWithHistoryReceipt(label, (graph) => {
         devTrace('creation.discrete-finalize-entered', () => ({
           interactionId,
           nodeId: localNode.id,
@@ -1208,12 +1231,12 @@ export class CreationHandler extends BaseInputHandler {
     }
     state.select([nodeSceneTarget(localNode.id)]);
     if (options.returnToMove) state.setActiveTool('move');
-    if (textEditable) {
-      this.context.textEditing?.enterEditing(
+    if (textEditable)
+      await this.editCreatedText(
         localNode.id,
+        settled,
         options.creationProperties,
       );
-    }
   }
 
   private cancelCreation(): void {

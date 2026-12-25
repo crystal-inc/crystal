@@ -1162,8 +1162,9 @@ SWITCHES to it, keeping the play and what Exit restores.
   where it is painted; the cursor is a pointer over a node a click would act on.
   Starting a play takes the canvas over (`InteractionLayer.takeOver`): a gesture
   still held ends as if cancelled (a layer goes back, a stroke or a staged path
-  is dropped, a box already drawn stays as large as it was), and so does a
-  colour being picked.
+  is dropped, a box already drawn stays as large as it was, a text box nobody
+  typed into is taken back with its undo step), and so does a colour being
+  picked.
   `useToolStore.presenting` is the editing switch: the tool is held at Move,
   selection and hover are cleared, the canvas takes no command (tool, selection
   and layer shortcuts, cut and paste, dropped files, components placed from

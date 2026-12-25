@@ -374,6 +374,11 @@ export interface CanvasHistoryReceipt {
     readonly apply: () => void;
     readonly revert: () => void;
   }): void;
+  /**
+   * Take the item back as if it was never made: neither undo nor redo offers
+   * it. False, with nothing changed, once other work has followed it.
+   */
+  withdraw(): Promise<boolean>;
 }
 
 export interface DirtyFlags {
