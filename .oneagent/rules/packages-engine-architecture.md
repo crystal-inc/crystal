@@ -364,7 +364,8 @@ field, and never in its `prototype` component. `ownPrototype(components)` and
 place that knows it; the player, the editor and the `.crystal` format read and
 write through them. The override reader repairs those entries like the
 component's value (`repairPrototypeField`), and one with nothing valid in it is
-no override. An instance does not inherit its component's prototype.
+no override. An instance does not inherit its component's prototype, and neither
+detaching it nor pasting it into another file gives it one.
 
 A target `frameId` is a SOFT reference, like `behavior`'s `navigate`: nothing
 removes it when the frame goes away. `cloneNode` gives every copied interaction

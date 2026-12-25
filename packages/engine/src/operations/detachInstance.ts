@@ -274,6 +274,10 @@ export function materializeInstanceRoot(
     else Reflect.set(components, key, resolved);
   }
 
+  // An instance does not inherit its component's prototype; its own, if any,
+  // is taken from it below.
+  delete components.prototype;
+
   for (const key of COMPONENT_PREFIXES) {
     if (
       key === 'transform' ||

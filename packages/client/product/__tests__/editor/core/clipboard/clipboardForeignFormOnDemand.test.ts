@@ -594,6 +594,43 @@ it('measures auto-sized occurrence text with the pasting canvas, not at copy tim
   });
 });
 
+it("does not give a pasted instance its component's interactions", async () => {
+  const source = await documentState('prototype-source');
+  const target = await documentState('prototype-target');
+  const variant = createNode('frame', {
+    prototype: {
+      interactions: [
+        { id: 'c', trigger: { kind: 'click' }, action: { kind: 'back' } },
+      ],
+      flowStart: { name: 'Component flow' },
+    },
+  });
+  const set = wrapVariantInComponentSet(variant);
+  const instance = createInstanceNode({
+    componentSetId: set.id,
+    variantId: variant.id,
+    transform: variant.components.transform,
+  });
+  const graph = source.page.sceneGraph;
+  await source.doc.atomic('Fixture', () => {
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(instance);
+  });
+  const nodes = deepCloneSubtree(graph, instance.id, 'independent');
+  const rootId = nodes[0]!.id;
+  const snapshot = source.clipboard.capture(
+    source.state,
+    [{ kind: 'subtree', destinationParentId: null, rootId, nodes }],
+    new Map([[rootId, instance.id]]),
+  );
+  const result = await target.clipboard.preparePaste(target.state, snapshot);
+  const [item] = result.items;
+  if (item?.kind !== 'subtree') throw Error('Expected a component subtree');
+  expect(item.nodes.map((node) => node.name)).toContain('Body');
+  expect(item.nodes.filter((node) => node.components.prototype)).toEqual([]);
+});
+
 it('preserves fractional instance placement and definition geometry in the foreign component', async () => {
   const source = await documentState('fractional-source');
   const target = await documentState('fractional-target');
