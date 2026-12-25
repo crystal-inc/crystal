@@ -13,6 +13,7 @@
     "./contract": "./src/contract.ts",
     "./check": "./src/check.ts",
     "./sync": "./src/sync.ts",
+    "./verify": "./src/verify.ts",
     "./channel": "./src/channel.ts",
     "./design": "./src/design.ts",
     "./designTree": "./src/designTree.ts",
