@@ -16,6 +16,7 @@ import {
   Group,
   Home,
   Search,
+  Settings2,
 } from '@repo/ui-kit/icons';
 import { type TeamId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
@@ -27,6 +28,7 @@ import {
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
+import { useOpenSettings } from '@/features/settings/useOpenSettings';
 import {
   CreateProjectAction,
   type ProjectCreationTeam,
@@ -53,7 +55,8 @@ import { useProjectRoute } from '../projects/queries/useProjectRoute';
 
 /**
  * Where the dashboard can go, on every one of its pages: Search and New file, then the places,
- * then the projects. It is the editor's sidebar, except that it does not fold.
+ * then the projects, with Settings at the bottom. It is the editor's sidebar, except that it does
+ * not fold.
  */
 export function DashboardSidebar({
   route,
@@ -62,7 +65,7 @@ export function DashboardSidebar({
   route: DashboardRoute;
   /**
    * Whether `route` is the screen on show. Settings keeps this sidebar beside a page of its own,
-   * so no row is the open one there.
+   * so its row is the open one there.
    */
   current?: boolean;
 }) {
@@ -88,6 +91,7 @@ export function DashboardSidebar({
           <NewWorkspaceButton route={route} appearance='sidebar' />
         </div>
       }
+      foot={<SettingsRow active={!current} />}
     >
       <SidebarGroup>
         {cloud ? <RouteTeamSwitcher route={route} /> : null}
@@ -134,6 +138,21 @@ export function DashboardSidebar({
         <LocalProjects route={route} />
       )}
     </Sidebar>
+  );
+}
+
+function SettingsRow({ active }: { active: boolean }) {
+  const openSettings = useOpenSettings();
+  const apple = isApplePlatform;
+  return (
+    <SidebarRow
+      icon={Settings2}
+      label='Settings'
+      shortcut={apple ? '⌘,' : 'Ctrl ,'}
+      aria-keyshortcuts={apple ? 'Meta+,' : 'Control+,'}
+      active={active}
+      onClick={openSettings}
+    />
   );
 }
 

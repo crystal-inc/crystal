@@ -142,9 +142,11 @@ describe('Dashboard page', () => {
     ).toBeNull();
 
     for (const name of ['Home', 'Recents', /^Drafts/, 'Launch']) {
-      await openSettings();
+      await user.click(await row(/^Settings/));
+      await current(/^Settings/);
       await user.click(await row(name));
       await current(name);
+      expect((await row(/^Settings/)).getAttribute('aria-current')).toBeNull();
     }
   });
 
@@ -205,15 +207,14 @@ describe('Dashboard page', () => {
     const launch = within(sidebar).getByRole('button', { name: 'Launch' });
     expect(launch.getAttribute('aria-current')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Projects' })).toBeNull();
-    // Identity anchors the sidebar's foot: the signed-in account, and its menu.
+    // Identity heads the sidebar: the signed-in account, and its menu.
     const account = within(sidebar).getByRole('button', {
       name: 'Account menu',
     });
     expect(within(account).getByText('test@crystal.local')).toBeTruthy();
-    // Settings is reached through the account's menu, not by a row of its own.
     expect(
-      within(sidebar).queryByRole('button', { name: /^Settings/ }),
-    ).toBeNull();
+      within(sidebar).getByRole('button', { name: /^Settings/ }),
+    ).toBeTruthy();
     // No route title in the bar: the prompt's question titles the page, and
     // the dashboard's bands are sections under it.
     expect(

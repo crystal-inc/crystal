@@ -9,7 +9,7 @@ import { WorkspaceListRowContent } from './workspace-card/WorkspaceListRowConten
 import { WorkspaceMetadata } from './workspace-card/WorkspaceMetadata';
 import { WorkspacePreview } from './workspace-card/WorkspacePreview';
 import { CollectionLayoutContext } from './view-mode/CollectionLayoutContext';
-import { APP_CORNER_CLASS } from '@/shared/app-shell';
+import { WORK_SURFACE_TRAY_CLASS } from '@/shared/app-shell/workSurfaceCard';
 
 interface WorkspaceCardProps {
   workspace: WorkspaceSummary;
@@ -19,8 +19,9 @@ interface WorkspaceCardProps {
 }
 
 /**
- * One file in a collection. Its container's layout decides the shape (a
- * preview card in a grid, a row in a list) while the link, the navigation and
+ * One file in a collection. Its container's layout decides the shape (in a
+ * grid the prompt's: a white card, the preview, on a tray that names it; in a
+ * list a row) while the link, the navigation and
  * the actions menu are the same in both.
  */
 export function WorkspaceCard({
@@ -43,7 +44,7 @@ export function WorkspaceCard({
     ) : (
       <a
         {...link}
-        className={`block min-w-0 ${APP_CORNER_CLASS} transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30`}
+        className={`block min-w-0 ${WORK_SURFACE_TRAY_CLASS} transition-transform active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground/30`}
       >
         <WorkspacePreview workspace={workspace} />
         <WorkspaceMetadata workspace={workspace} />

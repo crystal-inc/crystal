@@ -24,8 +24,8 @@ const HEAD_HEIGHT = 64;
 /**
  * The navigation of a window, on the shell left of its container and as tall as
  * the window: its `head` over a line as wide as the rows, the `lead` rows, a
- * list that scrolls (`children`), and at its foot the account, with what folds
- * the sidebar, where it folds, at the end of its row. Folded, it is the same
+ * list that scrolls (`children`), and its `foot` row, with what folds the
+ * sidebar, where it folds, at the end of it. Folded, it is the same
  * column down to its icons, without the list.
  */
 export function Sidebar({
@@ -35,7 +35,7 @@ export function Sidebar({
   sidebar: { open, setOpen, panel, reveal },
   head,
   lead,
-  account,
+  foot,
   children,
 }: {
   id: string;
@@ -45,8 +45,8 @@ export function Sidebar({
   /** Whose window it is, where the account heads the sidebar. */
   head?: ReactNode;
   lead: ReactNode;
-  /** Its foot, where the account does not head the sidebar (`head`). */
-  account?: ReactNode;
+  /** The row that stays at the bottom: the account, or Settings where the account is the `head`. */
+  foot?: ReactNode;
   children?: ReactNode;
 }) {
   const context = useMemo(() => ({ id, open, setOpen }), [id, open, setOpen]);
@@ -119,7 +119,7 @@ export function Sidebar({
               </SidebarScroller>
             </PanelRevealBody>
           </div>
-          {account || setOpen ? (
+          {foot || setOpen ? (
             <div
               className={cn(
                 'flex min-w-0 shrink-0 gap-px pt-2 pb-2',
@@ -127,7 +127,7 @@ export function Sidebar({
                 COLUMN_INSET,
               )}
             >
-              <div className='min-w-0 flex-1'>{account}</div>
+              <div className='min-w-0 flex-1'>{foot}</div>
               {setOpen ? <SidebarToggle /> : null}
             </div>
           ) : null}

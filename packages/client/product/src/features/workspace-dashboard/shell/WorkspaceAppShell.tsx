@@ -31,7 +31,7 @@ export function WorkspaceAppShell({
   actions?: ReactNode;
   /** A page of the window that is not a collection (Settings) brings its own bar. */
   bar?: ReactNode;
-  /** False while the window shows such a page: no sidebar row is then the open one. */
+  /** False while the window shows such a page: `route` is then not the open one. */
   current?: boolean;
   children: ReactNode;
 }) {
