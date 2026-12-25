@@ -3,6 +3,7 @@ import { check } from '../src/check';
 import { scanLiterals } from '../src/literals';
 import type { Contract } from '../src/contract';
 import { applyEdits, planDesignToCode, reagree } from '../src/sync';
+import { unseenUses } from '../src/usedBy';
 import { linkedPlan } from './_linked';
 
 const theme = 'src/theme.ts';
@@ -428,17 +429,258 @@ describe('one change after another', () => {
 
   it('keeps the references into a file that was not read', () => {
     const contract = start();
-    const { items, tokens, violations, frame } = check(
+    const report = check(
       contract,
       { values: new Map(), tokens: new Map() },
       { boundary: 'test', viewport: { w: 1, h: 1 }, nodes: [] },
       new Map(),
     );
-    const next = reagree(
-      contract,
-      { items, tokens, violations, frame },
-      new Map(),
-    );
+    const next = reagree(contract, report, new Map());
     expect(next.bindings).toEqual(contract.bindings);
+  });
+});
+
+describe('planDesignToCode: a layer that lets go of its token', () => {
+  const recolour = (design: string | undefined) =>
+    linkedPlan({
+      sources: new Map([[theme, `export const accent = '#5b3df5';\n`]]),
+      bindings: [
+        {
+          node: 'button',
+          attr: 'fill',
+          file: theme,
+          literal: raw('#5b3df5'),
+          token: 'color.accent',
+        },
+      ],
+      shows: { button: { fill: '#5b3df5' } },
+      design: { button: { fill: '#e8590c' } },
+      tokens: [
+        {
+          path: 'color.accent',
+          type: 'color',
+          value: '#5b3df5',
+          ...(design ? { design } : {}),
+        },
+      ],
+    }).plan;
+
+  it.each([undefined, '#0f766e'])(
+    'never changes the constant of the token (the token itself is %s now)',
+    (token) => {
+      const plan = recolour(token);
+      expect(plan.edits).toEqual([]);
+      expect(plan.agent).toContainEqual(
+        expect.objectContaining({
+          node: 'button',
+          to: '#e8590c',
+          why: expect.stringContaining('instead of the token color.accent'),
+        }),
+      );
+    },
+  );
+
+  it('follows a token that changed to the same colour', () => {
+    expect(recolour('#e8590c')).toMatchObject({
+      edits: [{ to: '#e8590c', token: 'color.accent', tokenValue: '#e8590c' }],
+      agent: [],
+    });
+  });
+});
+
+describe('planDesignToCode: a text that is more than a text', () => {
+  const rename = (source: string, to = 'Invoices', others: string[] = []) => {
+    const sources = new Map([
+      ['src/App.tsx', source],
+      ['.crystal/contract.json', '{ "text": "Billing" }'],
+    ]);
+    const file = 'src/App.tsx';
+    const { plan } = linkedPlan({
+      sources,
+      bindings: [
+        { node: 'tab', attr: 'text', file, literal: raw('Billing') },
+        ...others.map((node, i) => ({
+          node,
+          attr: 'text',
+          file,
+          literal: (l: { raw: string; start: number }) =>
+            l.raw === 'Billing' &&
+            source.slice(0, l.start).split('Billing').length === i + 2,
+        })),
+      ],
+      shows: Object.fromEntries(
+        ['tab', ...others].map((node) => [node, { text: 'Billing' }]),
+      ),
+      design: { tab: { text: to } },
+    });
+    return plan;
+  };
+
+  it.each([
+    ['the argument of a call', `const a = t('Billing');`, 't(…)'],
+    [
+      'a key compared elsewhere',
+      `const tabs = ['Billing'];\nconst a = tab === 'Billing';`,
+      'src/App.tsx, line 2',
+    ],
+    [
+      'an attribute elsewhere',
+      `const tabs = ['Billing'];\nconst a = <a id="Billing" />;`,
+      'src/App.tsx, line 2',
+    ],
+  ])('hands on %s, and says where', (_, source, says) => {
+    const plan = rename(source);
+    expect(plan.edits).toEqual([]);
+    expect(plan.agent).toMatchObject([
+      { to: 'Invoices', why: expect.stringContaining(says) },
+    ]);
+  });
+
+  it.each([
+    ['a value of its own', `const tabs = ['Billing', 'Team'];`],
+    ['copy between tags', `const a = <b>Billing</b>;`],
+    ['copy beside a string', `const a = <b>Billing</b>, id = 'Billing';`],
+    [
+      'the child of an element',
+      `const a = createElement('b', null, 'Billing');`,
+    ],
+    [
+      'a word inside another string',
+      `const a = ['Billing', 'Billing address'];`,
+    ],
+  ])('writes %s', (_, source) => {
+    expect(rename(source).edits).toMatchObject([{ to: 'Invoices' }]);
+  });
+
+  it('writes one of two records that say the same', () => {
+    const plan = rename(
+      `const plans = [{ name: 'Billing' }, { name: 'Billing' }];`,
+      'Invoices',
+      ['other'],
+    );
+    expect(plan.edits).toMatchObject([{ to: 'Invoices' }]);
+  });
+
+  it('hands on a text of two paragraphs', () => {
+    const plan = rename(`const tabs = ['Billing'];`, 'Billing\nand more');
+    expect(plan.edits).toEqual([]);
+    expect(plan.agent).toMatchObject([
+      { why: expect.stringContaining('paragraphs') },
+    ]);
+  });
+});
+
+describe('planDesignToCode: uses the page does not show', () => {
+  const css = `/* .old { color: var(--accent) } */
+:root { --accent: #5b3df5; }
+.btn { background: var(--accent); }
+.link, .btn:hover,
+.toast { color: var(--accent); }
+@media (max-width: 600px) { .btn { border-color: var(--accent); } }
+.tile, .btn, .mobile-bar { font-size: 16px; }
+`;
+  const plan = (
+    literal: string,
+    attr: string,
+    to: string | number,
+    classes: string[] = ['btn'],
+    file = 'src/styles.css',
+  ) => {
+    const sources = new Map([[file, css]]);
+    const token = attr === 'fill' ? { token: 'color.accent' } : {};
+    const l = linkedPlan({
+      sources,
+      bindings: [
+        { node: 'button', attr, file, literal: raw(literal), ...token },
+      ],
+      shows: { button: { [attr]: attr === 'fill' ? literal : 16 } },
+      design: { button: { [attr]: to } },
+      ...(attr === 'fill'
+        ? {
+            tokens: [
+              {
+                path: 'color.accent',
+                type: 'color' as const,
+                value: literal,
+                design: String(to),
+              },
+            ],
+          }
+        : {}),
+    });
+    const frame = {
+      ...l.report.frame,
+      nodes: l.report.frame.nodes.map((n) => ({ ...n, classes })),
+    };
+    return planDesignToCode(l.contract, { ...l.report, frame }, sources);
+  };
+
+  it('are listed for a constant other rules read', () => {
+    const { edits, agent } = plan('#5b3df5', 'fill', '#e8590c');
+    expect(agent).toEqual([]);
+    expect(edits).toMatchObject([
+      {
+        alsoUsedBy: [
+          '.link, .btn:hover, .toast (src/styles.css, line 4)',
+          '.btn in @media (max-width: 600px) (src/styles.css, line 6)',
+        ],
+      },
+    ]);
+  });
+
+  it('are listed for a rule with more selectors', () => {
+    expect(plan('16', 'fontSize', 18).edits).toMatchObject([
+      { alsoUsedBy: ['.tile, .mobile-bar (src/styles.css, line 7)'] },
+    ]);
+    expect(
+      plan('16', 'fontSize', 18, ['btn', 'tile', 'mobile-bar']).edits[0],
+    ).not.toHaveProperty('alsoUsedBy');
+  });
+
+  it('are found through nested rules and variables made of the variable', () => {
+    const sources = new Map([
+      [
+        'src/a.scss',
+        `$ink: #112233;
+.card { color: $ink; .note { &:hover { border-color: $ink; } } }
+`,
+      ],
+      [
+        'src/B.vue',
+        `<template><p class="card">Hi</p></template>
+<style>
+:root { --ink: #445566; --edge: var(--ink); }
+.panel { border-color: var(--edge); }
+</style>`,
+      ],
+    ]);
+    const uses = (file: string, color: string) =>
+      unseenUses(sources, {
+        boundary: 'web',
+        viewport: { w: 800, h: 600 },
+        nodes: [
+          {
+            key: 'body',
+            parent: null,
+            role: 'body',
+            box: { x: 0, y: 0, w: 1, h: 1 },
+            paint: {},
+            classes: ['card'],
+          },
+        ],
+      })(scanLiterals(file, sources.get(file)!).find((l) => l.raw === color)!);
+    expect(uses('src/a.scss', '#112233')).toEqual([
+      '.card .note:hover (src/a.scss, line 2)',
+    ]);
+    expect(uses('src/B.vue', '#445566')).toEqual([
+      '.panel (src/B.vue, line 4)',
+    ]);
+  });
+
+  it('knows a class by the name a CSS module gives it', () => {
+    expect(
+      plan('16', 'fontSize', 18, ['_btn_1x2y', 'Page_tile__a1'], 'a.module.css')
+        .edits,
+    ).toMatchObject([{ alsoUsedBy: ['.mobile-bar (a.module.css, line 7)'] }]);
   });
 });

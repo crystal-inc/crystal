@@ -291,7 +291,7 @@ describe('design → code', () => {
     const plan = planDesignToCode(contract, verdicts(design, SOURCES), SOURCES);
     expect(plan.edits).toEqual([]);
     expect(plan.agent).toHaveLength(1);
-    expect(plan.agent[0]?.why).toMatch(/also decides/);
+    expect(plan.agent[0]?.why).toMatch(/instead of the token color\.ink/);
   });
 });
 

@@ -31,7 +31,11 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 ```
 
 - **Frame** (`frame.ts`): what a program shows, captured at a system boundary
-  (the browser's layout tree, Core Animation layers). Boxes plus resolved paint.
+  (the browser's layout tree, Core Animation layers). Boxes plus resolved paint,
+  and what a box is GIVEN (`stated`): its sizes and spaces, its link, id, `data-*`
+  and `aria-*`. A box that moved says little; what it is given moves only when a
+  constant does, so that is how a constant shared with another box is seen
+  (`stated.ts`).
 - **Literals** (`literals.ts`): one scanner for C-family languages, CSS and
   markup. It reads numbers, colours (`#rrggbb`, `0xRRGGBB`), strings, copy
   between tags, and **symbols**: each token of a class list. Every literal
@@ -40,7 +44,8 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 - **Sites** (`sites.ts`): where the grammar of a JS, TS, JSON, Svelte or Vue
   file has a value (a string, a number, a JSX attribute or text). What only
   looks like one (a type, a key, a module name) has no site: it is never put on
-  the channel and never written.
+  the channel and never written. A site names the function its value is an
+  argument of.
 - **Probe** (`probe.ts`): nudges literals in groups through an `Execution` and
   splits the groups that change something. Each literal is `visual` (with its
   effects), `structural` (the output changes shape; confirmed three times) or
@@ -55,7 +60,8 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
     property (a width made of text and paddings), a share of something (`50%`,
     `vh`) and one of several numbers of a corner radius stay unbound;
   - a reference lists what else its literal decides that no binding says
-    (`alsoDecides`);
+    (`alsoDecides`), in words: a padding of a box the design does not state, a
+    link made of a text;
   - a token is a NAMED constant;
   - a component is a set of siblings driven by the same literals, and its props
     are the texts that differ per instance, named after their field. Siblings
@@ -68,12 +74,15 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
 - **Contract** (`contract.ts`): the last state design and code agreed on, with
   every binding, the lines of the bound files as they were agreed on (`lines`),
   what moves on the page by itself (`unstable`) and the live-channel tier it was
-  mapped at (`channelTier`). It is stored next to the code as
+  mapped at (`channelTier`). `layers` is how every layer looked, for the changes
+  nothing compares (`look.ts`). It is stored next to the code as
   `.crystal/contract.json` and may be committed: `lines` holds hashes, so none of
   the user's source is in it. `retargetContract`
   holds the same contract over a copy of its design with other layer ids (a
   variant of a page); a layer that exists only inside an instance moves with
-  its instance and master.
+  its instance and master. Read the file with `readContract`: it refuses a
+  contract of another `CONTRACT_VERSION` with a message for people. Raise the
+  version whenever what a contract remembers changes shape or meaning.
 - **Emit** (`emit.ts`): the derived design as canonical `.crystal` text — the
   spelling every later write of the file produces, so a sync changes only what
   moved.
@@ -81,7 +90,10 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   `code-ahead`, `design-ahead`, `agreed` or `conflict` (`differs` for the ones
   somebody has to act on). Each comes with the literal that decides it, relocated
   in today's sources. A gap or padding no constant decides is what the content
-  leaves free: it is reported only when the design moved it.
+  leaves free: it is reported only when the design moved it. What the design
+  changed and nothing compares (a hidden or deleted layer, a border, a row made a
+  column, a deleted token) is in `notCarried`: design and code agree only when
+  that is empty too.
 - **Anchor** (`anchor.ts`): finds a literal again by matching the agreed lines to
   today's as a tree: a block by the names in it, a line by its block and by the
   lines beside it, a value by the name it is written under. It answers the
@@ -94,11 +106,18 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   with the reason. An attribute the check does not compare counts as not moved.
   A constant is changed only while its record says what the layers bound to it
   show: in a list whose entries moved, a layer shows another entry than it did.
+  A layer that let go of its token never changes the token's constant. A text is
+  written only where it is nothing but a text: not as the argument of a call, and
+  not while the same string stands elsewhere in the sources. Rules of a style
+  sheet that use the constant and that the page does not show do not stop an edit;
+  they are listed on it (`alsoUsedBy`, `usedBy.ts`).
 - **Verify** (`verify.ts`): the last step before a write. The plan was worked out
   from a program that ran earlier, so it is tried on a private copy first.
   `verifyPlan` accepts an edit when the layers it is for (`intends`) show the
-  design's value and nothing else on the page moved. The accepted edits have run
-  together; each refused one becomes an agent task that says what else moved.
+  design's value and nothing else on the page moved. A change that lays nothing
+  out (a colour, a corner) is tried without the ones that do: beside them, a box
+  it moved would pass for their doing. The accepted edits have run together; each
+  refused one becomes an agent task that says what else moved.
   When a look is not clean it looks at the same programs again: what differs
   between two looks at ONE program moves by itself (time, random, data) and
   counts for nothing. A host writes only what this returns, and nothing when it
@@ -113,14 +132,18 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   values) that can go on the channel without a prior probe; what Sass computes
   with while it compiles is not one of them.
 - **Design** (`design.ts`, `designTree.ts`): what a `.crystal` text claims,
-  read with Crystal's parser, with instances resolved. A token is followed to
+  read with Crystal's parser, with instances resolved. `designLayer.ts` reads a
+  fill (its opacity is part of the colour) and a text (a paragraph is a line; a
+  size or a weight only some of it has is not stated). A token is followed to
   the constant value it ends at (`designTokens.ts`); an expression or a modifier
   is not a value a constant can hold.
 - **Web boundary** (`web.ts`): code a host runs in a page. `pageScript`
   freezes the clock (`Date`, `performance.now`, frame timestamps) and hands
   the program its overrides. `captureFrameInPage` pins animations and reads
   boxes and computed paint once the document holds still. Corners are in pixels
-  as they are drawn: shares of the box resolved, overlapping ones shrunk.
+  as they are drawn: shares of the box resolved, overlapping ones shrunk. Stated
+  sizes come from the typed style map, which keeps `auto` and shares apart from
+  what they came to; without it only paddings and gaps are stated.
 - **Link** (`link.ts`): maps a project through the channel behind a
   `LinkHost`, which runs private copies of the project and captures them.
   It measures a reference copy and its noise floor, then puts literals on the

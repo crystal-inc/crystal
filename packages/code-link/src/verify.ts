@@ -17,22 +17,26 @@ import type { Instrumented } from './channel';
 import type { Contract } from './contract';
 import {
   differences,
+  isBox,
   observables,
   staysRound,
   type Frame,
   type FrameNode,
   type PaintValue,
 } from './frame';
-import { isLayoutAttr } from './layout';
+import { isLayoutAttr, laysOut } from './layout';
 import { instrumentAtTier, type LinkHost } from './link';
 import { CaptureBusyError, CaptureCancelledError } from './probe';
+import { isStatedSize, speaksFor } from './stated';
 import {
   applyEdits,
+  tokenTask,
   type AgentTask,
   type LiteralEdit,
   type SyncPlan,
 } from './sync';
 import { pageScript } from './web';
+import { nameNode, nameObservable, nameProp, nameValue } from './words';
 
 export interface RefusedEdit {
   edit: LiteralEdit;
@@ -59,55 +63,7 @@ export interface VerifiedPlan {
 /** Most copies started for one plan; what is still in doubt after them is refused. */
 const MOST_RUNS = 32;
 
-// ---- what a page shows, in words
-
-const WORDS: Record<string, string> = {
-  fill: 'the background',
-  color: 'the text colour',
-  radius: 'the corner radius',
-  stroke: 'the border colour',
-  strokeWidth: 'the border width',
-  opacity: 'the opacity',
-  fontSize: 'the text size',
-  fontWeight: 'the text weight',
-  fontFamily: 'the font',
-  lineHeight: 'the line height',
-  text: 'the text',
-  x: 'the position',
-  y: 'the position',
-  w: 'the width',
-  h: 'the height',
-  gap: 'the gap',
-  'padding.top': 'the top padding',
-  'padding.right': 'the right padding',
-  'padding.bottom': 'the bottom padding',
-  'padding.left': 'the left padding',
-};
-
-const quoted = (text: string) =>
-  `“${text.length > 40 ? `${text.slice(0, 39)}…` : text}”`;
-
-/** A node as a person would point at it: by its text, or by the text in it. */
-function nameNode(frame: Frame, key: string, prop?: string): string {
-  const own = frame.nodes.find((n) => n.key === key);
-  const inside = frame.nodes.find((n) => n.text && n.key.startsWith(`${key}/`));
-  if (own?.text)
-    return !prop ||
-      prop === 'text' ||
-      prop === 'color' ||
-      prop.startsWith('font')
-      ? quoted(own.text)
-      : `the box of ${quoted(own.text)}`;
-  if (inside) return `the box around ${quoted(inside.text!)}`;
-  return own ? `a box without text (${own.role})` : 'a box';
-}
-
-const nameValue = (v: PaintValue | undefined) =>
-  v === undefined
-    ? 'nothing'
-    : typeof v === 'number'
-      ? String(Math.round(v * 100) / 100)
-      : (cssHex(v) ?? quoted(v));
+// ---- the verdict
 
 const nameEdit = (e: LiteralEdit) =>
   `${e.from} in ${e.file}, line ${e.line}, to ${e.to}`;
@@ -115,8 +71,6 @@ const nameEdits = (edits: readonly LiteralEdit[]) =>
   edits.length === 1
     ? `changing ${nameEdit(edits[0]!)}`
     : `these ${edits.length} changes together`;
-
-// ---- the verdict
 
 const childrenKey = (parent: string) => `${parent}|children`;
 
@@ -137,10 +91,8 @@ function noiseBetween(a: Frame, b: Frame): string[] {
   ];
 }
 
-/** Attributes whose change lays the page out again. */
-const laysOut = (attr: string) =>
-  isLayoutAttr(attr) ||
-  ['text', 'fontSize', 'fontWeight', 'fontFamily', 'w', 'h'].includes(attr);
+/** Whether an edit may move the boxes of the page. */
+const relays = (e: LiteralEdit) => e.intends.some((i) => laysOut(i.attr));
 
 /** Observables that hold a colour. */
 const COLOURS = new Set(['fill', 'color', 'stroke']);
@@ -148,7 +100,7 @@ const COLOURS = new Set(['fill', 'color', 'stroke']);
 interface Judgement {
   /** edits whose own layers do not show what the design says */
   missed: RefusedEdit[];
-  /** colours that came along with a token they are mixed from: observable → what it shows */
+  /** colours and spaces that came along with a token they are made from: observable → what it shows */
   mixed: Map<string, PaintValue | undefined>;
   /** what moved that none of the edits is for */
   stray: string | null;
@@ -169,8 +121,8 @@ function judge(
   const changed = differences(before, after).filter((o) => !unstable.has(o));
   const draws = (e: LiteralEdit, obs: string) => {
     const is = (shown: PaintValue | undefined, spelled: string) =>
-      typeof shown === 'number'
-        ? Math.abs(shown - parseFloat(spelled)) < 0.01
+      typeof shown === 'number' || /^-?[\d.]+px$/.test(shown ?? '')
+        ? Math.abs(parseFloat(String(shown)) - parseFloat(spelled)) < 0.01
         : cssHex(shown) !== null && cssHex(shown) === cssHex(spelled);
     return is(seenBefore.get(obs), e.from) && is(seenAfter.get(obs), e.to);
   };
@@ -194,7 +146,7 @@ function judge(
       seen = true;
       const shows = now(node, attr);
       if (same(shows, value) || missed.some((m) => m.edit === edit)) continue;
-      const name = `${WORDS[attr] ?? attr} of ${nameNode(before, key, attr)}`;
+      const name = `${nameProp(attr)} of ${nameNode(before, key, attr)}`;
       missed.push({
         edit,
         why:
@@ -238,14 +190,22 @@ function judge(
           stray: `${doing} also ${verb} ${nameNode(frame, n.key)}`,
         };
 
-  const relaid = edits.some((e) => e.intends.some((i) => laysOut(i.attr)));
+  const relaid = edits.some(relays);
+  const meantAs = edits.flatMap((e) =>
+    e.intends.map((i) => ({
+      key: contract.nodes[i.node]?.frameKey ?? '',
+      attr: i.attr,
+    })),
+  );
   for (const obs of changed) {
     if (intended.has(obs)) continue;
     const at = obs.lastIndexOf('|');
     const [key, prop] = [obs.slice(0, at), obs.slice(at + 1)];
     if (!nodesBefore.has(key) || !nodesAfter.has(key)) continue;
-    const box = ['x', 'y', 'w', 'h'].includes(prop);
-    if (relaid && box) continue;
+    if (relaid && isBox(prop)) continue;
+    // a space the design states is also a space of the box that is given it
+    if (meantAs.some((m) => speaksFor(nodesBefore, m.key, m.attr, key, prop)))
+      continue;
     if (prop === 'lineHeight' && resized.has(key)) continue;
     const [a, b] = [seenBefore.get(obs), seenAfter.get(obs)];
     if (
@@ -262,18 +222,20 @@ function judge(
       continue;
     if (tokens.some((e) => draws(e, obs))) continue;
     if (known.has(obs) && known.get(obs) === b) continue;
-    if (COLOURS.has(prop) && tokens.length === edits.length) {
+    if (
+      (COLOURS.has(prop) || isStatedSize(prop)) &&
+      tokens.length === edits.length
+    ) {
       mixed.set(obs, b);
       continue;
     }
-    const name = `${WORDS[prop] ?? prop} of ${nameNode(before, key, prop)}`;
     return {
       missed,
       mixed,
       stray:
         prop === 'x' || prop === 'y'
           ? `${doing} also moved ${nameNode(before, key, prop)}`
-          : `${doing} also changed ${name} from ${nameValue(a)} to ${nameValue(b)}`,
+          : `${doing} also changed ${nameObservable(before, obs)} from ${nameValue(a)} to ${nameValue(b)}`,
     };
   }
 
@@ -291,7 +253,7 @@ function judge(
     return {
       missed,
       mixed,
-      stray: `${doing} also changed ${WORDS[attr]} of ${nameNode(before, key, attr)} from ${nameValue(a)} to ${nameValue(b)}`,
+      stray: `${doing} also changed ${nameProp(attr)} of ${nameNode(before, key, attr)} from ${nameValue(a)} to ${nameValue(b)}`,
     };
   }
   return { missed, mixed, stray: null };
@@ -441,8 +403,13 @@ export async function verifyPlan(
       tokens.length > 0 && tokens.length < edits.length
         ? [tokens, edits.filter((e) => !e.token)]
         : [edits.slice(0, half), edits.slice(half)];
-    const left = await settle(first);
-    const right = await settle(second);
+    return join(await settle(first), await settle(second));
+  };
+  /** Two groups that work, together; the second gives way where they do not. */
+  const join = async (
+    left: readonly LiteralEdit[],
+    right: readonly LiteralEdit[],
+  ): Promise<readonly LiteralEdit[]> => {
     if (left.length === 0 || right.length === 0) return [...left, ...right];
     const together = await tryOut([...left, ...right]);
     if (isClean(together)) return [...left, ...right];
@@ -457,8 +424,25 @@ export async function verifyPlan(
     return left;
   };
 
+  /**
+   * Beside a change that lays the page out again, a box that a colour or a
+   * corner moved would pass for its doing. So those are tried without it first.
+   */
+  const settleApart = async (
+    edits: readonly LiteralEdit[],
+  ): Promise<readonly LiteralEdit[]> => {
+    const laying = edits.filter(relays);
+    if (laying.length === 0 || laying.length === edits.length)
+      return settle(edits);
+    const still = await settle(edits.filter((e) => !relays(e)));
+    if (still.length === 0) return settle(laying);
+    const all = [...still, ...laying];
+    if (isClean(await tryOut(all))) return all;
+    return join(still, await settle(laying));
+  };
+
   onStep?.('Trying the changes on a private copy');
-  let accepted = await settle(plan.edits);
+  let accepted = await settleApart(plan.edits);
   // the last copy is the accepted plan, and has been judged as a whole
   const isLast = (edits: readonly LiteralEdit[]) =>
     last !== null &&
@@ -480,19 +464,25 @@ export async function verifyPlan(
 
   const shown = shownIn(contract, frame);
   const was = shownIn(contract, current.frame);
-  const tasks = refused.flatMap(({ edit, why }): AgentTask[] =>
-    (edit.token ? edit.intends.slice(0, 1) : edit.intends).map(
-      ({ node, attr, value }) => ({
-        node,
-        attr,
-        ...(edit.token ? { token: edit.token } : {}),
-        from: was(node, attr),
-        to: value,
-        literal: `${edit.file}:${edit.line} ${edit.from}`,
-        why,
-      }),
-    ),
-  );
+  const tasks = refused.flatMap(({ edit, why }): AgentTask[] => {
+    const literal = `${edit.file}:${edit.line} ${edit.from}`;
+    // a token is one task, also when no layer of this page draws it
+    if (edit.token && edit.tokenValue !== undefined)
+      return [
+        {
+          ...tokenTask(contract, edit.token, edit.tokenValue, why),
+          literal,
+        },
+      ];
+    return edit.intends.map(({ node, attr, value }) => ({
+      node,
+      attr,
+      from: was(node, attr),
+      to: value,
+      literal,
+      why,
+    }));
+  });
   return {
     plan: {
       ...plan,

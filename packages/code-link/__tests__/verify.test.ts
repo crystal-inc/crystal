@@ -307,6 +307,88 @@ describe('verifyPlan', () => {
   });
 });
 
+describe('verifyPlan on what no layer states', () => {
+  /** What the page shows when some text is on it, with a box of it changed. */
+  const when =
+    (text: string, key: string, over: (n: Frame['nodes'][number]) => object) =>
+    (frame: Frame): Frame =>
+      JSON.stringify(frame).includes(text)
+        ? {
+            ...frame,
+            nodes: frame.nodes.map((n) =>
+              n.key === key ? { ...n, ...over(n) } : n,
+            ),
+          }
+        : frame;
+  const widen = edit(
+    contract,
+    'radius: ',
+    '12',
+    '20',
+    'main/article1',
+    'radius',
+    20,
+  );
+
+  it('refuses a change that gives another box another padding or link', async () => {
+    for (const [stated, says] of [
+      [
+        { 'css.padding-top': '32px' },
+        'the top padding of the box around “Scale” from nothing to 32px',
+      ],
+      [{ '@href': '/buy/a' }, 'the link of the box around “Scale”'],
+    ] as const) {
+      const { host } = watched(
+        when('Atelier', 'main/article3', () => ({ stated })),
+      );
+      const out = await verifyPlan(
+        contract,
+        planOf(rename, reprice),
+        current,
+        host,
+      );
+      expect(out.plan.edits).toEqual([reprice]);
+      expect(out.refused[0]?.why).toContain(says);
+    }
+  });
+
+  it('judges a corner beside a text as it would alone', async () => {
+    const taller = when('"radius":20', 'main/h10', (n) => ({
+      box: { ...n.box, h: n.box.h + 8 },
+    }));
+    for (const plan of [planOf(widen), planOf(widen, rename)]) {
+      const out = await verifyPlan(
+        contract,
+        plan,
+        current,
+        watched(taller).host,
+      );
+      expect(out.plan.edits).toEqual(plan.edits.filter((e) => e !== widen));
+      expect(out.refused).toMatchObject([
+        { edit: widen, why: expect.stringContaining('the height of') },
+      ]);
+    }
+  });
+
+  it('tells about a token that no layer of the page draws', async () => {
+    const plan: SyncPlan = planOf({
+      ...edit(contract, 'radius: ', '12', '20', 'main/article1', 'radius', 20),
+      token: 'size.unused',
+      tokenValue: '20px',
+      intends: [],
+    });
+    const frozen = { ...current.frame };
+    const out = await verifyPlan(contract, plan, current, {
+      ...watched().host,
+      capture: async () => frozen,
+    });
+    expect(out.plan.edits).toEqual([]);
+    expect(out.plan.agent).toMatchObject([
+      { token: 'size.unused', to: '20px', why: expect.any(String) },
+    ]);
+  });
+});
+
 describe('verifyPlan on a token', () => {
   const recolour = async (change: (f: Frame) => Frame) => {
     const { plan } = await planned(
@@ -393,6 +475,42 @@ describe('judgeEdits', () => {
       judgeEdits(contract, [widen, rename], current.frame, lower('Atelier'))
         .accepted,
     ).toEqual([widen, rename]);
+  });
+
+  it('lets a space change with the one the design states, and no other', () => {
+    const row = (gap: number, stated: Record<string, string>) => ({
+      ...current.frame,
+      nodes: ['row', 'row/a', 'row/b', 'aside'].map((key, i) => ({
+        key,
+        parent: key.startsWith('row/') ? 'row' : null,
+        role: 'div',
+        box: { x: i === 2 ? 40 + gap : 0, y: 0, w: i === 0 ? 300 : 40, h: 40 },
+        paint: {},
+        ...(stated[key] ? { stated: { [stated[key]!]: `${gap}px` } } : {}),
+      })),
+    });
+    const held = {
+      ...contract,
+      bindings: [],
+      nodes: {
+        row: { frameKey: 'row', tag: 'Frame', children: ['row/a', 'row/b'] },
+      },
+    } as Contract;
+    const wider = {
+      ...rename,
+      from: '16',
+      to: '24',
+      intends: [{ node: 'row', attr: 'gap', value: 24 }],
+    };
+    const refused = (stated: Record<string, string>) =>
+      judgeEdits(held, [wider], row(16, stated), row(24, stated)).refused.map(
+        (r) => r.why,
+      );
+    expect(refused({ row: 'css.column-gap' })).toEqual([]);
+    expect(refused({ 'row/b': 'css.margin-left' })).toEqual([]);
+    expect(refused({ aside: 'css.padding-left' })).toEqual([
+      expect.stringContaining('also changed the left padding of'),
+    ]);
   });
 
   it('accepts none of the changes when something else moved', () => {

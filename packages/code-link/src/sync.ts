@@ -9,12 +9,14 @@
 
 import type { Contract } from './contract';
 import { LiteralIndex, linesFor } from './anchor';
+import { cssHex } from './color';
 import type { Binding, Relation } from './derive';
 import { isLayoutAttr } from './layout';
-import { isBareZero, rewrite, type Literal } from './literals';
+import { isBareZero, rewrite, scanLiterals, type Literal } from './literals';
 import { differs, same, shownIn, type Item, type Report } from './check';
 import { SiteIndex } from './sites';
 import { explains, literalValue, spell } from './spell';
+import { unseenUses } from './usedBy';
 
 export interface LiteralEdit {
   file: string;
@@ -27,8 +29,16 @@ export interface LiteralEdit {
   reason: string;
   /** the token the design changed, when this is its constant */
   token?: string;
+  /** what the design says that token is now */
+  tokenValue?: string;
   /** what the design says each layer it decides shows once it is written */
   intends: Array<{ node: string; attr: string; value: string | number }>;
+  /**
+   * Rules of the style sheets that use the constant and that the page does not
+   * show now, so nothing was seen of what the change does to them. For a person
+   * to read before it is written: `.mobile-bar (src/styles.css, line 3)`.
+   */
+  alsoUsedBy?: string[];
 }
 
 export interface AgentTask {
@@ -52,6 +62,29 @@ export interface SyncPlan {
 const followsToken = (attr: string) =>
   attr === 'fill' || attr === 'radius' || isLayoutAttr(attr);
 
+/** The task of a token the design changed: one, by the name of a layer that draws it. */
+export function tokenTask(
+  contract: Contract,
+  path: string,
+  to: string,
+  why: string,
+): AgentTask {
+  const token = contract.tokens.find((t) => t.path === path);
+  const layer = contract.bindings.find(
+    (b) =>
+      b.literal.id === token?.literal.id &&
+      b.literal.seen === token.literal.seen,
+  );
+  return {
+    node: layer?.node ?? Object.keys(contract.nodes)[0] ?? '',
+    attr: layer?.attr ?? (token?.type === 'color' ? 'fill' : 'w'),
+    token: path,
+    from: token?.value,
+    to,
+    why,
+  };
+}
+
 /** What carrying the design's moves into `sources` takes: constant edits, agent tasks, conflicts. */
 export function planDesignToCode(
   contract: Contract,
@@ -61,6 +94,7 @@ export function planDesignToCode(
   const index = new LiteralIndex(sources, contract);
   const sites = new SiteIndex(sources);
   const shown = shownIn(contract, report.frame);
+  const unseenBy = unseenUses(sources, report.frame);
   const edits = new Map<string, LiteralEdit>();
   const agent: AgentTask[] = [];
   const conflicts = report.items.filter((i) => i.verdict === 'conflict');
@@ -91,6 +125,30 @@ export function planDesignToCode(
     return strangers.find((s) => s.attr === 'text') ?? strangers[0];
   };
 
+  /** Why a text is more than what the page shows, so that another one may break something. */
+  const alsoAKey = (now: Literal): string | null => {
+    const receiver = sites.argumentOf(now);
+    if (receiver)
+      return `“${now.raw}” is handed to ${receiver}(…), which may know it by this text`;
+    // copy between tags is only read; a string can be compared
+    if (!now.quote) return null;
+    for (const [file, text] of sources) {
+      if (!text.includes(now.raw)) continue;
+      const twin = scanLiterals(file, text).find(
+        (l) =>
+          l.kind === 'string' &&
+          l.quote &&
+          l.value === now.value &&
+          l.id !== now.id &&
+          // another text of the page that says the same is no key either
+          !bindingsNow.some((b) => b.attr === 'text' && b.now?.id === l.id),
+      );
+      if (twin)
+        return `“${now.raw}” also stands in ${file}, line ${twin.line}, so the code may tell things apart by it`;
+    }
+    return null;
+  };
+
   /** The literal of a reference, and the text that makes it give the design's value. */
   const change = (
     ref: Contract['bindings'][number]['literal'],
@@ -114,6 +172,14 @@ export function planDesignToCode(
       return {
         why: `the code shows ${other.value} where its record says ${other.raw}: the list moved, and this layer shows another entry than it did`,
       };
+    if (now.kind === 'string') {
+      if (String(design).includes('\n') && !String(current).includes('\n'))
+        return {
+          why: 'the text has several paragraphs now, and the constant is one line of text',
+        };
+      const key = alsoAKey(now);
+      if (key) return { why: key };
+    }
     const value = literalValue(now, relation, design);
     if (value === null)
       return { why: `${now.raw} cannot be changed to give ${design}` };
@@ -129,7 +195,7 @@ export function planDesignToCode(
     to: string,
     reason: string,
     intends: LiteralEdit['intends'],
-    token?: string,
+    token?: Pick<LiteralEdit, 'token' | 'tokenValue'>,
   ): string | null => {
     const prev = edits.get(now.id);
     // two sizes that are the same size here are one change
@@ -140,13 +206,17 @@ export function planDesignToCode(
     );
     if (prev && prev.to !== to && !agrees)
       return `two design changes want ${now.raw} to become both ${prev.to} and ${to}`;
+    const unseen = prev ? (prev.alsoUsedBy ?? []) : unseenBy(now);
     edits.set(now.id, {
       file: now.file,
       line: now.line,
       from: now.raw,
       to: prev?.to ?? to,
       reason: prev?.reason ?? reason,
-      ...(token ? { token } : prev?.token ? { token: prev.token } : {}),
+      ...(token ??
+        (prev?.token
+          ? { token: prev.token, tokenValue: prev.tokenValue }
+          : {})),
       start: now.start,
       end: now.end,
       intends: [
@@ -156,6 +226,7 @@ export function planDesignToCode(
             !prev?.intends.some((p) => p.node === i.node && p.attr === i.attr),
         ),
       ],
+      ...(unseen.length > 0 ? { alsoUsedBy: unseen } : {}),
     });
     return null;
   };
@@ -204,23 +275,15 @@ export function planDesignToCode(
               done.to,
               `token ${t.path}`,
               intends.map(({ node, attr, value }) => ({ node, attr, value })),
-              t.path,
+              { token: t.path, tokenValue: design },
             );
     // a layer that has the conflict says it itself
     const told = conflicts.some((c) =>
       drawing.some((b) => b.node === c.node && b.attr === c.attr),
     );
-    if (err && !(t.verdict === 'conflict' && told)) {
-      const layer = drawing[0];
-      agent.push({
-        node: layer?.node ?? Object.keys(contract.nodes)[0] ?? '',
-        attr: layer?.attr ?? (tok.type === 'color' ? 'fill' : 'w'),
-        token: t.path,
-        from: t.base,
-        to: design,
-        why: err,
-      });
-    } else if ('to' in done) byToken.set(keyOf(tok.literal), done.to);
+    if (err && !(t.verdict === 'conflict' && told))
+      agent.push(tokenTask(contract, t.path, design, err));
+    else if ('to' in done) byToken.set(keyOf(tok.literal), done.to);
   }
 
   for (const item of report.items) {
@@ -262,10 +325,23 @@ export function planDesignToCode(
     // the layer follows its token, and the token's constant is already changed
     if ('to' in done && byToken.get(keyOf(binding.literal)) === done.to)
       continue;
-    // if this literal is a token the designer did not touch, but they changed a
-    // bound attribute, the intent is local to the attributes they changed. An
-    // attribute the report does not compare counts as kept: nothing says the
-    // design moved it too
+    const at = `${binding.literal.file}:${binding.literal.line} ${binding.literal.raw}`;
+    // a layer that took a value of its own let go of the token: the constant is
+    // the token's, and everything else that uses it did not ask for this
+    if (binding.token && followsToken(item.attr)) {
+      const drawn = report.tokens.find((t) => t.path === binding.token)?.design;
+      const token = drawn && (cssHex(drawn) ?? parseFloat(drawn));
+      // it still draws its token, and that one has its own edit or task
+      if (drawn && [drawn, token].some((v) => same(item.design, v))) continue;
+      hand(
+        `the design gave this layer ${item.design} of its own instead of the token ${binding.token}; the constant belongs to the token`,
+        at,
+      );
+      continue;
+    }
+    // the intent is local to the attributes the designer changed. An attribute
+    // the report does not compare counts as kept: nothing says the design moved
+    // it too
     const kept = [
       ...boundTo(binding.literal)
         .filter((b) => {
@@ -278,10 +354,7 @@ export function planDesignToCode(
       ...(binding.literal.alsoDecides ?? []),
     ];
     if (kept.length > 0) {
-      hand(
-        decidesAlso(kept),
-        `${binding.literal.file}:${binding.literal.line} ${binding.literal.raw}`,
-      );
+      hand(decidesAlso(kept), at);
       continue;
     }
     const err =

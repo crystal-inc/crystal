@@ -18,6 +18,8 @@ export interface Site {
   end: number;
   /** what the program reads there, escapes resolved */
   value: string | number;
+  /** the function or class the value is handed to as an argument: `t`, `i18n.t` */
+  argumentOf?: string;
 }
 
 /** Finds the site of a literal; null when it stands where no value does. */
@@ -109,11 +111,60 @@ function valueParts(node: t.Node): unknown[] {
   );
 }
 
-function collect(root: t.Node, sites: Site[]): void {
-  const stack: Array<[t.Node, t.Node | null]> = [[root, null]];
+/** Expressions whose value is one of their parts, or made of them. */
+const PASSES_ON = new Set([
+  'TemplateLiteral',
+  'ConditionalExpression',
+  'LogicalExpression',
+  'BinaryExpression',
+  'ParenthesizedExpression',
+  ...TYPED_VALUES,
+]);
+
+/** A function by its name in the code: `t`, `i18n.t`, or `…` where it has none. */
+function nameOf(callee: t.Node): string {
+  if (callee.type === 'Identifier') return callee.name;
+  if (
+    (callee.type === 'MemberExpression' ||
+      callee.type === 'OptionalMemberExpression') &&
+    callee.property.type === 'Identifier'
+  )
+    return `${nameOf(callee.object)}.${callee.property.name}`;
+  return '…';
+}
+
+/** Makes an element: what follows its tag are attributes and children, as in JSX. */
+const MAKES_ELEMENT = /(?:^|\.)(?:createElement|h|jsxs?|jsxDEV)$/;
+
+/** What `part` is handed to when `node` is around it. */
+function receiverOf(
+  node: t.Node,
+  part: t.Node,
+  outer: string | undefined,
+): string | undefined {
+  if (
+    node.type === 'CallExpression' ||
+    node.type === 'OptionalCallExpression' ||
+    node.type === 'NewExpression'
+  ) {
+    const nth = node.arguments.indexOf(part as (typeof node.arguments)[number]);
+    const name = nameOf(node.callee);
+    return nth < 0 || (nth > 0 && MAKES_ELEMENT.test(name)) ? undefined : name;
+  }
+  return PASSES_ON.has(node.type) ? outer : undefined;
+}
+
+function collect(root: t.Node, found: Site[]): void {
+  const stack: Array<[t.Node, t.Node | null, string | undefined]> = [
+    [root, null, undefined],
+  ];
   while (stack.length) {
-    const [node, parent] = stack.pop()!;
+    const [node, parent, receiver] = stack.pop()!;
     const at = { start: node.start!, end: node.end! };
+    const sites = {
+      push: (site: Site) =>
+        found.push(receiver ? { ...site, argumentOf: receiver } : site),
+    };
     if (node.type === 'NumericLiteral')
       sites.push({ form: 'number', ...at, value: node.value });
     else if (node.type === 'StringLiteral')
@@ -128,7 +179,8 @@ function collect(root: t.Node, sites: Site[]): void {
       sites.push({ form: 'jsx-text', ...at, value: node.value });
     else
       for (const part of valueParts(node))
-        if (isNode(part)) stack.push([part, node]);
+        if (isNode(part))
+          stack.push([part, node, receiverOf(node, part, receiver)]);
   }
 }
 
@@ -229,5 +281,20 @@ export class SiteIndex {
           ? site
           : null;
     }
+  }
+
+  /**
+   * What a text is handed to as an argument: `t('Home')`. Beyond the scripts of
+   * a Vue, Svelte or HTML file only the text around it says so.
+   */
+  argumentOf(l: Literal): string | undefined {
+    const site = this.of(l);
+    if (site || !l.quote || !HOLDS_SCRIPTS.test(l.file))
+      return site?.argumentOf;
+    const before = (this.texts.get(l.file) ?? '').slice(
+      Math.max(0, l.start - 80),
+      l.start - 1,
+    );
+    return /([\w$.]+)\(\s*$/.exec(before)?.[1];
   }
 }

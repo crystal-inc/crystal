@@ -76,7 +76,10 @@ function change(field: string): fc.Arbitrary<Partial<Plan>> {
 const next = (plans: readonly Plan[]) =>
   Math.max(100, ...plans.map((p) => p.mark)) + 1;
 
-/** What the designer changes: a field of one card, or the token of all buttons. */
+/**
+ * What the designer changes: a field of one card, or the token of all buttons. A
+ * colour and a radius of a card are tokens: changed as one, or let go of (`own`).
+ */
 const wish = fc.oneof(
   fc.record({
     card: fc.nat(PLANS.length - 1),
@@ -86,8 +89,9 @@ const wish = fc.oneof(
       { part: '/h30', attr: 'text', field: 'name', value: 'Atelier' },
       { part: '/p1', attr: 'text', field: 'price', value: '$30' },
     ),
+    own: fc.oneof({ weight: 3, arbitrary: fc.constant(false) }, fc.boolean()),
   }),
-  fc.constant({ card: null, field: null }),
+  fc.constant({ card: null, field: null, own: false }),
 );
 
 describe.each(['one line', 'many lines'] as const)(
@@ -111,20 +115,22 @@ describe.each(['one line', 'many lines'] as const)(
       { numRuns: 60 },
     )(
       'writes the constant it is about, or nothing',
-      async (edits, { card, field }, around) => {
+      async (edits, { card, field, own }, around) => {
         const plans = edits.reduce((list, f) => f(list), PLANS);
         const page: Page = { ...around, plans, record };
         const sources = pageSources(page);
         // the layers of the page as it was agreed on
         const cardKey = (i: number) => `main/article${i + 1}`;
+        const layer = field && layerAt(contract, cardKey(card) + field.part);
+        const token = contract.bindings.find(
+          (b) => b.node === layer && b.attr === field?.attr,
+        )?.token;
         const design =
           field === null
             ? designOf(contract, {}, { 'color.accent': '#0f766e' })
-            : designOf(contract, {
-                [layerAt(contract, cardKey(card) + field.part)]: {
-                  [field.attr]: field.value,
-                },
-              });
+            : token && !own
+              ? designOf(contract, {}, { [token]: String(field.value) })
+              : designOf(contract, { [layer!]: { [field.attr]: field.value } });
         const { frame, plan: found } = await planned(contract, design, sources);
         const { plan: safe } = await verifyPlan(
           contract,
@@ -137,7 +143,7 @@ describe.each(['one line', 'many lines'] as const)(
         const allowed = [sources];
         if (field === null)
           allowed.push(pageSources({ ...page, accent: '#0f766e' }));
-        else {
+        else if (!token || !own) {
           const [was, now] = [PLANS[card]!, plans[card]];
           // on another place now, and to be told apart from what stands here
           const moved = plans.find((p) => p.mark === was.mark);
@@ -145,15 +151,16 @@ describe.each(['one line', 'many lines'] as const)(
             [p.name, p.price, p.tone, p.radius, p.extra ?? false].join();
           const elsewhere =
             now && moved && moved !== now && text(moved) !== text(now);
-          if (now && !elsewhere)
-            allowed.push(
-              pageSources({
-                ...page,
-                plans: plans.map((p, j) =>
-                  j === card ? { ...p, [field.field]: field.value } : p,
-                ),
-              }),
-            );
+          const written = (is: (p: Plan, i: number) => boolean) =>
+            pageSources({
+              ...page,
+              plans: plans.map((p, i) =>
+                is(p, i) ? { ...p, [field.field]: field.value } : p,
+              ),
+            });
+          if (now && !elsewhere) allowed.push(written((_, i) => i === card));
+          // a token is its constant, on whatever place that record is now
+          if (token && moved) allowed.push(written((p) => p === moved));
         }
         expect(allowed.map((m) => [...m])).toContainEqual([...after]);
       },
