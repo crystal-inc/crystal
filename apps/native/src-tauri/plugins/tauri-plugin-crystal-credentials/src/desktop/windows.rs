@@ -39,7 +39,9 @@ impl Entry<'_> {
         // SAFETY: CredReadW returns a single allocation containing the record
         // and its blob. Copy before freeing, and never slice a null empty blob.
         let bytes = unsafe {
-            let record = &*credential;
+            let Some(record) = credential.as_ref() else {
+                return Err(CredentialError::StoreFailure);
+            };
             let len = record.CredentialBlobSize as usize;
             let bytes = if len == 0 {
                 Vec::new()
