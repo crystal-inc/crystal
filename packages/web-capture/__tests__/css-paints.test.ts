@@ -2,6 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { parseBackground, splitCssList } from '../src/css-paints';
 
 describe('CSS backgrounds', () => {
+  it('reports a gradient sized to a tile of its box instead of stretching it over the box', () => {
+    const white = 'linear-gradient(rgb(255, 255, 255), rgb(255, 255, 255))';
+    const corner =
+      'radial-gradient(circle at top left, transparent 12px, rgb(255, 255, 255) 12px)';
+    const tray = parseBackground(
+      `${corner}, ${white}, ${white}`,
+      '12px 12px, 100% 6px, 6px 100%',
+      200,
+      100,
+    );
+    expect(tray.fills).toHaveLength(0);
+    expect(tray.unsupported).toHaveLength(3);
+    // a size that resolves to the whole box is the box
+    for (const size of ['auto', '100% 100%', '200px 100px', '100%'])
+      expect(parseBackground(white, size, 200, 100)).toMatchObject({
+        fills: [{ type: 'linear-gradient' }],
+        unsupported: [],
+      });
+  });
   it('keeps commas and parentheses inside quoted SVG URLs intact', () => {
     const url = `url("data:image/svg+xml,<svg><g filter='url(#a)'></g></svg>")`;
     expect(

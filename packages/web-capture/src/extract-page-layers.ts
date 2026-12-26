@@ -694,6 +694,7 @@ export async function extractPageLayers(
                   : text.textCase === 'capitalize'
                     ? 'title'
                     : 'none',
+            ...(text.textAlign ? { textAlign: text.textAlign } : {}),
           },
         };
       } else if (layer.kind === 'svg')

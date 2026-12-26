@@ -22,6 +22,8 @@ export function describeRasterFailure(
   const kind =
     failure.kind === 'operation-failed'
       ? `${failure.kind} (${failure.operation}/${failure.code})`
-      : failure.kind;
+      : 'resourceId' in failure
+        ? `${failure.kind} ${failure.resourceId}`
+        : failure.kind;
   return 'message' in failure ? `${kind}: ${failure.message}` : kind;
 }

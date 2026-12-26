@@ -218,6 +218,31 @@ function radialGradient(
     : null;
 }
 
+/**
+ * Whether a gradient's `background-size` draws it over the whole box. A
+ * gradient has no intrinsic size, so `auto` (and `cover` / `contain`) is the
+ * box itself; a lone value sizes the width and leaves the height `auto`.
+ */
+function gradientCoversBox(size: string, width: number, height: number) {
+  const value = size.trim();
+  if (value === 'cover' || value === 'contain') return true;
+  const [w = 'auto', h = 'auto'] = value.split(/\s+/);
+  const resolve = (dimension: string, box: number): number | null => {
+    if (dimension === 'auto') return box;
+    const m = dimension.match(/^(-?(?:\d*\.)?\d+)(%|px)$/);
+    if (!m) return null;
+    return m[2] === '%' ? (Number(m[1]) * box) / 100 : Number(m[1]);
+  };
+  const tileWidth = resolve(w, width);
+  const tileHeight = resolve(h, height);
+  return (
+    tileWidth !== null &&
+    tileHeight !== null &&
+    Math.abs(tileWidth - width) < 0.5 &&
+    Math.abs(tileHeight - height) < 0.5
+  );
+}
+
 /** Fills in engine order (bottom-to-top). Unsupported paints are explicit, never silently black. */
 export function parseBackground(
   image: string,
@@ -278,7 +303,12 @@ export function parseBackground(
           height,
         )
       : null;
-    if (fill) fills.unshift(fill);
+    const tileSize = sizes[index % Math.max(1, sizes.length)] ?? 'auto';
+    if (fill && !gradientCoversBox(tileSize, width, height))
+      // A fill paints the whole box: a gradient drawn as a smaller tile
+      // (a corner, an edge strip, a repeated pattern) would be stretched.
+      unsupported.push(`Background gradient size: ${tileSize}`);
+    else if (fill) fills.unshift(fill);
     else unsupported.push(layer.slice(0, 120));
   });
   return { fills, unsupported, imageLayers };

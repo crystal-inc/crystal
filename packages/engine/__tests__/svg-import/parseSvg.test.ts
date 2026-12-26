@@ -472,3 +472,50 @@ describe('parseSvg: drawn content and cropping to it', () => {
     expect(rect.height).toBeCloseTo(40, 3);
   });
 });
+
+describe('parseSvg: stroke width follows the drawing scale', () => {
+  const strokeWeightsOf = (node: BaseNode): number[] => {
+    const own = (node.components.strokes?.strokes ?? []).map((stroke) => {
+      const weight = stroke.weight as { kind: string; value: number };
+      return weight.value;
+    });
+    const children = (node as { _children?: BaseNode[] })._children ?? [];
+    return [...own, ...children.flatMap(strokeWeightsOf)];
+  };
+
+  it.each([
+    // A 24-unit icon drawn at 12 px: a 1.5 stroke is 0.75 px wide on the page.
+    [
+      'viewBox shrunk to the drawn size',
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 12h20" stroke="#000" stroke-width="1.5"/></svg>`,
+      { width: 12, height: 12 },
+      0.75,
+    ],
+    // Non-square viewBox under the default xMidYMid meet: the smaller scale wins.
+    [
+      'viewBox met into a box of another aspect',
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-32 -32 452 450"><path d="M0 0L100 100" stroke="#000" stroke-width="32"/></svg>`,
+      { width: 18, height: 18 },
+      (32 * 18) / 452,
+    ],
+    // An element transform scales its stroke as well.
+    [
+      'element transform',
+      `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><g transform="scale(2)"><path d="M0 0L10 10" stroke="#000" stroke-width="3"/></g></svg>`,
+      undefined,
+      6,
+    ],
+    // `vector-effect: non-scaling-stroke` keeps the authored width.
+    [
+      'non-scaling stroke',
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 12h20" stroke="#000" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`,
+      { width: 12, height: 12 },
+      1.5,
+    ],
+  ])('%s', async (_label, svg, size, expected) => {
+    const { tree } = await parseSvg(svg, size ? { size } : {});
+    const weights = strokeWeightsOf(tree);
+    expect(weights).toHaveLength(1);
+    expect(weights[0]).toBeCloseTo(expected, 4);
+  });
+});
