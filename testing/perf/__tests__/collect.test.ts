@@ -11,8 +11,6 @@ import { METRIC_LABELS } from '../src/metrics/labels';
  * rather than a tautology.
  */
 const EXPECTED_UNAVAILABLE_METRICS: readonly PerfMetric[] = [
-  'geometryPatches',
-  'geometryPasses',
   'dirtyNodes',
   'dirtyTouches',
   'programLiveVisible',

@@ -431,6 +431,12 @@ export class InstanceTreeMemo<Result = unknown> {
     string,
     readonly InstanceTreeMemoEntry<Result>[]
   >(MAX_INSTANCES);
+  private missed = 0;
+
+  /** Resolutions asked for so far that no remembered one answered. */
+  get misses(): number {
+    return this.missed;
+  }
 
   /** Begin one operation's reads: a frame's index update, a wire batch. */
   pass(): InstanceTreeMemoPass<Result> {
@@ -455,6 +461,7 @@ export class InstanceTreeMemo<Result = unknown> {
       )
         return entry;
     }
+    this.missed += 1;
     return undefined;
   }
 

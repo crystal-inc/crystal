@@ -137,6 +137,14 @@ export interface TsEngineCounters {
   geometryNonConvergence: number;
 }
 
+/** The engine's work since it started: per-frame counters summed, plus what no frame owns. */
+export interface EngineWorkTotals {
+  readonly geometryPatches: number;
+  readonly geometryPasses: number;
+  /** Component instances resolved by walking their tree instead of reusing one. */
+  readonly instanceTreeWalks: number;
+}
+
 /** The all-zero counters: no shell stage reported anything for this frame. */
 export const ZERO_TS_ENGINE_COUNTERS: TsEngineCounters = {
   geometryPatches: 0,

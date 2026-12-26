@@ -89,6 +89,7 @@ export {
 // loaded render-core handle.
 export {
   RenderCoreCanvasEngine,
+  type EngineWorkTotals,
   type FrameMetricsSink,
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';

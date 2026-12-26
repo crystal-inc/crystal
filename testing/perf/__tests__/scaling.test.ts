@@ -186,12 +186,7 @@ describe('a gate declaration fails loudly rather than silently skipping', () => 
     ).toThrow(/not a known PerfMetric/);
   });
 
-  for (const unavailable of [
-    'geometryPatches',
-    'geometryPasses',
-    'dirtyNodes',
-    'dirtyTouches',
-  ]) {
+  for (const unavailable of ['dirtyNodes', 'dirtyTouches']) {
     it(`throws when declared on the structurally-unavailable metric "${unavailable}"`, () => {
       expect(() =>
         evaluateScalingSeries({ ...base, metric: unavailable }, []),

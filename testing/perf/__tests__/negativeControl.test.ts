@@ -70,21 +70,25 @@ describe('negative control', () => {
    * presence, so deltaBytes/deltaRecords/hostApplyCalls are LEGITIMATELY zero there: checking
    * against it would misreport three healthy metrics as dead. `UNAVAILABLE_METRICS` are
    * excluded (they carry `value: null`, never a measured `0`); `hostBulkCount` is excluded too
-   * and proven alive by a separate test below instead, as is `hostProgramRegistrations`
-   * (`livePrograms.test.ts`).
+   * and proven alive by a separate test below instead, as are `hostProgramRegistrations`
+   * (`livePrograms.test.ts`), `geometryPatches`, `instanceTreeWalks` and
+   * `tokenBindingChecks` (`largeFileWork.test.ts`).
    */
   it('no measured metric is structurally dead across resize.json (a script that touches every one of them)', async () => {
     const results = await runScenario({
       scene: 'mixed-1506',
       script: resizeScript as never,
     });
-    // `hostProgramRegistrations` is excluded like `hostBulkCount`: resize.json's scene has no
-    // programs. `livePrograms.test.ts` proves it alive against the programs scene.
+    // Excluded like `hostBulkCount`: resize.json's scene has no programs, no component
+    // instances, no token bindings and no layout whose elements move with the resized one.
     const measuredMetrics = PERF_METRICS.filter(
       (m) =>
         !UNAVAILABLE_METRICS.has(m) &&
         m !== 'hostBulkCount' &&
-        m !== 'hostProgramRegistrations',
+        m !== 'hostProgramRegistrations' &&
+        m !== 'geometryPatches' &&
+        m !== 'instanceTreeWalks' &&
+        m !== 'tokenBindingChecks',
     );
 
     const dead: string[] = [];

@@ -144,6 +144,18 @@ describe('InstanceTreeMemo', () => {
     expect(resolve(graph, components(graph), memo).result).toBe(first);
   });
 
+  it('counts the reads no remembered tree answered', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    expect(memo.misses).toBe(0);
+    resolve(graph, components(graph), memo);
+    resolve(graph, components(graph), memo);
+    expect(memo.misses).toBe(1);
+    graph.updateComponent('body', 'transform', { width: 70 });
+    resolve(graph, components(graph), memo);
+    expect(memo.misses).toBe(2);
+  });
+
   it('serves another view that reads the same values', () => {
     const { graph, components } = fixture();
     const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
