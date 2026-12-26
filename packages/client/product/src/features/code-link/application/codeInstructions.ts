@@ -86,9 +86,31 @@ const alsoUsed = ({ alsoUsedBy }: LiteralEdit): string =>
     ? ` It is also used by ${alsoUsedBy.join(', ')}, which the page does not show.`
     : '';
 
+/** A number, with its unit if it has one, reads as it is; anything else is told apart by quotes. */
+const quoted = (value: string): string =>
+  /^-?(\d+\.?\d*|\.\d+)([a-z]+|%)?$/i.test(value)
+    ? value
+    : JSON.stringify(value);
+
 /** `Change 14 to 22 in src/app.js, line 1.`, or another way to begin it. */
 export const editText = (edit: LiteralEdit, change = 'Change'): string =>
-  `${change} ${edit.from} to ${edit.to} in ${edit.file}, line ${edit.line}.${alsoUsed(edit)}`;
+  `${change} ${quoted(edit.from)} to ${quoted(edit.to)} in ${edit.file}, line ${edit.line}.${alsoUsed(edit)}`;
+
+const LAYERS_NAMED = 3;
+
+/** What an edit decides, which tells its constant from others of the same value on the line. */
+function decidedBy(edit: LiteralEdit, layer: (node: string) => string): string {
+  const layers = new Map<string, string[]>();
+  for (const { node, attr } of edit.intends)
+    layers.set(attr, [...(layers.get(attr) ?? []), layer(node)]);
+  return [
+    ...(edit.token ? [`token ${edit.token}`] : []),
+    ...[...layers].map(([attr, all]) => {
+      const more = all.length - LAYERS_NAMED;
+      return `${attr} of ${all.slice(0, LAYERS_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+    }),
+  ].join('; ');
+}
 
 /**
  * The brief for whoever changes the code: the constants to change, and the
@@ -110,9 +132,7 @@ export function codeBrief(
     `Change the code of the project "${project}" so the running app shows these design values. The design is the spec;`,
     'change only what is listed, keep every other value as it is, and keep values that the design binds to tokens on their tokens.',
     '',
-    ...edits.map(
-      (e) => `- ${e.token ? `token ${e.token}: ` : ''}${editText(e)}`,
-    ),
+    ...edits.map((e) => `- ${decidedBy(e, layer)}: ${editText(e)}`),
     ...agent.map(
       (t) =>
         `- ${t.token ? `token ${t.token}, shown by ${layer(t.node)} ${t.attr}` : `${layer(t.node)} ${t.attr}`}: ${t.from ?? '—'} → ${t.to ?? '—'}${t.literal ? ` (today decided by ${t.literal})` : ''}. ${t.why}`,

@@ -19,7 +19,7 @@ import { CONTRACT_PATH } from '@/features/code-link/application/savedLink';
 import { CodeView } from '@/features/code-link/ui/CodeView';
 import { getClientHost } from '@/platform';
 import { renderWithProductData } from '../../_test-utils';
-import { fakeProject } from './_fakeProject';
+import { fakeProject, THEME } from './_fakeProject';
 import { installDevice, openFile, projectOf, setToken } from './_linkedFile';
 
 // the released app: Crystal reads the code of a project and never changes it
@@ -40,8 +40,8 @@ afterEach(() => {
 });
 
 /** A linked project, with every path something wrote in it since. */
-async function linked() {
-  const project = fakeProject();
+async function linked(scripts?: Parameters<typeof fakeProject>[0]) {
+  const project = fakeProject(scripts);
   const write = vi.spyOn(project, 'writeSources');
   installDevice(project);
   const doc = await openFile();
@@ -119,13 +119,65 @@ describe('a change of the design', () => {
     for (const row of rows()) {
       const how = hook.current.instructions.get(keyOf(row))!;
       expect('edit' in how && editText(how.edit)).toBe(
-        'Change #5b3df5 to #e8590c in src/app.js, line 1.',
+        'Change "#5b3df5" to "#e8590c" in src/app.js, line 1.',
       );
     }
     await act(() => hook.current.copyWork());
     const brief = writeText.mock.calls[0]![0];
     expect(brief).toContain('Pricing');
-    expect(brief.match(/Change #5b3df5 to #e8590c/g)).toHaveLength(1);
+    expect(brief.match(/Change "#5b3df5" to "#e8590c"/g)).toHaveLength(1);
+  });
+
+  it('is copied with the layers and the property it is about', async () => {
+    // one line of the code has the same value twice
+    const { doc, hook } = await linked([
+      ['src/app.js', THEME.replace('fontSize: 18', 'fontSize: 14')],
+    ]);
+    await setToken(doc, 'size.radius', '20px');
+    const card = Object.values(hook.current.contract!.nodes).find(
+      (n) => n.instance,
+    )!.instance!;
+    await change(doc, (design) => {
+      const node = design.nodes.get(card)!;
+      const props = Object.fromEntries(
+        Object.entries(node.attrs.props as Record<string, string>).map(
+          ([key, value]) => [
+            key,
+            value === 'Starter' ? 'Go to "pricing"' : value,
+          ],
+        ),
+      );
+      return {
+        ...design,
+        nodes: new Map(design.nodes).set(card, {
+          ...node,
+          attrs: { ...node.attrs, props },
+        }),
+      };
+    });
+    await act(() => hook.current.check());
+    await act(() => hook.current.copyWork());
+    const brief = writeText.mock.calls[0]![0];
+    expect(brief).toMatch(
+      /- token size\.radius; radius of .*\(code-p1-article-2\).*: Change 14 to 20 in src\/app\.js, line 1\./,
+    );
+    expect(brief).toMatch(
+      /- text of .*: Change "Starter" to "Go to \\"pricing\\"" in src\/app\.js, line 2\./,
+    );
+  });
+
+  it('is not copied once the code changed, because its lines may be others', async () => {
+    const { doc, hook, project, code } = await linked();
+    const notify = vi.spyOn(notices, 'notify');
+    await setToken(doc, 'color.accent', '#e8590c');
+    await act(() => hook.current.check());
+    project.files.set('src/app.js', `// a new first line\n${code()}`);
+    await act(() => hook.current.copyWork());
+    expect(writeText).not.toHaveBeenCalled();
+    expect(notify.mock.calls.at(-1)![0]).toMatch(/Compare again first/);
+    await act(() => hook.current.check());
+    await act(() => hook.current.copyWork());
+    expect(writeText.mock.calls[0]![0]).toContain('src/app.js, line 2.');
   });
 
   it('is copied as the canvas shows it then, without the conflicts', async () => {
@@ -159,7 +211,10 @@ describe('a change of the design', () => {
 });
 
 describe('a layer the code no longer renders', () => {
-  it('is settled by deleting it on the canvas and connecting the page again', async () => {
+  it.each<[string, (doc: WorkspaceDoc, card: string) => Promise<void>]>([
+    ['deleted', deleteLayer],
+    ['hidden', (doc, card) => styleLayer(doc, card, { visible: false })],
+  ])('is settled once it is %s on the canvas too', async (_, take) => {
     const { doc, hook, develop, rows } = await linked();
     develop(", { name: 'Studio' }", '');
     await act(() => hook.current.check());
@@ -168,12 +223,7 @@ describe('a layer the code no longer renders', () => {
     const card =
       contract!.nodes[rows().flatMap((r) => ('node' in r ? [r.node] : []))[0]!]!
         .instance!;
-    await deleteLayer(doc, card);
-    await act(() =>
-      hook.current.connect(contract!.link!.pageId, () =>
-        Promise.reject(new Error('Nothing is replaced.')),
-      ),
-    );
+    await take(doc, card);
     await act(() => hook.current.check());
     expect(rows()).toEqual([]);
     expect(hook.current.notCarried).toEqual([]);
@@ -204,7 +254,36 @@ const styleLayer = (doc: WorkspaceDoc, id: string, attrs: object) =>
     };
   });
 
-describe('a change of the design that nothing compares', () => {
+describe('a size inside a component that the code changed', () => {
+  it('is settled by resizing it there and connecting the page again', async () => {
+    const { doc, hook, develop, rows } = await linked([
+      ['src/app.js', THEME.replace('radius: 14', 'radius: 14, button: 200')],
+    ]);
+    const notify = vi.spyOn(notices, 'notify');
+    develop('button: 200', 'button: 180');
+    await act(() => hook.current.followCode());
+    expect(rows().map((r) => [r.verdict, r.design])).toEqual([
+      ['code-ahead', undefined],
+      ['code-ahead', undefined],
+    ]);
+    expect(notify.mock.calls.at(-1)![0]).toMatch(
+      /in the component\), then connect the page again/,
+    );
+    const { contract } = hook.current;
+    const button = Object.entries(contract!.nodes).find(([id]) =>
+      id.includes('button'),
+    )![1].master!;
+    await styleLayer(doc, button, { w: 180 });
+    await act(() =>
+      hook.current.connect(contract!.link!.pageId, async () => true),
+    );
+    await act(() => hook.current.check());
+    expect(rows()).toEqual([]);
+    expect(hook.current.notCarried).toEqual([]);
+  });
+});
+
+describe('a change of the design that is not carried to the code', () => {
   it.each<[string, (doc: WorkspaceDoc, card: string) => Promise<void>]>([
     [
       'a blend mode',
@@ -260,6 +339,26 @@ describe('the Code panel', () => {
   }
   const named = (name: string) => screen.queryByRole('button', { name });
 
+  it('says what to do with a size only the code states', async () => {
+    const project = fakeProject([
+      ['src/app.js', THEME.replace('radius: 14', 'radius: 14, button: 200')],
+    ]);
+    installDevice(project);
+    const doc = await panel();
+    setCurrentDoc(doc);
+    const hook = projectOf(doc);
+    await act(() => hook.current.check());
+    project.files.set(
+      'src/app.js',
+      project.files.get('src/app.js')!.replace('button: 200', 'button: 180'),
+    );
+    await act(() => hook.current.check());
+    expect(screen.getAllByText(/The canvas sets no such value/)).toHaveLength(
+      2,
+    );
+    expect(named('Connect the page again')).toBeTruthy();
+  });
+
   it('offers nothing that changes the code, and says what to change', async () => {
     const project = fakeProject();
     installDevice(project);
@@ -270,8 +369,9 @@ describe('the Code panel', () => {
     await setToken(doc, 'color.accent', '#e8590c');
     await act(() => hook.current.check());
     expect(
-      screen.getAllByText('Change #5b3df5 to #e8590c in src/app.js, line 1.')
-        .length,
+      screen.getAllByText(
+        'Change "#5b3df5" to "#e8590c" in src/app.js, line 1.',
+      ).length,
     ).toBeGreaterThan(1);
     expect(named('Copy changes for the code')).toBeTruthy();
     expect(named('Apply to code')).toBeNull();
@@ -283,7 +383,7 @@ describe('the Code panel', () => {
     await act(() => hook.current.check());
     expect(
       screen.getAllByText(
-        'To keep the design, change #1c7ed6 to #e8590c in src/app.js, line 1.',
+        'To keep the design, change "#1c7ed6" to "#e8590c" in src/app.js, line 1.',
       ).length,
     ).toBeGreaterThan(1);
     expect(screen.getAllByRole('button', { name: 'Keep code' })).not.toEqual(

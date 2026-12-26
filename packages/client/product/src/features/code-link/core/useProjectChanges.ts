@@ -1,5 +1,7 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { getClientHost } from '@/platform';
+import { copyTextWhenReady } from '@/shared/dom/copyTextWhenReady';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { agree } from '../application/agree';
 import {
@@ -22,6 +24,10 @@ import {
 import { followCode, type FollowedChanges } from '../application/followCode';
 import { keepCode } from '../application/keepCode';
 import { layerName } from '../application/layerName';
+import {
+  isSameProgram,
+  readProjectSources,
+} from '../application/projectSources';
 import { isVariantOf } from '../application/makeLive';
 import { readContract } from '../application/savedLink';
 import {
@@ -68,12 +74,23 @@ function notifyWritten(files: readonly string[]): void {
   );
 }
 
-async function copyBrief(brief: string, copied: string): Promise<void> {
+/** The code moved on, so the lines of a comparison may be others now. */
+class CodeChangedError extends Error {}
+
+async function copyBrief(
+  brief: Promise<string>,
+  copied: string,
+): Promise<void> {
   try {
-    await navigator.clipboard.writeText(brief);
+    await copyTextWhenReady(brief);
     notify(copied);
-  } catch {
-    notify('Could not copy the brief', { severity: 'error' });
+  } catch (error) {
+    if (error instanceof CodeChangedError)
+      notify(
+        'The code changed since this comparison, so nothing was copied. Compare again first.',
+        { severity: 'warning', durationMs: 10_000 },
+      );
+    else notify('Could not copy the brief', { severity: 'error' });
   }
 }
 
@@ -88,7 +105,7 @@ function notifyUnplaced({ gone, unstated }: FollowedChanges['unplaced']): void {
   ].filter((reason) => reason !== null);
   if (why.length)
     notify(
-      `${why.join(' ')} Nothing was written there. The list still shows what differs.`,
+      `${why.join(' ')} Nothing was written there. Change the canvas where it should show them (a size inside a component: in the component), then connect the page again.`,
       {
         severity: 'info',
         durationMs: 10_000,
@@ -196,6 +213,16 @@ export function useProjectChanges(
       );
     });
 
+  const codeNow = async (signal: AbortSignal) => {
+    const { localAi } = getClientHost();
+    const { sources } = await readProjectSources(
+      target,
+      localAi?.codeProject?.bind(localAi),
+      signal,
+    );
+    return sources;
+  };
+
   const nameOf = (node: string) => {
     const doc = getCurrentDoc();
     const { contract, variantId } = state;
@@ -237,9 +264,10 @@ export function useProjectChanges(
         return linkedState(outcome, decided);
       }),
     copyWork: async () => {
-      const doc = getCurrentDoc();
-      if (doc?.id !== target.workspaceId || !stored().changes) return;
-      const { edits, agent, conflicts } = workNow(doc, stored());
+      const file = currentOpenFile(target.workspaceId);
+      const compared = stored().changes;
+      if (!file || !compared) return;
+      const { edits, agent, conflicts } = workNow(file.doc, stored());
       const left = conflicts
         ? ` ${conflicts} conflict${conflicts === 1 ? ' is' : 's are'} not among them.`
         : '';
@@ -247,13 +275,18 @@ export function useProjectChanges(
       if (!count) notify(`The canvas has no change for the code now.${left}`);
       else
         await copyBrief(
-          codeBrief(target.name, { edits, agent }, nameOf),
+          codeNow(file.signal).then((sources) => {
+            if (!isSameProgram(compared.sources, sources))
+              throw new CodeChangedError();
+            return codeBrief(target.name, { edits, agent }, nameOf);
+          }),
           `${count} change${count === 1 ? '' : 's'} for the code copied.${left}`,
         );
     },
     copyMissing: async () => {
       const { missing } = stored();
-      if (missing) await copyBrief(missing.brief, 'Brief copied');
+      if (missing)
+        await copyBrief(Promise.resolve(missing.brief), 'Brief copied');
     },
     nameOf,
     keptOn: (on) =>

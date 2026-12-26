@@ -322,7 +322,7 @@ const GROUPS = [
   {
     verdict: 'missing',
     title: 'No longer in the app',
-    hint: 'The code no longer renders these layers. Put them back in the code, or delete them here and connect the page again.',
+    hint: 'The code no longer shows these. Put them back in the code, or take them off the canvas too, and compare again.',
   },
 ] as const;
 
@@ -351,7 +351,7 @@ function Differences({
   const linkedPage = changes.contract?.link?.pageId;
   const connectingClears =
     changes.notCarried.length > 0 ||
-    rows.some((row) => row.verdict === 'missing');
+    rows.some((row) => row.verdict === 'missing' || isUnset(row));
   return (
     <div className='flex flex-col gap-3'>
       {tokenMoves.length ? (
@@ -365,7 +365,7 @@ function Differences({
               where={t.where}
               verdict={t.verdict}
             >
-              <InTheCode row={t} how={changes.instructions.get(keyOf(t))} />
+              <WayOn row={t} how={changes.instructions.get(keyOf(t))} />
               <Settle target={target} on={t} />
             </Row>
           ))}
@@ -389,7 +389,7 @@ function Differences({
                 where={where(r)}
                 verdict={r.verdict}
               >
-                <InTheCode row={r} how={changes.instructions.get(keyOf(r))} />
+                <WayOn row={r} how={changes.instructions.get(keyOf(r))} />
                 <Settle target={target} on={r} />
               </Row>
             ))}
@@ -484,7 +484,7 @@ function Differences({
 /** Layers of a list that are shown before the rest is folded away. */
 const LAYERS_SHOWN = 10;
 
-/** What the design changed that nothing compares, one row for each layer. */
+/** What the design changed that is a person's to bring into the code, one row for each layer. */
 function NotCarriedChanges({ changes }: { changes: readonly NotCarried[] }) {
   const layers = new Map<string, { name: string; what: string[] }>();
   for (const { node, token, name, what } of changes) {
@@ -501,7 +501,7 @@ function NotCarriedChanges({ changes }: { changes: readonly NotCarried[] }) {
   return (
     <Group
       title={`Changed in the design, not carried to the code (${changes.length})`}
-      hint='Crystal does not compare these with the code. Change the code yourself where it should show them. Connecting the page again clears the list.'
+      hint='Change the code yourself where it should show them. A change leaves the list once the page shows it; for the ones a page cannot show, connect the page again.'
     >
       {rows.slice(0, LAYERS_SHOWN)}
       {rows.length > LAYERS_SHOWN ? (
@@ -518,7 +518,7 @@ function NotCarriedChanges({ changes }: { changes: readonly NotCarried[] }) {
   );
 }
 
-/** That the linked layers were the same, as long as the file is the one that was compared. */
+/** That the linked values were the same, as long as the file is the one that was compared. */
 function NothingDiffers({
   changes: { report, revision },
 }: {
@@ -529,19 +529,28 @@ function NothingDiffers({
     <p className='text-label text-foreground-muted'>
       {changed
         ? 'This file changed after the last comparison. Compare with the running project to see whether something differs now.'
-        : `At the last comparison, the linked layers had the same text, colors, corner radius, sizes and spacing in the design and the code. ${report.items.length} properties checked.`}
+        : `At the last comparison, the linked values (${report.items.length}) were the same in the design and the code. What was added only in the code is not looked for.`}
     </p>
   );
 }
 
-/** What makes the code show the design's value of a row. */
-function InTheCode({
-  row,
-  how,
-}: {
-  row: Conflict;
-  how: Instruction | undefined;
-}) {
+/** Whether the code changed a value the canvas does not set, as a size inside a component. */
+const isUnset = (row: Conflict): boolean =>
+  row.verdict === 'code-ahead' &&
+  'node' in row &&
+  !row.laidOut &&
+  row.design === undefined;
+
+/** What a person changes, in the code or on the canvas, so that both show a row the same. */
+function WayOn({ row, how }: { row: Conflict; how: Instruction | undefined }) {
+  if (isUnset(row))
+    return (
+      <span className='text-label text-foreground-secondary'>
+        The canvas sets no such value here. Where Follow code leaves it, change
+        it on the canvas (a size inside a component: in the component), then
+        connect the page again.
+      </span>
+    );
   const conflict = row.verdict === 'conflict';
   if (!how || !(conflict || row.verdict === 'design-ahead')) return null;
   // a change no constant makes is listed below with its reason, unless a

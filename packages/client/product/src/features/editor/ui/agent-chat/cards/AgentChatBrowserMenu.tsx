@@ -4,6 +4,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { ChevronDown, Copy, Globe } from '@repo/ui-kit/icons';
 import type { ExternalBrowserHost } from '@/platform';
 import { CrystalMark } from '@/shared/components/CrystalMark';
+import { copyTextWhenReady } from '@/shared/dom/copyTextWhenReady';
 
 type MenuProps = Readonly<{
   url: string;
@@ -33,22 +34,10 @@ function BrowserMenu({
   onOpenInCrystal,
   children,
 }: MenuProps & Readonly<{ children?: ReactNode }>) {
-  const copyLink = async () => {
-    const clipboard = navigator.clipboard;
-    if (!resolveUrl) return clipboard.writeText(url);
-    if (typeof ClipboardItem === 'undefined' || !clipboard.write)
-      return clipboard.writeText(await resolveUrl());
-
-    // WebKit needs the clipboard write during the click, even if its data arrives later.
-    const link = resolveUrl();
-    const text = link.then(
-      (value) => new Blob([value], { type: 'text/plain' }),
-    );
-    await Promise.all([
-      link,
-      clipboard.write([new ClipboardItem({ 'text/plain': text })]),
-    ]);
-  };
+  const copyLink = async () =>
+    resolveUrl
+      ? copyTextWhenReady(resolveUrl())
+      : navigator.clipboard.writeText(url);
   return (
     <ContextMenu>
       <ContextMenu.ButtonTrigger

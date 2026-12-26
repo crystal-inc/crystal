@@ -80,7 +80,7 @@ async function panel(
 }
 
 const NOTHING_DIFFERED =
-  'At the last comparison, the linked layers had the same text, colors, corner radius, sizes and spacing in the design and the code. 1 properties checked.';
+  'At the last comparison, the linked values (1) were the same in the design and the code. What was added only in the code is not looked for.';
 const agrees = () => screen.queryByText(NOTHING_DIFFERED);
 
 describe('how the canvas and the code compare', () => {

@@ -1080,9 +1080,9 @@ compare a design with a running project.
   whoever writes the code; once the project shows the page, the page — its own
   layer ids and token names — is bound to the literals that decide it. Connecting
   asks before the page replaces a design the project already keeps. **Connect the
-  page again** does the same for a linked page: it is the way on for a layer the
-  code no longer renders, once that layer is back in the code or deleted on the
-  canvas, and it clears the changes that are not carried.
+  page again** does the same for a linked page. It is the way on for a change of
+  the design that a page cannot show, and it clears the changes that are not
+  carried.
 - **The Code view** (the file's Code panel, right of the canvas): compares the live canvas with a fresh copy
   of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
   each row with its deciding line. Where the design is ahead, the row says which
@@ -1091,22 +1091,28 @@ compare a design with a running project.
   not show (`alsoUsedBy`). A change no constant expresses is listed with the
   reason. **Copy changes for the code** copies both as one brief, for a person or
   a coding agent; the list comes from the comparison on screen, the brief from
-  the canvas as it is then, and conflicts are not in it.
+  the canvas as it is then, and conflicts are not in it. Each change names its
+  layers and property. Nothing is copied once the code changed since the
+  comparison, because the lines may be others now.
   **Follow code** updates the canvas as one undo step (`Follow code changes`). It
   compares again first, so an edit made after the list was read is never
   overwritten. It writes nothing for a layer the canvas no longer shows
   (its card was deleted, detached or swapped) or a value it does not set (the size
   of a layer inside a component); it says how many changes that were, and they stay
-  listed. What both sides changed to the same value is recorded as agreed by the
+  listed, with what settles them: change the canvas (such a size in the component)
+  and connect the page again. What both sides changed to the same value is recorded as agreed by the
   comparison itself (`application/agree`), so the next change of either is not
   read as a conflict.
-- **Not carried**: a change of the design that nothing compares (`notCarried`: a
-  hidden, deleted or added layer, a border, a shadow, a layer styled inside one
-  instance) has a list of its own, by layer, with nothing to settle. With that
-  list, the differences and the work on the code all empty the view says that at the last comparison the linked layers
-  had the same text, colors, corner radius, sizes and spacing, and never more than
-  that. A layer added only in the code is not reported, and connecting again does
-  not add it to the page.
+- **Not carried**: a change of the design that is a person's to bring into the code
+  (`notCarried`: a hidden, deleted or added layer, a border, a shadow, a layer
+  styled inside one instance) has a list of its own, by layer, with nothing to
+  settle. One leaves the list once the page shows it too; what a page cannot show
+  (`unseen`: an alignment, an order, a value of one instance, an added layer) stays
+  until the page is connected again. With that list, the differences and the work
+  on the code all empty the view says that at the last comparison the linked values
+  were the same, and never more than that: what was added only in the code (a
+  layer, or a fill, border, radius or opacity of a layer that had none) is not
+  looked for, and connecting again does not add it to the page.
   Once the file changes (`ProjectChanges.revision`) the view says that the
   comparison is out of date.
 - **Conflicts** are settled per row, on a layer or on a token (which settles it

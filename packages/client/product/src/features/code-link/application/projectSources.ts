@@ -2,6 +2,7 @@ import type {
   CodeProjectLocalInput,
   CodeProjectLocalResult,
 } from '@repo/api-contracts';
+import { isOfLink } from './savedLink';
 
 export interface ProjectRef {
   readonly workspaceId: string;
@@ -21,6 +22,19 @@ export type ProjectExecute = (
   operationId: string,
   signal?: AbortSignal,
 ) => Promise<CodeProjectLocalResult>;
+
+/** Whether the program is the same in both; the link's own files are no part of it. */
+export function isSameProgram(
+  before: ReadonlyMap<string, string>,
+  now: ReadonlyMap<string, string>,
+): boolean {
+  const files = (all: ReadonlyMap<string, string>) =>
+    [...all.keys()].filter((path) => !isOfLink(path));
+  return (
+    files(before).length === files(now).length &&
+    files(before).every((path) => before.get(path) === now.get(path))
+  );
+}
 
 export async function readProjectSources(
   ref: ProjectRef,
