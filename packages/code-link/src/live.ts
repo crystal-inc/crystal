@@ -5,7 +5,7 @@
 // document that reads that table from the page address (`#crystal-live=…`),
 // so the visible browser tab can be steered without any script injection:
 // a changed style value applies at once, a changed value in code reloads the
-// page with it. Saving is unchanged — Apply to code writes the constants.
+// page with it. The project's own files stay as they are.
 
 import type { Contract } from './contract';
 import type { DesignState } from './design';
