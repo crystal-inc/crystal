@@ -148,7 +148,7 @@ describe('SignInScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Sign up' }));
     expect(currentRoute()).toEqual({ screen: 'sign-up' });
 
-    await user.click(screen.getByRole('button', { name: 'Reset it' }));
+    await user.click(screen.getByRole('button', { name: 'Forgot password?' }));
     expect(currentRoute()).toEqual({ screen: 'forgot-password' });
   });
 

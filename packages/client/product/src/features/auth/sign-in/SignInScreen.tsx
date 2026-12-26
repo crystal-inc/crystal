@@ -4,6 +4,7 @@ import { useAuthProviders } from '../queries/useAuthProviders';
 import {
   AuthAltLink,
   AuthDivider,
+  AuthQuietLink,
   AuthScreenFrame,
   AuthStatus,
 } from '../components/AuthScreenFrame';
@@ -25,16 +26,7 @@ export function SignInScreen({
   const providers = useAuthProviders();
 
   return (
-    <AuthScreenFrame
-      title='Log in to Crystal'
-      footerLink={
-        <AuthAltLink
-          text='Forgot your password?'
-          action='Reset it'
-          onClick={() => navigate({ screen: 'forgot-password' })}
-        />
-      }
-    >
+    <AuthScreenFrame title='Log in to Crystal'>
       <div className='flex w-full flex-col gap-3'>
         {notice === 'password-changed' ? (
           <AuthStatus>Your password was changed. Log in with it.</AuthStatus>
@@ -53,11 +45,16 @@ export function SignInScreen({
           onResendVerification={resendVerification}
         />
       </div>
-      <AuthAltLink
-        text="Don't have an account?"
-        action='Sign up'
-        onClick={() => navigate({ screen: 'sign-up' })}
-      />
+      <div className='flex flex-col items-center gap-3'>
+        <AuthAltLink
+          text="Don't have an account?"
+          action='Sign up'
+          onClick={() => navigate({ screen: 'sign-up' })}
+        />
+        <AuthQuietLink onClick={() => navigate({ screen: 'forgot-password' })}>
+          Forgot password?
+        </AuthQuietLink>
+      </div>
     </AuthScreenFrame>
   );
 }

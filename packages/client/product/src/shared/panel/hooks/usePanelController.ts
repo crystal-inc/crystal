@@ -20,7 +20,6 @@ export interface PanelControllerOptions {
   minSize?: number;
   maxSize?: number;
   offset?: number;
-  topOffset?: number;
   persistence?: PanelPersistence;
 }
 
@@ -92,7 +91,6 @@ export function usePanelController({
   minSize = DEFAULT_MIN_SIZE,
   maxSize = DEFAULT_MAX_SIZE,
   offset = DEFAULT_OFFSET,
-  topOffset = offset,
   persistence,
 }: PanelControllerOptions): PanelControllerValue {
   const storage = persistence?.storage;
@@ -117,7 +115,7 @@ export function usePanelController({
 
   return useMemo<PanelControllerValue>(
     () => ({
-      state: { ...state, side, offset, topOffset },
+      state: { ...state, side, offset },
       actions: {
         toggle: () => {
           const collapsed = !collapsedRef.current;
@@ -153,7 +151,6 @@ export function usePanelController({
       state,
       side,
       offset,
-      topOffset,
       minSize,
       maxSize,
       storage,

@@ -47,7 +47,7 @@ export function ProjectsSidebar({
             <SidebarSearch query={query} onQueryChange={setQuery} />
           </>
         }
-        account={<AccountMenu appearance='sidebar' compact={!sidebar.open} />}
+        foot={<AccountMenu appearance='sidebar' compact={!sidebar.open} />}
       >
         {named ? (
           <SidebarHeading

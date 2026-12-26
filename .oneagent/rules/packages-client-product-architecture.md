@@ -779,10 +779,7 @@ opens and closes, and space rather than lines between their rows. A closed card
 is as wide as its name. **Layers** stands at the left. At the right
 (`CanvasColumn`):
 
-- **Agents** (`CanvasCards`, `WorkingAgents`), while any works: the chats at work
-  with the subagents of their current turn. A chat opens in its column, a
-  subagent frames the frame it works in.
-- **Canvas**, while nothing is selected: the header, the canvas color and, while
+- **Canvas** (`CanvasCard`), while nothing is selected: the header, the canvas color and, while
   the header is hidden, the live mode and the zoom.
 - The inspector (`InspectorColumn`), while something is: one card, as tall as the
   reader gave it. What runs past its end fades over an arrow that opens it whole.
@@ -804,9 +801,11 @@ closes them.
 Home, the file lists and Settings use the editor's shell, sidebar and container
 (`features/workspace-dashboard/shell`), so nothing moves between Home and a file.
 The sidebar's head is the account, then Search, New file, Home, Recents, Drafts and
-the projects; it does not fold. The titlebar holds the page's actions (`WindowBar`),
+the projects, with Settings at its foot; it does not fold. The titlebar holds the page's actions (`WindowBar`),
 ending on **New file**, and a file list or a project names itself there as a tab.
-Settings opens from the account's menu.
+Settings opens from the account's menu too. A file's card has the prompt's shape
+(`shared/app-shell/workSurfaceCard`): its preview is the white card, and the tray's
+strip carries its name and when it was last open.
 
 ### Page previews of a local file
 

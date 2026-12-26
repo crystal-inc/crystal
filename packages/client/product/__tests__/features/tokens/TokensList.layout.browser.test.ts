@@ -1,10 +1,13 @@
 import '@/styles/index.css';
 import '../../_setup/clientHost';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { TokensView } from '@/features/tokens/panel';
+import { PANEL_SEGMENTS_CLASS } from '@/features/tokens/panel/panelSegments';
+import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
+import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { applyUtilities } from '../../_setup/applyBrowserUtilities';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet } from '../../_tokenTestUtils';
@@ -115,4 +118,43 @@ it('lays out the token list and shows the resolved value on each row', async () 
   );
   await page.getByRole('button', { name: 'Add token', exact: true }).click();
   await screen.findByRole('dialog', { name: 'New Token' });
+});
+
+it('draws the theme switch with the fill and the edge of the search above it', async () => {
+  render(
+    createElement(
+      'div',
+      null,
+      createElement(EditorListSearch, {
+        label: 'Search tokens',
+        query: '',
+        onQueryChange: () => {},
+      }),
+      createElement(SegmentedControl<'light' | 'dark'>, {
+        ariaLabel: 'Themes',
+        className: PANEL_SEGMENTS_CLASS,
+        value: 'light',
+        onChange: () => {},
+        options: [
+          { value: 'light', content: 'Light' },
+          { value: 'dark', content: 'Dark' },
+        ],
+      }),
+    ),
+  );
+  await applyUtilities();
+  const field = getComputedStyle(
+    screen.getByRole('searchbox', { name: 'Search tokens' }).closest('label')!,
+  );
+  const themes = getComputedStyle(
+    screen.getByRole('group', { name: 'Themes' }),
+  );
+  expect(themes.backgroundColor).toBe(field.backgroundColor);
+  // A `shadow-*` utility writes its empty layers before the edge.
+  expect(themes.boxShadow.endsWith(field.boxShadow)).toBe(true);
+  expect(
+    getComputedStyle(screen.getByRole('button', { name: 'Dark' })).color,
+  ).not.toBe(
+    getComputedStyle(screen.getByRole('button', { name: 'Light' })).color,
+  );
 });

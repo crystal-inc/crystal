@@ -19,7 +19,6 @@ function TestRightOverlay({ children }: { children: ReactNode }) {
     side: 'right',
     defaultSize: 264,
     offset: 12,
-    topOffset: 84,
   });
   return (
     <Panel.Provider {...panel}>
@@ -70,7 +69,7 @@ describe('AppShell geometry', () => {
     expect(within(main).getByText('Workspace')).toBeTruthy();
     expect(main.contains(overlay)).toBe(false);
     expect(overlay.style.width).toBe('264px');
-    expect(overlay.style.top).toBe('84px');
+    expect(overlay.style.top).toBe('12px');
     expect(overlay.classList.contains('overflow-visible')).toBe(true);
   });
 

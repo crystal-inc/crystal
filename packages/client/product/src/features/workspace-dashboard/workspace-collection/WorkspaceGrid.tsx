@@ -11,7 +11,7 @@ export function WorkspaceGrid({
   const layoutClass =
     mode === 'list'
       ? 'flex flex-col gap-0.5'
-      : 'grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-5 gap-y-7';
+      : 'grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-5';
   return (
     <CollectionLayoutContext value={mode}>
       <ul className={`list-none p-0 ${layoutClass} ${className}`} {...props} />

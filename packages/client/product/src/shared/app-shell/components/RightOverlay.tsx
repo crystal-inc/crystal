@@ -9,7 +9,7 @@ export function AppShellRightOverlay({
   ...props
 }: ComponentPropsWithoutRef<'aside'>) {
   const {
-    state: { size: width, offset, topOffset },
+    state: { size: width, offset },
   } = usePanelContext();
   return (
     <aside
@@ -17,7 +17,7 @@ export function AppShellRightOverlay({
       className={cn('absolute z-40 min-h-0 overflow-visible', className)}
       style={{
         ...style,
-        top: topOffset,
+        top: offset,
         right: offset,
         bottom: offset,
         width,

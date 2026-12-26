@@ -68,5 +68,3 @@ export const WORK_SURFACE_BARE_PANE_INSETS = {
 } as const;
 
 export const CONTROL_HEIGHT = 30;
-
-export const RIGHT_PANEL_TOP = APP_SHELL_BAR_HEIGHT * 2;
