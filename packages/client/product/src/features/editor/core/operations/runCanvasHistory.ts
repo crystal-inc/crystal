@@ -8,9 +8,15 @@ import { awaitWorkspaceActionsIdle } from '../workspace/workspaceActions';
  */
 export const HISTORY_PREVIEW_MIN_MOVED = 1000;
 
+/** What history needs of the canvas it runs on. */
+export type CanvasHistoryEngine = Pick<
+  CanvasEngineResetPort,
+  'beginReset' | 'endReset' | 'cancelPendingImagePastes' | 'pendingMovePreview'
+>;
+
 export interface CanvasHistoryRequest {
   readonly document: WorkspaceDoc;
-  readonly engine: CanvasEngineResetPort | null;
+  readonly engine: CanvasHistoryEngine | null;
   readonly action: 'undo' | 'redo';
   readonly signal?: AbortSignal;
   /** Wraps the history write itself, once the canvas has settled. */
@@ -55,7 +61,7 @@ export async function runCanvasHistory({
 /** Without a preview the outcome simply appears once it is written. */
 async function previewNextMove(
   document: WorkspaceDoc,
-  engine: CanvasEngineResetPort | null,
+  engine: CanvasHistoryEngine | null,
   action: 'undo' | 'redo',
 ): Promise<(() => void) | null> {
   if (!engine?.pendingMovePreview) return null;

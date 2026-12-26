@@ -18,14 +18,17 @@ describe('listScriptIds', () => {
         'idle',
         'live-programs',
         'marquee',
+        'open-file',
         'pan',
         'resize',
         'rotate',
+        'undo-all',
+        'undo-with-tokens',
         'variant-edit',
         'zoom',
       ]),
     );
-    expect(ids).toHaveLength(16);
+    expect(ids).toHaveLength(19);
   });
 });
 

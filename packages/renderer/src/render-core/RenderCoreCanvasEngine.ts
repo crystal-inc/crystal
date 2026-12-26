@@ -40,6 +40,7 @@ import type { RenderCoreHost } from './RenderCoreHost';
 import {
   IN_PROCESS_FRAME_METRICS,
   ZERO_TS_ENGINE_COUNTERS,
+  type EngineWorkTotals,
   type TsEngineCounters,
   type TsEngineTiming,
   type FrameMetricsSink,
@@ -92,6 +93,7 @@ export type {
   StageTiming,
   TsEngineTiming,
   TsEngineCounters,
+  EngineWorkTotals,
   FrameMetricsCapabilities,
   FrameMetricsSample,
   FrameMetricsSink,
@@ -397,6 +399,7 @@ export class RenderCoreCanvasEngine {
   /** Exact identity retained while one in-process pixel frame is timesliced. */
   private pixelFrameIdentity: InputVisualIdentity | null = null;
   private pixelFrameInProgress = false;
+  private readonly geometryWork = { geometryPatches: 0, geometryPasses: 0 };
   /** A full frame cannot donate the same still-pending identity to a later frame. */
   private lastCompletedPixelInputSeq: number | null = null;
   /**
@@ -929,6 +932,18 @@ export class RenderCoreCanvasEngine {
     return this.latencyProbe.claimLatestPendingIdentity();
   }
 
+  /**
+   * What the systems have done since this engine started, whether or not a
+   * metrics sink is listening. A caller reads the difference around the work
+   * it measures.
+   */
+  readWorkTotals(): EngineWorkTotals {
+    return {
+      ...this.geometryWork,
+      instanceTreeWalks: this.context?.instanceTrees?.misses ?? 0,
+    };
+  }
+
   /** The registered geometry system, when the composition root registered one. */
   private geometrySystem(): SceneGeometrySystem | null {
     const plugin = this.plugins.get(SCENE_GEOMETRY_SYSTEM_NAME);
@@ -957,6 +972,8 @@ export class RenderCoreCanvasEngine {
       };
     }
     const stats = geometry.takeFrameStats();
+    this.geometryWork.geometryPatches += stats.patches;
+    this.geometryWork.geometryPasses += stats.passes;
     return {
       counters: {
         geometryPatches: stats.patches,

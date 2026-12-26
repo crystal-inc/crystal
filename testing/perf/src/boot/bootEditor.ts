@@ -1,6 +1,6 @@
 import { WorkspaceDoc } from '@repo/workspace';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { LandingPort } from '@repo/renderer';
+import type { EngineWorkTotals, LandingPort } from '@repo/renderer';
 import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import type { SceneTarget } from '@repo/engine/scene';
 import {
@@ -10,11 +10,13 @@ import {
   publishCurrentDoc,
   createEditorSpace,
   registerMainCanvasSession,
+  runCanvasHistory,
 } from '@repo/product/editor-engine';
 import { installJsdomStubs } from '../env/jsdomSetup';
 import { createFrameQueue } from '../env/frameQueue';
 import { resetModuleGlobals } from '../env/resetGlobals';
 import { createRecordingHost, type HostCounts } from '../host/recordingHost';
+import { countBindingChecks } from './countBindingChecks';
 
 export interface BootedEditor {
   /** The document every gesture commits into. */
@@ -38,6 +40,12 @@ export interface BootedEditor {
    *  through: that hook is a React mount `bootEditor` never renders, so this is the seam a
    *  headless caller uses instead. */
   setTool(tool: string, subTool?: string): void;
+  /** Undo or redo through the operation the editor's shortcut runs. */
+  history(action: 'undo' | 'redo'): Promise<void>;
+  /** What the engine's systems did since the boot; never reset, so read differences. */
+  engineWork(): EngineWorkTotals;
+  /** Token bindings checked since the boot; never reset, so read differences. */
+  bindingChecks(): number;
   /** Zero every counter in place, so a later flush measures only what follows. */
   resetCounters(): void;
   /** The engine's landing port: a writer opens a scope so a large write shows at once. */
@@ -116,6 +124,7 @@ export async function bootEditor(opts: {
   }
   const detachScene = attachSceneGraph(page.sceneGraph);
 
+  const bindingChecks = countBindingChecks(doc);
   const recording = createRecordingHost();
   const { counts, reset } = recording;
   const host = opts.decorateHost?.(recording.host) ?? recording.host;
@@ -160,6 +169,9 @@ export async function bootEditor(opts: {
       state.setActiveTool(tool);
       if (subTool !== undefined) state.setActiveSubTool(tool, subTool);
     },
+    history: (action) => runCanvasHistory({ document: doc, engine, action }),
+    engineWork: () => engine.readWorkTotals(),
+    bindingChecks,
     resetCounters: reset,
     landings: engine.landings,
     async destroy(): Promise<void> {
