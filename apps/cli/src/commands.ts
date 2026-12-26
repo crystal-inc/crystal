@@ -1,6 +1,6 @@
 // The five commands, over any `LinkHost` (the command line passes the Node
-// one; tests pass their own). Each reads and writes only the project folder
-// and its `.crystal/` state.
+// one; tests pass their own). Each reads the project folder and writes only its
+// `.crystal/` state; `applyProject`, which is experimental, writes the sources too.
 
 import { parse, print } from '@repo/crystal-format';
 import {
@@ -132,18 +132,40 @@ async function compare(dir: string, host: LinkHost): Promise<Compared> {
   };
 }
 
+/** What to change in the code where the design is ahead, and what is left after it. */
+function codeWork({ contract, report, sources }: Compared): string[] {
+  const plan = planDesignToCode(contract, report, sources);
+  const lines: string[] = [];
+  if (plan.edits.length || plan.agent.length)
+    lines.push(
+      'TO SHOW THE DESIGN, change in the code:',
+      formatPlan({ ...plan, conflicts: [] }),
+      ...alsoUsed(plan),
+    );
+  if ([...report.items, ...report.tokens].some((x) => x.verdict === 'conflict'))
+    lines.push(
+      'Settle each conflict: change the design or the code so that both show the same.',
+    );
+  if ([...report.items, ...report.tokens].some((x) => x.verdict === 'agreed'))
+    lines.push(
+      'The design and the code changed the same way: `crystal follow` records that they agree.',
+    );
+  return lines;
+}
+
 /**
  * The three-way check: who is ahead, attribute by attribute, with the deciding
- * line. What nothing compares is listed and never fails the check by itself: no
+ * line and, where the design is ahead, what to change there. What nothing compares is listed and never fails the check by itself: no
  * line of code settles it, so CI would not pass again.
  */
 export async function checkProject(
   dir: string,
   host: LinkHost,
 ): Promise<Output> {
-  const { report } = await compare(dir, host);
+  const compared = await compare(dir, host);
+  const { report } = compared;
   const apart = report.violations.length > 0 || report.tokens.some(differs);
-  const lines = [formatReport(report)];
+  const lines = [formatReport(report), ...codeWork(compared)];
   if (!apart && !report.notCarried.length)
     lines.push(
       'The linked layers have the same text, colors, corner radius, sizes and spacing in the design and the code.',
@@ -177,7 +199,8 @@ const alsoUsed = ({ edits }: SyncPlan): string[] =>
   );
 
 /**
- * Design → code: every design change a constant decides lands in that constant,
+ * Design → code, behind `--experimental`: the only command that writes the
+ * sources of a project. Every design change a constant decides lands in that constant,
  * once a private copy showed that it does what the design says and nothing else.
  */
 export async function applyProject(

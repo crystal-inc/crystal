@@ -1,8 +1,8 @@
 // crystal — the design ⇄ code contract of any project, from the command line.
 //
 //   crystal init   [dir] [--run "<command>"]   map the program, write .crystal/
-//   crystal check  [dir]                       who is ahead; exits 1 when the design and the code differ
-//   crystal apply  [dir]                       design → code, where a constant decides
+//   crystal check  [dir]                       who is ahead, and what to change in the code where the
+//                                              design is; exits 1 when the two differ
 //   crystal follow [dir]                       code → design
 //   crystal connect [dir] [--stack "<stack>"]   design first: brief for the code (exit 1) until
 //                                              it shows the design, then bind the design
@@ -10,6 +10,10 @@
 // `--run` is the command that serves the program, with `{port}` for the port
 // it should listen on (`vite --port {port} --strictPort`); it is kept in
 // .crystal/crystal.json for the next commands and for CI.
+//
+// No command changes the source code of a project. `crystal apply` (design →
+// code) is unfinished: it runs only with `--experimental`, and the usage does
+// not name it.
 
 import { resolve } from 'node:path';
 import { createNodeHost } from './nodeHost';
@@ -29,8 +33,9 @@ import {
   type ProjectConfig,
 } from './project';
 
-const USAGE = `usage: crystal <init|check|apply|follow|connect> [dir] [--run "<command with {port}>"] [--stack "<stack>"]`;
+const USAGE = `usage: crystal <init|check|follow|connect> [dir] [--run "<command with {port}>"] [--stack "<stack>"]`;
 const COMMANDS = ['init', 'check', 'apply', 'follow', 'connect'];
+const EXPERIMENTAL = '--experimental';
 
 /** Ctrl-C and its kin, with the exit code a shell expects of each. */
 const INTERRUPTS = [
@@ -65,7 +70,7 @@ function option(
 }
 
 async function main(argv: readonly string[]): Promise<number> {
-  const [command, ...args] = argv;
+  const [command, ...args] = argv.filter((arg) => arg !== EXPERIMENTAL);
   const runOption = option(args, '--run');
   const stackOption = option(runOption.rest, '--stack');
   const run = runOption.value;
@@ -77,6 +82,13 @@ async function main(argv: readonly string[]): Promise<number> {
     (stackOption.present && !stackOption.value)
   ) {
     process.stderr.write(USAGE + '\n');
+    return 2;
+  }
+
+  if (command === 'apply' && !argv.includes(EXPERIMENTAL)) {
+    process.stderr.write(
+      'crystal does not change the code of a project. `crystal check` lists what to change in it, and where.\n',
+    );
     return 2;
   }
 

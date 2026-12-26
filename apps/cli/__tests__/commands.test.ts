@@ -206,6 +206,52 @@ describe('a change of the design that nothing compares', () => {
   });
 });
 
+describe('check', () => {
+  it('says what to change in the code where the design is ahead, and changes nothing', async () => {
+    const { dir, code, design, replaceIn } = await linkedProject();
+    await replaceIn(design, '#5b3df5', '#e8590c');
+    const before = await readFile(code, 'utf8');
+    const { exitCode, lines } = await checkProject(dir, pricingHost(dir));
+    expect(exitCode).toBe(1);
+    expect(lines.join('\n')).toMatch(
+      /TO SHOW THE DESIGN.*\n +edit src\/app\.js:\d+ {2}#5b3df5 → #e8590c/,
+    );
+    expect(await readFile(code, 'utf8')).toBe(before);
+  });
+
+  it('asks for no change of the code where the code is ahead', async () => {
+    const { dir, code, replaceIn } = await linkedProject();
+    await replaceIn(code, '#5b3df5', '#e8590c');
+    const { exitCode, lines } = await checkProject(dir, pricingHost(dir));
+    expect(exitCode).toBe(1);
+    expect(lines.join('\n')).not.toContain('TO SHOW THE DESIGN');
+  });
+
+  it('asks a person to settle a conflict', async () => {
+    const { dir, code, design, replaceIn } = await linkedProject();
+    await replaceIn(design, '#5b3df5', '#e8590c');
+    await replaceIn(code, '#5b3df5', '#1c7ed6');
+    const { exitCode, lines } = await checkProject(dir, pricingHost(dir));
+    expect(exitCode).toBe(1);
+    expect(lines.join('\n')).toContain('Settle each conflict');
+    expect(lines.join('\n')).not.toContain('TO SHOW THE DESIGN');
+  });
+
+  it('passes once the code shows the design, and follow records it', async () => {
+    const { dir, code, design, replaceIn } = await linkedProject();
+    await replaceIn(design, '#5b3df5', '#e8590c');
+    await replaceIn(code, '#5b3df5', '#e8590c');
+    const same = await checkProject(dir, pricingHost(dir));
+    expect(same.exitCode).toBe(0);
+    expect(same.lines.join('\n')).toContain('`crystal follow` records');
+    await followProject(dir, pricingHost(dir));
+    await replaceIn(design, '#e8590c', '#2f9e44');
+    const next = await checkProject(dir, pricingHost(dir));
+    expect(next.lines.join('\n')).toMatch(/edit .*#e8590c → #2f9e44/);
+    expect(next.lines.join('\n')).not.toContain('CONFLICT');
+  });
+});
+
 it('names where else a written constant is used', async () => {
   const { dir, design, replaceIn } = await linkedProject();
   await replaceIn(design, '#5b3df5', '#e8590c');

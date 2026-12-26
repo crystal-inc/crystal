@@ -12,12 +12,12 @@ paths:
 The design ⇄ code contract of any project, as one command. It runs the
 project with its own command, finds which literal in the code decides which
 visible property (`@repo/code-link`), and keeps the design in `.crystal/`
-next to the code agreed with it in both directions.
+next to the code agreed with it. It never changes the project's source code: where
+the design is ahead it says what to change, for you or your coding agent.
 
 ```bash
 crystal init   [dir] --run "<command with {port}>"   # map the program, write .crystal/
-crystal check  [dir]                                 # who is ahead; exits 1 when they differ
-crystal apply  [dir]                                 # design → code, where a constant decides
+crystal check  [dir]                                 # who is ahead, and what to change; exits 1 when they differ
 crystal follow [dir]                                 # code → design
 crystal connect [dir] [--stack "<stack>"]            # design first (below)
 ```
@@ -46,25 +46,25 @@ What lives in `.crystal/`:
 
 `check` exits `0` when the linked layers have the same text, colors, corner
 radius, sizes and spacing in the design and the code, `1` with a report when
-either side moved (each difference names the deciding line), `2` on a usage or run
-error. A layer added only in the code is found when the project is linked again.
-`apply` exits `1` when part of the design change is not one constant and needs an
-agent (it lists those changes).
+either side moved, `2` on a usage or run error. Each difference names the deciding
+line. For each change of the design it says which constant to change, to what, in
+which file and line, and where else that constant is used that the page does not
+show; for a value no single constant expresses it says why. Change the code, or
+pipe the output into a coding agent, and run `check` again. Once both show the
+same, `follow` records it as agreed, so the next change of one side is not read
+as a conflict.
+
+A layer added only in the code is not reported, and neither `connect` nor `follow`
+adds it to the design.
 
 A change of the design that nothing compares (a hidden, deleted or added layer, a
-border, a shadow, a layer styled inside one instance) is listed by both as not
-carried to the code. It never changes the exit code: no line of code settles it,
+border, a shadow, a layer styled inside one instance) is listed as not carried
+to the code. It never changes the exit code: no line of code settles it,
 so CI would not pass again.
 
 A contract this version cannot read (made by another version, or damaged) is
 refused before the project runs (exit `2`); `connect` makes a new one from the
 design.
-
-`apply` tries every change on a private copy before it writes it. A change that
-does something else as well is not written and is listed for an agent with what
-the copy showed; when the copy could not be looked at, nothing is written. A
-written constant that style rules use where the page does not show it is listed
-with those places.
 
 `follow` writes nothing for a layer the design no longer shows (its card was
 deleted, detached or swapped) or a value it does not set (the size of a layer
@@ -72,8 +72,8 @@ inside a component). It says how many changes of the code that were, and `check`
 keeps listing them.
 
 A command only replaces the text it worked from. When a source or the design is
-saved while the project is being compared, `apply` and `follow` write nothing
-and name the file (exit `2`). `init` never replaces a design that is already
+saved while the project is being compared, `follow` writes nothing and names
+the file (exit `2`). `init` never replaces a design that is already
 there: `connect` starts from it. Sources and the design must be UTF-8: a file
 in another encoding is named and refused (exit `2`), never converted.
 
@@ -81,8 +81,13 @@ in another encoding is named and refused (exit `2`), never converted.
 
 - `src/project.ts` — the project folder: sources by `@repo/code-link/projectFiles` (the rule the app's helper uses too), config and state files.
 - `src/nodeHost.ts` — the Node `LinkHost`: private copies in a temporary folder (dependencies symlinked, never copied), the project's own run command on a free port, Chromium capture. The project folder is never changed by a run. Closing the host, also on Ctrl-C, ends the run command with everything it started and removes the copy.
-- `src/commands.ts` — the five commands over any `LinkHost`.
+- `src/commands.ts` — the commands over any `LinkHost`.
 - `src/main.ts` — arguments and exit codes.
+
+`crystal apply` (design → code) is unfinished and off: it runs only with
+`--experimental` and is not in the usage. It alone writes the sources of a project,
+each change only after a private copy showed that it does what the design says
+and nothing else.
 
 Every comparison runs the program on the live channel at the contract's
 `channelTier`, the same copy the app compares and follows live.
