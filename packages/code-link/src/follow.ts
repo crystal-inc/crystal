@@ -1,14 +1,15 @@
 // Code → design: what the code changed, carried into the design document.
 //
 // A token the code changed changes in the design, so every layer bound to it
-// follows at once. A property of a layer inside a component changes on the
-// component (where the design states it), except a text the component takes
-// as a property, which changes on that instance. Nothing the designer moved
-// is touched: only `code-ahead` verdicts are carried.
+// follows at once. What an instance shows belongs to its component, except the
+// size of the instance and a text the component takes as a property. One layer
+// of the design then speaks for all that show it, so it changes only when they
+// all did, and the same way; a change of one card stays listed. Nothing the
+// designer moved is touched: only `code-ahead` verdicts are carried.
 
 import type { CrystalDocument, CrystalNode } from '@repo/crystal-format';
 import type { Contract } from './contract';
-import type { Report } from './check';
+import { same, shownIn, type Item, type Report } from './check';
 import { instanceShowing } from './instance';
 import { bindKey, isLayoutAttr, withLayoutValue } from './layout';
 import { radiusAttr } from './radius';
@@ -50,6 +51,32 @@ function withText(doc: TextJson, text: string): TextJson {
     ...doc,
     content: [{ ...paragraph, content: [{ ...first, text }] }],
   };
+}
+
+/** The layer of a design that says what a layer of the contract shows. */
+interface Owner {
+  id: string;
+  /** the property of that instance which is its text */
+  prop?: string;
+}
+
+function ownerOf(
+  doc: CrystalDocument,
+  contract: Contract,
+  { node, attr }: Pick<Item, 'node' | 'attr'>,
+): Owner | undefined {
+  const { instance, master } = contract.nodes[node] ?? {};
+  if (!instance || !master) return { id: node };
+  // `outer/inner` is an instance in the component that `outer` shows
+  const own = instance.slice(instance.lastIndexOf('/') + 1);
+  // a layer in an instance has the size the component's layout gives it there
+  if (attr === 'w' || attr === 'h')
+    return node === instance ? { id: own } : undefined;
+  const refs = doc.nodes.get(master)?.attrs.propRefs as
+    { characters?: string } | undefined;
+  return attr === 'text' && refs?.characters
+    ? { id: own, prop: refs.characters }
+    : { id: master };
 }
 
 /** The design document with every `code-ahead` change of `report` carried in. */
@@ -100,24 +127,38 @@ export function designFollowsCode(
     ),
   }));
 
+  /** By layer of the design and attribute: what the code shows wherever it speaks. */
+  const shown = shownIn(contract, report.frame);
+  const said = new Map<string, Array<string | number>>();
+  const at = ({ id }: Owner, attr: string) => `${id}|${attr}`;
+  for (const item of report.items) {
+    const info = contract.nodes[item.node];
+    const owner = ownerOf(doc, contract, item);
+    const code = shown(item.node, item.attr);
+    // a card that is gone changes neither the component nor what took its place
+    if (!info || !owner || code === undefined) continue;
+    if (info.master && info.instance && !instanceShowing(doc, item.node, info))
+      continue;
+    const key = at(owner, item.attr);
+    said.set(key, [...(said.get(key) ?? []), code]);
+  }
+
   for (const item of report.items) {
     if (item.verdict !== 'code-ahead' || item.code === undefined) continue;
     const binding = contract.bindings.find(
       (b) => b.node === item.node && b.attr === item.attr,
     );
     if (binding?.token && movedTokens.has(binding.token)) continue;
-    const info = contract.nodes[item.node];
-    if (!info) continue;
-    // a card that is gone changes neither the component nor what took its place
-    if (info.master && info.instance && !instanceShowing(doc, item.node, info))
-      continue;
-    const inInstance =
-      info.instance !== undefined && info.instance !== item.node;
-    const target = inInstance ? (info.master ?? item.node) : item.node;
+    const owner = ownerOf(doc, contract, item);
+    const all = owner && said.get(at(owner, item.attr));
+    if (!all?.every((code) => same(code, item.code))) continue;
+    const { id: target, prop } = owner!;
     const node = nodes.get(target);
     if (!node) continue;
     const value = item.code;
     if (isLayoutAttr(item.attr)) {
+      // the design took the row or column apart: there is nothing to space
+      if (node.attrs.layout === undefined) continue;
       setAttrs(
         target,
         withLayoutValue(node.attrs as Attrs, item.attr, Number(value)),
@@ -134,7 +175,7 @@ export function designFollowsCode(
         break;
       case 'w':
       case 'h':
-        if (!inInstance) setAttrs(target, { [item.attr]: value });
+        setAttrs(target, { [item.attr]: value });
         break;
       case 'fontSize':
       case 'fontWeight':
@@ -148,18 +189,15 @@ export function designFollowsCode(
             ) as CrystalNode['text'],
           }));
         break;
-      case 'text': {
-        const prop = (node.attrs as Attrs).propRefs as
-          { characters?: string } | undefined;
-        if (inInstance && prop?.characters && info.instance) {
-          const instance = nodes.get(info.instance);
-          const props = {
-            ...((instance?.attrs as Attrs | undefined)?.props as
-              Record<string, unknown> | undefined),
-            [prop.characters]: String(value),
-          };
-          setAttrs(info.instance, { props });
-        } else if (node.text)
+      case 'text':
+        if (prop)
+          setAttrs(target, {
+            props: {
+              ...((node.attrs as Attrs).props as Attrs | undefined),
+              [prop]: String(value),
+            },
+          });
+        else if (node.text)
           edit(target, (n) => ({
             ...n,
             text: withText(
@@ -168,7 +206,6 @@ export function designFollowsCode(
             ) as CrystalNode['text'],
           }));
         break;
-      }
     }
   }
   return { ...doc, nodes, tokenSets };

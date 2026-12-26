@@ -107,6 +107,11 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   deleted, detached or shows another component it claims nothing: no value of it
   is written into the code, and no change of the code is written through it into
   the component. `notCarried` says what became of the instance.
+- **Follow** (`follow.ts`): what the code changed, carried into the design. What
+  an instance shows belongs to its component, except the size of the instance and
+  a text that is a property. A layer that speaks for several takes a change only
+  when the code shows it wherever that layer is shown; the change of one card
+  stays `code-ahead`.
 - **Anchor** (`anchor.ts`): finds a literal again by matching the agreed lines to
   today's as a tree: a block by the names in it, a line by its block and by the
   lines beside it, a value by the name it is written under. It answers the

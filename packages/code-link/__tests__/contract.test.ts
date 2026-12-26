@@ -352,6 +352,49 @@ describe('a size of a layer inside a card that the code changed', () => {
   });
 });
 
+describe('the padding of a card that the code changed', () => {
+  it('is the padding of the component', async () => {
+    // `inset` is the name of a property, so no token carries it
+    const spaced = withSource(
+      'src/App.tsx',
+      "const heading = 'Pricing';",
+      "const heading = 'Pricing';\nconst card = { inset: 24 };",
+    );
+    const map = await probe(spaced, rebuild(spaced));
+    const der = derive(map, spaced);
+    const held = buildContract(der, 'test', map.baseline.viewport);
+    const sources = new Map(spaced).set(
+      'src/App.tsx',
+      spaced.get('src/App.tsx')!.replace('inset: 24', 'inset: 30'),
+    );
+    const design = parse(
+      emitCrystal(der, { title: 'Live', viewport: map.baseline.viewport }),
+      { mode: 'strict' },
+    ).doc;
+    const seen = (doc: typeof design, against: Contract) =>
+      check(
+        against,
+        designState(print(doc), against),
+        render(sources),
+        sources,
+      );
+    const before = seen(design, held);
+    // of each card; the space on the right is what the boxes leave free
+    expect(
+      before.violations.filter((i) => i.attr === 'padding.left'),
+    ).toHaveLength(2);
+
+    const next = designFollowsCode(design, held, before);
+    const { master } = held.nodes[der.components[0]!.instances[0]!]!;
+    expect(next.nodes.get(master!)!.attrs.padding).toEqual([24, 24, 20, 30]);
+    for (const id of der.components[0]!.instances)
+      expect(next.nodes.get(id)!.attrs).not.toHaveProperty('padding');
+    const after = seen(next, reagree(held, seen(next, held), sources));
+    expect(after.violations).toEqual([]);
+    expect(after.notCarried).toEqual([]);
+  });
+});
+
 describe('design → code', () => {
   it('turns a token change into one constant edit that makes the code show the design', () => {
     const design = withToken(crystal, 'color.accent', '#e8590c');

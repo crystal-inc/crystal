@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parse, print, type CrystalDocument } from '@repo/crystal-format';
-import { check } from '../src/check';
+import { check, differs } from '../src/check';
 import { designState } from '../src/design';
 import { designFollowsCode } from '../src/follow';
-import type { Frame } from '../src/frame';
+import type { Frame, FrameNode } from '../src/frame';
 import { planDesignToCode } from '../src/sync';
 import { agreedOn } from './_shown';
 
@@ -201,30 +201,114 @@ describe('a value nobody gave a layer of an instance', () => {
 });
 
 describe('a change in the code of a card', () => {
-  // the second card is called "Pro" now, in larger letters
-  const changed: Frame = {
+  /** The program with other values for some of its nodes. */
+  const showing = (other: Record<string, Partial<FrameNode>>): Frame => ({
     ...frame,
-    nodes: frame.nodes.map((n) =>
-      n.key === 'two/title'
-        ? { ...n, text: 'Pro', paint: { ...n.paint, fontSize: 20 } }
-        : n,
-    ),
-  };
-  const followed = (change: Change) => {
+    nodes: frame.nodes.map((n) => ({
+      ...n,
+      ...other[n.key],
+      paint: { ...n.paint, ...other[n.key]?.paint },
+    })),
+  });
+  // the second card is called "Pro" now, in larger letters
+  const renamed = showing({
+    'two/title': { text: 'Pro', paint: { fontSize: 20 } },
+  });
+  const followed = (change: Change, code = renamed) => {
     const text = print(change(doc));
+    const now = parse(text, { mode: 'strict' }).doc;
     const report = check(
       contract,
       designState(text, contract),
-      changed,
+      code,
       new Map(),
     );
-    const now = parse(text, { mode: 'strict' }).doc;
-    return { text, after: print(designFollowsCode(now, contract, report)) };
+    const after = print(designFollowsCode(now, contract, report));
+    expect(parse(after, { mode: 'strict' }).diagnostics).toEqual([]);
+    const next = check(contract, designState(after, contract), code, new Map());
+    return {
+      text,
+      after,
+      left: next.items
+        .filter(differs)
+        .map((i) => `${i.node}.${i.attr} ${i.design} → ${i.code}`),
+      notCarried: next.notCarried,
+    };
   };
 
   it('reaches the instance that shows it', () => {
     const { after } = followed((d) => d);
     expect(after).toContain('props={{"name":"Pro"}}');
+  });
+
+  it('reaches the component when all its instances show it', () => {
+    const paint = { fill: '#fafaf9', radius: 20 };
+    const { after, left, notCarried } = followed(
+      (d) => d,
+      showing({ one: { paint }, two: { paint } }),
+    );
+    expect(left).toEqual([]);
+    expect(notCarried).toEqual([]);
+    const { nodes } = parse(after, { mode: 'strict' }).doc;
+    expect(nodes.get('card-1')!.attrs).toMatchObject(paint);
+    for (const id of ['one', 'two']) {
+      expect(nodes.get(id)!.attrs).not.toHaveProperty('fill');
+      expect(nodes.get(id)!.attrs).not.toHaveProperty('radius');
+    }
+  });
+
+  it('stays listed when one instance shows it: the component is all of them', () => {
+    const { text, after, left } = followed(
+      (d) => d,
+      showing({
+        two: { paint: { fill: '#fafaf9' } },
+        'two/title': { paint: { fontSize: 20 } },
+      }),
+    );
+    expect(after).toBe(text);
+    expect(left).toEqual([
+      'two.fill #ffffff → #fafaf9',
+      'two/title.fontSize 14 → 20',
+    ]);
+  });
+
+  it('is the size of the instance alone', () => {
+    const { after, left } = followed(
+      (d) => d,
+      showing({ two: { box: { x: 260, y: 40, w: 240, h: 100 } } }),
+    );
+    expect(left).toEqual([]);
+    const { nodes } = parse(after, { mode: 'strict' }).doc;
+    expect(nodes.get('two')!.attrs.w).toBe(240);
+    expect(nodes.get('one')!.attrs.w).toBe(200);
+    expect(nodes.get('card-1')!.attrs.w).toBe(200);
+  });
+
+  it('reaches an instance inside the component when it is in all of them', () => {
+    const tag = (x: number) => ({ box: { x, y: 40, w: 90, h: 30 } });
+    const inAll = followed(
+      (d) => d,
+      showing({
+        'one/tag': tag(120),
+        'two/tag': tag(360),
+        'one/tag/mark': { text: 'Hot' },
+        'two/tag/mark': { text: 'Hot' },
+      }),
+    );
+    expect(inAll.left).toEqual([]);
+    expect(
+      parse(inAll.after, { mode: 'strict' }).doc.nodes.get('tag')!.attrs,
+    ).toMatchObject({
+      w: 90,
+      props: { mark: 'Hot' },
+    });
+
+    const inOne = followed(
+      (d) => d,
+      showing({ 'two/tag/mark': { text: 'Hot' } }),
+    );
+    expect(inOne.after).toBe(inOne.text);
+    expect(inOne.left).toEqual(['two/tag/mark.text New → Hot']);
   });
 
   it.each<[string, Change]>([
