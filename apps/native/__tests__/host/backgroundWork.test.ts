@@ -1,3 +1,4 @@
+import { installDevTrace } from '@repo/shared';
 import { expect, it, vi } from 'vitest';
 import { createNativeBackgroundWork } from '../../src/host/backgroundWork';
 
@@ -25,8 +26,20 @@ it('releases each hold by its own id, after the shell took it', async () => {
   );
 });
 
-it('leaves the work running when the shell refuses', async () => {
-  const invoke = vi.fn().mockRejectedValue(new Error('not allowed'));
-  createNativeBackgroundWork(invoke)()();
-  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+it('leaves the work running when the shell refuses, and traces why', async () => {
+  const trace = installDevTrace();
+  try {
+    const invoke = vi.fn().mockRejectedValue(new Error('not allowed'));
+    createNativeBackgroundWork(invoke)()();
+    await vi.waitFor(() =>
+      expect(trace.entries).toMatchObject(
+        ['hold_background_work', 'release_background_work'].map((command) => ({
+          event: 'design-agent.background-work-refused',
+          details: { command, reason: 'Error: not allowed' },
+        })),
+      ),
+    );
+  } finally {
+    trace.dispose();
+  }
 });
