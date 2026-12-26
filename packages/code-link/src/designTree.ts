@@ -3,7 +3,7 @@
 // instance's properties applied. This is what a running program is held to.
 
 import { parse } from '@repo/crystal-format';
-import { fillOf, textOf } from './designLayer';
+import { fillKind, fillOf, textOf } from './designLayer';
 import { tokenValues, type TokenValue } from './designTokens';
 import { bindKey, LAYOUT_ATTRS, statedLayout, type LayoutAttr } from './layout';
 import { radiusOf } from './radius';
@@ -18,7 +18,9 @@ export interface DesignLayer {
   w: number;
   h: number;
   fill?: string;
-  /** one number, or `"tl tr br bl"` */
+  /** it is filled with nothing: not only with what is no colour */
+  bare?: true;
+  /** one number, or `"tl tr br bl"`; 0 where a frame states none */
   radius?: number | string;
   /** the gap and padding it states */
   layout: Partial<Record<LayoutAttr, number>>;
@@ -71,10 +73,15 @@ export function designTree(source: string): DesignTree {
   };
   const resolvedFill = (a: Record<string, unknown>) =>
     fillOf(a.fill, plainToken(tokenRefs(a).fill));
-  const resolvedRadius = (a: Record<string, unknown>) => {
+  const resolvedRadius = (a: Record<string, unknown>, isFrame: boolean) => {
     const bound = parseFloat(plainToken(tokenRefs(a).radius) ?? '');
-    return Number.isFinite(bound) ? bound : radiusOf(a.radius);
+    if (Number.isFinite(bound)) return bound;
+    return a.radius === undefined && isFrame ? 0 : radiusOf(a.radius);
   };
+  const isBare = (a: Record<string, unknown>) =>
+    a.fill !== undefined &&
+    fillKind(a.fill) === 'nothing' &&
+    !tokenRefs(a).fill;
 
   const emit = (
     id: string,
@@ -109,7 +116,8 @@ export function designTree(source: string): DesignTree {
       w: Number(a.w) || 0,
       h: Number(a.h) || 0,
       fill: resolvedFill(a),
-      radius: resolvedRadius(a),
+      ...(isBare(a) ? { bare: true as const } : {}),
+      radius: resolvedRadius(a, n.type === 'frame'),
       layout: statedLayout(a, tokens),
       parent,
       tokens: tokenRefs(a),
@@ -134,7 +142,9 @@ export function designTree(source: string): DesignTree {
         if (r?.characters) propRefs.set(m.id, r.characters);
       }
       base.fill = resolvedFill(va);
-      base.radius = resolvedRadius(va);
+      delete base.bare;
+      if (isBare(va)) base.bare = true;
+      base.radius = resolvedRadius(va, true);
       base.layout = statedLayout(va, tokens);
       base.tokens = tokenRefs(va);
       base.instance = outId;

@@ -200,9 +200,11 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   of an existing design in what a program shows (text, colour, box) and lists
   what it does not show yet; `connectBrief` is that list as a brief for
   whoever writes the code; `bindDesign` binds the design as it is — its ids and
-  token names — to the literals a probe found, so the contract starts agreed.
-  A bound attribute is held to its token's value (`designTree`), as the canvas
-  draws it.
+  token names — to the literals a probe found. The tolerances of the match are
+  for finding a layer, not for agreeing on it: the contract holds what the
+  program shows, so a weight, a size or a place that is a little off stays a
+  change of the design. A bound attribute is held to its token's value
+  (`designTree`), as the canvas draws it.
 - **Project files** (`projectFiles.ts`): which files of a project are sources —
   the one rule every host reads a project by; a lock file is not one. Crystal's own `.crystal/` state
   is read but never scanned for literals (`isCrystalState`).

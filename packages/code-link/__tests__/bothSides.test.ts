@@ -302,9 +302,10 @@ describe('corners made square', () => {
     const left = compare(round.contract, text, round.frame);
     expect(said(left)).toEqual(['box.radius design-ahead']);
     const report = compare(round.contract, text, square);
-    expect(report.items.find((i) => i.attr === 'radius')?.verdict).toBe(
-      'agreed',
-    );
+    expect(
+      report.items.find((i) => i.node === 'box' && i.attr === 'radius')
+        ?.verdict,
+    ).toBe('agreed');
     expect(report.notCarried).toEqual([]);
     const next = reagree(round.contract, report, new Map());
     expect(said(compare(next, text, square))).toEqual([]);

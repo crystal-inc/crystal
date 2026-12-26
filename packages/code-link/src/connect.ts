@@ -14,7 +14,8 @@ import { CONTRACT_VERSION, withoutBindings, type Contract } from './contract';
 import { same, shownIn } from './check';
 import { layoutChildren, type Binding, type Derivation } from './derive';
 import { isLayoutAttr } from './layout';
-import { looksIn } from './look';
+import { digest } from './details';
+import { looksIn, type LayerLook } from './look';
 import type { DesignLayer, DesignTree } from './designTree';
 import type { Frame, FrameNode } from './frame';
 
@@ -49,7 +50,11 @@ const center = (b: Box): [number, number] => [b.x + b.w / 2, b.y + b.h / 2];
 const distance = (a: Box, b: Box) =>
   Math.hypot(center(a)[0] - center(b)[0], center(a)[1] - center(b)[1]);
 
-/** Finds every design layer in what the running program shows, and what it shows differently. */
+/**
+ * Finds every design layer in what the running program shows, and what it shows
+ * too differently to be connected. The tolerances are for finding a layer: what
+ * they let pass is no agreement, `bindDesign` keeps it as a change of the design.
+ */
 export function matchDesign(tree: DesignTree, frame: Frame): Match {
   const root = tree.layers.find((l) => l.parent === null);
   if (!root || frame.nodes.length === 0)
@@ -145,7 +150,8 @@ export function matchDesign(tree: DesignTree, frame: Frame): Match {
       want('x', Math.round(b.x), Math.round(n.box.x), 2);
     } else {
       want('fill', l.fill, hex(n.paint.fill));
-      want('radius', l.radius, n.paint.radius as number, 0.5);
+      // square corners are found with any: they may be of a box nobody sees
+      want('radius', l.radius || undefined, n.paint.radius as number, 0.5);
       want('x', b.x, n.box.x, 1);
       want('y', b.y, n.box.y, 1);
       want('w', b.w, n.box.w, 1);
@@ -156,8 +162,7 @@ export function matchDesign(tree: DesignTree, frame: Frame): Match {
 }
 
 export function formatUnmet(m: Match): string {
-  if (!m.unmet.length)
-    return `all ${m.matched} design layers are shown exactly`;
+  if (!m.unmet.length) return `all ${m.matched} design layers are shown`;
   return [
     `${m.unmet.length} design value(s) the program does not show yet (${m.matched}/${m.total} layers found):`,
     ...m.unmet.map(
@@ -200,11 +205,118 @@ export function connectBrief(
   ].join('\n');
 }
 
+/** How far a space may be from the one the design states and still be that one. */
+const NEAR = 1;
+
+/** Whether a box shows anything of itself. */
+const isPainted = ({ paint, border }: FrameNode) =>
+  paint.fill !== undefined || paint.stroke !== undefined || !!border;
+
+/**
+ * How far a text is from where the design has it along one axis. Two engines
+ * give the same text boxes of other sizes: one that starts, ends or is centred
+ * where the design's does is in its place.
+ */
+const drift = (moved: number, grown: number) =>
+  [moved, moved + grown / 2, moved + grown].reduce((a, b) =>
+    Math.abs(b) < Math.abs(a) ? b : a,
+  );
+
+/** The numbers of a look (`at`, `size`), moved; one that a token or its content decides stays. */
+const movedBy = (said: string, by: readonly number[]) =>
+  said
+    .split(' ')
+    .map((value, i) =>
+      Math.abs(by[i]!) < 0.5 || Number.isNaN(Number(value))
+        ? value
+        : String(Math.round((Number(value) + by[i]!) * 64) / 64),
+    )
+    .join(' ');
+
+/**
+ * The looks of a design, with what its page shows otherwise as the page has it:
+ * the place of a layer, the size of a box in a component, a fill the design
+ * took away. The others are in `assertions`, or the match did not ask for them.
+ */
+function asShown(
+  looks: Readonly<Record<string, LayerLook>>,
+  { layers }: DesignTree,
+  byLayer: Match['byLayer'],
+): Record<string, LayerLook> {
+  const byId = new Map(layers.map((l) => [l.id, l]));
+  const offset = (l: DesignLayer) => {
+    const { box } = byLayer.get(l.id)!;
+    return [box.x - l.x, box.y - l.y] as const;
+  };
+  const isInstance = (l: DesignLayer) => l.instance === l.id;
+  /** a layer of a component is shown once in each of its instances */
+  const uses = new Map<string, DesignLayer[]>();
+  for (const l of layers) {
+    if (!byLayer.has(l.id)) continue;
+    // the place and size of an instance are its own, wherever it is
+    const own = isInstance(l)
+      ? l.id.slice(l.id.lastIndexOf('/') + 1)
+      : (l.master ?? l.id);
+    uses.set(own, [...(uses.get(own) ?? []), l]);
+  }
+  const out = { ...looks };
+  for (const [own, shownAs] of uses) {
+    const look = looks[own];
+    if (!look) continue;
+    // what one of them shows as the design has it is no change of the design
+    const least = (by: Array<readonly number[]>) =>
+      [0, 1].map((i) =>
+        by.reduce(
+          (a, b) => (Math.abs(b[i]!) < Math.abs(a) ? b[i]! : a),
+          by[0]?.[i] ?? 0,
+        ),
+      );
+    const grown = shownAs.map((l) => {
+      const { box } = byLayer.get(l.id)!;
+      return [box.w - l.w, box.h - l.h] as const;
+    });
+    const moved = shownAs.flatMap((l, n) => {
+      let around = byId.get(l.parent ?? '');
+      while (around && !byLayer.has(around.id))
+        around = byId.get(around.parent ?? '');
+      if (!around) return [];
+      const [here, there] = [offset(l), offset(around)];
+      return [
+        [0, 1].map((i) => {
+          const by = here[i]! - there[i]!;
+          return l.text === undefined ? by : drift(by, grown[n]![i]!);
+        }),
+      ];
+    });
+    const isText = shownAs[0]!.text !== undefined;
+    out[own] = {
+      ...look,
+      ...(look.at && !look.flows ? { at: movedBy(look.at, least(moved)) } : {}),
+      ...(look.size && !isText
+        ? { size: movedBy(look.size, least(grown)) }
+        : {}),
+    };
+  }
+  for (const l of layers) {
+    const fill = l.bare ? byLayer.get(l.id)?.paint.fill : undefined;
+    const own = l.master ?? l.id;
+    const look = out[own];
+    if (fill === undefined || !look) continue;
+    out[own] = {
+      ...look,
+      fill: 'a colour',
+      details: { ...look.details, fill: digest(fill) },
+    };
+  }
+  return out;
+}
+
 /**
  * The contract of an existing design over a program that now shows it: the
  * designer's layer ids and token names, bound to the literals the probe found
  * deciding them (`derived` is the program's own derivation; only its bindings
- * are used, re-addressed to the design's layers).
+ * are used, re-addressed to the design's layers). What is agreed on is what the
+ * program shows: where the design says something else, that is its own change.
  */
 export function bindDesign(
   tree: DesignTree,
@@ -223,7 +335,6 @@ export function bindDesign(
   };
   walk(derived.root);
   const nodes: Contract['nodes'] = {};
-  const assertions: Contract['assertions'] = {};
   for (const l of tree.layers) {
     const n = m.byLayer.get(l.id);
     if (!n) continue;
@@ -233,6 +344,12 @@ export function bindDesign(
       ...(l.instance ? { instance: l.instance, master: l.master } : {}),
       ...(boxesIn.has(n.key) ? { children: boxesIn.get(n.key)! } : {}),
     };
+  }
+  const shown = shownIn({ nodes }, frame);
+  const assertions: Contract['assertions'] = {};
+  for (const l of tree.layers) {
+    const n = m.byLayer.get(l.id);
+    if (!n) continue;
     const a: Record<string, string | number> = {};
     if (l.text !== undefined) {
       a.text = l.text;
@@ -243,15 +360,34 @@ export function bindDesign(
       a.h = l.h;
     }
     if (l.fill) a.fill = l.fill;
-    if (l.radius !== undefined) a.radius = l.radius;
+    // nobody sees the corners of a box that is not painted
+    if (l.radius || (l.radius === 0 && (l.fill || isPainted(n))))
+      a.radius = l.radius;
+    for (const attr of Object.keys(a)) a[attr] = shown(l.id, attr) ?? a[attr]!;
     assertions[l.id] = a;
   }
-  // a gap is agreed where the program has it too; elsewhere the boxes say it all
-  const shown = shownIn({ nodes }, frame);
+  const decided = new Set(
+    derived.bindings.map(
+      (b) => `${derivedNodes.get(b.node)?.frameKey}|${b.attr}`,
+    ),
+  );
   for (const l of tree.layers)
-    for (const [attr, value] of Object.entries(l.layout))
-      if (assertions[l.id] && same(shown(l.id, attr), value))
-        assertions[l.id]![attr] = value;
+    for (const [attr, value] of Object.entries(l.layout)) {
+      const code = shown(l.id, attr);
+      if (!assertions[l.id] || typeof code !== 'number') continue;
+      // a space that is nearly the one of the design is that one. Any other is
+      // what the boxes leave free, on the far sides even then, unless a constant
+      // decides it
+      const isMeant =
+        Math.abs(code - value) <= NEAR &&
+        !['padding.right', 'padding.bottom'].includes(attr);
+      if (
+        same(code, value) ||
+        isMeant ||
+        decided.has(`${nodes[l.id]!.frameKey}|${attr}`)
+      )
+        assertions[l.id]![attr] = code;
+    }
   const layersByKey = new Map<string, DesignLayer[]>();
   for (const l of tree.layers) {
     const n = m.byLayer.get(l.id);
@@ -294,10 +430,19 @@ export function bindDesign(
           x.node === user.id && x.attr === attr && x.relation.kind === 'equals',
       );
     if (!b) continue;
+    // the constant as it is, before what is measured: that is rounded
+    const constant = parseFloat(
+      derived.tokens.find((x) => x.literal.id === b.literal.id)?.value ??
+        String(shown(user.id, b.attr)),
+    );
+    const isSize = b.literal.kind === 'number' && Number.isFinite(constant);
     tokens.push({
       path,
       type: t.type as Contract['tokens'][number]['type'],
-      value: t.value,
+      value:
+        isSize && constant !== parseFloat(t.value)
+          ? t.value.replace(/^\s*-?[\d.]+/, String(constant))
+          : t.value,
       literal: b.literal,
     });
     for (const x of bindings)
@@ -314,6 +459,12 @@ export function bindDesign(
     ]),
   );
   const looks = looksIn(tree.text);
+  const layers = Object.fromEntries(
+    Object.entries(looks.layers).filter(
+      ([id, { set, holds }]) =>
+        drawn.has(id) || (set && holds?.some((x) => drawn.has(x))),
+    ),
+  );
   return {
     version: CONTRACT_VERSION,
     boundary: frame.boundary,
@@ -324,12 +475,7 @@ export function bindDesign(
     tokens,
     components: [],
     assertions,
-    layers: Object.fromEntries(
-      Object.entries(looks.layers).filter(
-        ([id, { set, holds }]) =>
-          drawn.has(id) || (set && holds?.some((x) => drawn.has(x))),
-      ),
-    ),
+    layers: asShown(layers, tree, m.byLayer),
     tokenSets: looks.tokenSets,
     unstable: derived.unstable,
     unbound: [],
