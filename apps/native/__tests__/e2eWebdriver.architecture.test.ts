@@ -27,13 +27,13 @@ describe('test-only embedded WebDriver', () => {
 
     expect(cargo).not.toMatch(/^e2e-webdriver\s*=/m);
     expect(cargo).toMatch(
-      /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0-next\.1"[^}]*optional\s*=\s*true[^}]*\}/,
+      /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
       /e2e-runtime\s*=\s*\[\s*"render-core\/input-presentation-probe",\s*"objc2-quartz-core\/CABase",\s*"dep:objc2-screen-capture-kit",\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",\s*"tauri-plugin-crystal-credentials\/e2e-memory-store",?\s*\]/,
     );
     expect(cargo).toMatch(
-      /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0-next\.1"[^}]*optional\s*=\s*true[^}]*\}/,
+      /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-crystal-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-crystal-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
@@ -92,7 +92,7 @@ describe('test-only embedded WebDriver', () => {
     }
     expect(packageJson).toMatchObject({
       devDependencies: {
-        '@wdio/tauri-plugin': '2.0.0-next.1',
+        '@wdio/tauri-plugin': '2.0.0',
       },
     });
     expect(main).toMatch(
