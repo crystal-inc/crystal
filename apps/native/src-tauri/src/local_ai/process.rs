@@ -1,27 +1,31 @@
 use std::collections::HashMap;
+#[cfg(all(test, target_os = "macos"))]
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
+#[cfg(all(test, target_os = "macos"))]
 use std::os::unix::process::CommandExt;
-use std::path::{Component, Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::path::{Path, PathBuf};
+#[cfg(all(test, target_os = "macos"))]
+use std::process::Command;
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(all(test, target_os = "macos"))]
+use std::time::Instant;
 
-use serde::Deserialize;
 use serde_json::{json, Value};
+#[cfg(all(test, target_os = "macos"))]
 use sha2::{Digest, Sha256};
 use tauri::ipc::Channel;
 
 use super::protocol::{validate_frame, FrameDecoder, MAX_FRAME_BYTES};
+#[cfg(all(test, target_os = "macos"))]
+use crate::node_helper::stop_child;
+use crate::node_helper::{self as launch, retire_child, Retirement};
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Manifest {
-    protocol_version: u8,
-    target_arch: String,
-    assets: HashMap<String, String>,
+fn verify_manifest(root: &Path) -> Result<(), String> {
+    launch::Bundle::Agent.verify(root)
 }
 
 enum Pending {
@@ -36,10 +40,13 @@ enum Pending {
     Discard,
 }
 
+#[derive(Default)]
 struct Inner {
     generation: u64,
     editor_diagnostics: Arc<Mutex<super::editor_diagnostics::Tracker>>,
     child: Option<Child>,
+    #[cfg(windows)]
+    job: Option<std::os::windows::io::OwnedHandle>,
     /// Its own lock, so a large frame being written never holds up routing.
     stdin: Option<Arc<Mutex<ChildStdin>>>,
     pending: HashMap<String, Pending>,
@@ -62,6 +69,7 @@ pub struct LocalAiProcessState {
     // inner remains available to readers and request routing during process I/O.
     lifecycle: Arc<Mutex<()>>,
     next_request: AtomicU64,
+    principal_binding: tokio::sync::Mutex<()>,
     binary_refresh: tokio::sync::Mutex<()>,
     /// Installed agents and agents prepared during this app run, replayed to a restarted helper.
     agents: Mutex<AgentBindings>,
@@ -128,137 +136,6 @@ fn observe_editor<R>(
     result
 }
 
-pub(crate) fn verify_manifest(root: &Path) -> Result<(), String> {
-    let manifest: Manifest = serde_json::from_slice(
-        &fs::read(root.join("manifest.json")).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?,
-    )
-    .map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
-    let arch = if cfg!(target_arch = "aarch64") {
-        "arm64"
-    } else {
-        "x64"
-    };
-    // The Node runtime is not part of this artifact; `node_runtime` installs and verifies it.
-    if manifest.protocol_version != 1
-        || manifest.target_arch != arch
-        || !manifest.assets.contains_key("executor.mjs")
-        || !manifest.assets.contains_key("mcp-shim.mjs")
-    {
-        return Err("LOCAL_AI_ARTIFACT_INCOMPATIBLE".into());
-    }
-    for (name, expected) in &manifest.assets {
-        let relative = Path::new(name);
-        if relative
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_)))
-        {
-            return Err("LOCAL_AI_ARTIFACT_INVALID".into());
-        }
-        let file = root.join(relative);
-        let mut component_path = root.to_path_buf();
-        for component in relative.components() {
-            component_path.push(component);
-            if fs::symlink_metadata(&component_path)
-                .map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?
-                .file_type()
-                .is_symlink()
-            {
-                return Err("LOCAL_AI_ARTIFACT_INVALID".into());
-            }
-        }
-        if !fs::symlink_metadata(&file)
-            .map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?
-            .file_type()
-            .is_file()
-        {
-            return Err("LOCAL_AI_ARTIFACT_INVALID".into());
-        }
-        let actual = format!(
-            "sha256:{}",
-            hex::encode(Sha256::digest(
-                fs::read(file).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?
-            ))
-        );
-        if actual != *expected {
-            return Err("LOCAL_AI_ARTIFACT_TAMPERED".into());
-        }
-    }
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(directory) = stack.pop() {
-        for entry in fs::read_dir(&directory).map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")? {
-            let entry = entry.map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
-            let path = entry.path();
-            let kind = entry.file_type().map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
-            if kind.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if !kind.is_file() {
-                return Err("LOCAL_AI_ARTIFACT_INVALID".into());
-            }
-            // Finder writes its folder metadata wherever it looks, also into an installed
-            // bundle. The helper never reads it, so it is not an unlisted artifact.
-            if entry.file_name() == ".DS_Store" {
-                continue;
-            }
-            let name = path
-                .strip_prefix(root)
-                .map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?
-                .to_str()
-                .ok_or("LOCAL_AI_ARTIFACT_INVALID")?;
-            if name != "manifest.json" && !manifest.assets.contains_key(name) {
-                return Err("LOCAL_AI_ARTIFACT_INVALID".into());
-            }
-        }
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum Retirement {
-    Graceful,
-    Failed,
-}
-
-fn wait_for_child(child: &mut Child, grace: Duration) -> bool {
-    let deadline = Instant::now() + grace;
-    while Instant::now() < deadline {
-        if child.try_wait().ok().flatten().is_some() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
-}
-
-fn retire_child(mut child: Child, retirement: Retirement) {
-    let group = -(child.id() as i32);
-    // The caller has dropped stdin. On normal quit, let protocol finally close
-    // its provider sessions and persist their proofs before signalling providers.
-    // The five-second owner window is bounded; process exit itself is no proof.
-    if matches!(retirement, Retirement::Graceful)
-        && wait_for_child(&mut child, Duration::from_secs(5))
-    {
-        unsafe {
-            libc::kill(group, libc::SIGKILL);
-        }
-        return;
-    }
-    unsafe {
-        libc::kill(group, libc::SIGTERM);
-    }
-    wait_for_child(&mut child, Duration::from_secs(2));
-    unsafe {
-        libc::kill(group, libc::SIGKILL);
-    }
-    let _ = child.wait();
-}
-
-// Corrupt/failed helpers and the MCP owner retain immediate group termination.
-pub(crate) fn stop_child(child: Child) {
-    retire_child(child, Retirement::Failed);
-}
-
 fn fail_pending(
     inner: &Arc<Mutex<Inner>>,
     lifecycle: &Arc<Mutex<()>>,
@@ -285,6 +162,9 @@ fn fail_pending(
             }
         }
     }
+    // Keep ownership through graceful shutdown, then reap any surviving CLI.
+    #[cfg(windows)]
+    let _job = state.job.take();
     let child = state.child.take();
     if child.is_some() {
         state.stdin.take();
@@ -485,16 +365,10 @@ impl LocalAiProcessState {
                 providers,
                 node,
             }),
-            inner: Arc::new(Mutex::new(Inner {
-                editor_diagnostics: Default::default(),
-                generation: 0,
-                child: None,
-                stdin: None,
-                pending: HashMap::new(),
-                principal: None,
-            })),
+            inner: Default::default(),
             lifecycle: Arc::new(Mutex::new(())),
             next_request: AtomicU64::new(1),
+            principal_binding: tokio::sync::Mutex::new(()),
             binary_refresh: tokio::sync::Mutex::new(()),
             agents: Mutex::new(AgentBindings::default()),
         }
@@ -538,6 +412,22 @@ impl LocalAiProcessState {
         })
         .await
         .map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())
+    }
+
+    /// Both native agent hosts bind the same helper. Keep retirement, acknowledgement
+    /// and publication in order, even when both hosts detach simultaneously.
+    pub(super) async fn begin_binding(
+        &self,
+        principal: Option<&str>,
+    ) -> (tokio::sync::MutexGuard<'_, ()>, bool) {
+        let binding = self.principal_binding.lock().await;
+        let mut inner = lock(&self.inner);
+        let changing = inner.principal.as_deref() != principal;
+        if changing {
+            // A restart while switching accounts must never replay the prior account.
+            inner.principal = None;
+        }
+        (binding, changing)
     }
 
     /// Records the principal a `bind-principal` request bound, for replay into a respawned helper.
@@ -660,6 +550,7 @@ impl LocalAiProcessState {
     }
 
     /// Seeds the helper bindings at app startup, before any request can prepare an agent.
+    #[cfg(target_os = "macos")]
     pub(crate) fn restore_installed_agents(
         &self,
         bindings: Vec<(super::acp_agents::plan::AgentId, super::acp_agents::Binding)>,
@@ -887,7 +778,20 @@ impl LocalAiProcessState {
         payload: Value,
         channel: Channel<Value>,
     ) -> Result<(), String> {
-        self.refresh_provider_binaries().await?;
+        // History, subscriptions and cancellation cannot start a provider. In
+        // particular a stop request must not queue behind hashing the CLI.
+        // Require fresh bindings for every other route, including new ones.
+        let route = payload["path"]
+            .as_str()
+            .and_then(|path| path.split('?').next());
+        if !matches!(
+            route,
+            Some(
+                "/agent/events" | "/agent/eventsMany" | "/agent/listSessions" | "/agent/cancelTurn"
+            )
+        ) {
+            self.refresh_provider_binaries().await?;
+        }
         self.stream(request_id, payload, channel).await
     }
 
@@ -916,7 +820,7 @@ impl LocalAiProcessState {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 impl LocalAiProcessState {
     /// A helper whose fixture `bin/node` stands in for the installed Node runtime.
     fn for_test(
@@ -941,46 +845,57 @@ impl ProcessLaunch {
             return Ok(());
         }
         verify_manifest(&self.root)?;
-        fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
-        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700))
+        crate::managed_downloads::disk::private_directory(&self.data)
             .map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
-        let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
-        // The runtime's `bin` holds `node`, `npm` and `npx`, ahead of anything the user installed.
+        let home = launch::home().ok_or("LOCAL_AI_HOME_UNAVAILABLE")?;
         let bin = super::node_runtime::NodeRuntime::bin_directory(node);
-        let path = format!(
-            "{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
-            bin.display()
-        );
-        let mut command = Command::new(node);
+        // The Mac runtime installs npm beside Node. Other desktops ship npm
+        // separately so that the public relay never carries package management.
+        #[cfg(target_os = "macos")]
+        let bins = [&*bin];
+        #[cfg(not(target_os = "macos"))]
+        let npm = self.root.join("npm/bin");
+        #[cfg(not(target_os = "macos"))]
+        let bins = [&*bin, &*npm];
+        let path = launch::search_path(&bins, Some(&home))?;
+        let mut command = launch::command(node, &home);
         command
             .arg(self.root.join("executor.mjs"))
             .arg("--app-data")
             .arg(&self.data)
-            .env_clear()
-            .env("HOME", &home)
             .env("PATH", path)
-            .env("LANG", "en_US.UTF-8")
             .env("DISABLE_UPDATES", "1")
             .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .process_group(0);
+            .stderr(Stdio::inherit());
         // Preserve only the explicit debug opt-in, never the parent environment.
         #[cfg(debug_assertions)]
         if std::env::var("CRYSTAL_AGENT_TRACE").as_deref() == Ok("1") {
             command.env("CRYSTAL_AGENT_TRACE", "1");
         }
+        #[cfg(not(target_os = "macos"))]
+        if let Some(registry) = super::acp_agents::pinned_registry() {
+            command.env("CRYSTAL_ACP_REGISTRY", registry);
+        }
         for (_, variable, binary) in self.providers.helper_bindings(None) {
             command.env(variable, binary);
         }
+        #[cfg(not(windows))]
         let mut child = command
             .spawn()
+            .map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        #[cfg(windows)]
+        let (mut child, job) = launch::windows_job::spawn_executor(&mut command)
             .map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let mut state = lock(inner);
         state.stdin = Some(Arc::new(Mutex::new(stdin)));
+        #[cfg(windows)]
+        {
+            state.job = Some(job);
+        }
         state.child = Some(child);
         state.generation = state.generation.wrapping_add(1);
         let generation = state.generation;
@@ -1104,9 +1019,11 @@ pub(crate) fn editor_response_frame(
     Ok((request_id.to_owned(), frame))
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
+    use super::routing_tests::{frame, recording_channel};
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn graceful_shutdown_allows_close_after_eof_beyond_the_old_force_deadline() {
@@ -1720,249 +1637,11 @@ exec /bin/cat >/dev/null
     #[test]
     fn a_helper_spawned_without_a_principal_is_sent_nothing() {
         let mut state = Inner {
-            editor_diagnostics: Default::default(),
             generation: 1,
-            child: None,
-            stdin: None,
-            pending: HashMap::new(),
-            principal: None,
+            ..Default::default()
         };
         replay_principal(&mut state, 1);
         assert!(state.pending.is_empty());
-    }
-
-    #[test]
-    fn the_replayed_bind_reply_is_consumed_without_a_waiter() {
-        let mut pending = HashMap::new();
-        pending.insert("native-rebind-1-2".to_owned(), Pending::Discard);
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 2,
-            child: None,
-            stdin: None,
-            pending,
-            principal: Some("alice".into()),
-        }));
-        route_frame(
-            &inner,
-            2,
-            frame("native-rebind-1-2", 0, json!({"kind":"ok"})),
-        )
-        .unwrap();
-        assert!(lock(&inner).pending.is_empty());
-    }
-
-    fn recording_channel() -> (Channel<Value>, Arc<Mutex<Vec<Value>>>) {
-        let frames = Arc::new(Mutex::new(Vec::new()));
-        let sink = frames.clone();
-        let channel = Channel::new(move |body| {
-            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
-                sink.lock()
-                    .unwrap()
-                    .push(serde_json::from_str(&json).unwrap());
-            }
-            Ok(())
-        });
-        (channel, frames)
-    }
-
-    fn frame(request_id: &str, sequence: u64, payload: Value) -> Value {
-        json!({"version":1,"requestId":request_id,"sequence":sequence,"payload":payload})
-    }
-
-    #[test]
-    fn editor_diagnostic_callbacks_do_not_hold_the_process_lock() {
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 1,
-            child: None,
-            stdin: None,
-            pending: HashMap::new(),
-            principal: None,
-        }));
-        observe_editor(&inner, |_| {
-            assert!(
-                inner.try_lock().is_ok(),
-                "diagnostics held the routing lock"
-            );
-        });
-    }
-
-    #[test]
-    fn editor_transport_observes_routing_and_fences_stale_generation_and_library_cancel() {
-        let (channel, _) = recording_channel();
-        let mut pending = HashMap::new();
-        pending.insert("sub".to_owned(), Pending::Stream(channel));
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 2,
-            child: None,
-            stdin: None,
-            pending,
-            principal: None,
-        }));
-        let request = json!({"kind":"editor-request","requestToken":"token","libraryId":"library","ownerId":"child","request":{"op":"geometry","documentId":"doc","crystal":"private text"}});
-        route_frame(&inner, 1, frame("sub", 0, request.clone())).unwrap();
-        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
-        route_frame(&inner, 2, frame("sub", 0, request)).unwrap();
-        let snapshot = observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).unwrap();
-        assert_eq!(snapshot["lastStage"], "channel-dispatched");
-        assert_eq!(snapshot["routing"]["ownerId"], "child");
-        assert!(!snapshot.to_string().contains("private text"));
-        route_frame(&inner, 2, frame("sub", 1, json!({"kind":"editor-request-cancel","requestToken":"token","libraryId":"another"}))).unwrap();
-        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_some());
-        route_frame(&inner, 2, frame("sub", 2, json!({"kind":"editor-request-cancel","requestToken":"token","libraryId":"library"}))).unwrap();
-        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
-        observe_editor(&inner, |diagnostics| {
-            diagnostics.stage("token", "late-response")
-        });
-        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
-    }
-
-    #[test]
-    fn agent_rpc_stream_is_routed_by_request_until_its_end() {
-        let (channel, frames) = recording_channel();
-        let mut pending = HashMap::new();
-        pending.insert("rpc".to_owned(), Pending::Stream(channel));
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 1,
-            child: None,
-            stdin: None,
-            pending,
-            principal: None,
-        }));
-        route_frame(
-            &inner,
-            1,
-            frame(
-                "rpc",
-                0,
-                json!({"kind":"agent-rpc-head","status":200,"headers":{}}),
-            ),
-        )
-        .unwrap();
-        route_frame(
-            &inner,
-            1,
-            frame("rpc", 1, json!({"kind":"agent-rpc-chunk","data":"AA=="})),
-        )
-        .unwrap();
-        assert!(
-            lock(&inner).pending.contains_key("rpc"),
-            "a chunk does not end the stream"
-        );
-        route_frame(&inner, 1, frame("rpc", 2, json!({"kind":"agent-rpc-end"}))).unwrap();
-        assert!(
-            !lock(&inner).pending.contains_key("rpc"),
-            "agent-rpc-end is terminal"
-        );
-        let kinds: Vec<_> = frames
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|f| f["payload"]["kind"].as_str().unwrap().to_owned())
-            .collect();
-        assert_eq!(
-            kinds,
-            ["agent-rpc-head", "agent-rpc-chunk", "agent-rpc-end"]
-        );
-        assert_eq!(
-            route_frame(&inner, 1, frame("rpc", 3, json!({"kind":"agent-rpc-end"}))),
-            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
-        );
-    }
-
-    #[test]
-    fn agent_rpc_error_and_subscription_end_are_terminal() {
-        let (rpc, _) = recording_channel();
-        let (subscription, frames) = recording_channel();
-        let mut pending = HashMap::new();
-        pending.insert("rpc".to_owned(), Pending::Stream(rpc));
-        pending.insert("sub".to_owned(), Pending::Stream(subscription));
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 1,
-            child: None,
-            stdin: None,
-            pending,
-            principal: None,
-        }));
-        route_frame(
-            &inner,
-            1,
-            frame("rpc", 0, json!({"kind":"error","code":"UNAVAILABLE"})),
-        )
-        .unwrap();
-        assert!(!lock(&inner).pending.contains_key("rpc"));
-        route_frame(
-            &inner,
-            1,
-            frame(
-                "sub",
-                0,
-                json!({"kind":"document-agent-update","documentId":"d","update":"AA=="}),
-            ),
-        )
-        .unwrap();
-        route_frame(
-            &inner,
-            1,
-            frame(
-                "sub",
-                1,
-                json!({"kind":"document-resync-required","documentId":"d"}),
-            ),
-        )
-        .unwrap();
-        route_frame(
-            &inner,
-            1,
-            frame(
-                "sub",
-                2,
-                json!({"kind":"editor-request","requestToken":"t","request":{"op":"geometry"}}),
-            ),
-        )
-        .unwrap();
-        assert!(
-            lock(&inner).pending.contains_key("sub"),
-            "an editor request does not end the subscription"
-        );
-        route_frame(
-            &inner,
-            1,
-            frame("sub", 3, json!({"kind":"document-subscription-end"})),
-        )
-        .unwrap();
-        assert!(!lock(&inner).pending.contains_key("sub"));
-        assert_eq!(frames.lock().unwrap().len(), 4);
-    }
-
-    #[test]
-    fn raw_reply_keeps_the_helpers_error_code() {
-        let (sender, receiver) = mpsc::channel();
-        let mut pending = HashMap::new();
-        pending.insert("doc".to_owned(), Pending::Raw(sender));
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 1,
-            child: None,
-            stdin: None,
-            pending,
-            principal: None,
-        }));
-        route_frame(
-            &inner,
-            1,
-            frame("doc", 0, json!({"kind":"error","code":"TOO_LARGE"})),
-        )
-        .unwrap();
-        assert_eq!(
-            receiver.try_recv().unwrap(),
-            Ok(json!({"kind":"error","code":"TOO_LARGE"}))
-        );
-        assert!(lock(&inner).pending.is_empty());
     }
 
     #[test]
@@ -2026,67 +1705,6 @@ exec /bin/cat >/dev/null
             frames.lock().unwrap()[0]["payload"]["kind"],
             "document-resync-required"
         );
-    }
-
-    #[test]
-    fn canvas_request_from_an_old_helper_is_uncorrelated() {
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 1,
-            child: None,
-            stdin: None,
-            pending: HashMap::new(),
-            principal: None,
-        }));
-        let frame = json!({"version":1,"requestId":"helper-canvas-1","sequence":0,"payload":{"kind":"canvas-request","request":{}}});
-        assert_eq!(
-            route_frame(&inner, 1, frame),
-            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
-        );
-    }
-
-    #[test]
-    fn wrong_request_id_fails_closed() {
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 1,
-            child: None,
-            stdin: None,
-            pending: HashMap::new(),
-            principal: None,
-        }));
-        let frame = json!({"version":1,"requestId":"foreign","sequence":0,"payload":{"kind":"ok"}});
-        assert_eq!(
-            route_frame(&inner, 1, frame),
-            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
-        );
-    }
-
-    #[test]
-    fn retired_reader_cannot_fail_or_route_replacement_requests() {
-        let (sender, receiver) = mpsc::channel();
-        let mut pending = HashMap::new();
-        pending.insert("new-request".into(), Pending::Single(sender));
-        let inner = Arc::new(Mutex::new(Inner {
-            editor_diagnostics: Default::default(),
-            generation: 2,
-            child: None,
-            stdin: None,
-            pending,
-            principal: None,
-        }));
-        let stale_frame =
-            json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
-        assert!(route_frame(&inner, 1, stale_frame).is_ok());
-        fail_pending(
-            &inner,
-            &Arc::new(Mutex::new(())),
-            "LOCAL_AI_PREMATURE_EOF",
-            Some(1),
-            Retirement::Failed,
-        );
-        assert_eq!(lock(&inner).pending.len(), 1);
-        assert!(receiver.try_recv().is_err());
     }
 
     #[test]
@@ -2553,5 +2171,276 @@ exec /bin/cat >/dev/null
             );
         });
         helper.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn the_replayed_bind_reply_is_consumed_without_a_waiter() {
+        let mut pending = HashMap::new();
+        pending.insert("native-rebind-1-2".to_owned(), Pending::Discard);
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 2,
+            pending,
+            principal: Some("alice".into()),
+            ..Default::default()
+        }));
+        route_frame(
+            &inner,
+            2,
+            frame("native-rebind-1-2", 0, json!({"kind":"ok"})),
+        )
+        .unwrap();
+        assert!(lock(&inner).pending.is_empty());
+    }
+
+    pub(super) fn recording_channel() -> (Channel<Value>, Arc<Mutex<Vec<Value>>>) {
+        let frames = Arc::new(Mutex::new(Vec::new()));
+        let sink = frames.clone();
+        let channel = Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                sink.lock()
+                    .unwrap()
+                    .push(serde_json::from_str(&json).unwrap());
+            }
+            Ok(())
+        });
+        (channel, frames)
+    }
+
+    pub(super) fn frame(request_id: &str, sequence: u64, payload: Value) -> Value {
+        json!({"version":1,"requestId":request_id,"sequence":sequence,"payload":payload})
+    }
+
+    #[test]
+    fn editor_diagnostic_callbacks_do_not_hold_the_process_lock() {
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 1,
+            ..Default::default()
+        }));
+        observe_editor(&inner, |_| {
+            assert!(
+                inner.try_lock().is_ok(),
+                "diagnostics held the routing lock"
+            );
+        });
+    }
+
+    #[test]
+    fn editor_transport_observes_routing_and_fences_stale_generation_and_library_cancel() {
+        let (channel, _) = recording_channel();
+        let mut pending = HashMap::new();
+        pending.insert("sub".to_owned(), Pending::Stream(channel));
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 2,
+            pending,
+            ..Default::default()
+        }));
+        let request = json!({"kind":"editor-request","requestToken":"token","libraryId":"library","ownerId":"child","request":{"op":"geometry","documentId":"doc","crystal":"private text"}});
+        route_frame(&inner, 1, frame("sub", 0, request.clone())).unwrap();
+        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
+        route_frame(&inner, 2, frame("sub", 0, request)).unwrap();
+        let snapshot = observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).unwrap();
+        assert_eq!(snapshot["lastStage"], "channel-dispatched");
+        assert_eq!(snapshot["routing"]["ownerId"], "child");
+        assert!(!snapshot.to_string().contains("private text"));
+        route_frame(&inner, 2, frame("sub", 1, json!({"kind":"editor-request-cancel","requestToken":"token","libraryId":"another"}))).unwrap();
+        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_some());
+        route_frame(&inner, 2, frame("sub", 2, json!({"kind":"editor-request-cancel","requestToken":"token","libraryId":"library"}))).unwrap();
+        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
+        observe_editor(&inner, |diagnostics| {
+            diagnostics.stage("token", "late-response")
+        });
+        assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
+    }
+
+    #[test]
+    fn agent_rpc_stream_is_routed_by_request_until_its_end() {
+        let (channel, frames) = recording_channel();
+        let mut pending = HashMap::new();
+        pending.insert("rpc".to_owned(), Pending::Stream(channel));
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 1,
+            pending,
+            ..Default::default()
+        }));
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "rpc",
+                0,
+                json!({"kind":"agent-rpc-head","status":200,"headers":{}}),
+            ),
+        )
+        .unwrap();
+        route_frame(
+            &inner,
+            1,
+            frame("rpc", 1, json!({"kind":"agent-rpc-chunk","data":"AA=="})),
+        )
+        .unwrap();
+        assert!(
+            lock(&inner).pending.contains_key("rpc"),
+            "a chunk does not end the stream"
+        );
+        route_frame(&inner, 1, frame("rpc", 2, json!({"kind":"agent-rpc-end"}))).unwrap();
+        assert!(
+            !lock(&inner).pending.contains_key("rpc"),
+            "agent-rpc-end is terminal"
+        );
+        let kinds: Vec<_> = frames
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|f| f["payload"]["kind"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["agent-rpc-head", "agent-rpc-chunk", "agent-rpc-end"]
+        );
+        assert_eq!(
+            route_frame(&inner, 1, frame("rpc", 3, json!({"kind":"agent-rpc-end"}))),
+            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
+        );
+    }
+
+    #[test]
+    fn agent_rpc_error_and_subscription_end_are_terminal() {
+        let (rpc, _) = recording_channel();
+        let (subscription, frames) = recording_channel();
+        let mut pending = HashMap::new();
+        pending.insert("rpc".to_owned(), Pending::Stream(rpc));
+        pending.insert("sub".to_owned(), Pending::Stream(subscription));
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 1,
+            pending,
+            ..Default::default()
+        }));
+        route_frame(
+            &inner,
+            1,
+            frame("rpc", 0, json!({"kind":"error","code":"UNAVAILABLE"})),
+        )
+        .unwrap();
+        assert!(!lock(&inner).pending.contains_key("rpc"));
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "sub",
+                0,
+                json!({"kind":"document-agent-update","documentId":"d","update":"AA=="}),
+            ),
+        )
+        .unwrap();
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "sub",
+                1,
+                json!({"kind":"document-resync-required","documentId":"d"}),
+            ),
+        )
+        .unwrap();
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "sub",
+                2,
+                json!({"kind":"editor-request","requestToken":"t","request":{"op":"geometry"}}),
+            ),
+        )
+        .unwrap();
+        assert!(
+            lock(&inner).pending.contains_key("sub"),
+            "an editor request does not end the subscription"
+        );
+        route_frame(
+            &inner,
+            1,
+            frame("sub", 3, json!({"kind":"document-subscription-end"})),
+        )
+        .unwrap();
+        assert!(!lock(&inner).pending.contains_key("sub"));
+        assert_eq!(frames.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn raw_reply_keeps_the_helpers_error_code() {
+        let (sender, receiver) = mpsc::channel();
+        let mut pending = HashMap::new();
+        pending.insert("doc".to_owned(), Pending::Raw(sender));
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 1,
+            pending,
+            ..Default::default()
+        }));
+        route_frame(
+            &inner,
+            1,
+            frame("doc", 0, json!({"kind":"error","code":"TOO_LARGE"})),
+        )
+        .unwrap();
+        assert_eq!(
+            receiver.try_recv().unwrap(),
+            Ok(json!({"kind":"error","code":"TOO_LARGE"}))
+        );
+        assert!(lock(&inner).pending.is_empty());
+    }
+
+    #[test]
+    fn canvas_request_from_an_old_helper_is_uncorrelated() {
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 1,
+            ..Default::default()
+        }));
+        let frame = json!({"version":1,"requestId":"helper-canvas-1","sequence":0,"payload":{"kind":"canvas-request","request":{}}});
+        assert_eq!(
+            route_frame(&inner, 1, frame),
+            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
+        );
+    }
+
+    #[test]
+    fn wrong_request_id_fails_closed() {
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 1,
+            ..Default::default()
+        }));
+        let frame = json!({"version":1,"requestId":"foreign","sequence":0,"payload":{"kind":"ok"}});
+        assert_eq!(
+            route_frame(&inner, 1, frame),
+            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
+        );
+    }
+
+    #[test]
+    fn retired_reader_cannot_fail_or_route_replacement_requests() {
+        let (sender, receiver) = mpsc::channel();
+        let mut pending = HashMap::new();
+        pending.insert("new-request".into(), Pending::Single(sender));
+        let inner = Arc::new(Mutex::new(Inner {
+            generation: 2,
+            pending,
+            ..Default::default()
+        }));
+        let stale_frame =
+            json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
+        assert!(route_frame(&inner, 1, stale_frame).is_ok());
+        fail_pending(
+            &inner,
+            &Arc::new(Mutex::new(())),
+            "LOCAL_AI_PREMATURE_EOF",
+            Some(1),
+            Retirement::Failed,
+        );
+        assert_eq!(lock(&inner).pending.len(), 1);
+        assert!(receiver.try_recv().is_err());
     }
 }

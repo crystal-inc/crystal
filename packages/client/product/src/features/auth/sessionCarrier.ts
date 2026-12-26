@@ -1,4 +1,5 @@
 import { getClientHost, type SessionCarrier } from '@/platform';
+import { getOptionalClientHost } from '@/platform/clientHostRegistry';
 
 export type ResolveSessionCarrier = () => SessionCarrier;
 
@@ -24,4 +25,26 @@ export function carrierRequestCredentials(
   carrier: SessionCarrier,
 ): RequestCredentials {
   return carrier.kind === 'bearer' ? 'omit' : 'include';
+}
+
+/** Resolve at request time, after the composition root installs the host. */
+export function authFetchFor(resolve: ResolveSessionCarrier): typeof fetch {
+  return (input, init) => {
+    const current = resolve();
+    return current.kind === 'bearer' && current.fetchAuth
+      ? current.fetchAuth(input, init)
+      : globalThis.fetch(input, init);
+  };
+}
+
+export const fetchHostAuth = authFetchFor(hostSessionCarrier);
+
+/** Optional transport for requests that already carry a native session. */
+export function resolveHostProductFetch(): typeof fetch | undefined {
+  return optionalBearerCarrier()?.fetchProduct;
+}
+
+export function optionalBearerCarrier() {
+  const carrier = getOptionalClientHost()?.sessionCarrier;
+  return carrier?.kind === 'bearer' ? carrier : undefined;
 }

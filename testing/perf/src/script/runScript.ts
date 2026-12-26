@@ -205,6 +205,33 @@ function runDepartRemove(
   return { phase: step.phase, executed: true };
 }
 
+/** Frames an undo may wait for before it counts as stuck. */
+const MAX_HISTORY_FRAMES = 600;
+
+/**
+ * Undo or redo through the editor's own operation. It waits for frames of its own (a large
+ * move is shown before it is written), so frames run until it is done, then once more for
+ * what it wrote.
+ */
+async function runHistory(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'history' }>,
+): Promise<StepOutcome> {
+  let done = false;
+  const history = booted.history(step.action).finally(() => {
+    done = true;
+  });
+  for (let frame = 0; !done; frame += 1) {
+    if (frame === MAX_HISTORY_FRAMES)
+      throw new Error(`history: ${step.action} did not finish`);
+    await settleMicrotasks();
+    if (!done) booted.flushFrames(1);
+  }
+  await history;
+  booted.flushFrames(1);
+  return { phase: step.phase, executed: true };
+}
+
 /** `flushFrames(frames)` with no input: silence, on purpose. */
 function runIdle(
   booted: BootedEditor,
@@ -281,6 +308,8 @@ async function runStep(
     }
     case 'depart-remove':
       return runDepartRemove(booted, step);
+    case 'history':
+      return runHistory(booted, step);
     case 'idle':
       return runIdle(booted, step);
     case 'settle':

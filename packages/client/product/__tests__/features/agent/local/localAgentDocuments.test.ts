@@ -118,74 +118,97 @@ it('answers editor requests for a file borrowed in the background, with no canva
   expect(found).toEqual([doc]);
 });
 
-it('reads the open Hosted copy without a backend request, even when sync is offline', async () => {
-  const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async () => {
-      throw new Error('Unexpected editor request');
-    },
-  });
-  const host = fakeHost();
-  const backend = vi.fn(async () => {
-    throw new Error('Unexpected backend request');
-  });
-  const endpoint = 'https://crystal.test';
-  bindWorkspaceDocumentRef(doc, {
-    workspaceId: doc.id,
-    origin: {
-      kind: 'hosted',
-      endpoint,
-      accountId: 'user',
-      sessionId: 'session',
-    },
-  });
-  const revoke = bindWorkspaceEditAuthority(
-    doc,
-    createWorkspaceEditAuthority({
-      authorizationVersion: 'v1',
-      capabilities: { canView: true, canEdit: true },
-    }),
-  );
-  const head = createWorkspaceHeadController(doc.id);
-  const confirmed = {
-    generation: 1,
-    serverSequence: 2,
-    stateHash: `sha256:${'a'.repeat(64)}`,
-  };
-  head.publishApplied(confirmed);
-  const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
-  retain(documents, doc);
-  const unregister = documents.register(doc, host, backend);
-  try {
-    const [request] = host.handleEditorRequests.mock.calls[0]!;
-    const scope = {
-      op: 'hosted-snapshot' as const,
-      documentId: doc.id,
-      libraryId: hostedAgentLibraryId(endpoint),
-    };
-    const signal = new AbortController().signal;
-    const current = await request(scope, signal);
-    if (current.op !== 'hosted-snapshot')
-      throw new Error('Expected a Hosted snapshot');
-    expect(current.head).toEqual(confirmed);
-    expect(current.document?.pages).toEqual(
-      doc.getPages().map(({ id, name }) => ({ id, name })),
-    );
-    head.setConnectivity('offline');
-    await expect(
-      request({ ...scope, knownRevision: current.revision }, signal),
-    ).resolves.toEqual({
-      op: 'hosted-snapshot',
-      head: null,
-      revision: current.revision,
-      document: null,
+it.each(['yjs', 'compact'] as const)(
+  'reads the open Hosted copy without a backend request, even when sync is offline (%s)',
+  async (backendKind) => {
+    await doc.destroy();
+    doc = await WorkspaceTesting.open({
+      workspaceId: 'local-doc',
+      backend: backendKind,
     });
-    expect(backend).not.toHaveBeenCalled();
-  } finally {
-    await unregister();
-    unpublish();
-    revoke();
-  }
-});
+    await flush();
+    const documents = createLocalAgentDocuments({
+      editorRequestHandler: () => async () => {
+        throw new Error('Unexpected editor request');
+      },
+    });
+    const host = fakeHost();
+    const backend = vi.fn(async () => {
+      throw new Error('Unexpected backend request');
+    });
+    const endpoint = 'https://crystal.test';
+    bindWorkspaceDocumentRef(doc, {
+      workspaceId: doc.id,
+      origin: {
+        kind: 'hosted',
+        endpoint,
+        accountId: 'user',
+        sessionId: 'session',
+      },
+    });
+    const revoke = bindWorkspaceEditAuthority(
+      doc,
+      createWorkspaceEditAuthority({
+        authorizationVersion: 'v1',
+        capabilities: { canView: true, canEdit: true },
+      }),
+    );
+    const head = createWorkspaceHeadController(doc.id);
+    const confirmed = {
+      generation: 1,
+      serverSequence: 2,
+      stateHash: `sha256:${'a'.repeat(64)}`,
+    };
+    head.publishApplied(confirmed);
+    const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
+    retain(documents, doc);
+    const unregister = documents.register(doc, host, backend);
+    try {
+      const [request] = host.handleEditorRequests.mock.calls[0]!;
+      const scope = {
+        op: 'hosted-snapshot' as const,
+        documentId: doc.id,
+        libraryId: hostedAgentLibraryId(endpoint),
+      };
+      const signal = new AbortController().signal;
+      const current = await request(scope, signal);
+      if (current.op !== 'hosted-snapshot')
+        throw new Error('Expected a Hosted snapshot');
+      expect(current.head).toEqual(confirmed);
+      expect(current.document?.pages).toEqual(
+        doc.getPages().map(({ id, name }) => ({ id, name })),
+      );
+      if (doc.compactDocument) {
+        await expect(
+          doc.atomic('Interrupted', async () => {
+            doc.addPage('Draft');
+            const draft = await request(scope, signal);
+            expect(draft).toMatchObject({ op: 'hosted-snapshot', head: null });
+            throw new Error('cancel');
+          }),
+        ).rejects.toThrow('cancel');
+        expect(await request(scope, signal)).toMatchObject({
+          op: 'hosted-snapshot',
+          head: confirmed,
+        });
+      }
+      head.setConnectivity('offline');
+      await expect(
+        request({ ...scope, knownRevision: current.revision }, signal),
+      ).resolves.toEqual({
+        op: 'hosted-snapshot',
+        head: null,
+        revision: current.revision,
+        document: null,
+      });
+      expect(backend).not.toHaveBeenCalled();
+    } finally {
+      await unregister();
+      unpublish();
+      revoke();
+    }
+  },
+);
 
 it('waits for a sliced Hosted write and labels its complete document with the applied head', async () => {
   const documents = createLocalAgentDocuments({

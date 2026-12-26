@@ -1,4 +1,5 @@
 import type { RequestAuthorization, RpcSessionAuthority } from './authSession';
+import { resolveHostProductFetch } from './sessionCarrier';
 
 export type AuthorizedFetch = (
   input: RequestInfo | URL,
@@ -63,7 +64,9 @@ export function createAuthorizedFetch(
 ): AuthorizedFetch {
   const fetchRequest: SendRequest = (request) => {
     options.beforeSend?.();
-    return (options.fetch ?? globalThis.fetch)(request);
+    return (options.fetch ?? resolveHostProductFetch() ?? globalThis.fetch)(
+      request,
+    );
   };
   return async (input, init) => {
     const request = new Request(input, init);

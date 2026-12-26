@@ -1,9 +1,27 @@
-import type { RGBA } from '@repo/paint';
+import { cssToRgba, type RGBA } from '@repo/paint';
 import type { ColorSamplerHost } from '@repo/product/platform';
 
-/** AppKit owns one sampling session, even after its editor request is aborted. */
+type EyeDropperConstructor = new () => {
+  open(options?: { signal: AbortSignal }): Promise<{ sRGBHex: string }>;
+};
+
+/** Keep canvas sampling when this WebView does not expose a system picker. */
+export function createWebViewColorSampler(): ColorSamplerHost | undefined {
+  const { EyeDropper } = window as Window & {
+    EyeDropper?: EyeDropperConstructor;
+  };
+  if (typeof EyeDropper !== 'function') return;
+  return createNativeColorSampler(async (signal) => {
+    const { sRGBHex } = await new EyeDropper().open(
+      signal ? { signal } : undefined,
+    );
+    return cssToRgba(sRGBHex) ?? null;
+  });
+}
+
+/** One sampling session at a time, including an AppKit picker still finishing after abort. */
 export function createNativeColorSampler(
-  sampleNative: () => Promise<RGBA | null>,
+  sampleNative: (signal?: AbortSignal) => Promise<RGBA | null>,
 ): ColorSamplerHost {
   let sampling = false;
 
@@ -32,7 +50,7 @@ export function createNativeColorSampler(
         // NSColorSampler has no public dismiss method. Keep its admission slot
         // until AppKit finishes, while an aborted caller settles immediately.
         try {
-          void sampleNative().then(
+          void sampleNative(signal).then(
             (color) => {
               sampling = false;
               finish(color);

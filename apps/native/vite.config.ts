@@ -5,6 +5,7 @@ import {
   documentPreviewPrebundle,
   documentPreviewRuntimes,
   documentPreviewSharedData,
+  documentPreviewSingleEngine,
   documentPreviewSplitWorkers,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
 import { agentFunctionTimings } from './scripts/dev/agentFunctionTimings';
@@ -121,6 +122,7 @@ export default defineConfig({
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),
     documentPreviewSharedData(),
+    documentPreviewSingleEngine(),
     documentPreviewRuntimes({ source: 'cdn' }),
     benchWorkspaceFilesPlugin(),
     browserPreviewEnvPlugin(),

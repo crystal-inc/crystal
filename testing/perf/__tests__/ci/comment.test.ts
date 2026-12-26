@@ -77,11 +77,9 @@ function visiblePrefix(md: string): string {
   return i === -1 ? md : md.slice(0, i);
 }
 
-// The four metrics `collect.ts`'s `UNAVAILABLE_METRICS` always reports as
+// The metrics `collect.ts`'s `UNAVAILABLE_METRICS` always reports as
 // unavailable; see result.ts / result's `UnavailablePerfResult` doc comment.
 const ALWAYS_UNAVAILABLE = new Set([
-  'geometryPatches',
-  'geometryPasses',
   'dirtyNodes',
   'dirtyTouches',
   'programLiveVisible',

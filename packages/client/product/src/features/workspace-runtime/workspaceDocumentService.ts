@@ -227,9 +227,7 @@ export function createWorkspaceDocumentService(
         }),
     };
   };
-  async function acquireLocalHandle(
-    ref: WorkspaceRef,
-  ): Promise<LocalLibraryHandle> {
+  async function acquireLocalHandle(ref: WorkspaceRef) {
     if (ref.origin.kind !== 'local' || !options.localLibrary)
       throw new Error('LOCAL_LIBRARY_UNAVAILABLE');
     const account = options.session?.getSnapshot();
@@ -242,7 +240,7 @@ export function createWorkspaceDocumentService(
     const handle = await options.localLibrary
       .open(ref.origin.accountId, ref.origin.libraryId)
       .catch((error) => {
-        throw new LocalWorkspaceOpenError(ref, error);
+        throw new LocalWorkspaceOpenError(ref, error, 'library');
       });
     if (
       handle.libraryId !== ref.origin.libraryId ||
@@ -252,12 +250,12 @@ export function createWorkspaceDocumentService(
       throw new Error('LOCAL_LIBRARY_IDENTITY_MISMATCH');
     }
     try {
-      await handle.assertCanOpenDocument(ref.workspaceId);
+      const bytes = await handle.assertCanOpenDocument(ref.workspaceId);
+      return { handle, bytes };
     } catch (error) {
       await handle.close();
       throw new LocalWorkspaceOpenError(ref, error);
     }
-    return handle;
   }
   async function openLocal(
     ref: WorkspaceRef,
@@ -396,10 +394,29 @@ export function createWorkspaceDocumentService(
         endpoint: options.apiUrl,
       });
     },
+    async storedDocumentBytes(input) {
+      const ref = parseWorkspaceRef(input);
+      if (ref.origin.kind !== 'local') return undefined;
+      const { handle, bytes } = await acquireLocalHandle(ref);
+      try {
+        if (typeof bytes === 'number') return bytes;
+        // An older shell returns only admission. Read the encoded journal
+        // without materializing another Y.Doc in the editor process.
+        const { checkpoint, updates } = await handle.journal.load(
+          ref.workspaceId,
+        );
+        return updates.reduce(
+          (sum, update) => sum + update.byteLength,
+          checkpoint?.byteLength ?? 0,
+        );
+      } finally {
+        await handle.close();
+      }
+    },
     async assertCanExport(input) {
       const ref = parseWorkspaceRef(input);
       if (ref.origin.kind === 'local') {
-        const lease = await acquireLocalHandle(ref);
+        const { handle: lease } = await acquireLocalHandle(ref);
         await lease.close();
         return;
       }
@@ -416,7 +433,7 @@ export function createWorkspaceDocumentService(
       signal.throwIfAborted();
       const ref = parseWorkspaceRef(input);
       if (ref.origin.kind === 'local') {
-        const handle = await acquireLocalHandle(ref);
+        const { handle } = await acquireLocalHandle(ref);
         let consumed = false;
         try {
           const key = workspaceRefKey(ref);

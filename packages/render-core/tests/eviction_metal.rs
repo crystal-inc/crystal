@@ -381,8 +381,7 @@ fn plain_rects_scene() -> Vec<u8> {
 }
 
 /// Purgeable scratch may put the context over its soft target even though the
-/// visible working set fits. Reclaiming it must preserve the cached composition.
-/// This is a safety regression; both sync-first and purge-first can satisfy it.
+/// visible working set fits. Only sustained pressure should cost the preview.
 #[test]
 fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     let (mut ctx, screen) =
@@ -399,18 +398,18 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     let mut state = RenderState::with_budget(ctx.clone(), screen, viewport, budget);
     render_core::testing::configure_test_background(&mut state);
     assert!(state.apply_deltas(&plain_rects_scene()) >= 0);
-    let mut warm = FrameType::Partial;
-    for _ in 0..16 {
-        warm = state.render(16.0, &InstantClock::new());
-        if warm == FrameType::Full {
-            break;
+    let clock = InstantClock::new();
+    // Let the first view settle even if its tiny scene already painted in
+    // full. Zooming in then retires the original tile into the preview.
+    for scale in [1.0, 1.5] {
+        state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+        for _ in 0..16 {
+            state.render(16.0, &clock);
         }
+        assert_eq!(state.render(16.0, &clock), FrameType::Full);
     }
-    assert_eq!(
-        warm,
-        FrameType::Full,
-        "the small scene must converge before pressure"
-    );
+    let preview_bytes = state.zoom_preview_bytes_for_test();
+    assert!(preview_bytes > 0, "the wider view must be available");
     let before = state.sample_pixels(0, 0, SURFACE, SURFACE);
     assert_eq!(before.len(), (SURFACE * SURFACE * 4) as usize);
     assert!(before.chunks_exact(4).any(|pixel| pixel != &before[..4]));
@@ -421,23 +420,28 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     // Hold distinct real budgeted surfaces so Skia cannot reuse the same scratch
     // texture for every allocation. Stay below its unchanged cache backstop.
     let scratch_target = soft_target + 3 * 1024 * 1024;
-    let mut scratch = Vec::new();
-    for _ in 0..64 {
-        if ctx.resource_cache_usage().resource_bytes >= scratch_target {
-            break;
+    let mut fill_cache = || {
+        let mut scratch = Vec::new();
+        for _ in 0..64 {
+            // Flushes allocate their own temporary buffers. Count only the
+            // working set that remains after the queue and cache drain.
+            if ctx.resource_cache_usage().resource_bytes >= scratch_target {
+                ctx.flush_submit_and_sync_cpu().expect("Skia flush");
+                ctx.purge_unlocked_resources(skia_safe::gpu::PurgeResourceOptions::AllResources);
+                if ctx.resource_cache_usage().resource_bytes >= scratch_target {
+                    return scratch;
+                }
+            }
+            let mut surface =
+                offscreen_surface(&mut ctx, SURFACE, SURFACE).expect("scratch surface");
+            surface.canvas().clear(Color::MAGENTA);
+            scratch.push(surface);
+            // Ganesh allocates these deferred targets when their work is flushed.
+            ctx.flush_and_submit().expect("Skia flush");
         }
-        let mut surface = offscreen_surface(&mut ctx, SURFACE, SURFACE).expect("scratch surface");
-        surface.canvas().clear(Color::MAGENTA);
-        scratch.push(surface);
-        // Ganesh allocates these deferred targets when their work is flushed.
-        // Observe resident bytes, rather than counting uninstantiated proxies.
-        ctx.flush_and_submit().expect("Skia flush");
-    }
-    assert!(ctx.resource_cache_usage().resource_bytes >= scratch_target);
-    // Complete setup work before dropping its handles; this makes the scratch
-    // genuinely purgeable, rather than merely submitted and still GPU-pinned.
-    ctx.flush_submit_and_sync_cpu().expect("Skia flush");
-    drop(scratch);
+        panic!("scratch surfaces did not exceed the target while held");
+    };
+    drop(fill_cache());
     let pressure = state.vram_report();
     assert!(
         pressure.resource_bytes > soft_target,
@@ -455,17 +459,27 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
             <= soft_target
     );
 
-    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     assert_eq!(
-        state.render(16.0, &InstantClock::new()),
+        state.render(16.0, &clock),
         FrameType::Full,
         "reclaiming scratch must not create deferred visible work",
     );
     // Read actual total usage BEFORE a pixel readback can synchronize the GPU.
     assert!(state.vram_report().resource_bytes <= soft_target);
+    assert_eq!(state.zoom_preview_bytes_for_test(), preview_bytes);
     assert_eq!(state.last_eviction_report().total(), 0);
     assert_eq!(state.visible_cached_tile_count(), visible_tiles);
     assert_eq!(state.sample_pixels(0, 0, SURFACE, SURFACE), before);
+
+    // Repeat with the surfaces still held. Purging cannot satisfy the
+    // target, so the preview must yield before any visible content does.
+    let pinned = fill_cache();
+    assert!(ctx.resource_cache_usage().resource_bytes > soft_target);
+    assert_eq!(state.render(16.0, &clock), FrameType::Full);
+    assert_eq!(state.zoom_preview_bytes_for_test(), 0);
+    assert_eq!(state.visible_cached_tile_count(), visible_tiles);
+    assert_eq!(state.sample_pixels(0, 0, SURFACE, SURFACE), before);
+    drop(pinned);
 }
 
 /// Surface size for the retained-layer tests: 4Ã4 visible tiles at scale 1, so
@@ -678,4 +692,79 @@ fn retained_prev_is_shed_first_under_vram_pressure() {
         "under VRAM pressure the settle's retained under-layer is shed at slot 0 \
          and its drops are visible in EvictionReport.retained"
     );
+}
+
+/// Exercise the autonomous loop with enough blur scratch to exceed the idle
+/// threshold. Kept opt-in because it needs a real GPU, GiB of headroom and
+/// a full idle window. Read-only budget probes must not restart that window.
+#[test]
+#[ignore = "large Metal working set and real idle interval"]
+fn idle_blur_releases_scratch_without_changing_visible_pixels() {
+    use render_core::delta::generated_layout_v2::{EFFECT_BLUR, KIND_GROUP, SECTION_BIT_STROKES};
+    use render_core::native_api::{HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost};
+    use render_core::testing::delta::{delta, strokes_section_one_solid, upsert_record, CoreSpec};
+    use std::time::{Duration, Instant};
+
+    const W: i32 = 1536;
+    const H: i32 = 1024;
+    let host = RenderHost::spawn(
+        || OffscreenTarget::build_metal(W, H),
+        HostConfig {
+            viewport: Viewport {
+                scale: 1.,
+                dpr: 2.,
+                surface_w: W as f32,
+                surface_h: H as f32,
+                ..Viewport::default()
+            },
+            budget: Some(VramBudget::with_cap_bytes(3 * 1024 * 1024 * 1024)),
+            frame_budget_ms: 16.,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    )
+    .expect("Metal required");
+    host.claim_resource_budget(1).unwrap();
+    host.set_background(0xffffff, 0, 1).unwrap();
+    let mut group = CoreSpec::boxed(1, 0, KIND_GROUP, 0., 0., 500., 380., 0);
+    group.opacity = 0.85;
+    let mut records = vec![upsert_record(&group, &[])];
+    let mut sections = solid_fills(0xf44728ff);
+    sections.extend(strokes_section_one_solid(7., 0.9, 0x243785ff));
+    let mut blur = effects_section_one_shadow(0, 0., 0., 256., 0., BLEND_NORMAL);
+    blur[2] = EFFECT_BLUR;
+    sections.extend(blur);
+    for i in 0..8 {
+        let shape = CoreSpec::boxed(
+            i + 2,
+            1,
+            KIND_RECT,
+            -135. + (i % 3) as f32 * 108.,
+            -108. + (i / 3) as f32 * 86.,
+            171.,
+            126.,
+            SECTION_BIT_FILLS | SECTION_BIT_STROKES | SECTION_BIT_EFFECTS,
+        );
+        records.push(upsert_record(&shape, &sections));
+    }
+    assert_eq!(host.apply_deltas(delta(true, &records)).unwrap(), 0);
+    let pixels = || host.sample_pixels(0, 0, W, H).unwrap();
+    let original = pixels();
+    host.set_viewport(64., 40., 4., W as f32, H as f32, 2.)
+        .unwrap();
+    let zoomed = pixels();
+    assert_eq!(zoomed.len(), (W * H * 4) as usize);
+    assert_ne!(original, zoomed);
+    let usage = || host.read_resource_budget(1).unwrap();
+    let before = usage();
+    assert!(before.context_purgeable_bytes > VramBudget::desktop().skia_cache_limit_bytes());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while usage().context_budgeted_bytes >= before.context_budgeted_bytes {
+        assert!(Instant::now() < deadline, "no idle reclamation");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(pixels(), zoomed);
+    host.set_viewport(0., 0., 1., W as f32, H as f32, 2.)
+        .unwrap();
+    assert_eq!(pixels(), original);
+    host.shutdown();
 }

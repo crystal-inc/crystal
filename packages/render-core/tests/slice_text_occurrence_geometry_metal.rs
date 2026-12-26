@@ -282,12 +282,19 @@ fn slice_pdf_renders_identical_text_per_occurrence_geometry() {
     assert_distinct_occurrence_layouts("PDF", &rendered_pdf(bytes));
 }
 
+/// The text's own box. The frame also holds ink that leaves the box, and how far
+/// a glyph reaches past it is up to the platform's scaler.
+fn assert_ordinary_frame(pixels: &(i32, i32, Vec<u8>)) {
+    assert!((92..=93).contains(&pixels.0), "width {}", pixels.0);
+    assert_eq!(pixels.1, 172);
+}
+
 #[test]
 fn ordinary_non_slice_text_export_keeps_existing_layout() {
     for format in [PNG, JPEG] {
         let Some(mut state) = state() else { return };
         let pixels = rgba(&export_raster(&mut state, ORDINARY_TEXT_ID, format));
-        assert_eq!((pixels.0, pixels.1), (92, 172));
+        assert_ordinary_frame(&pixels);
         assert!(last_ink_row(&pixels, 0, 92).is_some());
     }
     let Some(mut state) = state() else { return };
@@ -295,6 +302,6 @@ fn ordinary_non_slice_text_export_keeps_existing_layout() {
         .export_node_pdf(ORDINARY_TEXT_ID, true)
         .expect("ordinary PDF export");
     let pixels = rendered_pdf(bytes);
-    assert_eq!((pixels.0, pixels.1), (92, 172));
+    assert_ordinary_frame(&pixels);
     assert!(last_ink_row(&pixels, 0, 92).is_some());
 }

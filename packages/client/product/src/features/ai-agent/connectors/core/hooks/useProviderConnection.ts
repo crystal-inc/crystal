@@ -120,7 +120,9 @@ export function useProviderConnection<
               : '';
         setConnectionError(
           error.includes('AUTH_STORE_UNAVAILABLE')
-            ? `${name} credential store is unavailable. Check storage access and try again.`
+            ? provider === 'codex'
+              ? 'Check that Codex can access auth.json and that the file is neither a symbolic link nor a hard link. Crystal also needs permission to create symbolic links for isolated sessions.'
+              : `${name} credential store is unavailable. Check storage access and try again.`
             : error.includes('AUTH_BROWSER_UNAVAILABLE')
               ? `Couldn’t open the sign-in browser. Check your default browser and try again.`
               : `Couldn’t connect ${name}. Check your account and try again.`,

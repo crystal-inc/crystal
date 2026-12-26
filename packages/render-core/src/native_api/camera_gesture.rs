@@ -3,7 +3,7 @@
 //! modify the document or the editor's viewport.
 use std::collections::VecDeque;
 
-use super::CameraPose;
+use super::camera_presentation::CameraPose;
 
 // Unacknowledged motions replay exactly onto each editor receipt. A trackpad
 // sends about 120 per second, so this keeps a pan continuous through ~30 s of
@@ -133,6 +133,7 @@ impl CameraGesture {
                 .is_some_and(|anchor| anchor.projected != anchor.exact)
     }
 
+    #[cfg(any(test, feature = "metal"))]
     pub(super) fn projection_frontier_ms(&self) -> Option<f64> {
         if !self.is_projecting() {
             return None;

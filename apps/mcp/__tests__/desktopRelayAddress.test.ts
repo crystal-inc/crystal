@@ -151,7 +151,8 @@ test('the app takes its address over from a stdio worker of a build too old to g
     const { port, address } = await preparedInstallation(fixture);
     older = await startOlderRelay(fixture, port, 'worker');
 
-    const native = await fixture.start({ defaultPort: port });
+    // Only Macs have workers this old.
+    const native = await fixture.start({ defaultPort: port, mac: true });
     assert.equal(native.origin, address);
     await until(() => ended(older!), 'the older worker ended');
     const editor = await fixture.host(await fixture.proof());
@@ -225,6 +226,7 @@ test('agents stay at the address while an older relay that cannot be ended holds
     const native = await fixture.start({
       defaultPort: port,
       clientName: 'crystal-dev-fixture',
+      mac: true,
     });
     assert.notEqual(native.origin, address);
     const editor = await fixture.host(await fixture.proof());

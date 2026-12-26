@@ -371,7 +371,10 @@ export class CompactSceneGraph
     this.store.transact(this.origin, () => {
       this.store.bodies.edit(
         nodeId,
-        (fragment) => editDetachedTextBody(fragment, edit),
+        (fragment) =>
+          editDetachedTextBody(fragment, edit, () =>
+            this.store.noteBodyReplacement(nodeId),
+          ),
         this.store.transactionOrigin,
       );
     });
@@ -882,7 +885,7 @@ export class CompactSceneGraph
     const hasHistory =
       this.store.committed.textUpdates(id).length > 0 ||
       this.store.bodies.isMaterialized(id) ||
-      this.store.pendingBatches.some((batch) =>
+      this.store.effectiveBatches.some((batch) =>
         batch.ops.some((op) => op.op === 'text' && op.id === id),
       ) ||
       this.store.journal.some(
@@ -904,6 +907,7 @@ export class CompactSceneGraph
       scratch.getXmlFragment(TEXT_BODY_FRAGMENT),
     );
     scratch.destroy();
+    this.store.noteBodyReplacement(id);
     this.store.bodies.edit(
       id,
       (fragment) => replaceTextBodyContent(fragment, json),

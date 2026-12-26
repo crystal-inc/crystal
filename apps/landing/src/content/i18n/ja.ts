@@ -44,7 +44,7 @@ export const ja: Copy = {
       primaryAction: 'Mac版をダウンロード',
       secondaryAction: 'GitHubでスターする',
       editorAlt:
-        'Crystalのエディタ：エージェントがキャンバス上でブランドアイデンティティを組み立てている。ムードボードからランディングページ、その展開まで',
+        'Crystalのエディタ：エージェントがキャンバス上でランディングページをデザインし、続けてモバイル版と、ヒーローの別案を3つ作っている',
     },
   },
   agentSection: {

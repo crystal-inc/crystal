@@ -22,6 +22,8 @@ export const METRIC_LABELS: Record<PerfMetric, string> = {
   chromeBytes: 'interface data (selection, handles, labels)',
   geometryPatches: 'elements recomputed',
   geometryPasses: 'geometry recompute passes',
+  instanceTreeWalks: 'component instances resolved from scratch',
+  tokenBindingChecks: 'token bindings checked',
   dirtyNodes: 'elements considered changed',
   dirtyTouches: 'component fields considered changed',
   framesRendered: 'frames drawn',

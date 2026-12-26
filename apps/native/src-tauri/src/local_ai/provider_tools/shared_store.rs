@@ -7,11 +7,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 pub fn roots(data: PathBuf, cache: PathBuf) -> (PathBuf, PathBuf) {
-    // Keep the production namespace even for dev/E2E bundle identifiers.
-    (
-        data.join("com.crystal.design/provider-tools"),
-        cache.join("com.crystal.design/provider-tools"),
-    )
+    crate::local_ai::target::store_roots(data, cache, "provider-tools")
 }
 
 pub fn metadata(data: &Path) -> Result<Lock, String> {

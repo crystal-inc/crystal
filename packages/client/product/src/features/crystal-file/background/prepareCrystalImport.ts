@@ -61,7 +61,7 @@ export const prepareCrystalImportTask = defineBackgroundTask<
 >({
   name: 'crystal-file/prepare-import',
   run(bytes, { emit }) {
-    const unpacked = unpack(new Uint8Array(bytes));
+    const unpacked = unpack(new Uint8Array(bytes), { forImport: true });
     if (!unpacked.ok)
       return refused(
         unpacked.reason === 'too-large' ? 'too-large' : 'container',

@@ -12,7 +12,8 @@ import { SCENE_MANIFEST } from './sceneManifest';
  */
 const verifiedSceneCache = new Map<string, Promise<GeneratedScene>>();
 
-function verifiedScene(sceneId: string): Promise<GeneratedScene> {
+/** The scene as `loadScene` would load it, for a caller that opens its captured bytes. */
+export function verifiedScene(sceneId: string): Promise<GeneratedScene> {
   const cached = verifiedSceneCache.get(sceneId);
   if (cached) return cached;
 

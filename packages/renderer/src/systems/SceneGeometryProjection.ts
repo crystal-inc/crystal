@@ -31,7 +31,7 @@ import {
 import {
   SceneGraph,
   type ComponentIndexReader,
-  type InstanceTreeMemo,
+  type InstanceTreeMemoPass,
   type LocalScene,
   type LocalSceneChange,
   type ResolveInstanceTreeResult,
@@ -1833,7 +1833,7 @@ function sceneGeometryReadGraph(
   projection: SceneGeometryProjection,
   instanceWorkLimit?: number,
   maxTextMeasurementBytes?: number,
-  memo?: InstanceTreeMemo<ResolveInstanceTreeResult>,
+  memo?: InstanceTreeMemoPass<ResolveInstanceTreeResult>,
 ): SceneGraphLike {
   const pageId = state.getActivePageId?.();
   const components = state.getComponentIndex?.();
@@ -3752,7 +3752,7 @@ export class SceneGeometrySystem implements EngineSystem {
       this.projection,
       this.instanceWorkLimit,
       maxTextMeasurementBytes,
-      this.context.instanceTrees,
+      this.context.instanceTrees?.pass(),
     );
   }
 

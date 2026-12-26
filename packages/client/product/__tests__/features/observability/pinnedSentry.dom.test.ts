@@ -211,3 +211,74 @@ it('never transfers an installed SDK exception delayed across withdrawal even if
     vi.unstubAllGlobals();
   }
 });
+
+it('delivers only the incident collected under the current diagnostic receipt', async () => {
+  const send = vi.fn(
+    async (_url: RequestInfo | URL, _options?: RequestInit) =>
+      new Response('', { status: 200 }),
+  );
+  vi.stubGlobal('fetch', send);
+  const client = await createBrowserObservability({
+    mode: 'remote',
+    sentryDsn: 'http://public@localhost:9876/1',
+    diagnosticDatabaseName: crypto.randomUUID(),
+    reserve: async () => ({ allowed: true, expiresAt: Date.now() + 60000 }),
+  });
+  const receipt = {
+    subjectId: 'a',
+    generation: 'one',
+    expiresAt: Date.now() + 60000,
+  };
+  const incident = {
+    eventId: 'a'.repeat(32),
+    timestamp: Date.now(),
+    memoryLimit: false,
+  };
+  let resolveDelayed!: (value: typeof incident) => void;
+  const delayed = new Promise<typeof incident>((resolve) => {
+    resolveDelayed = resolve;
+  });
+  const sync = vi
+    .fn()
+    .mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(incident);
+  try {
+    client.setIdentity('a');
+    client.setPrivacyPolicy({
+      diagnostics: true,
+      replay: false,
+      generation: 'one',
+    });
+    client.setDiagnosticCollectionIdentity(receipt);
+    client.setNativeDiagnostics({
+      syncWebContentDiagnostic: sync,
+      setIdentity: vi.fn(),
+      setPrivacyPolicy: vi.fn(),
+      pending: vi.fn(),
+      upload: vi.fn(),
+    });
+    client.setDiagnosticCollectionIdentity(null);
+    client.setDiagnosticCollectionIdentity(receipt);
+    resolveDelayed({ ...incident, eventId: 'b'.repeat(32) });
+    expect(sync.mock.calls.map(([value]) => value)).toEqual([
+      { generation: 'one', expiresAt: receipt.expiresAt },
+      null,
+      { generation: 'one', expiresAt: receipt.expiresAt },
+    ]);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await client.flushDiagnostics();
+    expect(send).toHaveBeenCalledTimes(1);
+    const body = String(send.mock.calls[0]?.[1]?.body);
+    expect(JSON.parse(body.trim().split('\n')[2]!)).toMatchObject({
+      event_id: incident.eventId,
+      timestamp: incident.timestamp / 1000,
+      exception: {
+        values: [{ type: 'WebContentProcessTerminated', value: '[redacted]' }],
+      },
+    });
+  } finally {
+    await client.dispose();
+    vi.unstubAllGlobals();
+  }
+});

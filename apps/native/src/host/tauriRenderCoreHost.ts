@@ -966,6 +966,8 @@ export function createTauriRenderCoreHost(
     cameraGesturePreview,
     beginSceneReplacement:
       cameraQueue === null ? undefined : beginSceneReplacement,
+    // The decoder ACK: the render thread owns the frame and paints it on its own.
+    awaitSubmittedFrame: () => frameApplied,
     // Only the render thread's presented-drawable callback can complete a
     // capture; a decoder ACK is never a visible-frame receipt.
     awaitPresentedScene: createNativePresentationReader(

@@ -62,6 +62,14 @@ pub struct LoadedStream {
     pub updates: Vec<Vec<u8>>,
     pub sequence: String,
 }
+/// How much of a stream is on disk, for planning a checkpoint without loading it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JournalSize {
+    pub checkpoint_bytes: i64,
+    pub update_count: i64,
+    pub update_bytes: i64,
+    pub largest_update_bytes: i64,
+}
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryDiagnostics {

@@ -107,6 +107,15 @@ function fixture(
 }
 
 describe('DefaultWorkspacePreviewGenerator', () => {
+  it('checks the stored budget before opening a document for repair', async () => {
+    const f = fixture();
+    f.source.canRepair = vi.fn(async () => false);
+    await f.generator.repair('workspace-1' as never);
+    expect(f.source.open).not.toHaveBeenCalled();
+    expect(f.repository.markStale).not.toHaveBeenCalled();
+    expect(f.renderer.render).not.toHaveBeenCalled();
+  });
+
   it('aims the manifest and reads the settled state in one round trip', async () => {
     const f = fixture();
 

@@ -1,11 +1,72 @@
-import { execFileSync, type ChildProcess } from 'node:child_process';
+import {
+  execFileSync,
+  spawn,
+  spawnSync,
+  type ChildProcess,
+} from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import {
+  spawnWindowsDevProcess,
+  stopWindowsDevProcesses,
+} from './windows-dev-process.ts';
+
+export function ensureDevWorkspaceLinks(
+  root: string,
+  { allowMissingServer = false }: { allowMissingServer?: boolean } = {},
+): void {
+  // The standalone Windows editor does not mount the private server.
+  // Git can materialize symlinks as plain files on Windows. Do not repair
+  // those links or require Developer Mode for a client-only checkout.
+  if (process.platform === 'win32' && allowMissingServer) return;
+  const links = spawnSync(
+    'bash',
+    [
+      'scripts/ensure-links.sh',
+      ...(allowMissingServer
+        ? ['--allow-uninitialized', '.private/crystal-server']
+        : []),
+    ],
+    { cwd: root, stdio: 'inherit' },
+  );
+  if (links.error) throw links.error;
+  if (links.status !== 0) throw new Error('Workspace links are not ready.');
+}
+
+export function spawnDevProcess(
+  command: string,
+  args: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): ChildProcess {
+  if (process.platform === 'win32') {
+    return spawnWindowsDevProcess(command, args, cwd, env);
+  }
+  return spawn(command, args, { cwd, env, stdio: 'inherit', detached: true });
+}
+
+export function watchDevProcess(
+  child: ChildProcess,
+  onError: (error: Error) => void,
+  onExit: (code: number | null, signal: NodeJS.Signals | null) => void,
+): void {
+  // On Windows, let the supervisor's output pipes drain before reporting exit.
+  const completionEvent = process.platform === 'win32' ? 'close' : 'exit';
+  child.once('error', (error) => {
+    child.off(completionEvent, onExit);
+    onError(error);
+  });
+  child.once(completionEvent, onExit);
+}
 
 /** Stop a launcher's descendants, including groups created by Bash and Turbo. */
 export async function stopDevProcesses(
   children: readonly ChildProcess[],
   reportError: (message: string) => void,
 ): Promise<void> {
+  if (process.platform === 'win32') {
+    return stopWindowsDevProcesses(children, reportError);
+  }
+
   const owned = new Set(
     children.flatMap((child) => (child.pid === undefined ? [] : [child.pid])),
   );

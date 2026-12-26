@@ -28,7 +28,7 @@ Crystal no tiene un editor de código para programas. Se lo pides a un agente.
 <Steps>
 
 1. Selecciona la capa en la que debe dibujar el programa, como un frame para un fondo.
-2. Haz clic en **Crystal** al final de la barra de herramientas para abrir el [agente integrado](/docs/agents/built-in-agent), o usa un [agente que conectes tú](/docs/agents/connect-your-agent).
+2. Haz clic en **New chat** en la barra lateral para abrir el [agente integrado](/docs/agents/built-in-agent), o usa un [agente que conectes tú](/docs/agents/connect-your-agent).
 3. Describe el efecto visual. Sé concreto con el movimiento, el color y la interacción, por ejemplo «una franja de aurora lenta en azul intenso detrás del hero» o «aplica un tramado a esta foto con dos tintas».
 4. El agente escribe el programa, le da controles y lo aplica a tu capa.
 
@@ -46,7 +46,7 @@ Selecciona la capa. El programa aparece como una fila en la sección **Fill** o 
 
 <Figure
   id='program-fill'
-  alt='La sección Fill con una fila de relleno de programa llamada Aurora, con un icono de destello, al 100% de opacidad.'
+  alt='La sección Fill con una fila de relleno de programa llamada Aurora, al 100% de opacidad.'
   caption='Un relleno de programa se ve como una sola fila, con el nombre del programa.'
 />
 
@@ -54,7 +54,7 @@ Haz clic en el nombre del programa para desplegar sus controles.
 
 <Figure
   id='program-knobs'
-  alt='El relleno Aurora desplegado, con controles en tres grupos: Motion con Speed 0.40, Shape con Spread 1.20 y Color con Tint #1336C4.'
+  alt='El relleno Aurora desplegado, con controles en tres grupos: Motion con Speed 0.4, Shape con Spread 1.2 y Color con Tint #1336C4.'
   caption='Controles agrupados en Motion, Shape y Color. El agente eligió los grupos y los rangos.'
 />
 
@@ -84,7 +84,7 @@ En una instancia de un componente, cambiar un control es un override (modificaci
 
 ## Previsualiza la animación y los efectos de puntero
 
-El interruptor de la esquina superior derecha del lienzo, junto al zoom, fija el modo del lienzo:
+El interruptor **Live mode** fija el modo del lienzo. Cuando no hay nada seleccionado, está en la tarjeta **Canvas**, en la esquina superior derecha del lienzo:
 
 | Modo            | Qué ves                                        |
 | --------------- | ---------------------------------------------- |
@@ -114,8 +114,6 @@ Cómo sale un programa depende del formato. Consulta [Exportar](/docs/files/expo
 
 La exportación de video funciona con una sola capa seleccionada cada vez.
 
-**Open in browser**, junto al nombre de la capa, muestra una vista previa de un frame como página web. Los rellenos de programa aparecen ahí como imágenes fijas de su primer fotograma.
-
 ## Solución de problemas
 
 ### La fila del programa dice "Missing program"
@@ -124,7 +122,7 @@ La capa usa un programa que el archivo no tiene, así que no hay controles. Ocur
 
 ### Mi programa no se mueve
 
-El lienzo está en Static mode. Haz clic en el interruptor de la esquina superior derecha del lienzo, junto al zoom, para activar **Live mode**. Si sigue sin moverse, puede que el programa no esté animado: pide al agente que le añada movimiento.
+El lienzo está en Static mode. Quita la selección y activa **Live mode** en la tarjeta **Canvas**, en la esquina superior derecha del lienzo. Si sigue sin moverse, puede que el programa no esté animado: pide al agente que le añada movimiento.
 
 ### Al hacer clic en la capa se selecciona en lugar de activar el efecto
 

@@ -1,5 +1,6 @@
 import { findDocumentFonts } from '@repo/workspace/resources';
 import { registerDocumentFonts } from './findDocumentFont';
+import { registerBundledVariableWeight } from './registerBundledVariableWeight';
 import {
   createFontLoader,
   loadCachedFonts,
@@ -139,6 +140,27 @@ export interface DocObserverHandle {
   dispose(): void;
 }
 
+/**
+ * A face the document does not hold: the catalogue's, else the app's own
+ * variable face when its axis covers the weight. The catalogue has no face for
+ * a weight between its steps (an imported page's Inter 375), and the bundled
+ * Inter draws that instance exactly; without it the canvas drew the nearest
+ * registered weight and a detached render failed the weight as missing.
+ */
+async function loadCatalogueFont(
+  loader: FontLoader,
+  font: UsedFont,
+): Promise<void> {
+  let loadError: unknown = null;
+  try {
+    await loader.ensureFontLoaded(font.family, font.weight, font.italic);
+  } catch (error) {
+    loadError = error;
+  }
+  if (await registerBundledVariableWeight(font).catch(() => false)) return;
+  if (loadError !== null) throw loadError;
+}
+
 export function createDocObserverHandle(
   initialScene: WorkspacePage['sceneGraph'],
   loader: FontLoader = getSharedFontLoader(),
@@ -161,7 +183,7 @@ export function createDocObserverHandle(
         italic,
       );
       if (!stored.length)
-        return loader.ensureFontLoaded(family, weight, italic);
+        return loadCatalogueFont(loader, { family, weight, italic });
       await registerDocumentFonts(stored, family, weight, italic);
     },
   };
@@ -358,7 +380,7 @@ function startFontsResident(
         const font = await step;
         if (font === null) return;
         try {
-          await loader.ensureFontLoaded(font.family, font.weight, font.italic);
+          await loadCatalogueFont(loader, font);
         } catch (err) {
           failed.push(font);
           console.warn(

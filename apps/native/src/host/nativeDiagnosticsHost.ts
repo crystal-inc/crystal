@@ -31,6 +31,17 @@ export function createNativeDiagnosticsHost(
   ) => Promise<unknown>,
 ): NonNullable<ClientHost['nativeDiagnostics']> {
   return {
+    async syncWebContentDiagnostic(receipt) {
+      return z
+        .object({
+          eventId: z.string().regex(/^[0-9a-f]{32}$/),
+          timestamp: z.number().int().safe().nonnegative(),
+          memoryLimit: z.boolean(),
+        })
+        .strict()
+        .nullable()
+        .parse(await invoke('sync_web_content_diagnostic', { receipt }));
+    },
     async setIdentity(authorization) {
       await invoke('native_crash_set_identity', { authorization });
     },

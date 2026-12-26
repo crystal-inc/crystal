@@ -58,6 +58,8 @@ export interface McpLibrarySource {
   /** The library's admission: the host runs under it with or without a file open. */
   readonly session: Omit<McpHostSessionOptions, 'execution'>;
   readonly described: CacheSlot<DescribedTools | null>;
+  /** Show a file of this library in the editor, as the file list opens it; absent without a router. */
+  readonly showFile?: (fileId: string) => void;
   /** Throws once the account or session this library was captured for has changed. */
   assertActive(): void;
 }
@@ -137,6 +139,20 @@ function catalogFileLibrary(library: McpLibrarySource): McpFileLibrary {
       await worked(workspace.id, Date.now()).catch(() => undefined);
       return { id: workspace.id, name: workspace.name };
     },
+    ...(library.showFile
+      ? {
+          async open(fileId: string) {
+            library.assertActive();
+            const summary = await library.catalog.getWorkspace(
+              fileId as WorkspaceId,
+            );
+            if (!summary || summary.trashedAt !== null) return false;
+            library.assertActive();
+            library.showFile!(fileId);
+            return true;
+          },
+        }
+      : {}),
     async markEdited(fileId) {
       library.assertActive();
       const at = Date.now();

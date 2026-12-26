@@ -103,7 +103,7 @@ export function redactDiagnostic(
           return {
             type:
               typeof item.type === 'string' &&
-              /^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|URIError|EvalError|AggregateError)$/.test(
+              /^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|URIError|EvalError|AggregateError|WebContentProcessTerminated|WebContentMemoryLimitExceeded)$/.test(
                 item.type,
               )
                 ? item.type

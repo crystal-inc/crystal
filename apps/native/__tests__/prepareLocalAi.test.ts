@@ -62,10 +62,12 @@ it('packages executor, internal MCP shim and external MCP with hashes, and no No
       artifactDirectory,
       mcpArtifact,
       mcpWorkerArtifact,
+      targetPlatform: 'darwin',
       targetArch: 'arm64',
       destination,
     });
-    expect(manifest).toEqual({
+    // The Mac v1 reader in an app awaiting restart denies unknown fields.
+    expect(manifest).toStrictEqual({
       protocolVersion: 1,
       targetArch: 'arm64',
       assets: Object.fromEntries(

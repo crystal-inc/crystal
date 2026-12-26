@@ -527,8 +527,9 @@ export function historyState(doc: WorkspaceDoc): unknown {
 
 /**
  * Run one action in both worlds. For an undo / redo, judge first what the
- * history manager will do with its top entry, then whether the oracle did
- * the same (`ruleDifference`: a documented, intended difference).
+ * history manager will do with its top entry, and with the ones below it that
+ * it reaches when the entries above change nothing, then whether the oracle
+ * did the same (`ruleDifference`: a documented, intended difference).
  */
 export async function runInBoth(
   yjs: World,
@@ -537,40 +538,54 @@ export async function runInBoth(
   seed: number,
 ): Promise<{ ruleDifference: boolean }> {
   const kind = action.kind;
-  const entry =
-    kind === 'undo'
-      ? history.local.undo.history.peekUndo()
-      : kind === 'redo'
-        ? history.local.undo.history.peekRedo()
-        : undefined;
-  const predictions = entry
-    ? predict(entry.steps, history.local.undo.target)
-    : [];
   const manager = history.local.undo.history;
+  // Newest first, as undo and redo reach them.
+  const entries =
+    kind === 'undo'
+      ? [...manager.undoEntries()].reverse()
+      : kind === 'redo'
+        ? [...manager.redoEntries()].reverse()
+        : [];
+  const target = history.local.undo.target;
+  // The top entry always; an older one only below entries that write nothing.
+  const reached: ReturnType<typeof predict>[] = [];
+  for (const entry of entries) {
+    const predictions = predict(entry.steps, target);
+    reached.push(predictions);
+    if (predictions.some((prediction) => prediction.writes)) break;
+  }
   const depth = () => (kind === 'undo' ? manager.undoDepth : manager.redoDepth);
   const depthBefore = depth();
+  const oracleItems =
+    entries.length === 0
+      ? []
+      : [
+          ...(kind === 'undo'
+            ? oracleOf(yjs).undoEntries()
+            : oracleOf(yjs).redoEntries()),
+        ].reverse();
   await deterministic(seed, () => runAction(yjs, action));
   let ruleDifference = false;
   let oracleSkipped = false;
-  if (entry) {
+  if (entries.length > 0) {
     const oracle = oracleOf(yjs);
-    const undone =
-      oracle.lastAction !== null &&
-      oracle.lastAction.top !== null &&
-      oracle.lastAction.popped === oracle.lastAction.top;
-    ruleDifference = differs(predictions, undone, oracle.target);
-    // Skipped: it dropped its top item, whether it reached an older one or,
-    // with none left that changes anything, emptied its stack.
-    oracleSkipped = !undone && oracle.lastAction?.top != null;
+    const popped = oracle.lastAction?.popped ?? null;
+    for (const [index, predictions] of reached.entries()) {
+      const undone = popped !== null && popped === oracleItems[index];
+      ruleDifference ||= differs(predictions, undone, oracle.target);
+      if (undone) break;
+      // Skipped: it dropped its top item, whether it reached an older one or,
+      // with none left that changes anything, emptied its stack.
+      if (index === 0) oracleSkipped = oracle.lastAction?.top != null;
+    }
   }
   await deterministic(seed, () => runAction(history, action));
   // A dead entry a write outside history replaced is consumed as its own step
   // (`HistoryManager.pop`), where the oracle skips past it to an older one.
   if (
-    entry &&
     !ruleDifference &&
     oracleSkipped &&
-    !predictions.some((prediction) => prediction.writes) &&
+    !reached[0]!.some((prediction) => prediction.writes) &&
     depth() === depthBefore - 1
   )
     ruleDifference = true;

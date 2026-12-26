@@ -28,9 +28,15 @@ export const SCRIPT_LABELS: Record<string, string> = {
   'live-programs':
     'the frame loop at rest over 50 animating program fills and one program effect',
   marquee: 'a marquee drag selecting elements on the canvas',
+  'open-file':
+    'opening a file of 10k mixed elements, component instances among them, until the canvas rests',
   pan: 'settling after the camera lands at an exact position: the cost a landed pan WAKES, not the cost of routing a live drag/scroll pan gesture (see the package README\'s "Scenario scripts")',
   resize: 'resizing a selected element by dragging a handle',
   rotate: 'rotating a selected element by dragging a handle',
+  'undo-all':
+    'undoing and redoing a move of every top-level element in the mixed 10k scene',
+  'undo-with-tokens':
+    'undoing a move of one element in a file with 2,000 token bindings',
   'variant-edit':
     'resizing a source layer in a component variant used by four instances',
   zoom: 'settling after the camera lands at an exact scale: the cost a landed zoom WAKES, not the cost of routing a live wheel/pinch zoom gesture (see the package README\'s "Scenario scripts")',

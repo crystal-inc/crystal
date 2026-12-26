@@ -37,7 +37,12 @@ for (const localAi of [undefined, 'true', 'false']) {
         join(root, 'apps/native/src-tauri/tauri.conf.json'),
         '{"identifier":"com.crystal.launcher-test"}',
       );
-      for (const name of ['native-dev.ts', 'bench-workspaces.ts']) {
+      for (const name of [
+        'native-dev.ts',
+        'bench-workspaces.ts',
+        'windows-dev-process.ts',
+        'pnpm-invocation.ts',
+      ]) {
         assert.ok(existsSync(new URL(name, source)));
         await copyFile(new URL(name, source), join(root, 'scripts', name));
       }
@@ -55,9 +60,17 @@ export const nativeDevIdentifier = (stack, id) => id + '.dev.s' + stack.slot;
 export const describeDevStack = () => 'local stack';
 `,
       );
+      await copyFile(
+        new URL('dev-processes.ts', source),
+        join(root, 'scripts/dev-processes-impl.ts'),
+      );
       await writeFile(
         join(root, 'scripts/dev-processes.ts'),
-        'export const stopDevProcesses = async (children) => { for (const child of children) child.kill("SIGTERM"); };\n',
+        `export { ensureDevWorkspaceLinks, spawnDevProcess, watchDevProcess } from './dev-processes-impl.ts';
+export const stopDevProcesses = async (children) => {
+  for (const child of children) child.kill('SIGTERM');
+};
+`,
       );
       await writeFile(
         join(root, 'mock-fetch.mjs'),

@@ -6,6 +6,18 @@ import { LegacyAnalyticsFeatureUsedSchema } from './compatibility/index';
 import { IMPORT_FAILURE_CODE_LIST } from './importFailures';
 import { IMPORT_SOURCES, IMPORT_WARNING_CODE_LIST } from './importWarnings';
 
+const desktopPlatforms = ['macos', 'windows', 'linux'] as const;
+type DesktopPlatform = (typeof desktopPlatforms)[number];
+export function isDesktopPlatform(value: string): value is DesktopPlatform {
+  return desktopPlatforms.some((platform) => platform === value);
+}
+const analyticsPlatform = z.enum([
+  'web',
+  'ios',
+  'unknown',
+  ...desktopPlatforms,
+]);
+
 const id = z.string().min(1).max(512);
 const duration = z.number().int().min(0).max(86_400_000);
 const status = z.enum(['started', 'succeeded', 'failed', 'cancelled']);
@@ -209,7 +221,7 @@ export const AgentAnalyticsOriginSchema = z
     consent: AnalyticsConsentSchema,
     installId: z.string().uuid(),
     launchId: z.string().uuid(),
-    platform: z.enum(['web', 'macos', 'ios', 'unknown']),
+    platform: analyticsPlatform,
     build: z.string().regex(/^[a-zA-Z0-9._+-]{1,128}$/),
     storage: z.enum(['local', 'hosted']),
   })
@@ -272,7 +284,7 @@ export const ProductAnalyticsEventSchema = z
     installId: z.string().uuid(),
     launchId: z.string().uuid(),
     replaySessionId: z.string().uuid().optional(),
-    platform: z.enum(['web', 'macos', 'ios', 'unknown']),
+    platform: analyticsPlatform,
     build: z.string().min(1).max(128),
     storage: z.enum(['local', 'hosted', 'none']),
     actor: z.enum([

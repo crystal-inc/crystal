@@ -36,8 +36,8 @@
   "dependencies": {
     "@crystal/plugin-runtime": "workspace:*",
     "@crystal/universal-plugin": "workspace:*",
-    "@embedpdf/engine": "3.6.0",
-    "@embedpdf/react": "3.6.0",
+    "@embedpdf/engine": "3.8.0",
+    "@embedpdf/react": "3.8.0",
     "@extend-ai/react-docx": "0.15.5",
     "@extend-ai/react-pptx": "0.7.0",
     "@extend-ai/react-xlsx": "0.26.1",

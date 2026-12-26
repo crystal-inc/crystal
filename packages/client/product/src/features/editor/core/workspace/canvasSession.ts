@@ -39,7 +39,7 @@ import type {
 } from '../editor-space/editorSpace';
 import { handleSelectionShortcut } from '../hooks/useSelectionShortcuts';
 import { handleZoomShortcut } from '../hooks/useZoomKeyboard';
-import { awaitWorkspaceActionsIdle } from './workspaceActions';
+import { runCanvasHistory } from '../operations/runCanvasHistory';
 import { withCanvasHistoryOwner } from './useUndo';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 
@@ -116,28 +116,23 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   } | null = null;
   let rendererOwner: object | null = null;
   let disposeMountedRenderer: (() => void) | null = null;
-  const runHistory = async (action: () => Promise<void>): Promise<void> => {
+  const runHistory = async (action: 'undo' | 'redo'): Promise<void> => {
     if (!isCurrent() || !isWorkspaceEditable(options.document)) return;
-    const target = engine;
-    try {
-      // The image read occupies the workspace queue until it can settle.
-      target?.cancelPendingImagePastes?.();
-      await awaitWorkspaceActionsIdle(options.document);
-      if (options.signal.aborted) return;
-      await target?.beginReset();
-      if (options.signal.aborted) return;
-      await withCanvasHistoryOwner(binding, action);
-    } finally {
-      target?.endReset();
-    }
+    await runCanvasHistory({
+      document: options.document,
+      engine,
+      action,
+      signal: options.signal,
+      around: (write) => withCanvasHistoryOwner(binding, write),
+    });
   };
   const content: EditorContentAdapter = {
     descriptor: options.descriptor,
     canvasSession: () => session,
     signal: options.signal,
     commands: {
-      undo: () => runHistory(() => options.document.undo.undoAsync()),
-      redo: () => runHistory(() => options.document.undo.redoAsync()),
+      undo: () => runHistory('undo'),
+      redo: () => runHistory('redo'),
     },
     release: () => disposeMountedRenderer?.(),
     deactivate() {

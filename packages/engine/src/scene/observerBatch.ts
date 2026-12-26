@@ -72,6 +72,52 @@ function propertyFact(
 }
 
 /**
+ * Is this batch the whole of one local transaction? Local setters append
+ * winning map values. Remote conflict losers and queued writes can have
+ * changed names without matching net key changes.
+ */
+function isExclusiveLocalPublication(
+  events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
+): boolean {
+  const transaction = events[0]?.transaction;
+  return (
+    transaction?.local === true &&
+    isSoleUnpublishedTransaction(transaction.doc, transaction) &&
+    events.every((event) => event.transaction === transaction)
+  );
+}
+
+/**
+ * The names a direct coordinate write changed, or `null` when only the net
+ * key actions can say. Only direct, local, still-present coordinate writes
+ * (`exclusive`: see {@link isExclusiveLocalPublication}) are named by what they
+ * touched; for those Yjs would compute the same names, by decoding the
+ * previous value of every key.
+ */
+function directPositionKeys(
+  event: Y.YEvent<Y.AbstractType<unknown>>,
+  yNodes: Y.Map<Y.Map<unknown>>,
+  exclusive: boolean,
+): ReadonlySet<string> | null {
+  if (
+    !exclusive ||
+    !(event instanceof Y.YMapEvent) ||
+    event.path.length !== 1 ||
+    event.target !== yNodes.get(String(event.path[0]))
+  )
+    return null;
+  const { keysChanged } = event;
+  const named =
+    Number(keysChanged.has(TRANSFORM_X)) + Number(keysChanged.has(TRANSFORM_Y));
+  return named > 0 &&
+    keysChanged.size === named &&
+    event.target.has(TRANSFORM_X) &&
+    event.target.has(TRANSFORM_Y)
+    ? keysChanged
+    : null;
+}
+
+/**
  * Translate one observer batch's raw Yjs events into the engine's semantic
  * change facts (see `./changeFacts`). Snapshot before shadow rebuilding, hooks
  * or subscriber dispatch; never copies values or content.
@@ -85,9 +131,10 @@ export function copyChangeFacts(
 ): readonly SceneChangeFact[] {
   const facts: SceneChangeFact[] = [];
   const reportedBodies = new Set<string>();
+  const exclusive = isExclusiveLocalPublication(events);
   for (const event of events) {
     if (event.target === yNodes) {
-      for (const [nodeId, change] of event.changes.keys)
+      for (const [nodeId, change] of event.keys)
         facts.push({
           kind: 'node',
           nodeId,
@@ -101,9 +148,21 @@ export function copyChangeFacts(
       continue;
     }
     const nodeId = String(event.path[0]);
+    const positionKeys = directPositionKeys(event, yNodes, exclusive);
+    if (positionKeys !== null) {
+      for (const key of positionKeys)
+        facts.push({
+          kind: 'field',
+          nodeId,
+          component: 'transform',
+          field: key === TRANSFORM_X ? 'x' : 'y',
+          replaced: true,
+        });
+      continue;
+    }
     const nested = event.path.length > 1;
     const owner = nested ? String(event.path[1]) : null;
-    const keys = [...event.changes.keys.keys()];
+    const keys = [...event.keys.keys()];
     if (owner === null) {
       // Direct node keys: one fact per named property, in write order. The
       // placement keys (the composite and the legacy parent/index pair the
@@ -146,6 +205,8 @@ export function copyChangeFacts(
           : fact,
       );
     }
+    // A map has no sequence content: its keys said everything.
+    if (event instanceof Y.YMapEvent) continue;
     let inserted = 0;
     let deleted = 0;
     const formatKeys = new Set<string>();
@@ -247,13 +308,7 @@ export function scanEvents(
   const parentsWithReorder = new Set<string | null>();
   const parentsAffected = new Set<string | null>();
   let transformOnly = true;
-  const transaction = events[0]?.transaction;
-  // Local setters append winning map values. Remote conflict losers and
-  // queued writes can have changed names without matching net key changes.
-  const exclusiveLocalPublication =
-    transaction?.local === true &&
-    isSoleUnpublishedTransaction(transaction.doc, transaction) &&
-    events.every((event) => event.transaction === transaction);
+  const exclusive = isExclusiveLocalPublication(events);
 
   for (const event of sorted) {
     if (event.target === yNodes) {
@@ -301,25 +356,9 @@ export function scanEvents(
     }
 
     const nodeId = String(event.path[0]);
-    // Only direct, local, still-present coordinate writes admit name-only
-    // classification. Every other event retains canonical net-key decoding.
-    const directPositionKeys =
-      exclusiveLocalPublication &&
-      event instanceof Y.YMapEvent &&
-      event.path.length === 1 &&
-      event.target === yNodes.get(nodeId) &&
-      ((event.keysChanged.size === 1 &&
-        (event.keysChanged.has(TRANSFORM_X) ||
-          event.keysChanged.has(TRANSFORM_Y))) ||
-        (event.keysChanged.size === 2 &&
-          event.keysChanged.has(TRANSFORM_X) &&
-          event.keysChanged.has(TRANSFORM_Y))) &&
-      event.target.has(TRANSFORM_X) &&
-      event.target.has(TRANSFORM_Y)
-        ? event.keysChanged
-        : null;
-    const keyChanges = directPositionKeys === null ? event.keys : null;
-    const changedKeys = directPositionKeys ?? keyChanges!.keys();
+    const positionKeys = directPositionKeys(event, yNodes, exclusive);
+    const keyChanges = positionKeys === null ? event.keys : null;
+    const changedKeys = positionKeys ?? keyChanges!.keys();
     const change = nodeChanges.get(nodeId);
     const op = change?.op;
     // Pure removal: nested events are meaningless once the node is gone.

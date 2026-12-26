@@ -5,6 +5,7 @@ import {
   documentPreviewPrebundle,
   documentPreviewRuntimes,
   documentPreviewSharedData,
+  documentPreviewSingleEngine,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
@@ -70,6 +71,7 @@ export default defineConfig({
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),
     documentPreviewSharedData(),
+    documentPreviewSingleEngine(),
     documentPreviewRuntimes({ source: 'cdn' }),
     benchWorkspaceFilesPlugin(),
     devClientCatalogEnvPlugin(),

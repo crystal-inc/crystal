@@ -73,6 +73,33 @@ const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
   'navigation-failed:timeout': 'capture-timeout',
 };
 
+/**
+ * A refused `capture_session_open` as a failure. Load failures keep the `capture-failed`
+ * code (the vocabulary shipped clients read) but say why the page did not load, so the
+ * user or agent can tell an address nothing answers at from a page that broke the capture.
+ */
+function openFailure(cause: unknown): BrowserCaptureFailure {
+  if (typeof cause !== 'string') return captureFailure('capture-failed');
+  const known = OPEN_FAILURES[cause];
+  if (known) return captureFailure(known);
+  const loadFailed = (message: string): BrowserCaptureFailure => ({
+    ok: false,
+    error: 'capture-failed',
+    message,
+  });
+  if (cause === 'navigation-failed:network')
+    return loadFailed(
+      'The page could not be reached: nothing answered at this address, or the connection failed.',
+    );
+  if (cause === 'navigation-failed:unsupported')
+    return loadFailed(
+      'This address answered with something that is not a web page.',
+    );
+  const status = /^navigation-failed:(\d{3})$/.exec(cause)?.[1];
+  if (status) return loadFailed(`The page answered HTTP ${status}.`);
+  return captureFailure('capture-failed');
+}
+
 function hasCause(
   error: unknown,
   type: abstract new (...args: never[]) => Error,
@@ -136,6 +163,8 @@ function diagnosticImage(value: unknown): {
 
 export interface NativeBrowserHostOptions {
   readonly externalBrowsers?: ExternalBrowserHost;
+  /** Only shells with an isolated guest browser can run the capture pipeline. */
+  readonly enableCapture?: boolean;
   /** Event channels to native; without them the host embeds no live page. */
   readonly channel?: BrowserChannelFactory;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
@@ -152,7 +181,10 @@ function capturedResult({
   return { ok: true, layerTree, warnings };
 }
 
-/** Live pages and hidden page captures over native sessions; IPC stays in the composition root. */
+/**
+ * System browser links, and over native sessions the live pages and hidden page captures a shell
+ * with a guest browser offers. IPC stays in the composition root.
+ */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
   openExternal: (url: string) => Promise<void> = async () => {
@@ -160,8 +192,33 @@ export function createNativeBrowserHost(
   },
   options: NativeBrowserHostOptions = {},
 ): BrowserHost {
-  const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
   const { channel } = options;
+  const pages: BrowserHost = {
+    ...(options.externalBrowsers
+      ? { externalBrowsers: options.externalBrowsers }
+      : {}),
+    async openExternal(url) {
+      await openExternal(normalizeBrowserUrl(url));
+    },
+    ...(channel
+      ? {
+          createSession: (session: BrowserSessionOptions) =>
+            createNativeBrowserSession(invoke, channel, session),
+        }
+      : {}),
+  };
+  if (options.enableCapture === false)
+    return {
+      ...pages,
+      async checkServerCaptureOrigin(origin) {
+        const answer = await invoke('browser_resolve_host', {
+          url: origin,
+          forServerCapture: true,
+        }).catch(() => 'unknown');
+        return answer === 'public' || answer === 'private' ? answer : 'unknown';
+      },
+    };
+  const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
   let activeCaptures = 0;
   const captureHost = (sessionId: string) =>
     createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
@@ -223,10 +280,7 @@ export function createNativeBrowserHost(
         });
       } catch (cause) {
         free();
-        return captureFailure(
-          (typeof cause === 'string' && OPEN_FAILURES[cause]) ||
-            'capture-failed',
-        );
+        return openFailure(cause);
       }
       if (typeof sessionId !== 'string') {
         free();
@@ -257,18 +311,7 @@ export function createNativeBrowserHost(
     }
   };
   return {
-    ...(options.externalBrowsers
-      ? { externalBrowsers: options.externalBrowsers }
-      : {}),
-    async openExternal(url) {
-      await openExternal(normalizeBrowserUrl(url));
-    },
-    ...(channel
-      ? {
-          createSession: (session: BrowserSessionOptions) =>
-            createNativeBrowserSession(invoke, channel, session),
-        }
-      : {}),
+    ...pages,
     async resolvePageHost(url) {
       // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
       const answer: unknown = await invoke('browser_resolve_host', {

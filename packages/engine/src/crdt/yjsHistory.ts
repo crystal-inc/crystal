@@ -737,6 +737,16 @@ export class YjsHistoryTarget implements HistoryTarget {
   private readonly roots: YjsHistoryRoots;
   private readonly rootList: AnyType[];
   private transaction: Y.Transaction | null = null;
+  /**
+   * The entity resolved last in the open transaction. A property is read,
+   * then written, and one entity's properties follow each other under the
+   * same path array. Only plain writes into this very entity keep it: every
+   * other operation resolves another path or forgets it.
+   */
+  private lastResolved: {
+    readonly path: HistoryEntityPath;
+    readonly type: AnyType | null;
+  } | null = null;
 
   constructor(ydoc: Y.Doc, roots: YjsHistoryRoots) {
     this.ydoc = ydoc;
@@ -748,15 +758,24 @@ export class YjsHistoryTarget implements HistoryTarget {
     this.ydoc.transact((transaction) => {
       const previous = this.transaction;
       this.transaction = transaction;
+      this.lastResolved = null;
       try {
         fn();
       } finally {
         this.transaction = previous;
+        this.lastResolved = null;
       }
     }, origin);
   }
 
   private resolve(path: HistoryEntityPath): AnyType | null {
+    if (this.lastResolved?.path === path) return this.lastResolved.type;
+    const type = this.walk(path);
+    if (this.transaction !== null) this.lastResolved = { path, type };
+    return type;
+  }
+
+  private walk(path: HistoryEntityPath): AnyType | null {
     let current: AnyType | undefined = this.roots.get(path[0]!);
     for (let index = 1; current && index < path.length; index += 1) {
       current = this.child(current, path[index]!)?.type;
@@ -799,6 +818,8 @@ export class YjsHistoryTarget implements HistoryTarget {
   ): void {
     const map = this.resolve(entity);
     if (!(map instanceof Y.Map)) return;
+    // The row's own segment changes with its identity.
+    if (key === ROW_IDENTITY_KEY) this.lastResolved = null;
     if (value === ABSENT) {
       map.delete(key);
       return;
@@ -834,6 +855,7 @@ export class YjsHistoryTarget implements HistoryTarget {
 
   removeInstance(entity: HistoryEntityPath): void {
     const parent = this.resolve(entity.slice(0, -1));
+    this.lastResolved = null;
     if (parent === null) return;
     const segment = entity[entity.length - 1]!;
     if (parent instanceof Y.Map) {
@@ -856,6 +878,7 @@ export class YjsHistoryTarget implements HistoryTarget {
 
   restoreInstances(restores: readonly InstanceRestore[]): boolean {
     const transaction = this.transaction;
+    this.lastResolved = null;
     if (!transaction || restores.length === 0) return false;
     const wanted = new Set<Y.Item>();
     const sources = new Set<DeleteSet>();
@@ -910,6 +933,7 @@ export class YjsHistoryTarget implements HistoryTarget {
 
   revertText(entity: HistoryEntityPath, change: TextChange): boolean {
     const body = this.resolve(entity);
+    this.lastResolved = null;
     if (body === null) return false;
     if (isTextBodyCarrier(body))
       return textBodyStoreFor(this.ydoc).revert(body, change as YjsTextChange);

@@ -37,8 +37,11 @@ const CLI_CLIENTS: readonly McpSetupClient[] = [
 ];
 const ORIGIN = 'http://127.0.0.1:23589';
 const support = () => join(profile, 'Library/Application Support');
+const runOn = (platform: NodeJS.Platform) =>
+  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
 
 beforeEach(async () => {
+  runOn('darwin');
   profile = await mkdtemp(join(tmpdir(), 'crystal-client-config-'));
   vi.stubEnv('HOME', profile);
   vi.stubEnv('CODEX_HOME', join(profile, '.codex'));
@@ -87,6 +90,7 @@ async function present(...clients: McpSetupClient[]) {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(profile, { recursive: true, force: true });
 });
@@ -693,6 +697,24 @@ test('edits a configuration with comments in place, keeping its comments and set
     context_servers: {
       other: { url: 'https://example.com/mcp' },
       crystal: { url: `${ORIGIN}/mcp` },
+    },
+  });
+});
+
+test('on Linux an app’s servers are kept under the XDG configuration folder', async () => {
+  runOn('linux');
+  const clineExtension = join(
+    profile,
+    '.config/Code/User/globalStorage/saoudrizwan.claude-dev',
+  );
+  await mkdir(clineExtension, { recursive: true });
+  await present('cline');
+  await add('crystal', ['cline']);
+  expect(
+    await readJson(join(clineExtension, 'settings/cline_mcp_settings.json')),
+  ).toEqual({
+    mcpServers: {
+      crystal: { type: 'streamableHttp', url: `${ORIGIN}/mcp` },
     },
   });
 });

@@ -20,7 +20,7 @@ export interface CommittedCandidateIndex {
  * because a container carries its subtree; a child of a dragged frame has no
  * override of its own and still moves the full distance its parent does.
  */
-function movedNodeIds(
+export function movedNodeIds(
   graph: SceneGraphLike,
   overriddenIds: Iterable<string>,
 ): ReadonlySet<string> {

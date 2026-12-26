@@ -55,6 +55,12 @@ export type Step = (
       /** Nodes each part removes, children before parents; a frame runs after each part. */
       nodesPerPart: number;
     }
+  | {
+      kind: 'history';
+      phase: string;
+      /** The editor's own undo/redo operation, preview of a large move included. */
+      action: 'undo' | 'redo';
+    }
   | { kind: 'idle'; phase: string; frames: number }
   | { kind: 'settle'; phase: string; maxFrames: number }
 ) & {
@@ -68,7 +74,12 @@ export interface Script {
    *  only to scope `expectSelectionCount` to this script's declared scene. */
   scene: string;
   /** Seed the same source and consumers before opening the measured window. */
-  fixture?: 'variant' | 'flex-page';
+  fixture?: 'variant' | 'flex-page' | 'token-bindings';
+  /**
+   * Measure opening the scene as a stored file, from the first frame until the loop sleeps,
+   * under this phase. Omitted, the scene is loaded and settled before anything is counted.
+   */
+  openPhase?: string;
   steps: Step[];
 }
 

@@ -1,8 +1,15 @@
+#[cfg(target_os = "macos")]
+use super::video_poster::first_frame;
+#[cfg(not(target_os = "macos"))]
+fn first_frame(_path: &Path) -> Option<Vec<u8>> {
+    // AVFoundation thumbnails are optional. The original video still supports ranges.
+    None
+}
+use crate::managed_downloads::disk::attachment_identity;
 use std::{
     collections::{HashMap, VecDeque},
-    fs::{File, OpenOptions},
+    fs::File,
     io::{Read, Seek, SeekFrom},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::SystemTime,
@@ -24,6 +31,16 @@ struct Poster {
 struct Grant {
     path: PathBuf,
     media_type: String,
+    identity: (u64, u64),
+}
+impl Grant {
+    fn open(&self) -> Result<File, StatusCode> {
+        let file = open_original(&self.path)?;
+        if attachment_identity(&file).ok() != Some(self.identity) {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        Ok(file)
+    }
 }
 #[derive(Default)]
 struct Registry {
@@ -33,6 +50,14 @@ struct Registry {
     // Owned by the account registry; invalidated by file version or principal retirement.
     // At most 32 first frames / 16 MiB; originals are never copied or persisted.
     posters: VecDeque<Poster>,
+}
+
+impl Registry {
+    fn revoke(&mut self, path: &Path) {
+        self.grants.retain(|_, grant| grant.path != path);
+        self.posters
+            .retain(|poster| self.grants.contains_key(&poster.token));
+    }
 }
 
 /// Revocable account-owned references, not copies of file contents or process-wide asset grants.
@@ -66,28 +91,40 @@ impl FilePreviewState {
         let registry = self.registry.lock().ok()?;
         registry.principal.as_ref().map(|_| registry.epoch)
     }
+    pub fn revoke(&self, epoch: u64, path: &Path) {
+        if let Ok(mut registry) = self.registry.lock() {
+            if registry.epoch == epoch {
+                registry.revoke(path);
+            }
+        }
+    }
     pub fn grant(&self, epoch: u64, path: PathBuf, media_type: String) -> Option<String> {
         if media_type == "inode/directory" {
             return None;
         }
+        let identity = attachment_identity(&open_original(&path).ok()?).ok()?;
         let mut registry = self.registry.lock().ok()?;
         if registry.epoch != epoch || registry.principal.is_none() {
             return None;
         }
-        if let Some((token, _)) = registry
-            .grants
-            .iter()
-            .find(|(_, grant)| grant.path == path && grant.media_type == media_type)
-        {
-            return Some(token.clone());
+        if let Some((token, grant)) = registry.grants.iter().find(|(_, grant)| grant.path == path) {
+            if grant.media_type == media_type && grant.identity == identity {
+                return Some(token.clone());
+            }
+            registry.revoke(&path);
         }
         if registry.grants.len() >= MAX_GRANTS {
             return None;
         }
         let token = uuid::Uuid::new_v4().to_string();
-        registry
-            .grants
-            .insert(token.clone(), Grant { path, media_type });
+        registry.grants.insert(
+            token.clone(),
+            Grant {
+                path,
+                media_type,
+                identity,
+            },
+        );
         Some(token)
     }
     pub fn respond(&self, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
@@ -111,7 +148,11 @@ impl FilePreviewState {
             read_original(&grant, &request)
         }
         .unwrap_or_else(empty);
-        if self.epoch() != Some(epoch) {
+        if !self
+            .registry
+            .lock()
+            .is_ok_and(|registry| registry.epoch == epoch && registry.grants.contains_key(token))
+        {
             return empty(StatusCode::NOT_FOUND);
         }
         response
@@ -129,7 +170,8 @@ impl FilePreviewState {
         if !grant.media_type.starts_with("video/") {
             return Err(StatusCode::NOT_FOUND);
         }
-        let metadata = open_original(&grant.path)?
+        let metadata = grant
+            .open()?
             .metadata()
             .map_err(|_| StatusCode::NOT_FOUND)?;
         let version = (
@@ -146,9 +188,9 @@ impl FilePreviewState {
         let bytes = match cached {
             Some(bytes) => bytes,
             None => {
-                let bytes = super::video_poster::first_frame(&grant.path)
-                    .ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
-                let metadata = open_original(&grant.path)?
+                let bytes = first_frame(&grant.path).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+                let metadata = grant
+                    .open()?
                     .metadata()
                     .map_err(|_| StatusCode::NOT_FOUND)?;
                 if (
@@ -159,7 +201,7 @@ impl FilePreviewState {
                     return Err(StatusCode::NOT_FOUND);
                 }
                 let mut registry = self.registry.lock().map_err(|_| StatusCode::NOT_FOUND)?;
-                if registry.epoch != epoch || registry.principal.is_none() {
+                if registry.epoch != epoch || !registry.grants.contains_key(token) {
                     return Err(StatusCode::NOT_FOUND);
                 }
                 if bytes.len() <= MAX_POSTER_BYTES {
@@ -215,7 +257,7 @@ fn read_original(
     if request.method() != "GET" && request.method() != "HEAD" {
         return Err(StatusCode::METHOD_NOT_ALLOWED);
     }
-    let mut file = open_original(&grant.path)?;
+    let mut file = grant.open()?;
     let metadata = file.metadata().map_err(|_| StatusCode::NOT_FOUND)?;
     let size = metadata.len();
     let range = request
@@ -269,21 +311,14 @@ fn read_original(
 }
 
 fn open_original(path: &Path) -> Result<File, StatusCode> {
-    if path.canonicalize().ok().as_deref() != Some(path) {
+    let resolved = path.canonicalize().map_err(|_| StatusCode::NOT_FOUND)?;
+    #[cfg(windows)]
+    let (resolved, path) = (dunce::simplified(&resolved), dunce::simplified(path));
+    if resolved != path {
         return Err(StatusCode::NOT_FOUND);
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    if !file
-        .metadata()
-        .map_err(|_| StatusCode::NOT_FOUND)?
-        .is_file()
-    {
-        return Err(StatusCode::NOT_FOUND);
-    }
+    let file =
+        crate::managed_downloads::disk::read_attachment(path).map_err(|_| StatusCode::NOT_FOUND)?;
     Ok(file)
 }
 
@@ -354,6 +389,7 @@ mod tests {
     use tauri::http::Request;
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn serves_first_frame_with_track_orientation_and_invalidates_modified_deleted_and_retired_posters(
     ) {
         let directory = tempfile::tempdir().unwrap();

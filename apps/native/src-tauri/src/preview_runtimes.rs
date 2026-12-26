@@ -2,7 +2,7 @@
 //!
 //! The app does not ship them: the first preview of a kind asks for its parser, which is
 //! downloaded once from the pinned CDN copy of the viewer version the app was built with, into a
-//! per-user store shared by every Crystal app on the Mac, and read from there afterwards, offline
+//! per-user store shared by every Crystal desktop app on the device, and read from there afterwards, offline
 //! too. Nothing is fetched at startup. The product names the file, its SHA-256 and its size, all
 //! read from the installed package at build time; only that CDN's copies of the Office viewers
 //! are accepted, and a file is handed out only when its digest matches.
@@ -11,15 +11,16 @@
 //! with its resumable-download metadata beside it. Downloads share disk admission with the other
 //! managed downloads, and are serialized across apps by a file lock. Installing a parser removes
 //! the other versions of its package.
-use crate::local_ai::downloads::{
+use crate::managed_downloads::{
     admission::Admission,
-    disk::{io_error, private_directory},
+    disk::{io_error, read_file},
     locks, transfer, Source,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -28,7 +29,7 @@ const ORIGIN: &str = "https://cdn.jsdelivr.net/npm/@extend-ai/";
 const PACKAGES: [&str; 2] = ["react-docx", "react-xlsx"];
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-/// The data root, shared by every Crystal app of this macOS user.
+/// The data root, shared by every Crystal app of this user.
 pub fn root(data: PathBuf) -> PathBuf {
     // Keep the production namespace even for dev/E2E bundle identifiers.
     data.join("com.crystal.design/runtimes/document-preview")
@@ -104,20 +105,15 @@ impl PreviewRuntimes {
         let package = runtime.package()?;
         let name = format!("{package}-{}", runtime.sha256);
         let installed = self.data.join(format!("{name}.wasm"));
-        if let Some(bytes) = read_verified(installed.clone(), runtime.sha256.clone()).await? {
-            return Ok(bytes);
-        }
+        // The lock protects corrupt-file removal as well as publication. A stale
+        // reader must never delete a verified file another app just installed.
         let _gate = self.gate.lock().await;
-        private_directory(&self.data)?;
         let data = self.data.clone();
         let lock_name = format!("install-{package}");
-        let _lock = tauri::async_runtime::spawn_blocking(move || {
-            locks::lock(&data, &lock_name, libc::LOCK_EX)?
-                .ok_or("PREVIEW_RUNTIME_STORAGE_FAILED".to_owned())
-        })
-        .await
-        .map_err(|_| "PREVIEW_RUNTIME_STORAGE_FAILED")??;
-        // Another app may have installed it while this one waited for the lock.
+        let _lock =
+            tauri::async_runtime::spawn_blocking(move || locks::exclusive(&data, &lock_name))
+                .await
+                .map_err(|_| "PREVIEW_RUNTIME_STORAGE_FAILED")??;
         if let Some(bytes) = read_verified(installed.clone(), runtime.sha256.clone()).await? {
             return Ok(bytes);
         }
@@ -150,12 +146,16 @@ impl PreviewRuntimes {
 /// The file's bytes when its digest is the expected one; a file that does not match is removed.
 async fn read_verified(path: PathBuf, sha256: String) -> Result<Option<Vec<u8>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
+        let file = match read_file(&path) {
+            Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(io_error(error)),
         };
-        if hex::encode(Sha256::digest(&bytes)) == sha256 {
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(io_error)?;
+        if bytes.len() as u64 <= MAX_BYTES && hex::encode(Sha256::digest(&bytes)) == sha256 {
             return Ok(Some(bytes));
         }
         fs::remove_file(&path).map_err(io_error)?;

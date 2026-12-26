@@ -1,0 +1,12 @@
+{
+  "id": "open-file",
+  "scene": "selection-mixed-10000",
+  "openPhase": "open",
+  "steps": [
+    {
+      "kind": "idle",
+      "phase": "idle",
+      "frames": 30
+    }
+  ]
+}

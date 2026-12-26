@@ -12,6 +12,12 @@ const BEARER_PREFIX: &str = "Bearer crystal-dev-account:";
 
 /// Whether `bearer` is the dev account's own credential for `account`.
 pub(super) fn vouches_for(account: &str, bearer: &str) -> bool {
+    // The Windows/Linux preview admits exactly the fixed Vite developer
+    // principal. A matching pair of arbitrary strings is not an account proof.
+    #[cfg(not(target_os = "macos"))]
+    if account != "dev-account" {
+        return false;
+    }
     bearer.strip_prefix(BEARER_PREFIX) == Some(account)
 }
 

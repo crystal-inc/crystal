@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-native-http-send"
+description = "Enables the native_http_send command without any pre-configured scope."
+commands.allow = ["native_http_send"]
+
+[[permission]]
+identifier = "deny-native-http-send"
+description = "Denies the native_http_send command without any pre-configured scope."
+commands.deny = ["native_http_send"]

@@ -95,7 +95,12 @@ export function createLocalImageStore(
       validate(key, bytes);
       if (pending.has(key) || loaded.has(key)) return;
       if (pendingBytes + bytes.byteLength > MAX_PENDING_BYTES)
-        throw new Error('Local images exceed the pending-data limit');
+        throw Object.assign(
+          new Error('Local images exceed the pending-data limit'),
+          {
+            userMessage: `Local image writes exceed the ${MAX_PENDING_BYTES / 1024 / 1024} MiB limit. Try smaller images.`,
+          },
+        );
       const record = { bytes: bytes.slice(), writing: null };
       pending.set(key, record);
       pendingBytes += bytes.byteLength;

@@ -1,4 +1,6 @@
-use crystal_native_lib::local_library::{LibraryIdentity, LibraryStore, LocalLibraryError};
+use crystal_native_lib::local_library::{
+    JournalSize, LibraryIdentity, LibraryStore, LocalLibraryError,
+};
 use tempfile::TempDir;
 const DAY: i64 = 86_400_000;
 fn library() -> (TempDir, LibraryIdentity, LibraryStore) {
@@ -30,6 +32,48 @@ fn checkpoint_preserves_newer_sequence() {
         .resolve_receipt(&identity, "operation-one")
         .unwrap()
         .is_some());
+}
+#[test]
+fn journal_size_reports_each_stream_before_and_after_a_checkpoint() {
+    let (_root, identity, mut store) = library();
+    let size = |checkpoint_bytes, update_count, update_bytes, largest_update_bytes| JournalSize {
+        checkpoint_bytes,
+        update_count,
+        update_bytes,
+        largest_update_bytes,
+    };
+    store.reserve_document(&identity, "document-two").unwrap();
+    assert_eq!(
+        store.journal_size(&identity, "document-one").unwrap(),
+        size(0, 0, 0, 0)
+    );
+    store
+        .append(&identity, "document-one", "import", &[1; 100_000])
+        .unwrap();
+    let prefix = store
+        .append(&identity, "document-one", "edit", &[2; 7])
+        .unwrap();
+    store
+        .append(&identity, "document-two", "other", &[3; 9])
+        .unwrap();
+    assert_eq!(
+        store.journal_size(&identity, "document-one").unwrap(),
+        size(0, 2, 100_007, 100_000)
+    );
+    store
+        .checkpoint(&identity, "document-one", &prefix.sequence, &[4; 50_000])
+        .unwrap();
+    store
+        .append(&identity, "document-one", "later", &[5; 3])
+        .unwrap();
+    assert_eq!(
+        store.journal_size(&identity, "document-one").unwrap(),
+        size(50_000, 1, 3, 3)
+    );
+    assert_eq!(
+        store.journal_size(&identity, "unknown"),
+        Err(LocalLibraryError::MissingStream)
+    );
 }
 #[test]
 fn recovery_keeps_three_verified_copies() {
@@ -111,7 +155,7 @@ fn leftover_unfinished_legacy_import_marker_does_not_block_copies_or_restore() {
     db.execute_batch("CREATE TABLE migration_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1),source_id TEXT NOT NULL,source_revision TEXT NOT NULL,complete INTEGER NOT NULL DEFAULT 0 CHECK(complete IN (0,1))) STRICT; INSERT INTO migration_meta(singleton,source_id,source_revision) VALUES(1,'source','revision');")
         .unwrap();
     drop(db);
-    let mut reopened = LibraryStore::open(root.path(), identity.clone()).unwrap();
+    let reopened = LibraryStore::open(root.path(), identity.clone()).unwrap();
     let copy = reopened.backup(&identity, DAY).unwrap();
     assert!(reopened
         .list_recovery(&identity)

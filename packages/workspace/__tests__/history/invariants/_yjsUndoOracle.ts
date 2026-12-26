@@ -356,9 +356,17 @@ export class YjsOracleUndo extends Undo {
 
   override rollbackAtomicScope(scope: AtomicHistoryScope, invert = true): void {
     const own = scope as OracleScope;
-    if (invert)
-      while (this.manager.undoStack.length > own.baselineUndoLength)
-        this.run('rollback');
+    if (invert) {
+      // `Y.UndoManager` skips an item that changes nothing (a page added and
+      // removed) and pops the next one, which may belong to an older action.
+      const stack = this.manager.undoStack;
+      const older = stack.splice(0, own.baselineUndoLength);
+      try {
+        while (stack.length > 0) this.run('rollback');
+      } finally {
+        stack.unshift(...older);
+      }
+    }
     scope.settled = true;
     this.manager.clear(false, true);
     this.manager.redoStack.push(...own.stackItems);

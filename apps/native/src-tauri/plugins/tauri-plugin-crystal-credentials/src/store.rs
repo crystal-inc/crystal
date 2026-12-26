@@ -2,6 +2,10 @@ use std::fmt;
 
 use serde::{ser::SerializeStruct, Deserialize, Serialize, Serializer};
 
+/// Stable entry names within the runtime app identifier on every platform.
+pub const REFRESH_TOKEN_ACCOUNT: &str = "refresh-token";
+pub(crate) const LOCAL_LIBRARY_IDENTITY_ACCOUNT: &str = "local-library-identity-v1";
+
 /// A session refresh token.
 ///
 /// Wrapped rather than passed as a bare `String` so the secret cannot leak
@@ -24,6 +28,41 @@ impl RefreshToken {
     #[must_use]
     pub fn expose(&self) -> &str {
         &self.0
+    }
+
+    /// Windows has a fixed byte budget for both the original token and the
+    /// subsequent retry record. Match keepRefreshAttempt in refreshRecovery.ts:
+    /// JSON escaping and UTF-8 count, and a pending operation is already wrapped.
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn ensure_rotation_fits(&self, limit: usize) -> Result<(), CredentialError> {
+        #[derive(Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Recovery<'a> {
+            #[serde(borrow)]
+            token: std::borrow::Cow<'a, str>,
+            attempt_id: &'a str,
+        }
+        let value = self.expose();
+        if value.len() > limit {
+            return Err(CredentialError::StoreFailure);
+        }
+        if value.trim_start().starts_with('{') {
+            // Validate the shape before exempting a pre-encoded record from
+            // wrapping. The product owns attempt validation and retry policy.
+            serde_json::from_str::<Recovery<'_>>(value)
+                .map_err(|_| CredentialError::StoredValueUnreadable)?;
+            return Ok(());
+        }
+        // newRefreshAttempt emits 32 bytes as unpadded base64url.
+        let record = Recovery {
+            token: value.into(),
+            attempt_id: &"A".repeat(43),
+        };
+        let encoded = serde_json::to_vec(&record).map_err(|_| CredentialError::StoreFailure)?;
+        if encoded.len() > limit {
+            return Err(CredentialError::StoreFailure);
+        }
+        Ok(())
     }
 }
 
@@ -213,6 +252,31 @@ mod tests {
     }
 
     #[test]
+    fn bounded_store_reserves_the_encoded_retry_without_wrapping_it_twice() {
+        let fits = |value: String| RefreshToken::new(value).ensure_rotation_fits(2560);
+        let token = "a".repeat(2490);
+        assert!(fits(token.clone()).is_ok());
+        assert_eq!(
+            fits(format!("{token}a")),
+            Err(CredentialError::StoreFailure)
+        );
+        for suffix in ["é", "\\", "\n", "\u{001f}"] {
+            assert_eq!(
+                fits(format!("{}{suffix}", &token[..2489])),
+                Err(CredentialError::StoreFailure)
+            );
+        }
+        let retry = serde_json::json!({"token":token, "attemptId":"A".repeat(43)}).to_string();
+        assert_eq!(retry.len(), 2560);
+        assert!(fits(retry.clone()).is_ok());
+        assert_eq!(
+            fits(format!(" {retry}")),
+            Err(CredentialError::StoreFailure)
+        );
+        assert!(fits("{invalid".into()).is_err());
+    }
+
+    #[test]
     fn debug_output_never_contains_the_token() {
         let token = RefreshToken::new(SECRET.to_owned());
         let printed = format!("{token:?} {:?} {:#?}", Some(&token), vec![&token]);
@@ -258,6 +322,18 @@ pub struct LocalLibraryIdentity {
     pub verified_at: u64,
 }
 impl LocalLibraryIdentity {
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, CredentialError> {
+        let identity: Self =
+            serde_json::from_slice(bytes).map_err(|_| CredentialError::StoredValueUnreadable)?;
+        identity.validate()?;
+        Ok(identity)
+    }
+
+    pub(crate) fn encode(&self) -> Result<String, CredentialError> {
+        self.validate()?;
+        serde_json::to_string(self).map_err(|_| CredentialError::StoreFailure)
+    }
+
     pub fn validate(&self) -> Result<(), CredentialError> {
         let valid = |id: &str| {
             !id.is_empty()
@@ -280,6 +356,14 @@ pub trait LocalLibraryIdentityStore: Send + Sync {
     fn load(&self) -> Result<Option<LocalLibraryIdentity>, CredentialError>;
     fn save(&self, identity: &LocalLibraryIdentity) -> Result<(), CredentialError>;
     fn clear(&self) -> Result<(), CredentialError>;
+
+    /// Keep the read and conditional deletion inside a single profile lock.
+    fn clear_other_account(&self, account: &str) -> Result<(), CredentialError> {
+        if self.load()?.is_some_and(|old| old.account_id != account) {
+            self.clear()?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -22,6 +22,8 @@ pub(crate) use affine::instance_source_pose_base;
 pub use affine::{local_affine, Aabb, Affine};
 pub(crate) use indexes::dependent_variant_roots;
 pub use pinned::PinnedShapes;
+#[cfg(desktop_zoom_preview)]
+pub(crate) use walk::SceneWalkState;
 pub(crate) use walk::{
     SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions,
     SCENE_WALK_VISIT_LIMIT,

@@ -7,12 +7,14 @@ import { createNativeFileHost } from '../../src/host/nativeFileHost';
 
 const ports = vi.hoisted(() => ({
   invoke: vi.fn(),
+  message: vi.fn(),
   open: vi.fn(),
   save: vi.fn(),
   readFile: vi.fn(),
   writeFile: vi.fn(),
 }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({
+  message: ports.message,
   open: ports.open,
   save: ports.save,
 }));
@@ -102,12 +104,35 @@ describe('native files without desktop automation', () => {
     ).toEqual({ status: 'cancelled' });
   });
 
+  it('keeps folder selection and cancellation in separate desktop dialogs', async () => {
+    const host = createNativeFileHost('separate');
+    const request = {
+      kind: 'file-or-directory',
+      selection: 'multiple',
+    } as const;
+    ports.message
+      .mockResolvedValueOnce('Cancel')
+      .mockResolvedValueOnce('Folders');
+    expect(await host.pickFiles(request)).toEqual({ status: 'cancelled' });
+    expect(ports.open).not.toHaveBeenCalled();
+    ports.open.mockResolvedValue([directory]);
+    const result = await host.pickFiles(request);
+    expect(ports.open).toHaveBeenCalledWith({
+      directory: true,
+      multiple: true,
+    });
+    expect(result).toMatchObject({
+      status: 'selected',
+      files: [{ kind: 'directory', localReference: { path: directory } }],
+    });
+  });
+
   it('selects mixed files and folders and preserves picker cancellation and errors', async () => {
     ports.invoke.mockResolvedValue([
       { path: '/chosen/photo.png', kind: 'file' },
       { path: '/chosen/references.png', kind: 'directory' },
     ]);
-    const host = createNativeFileHost(true);
+    const host = createNativeFileHost('combined');
     const result = await host.pickFiles({
       kind: 'file-or-directory',
       selection: 'multiple',

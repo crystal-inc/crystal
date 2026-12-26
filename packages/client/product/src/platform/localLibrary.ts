@@ -9,7 +9,8 @@ export interface LocalLibraryHandle {
   readonly journal: WorkspaceJournal;
   readonly storage: WorkspaceStorageNamespace;
   readonly values: KeyedValueStore;
-  assertCanOpenDocument(workspaceId: string): Promise<void>;
+  /** Newer hosts also report the persisted size with the admission result. */
+  assertCanOpenDocument(workspaceId: string): Promise<number | void>;
   close(): Promise<void>;
   reveal(): Promise<void>;
 }

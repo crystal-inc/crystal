@@ -13,7 +13,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   applyEdits,
@@ -130,7 +130,10 @@ export function localServerEntry(
   return {
     name,
     url: `${origin}/mcp`,
-    command: existsSync(launcher) ? launcher : process.execPath,
+    command:
+      process.platform === 'darwin' && existsSync(launcher)
+        ? launcher
+        : process.execPath,
     args: [entrypoint, '--stdio', '--connection', connectionPath],
   };
 }
@@ -183,6 +186,7 @@ const LOOPBACK_MCP = /^http:\/\/127\.0\.0\.1:\d{1,5}\/mcp$/;
 // Older stdio workers could persist their own temporary script when moving the relay.
 // Only reclaim the exact staged command from Crystal's managed Node runtime.
 function stagedBridge(command: string, script: string): boolean {
+  if (process.platform !== 'darwin') return false;
   const root =
     join(
       homedir(),
@@ -231,7 +235,7 @@ function managedEntry(
     typeof entry.command === 'string' &&
     Array.isArray(entry.args) &&
     typeof entry.args[0] === 'string' &&
-    (entry.args[0].endsWith('/mcp.mjs') ||
+    (entry.args[0].endsWith(sep + 'mcp.mjs') ||
       (typeof fresh.command === 'string' &&
         entry.args.length === 4 &&
         stagedBridge(entry.command, entry.args[0]))) &&
@@ -275,7 +279,7 @@ async function staleRegistrations(
       !Array.isArray(args) ||
       args.length !== 4 ||
       typeof args[0] !== 'string' ||
-      !args[0].endsWith('/mcp.mjs') ||
+      !args[0].endsWith(sep + 'mcp.mjs') ||
       args[1] !== '--stdio' ||
       args[2] !== '--connection' ||
       typeof args[3] !== 'string'
@@ -296,18 +300,19 @@ function withoutNames(
   );
 }
 
-async function exists(path: string, mode = constants.F_OK): Promise<boolean> {
+async function exists(path: string): Promise<boolean> {
   try {
-    await access(path, mode);
+    await access(path);
     return true;
   } catch {
     return false;
   }
 }
 
-/** What is on this Mac to tell installed apps by: its app bundles and where its CLIs are. */
+/** What is on this computer to tell installed apps by: its app bundles and where its CLIs are. */
 interface Installed {
   readonly bundles: readonly string[];
+  readonly evidence: ReturnType<typeof installEvidence>;
   readonly commands: readonly string[];
 }
 
@@ -320,19 +325,32 @@ export interface SearchPlaces {
 export function searchPlaces(): SearchPlaces {
   return {
     applications: applicationDirectories(),
-    commands: [...commandDirectories()],
+    commands: commandDirectories({
+      ...process.env,
+      PATH: process.env.CRYSTAL_MCP_COMMAND_PATH ?? process.env.PATH,
+    }),
   };
 }
 
 async function lookAround(places: SearchPlaces): Promise<Installed> {
   return {
     bundles: await applicationBundles(places.applications),
+    evidence: installEvidence(),
     commands: places.commands,
   };
 }
 
+async function executable(path: string): Promise<boolean> {
+  try {
+    await access(path, constants.X_OK);
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The app itself is on this Mac (see `InstallEvidence`): its bundle, its CLI, or a path only it
+ * The app itself is on this computer (see `InstallEvidence`): its bundle, its CLI, or a path only it
  * creates. Its configuration directory alone does not count.
  */
 async function installed(
@@ -340,14 +358,24 @@ async function installed(
   around: Installed,
 ): Promise<boolean> {
   if (definition.requiresFile && !(await exists(definition.path))) return false;
-  const evidence = installEvidence()[definition.client];
+  const evidence = around.evidence[definition.client];
   if (evidence.apps?.some((app) => around.bundles.includes(`${app}.app`)))
     return true;
   for (const path of evidence.owned ?? []) if (await exists(path)) return true;
-  for (const command of evidence.commands ?? [])
-    for (const directory of around.commands)
-      if (await exists(join(directory, command), constants.X_OK))
-        return !evidence.confirmed || (await exists(definition.marker));
+  for (const path of evidence.executables ?? [])
+    if (await executable(path)) return true;
+  // npm publishes .cmd shims on Windows. These paths are inspected, never passed to a shell.
+  const extensions =
+    process.platform === 'win32' ? ['.exe', '.cmd', '.bat'] : [''];
+  for (const command of evidence.commands ?? []) {
+    for (const directory of around.commands) {
+      for (const extension of extensions) {
+        const path = join(directory, command + extension);
+        if (await executable(path))
+          return !evidence.confirmed || (await exists(definition.marker));
+      }
+    }
+  }
   return false;
 }
 
@@ -944,7 +972,9 @@ export async function disconnectLocalClient(
 
 /** Where a Mac keeps its apps. */
 export function applicationDirectories(): readonly string[] {
-  return ['/Applications', join(homedir(), 'Applications')];
+  return process.platform === 'darwin'
+    ? ['/Applications', join(homedir(), 'Applications')]
+    : [];
 }
 
 async function applicationBundles(
@@ -988,7 +1018,7 @@ function manualConfiguration(
 }
 
 /**
- * Whether each known client is on this Mac, what its configuration holds for Crystal, and which
+ * Whether each known client is on this computer, what its configuration holds for Crystal, and which
  * apps found here run on it.
  */
 export async function inspectLocalClients(

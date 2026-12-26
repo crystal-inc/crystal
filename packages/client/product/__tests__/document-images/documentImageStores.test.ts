@@ -42,6 +42,25 @@ function stores(
 }
 
 describe('document image stores', () => {
+  it('drains only this document and propagates a rejected outbox write', async () => {
+    const { provider, enqueue, dispose } = stores();
+    const store = provider('w')!;
+    let reject!: (error: Error) => void;
+    enqueue.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((_, fail) => {
+          reject = fail;
+        }),
+    );
+    store.put(key, bytes);
+    const drain = store.flush!();
+    await provider('other')!.flush!();
+    reject(new Error('outbox unavailable'));
+    await expect(drain).rejects.toThrow('outbox unavailable');
+    await store.flush!();
+    dispose();
+  });
+
   it('queues a new image for sync in the same step that takes it', () => {
     const { provider, enqueue } = stores();
     provider('w')!.put(key, bytes);

@@ -38,13 +38,7 @@ struct Source {
     artifacts: Vec<Artifact>,
 }
 
-pub fn architecture() -> &'static str {
-    if cfg!(target_arch = "aarch64") {
-        "aarch64"
-    } else {
-        "x86_64"
-    }
-}
+pub use crate::local_ai::target::architecture;
 
 /// The runtime compiled into this app for the running architecture.
 pub fn current() -> Runtime {
@@ -54,7 +48,7 @@ pub fn current() -> Runtime {
     let artifact = source
         .artifacts
         .into_iter()
-        .find(|artifact| artifact.architecture == architecture())
+        .find(|artifact| crate::local_ai::target::matches_mac_catalog(&artifact.architecture))
         .expect("compiled node runtime artifact");
     Runtime {
         version: source.version,

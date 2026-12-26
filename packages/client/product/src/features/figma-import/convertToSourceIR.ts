@@ -1,43 +1,14 @@
 /**
- * Lower a parsed `.fig` document (its CANVAS tree nodes) into the shared,
- * off-document `SourceImportIR` (`@repo/engine/import`) that
- * `finalizeSourceImport` (`@repo/workspace`) commits into a workspace.
- *
- * This is the figma sibling of web-import's `convertWebLayersToSourceIR`:
- * `convertFigmaTree` already produces engine `BaseNode[]` per canvas; the IR
- * adds exactly the three things every importer converges on:
- *
- *   1. **Multi-page grouping.** Each figma CANVAS becomes one IR `page`, named
- *      after the canvas (falling back to `Page N`). `finalizeSourceImport` maps
- *      IR pages to doc pages positionally, reusing the fresh workspace's seeded
- *      default page and allocating surplus.
- *   2. **Content-addressed assets.** Each converted image NODE's inline data-URL
- *      (`ImageComponent.src`, built by `resolveImageSrc`) is decoded to bytes,
- *      content-hashed with the SAME digest the doc image registry's other
- *      callers use (`computeImageHash`), and stored ONCE in `ir.assets`
- *      (`hash → bytes`); the node is recorded in the page's `imageNodeAssets`
- *      (`nodeId → hash`). Byte-identical images, across nodes or across canvases,
- *      collapse to one asset entry (the shared `Map` keys on the hash), so
- *      dedup is free. The node KEEPS its `src` data-URL as the transitional
- *      render channel (see the `TODO(ImageComponent.imageHash)` in
- *      `finalizeSourceImport`); the staged registry copy is what a later
- *      component migration flips to.
- *   3. **Unified warnings.** The `.fig` importer's `ImportWarning { nodeId?,
- *      feature, reason }` is ALREADY the unified shape, so the conversion's
- *      collected warnings ride straight onto `ir.warnings`.
- *
- * Text image Fills remain editable text. The shared paint staging pass lowers
- * their inline sources, including rich runs, into the same asset registry.
+ * Lower Figma canvases into parent-first pages. The image registry receives
+ * exact source bytes once. Nodes and text paints carry the same content keys
+ * that finalizeSourceImport would otherwise derive from inline data URLs.
  */
 import type { SourceImportIR, SourceImportPage } from '@repo/engine/import';
-import {
-  stageImageNodeAssets,
-  stagePaintImageAssets,
-} from '@repo/engine/import';
+import { computeImageHash } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { FigmaTreeNode } from './buildTree';
-import type { FigmaBlob } from './parseFigFile';
-import { convertFigmaTree } from './convertNode';
+import type { FigImages, FigmaBlob } from './parseFigFile';
+import { convertFigmaTree, figImageSources } from './convertNode';
 import { createWarningCollector } from './importWarnings';
 
 /**
@@ -88,12 +59,19 @@ const INTERNAL_CANVAS_SKIPPED =
 export function convertFigmaTreeToSourceIR(
   canvasNodes: readonly FigmaTreeNode[],
   blobs: FigmaBlob[],
-  zipImages: Map<string, Uint8Array>,
+  zipImages: FigImages,
   componentLibrary: Map<string, FigmaTreeNode>,
 ): SourceImportIR {
   const { warnings, push } = createWarningCollector();
   const assets = new Map<string, Uint8Array>();
   const pages: SourceImportPage[] = [];
+  const images = figImageSources(zipImages, blobs, (bytes) => {
+    const hash = computeImageHash(bytes);
+    // A stored ZIP entry can be a view into the entire input archive.
+    // Only the image itself may travel back to the editor.
+    if (!assets.has(hash)) assets.set(hash, bytes.slice());
+    return hash;
+  });
 
   canvasNodes.forEach((canvasNode, i) => {
     const internal = canvasNode.node.internalOnly === true;
@@ -112,30 +90,14 @@ export function convertFigmaTreeToSourceIR(
       zipImages,
       componentLibrary,
       push,
+      images,
     );
-    // Parents-first is the IR invariant `validateSourceIR` enforces; the
-    // converter emits children-first, so reorder before the nodes leave here.
-    const paintAssets = stagePaintImageAssets(
-      orderParentsFirst(converted, rootIds),
-    );
-    const nodes = paintAssets.nodes;
-    for (const [hash, bytes] of paintAssets.assets) assets.set(hash, bytes);
-    for (const failure of paintAssets.failures)
-      push(
-        'Image',
-        failure.kind === 'decode-failed'
-          ? failure.reason
-          : 'Image Fill source was not inline',
-        failure.nodeId,
-      );
-
-    // Stage this canvas's image nodes (shared with web import). The `.fig`
-    // importer reproduces its historical silent skip (a non-data or undecodable
-    // src keeps its inline `src` and renders from it) so staging `failures` are
-    // ignored. Merge the page-local assets into the canvas-shared store; identical
-    // bytes across canvases collapse to one entry (both keyed on the same hash).
-    const { imageNodeAssets, assets: pageAssets } = stageImageNodeAssets(nodes);
-    for (const [hash, bytes] of pageAssets) assets.set(hash, bytes);
+    const nodes = orderParentsFirst(converted, rootIds);
+    const imageNodeAssets = new Map<string, string>();
+    for (const node of nodes) {
+      const key = node.components.image?.src;
+      if (key && assets.has(key)) imageNodeAssets.set(node.id, key);
+    }
 
     pages.push({
       meta: {

@@ -89,6 +89,7 @@ export {
 // loaded render-core handle.
 export {
   RenderCoreCanvasEngine,
+  type EngineWorkTotals,
   type FrameMetricsSink,
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
@@ -384,6 +385,11 @@ export type {
   AutoLayoutSizingPreview,
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
+
+export type {
+  PendingMove,
+  PendingMovePreviewPort,
+} from './interactions/PendingMovePreview';
 
 export { createAuthoredLocalScenePublisher } from './core/AuthoredLocalScenePublisher';
 

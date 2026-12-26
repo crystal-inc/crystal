@@ -8,11 +8,16 @@
 // origin instead of native's. Unlike `native-dev.ts`, there is no older-checkout
 // fallback: a client with no server to authenticate against is not a smaller
 // version of this product, so refuse rather than pretend it works.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stopDevProcesses } from './dev-processes.ts';
+import {
+  ensureDevWorkspaceLinks,
+  spawnDevProcess,
+  stopDevProcesses,
+  watchDevProcess,
+} from './dev-processes.ts';
 import {
   describeDevStack,
   devStackEnv,
@@ -37,12 +42,7 @@ process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
 async function main(): Promise<void> {
-  const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
-    cwd: root,
-    stdio: 'inherit',
-  });
-  if (links.error) throw links.error;
-  if (links.status !== 0) throw new Error('Workspace links are not ready.');
+  ensureDevWorkspaceLinks(root);
 
   const privateLauncher = 'apps/server/local/web-dev.sh';
   if (!existsSync(resolve(root, privateLauncher))) {
@@ -60,23 +60,27 @@ async function main(): Promise<void> {
     'web',
     parseSlotArgument(process.argv.slice(2)),
   );
+  if (stopping) return;
   console.log(`${describeDevStack(stack, 'web')}. Ctrl+C stops this session.`);
   if (process.argv.includes('--bench-workspaces'))
     prepareBenchWorkspaces((message) => console.warn(`[web:dev] ${message}`));
-  child = spawn('bash', [privateLauncher, '--slot', String(stack.slot)], {
-    cwd: root,
-    env: { ...process.env, ...devStackEnv(stack) },
-    stdio: 'inherit',
-    detached: true,
-  });
-  child.once('error', (error) => {
-    console.error(`[web:dev] ${error.message}`);
-    stop(1);
-  });
-  child.once('exit', (code, signal) => {
-    if (stopping) return;
-    stop(signal ? 1 : (code ?? 1));
-  });
+  child = spawnDevProcess(
+    'bash',
+    [privateLauncher, '--slot', String(stack.slot)],
+    root,
+    { ...process.env, ...devStackEnv(stack) },
+  );
+  watchDevProcess(
+    child,
+    (error) => {
+      console.error(`[web:dev] ${error.message}`);
+      stop(1);
+    },
+    (code, signal) => {
+      if (stopping) return;
+      stop(signal ? 1 : (code ?? 1));
+    },
+  );
 }
 
 main().catch((error: unknown) => {

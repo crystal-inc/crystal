@@ -1,0 +1,60 @@
+{
+  "id": "undo-all",
+  "scene": "mixed-15006",
+  "steps": [
+    {
+      "kind": "camera",
+      "phase": "setup",
+      "x": 0,
+      "y": 0,
+      "scale": 0.02,
+      "frames": 5
+    },
+    {
+      "kind": "pointer",
+      "phase": "setup",
+      "from": [1190, 790],
+      "to": [-10, -10],
+      "steps": 1,
+      "expectSelectionCount": 10005
+    },
+    {
+      "kind": "pointer",
+      "phase": "setup",
+      "from": [57, 57],
+      "to": [87, 87],
+      "steps": 2,
+      "expectSelectionCount": 10005
+    },
+    {
+      "kind": "settle",
+      "phase": "setup",
+      "maxFrames": 600
+    },
+    {
+      "kind": "history",
+      "phase": "undo",
+      "action": "undo"
+    },
+    {
+      "kind": "settle",
+      "phase": "undo",
+      "maxFrames": 600
+    },
+    {
+      "kind": "history",
+      "phase": "redo",
+      "action": "redo"
+    },
+    {
+      "kind": "settle",
+      "phase": "redo",
+      "maxFrames": 600
+    },
+    {
+      "kind": "idle",
+      "phase": "idle",
+      "frames": 30
+    }
+  ]
+}

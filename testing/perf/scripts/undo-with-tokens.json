@@ -1,0 +1,54 @@
+{
+  "id": "undo-with-tokens",
+  "scene": "mixed-1506",
+  "fixture": "token-bindings",
+  "steps": [
+    {
+      "kind": "pointer",
+      "phase": "setup",
+      "from": [62.5, 62.5],
+      "to": [187.5, 187.5],
+      "steps": 5
+    },
+    {
+      "kind": "settle",
+      "phase": "setup",
+      "maxFrames": 60
+    },
+    {
+      "kind": "history",
+      "phase": "cold",
+      "action": "undo"
+    },
+    {
+      "kind": "settle",
+      "phase": "cold",
+      "maxFrames": 60
+    },
+    {
+      "kind": "history",
+      "phase": "setup",
+      "action": "redo"
+    },
+    {
+      "kind": "settle",
+      "phase": "setup",
+      "maxFrames": 60
+    },
+    {
+      "kind": "history",
+      "phase": "warm",
+      "action": "undo"
+    },
+    {
+      "kind": "settle",
+      "phase": "warm",
+      "maxFrames": 60
+    },
+    {
+      "kind": "idle",
+      "phase": "idle",
+      "frames": 30
+    }
+  ]
+}

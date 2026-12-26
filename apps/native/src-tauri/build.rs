@@ -5,6 +5,16 @@ use sha2::{Digest, Sha256};
 fn main() {
     println!("cargo:rerun-if-env-changed=CRYSTAL_LOCAL_LIBRARY_API_URL");
     let library_commands = &[
+        "native_auth_request",
+        "native_http_open",
+        "native_http_write",
+        "native_http_send",
+        "native_http_read",
+        "native_http_cancel",
+        "native_realtime_open",
+        "native_realtime_receive",
+        "native_realtime_send",
+        "native_realtime_close",
         "local_close_arm",
         "local_close_disarm",
         "local_close_cancel",
@@ -26,7 +36,9 @@ fn main() {
     let plugin_host_bundle_id = format!("{canonical_app_bundle_id}.plugin-host");
     write_build_identity(&canonical_app_bundle_id, &plugin_host_bundle_id);
     #[cfg(target_os = "macos")]
-    build_macos_plugin_host(&plugin_host_bundle_id);
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        build_macos_plugin_host(&plugin_host_bundle_id);
+    }
     if env::var_os("CARGO_FEATURE_E2E_RUNTIME").is_some() {
         // The live gate loads the loopback development frontend. Remote pages
         // need explicit app-command permissions as well as plugin permissions.
@@ -63,9 +75,9 @@ fn write_build_identity(canonical_app_bundle_id: &str, plugin_host_bundle_id: &s
     ));
     let plugin_host_code_signing_requirement = format!("identifier \"{plugin_host_bundle_id}\"");
     let generated = format!(
-        "#[cfg(any(test, target_os = \"macos\"))]\n\
+        "#[cfg(any(test, desktop))]\n\
          pub const CANONICAL_APP_BUNDLE_ID: &str = {canonical_app_bundle_id:?};\n\
-         #[cfg(any(test, all(target_os = \"macos\", any(debug_assertions, feature = \"e2e-runtime\"))))]\n\
+         #[cfg(any(test, all(desktop, any(debug_assertions, feature = \"e2e-runtime\"))))]\n\
          pub const WORKSPACE_DIGEST: &str = {:?};\n\
          #[cfg(target_os = \"macos\")]\n\
          pub const PLUGIN_HOST_BUNDLE_ID: &str = {plugin_host_bundle_id:?};\n\

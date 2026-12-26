@@ -98,6 +98,7 @@ mod text_overrides;
 mod text_read_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod tile_delta_projection_tests_metal;
+mod tile_layers;
 mod tile_space;
 mod tiles;
 mod translation_membership;
@@ -121,7 +122,7 @@ mod scene_presentation;
 mod scene_reveal;
 mod settle;
 mod staleness;
-#[cfg(all(target_os = "macos", feature = "metal"))]
+#[cfg(desktop_zoom_preview)]
 mod zoom_preview;
 
 #[cfg(test)]
@@ -275,14 +276,14 @@ pub struct RenderState {
     /// drained per-frame once a tile's world region is covered by something newer.
     /// EMPTY at rest, so it never affects a static (golden) frame.
     retained_prev: retained_tiles::RetainedTiles<Image>,
-    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[cfg(desktop_zoom_preview)]
     zoom_preview: zoom_preview::ZoomPreview,
-    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[cfg(desktop_zoom_preview)]
     zoom_overview_leases: zoom_preview::OverviewLeases,
     viewport: Viewport,
-    #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
     viewport_intent: (u64, u64),
-    #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
     viewport_event_ms: Option<f64>,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
@@ -762,9 +763,9 @@ impl RenderState {
             fast_baked_tiles: std::collections::HashSet::new(),
             tile_content_versions: std::collections::HashMap::new(),
             retained_prev: Default::default(),
-            #[cfg(all(target_os = "macos", feature = "metal"))]
+            #[cfg(desktop_zoom_preview)]
             zoom_preview: Default::default(),
-            #[cfg(all(target_os = "macos", feature = "metal"))]
+            #[cfg(desktop_zoom_preview)]
             zoom_overview_leases: Default::default(),
             zoom_step: zoom_step(viewport.scale),
             last_render_scale: viewport.scale,
@@ -778,9 +779,9 @@ impl RenderState {
             bake_scale: viewport.scale,
             tracked_ids: std::collections::HashSet::new(),
             viewport,
-            #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+            #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
             viewport_intent: (0, 0),
-            #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+            #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
             viewport_event_ms: None,
             pending: None,
             rebake_tiles: std::collections::HashMap::new(),

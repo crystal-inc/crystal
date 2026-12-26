@@ -57,14 +57,14 @@ describe('native detached render-core architecture', () => {
     const frameTarget = read(
       'packages/render-core/src/native_api/frame_target.rs',
     );
-    const appleHost = read('apps/native/src-tauri/src/platform/apple/host.rs');
+    const host = read('apps/native/src-tauri/src/platform/host.rs');
     const lib = read('apps/native/src-tauri/src/lib.rs');
 
     expect(frameTarget).toContain(
       'pub fn build_metal(width: i32, height: i32)',
     );
-    expect(appleHost).toContain('|| OffscreenTarget::build_metal(1, 1)');
-    expect(appleHost).toContain('render_drive: RenderDrivePolicy::Explicit');
+    expect(host).toContain('OffscreenTarget::build_metal(1, 1)');
+    expect(host).toContain('render_drive: RenderDrivePolicy::Explicit');
     expect(lib.match(/shutdown_all\(\)/g)).toHaveLength(2);
     expect(lib).toContain('label == "main"');
     expect(lib).toContain('handle_detached_window_event(');

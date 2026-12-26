@@ -1,7 +1,7 @@
+use crate::node_helper as launch;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -76,23 +76,19 @@ fn read_choice(data: &std::path::Path) -> Option<SetupChoice> {
 }
 
 fn write_choice(data: &std::path::Path, choice: &SetupChoice) -> Result<(), &'static str> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::create_dir_all(data).map_err(|_| "MCP_SETUP_WRITE_FAILED")?;
-    let temporary = data.join(format!("{SETUP_FILE}.{}.tmp", uuid::Uuid::new_v4()));
-    let written = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        file.write_all(&serde_json::to_vec(choice).map_err(std::io::Error::other)?)?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, data.join(SETUP_FILE))
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    written.map_err(|_| "MCP_SETUP_WRITE_FAILED")
+    const ERROR: &str = "MCP_SETUP_WRITE_FAILED";
+    crate::managed_downloads::disk::private_directory(data).map_err(|_| ERROR)?;
+    let options = atomic_write_file::AtomicWriteFile::options();
+    #[cfg(unix)]
+    let options = {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = options;
+        options.mode(0o600);
+        options
+    };
+    let mut file = options.open(data.join(SETUP_FILE)).map_err(|_| ERROR)?;
+    serde_json::to_writer(&mut file, choice).map_err(|_| ERROR)?;
+    file.commit().map_err(|_| ERROR)
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -278,6 +274,8 @@ fn exchange(running: &mut Running, input: serde_json::Value) -> Result<ControlRe
 
 struct Running {
     child: Child,
+    #[cfg(windows)]
+    _job: std::os::windows::io::OwnedHandle,
     output: mpsc::Receiver<Result<ControlReply, &'static str>>,
 }
 
@@ -337,11 +335,41 @@ fn client_name(application_id: &str, binary_name: Option<&str>) -> Result<String
     Ok(format!("crystal-dev-{suffix}"))
 }
 
+/// LaunchServices needs the bundle. Other desktops start the exact installed executable.
+fn application_path() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(image) = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file())
+    {
+        return Some(image);
+    }
+    let path = std::env::current_exe().ok()?;
+    #[cfg(target_os = "macos")]
+    return path
+        .ancestors()
+        .find(|ancestor| {
+            ancestor
+                .extension()
+                .is_some_and(|extension| extension == "app")
+        })
+        .map(PathBuf::from);
+    #[cfg(not(target_os = "macos"))]
+    Some(path)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn local_mcp_bundled(state: State<'_, LocalMcpState>) -> bool {
+    launch::Bundle::Relay.compatible(&state.root)
+}
+
 pub struct LocalMcpState {
     root: PathBuf,
     data: PathBuf,
     application_id: String,
     binary_name: Option<String>,
+    #[cfg(target_os = "macos")]
     node: crate::local_ai::node_runtime::NodeRuntime,
     running: Arc<Mutex<Option<Running>>>,
 }
@@ -352,13 +380,14 @@ impl LocalMcpState {
         data: PathBuf,
         application_id: String,
         binary_name: Option<String>,
-        node: crate::local_ai::node_runtime::NodeRuntime,
+        #[cfg(target_os = "macos")] node: crate::local_ai::node_runtime::NodeRuntime,
     ) -> Self {
         Self {
             root,
             data,
             application_id,
             binary_name,
+            #[cfg(target_os = "macos")]
             node,
             running: Arc::new(Mutex::new(None)),
         }
@@ -370,9 +399,13 @@ impl LocalMcpState {
         host_origin: String,
         web_origin: Option<String>,
     ) -> Result<McpConnection, String> {
-        let client_name = client_name(&self.application_id, self.binary_name.as_deref())?;
+        let client_name = client_name(
+            &self.application_id,
+            option_env!("CRYSTAL_MCP_DEV_BINARY_NAME").or(self.binary_name.as_deref()),
+        )?;
         let default_port = relay_default_port(&self.application_id);
         // A first start waits for the Node runtime the startup prefetch is installing.
+        #[cfg(target_os = "macos")]
         let node = self.node.ready().await?;
         let root = self.root.clone();
         let data = self.data.clone();
@@ -388,7 +421,8 @@ impl LocalMcpState {
                 {
                     let refreshed = (|| -> Result<McpConnection, &'static str> {
                         let id = uuid::Uuid::new_v4().to_string();
-                        let reply = exchange(existing, serde_json::json!({"id": id, "action": "resolve"}))?;
+                        let reply =
+                            exchange(existing, serde_json::json!({"id": id, "action": "resolve"}))?;
                         let connection = resolve_reply(reply, &id)?;
                         Ok(connection)
                     })();
@@ -397,25 +431,38 @@ impl LocalMcpState {
                     }
                 }
                 if let Some(previous) = state.take() {
-                    crate::local_ai::stop_child(previous.child);
+                    launch::stop_child(previous.child);
                 }
             }
-            crate::local_ai::verify_manifest(&root)?;
+            #[cfg(target_os = "macos")]
+            {
+                launch::Bundle::Agent.verify(&root)?;
+                crate::managed_downloads::disk::private_directory(&data)?;
+            }
+            #[cfg(not(target_os = "macos"))]
+            let root = launch::relay_root(&root, &data)?;
+            #[cfg(not(target_os = "macos"))]
+            let node = root.join(launch::NODE);
             if !root.join("mcp.mjs").is_file() {
                 return Err("MCP_ARTIFACT_MISSING".into());
             }
-            let home = std::env::var_os("HOME").ok_or("MCP_HOME_MISSING")?;
-            let mut command = Command::new(&node);
+            let home = launch::home().ok_or("MCP_HOME_MISSING")?;
+            let mut command = launch::command(&node, &home);
             command
                 .arg(root.join("mcp.mjs"))
                 .arg("--native")
-                .env_clear()
-                .env("HOME", home)
-                .env("LANG", "en_US.UTF-8")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::inherit())
-                .process_group(0);
+                .stderr(Stdio::inherit());
+            // The relay inspects files on the user's search path, but never resolves a
+            // subprocess against that path.
+            if let Some(path) = std::env::var_os("PATH") {
+                command.env("CRYSTAL_MCP_COMMAND_PATH", path);
+            }
+            #[cfg(windows)]
+            if let Some(programs) = std::env::var_os("ProgramFiles") {
+                command.env("ProgramFiles", programs);
+            }
             // Where agent apps keep their configuration when moved from the default.
             for name in [
                 "CODEX_HOME",
@@ -434,6 +481,14 @@ impl LocalMcpState {
                 }
             }
             let mut child = command.spawn().map_err(|_| "MCP_PROCESS_START_FAILED")?;
+            #[cfg(windows)]
+            let job = match launch::own_process_tree(&child) {
+                Ok(job) => job,
+                Err(_) => {
+                    launch::stop_child(child);
+                    return Err("MCP_PROCESS_JOB_FAILED".into());
+                }
+            };
             // A start only keeps Crystal's existing client entries working; the device's choice
             // adds Crystal to the chosen clients once, when it is applied.
             let result = (|| -> Result<_, &'static str> {
@@ -442,10 +497,7 @@ impl LocalMcpState {
                     "dataDirectory": data,
                     "clientName": client_name,
                     "webOrigin": web_origin,
-                    "applicationPath": std::env::current_exe().ok().and_then(|path| {
-                        path.ancestors().find(|ancestor| ancestor.extension().is_some_and(|extension| extension == "app"))
-                            .map(|path| path.to_path_buf())
-                    }),
+                    "applicationPath": application_path(),
                 });
                 if let Some(port) = default_port {
                     input["defaultPort"] = serde_json::json!(port);
@@ -466,12 +518,16 @@ impl LocalMcpState {
                     loop {
                         let mut line = String::new();
                         let read = (&mut output).take(64 * 1024).read_line(&mut line);
-                        if matches!(read, Ok(0)) { break; }
-                        let result = read
-                            .map_err(|_| "MCP_PROCESS_OUTPUT_FAILED")
-                            .and_then(|_| serde_json::from_str::<ControlReply>(&line)
-                                .map_err(|_| "MCP_PROCESS_OUTPUT_INVALID"));
-                        if send.send(result).is_err() { break; }
+                        if matches!(read, Ok(0)) {
+                            break;
+                        }
+                        let result = read.map_err(|_| "MCP_PROCESS_OUTPUT_FAILED").and_then(|_| {
+                            serde_json::from_str::<ControlReply>(&line)
+                                .map_err(|_| "MCP_PROCESS_OUTPUT_INVALID")
+                        });
+                        if send.send(result).is_err() {
+                            break;
+                        }
                     }
                 });
                 let reply = receive
@@ -488,11 +544,13 @@ impl LocalMcpState {
                     *state = Some(Running {
                         child,
                         output,
+                        #[cfg(windows)]
+                        _job: job,
                     });
                     Ok(connection)
                 }
                 Err(error) => {
-                    crate::local_ai::stop_child(child);
+                    launch::stop_child(child);
                     Err(error.to_owned())
                 }
             }
@@ -526,7 +584,7 @@ impl LocalMcpState {
             // A timed out/malformed exchange poisons this byte stream. Stop it
             // before another command can accidentally consume its late reply.
             if matches!(result, Err(error) if error != "MCP_LOCAL_AUTHORIZATION_FAILED" && error != "MCP_PROCESS_NOT_RUNNING") {
-                if let Some(previous) = state.take() { crate::local_ai::stop_child(previous.child); }
+                if let Some(previous) = state.take() { launch::stop_child(previous.child); }
             }
             result.map_err(str::to_owned)
         }).await.map_err(|_| "MCP_PROCESS_REPLY_FAILED")?
@@ -561,7 +619,7 @@ impl LocalMcpState {
             })();
             // As for authorization: a broken exchange poisons the pipe, so the relay restarts.
             if matches!(result, Err(error) if error != "MCP_CLIENT_SETUP_FAILED" && error != "MCP_PROCESS_NOT_RUNNING") {
-                if let Some(previous) = state.take() { crate::local_ai::stop_child(previous.child); }
+                if let Some(previous) = state.take() { launch::stop_child(previous.child); }
             }
             result.map_err(str::to_owned)
         })
@@ -613,7 +671,7 @@ fn shutdown_running(running: &Mutex<Option<Running>>) {
     // Retain ownership through termination so a replacement cannot overlap it.
     let mut state = running.lock().unwrap_or_else(|error| error.into_inner());
     if let Some(previous) = state.take() {
-        crate::local_ai::stop_child(previous.child);
+        launch::stop_child(previous.child);
     }
 }
 
@@ -623,15 +681,57 @@ impl Drop for LocalMcpState {
     }
 }
 
+/// Keep the relay's origin grants tied to the actual product document and
+/// the same checked backend used for library access. Vite is a valid caller
+/// only in a development build at the configured slot's exact origin.
+#[cfg(not(target_os = "macos"))]
+fn validate_origins(
+    webview: &tauri::Webview,
+    api_origin: &str,
+    host_origin: &str,
+    web_origin: Option<&str>,
+) -> Result<(), &'static str> {
+    use crate::local_library::commands::LibraryCommandState;
+    use tauri::Manager;
+
+    const INVALID: &str = "MCP_ORIGIN_INVALID";
+    let (document, dev) = crate::browser::editor_document(webview).map_err(|_| INVALID)?;
+    let origin = if document.scheme() == "tauri" {
+        "tauri://localhost".to_owned()
+    } else {
+        document.origin().ascii_serialization()
+    };
+    let api = url::Url::parse(api_origin).map_err(|_| INVALID)?;
+    let library = webview.state::<Arc<LibraryCommandState>>();
+    let backend = library.auth_backend();
+    // In local development the editor can use Vite's same-origin API proxy.
+    let proxy = dev && backend.scheme() == "http" && api.origin() == document.origin();
+    if host_origin != origin
+        || !api.username().is_empty()
+        || api.password().is_some()
+        || (!proxy && api.origin() != backend.origin())
+        || web_origin.is_some_and(|web| {
+            Some(web) != option_env!("VITE_MCP_WEB_ORIGIN")
+                || (!dev && !web.starts_with("https://"))
+        })
+    {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn local_mcp_start(
-    app: tauri::AppHandle,
+    webview: tauri::Webview,
     api_origin: String,
     host_origin: String,
     web_origin: Option<String>,
     state: State<'_, LocalMcpState>,
 ) -> Result<McpConnection, String> {
-    crate::startup::activate(&app);
+    use tauri::Manager;
+    #[cfg(not(target_os = "macos"))]
+    validate_origins(&webview, &api_origin, &host_origin, web_origin.as_deref())?;
+    crate::startup::activate(webview.app_handle());
     state.start(api_origin, host_origin, web_origin).await
 }
 
@@ -724,6 +824,7 @@ pub async fn local_mcp_stop(app: tauri::AppHandle) -> Result<(), String> {
 mod tests {
     use super::client_name;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn live_shutdown_keeps_the_async_caller_schedulable_while_control_is_busy() {
         use std::sync::mpsc;

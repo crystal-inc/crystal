@@ -901,7 +901,7 @@ describe('device agent setup', () => {
     const { user } = setup();
     expect(
       await screen.findByText(
-        /No agent apps on this Mac yet/,
+        /No agent apps on this computer yet/,
         undefined,
         SEARCH,
       ),
