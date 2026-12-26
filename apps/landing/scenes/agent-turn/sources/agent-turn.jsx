@@ -5,7 +5,10 @@ import { createQueryClient } from '@/shared/api/queryClient';
 import { AgentChat } from '@/features/editor/ui/agent-chat/AgentChat';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { installClientHost } from '@/platform/clientHostRegistry';
-import { PanelRightOpen, X } from '@repo/ui-kit/icons';
+import { WorkSpaceColumnHeader } from '@/features/editor/templates/primary/WorkSpaceColumn';
+import { CHAT_BOX_INSET } from '@/features/editor/ui/agent-chat/chatMetrics';
+import { EditorToolBar } from '@/features/editor/templates/primary/EditorToolBar';
+import { Toolbar } from '@/features/editor/ui/toolbar';
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { buildAgentChatView } from '@/features/agent/domain/agentChatView';
 import {
@@ -13,20 +16,20 @@ import {
   foldAgentEvents,
 } from '@/features/agent/domain/agentTimeline';
 import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
-import {
-  APP_SHELL_BAR_HEIGHT,
-  CONTROL_HEIGHT,
-  WORK_SURFACE_PANE_INSET,
-} from '@/shared/app-shell/metrics';
+import { CanvasCard, renderWindow } from '../../kit/chrome/window';
 
 /**
  * One agent turn on the Lumen pricing page, rendered by the product's own
  * chat compounds at each moment the landing page plays: empty, sent, reading,
- * editing and done. Prints JSON: { prompt, title, header, indicator, stages }.
+ * editing and done, in the editor's window.
+ * Prints JSON: { prompt, title, draft, window, layers, toolbar, background, header, indicator,
+ * stages }.
  */
 export const PROMPT =
   'Design a pricing page for Lumen with three plans and a yearly toggle.';
-const TITLE = 'Pricing page for Lumen';
+const TITLE = 'Lumen pricing page';
+/** What a chat is called until its first message is sent. */
+const DRAFT = 'New chat';
 
 const payloads = [
   { kind: 'turn.queued', ordinal: 1, text: PROMPT, attachmentIds: [] },
@@ -165,7 +168,13 @@ function stage(count, running) {
         <AgentChat.Provider value={chat(count, running)}>
           <AgentChat.Timeline />
           {/* As AgentChatPanel lays it out. */}
-          <div className='shrink-0 px-3 pb-3'>
+          <div
+            className='shrink-0'
+            style={{
+              paddingInline: CHAT_BOX_INSET,
+              paddingBottom: CHAT_BOX_INSET,
+            }}
+          >
             <AgentChat.Composer />
           </div>
         </AgentChat.Provider>
@@ -174,39 +183,33 @@ function stage(count, running) {
   );
 }
 
-/* The header of the editor's chat column (templates/primary/AgentsSidePanel). */
-const HEADER_TOP =
-  WORK_SURFACE_PANE_INSET + (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
-const HEADER_BUTTON_CLASS =
-  'flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted';
 const header = renderToStaticMarkup(
-  <header
-    className='flex shrink-0 items-center gap-2.5 px-2'
-    style={{
-      paddingBlock: HEADER_TOP,
-      paddingRight: 8,
-      height: HEADER_TOP * 2 + CONTROL_HEIGHT,
-    }}
-  >
-    <span className={HEADER_BUTTON_CLASS}>
-      <X aria-hidden='true' size={16} strokeWidth={1.5} />
-    </span>
-    <h2
-      className='min-w-0 flex-1 text-label font-[420] text-app-label-muted'
-      data-chat-title
-    >
-      New chat
-    </h2>
-    <span className={HEADER_BUTTON_CLASS}>
-      <PanelRightOpen aria-hidden='true' size={16} strokeWidth={1.5} />
-    </span>
-  </header>,
+  <WorkSpaceColumnHeader
+    title={DRAFT}
+    close={{ label: 'Close chat', onClose: noop }}
+  />,
 );
 
 process.stdout.write(
   JSON.stringify({
     prompt: PROMPT,
     title: TITLE,
+    draft: DRAFT,
+    window: renderWindow({
+      sidebarOpen: true,
+      chat: DRAFT,
+      chats: [
+        { title: DRAFT, active: true, works: true },
+        { title: 'Mobile and variants' },
+        { title: 'Landing page' },
+      ],
+    }),
+    layers: renderToStaticMarkup(<CanvasCard label='Layers' />),
+    toolbar: renderToStaticMarkup(
+      <Toolbar.Provider orientation='horizontal'>
+        <EditorToolBar />
+      </Toolbar.Provider>,
+    ),
     background: PANE_TRAY_FILL,
     header,
     // The indicator the canvas shows on the label of a frame being worked on.

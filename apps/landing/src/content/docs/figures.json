@@ -1,90 +1,90 @@
 {
   "auto-layout-canvas": {
-    "width": 425,
-    "height": 277
+    "width": 417,
+    "height": 269
   },
   "auto-layout-panel": {
-    "width": 256,
-    "height": 251
+    "width": 280,
+    "height": 320
   },
   "auto-layout-sizing": {
-    "width": 256,
-    "height": 251
+    "width": 280,
+    "height": 320
   },
   "auto-layout-spacing": {
-    "width": 425,
-    "height": 277
+    "width": 417,
+    "height": 269
   },
   "component-set-canvas": {
-    "width": 353,
-    "height": 196
+    "width": 345,
+    "height": 164
   },
   "components-panel": {
     "width": 340,
-    "height": 210
+    "height": 290
   },
   "export-section": {
-    "width": 256,
-    "height": 177
+    "width": 280,
+    "height": 96
   },
   "file-menu": {
-    "width": 264,
-    "height": 167
+    "width": 352,
+    "height": 151
   },
   "import-menu": {
-    "width": 208,
-    "height": 150
+    "width": 216,
+    "height": 144
   },
   "instance-panel": {
-    "width": 256,
+    "width": 280,
     "height": 460
   },
   "page-menu": {
-    "width": 269,
-    "height": 131
+    "width": 254,
+    "height": 151
   },
   "page-tabs": {
-    "width": 723,
-    "height": 53
+    "width": 450,
+    "height": 42
   },
   "path-edit": {
-    "width": 465,
-    "height": 281
+    "width": 457,
+    "height": 273
   },
   "pen-path": {
-    "width": 465,
-    "height": 281
+    "width": 457,
+    "height": 273
   },
   "program-canvas": {
-    "width": 745,
-    "height": 441
+    "width": 737,
+    "height": 433
   },
   "program-fill": {
-    "width": 256,
-    "height": 75
+    "width": 280,
+    "height": 72
   },
   "program-knobs": {
-    "width": 256,
-    "height": 224
+    "width": 280,
+    "height": 246
   },
   "shapes-menu": {
-    "width": 494,
-    "height": 324
+    "width": 353,
+    "height": 300
   },
   "theme-picker": {
-    "width": 256,
-    "height": 109
+    "width": 280,
+    "height": 96
   },
   "token-bound-fill": {
-    "width": 256,
-    "height": 75
+    "width": 280,
+    "height": 72
   },
   "tokens-panel": {
     "width": 340,
-    "height": 470
+    "height": 495
   },
   "toolbar": {
-    "width": 494,
-    "height": 72
+    "width": 353,
+    "height": 68
   }
 }

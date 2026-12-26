@@ -44,7 +44,7 @@ export const es: Copy = {
       primaryAction: 'Descargar para Mac',
       secondaryAction: 'Danos una estrella en GitHub',
       editorAlt:
-        'El editor de Crystal: un agente desarrolla una identidad de marca en el lienzo, desde los moodboards hasta una landing page y sus aplicaciones',
+        'El editor de Crystal: un agente diseña una landing page en el lienzo, después su versión móvil y tres variantes más del hero',
     },
   },
   agentSection: {

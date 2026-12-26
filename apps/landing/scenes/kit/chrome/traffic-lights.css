@@ -21,42 +21,50 @@
   );
 }
 
-/* Laid over the titlebar capture's grey lights (14px, 9px apart, 18px from the left
-   and 15px from the top). A scene shows them where its
-   window is the one at work (`data-active`, or a rule of its own);
-   elsewhere the capture's grey stays, as on a window behind. */
+/* 14px, 9px apart, 18px from the window's left and 15px from its top. Grey, as
+   on a window behind; in colour where its window is the one at work
+   (`data-active`, or a scene's own rule showing `i::after`). */
 .traffic-lights {
   position: absolute;
   top: 15px;
   left: 18px;
-  z-index: 1;
+  z-index: 60;
   display: flex;
   gap: 9px;
   pointer-events: none;
-  visibility: hidden;
-}
-
-.traffic-lights[data-active] {
-  visibility: visible;
 }
 
 .traffic-lights i {
+  position: relative;
   width: 14px;
   height: 14px;
   border-radius: 50%;
+  background: rgb(0 0 0 / 11%);
 }
 
-.traffic-lights i:nth-child(1) {
+.traffic-lights i::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  content: '';
+  visibility: hidden;
+}
+
+.traffic-lights[data-active] i::after {
+  visibility: visible;
+}
+
+.traffic-lights i:nth-child(1)::after {
   background: var(--light-sides), var(--light-close);
   box-shadow: inset 0 0 0 0.5px var(--light-close-rim);
 }
 
-.traffic-lights i:nth-child(2) {
+.traffic-lights i:nth-child(2)::after {
   background: var(--light-sides), var(--light-minimize);
   box-shadow: inset 0 0 0 0.5px var(--light-minimize-rim);
 }
 
-.traffic-lights i:nth-child(3) {
+.traffic-lights i:nth-child(3)::after {
   background: var(--light-sides), var(--light-zoom);
   box-shadow: inset 0 0 0 0.5px var(--light-zoom-rim);
 }

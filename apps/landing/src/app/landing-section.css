@@ -56,23 +56,23 @@
 }
 
 /* ——— The editor's window, as the hero draws it (.hero-editor,
-   scenes/hero-editor/hero.css, from the product's app shell): a #f2f2f2
-   window in a hairline edge, radius 16, and in it the white work-surface
-   tray 6px off its edge, radius 18, in the work surface's contour. Each use
-   gives the window its own lift for the ground it stands on. */
+   scenes/kit/chrome/window.css, from the product's app shell): a #fafafa
+   window in a hairline edge, radius 16, and in it the white canvas card 6px
+   off its edge, radius 12, in the card's own shadow. Each use gives the
+   window its own lift for the ground it stands on. */
 .editor-window {
   overflow: hidden;
   border: 1px solid rgb(10 10 13 / 12%);
   border-radius: 16px;
-  background: #f2f2f2;
+  background: #fafafa;
   color: #1f1f1f;
 }
 
 .editor-tray {
   margin: 6px;
-  border-radius: 18px;
+  border-radius: 12px;
   background: #ffffff;
   box-shadow:
-    0 0 0 1px rgb(0 0 0 / 1.8%),
-    0 0 0 2px rgb(0 0 0 / 0.9%);
+    0 0 0 0.5px rgb(0 0 0 / 10%),
+    0 1px 3px rgb(0 0 0 / 6%);
 }

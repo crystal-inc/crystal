@@ -36,25 +36,42 @@ export const paths = {
 };
 
 /**
- * Editor chrome cut at 2× from a capture of the running editor, for the parts
- * of the window no component renders outside the app: the titlebar (traffic
- * lights, document menu, Page 1 tab) and the idle Agents button.
+ * The editor's window around a scene's canvas: its stylesheets, and its markup
+ * from the parts chrome/window.jsx renders. `chat` is the open chat's column,
+ * `canvas` what stands on the canvas, `over` what stands over the window.
+ * `active` puts its traffic lights in colour, as on the window with focus.
  */
-export const captures = {
-  titlebar: join(paths.scenes, 'kit/chrome/captures/titlebar.png'),
-  agents: join(paths.scenes, 'kit/chrome/captures/agents.png'),
-};
-
-/**
- * The traffic lights in colour, laid over the titlebar capture's grey ones
- * where the window is the one with focus (chrome/traffic-lights.css): its
- * markup, `active` showing them from the start, and its stylesheet.
- */
-export const trafficLights = {
-  html: ({ active = false } = {}) =>
-    `<span class="traffic-lights"${active ? ' data-active' : ''} aria-hidden="true"><i></i><i></i><i></i></span>`,
-  css: () =>
-    readFile(join(paths.scenes, 'kit/chrome/traffic-lights.css'), 'utf8'),
+export const editorWindow = {
+  html: ({
+    parts,
+    sidebar = 'open',
+    active = false,
+    attributes = '',
+    chat = '',
+    canvas,
+    over = '',
+  }) => `<div class="window" data-sidebar="${sidebar}"${attributes}>
+  <span class="traffic-lights"${active ? ' data-active' : ''} aria-hidden="true"><i></i><i></i><i></i></span>
+  ${parts.sidebar}
+  <div class="main">
+    <div class="bar">${parts.titlebar}</div>
+    <div class="surface">
+      ${chat}
+      <div class="canvas">
+        ${canvas}
+      </div>
+    </div>
+  </div>
+  ${over}
+</div>`,
+  css: async () =>
+    (
+      await Promise.all(
+        ['traffic-lights.css', 'window.css'].map((name) =>
+          readFile(join(paths.scenes, 'kit/chrome', name), 'utf8'),
+        ),
+      )
+    ).join('\n'),
 };
 
 /** Product imports resolve exactly as they do in the editor. */

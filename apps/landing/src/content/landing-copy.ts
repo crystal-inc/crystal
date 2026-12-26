@@ -50,7 +50,7 @@ export const landingCopy = {
       primaryAction: 'Download for Mac',
       secondaryAction: 'Star on GitHub',
       editorAlt:
-        'The Crystal editor: an agent works out a brand identity on the canvas, from moodboards to a landing page and its applications',
+        'The Crystal editor: an agent designs a landing page on the canvas, then its mobile version and three more takes on the hero',
     },
   },
   /** The hero's editor once scrolled to: the chat beside it, or Claude Code over MCP. */

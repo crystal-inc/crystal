@@ -1,10 +1,8 @@
 /**
  * The hero's editor window: an agent building out an identity on a busy
- * canvas. The chrome is the product's own (the Layers card, tools row and zoom
- * capsule rendered from the current source, sources/hero-editor.jsx; the
- * titlebar and Agents button cut from a capture of the running editor); the
- * board is the made-up Lumen landing page in board.mjs, its imagery painted here
- * by art.mjs.
+ * canvas. The chrome is the product's own (the window, kit/chrome/window.jsx;
+ * the Layers card and tools row, sources/hero-editor.jsx); the board is the
+ * made-up Lumen landing page in board.mjs, its imagery painted here by art.mjs.
  */
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -31,16 +29,7 @@ export default async function build(kit) {
     join(here, 'sources/hero-editor.jsx'),
   );
 
-  // 2. The titlebar and Agents button, as the running editor draws them.
-  const image = async (name, source) => {
-    const { file, url } = kit.assetPath(ID, `${name}.webp`);
-    await kit.webp(source, file, 92);
-    return url;
-  };
-  const titlebar = await image('titlebar', kit.captures.titlebar);
-  const agents = await image('agents', kit.captures.agents);
-
-  // 3. The board's imagery, painted from its seeds.
+  // 2. The board's imagery, painted from its seeds.
   const art = {};
   for (const [name, recipe] of Object.entries(ART)) {
     const { file, url } = kit.assetPath(ID, `art-${name}.webp`);
@@ -54,36 +43,28 @@ export default async function build(kit) {
       return art[name];
     });
 
-  // 4. The page: chrome over the board; names and selection at screen scale.
+  // 3. The page: chrome over the board; names at screen scale.
   const names = BOARD.filter((entry) => entry.type === 'frame')
     .map(
       ({ id, name }) =>
         `<span class="name" data-name-of="${id}">${chrome.indicator}<span class="name-text">${name}</span></span>`,
     )
-    .join('\n      ');
-  const body = `<div class="window">
-  <div class="bar">
-    <img src="${titlebar}" width="520" height="42" alt="">
-    ${kit.trafficLights.html({ active: true })}
-    <img src="${agents}" width="80" height="42" alt="">
-  </div>
-  <div class="tray">
-  <div class="canvas">
-    <div class="world">
-      ${withArt(BOARD.map(item).join('\n      '))}
-    </div>
-    <div class="screen">
-      ${names}
-      <div class="selection"><i></i><i></i><i></i><i></i><span class="selection-size"></span></div>
-    </div>
-    <div class="layers">${chrome.layers}</div>
-    <div class="zoom">${chrome.zoom}</div>
-    <div class="tools">${chrome.toolbar}</div>
-  </div>
-  </div>
-</div>`;
+    .join('\n          ');
+  const body = kit.editorWindow.html({
+    parts: chrome.window,
+    active: true,
+    canvas: `<div class="world">
+          ${withArt(BOARD.map(item).join('\n          '))}
+        </div>
+        <div class="screen">
+          ${names}
+        </div>
+        <div class="layers">${chrome.layers}</div>
+        <div class="cards">${chrome.window.canvasCard}</div>
+        <div class="tools">${chrome.toolbar}</div>`,
+  });
 
-  // 5. The product stylesheet for the classes the chrome uses, and the script.
+  // 4. The product stylesheet for the classes the chrome uses, and the script.
   const productCss = await kit.productCss(body);
   const runtime = await kit.bundleBrowser(join(here, 'scene.ts'));
 
@@ -94,7 +75,7 @@ export default async function build(kit) {
       productCss,
       componentCss,
       runtime.css,
-      await kit.trafficLights.css(),
+      await kit.editorWindow.css(),
       await readFile(join(here, 'hero.css'), 'utf8'),
     ].join('\n'),
     body,
