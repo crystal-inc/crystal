@@ -7,7 +7,8 @@ import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabAc
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
-import { revealSourcePage } from '../application/sourcePageCamera';
+import { revealOpeningView } from '@/features/editor/core/operations/viewport/frameOpeningView';
+import { sourcePageFraming } from '../application/sourcePageCamera';
 import { readProjectSources } from '../application/projectSources';
 import { openInDesign } from '../application/openInDesign';
 import {
@@ -36,20 +37,32 @@ export function liveAnalysisAvailable(): boolean {
   return codeLinkAvailable() && !!getClientHost().browser?.openFrameSession;
 }
 
+/**
+ * Opens a screen of a project. The editor shows its page through that page's
+ * camera; a screen already on the canvas is brought back into view.
+ */
 export function useOpenSourcePage() {
   const doc = useWorkspaceDoc();
   const actions = useEditorTabActions();
   const scopedSession = useOptionalCanvasSession();
-  const captureNavigation = useEditorNavigationIntent();
   return useCallback(
     (pageId: string, title: string) => {
-      if (getCurrentDoc() !== doc || !doc.getPage(pageId)) return;
-      actions.openPage(doc.id, pageId, title);
+      const page = doc.getPage(pageId);
+      if (getCurrentDoc() !== doc || !page) return;
       const session = scopedSession ?? mainCanvasSession.read()?.session;
-      if (session?.document === doc)
-        revealSourcePage(session.binding, pageId, captureNavigation());
+      const { state } = session?.binding ?? {};
+      const shown =
+        session?.document === doc &&
+        state?.page.getState().activePageId === pageId;
+      actions.openPage(doc.id, pageId, title);
+      if (shown && state)
+        revealOpeningView(
+          state,
+          page.sceneGraph,
+          sourcePageFraming(doc, pageId),
+        );
     },
-    [actions, captureNavigation, doc, scopedSession],
+    [actions, doc, scopedSession],
   );
 }
 

@@ -35,22 +35,31 @@ export function openingViewport(
 }
 
 /**
- * Open `graph`'s page through {@link openingViewport} once the canvas is
- * measured. A camera moved before then (the user, a navigation) is kept.
- * Returns the release of a wait still pending.
+ * A page's own camera, for one whose content is not simply to be fitted: what it
+ * opens through, or what replaces `kept`, the camera it was left at. Null leaves
+ * the page to the usual rule.
  */
-export function frameOpeningView(
+export type PageFraming = (
+  graph: SceneGraphLike,
+  visible: CanvasVisibleRect,
+  kept?: ViewportState,
+) => ViewportState | null;
+
+/**
+ * Run `frame` once the canvas is measured, unless the camera moved before then
+ * (the user, a navigation). Returns the release of a wait still pending.
+ */
+function onceMeasured(
   ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
-  graph: () => SceneGraphLike | null,
+  frame: (visible: CanvasVisibleRect) => void,
 ): () => void {
-  const frame = (): boolean => {
+  const framed = (): boolean => {
     const visible = getCanvasVisibleRect(ports.viewportSize);
     if (visible.width === 0 || visible.height === 0) return false;
-    ports.viewport.getState().setViewport(openingViewport(graph(), visible));
+    frame(visible);
     return true;
   };
-  ports.viewport.getState().resetViewport();
-  if (frame()) return () => {};
+  if (framed()) return () => {};
   const unmeasured = ports.viewport.getState();
   const untouched = () => {
     const { x, y, scale } = ports.viewport.getState();
@@ -60,7 +69,7 @@ export function frameOpeningView(
   };
   let release: (() => void) | null = ports.viewportSize.subscribe(() => {
     if (!untouched()) return stop();
-    if (frame()) stop();
+    if (framed()) stop();
   });
   const stop = () => {
     release?.();
@@ -70,13 +79,36 @@ export function frameOpeningView(
 }
 
 /**
+ * Open `graph`'s page through its own `framing`, or else {@link openingViewport},
+ * once the canvas is measured. A camera moved before then (the user, a
+ * navigation) is kept. Returns the release of a wait still pending.
+ */
+export function frameOpeningView(
+  ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
+  graph: () => SceneGraphLike | null,
+  framing?: PageFraming,
+): () => void {
+  ports.viewport.getState().resetViewport();
+  return onceMeasured(ports, (visible) => {
+    const shown = graph();
+    ports.viewport
+      .getState()
+      .setViewport(
+        (shown && framing?.(shown, visible)) ?? openingViewport(shown, visible),
+      );
+  });
+}
+
+/**
  * The one rule for the camera a page is shown through: the one this device
- * kept for it, or else its opening view ({@link frameOpeningView}). Returns the release of a framing still pending.
+ * kept for it, unless the page's own `framing` replaces it, or else its opening
+ * view ({@link frameOpeningView}). Returns the release of a framing still pending.
  */
 export function showPageCamera(
   ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
   kept: ViewportState | undefined,
   graph: () => SceneGraphLike | null,
+  framing?: PageFraming,
 ): () => void {
   if (
     kept &&
@@ -86,21 +118,31 @@ export function showPageCamera(
     kept.scale > 0
   ) {
     ports.viewport.getState().setViewport(kept);
-    return () => {};
+    if (!framing) return () => {};
+    return onceMeasured(ports, (visible) => {
+      const shown = graph();
+      const own = shown && framing(shown, visible, kept);
+      if (own) ports.viewport.getState().setViewport(own);
+    });
   }
-  return frameOpeningView(ports, graph);
+  return frameOpeningView(ports, graph, framing);
 }
 
 /**
  * Move the canvas, animated, to {@link openingViewport} of the page it shows:
  * the first content on a page is framed as opening that page would frame it.
+ * With a `framing`, to the page's own camera, and nowhere when it has none.
  * Nothing moves before the canvas is measured.
  */
 export function revealOpeningView(
   ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
   graph: SceneGraphLike,
+  framing?: PageFraming,
 ): void {
   const visible = getCanvasVisibleRect(ports.viewportSize);
   if (visible.width === 0 || visible.height === 0) return;
-  ports.viewport.getState().animateTo(openingViewport(graph, visible));
+  const target = framing
+    ? framing(graph, visible)
+    : openingViewport(graph, visible);
+  if (target) ports.viewport.getState().animateTo(target);
 }

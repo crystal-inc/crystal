@@ -8,8 +8,9 @@ import {
   type Bounds,
   type ViewportState,
 } from '@repo/engine/geometry';
-import type { CanvasStateBinding } from '@/features/editor/core/engine/canvasStateBinding';
-import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { WorkspaceDoc } from '@repo/workspace';
+import type { PageFraming } from '@/features/editor/core/operations/viewport/frameOpeningView';
 import { pageSourceProject } from './sourceLocations';
 import { sourceScreenNodeId } from './sourceScreenNodeId';
 
@@ -27,117 +28,50 @@ function sourceScreenViewport(bounds: Bounds, visible: Bounds): ViewportState {
   };
 }
 
-function frameSourcePage(
-  binding: CanvasStateBinding,
-  pageId: string,
-  onlyIfOutside: boolean,
-  stillHere?: () => boolean,
-): () => void {
-  const { document: doc, signal, state } = binding;
-  if (!binding.isCurrent()) return () => {};
-  if (!pageSourceProject(doc, pageId)) return () => {};
-  // Attaching a page's scene and measuring the visible canvas run independently of tab selection.
-  let release: (() => void)[] = [];
-  function stop() {
-    for (const unsubscribe of release) unsubscribe();
-    release = [];
-    signal.removeEventListener('abort', stop);
-  }
-  function apply(): boolean {
-    if (
-      !binding.isCurrent() ||
-      signal.aborted ||
-      stillHere?.() === false ||
-      state.page.getState().activePageId !== pageId
-    ) {
-      stop();
-      return true;
-    }
-    const page = doc.getPage(pageId);
-    if (!page) {
-      stop();
-      return true;
-    }
-    const graph = state.scene.getState().graph;
-    const visible = getCanvasVisibleRect(state.viewportSize);
-    if (
-      !graph ||
-      !page.isSceneGraphLoaded ||
-      graph !== page.sceneGraph ||
-      visible.width <= 0 ||
-      visible.height <= 0
-    )
-      return false;
+const isShown = (graph: SceneGraphLike, id: string): boolean => {
+  const appearance = graph.getNode(id)?.components.appearance;
+  return !!appearance?.visible && appearance.opacity > 0;
+};
 
-    stop();
+/**
+ * The camera an imported screen wants: read from its top, at a readable width.
+ * One the page was left at stands while it shows anything of the page. Null for
+ * any other page, and once its screen is gone.
+ */
+export function sourcePageFraming(
+  doc: WorkspaceDoc,
+  pageId: string,
+): PageFraming {
+  return (graph, visible, kept) => {
+    if (!pageSourceProject(doc, pageId)) return null;
     const roots = graph.getRootIds();
-    const frameId = sourceScreenNodeId(pageId, 0);
-    if (!roots.includes(frameId)) return true;
-    const frame = graph.getNode(frameId);
+    const screen = sourceScreenNodeId(pageId, 0);
     if (
-      frame?.type !== 'frame' ||
-      !frame.components.appearance.visible ||
-      frame.components.appearance.opacity <= 0
+      !roots.includes(screen) ||
+      graph.getNode(screen)?.type !== 'frame' ||
+      !isShown(graph, screen)
     )
-      return true;
-    const corners = getNodeWorldCorners(graph, frameId);
-    if (!corners) return true;
+      return null;
+    const corners = getNodeWorldCorners(graph, screen);
+    if (!corners) return null;
     const bounds = boundsFromPoints(corners);
-    if (!(bounds.width > 0 && bounds.height > 0)) return true;
-    const camera = state.viewport.getState();
-    if (onlyIfOutside) {
-      const visibleWorld = {
-        ...screenToWorld(visible.x, visible.y, camera),
-        width: visible.width / camera.scale,
-        height: visible.height / camera.scale,
+    if (!(bounds.width > 0 && bounds.height > 0)) return null;
+    if (kept) {
+      const seen = {
+        ...screenToWorld(visible.x, visible.y, kept),
+        width: visible.width / kept.scale,
+        height: visible.height / kept.scale,
       };
-      const onScreen = roots.some((id) => {
-        const appearance = graph.getNode(id)?.components.appearance;
-        if (!appearance?.visible || appearance.opacity <= 0) return false;
-        const painted =
-          id === frameId ? bounds : getNodeRotatedVisualBounds(graph, id);
-        return getIntersectionArea(painted, visibleWorld) > 0;
-      });
-      if (onScreen) return true;
+      const showsPage = roots.some(
+        (id) =>
+          isShown(graph, id) &&
+          getIntersectionArea(
+            id === screen ? bounds : getNodeRotatedVisualBounds(graph, id),
+            seen,
+          ) > 0,
+      );
+      if (showsPage) return null;
     }
-    camera.setViewport(sourceScreenViewport(bounds, visible));
-    return true;
-  }
-  if (!apply()) {
-    release = [
-      state.scene.subscribe(apply),
-      state.viewportSize.subscribe(apply),
-      state.page.subscribe(apply),
-      // A user who moves the camera while a view is attaching owns that newer intent.
-      state.viewport.subscribe(stop),
-    ];
-    signal.addEventListener('abort', stop, { once: true });
-  }
-  return stop;
-}
-
-/** Explicitly opening a source screen also reveals it, including when it is already the active tab. */
-export function revealSourcePage(
-  binding: CanvasStateBinding,
-  pageId: string,
-  stillHere?: () => boolean,
-) {
-  return frameSourcePage(binding, pageId, false, stillHere);
-}
-
-/** Repair an inherited or restored camera only on page entry. Panning an open page stays user-owned. */
-export function observeSourcePageCamera(binding: CanvasStateBinding) {
-  let cancel = () => {};
-  function entered(pageId: string | null) {
-    cancel();
-    if (pageId) cancel = frameSourcePage(binding, pageId, true);
-  }
-  entered(binding.state.page.getState().activePageId);
-  const unsubscribe = binding.state.page.subscribe((next, previous) => {
-    if (next.activePageId !== previous.activePageId) entered(next.activePageId);
-  });
-  return () => {
-    cancel();
-    unsubscribe();
+    return sourceScreenViewport(bounds, visible);
   };
 }

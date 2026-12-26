@@ -16,7 +16,7 @@ import { useEditorSpace } from './EditorSpaceContext';
 import { followPageCameras } from './mainPageCameras';
 import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
 import { revealAgentFirstContent } from './revealAgentFirstContent';
-import { observeSourcePageCamera } from '@/features/code-link/application/sourcePageCamera';
+import { sourcePageFraming } from '@/features/code-link/application/sourcePageCamera';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
@@ -37,10 +37,8 @@ export function useMainCanvasSession() {
   useMountEffect(() => {
     const release = registerMainCanvasSession(space, session);
     const releaseReveal = revealAgentFirstContent(doc, session.binding.state);
-    const releaseSourceCamera = observeSourcePageCamera(session.binding);
     if (!editor?.persistenceEnabled)
       return () => {
-        releaseSourceCamera();
         releaseReveal();
         release();
       };
@@ -57,7 +55,9 @@ export function useMainCanvasSession() {
     // Settle the opening page before pages follow their own cameras, so
     // opening it does not record the camera these ports held into another page.
     if (opening.pageId) ports.page.getState().setActivePageId(opening.pageId);
-    const cameras = followPageCameras(doc, ports, opening.cameras);
+    const cameras = followPageCameras(doc, ports, opening.cameras, (pageId) =>
+      sourcePageFraming(doc, pageId),
+    );
     // The page's own camera; compatibility Main ports may still hold another
     // document's.
     const pageId = ports.page.getState().activePageId;
@@ -106,7 +106,6 @@ export function useMainCanvasSession() {
       releasePage();
       tracked.release();
       cameras.release();
-      releaseSourceCamera();
       releaseReveal();
       release();
     };

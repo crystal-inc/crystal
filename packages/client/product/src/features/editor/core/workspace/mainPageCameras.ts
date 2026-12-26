@@ -2,7 +2,10 @@ import type { ViewportState } from '@repo/engine/geometry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CanvasViewStatePorts } from '../engine/canvasStateBinding';
 import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
-import { showPageCamera } from '../operations/viewport/frameOpeningView';
+import {
+  showPageCamera,
+  type PageFraming,
+} from '../operations/viewport/frameOpeningView';
 
 const cameraOf = ({ x, y, scale }: ViewportState): ViewportState => ({
   x,
@@ -14,11 +17,13 @@ const cameraOf = ({ x, y, scale }: ViewportState): ViewportState => ({
  * Main's camera per page. Leaving a page keeps where it was; showing a page
  * goes back there, or opens framed on its content (`showPageCamera`). One rule
  * for every way a page is shown: its tab, the pages list, a navigation to a node on it.
+ * `framingOf` gives the camera a page wants for itself; nothing else sets one here.
  */
 export function followPageCameras(
   document: Pick<WorkspaceDoc, 'getPage' | 'getUserPages'>,
   ports: Pick<CanvasViewStatePorts, 'page' | 'viewport' | 'viewportSize'>,
   saved: Readonly<Record<string, ViewportState>> = {},
+  framingOf?: (pageId: string) => PageFraming,
 ) {
   const cameras = new Map(
     Object.entries(saved).map(([pageId, camera]) => [pageId, cameraOf(camera)]),
@@ -32,6 +37,7 @@ export function followPageCameras(
       ports,
       cameras.get(pageId),
       () => page?.sceneGraph ?? null,
+      framingOf?.(pageId),
     );
   };
   const releasePage = ports.page.subscribe((next, previous) => {
