@@ -243,6 +243,54 @@ describe('a change of any attribute the format has', () => {
   });
 });
 
+describe('the word for a fill', () => {
+  const gradient = [
+    {
+      paint: {
+        type: 'linear-gradient',
+        stops: [
+          { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+          { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+        ],
+        angle: 0,
+      },
+      opacity: 1,
+      visible: true,
+      referenceId: 'fill',
+    },
+  ] as unknown as CrystalAttrValue;
+
+  it.each<[string, string, Value, string]>([
+    ['one', 'a box', gradient, 'the fill is'],
+    ['words', 'a text', gradient, 'the text colour is'],
+    ['one', 'a box', [], 'the fill was removed'],
+    ['one', 'a box', undefined, 'the fill changed'],
+    ['words', 'a text', [], 'the text colour was removed'],
+  ])('on %s is that of %s', (layer, _, fill, said) => {
+    const { listed } = saidWith(layer, { fill });
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toContain(`: ${said}`);
+  });
+});
+
+describe('a border of one colour', () => {
+  it.each<[string, Record<string, Value>]>([
+    ['another colour', { stroke: '#ff0000' }],
+    ['some of it let through', { stroke: '#cccccc80' }],
+    ['another width', { strokeWidth: 3 }],
+  ])('is said to change with %s', (_, patch) => {
+    expect(saidWith('box', patch)).toEqual({
+      compared: [],
+      listed: ['Box: the border changed'],
+    });
+  });
+
+  it('is the same however the colour is written', () => {
+    for (const stroke of ['#CCCCCC', '#ccccccff'])
+      expect(saidWith('box', { stroke }).listed).toEqual([]);
+  });
+});
+
 describe('a change of how a text is set', () => {
   it.each([
     ['style="italic"', 'Words: its italics changed'],
@@ -381,6 +429,8 @@ describe('a change in one card', () => {
     field: 'paint',
   };
   const corner = { kind: 'uniform', value: 3 };
+  const flex = (...path: string[]) =>
+    property('children', 'flexLayout', ...path);
 
   it('names the layer and all that is different in it', () => {
     expect(
@@ -408,6 +458,102 @@ describe('a change in one card', () => {
         'Card 1: its opacity changed',
       ],
     });
+  });
+
+  /** What the canvas can give a layer in one instance, by where it keeps it. */
+  it.each<[string, object, CrystalAttrValue]>([
+    ['position', property('transform', 'x'), 4],
+    ['width', property('transform', 'width'), 120],
+    ['height', property('transform', 'height'), 40],
+    ['rotation', property('transform', 'rotation'), 5],
+    ['skew', property('transform', 'skew'), 5],
+    ['horizontal flip', property('transform', 'flipHorizontal'), true],
+    ['visibility', property('appearance', 'visible'), false],
+    ['blend mode', property('appearance', 'blendMode'), 'multiply'],
+    ['fill', paint, green],
+    ['fill', property('fills', 'fills'), []],
+    ['border', { ...paint, component: 'strokes' }, green],
+    ['border', property('strokes', 'strokes'), []],
+    ['shadow or blur', property('effects', 'effects'), []],
+    ['corner smoothing', property('cornerSmoothing', 'cornerSmoothing'), 0.6],
+    ['clipping', property('children', 'clipContent'), true],
+    ['layout', property('children', 'flexLayout'), { mode: 'flex' }],
+    ['layout', flex('direction'), 'vertical'],
+    ['width sizing', flex('sizing', 'horizontal'), 'hug'],
+    ['height sizing', flex('sizing', 'vertical'), 'hug'],
+    ['alignment', flex('alignment', 'horizontal'), 'center'],
+    ['spacing between its layers', flex('distribution', 'mode'), 'between'],
+    ['gap', flex('distribution', 'gap'), 12],
+    ['wrapping', flex('wrap'), true],
+    [
+      'alignment of its wrapped lines',
+      flex('counterAxis', 'mode'),
+      'space-between',
+    ],
+    ['gap between its wrapped lines', flex('counterAxis', 'gap'), 4],
+    ['stacking order', flex('stacking'), 'first-on-top'],
+    ['top padding', flex('padding', 'top'), 12],
+    ['left padding', flex('padding', 'left'), 12],
+    ['room for its border', flex('strokesIncludedInLayout'), false],
+    ['width sizing', property('layoutChild', 'sizing', 'horizontal'), 'fill'],
+    ['height sizing', property('layoutChild', 'sizing', 'vertical'), 'fill'],
+    [
+      'minimum width',
+      property('layoutChild', 'bounds', 'horizontal', 'min'),
+      1,
+    ],
+    [
+      'maximum width',
+      property('layoutChild', 'bounds', 'horizontal', 'max'),
+      9,
+    ],
+    ['minimum height', property('layoutChild', 'bounds', 'vertical', 'min'), 1],
+    ['maximum height', property('layoutChild', 'bounds', 'vertical', 'max'), 9],
+    ['sizing', property('layoutChild', 'sizing'), { horizontal: 'fill' }],
+    ['smallest and largest size', property('layoutChild', 'bounds'), {}],
+    [
+      'place outside the layout',
+      property('layoutChild', 'participation'),
+      'absolute',
+    ],
+    ['width when it wraps', property('layoutChild', 'wrapBasis'), 30],
+    ['horizontal constraint', property('constraints', 'horizontal'), 'center'],
+    ['vertical constraint', property('constraints', 'vertical'), 'center'],
+    ['line end', property('endpoints', 'end'), 'arrow'],
+    ['image crop', property('image', 'cropTransform'), [1, 0, 0, 0, 1, 0]],
+    ['number of sides', property('radialShape', 'pointCount'), 7],
+    ['token theme', property('themeOverrides', 'overrides'), { a: 'dark' }],
+  ])('says that the %s is another: %j', (what, prop, value) => {
+    expect(
+      saidWith('shown', { overrides: [over(['card-button'], prop, value)] }),
+    ).toEqual({
+      compared: [],
+      listed: [`Card 1: in this instance, Button: the ${what} changed`],
+    });
+  });
+
+  it('calls the fill of a text the colour of the text', () => {
+    const label = ['card-button', 'card-label'];
+    for (const prop of [
+      paint,
+      property('fills', 'fills'),
+      { kind: 'text-field', field: 'fills' },
+    ])
+      expect(
+        saidWith('shown', { overrides: [over(label, prop, [])] }).listed,
+      ).toEqual(['Card 1: in this instance, Label: the text colour changed']);
+  });
+
+  it('says of the space in the card itself what it is', () => {
+    expect(
+      saidWith('shown', {
+        overrides: [
+          over([], flex('direction'), 'vertical'),
+          over([], flex('distribution', 'gap'), 12),
+          over([], flex('padding', 'top'), 12),
+        ],
+      }).listed,
+    ).toEqual(['Card 1: its layout, its gap and its top padding changed']);
   });
 
   it('is not one when the file lists the same in another order', () => {
@@ -453,6 +599,27 @@ describe('a value taken from a token', () => {
     );
     expect(text).not.toBe(print(parsed.doc));
     expect(saidOf(text)).toEqual({ compared: [], listed: [] });
+  });
+
+  it('is not said to change when it is stored as a colour beside the token', () => {
+    const stored = (color: string, token: string) =>
+      looksOf(
+        withAttrs('one', {
+          fill: color,
+          stroke: color,
+          bind: Object.fromEntries(
+            ['fill:fill:paint', 'stroke:stroke:paint'].map((key) => [
+              key,
+              { source: `{${token}}` },
+            ]),
+          ),
+        }),
+      ).one!.details;
+    const agreed = stored('#d0d0d0', 'color.line');
+    expect(stored('#e0e0e0', 'color.line')).toEqual(agreed);
+    const other = stored('#d0d0d0', 'color.other');
+    expect(other.fill).not.toBe(agreed.fill);
+    expect(other.stroke).not.toBe(agreed.stroke);
   });
 
   it('is when it is taken from another one, or from none', () => {

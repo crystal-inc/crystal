@@ -20,6 +20,7 @@ import {
   detailsOf,
   differing,
   digest,
+  isLayoutPart,
   named,
   NOT_THE_DESIGN,
   nounOf,
@@ -127,47 +128,85 @@ interface Override {
   value?: { value?: unknown; valueSource?: unknown };
 }
 
-/** What an override is of, by the name `details.ts` has for it where it has one. */
+/**
+ * The attribute an override is of, by the component of the canvas and the field
+ * in it, or the group of fields; a field that is not here has the same name.
+ */
+const OVERRIDDEN: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  transform: {
+    x: 'at',
+    y: 'at',
+    width: 'w',
+    height: 'h',
+    flipHorizontal: 'flipH',
+  },
+  appearance: { blendMode: 'blend' },
+  fills: { fills: 'fill' },
+  strokes: { strokes: 'stroke' },
+  cornerRadius: { cornerRadius: 'radius' },
+  cornerSmoothing: { cornerSmoothing: 'smoothing' },
+  children: {
+    clipContent: 'clip',
+    flexLayout: 'layout',
+    'flexLayout.direction': 'layout',
+    'flexLayout.sizing.horizontal': 'wSizing',
+    'flexLayout.sizing.vertical': 'hSizing',
+    // along the layout or across it: the direction says which is which
+    'flexLayout.alignment': 'alignment',
+    'flexLayout.distribution.mode': 'distribute',
+    'flexLayout.distribution.gap': 'gap',
+    'flexLayout.wrap': 'wrap',
+    'flexLayout.counterAxis.mode': 'wrapAlign',
+    'flexLayout.counterAxis.gap': 'wrapGap',
+    'flexLayout.stacking': 'reverseZ',
+    'flexLayout.padding.top': 'padding.top',
+    'flexLayout.padding.right': 'padding.right',
+    'flexLayout.padding.bottom': 'padding.bottom',
+    'flexLayout.padding.left': 'padding.left',
+    'flexLayout.strokesIncludedInLayout': 'strokeInLayout',
+  },
+  layoutChild: {
+    'sizing.horizontal': 'sizeW',
+    'sizing.vertical': 'sizeH',
+    'bounds.horizontal.min': 'minW',
+    'bounds.horizontal.max': 'maxW',
+    'bounds.vertical.min': 'minH',
+    'bounds.vertical.max': 'maxH',
+    participation: 'absolute',
+  },
+  constraints: { horizontal: 'hConstraint', vertical: 'vConstraint' },
+  layoutGrids: { grids: 'grids' },
+  text: {
+    verticalAlign: 'vAlign',
+    textTruncation: 'truncate',
+    hangingPunctuation: 'hangingPunct',
+  },
+  endpoints: { start: 'startHead', end: 'endHead' },
+  image: { cropTransform: 'crop' },
+  radialShape: { pointCount: 'sides' },
+  exportSettings: { settings: 'exports' },
+  behavior: { entries: 'behavior' },
+  instance: { componentSetId: 'ofSet', variantId: 'of' },
+  componentProperties: { values: 'props' },
+  themeOverrides: { overrides: 'themes' },
+};
 function overridden({
   kind,
-  component,
-  path,
+  component = '',
+  path = [],
   field,
-}: Override['property'] & {}) {
+}: Override['property'] & {}): string {
   if (kind === 'text-field') return field === 'content' ? 'text' : field!;
   if (kind === 'collection-item-field')
-    return component === 'effects' ? component : component!.replace(/s$/, '');
-  if (kind !== 'component-field' || !path) return field ?? 'name';
-  const last = path[path.length - 1]!;
-  const [first, part = '', side = ''] = path;
-  if (component === 'componentProperties') return 'props';
-  if (component === 'exportSettings') return 'exports';
-  if (component === 'layoutGrids') return 'grids';
-  if (component === 'instance')
-    return last === 'componentSetId' ? 'ofSet' : 'of';
-  if (component === 'behavior') return component;
-  if (first === 'flexLayout')
-    return (
-      (part === 'padding' && `padding.${side}`) ||
-      (part === 'distribution' && (side === 'gap' ? 'gap' : 'distribute')) ||
-      'layout'
-    );
-  if (component === 'layoutChild')
-    return path.includes('vertical') ? 'hSizing' : 'wSizing';
-  return FIELDS[last] ?? last;
+    return component === 'effects' ? component : component.replace(/s$/, '');
+  if (kind !== 'component-field') return field ?? 'name';
+  // the field itself, or the narrowest group it is in that has a name
+  for (let depth = path.length; depth > 0; depth--) {
+    const key = OVERRIDDEN[component]?.[path.slice(0, depth).join('.')];
+    if (key) return key;
+  }
+  return path[0] ?? component;
 }
-const FIELDS: Readonly<Record<string, string>> = {
-  width: 'w',
-  height: 'h',
-  flipHorizontal: 'flipH',
-  blendMode: 'blend',
-  cornerRadius: 'radius',
-  cornerSmoothing: 'smoothing',
-  clipContent: 'clip',
-  verticalAlign: 'vAlign',
-  textTruncation: 'truncate',
-  cropTransform: 'crop',
-};
 
 /** Every layer of a design as it looks now. */
 export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
@@ -192,13 +231,15 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
       { name: string; by: Map<string, unknown[]> }
     >();
     for (const { layerPath = [], property, value } of list) {
-      const key = overridden(property ?? {});
-      if (key === 'name' || key in NOT_THE_DESIGN) continue;
+      const is = overridden(property ?? {});
+      if (is === 'name' || is in NOT_THE_DESIGN) continue;
       let at: CrystalNode | undefined = instance;
       const path = layerPath.map((layer) => {
         at = at && under(String(at.attrs.of ?? at.id), layer);
         return at?.id ?? layer;
       });
+      // the colour of a text, whichever way it was given
+      const key = is === 'fill' && at?.text ? 'fills' : is;
       const of = path.join('/');
       const entry = said.get(of) ?? {
         name: String(at?.attrs.name ?? 'a layer'),
@@ -334,6 +375,7 @@ export function looksIn(text: string): {
 }
 
 type Sentence = (was: LayerLook, is: LayerLook) => string | undefined;
+const isText = (look: LayerLook) => look.details.text !== undefined;
 const appeared = (what: string, was?: string, is?: string) =>
   !was ? `${what} added` : is ? undefined : `${what} removed`;
 
@@ -345,11 +387,16 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
     is.layout
       ? `its layers stand in a ${is.layout}${was.layout ? ` instead of a ${was.layout}` : ' now'}`
       : `its layers do not stand in a ${was.layout} any more`,
-  fill: (was, is) =>
-    was.fill && is.fill && was.fill !== is.fill
-      ? `the fill is ${is.fill} now, not ${was.fill}`
-      : (appeared('a fill was', was.fill, 'yes') ??
-        appeared('the fill was', 'yes', is.fill)),
+  fill: (was, is) => {
+    const [one, the] = isText(is)
+      ? ['a text colour', 'the text colour']
+      : ['a fill', 'the fill'];
+    if (was.fill && is.fill)
+      return was.fill === is.fill
+        ? `${the} changed`
+        : `${the} is ${is.fill} now, not ${was.fill}`;
+    return appeared(`${was.fill ? the : one} was`, was.fill, is.fill);
+  },
   radius: (was, is) =>
     appeared('the rounded corners were', was.details.radius, is.details.radius),
   stroke: (was, is) =>
@@ -441,6 +488,8 @@ function changesOf(
     is.details[key] === was.details[key]?.split(' ')[0];
   for (const key of differing(was.details, is.details)) {
     if (compared(key) || rewritten(key) || sized.has(key)) continue;
+    // the parts of a row or column that is gone or new go with it
+    if (isLayoutPart(key) && (!was.layout || !is.layout)) continue;
     if (mixed && MIXED_IN.has(key)) continue;
     out.push(
       SENTENCES[key]?.(was, is) ?? `${listed('its', [nounOf(key)])} changed`,

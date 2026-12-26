@@ -19,6 +19,7 @@ import {
   type CrystalDocument,
   type CrystalNode,
 } from '@repo/crystal-format';
+import { cssHex } from './color';
 import { drawnItems, fillOf } from './designLayer';
 import { hash } from './hash';
 import { radiusOf } from './radius';
@@ -51,6 +52,7 @@ const READ_ELSEWHERE = new Set([
 
 /** What people call it; an attribute that is not here goes by its own name. */
 const NOUNS: Readonly<Record<string, string>> = {
+  at: 'position',
   w: 'width',
   h: 'height',
   flipH: 'horizontal flip',
@@ -78,6 +80,7 @@ const NOUNS: Readonly<Record<string, string>> = {
   strokeInLayout: 'room for its border',
   wSizing: 'width sizing',
   hSizing: 'height sizing',
+  bounds: 'smallest and largest size',
   sizeW: 'width sizing',
   sizeH: 'height sizing',
   absolute: 'place outside the layout',
@@ -245,12 +248,14 @@ function itemsOf(
   value: unknown,
   bound: ReadonlyArray<readonly [ref: string, field: string, source: Source]>,
 ): Json[] {
-  const list = (
-    typeof value === 'string'
-      ? [{ paint: { type: 'solid', color: value.toLowerCase() } }]
-      : drawnItems(value)
-  ) as Json[];
-  return list.map((item) => {
+  if (typeof value === 'string')
+    // the only one of its kind, so whatever is bound is bound to it
+    return [
+      bound.reduce((it, [, field, source]) => bindItem(it, field, source), {
+        paint: { type: 'solid', color: cssHex(value) ?? value },
+      } as Json),
+    ];
+  return (drawnItems(value) as Json[]).map((item) => {
     const { visible: _, opacity, blendMode, weight, ...rest } = item;
     const colour = fillOf([{ paint: rest.paint as never }]);
     const width = weight as { kind?: string; value?: unknown } | undefined;
@@ -470,23 +475,20 @@ export function detailsOf(
   return out;
 }
 
-const isLayoutPart = (key: string) =>
+/** What a row or column says of itself besides being one. */
+export const isLayoutPart = (key: string) =>
   ATTR_BY_NAME.get(key.split('.')[0]!)?.group === 'layout' && key !== 'layout';
 
 /** What marks of a text say, which only counts while there is a text. */
 const isTextPart = (key: string, of: Details) =>
   of.text !== undefined && !ATTR_BY_NAME.has(key) && key !== 'text';
 
-/**
- * The keys that differ, without what follows from another difference: the parts
- * of a layout that is gone or new, the setting of a text that is empty.
- */
+/** The keys that differ, without what follows from another: the setting of a text that is empty. */
 export function differing(was: Details, is: Details): string[] {
   const empty = digest(['']);
   return [...new Set([...Object.keys(was), ...Object.keys(is)])].filter(
     (key) =>
       !same(was[key], is[key]) &&
-      !(isLayoutPart(key) && (!was.layout || !is.layout)) &&
       !(isTextPart(key, was) && (was.text === empty || is.text === empty)) &&
       // where the parts are moves with the words
       !(key === 'parts' && was.text !== is.text),
