@@ -13,18 +13,17 @@ export const CONTRACT_PATH = '.crystal/contract.json';
 export const isOfLink = (path: string): boolean =>
   path === DESIGN_PATH || path === CONTRACT_PATH;
 
-/** The contract the project keeps, if it was opened in the design before. */
+/**
+ * The contract the project keeps, if it was opened in the design before. Files
+ * left out of the read say nothing about it: `.crystal/` is read first, and a
+ * contract that could not be read is never written over (`save`).
+ */
 export async function readContract(
   link: ProjectLink,
 ): Promise<Contract | null> {
-  const { sources, truncated } = await link.readSources();
+  const { sources } = await link.readSources();
   const text = sources.get(CONTRACT_PATH);
-  if (text !== undefined) return parseContract(text);
-  if (truncated)
-    throw new Error(
-      'The project source list is incomplete. Its existing live contract could not be verified.',
-    );
-  return null;
+  return text === undefined ? null : parseContract(text);
 }
 
 /**

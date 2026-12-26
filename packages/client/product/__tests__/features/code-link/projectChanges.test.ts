@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONTRACT_VERSION } from '@repo/code-link/contract';
+import { CONTRACT_VERSION, type Contract } from '@repo/code-link/contract';
 import { CaptureBusyError } from '@repo/code-link/probe';
 import {
   applyPatch,
@@ -20,7 +20,11 @@ import type {
   Decision,
   Side,
 } from '@/features/code-link/application/decisions';
-import { readContract } from '@/features/code-link/application/savedLink';
+import {
+  CONTRACT_PATH,
+  readContract,
+  saveLink,
+} from '@/features/code-link/application/savedLink';
 import { makeLive } from '@/features/code-link/application/makeLive';
 import { fakeProject } from './_fakeProject';
 
@@ -518,11 +522,19 @@ it.each([
   },
 );
 
-it('does not take an incomplete list of sources for a project without a contract', async () => {
+it('links a project that has a source too large to read', async () => {
+  const link = {
+    ...fakeProject(),
+    readSources: async () => ({ truncated: true, sources: new Map() }),
+  };
+  await expect(readContract(link)).resolves.toBeNull();
+});
+
+it('never writes over a contract that was left out of the read', async () => {
+  const link = fakeProject();
+  link.files.set(CONTRACT_PATH, 'theirs');
   await expect(
-    readContract({
-      ...fakeProject(),
-      readSources: async () => ({ truncated: true, sources: new Map() }),
-    }),
-  ).rejects.toThrow('incomplete');
+    saveLink(link, 'design', {} as Contract, new Map()),
+  ).rejects.toThrow(`${CONTRACT_PATH} changed in the project meanwhile`);
+  expect(link.files.get(CONTRACT_PATH)).toBe('theirs');
 });
