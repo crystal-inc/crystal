@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
+case "${OSTYPE:-}" in msys*|cygwin*) export PATH="/usr/bin:$PATH" ;; esac
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=${RENDER_CORE_WASM_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}
 cd "$ROOT"
+
+# Git Bash is the Windows pnpm shell. Run the existing Linux build inside
+# WSL, or verify a matching portable handoff from a trusted build machine.
+# WSL's own Bash is Linux and therefore continues below without recursion.
+case "${OSTYPE:-}" in
+  msys*|cygwin*) exec node "$SCRIPT_DIR/../../../scripts/windows-wasm.mjs" ;;
+esac
 
 fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
 stamp=dist/.wasm-build-fingerprint

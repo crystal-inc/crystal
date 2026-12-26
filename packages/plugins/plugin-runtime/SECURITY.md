@@ -9,8 +9,9 @@ untrusted. A validated package is well-formed, not trusted.
 - The QuickJS-NG guest receives no ambient host objects or operating-system APIs.
 - Native guests execute in a separately sandboxed helper process. Failure to
   establish the required OS policy is a terminal `RuntimeUnavailable` result.
-- Web guests execute in QuickJS-NG inside a dedicated Worker. The Worker is a
-  scheduling boundary; QuickJS is the authority boundary.
+- The plugin panel runs the same QuickJS-NG WebAssembly guest in browsers
+  and Tauri webviews. A dedicated Worker schedules the guest. QuickJS and the
+  restricted WASM imports limit its authority.
 - Plugin UI executes in a separate opaque-origin iframe and communicates through
   one session-bound `MessagePort`.
 - Document, storage, UI, and network effects cross the versioned RPC dispatcher.
@@ -64,13 +65,15 @@ it would create an independently patched security boundary.
 - macOS: a bundled XPC service has its own App Sandbox entitlement set and no
   filesystem or network entitlement. XPC is used for privilege separation; a
   generic inherited child process is not accepted as equivalent isolation.
-- Windows and Linux are currently `RuntimeUnavailable`. The native product shell
-  is macOS/iPadOS-only and links the Metal render backend unconditionally, so an
-  adapter in this repository could neither be reached nor proven on those
-  platforms today. AppContainer/restricted-token/Job Object and
-  namespaces/`no_new_privs`/seccomp remain the researched target designs, but no
-  source stub or weaker child-process path is shipped. Supporting either platform
-  requires a real native shell target and native CI denial probes first.
+- On Windows and Linux the plugin panel uses the webview Worker directly.
+  The Blob contains only Crystal's worker code or a development import of that
+  module. After the worker installs its listener, the host sends the pinned WASM
+  and validated plugin source as data. Startup failure returns
+  `RuntimeUnavailable`.
+- Windows and Linux have no native QuickJS helper. Enabling one requires OS
+  isolation and native CI denial probes. The candidate designs use AppContainer,
+  a restricted token and a Job Object on Windows, and namespaces,
+  `no_new_privs` and seccomp on Linux.
 
 ## Network broker contract
 

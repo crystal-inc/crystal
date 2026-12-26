@@ -42,6 +42,7 @@ import {
 } from '../persistence/types';
 import {
   Undo,
+  type AtomicHistoryScope,
   type HistoryReceipt,
   type HistoryTransactionKind,
   type UndoHistoryBinding,
@@ -149,7 +150,7 @@ import {
 } from '@repo/engine/scene';
 import { attachAtomic, awaitAttachedActions } from '../atomic/attachAtomic';
 import { OutboundHold } from '../atomic/OutboundHold';
-import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
+import { refreshPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import { assertCurrentWorkspaceSchemaVersion } from './workspaceSchema';
 import {
   ACTIVE_MODES,
@@ -983,8 +984,22 @@ export class WorkspaceDoc {
    * realtime client reads ({@link outboundHeld}, {@link onOutboundRelease})
    * to publish the action's updates as one merged update.
    */
-  holdOutboundForAtomic(): () => void {
-    return this.compactDoc?.holdOutbound() ?? this.yjsOutboundHold.hold();
+  holdOutboundForAtomic(
+    scope?: AtomicHistoryScope,
+  ): (outcome?: 'rollback') => void {
+    if (!this.compactDoc) return this.yjsOutboundHold.hold();
+    return this.compactDoc.holdOutbound(
+      scope
+        ? (origin) => {
+            if (origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN)
+              return 'derived';
+            return scope.history.members.has(origin) ||
+              this.undo.isHistoryOrigin(origin)
+              ? 'action'
+              : 'independent';
+          }
+        : undefined,
+    );
   }
 
   /** @internal True while an atomic action holds this Yjs document's outbound updates. */
@@ -1473,7 +1488,14 @@ export class WorkspaceDoc {
       }
       bytes += body?.byteLength ?? font.bytes.byteLength;
     }
-    for (const image of resources.images) bytes += image.bytes.byteLength;
+    for (const image of resources.images) {
+      // The external store owns its own write budget. Only a restored
+      // placeholder can add a small reference to the document itself.
+      if (this.imageStore && isStoredImageKey(image.id)) {
+        if (this.isImportedImagePlaceholder(image.id, 'required'))
+          bytes += encodeStoredImageRef(image.id).byteLength;
+      } else bytes += image.bytes.byteLength;
+    }
     this.assertPersistenceCapacity(bytes);
   }
   hasActiveAtomicScope(): boolean {
@@ -1606,7 +1628,7 @@ export class WorkspaceDoc {
         encodeSnapshot(compact.committed, { clocks: true }),
       );
       let seq = effective.headSeq;
-      for (const batch of compact.pendingBatches)
+      for (const batch of compact.effectiveBatches)
         replayBatch(effective, batch, (seq += 1));
       return {
         workspaceId: this.workspaceId,
@@ -2086,6 +2108,37 @@ export class WorkspaceDoc {
   }
 
   // --- Image registry (content-hash → bytes) ---
+
+  /** Stage every batch under the caller's single undo and rollback boundary. */
+  async stageImportResources(
+    resources: WorkspaceBinaryResourceBundle,
+    slices?: WriteSlices,
+  ): Promise<void> {
+    this.persistence?.beginImportResources?.();
+    const store = this.imageStore;
+    const batchBytes = 8 * 1024 * 1024;
+    const batchCount = 64;
+    const { images, fonts } = resources;
+    let start = 0;
+    do {
+      // A single large image travels alone and is still subject to the store's limit.
+      let end = start;
+      let bytes = 0;
+      while (end < images.length && end - start < batchCount) {
+        const size = images[end]!.bytes.byteLength;
+        if (end > start && bytes + size > batchBytes) break;
+        bytes += size;
+        end++;
+      }
+      this.stageBinaryResourcesForAtomic({
+        fonts: end === images.length ? fonts : [],
+        images: images.slice(start, end),
+      });
+      if (end > start) await store?.flush?.();
+      await slices?.yield();
+      start = end;
+    } while (start < images.length);
+  }
 
   /**
    * @internal Stage binary cache entries for the atomic mechanism.
@@ -2804,7 +2857,7 @@ export class WorkspaceDoc {
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
     this._programs = new YjsProgramRegistry(this.ydoc, this.yPrograms, this);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
-      reconcileAllPropertySourceDiagnostics(this);
+      refreshPropertySourceDiagnostics(this);
     });
     this.runtimeInitialized = true;
   }
@@ -3090,7 +3143,8 @@ export class WorkspaceDoc {
       return kind;
     };
     const detachCompact = attachCompactHistoryRecorder(compact, {
-      accepts: (change) => kindOf(change.provenance) !== null,
+      accepts: (change) =>
+        change.replacements !== undefined || kindOf(change.provenance) !== null,
       onBatch: (batch, change) =>
         undo.recordHistoryBatch(batch, kindOf(change.provenance)),
     });
@@ -3120,7 +3174,7 @@ export class WorkspaceDoc {
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
     this._programs = new CompactProgramRegistry(compact, this);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
-      reconcileAllPropertySourceDiagnostics(this);
+      refreshPropertySourceDiagnostics(this);
     });
     this.runtimeInitialized = true;
   }

@@ -169,13 +169,13 @@ async function fetchText(url: string): Promise<string> {
   return response.text();
 }
 
-const catalogArchitecture = (arch: NodeArch) =>
+export const catalogArchitecture = (arch: NodeArch) =>
   arch === 'arm64' ? 'aarch64' : 'x86_64';
 
 export const archiveName = (version: string, arch: NodeArch) =>
   `crystal-node-${version}-darwin-${arch}.tar.xz`;
 
-const sha256 = (bytes: Buffer | string) =>
+export const sha256 = (bytes: Buffer | string) =>
   createHash('sha256').update(bytes).digest('hex');
 
 /**
@@ -220,12 +220,30 @@ type Run = (command: string, args: readonly string[]) => Promise<string>;
 const run: Run = async (command, args) =>
   (await execFile(command, [...args], { maxBuffer: 16 * 1024 * 1024 })).stdout;
 
-async function download(url: string, expectedSha256: string): Promise<Buffer> {
-  const response = await fetch(url);
+export async function downloadNodeArtifact(
+  url: string,
+  expectedSha256: string,
+  redirect: 'follow' | 'error' = 'follow',
+): Promise<Buffer> {
+  const response = await fetch(url, { redirect });
   if (!response.ok) throw new Error(`NODE_RUNTIME_DOWNLOAD_FAILED ${url}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (sha256(bytes) !== expectedSha256)
     throw new Error(`NODE_RUNTIME_DIGEST_MISMATCH ${url}`);
+  return bytes;
+}
+
+export async function verifiedDownload(
+  cache: string,
+  url: string,
+  hash: string,
+) {
+  const path = join(cache, hash);
+  const cached = await readFile(path).catch(() => undefined);
+  if (cached && sha256(cached) === hash) return cached;
+  const bytes = await downloadNodeArtifact(url, hash, 'error');
+  await mkdir(cache, { recursive: true });
+  await writeFile(path, bytes);
   return bytes;
 }
 
@@ -322,7 +340,7 @@ export async function buildNodeRuntime(
   try {
     const name = `node-v${version}-darwin-${input.arch}`;
     const dist = `https://nodejs.org/dist/v${version}`;
-    const official = await download(
+    const official = await downloadNodeArtifact(
       `${dist}/${name}.tar.gz`,
       officialArchiveDigest(
         await fetchText(`${dist}/SHASUMS256.txt`),
@@ -425,7 +443,10 @@ async function verifyRuntime(
   if (!artifact) throw new Error('NODE_RUNTIME_NOT_IN_CATALOG');
   const work = await mkdtemp(join(tmpdir(), 'crystal-node-runtime-check-'));
   try {
-    const bytes = await download(artifact.url, artifact.download_sha256);
+    const bytes = await downloadNodeArtifact(
+      artifact.url,
+      artifact.download_sha256,
+    );
     if (bytes.length !== artifact.download_bytes)
       throw new Error('NODE_RUNTIME_SIZE_MISMATCH');
     await writeFile(join(work, 'runtime.tar.xz'), bytes);

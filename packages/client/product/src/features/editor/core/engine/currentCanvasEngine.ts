@@ -1,5 +1,6 @@
 import type {
   AutoLayoutSizingPreviewPort,
+  PendingMovePreviewPort,
   ContainerLabelSource,
   SceneRevealPort,
   CanvasAnimationPort,
@@ -26,6 +27,8 @@ export interface CanvasEngineResetPort {
   readonly dropFiles?: ClipboardHandler['dropFiles'];
   readonly cancelPendingImagePastes?: ClipboardHandler['cancelPendingImagePastes'];
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;
+  /** Shows where a large move lands before the write that lands it. */
+  readonly pendingMovePreview?: PendingMovePreviewPort;
   beginReset(): Promise<void>;
   endReset(): void;
   resync(): void;

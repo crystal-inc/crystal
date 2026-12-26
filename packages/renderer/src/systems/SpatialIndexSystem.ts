@@ -25,7 +25,10 @@ import type { LandingPreparer } from '../core/arrivalStaging/types';
 import { holdsStaged } from '../core/arrivalStaging/holdsStaged';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
-import { instanceAwareNodeBounds } from '../selection/projectSceneSelection';
+import {
+  instanceAwareNodeBounds,
+  type RendererSceneRead,
+} from '../selection/projectSceneSelection';
 import { insertionIndexBounds } from '../rendering/helpers/insertionTargetBounds';
 import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 import {
@@ -251,6 +254,8 @@ interface PreparedLanding {
   readonly roots: readonly string[];
   /** The landing's members, live: a node staged under one later joins it. */
   readonly members: ReadonlySet<string>;
+  /** The landing is one operation, however many steps derive it. */
+  readonly instanceTrees: RendererSceneRead['memo'];
   /** Members, parents first; a member added later is appended. */
   readonly order: string[];
   /** `order` as a set. */
@@ -513,7 +518,7 @@ export class SpatialIndexSystem implements EngineSystem {
             context.getTextLayoutMetricsProvider?.(),
             MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
           ),
-          memo: context.instanceTrees,
+          memo: context.instanceTrees?.pass(),
         },
         (id) => getNodeRotatedVisualBounds(graph, id),
       ),
@@ -625,7 +630,7 @@ export class SpatialIndexSystem implements EngineSystem {
           graph: settled,
           components,
           projectLayoutNode: instanceLayoutNodeProjector(textProjection),
-          memo: this.context.instanceTrees,
+          memo: this.context.instanceTrees?.pass(),
         },
         (id) => getNodeRotatedVisualBounds(settled, id, fold?.geometry),
       );
@@ -732,6 +737,7 @@ export class SpatialIndexSystem implements EngineSystem {
       prepared = {
         roots,
         members,
+        instanceTrees: this.context.instanceTrees?.pass(),
         order,
         ordered: new Set(order),
         cursor: 0,
@@ -746,7 +752,10 @@ export class SpatialIndexSystem implements EngineSystem {
     }
     if (prepared.cursor >= prepared.order.length && prepared.stale.size === 0)
       return true;
-    const { settled, bounds } = this.revealBounds(graph);
+    const { settled, bounds } = this.revealBounds(
+      graph,
+      prepared.instanceTrees,
+    );
     let checks = 0;
     const derive = (id: string): void => {
       prepared.reads.set(id, settled.getNode(id));
@@ -771,7 +780,7 @@ export class SpatialIndexSystem implements EngineSystem {
   }
 
   /** The box derivations `indexRevealed` uses, over the current scene. */
-  private revealBounds(graph: SceneGraphLike) {
+  private revealBounds(graph: SceneGraphLike, memo: RendererSceneRead['memo']) {
     const settled = settledSceneGraph(graph, this.context.localScene);
     const textProjection = createInstanceTextLayoutProjection(
       this.context.getTextLayoutMetricsProvider?.(),
@@ -783,7 +792,7 @@ export class SpatialIndexSystem implements EngineSystem {
         graph: settled,
         components: this.context.state.getComponentIndex(),
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
-        memo: this.context.instanceTrees,
+        memo,
       },
       (id) => getNodeRotatedVisualBounds(settled, id),
     );
@@ -851,7 +860,7 @@ export class SpatialIndexSystem implements EngineSystem {
         graph: settled,
         components,
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
-        memo: this.context.instanceTrees,
+        memo: this.context.instanceTrees?.pass(),
       },
       (id) => getNodeRotatedVisualBounds(settled, id),
     );

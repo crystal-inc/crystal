@@ -1,12 +1,8 @@
+import { IMPORT_ARCHIVE_LIMITS } from '@repo/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
 import { createTestNode } from '@repo/engine/testing';
-import {
-  emptyDocument,
-  MAX_CONTAINER_BYTES,
-  pack,
-  print,
-} from '@repo/crystal-format';
+import { emptyDocument, pack, print } from '@repo/crystal-format';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -173,13 +169,15 @@ describe('createWorkspaceFromCrystalFile', () => {
   it('refuses a file larger than the container limit without reading it', async () => {
     const fake = createFakeWorkspaceCatalog();
     const file = fileOf(await seededBundleBytes(), 'huge.crystal');
-    Object.defineProperty(file, 'size', { value: MAX_CONTAINER_BYTES + 1 });
+    Object.defineProperty(file, 'size', {
+      value: IMPORT_ARCHIVE_LIMITS.maxInputBytes + 1,
+    });
     const read = vi.spyOn(file, 'arrayBuffer');
     await expect(
       createWorkspaceFromCrystalFile(file, { catalog: fake.catalog, location }),
     ).rejects.toMatchObject({
       code: 'too-large',
-      userMessage: 'This is not a valid .crystal file. Try exporting it again.',
+      userMessage: expect.stringContaining('import limit'),
     });
     expect(read).not.toHaveBeenCalled();
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
@@ -628,7 +626,9 @@ describe('importCrystalFile', () => {
   it('refuses a file over the container limit before any file exists', async () => {
     const fake = createFakeWorkspaceCatalog();
     const file = fileOf(await seededBundleBytes(), 'huge.crystal');
-    Object.defineProperty(file, 'size', { value: MAX_CONTAINER_BYTES + 1 });
+    Object.defineProperty(file, 'size', {
+      value: IMPORT_ARCHIVE_LIMITS.maxInputBytes + 1,
+    });
     await expect(importCrystalFile(file, deps(fake))).rejects.toMatchObject({
       code: 'too-large',
     });

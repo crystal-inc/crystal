@@ -5,6 +5,38 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=${RENDER_CORE_WASM_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}
 cd "$ROOT"
 
+inputs=(
+  Cargo.toml
+  Cargo.lock
+  build.rs
+  rust-toolchain.toml
+  scripts/build-wasm.sh
+  scripts/ensure-wasm.sh
+  scripts/wasm-input-fingerprint.sh
+)
+while IFS= read -r path; do
+  inputs+=("$path")
+done < <(find src -type f -print | LC_ALL=C sort)
+if [ -d vendor ]; then
+  while IFS= read -r path; do
+    inputs+=("$path")
+  done < <(find vendor -type f -print | LC_ALL=C sort)
+fi
+
+for path in "${inputs[@]}"; do
+  if [ ! -f "$path" ]; then
+    echo "render-core fingerprint: required input is missing: $path" >&2
+    exit 1
+  fi
+done
+
+# A portable handoff compares only source bytes, independent of which host
+# built the artifacts. Keep both consumers on the same input list.
+if [ "${1:-}" = --list-inputs ]; then
+  printf '%s\0' "${inputs[@]}"
+  exit 0
+fi
+
 if command -v sha256sum >/dev/null 2>&1; then
   HASH_COMMAND=(sha256sum)
 elif command -v shasum >/dev/null 2>&1; then
@@ -66,31 +98,6 @@ input_rustflags=${RUSTFLAGS:-}
 if [ "${RENDER_CORE_WASM_INPUT_RUSTFLAGS+x}" = x ]; then
   input_rustflags=$RENDER_CORE_WASM_INPUT_RUSTFLAGS
 fi
-
-inputs=(
-  Cargo.toml
-  Cargo.lock
-  build.rs
-  rust-toolchain.toml
-  scripts/build-wasm.sh
-  scripts/ensure-wasm.sh
-  scripts/wasm-input-fingerprint.sh
-)
-while IFS= read -r path; do
-  inputs+=("$path")
-done < <(find src -type f -print | LC_ALL=C sort)
-if [ -d vendor ]; then
-  while IFS= read -r path; do
-    inputs+=("$path")
-  done < <(find vendor -type f -print | LC_ALL=C sort)
-fi
-
-for path in "${inputs[@]}"; do
-  if [ ! -f "$path" ]; then
-    echo "render-core fingerprint: required input is missing: $path" >&2
-    exit 1
-  fi
-done
 
 {
   printf 'render-core-wasm-fingerprint-v2\n'

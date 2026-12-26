@@ -1,10 +1,10 @@
+import { IMPORT_ARCHIVE_LIMITS } from '@repo/shared';
 import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import {
-  applyAssetRestore,
+  recordMissingAssets,
   applyPatch,
   fromWorkspace,
   holdsOnlyPages,
-  MAX_CONTAINER_BYTES,
   rebaseAlongside,
   rebaseOntoFreshDocument,
   type CrystalDocument,
@@ -71,10 +71,10 @@ function crystalFileImport(
     workspaceName: crystalWorkspaceName(file.name),
     // Refused before it is read: `unpack` would reject it anyway, after the whole file sat in memory.
     admit: () => {
-      if (file.size > MAX_CONTAINER_BYTES)
+      if (file.size > IMPORT_ARCHIVE_LIMITS.maxInputBytes)
         throw new CrystalImportError(
           'too-large',
-          `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`,
+          `Not a valid .crystal file: larger than ${IMPORT_ARCHIVE_LIMITS.maxInputBytes} bytes`,
         );
     },
     // Unpack, parse, the geometry count, the image plan and the diff from an
@@ -88,11 +88,12 @@ function crystalFileImport(
           : 'invalid-page'
         : 'conversion-failed',
     write: async (doc, prepared, signal, { untouchedPages }) => {
+      signal.throwIfAborted();
       const warnings: ImportWarning[] = [];
       const rounded = roundedGeometryWarning(prepared.roundedGeometry);
       if (rounded) warnings.push(rounded);
-      // Images are content-addressed: a retry re-adds the same keys, nothing more.
-      const missing = applyAssetRestore(doc, prepared, prepared.assets);
+      const slices = abortableWriteSlices(signal);
+      const missing = recordMissingAssets(doc, prepared.assets);
       for (const key of missing) {
         warnings.push({
           feature: 'Image',
@@ -105,7 +106,18 @@ function crystalFileImport(
         {
           label: 'Import .crystal',
           authority: { kind: 'user' },
-          slices: abortableWriteSlices(signal),
+          slices,
+          stageImportResources: () =>
+            doc.stageImportResources(
+              {
+                fonts: prepared.fonts,
+                images: Array.from(prepared.images, ([id, bytes]) => ({
+                  id,
+                  bytes,
+                })),
+              },
+              slices,
+            ),
         },
       );
       warnings.push(...applyRejectionWarnings(result.rejected));

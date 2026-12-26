@@ -14,8 +14,8 @@ for (const mode of ['native', 'web'] as const) {
       env.LOCAL_BENCH_WORKSPACES_DIR ?? '',
       /node_modules\/\.cache\/crystal-bench-workspaces\/current$/,
     );
-    // modern-100k (~136 MiB) must fit under the document limit.
-    assert.equal(env.DOCUMENT_MAX_MIB, '256');
+    // Inherit the server's document policy instead of imposing a smaller dev cap.
+    assert.equal(env.DOCUMENT_MAX_MIB, undefined);
     assert.equal(
       env.API_PUBLIC_ORIGIN,
       mode === 'native' ? devStack(1).nativeOrigin : devStack(1).webOrigin,

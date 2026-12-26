@@ -376,9 +376,12 @@ it.prop(
             const actual = resolveInstanceTreeResult({
               ...input,
               workBudget: shared,
-              memo,
+              memo: memo.pass(),
             });
-            if (actual === resolveInstanceTreeResult({ ...input, memo }))
+            if (
+              actual ===
+              resolveInstanceTreeResult({ ...input, memo: memo.pass() })
+            )
               hits += 1;
             expect(describe(actual)).toEqual(describe(expected));
             expect(shared?.remaining).toBe(fresh?.remaining);

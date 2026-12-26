@@ -1,49 +1,63 @@
 //! crystal native shell: the Tauri entry point.
 //!
-//! This crate is deliberately THIN: it opens the native product frontend in a
-//! transparent webview and injects a `CAMetalLayer` behind it that a render-core
-//! `RenderHost` paints natively (Metal). All 19 render-core protocol commands
-//! plus the `set_canvas_rect` layer-geometry extra (see `commands.rs` and the
-//! TS-side table in `tauriRenderCoreHost.ts`) are wired
-//! into the invoke handler. The native `ClientHost` selects this renderer and
-//! streams deltas/chrome/viewport here; the Metal layer paints the
-//! scene behind the transparent canvas hole.
+//! A transparent webview hosts the editor. Each canvas has a render-core
+//! RenderHost behind it, using Metal on Apple or Vulkan on Windows and Linux.
+//! The command protocol and output identities are shared across platforms.
 
+#[cfg(desktop)]
+mod app_updates;
 mod browser;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod native_crash;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod native_crash_delivery;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod native_crash_host;
+#[cfg(desktop)]
+mod web_content;
 #[cfg(target_os = "macos")]
 pub fn initialize_native_crash() -> Option<impl std::any::Any> {
     native_crash_host::initialize()
 }
 
+#[cfg(desktop)]
+mod tls_provider;
+
 mod build_identity;
 mod canvas_activity;
 mod canvas_outputs;
 mod commands;
+#[cfg(desktop)]
 mod deep_link;
+#[cfg(desktop)]
+mod desktop_auth;
+#[cfg(target_os = "windows")]
+mod desktop_http;
+#[cfg(target_os = "windows")]
+mod desktop_realtime;
 mod detached_renderer;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod local_ai;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 pub mod local_close;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 pub mod local_library;
-#[cfg(target_os = "macos")]
-mod preview_runtimes;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod local_mcp;
+#[cfg(desktop)]
+mod managed_downloads;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
+#[cfg(desktop)]
+mod node_helper;
 mod platform;
 mod plugin_artifact_store;
+#[cfg(target_vendor = "apple")]
 mod plugin_network;
+#[cfg(desktop)]
+mod preview_runtimes;
 mod raster_export_frame;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod startup;
 #[cfg(test)]
 mod test_support;
@@ -55,13 +69,12 @@ use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
+use platform::host::CanvasLayer;
 use render_core::native_api::{ExportTicket, RenderHost};
-use render_core::platform::metal::SendLayer;
-use render_core::render::Viewport;
 #[cfg(debug_assertions)]
 use render_core::trace::NativeTraceControl;
 #[cfg(debug_assertions)]
-use render_core::trace::{NativeTraceRuntime, NativeTraceWatchdog, TraceRecorderConfig};
+use render_core::trace::NativeTraceWatchdog;
 
 #[cfg(debug_assertions)]
 use native_profile_trace::NativeProfileTraceAdapter;
@@ -81,7 +94,7 @@ pub(crate) struct AppState {
     pub(crate) export_tickets: Arc<Mutex<HashMap<u32, ExportTicket>>>,
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
-    pub(crate) main_layer: Mutex<Option<SendLayer>>,
+    pub(crate) main_layer: Mutex<Option<CanvasLayer>>,
     pub(crate) canvas_activity: Mutex<canvas_activity::CanvasActivity>,
     pub(crate) native_webview: Mutex<Option<usize>>,
     #[cfg(debug_assertions)]
@@ -121,7 +134,7 @@ pub(crate) fn production_detached_sessions(
 ) -> Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
     Arc::new(detached_renderer::DetachedRenderSessionRegistry::new(
         || {
-            platform::apple::host::spawn_offscreen_render_host()
+            platform::host::spawn_offscreen_render_host()
                 .map_err(|_| "detached-renderer: host-dead".to_owned())
         },
     ))
@@ -147,10 +160,7 @@ where
     }
 }
 
-#[cfg(any(
-    test,
-    all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime"))
-))]
+#[cfg(any(test, all(desktop, any(debug_assertions, feature = "e2e-runtime"))))]
 fn validate_runtime_identifier(actual_identifier: &str, e2e: bool) -> Result<(), String> {
     let canonical = build_identity::CANONICAL_APP_BUNDLE_ID;
     // E2E builds belong to their worktree; a dev build belongs to its dev-stack slot.
@@ -170,7 +180,7 @@ fn validate_runtime_identifier(actual_identifier: &str, e2e: bool) -> Result<(),
         format!("{canonical}.dev.s<slot>")
     };
     Err(format!(
-        "Native macOS {} runtime requires the isolated identifier {expected:?}, got \
+        "Native {} runtime requires the isolated identifier {expected:?}, got \
          {actual_identifier:?}. Use the package.json native lifecycle command instead of Cargo/Tauri directly.",
         if e2e { "E2E" } else { "development" }
     ))
@@ -331,6 +341,10 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `RunEvent`: recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    node_helper::windows_job::run_if_supervisor();
+    #[cfg(target_os = "linux")]
+    platform::linux::init_display_threads();
     // Desktop background policy and isolated E2E storage are applied before
     // building windows, consistently across development and release configs.
     #[allow(unused_mut)]
@@ -349,7 +363,7 @@ pub fn run() {
         window.background_throttling =
             Some(tauri::utils::config::BackgroundThrottlingPolicy::Throttle);
     }
-    #[cfg(all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime")))]
+    #[cfg(all(desktop, any(debug_assertions, feature = "e2e-runtime")))]
     validate_runtime_identifier(&context.config().identifier, cfg!(feature = "e2e-runtime"))
         .unwrap_or_else(|message| panic!("{message}"));
     #[cfg(feature = "e2e-runtime")]
@@ -365,7 +379,13 @@ pub fn run() {
         }
     }
 
+    // A reporter re-exec must enter the crash service before single-instance routing.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    let _native_crash = native_crash_host::initialize(&context.config().identifier);
     let builder = tauri::Builder::default();
+    // Detect a second process before initializing any other plugin.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    let builder = builder.plugin(deep_link::single_instance());
     #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
     let builder =
         builder.activate_ignoring_other_apps(!tauri_plugin_crystal_e2e_runtime::background_input());
@@ -378,7 +398,7 @@ pub fn run() {
             __CRYSTAL_ORDERED_CAMERA__: { value: true }
         });",
     );
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     let builder = local_ai::file_previews::register(builder);
     // macOS window movement belongs to the shell, including before the product
     // mounts and when loading/auth/failure screens replace the editor chrome.
@@ -394,11 +414,17 @@ pub fn run() {
     #[cfg(debug_assertions)]
     let builder = builder.plugin(tauri_plugin_crystal_dev_profile::init());
 
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_updates::UpdateState::default());
+
+    #[cfg(desktop)]
+    let builder = builder
         .manage(local_close::CloseGate::default())
-        .manage(platform::macos::app_updates::UpdateState::default());
+        .manage(web_content::Recovery::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(web_content::on_termination);
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
@@ -416,6 +442,7 @@ pub fn run() {
         // Route incoming links to the built-in browser at launch and while running.
         // Decide where to open links when no document is active.
         .plugin(tauri_plugin_deep_link::init())
+        .manage(canvas_outputs::Lifecycle::default())
         .manage(AppState {
             host: Mutex::new(None),
             canvas_outputs: Mutex::new(HashMap::new()),
@@ -435,22 +462,66 @@ pub fn run() {
         })
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir().map_err(|error| {
-                std::io::Error::other(format!("failed to resolve application data directory: {error}"))
+                std::io::Error::other(format!(
+                    "failed to resolve application data directory: {error}"
+                ))
             })?;
-            #[cfg(target_os="macos")]
+            #[cfg(desktop)]
             {
-                let production_root=app_data_dir.parent().ok_or_else(||std::io::Error::other("invalid app data root"))?.join(build_identity::CANONICAL_APP_BUNDLE_ID);
-                #[cfg(feature="e2e-runtime")]
-                let test_run=Some(app.state::<tauri_plugin_crystal_e2e_runtime::RuntimeState>().local_library_namespace().to_owned());
-                #[cfg(not(feature="e2e-runtime"))]
-                let test_run=None;
-                let profile=local_library::commands::LibraryProfile::new(app_data_dir.clone(),production_root,test_run)?;
-                let backend=option_env!("CRYSTAL_LOCAL_LIBRARY_API_URL").unwrap_or("https://api.crystal.design").to_owned();
-                let identity = tauri_plugin_crystal_credentials::library_identity_store(app.config().identifier.clone());
-                app.manage(Arc::new(local_library::commands::LibraryCommandState::new(profile,backend)?.with_identity_store(identity)));
-                #[cfg(feature="e2e-runtime")]
-                app.add_capability(tauri::ipc::CapabilityBuilder::new("local-library-e2e").webview("main")
-                    .permission("allow-local-library-test-environment").permission("allow-local-library-test-cleanup").permission("allow-local-library-test-configure").permission("allow-local-library-test-clear-faults").permission("allow-local-library-test-crash-now").permission("allow-local-library-test-cleanup-run"))?;
+                let production_root = app_data_dir
+                    .parent()
+                    .ok_or_else(|| std::io::Error::other("invalid app data root"))?
+                    .join(build_identity::CANONICAL_APP_BUNDLE_ID);
+                #[cfg(feature = "e2e-runtime")]
+                let test_run = Some(
+                    app.state::<tauri_plugin_crystal_e2e_runtime::RuntimeState>()
+                        .local_library_namespace()
+                        .to_owned(),
+                );
+                #[cfg(not(feature = "e2e-runtime"))]
+                let test_run = None;
+                let profile = local_library::commands::LibraryProfile::new(
+                    app_data_dir.clone(),
+                    production_root,
+                    test_run,
+                )?;
+                let backend = option_env!("CRYSTAL_LOCAL_LIBRARY_API_URL")
+                    .unwrap_or("https://api.crystal.design")
+                    .to_owned();
+                let library = local_library::commands::LibraryCommandState::new(profile, backend)?;
+                let library = library.with_identity_store(
+                    tauri_plugin_crystal_credentials::library_identity_store(
+                        app.config().identifier.clone(),
+                        app.path().app_local_data_dir()?,
+                    ),
+                );
+                app.manage(Arc::new(library));
+                #[cfg(target_os = "windows")]
+                app.manage(desktop_http::HttpState::default());
+                #[cfg(feature = "e2e-runtime")]
+                app.add_capability(
+                    tauri::ipc::CapabilityBuilder::new("local-library-e2e")
+                        .webview("main")
+                        .permission("allow-local-library-test-environment")
+                        .permission("allow-local-library-test-cleanup")
+                        .permission("allow-local-library-test-configure")
+                        .permission("allow-local-library-test-clear-faults")
+                        .permission("allow-local-library-test-crash-now")
+                        .permission("allow-local-library-test-cleanup-run"),
+                )?;
+            }
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            {
+                let data = app.path().local_data_dir()?;
+                let admission = std::sync::Arc::default();
+                app.manage(preview_runtimes::PreviewRuntimes::new(
+                    preview_runtimes::root(data.clone()),
+                    std::sync::Arc::clone(&admission),
+                ));
+                app.manage(local_ai::acp_agents::AcpAgents::new(
+                    (data, app.path().cache_dir()?),
+                    admission,
+                ));
             }
             let plugin_artifact_store_root = app_data_dir.join("plugins");
             let plugin_artifact_store =
@@ -465,14 +536,13 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 #[cfg(feature = "e2e-runtime")]
-                let resource_dir = bundled_resource_dir(
-                    &std::env::current_exe().map_err(|error| {
+                let resource_dir =
+                    bundled_resource_dir(&std::env::current_exe().map_err(|error| {
                         std::io::Error::other(format!(
                             "failed to resolve native E2E executable: {error}"
                         ))
-                    })?,
-                )
-                .map_err(std::io::Error::other)?;
+                    })?)
+                    .map_err(std::io::Error::other)?;
                 #[cfg(not(feature = "e2e-runtime"))]
                 let resource_dir = app.path().resource_dir().map_err(|error| {
                     std::io::Error::other(format!(
@@ -486,10 +556,8 @@ pub fn run() {
                     app.path().data_dir()?,
                     app.path().cache_dir()?,
                 );
-                let provider_tools = local_ai::provider_tools::ProviderTools::new(
-                    provider_data,
-                    provider_cache,
-                );
+                let provider_tools =
+                    local_ai::provider_tools::ProviderTools::new(provider_data, provider_cache);
                 app.manage(provider_tools.clone());
                 // The document previews' parsers, downloaded when a preview first needs one.
                 app.manage(preview_runtimes::PreviewRuntimes::new(
@@ -498,10 +566,8 @@ pub fn run() {
                 ));
                 // The helpers' Node runtime is installed on demand, not shipped in the bundle.
                 // It shares disk admission with the provider CLIs it downloads beside.
-                let (node_data, node_cache) = local_ai::node_runtime::roots(
-                    app.path().data_dir()?,
-                    app.path().cache_dir()?,
-                );
+                let (node_data, node_cache) =
+                    local_ai::node_runtime::roots(app.path().data_dir()?, app.path().cache_dir()?);
                 let node_runtime = local_ai::node_runtime::NodeRuntime::new(
                     node_data,
                     node_cache,
@@ -520,11 +586,12 @@ pub fn run() {
                 app.manage(acp_agents);
                 let sweeper = app.handle().clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    let swept = local_ai::downloads::retention::Running::now().and_then(|running| {
-                        sweeper
-                            .state::<local_ai::acp_agents::AcpAgents>()
-                            .sweep(&running, std::time::SystemTime::now())
-                    });
+                    let swept =
+                        local_ai::downloads::retention::Running::now().and_then(|running| {
+                            sweeper
+                                .state::<local_ai::acp_agents::AcpAgents>()
+                                .sweep(&running, std::time::SystemTime::now())
+                        });
                     if let Err(error) = swept {
                         eprintln!("[crystal-native] ACP agent cleanup skipped: {error}");
                     }
@@ -551,7 +618,35 @@ pub fn run() {
                     app.config().main_binary_name.clone(),
                     node_runtime,
                 ));
-                app.manage(startup::DeviceStartupState::default());
+            }
+            #[cfg(desktop)]
+            app.manage(startup::DeviceStartupState::default());
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            {
+                let resources = app.path().resource_dir()?;
+                let data = app.path().app_local_data_dir()?;
+                // Tauri may return a verbatim Windows path. Our local protocol
+                // accepts drive paths, never device namespaces or network shares.
+                #[cfg(windows)]
+                let (resources, data) = (dunce::simplified(&resources), dunce::simplified(&data));
+                let root = resources.join("local-ai");
+                let relay = resources.join("local-mcp");
+                let relay_data = data.join("mcp");
+                app.manage(local_ai::LocalAiBundle::of(&root));
+                let providers = local_ai::provider_tools::ProviderTools::new(root.clone());
+                app.manage(providers.clone());
+                app.manage(local_ai::LocalAiProcessState::new(
+                    root,
+                    data.join("local-ai"),
+                    providers,
+                    local_ai::node_runtime::NodeRuntime::new(relay.clone(), relay_data.clone()),
+                ));
+                app.manage(local_mcp::LocalMcpState::new(
+                    relay,
+                    relay_data,
+                    app.config().identifier.clone(),
+                    app.config().main_binary_name.clone(),
+                ));
             }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -572,97 +667,22 @@ pub fn run() {
                 platform::macos::camera_gesture::install(&window)?;
                 let webview_owner = app.handle().clone();
                 window.with_webview(move |webview| {
-                    *webview_owner.state::<AppState>().native_webview.lock().unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
+                    *webview_owner
+                        .state::<AppState>()
+                        .native_webview
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
                 })?;
-                let scale = window.scale_factor().unwrap_or(2.0);
-                // `inner_size` is device (physical) pixels: the drawable, the
-                // screen surface, and the viewport all work in device px.
-                let size = window.inner_size().expect("inner size");
-                let dev_w = size.width as f64;
-                let dev_h = size.height as f64;
-
-                let (render_layer, main_layer) =
-                    platform::apple::layer::install_canvas_layer(&window, (dev_w, dev_h));
-
-                let viewport = Viewport {
-                    scale: 1.0,
-                    dpr: scale as f32,
-                    surface_w: dev_w as f32,
-                    surface_h: dev_h as f32,
-                    ..Default::default()
-                };
-
-                #[cfg(debug_assertions)]
-                let (native_profile_trace, native_trace, native_watchdog, runtime) = {
-                    let coordinator =
-                        tauri_plugin_crystal_dev_profile::coordinator(app.handle());
-                    let adapter = NativeProfileTraceAdapter::new(Arc::new(coordinator))?;
-                    let runtime = NativeTraceRuntime::new(
-                        TraceRecorderConfig::default(),
-                        Arc::new(adapter.sink()),
-                    );
-                    let control = runtime.control();
-                    let watchdog = NativeTraceWatchdog::spawn(control.clone())?;
-                    (adapter, control, watchdog, runtime)
-                };
-
-                match platform::apple::host::spawn_render_host(
-                    render_layer,
-                    (dev_w, dev_h),
-                    viewport,
-                    platform::apple::host::main_canvas_budget(),
-                    #[cfg(debug_assertions)]
-                    Some(runtime),
-                ) {
-                    Ok(host) => {
-                        let state = app.state::<AppState>();
-                        #[cfg(debug_assertions)]
-                        {
-                            *state
-                                .native_trace
-                                .lock()
-                                .unwrap_or_else(|error| error.into_inner()) = Some(native_trace);
-                            *state
-                                .native_watchdog
-                                .lock()
-                                .unwrap_or_else(|error| error.into_inner()) =
-                                Some(native_watchdog);
-                            *state
-                                .native_profile_trace
-                                .lock()
-                                .unwrap_or_else(|error| error.into_inner()) =
-                                Some(native_profile_trace);
-                        }
-                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) =
-                            Some(Arc::new(host));
-                        *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
-                            Some(main_layer);
-                        // The device-sized budget yields while macOS is short of memory.
-                        #[cfg(target_os = "macos")]
-                        platform::macos::memory_pressure::watch(app.handle().clone());
-
-                        // Setup breadcrumb (dev and release-derived E2E): distinguishes "Rust host
-                        // never spawned" from "webview never sent commands" during
-                        // the headless integration proof. Paired with the per-
-                        // command `[cmd] first …` stream in `commands.rs`.
-                        #[cfg(any(debug_assertions, feature = "e2e-runtime"))]
-                        eprintln!("[crystal-native] setup complete: render host spawned");
-                    }
-                    Err(_) => {
-                        eprintln!(
-                            "[crystal-native] render host spawn failed (no Metal GPU / GUI session); native renderer unavailable"
-                        );
-                        // The render thread never started, so the injected
-                        // zero-size layer would be orphaned in the view. Remove it
-                        // (main-thread-safe here: setup runs on the main thread) so
-                        // nothing remains visible behind the product canvas.
-                        // SAFETY: setup and this failure cleanup both run on the
-                        // main thread; removal is a main-role layer-tree mutation.
-                        unsafe { main_layer.as_raw_unchecked() }.removeFromSuperlayer();
-                    }
+                let prepared = canvas_outputs::prepare(&window, true)?;
+                if let Err(error) =
+                    canvas_outputs::start(app.handle(), "main-canvas".into(), prepared)
+                {
+                    eprintln!("[crystal-native] render host spawn failed: {error}");
                 }
             }
             let main = app.get_webview_window("main").expect("main window");
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            web_content::install(&main)?;
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             if tauri_plugin_crystal_e2e_runtime::background_input() {
                 // Tauri show() calls makeKeyAndOrderFront. Keep the window in
@@ -674,12 +694,18 @@ pub fn run() {
                 return Ok(());
             }
             main.show()?;
+            #[cfg(desktop)]
             deep_link::focus_main_window_on_open(app);
             #[cfg(target_os = "macos")]
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
         })
         .on_page_load(|_webview, _payload| {
+            #[cfg(target_os = "windows")]
+            if matches!(_payload.event(), tauri::webview::PageLoadEvent::Started) {
+                desktop_http::close_for_navigation(_webview);
+                desktop_realtime::close_for_navigation(_webview);
+            }
             #[cfg(target_os = "macos")]
             platform::macos::camera_gesture::on_page_load(_webview, _payload.event());
             browser::on_page_load(_webview, _payload.event());
@@ -691,18 +717,38 @@ pub fn run() {
             platform::macos::traffic_lights::on_window_event(_window, _event);
             #[cfg(target_os = "macos")]
             platform::macos::camera_gesture::on_window_event(_window, _event);
-            #[cfg(target_os = "macos")]
+            #[cfg(not(target_os = "ios"))]
             if _window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
-                    if local_close::emit(_window.app_handle(), local_close::CloseKind::Window) { api.prevent_close(); }
+                    #[cfg(desktop)]
+                    if local_close::emit(_window.app_handle(), local_close::CloseKind::Window) {
+                        api.prevent_close();
+                        return;
+                    }
+                    #[cfg(not(target_vendor = "apple"))]
+                    {
+                        api.prevent_close();
+                        canvas_outputs::shutdown(_window.clone());
+                    }
                 }
             }
             if should_shutdown_detached_sessions(_window.label(), _event) {
                 browser::shutdown(_window.app_handle());
                 let state = _window.app_handle().state::<AppState>();
-                let outputs: Vec<_> = state.canvas_outputs.lock().unwrap_or_else(|e| e.into_inner()).drain().map(|(_, output)| output).collect();
-                for output in outputs { output.host.shutdown(); }
-                *state.native_webview.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                let outputs: Vec<_> = state
+                    .canvas_outputs
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .drain()
+                    .map(|(_, output)| output)
+                    .collect();
+                for output in outputs {
+                    output.host.shutdown();
+                }
+                *state
+                    .native_webview
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = None;
             }
             handle_detached_window_event(
                 _window.app_handle().state::<AppState>().inner(),
@@ -735,15 +781,35 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            #[cfg(target_os = "macos")]
+            #[cfg(target_os = "windows")]
+            desktop_auth::windows::native_auth_request,
+            #[cfg(target_os = "windows")]
+            desktop_http::native_http_open,
+            #[cfg(target_os = "windows")]
+            desktop_http::native_http_write,
+            #[cfg(target_os = "windows")]
+            desktop_http::native_http_send,
+            #[cfg(target_os = "windows")]
+            desktop_http::native_http_read,
+            #[cfg(target_os = "windows")]
+            desktop_http::native_http_cancel,
+            #[cfg(target_os = "windows")]
+            desktop_realtime::native_realtime_open,
+            #[cfg(target_os = "windows")]
+            desktop_realtime::native_realtime_receive,
+            #[cfg(target_os = "windows")]
+            desktop_realtime::native_realtime_send,
+            #[cfg(target_os = "windows")]
+            desktop_realtime::native_realtime_close,
+            #[cfg(desktop)]
             preview_runtimes::preview_runtime_load,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_close::local_close_arm,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_close::local_close_disarm,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_close::local_close_cancel,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_close::local_close_complete,
             browser::external_apps::browser_list_external_apps,
             browser::external_apps::browser_open_external_app,
@@ -762,27 +828,27 @@ pub fn run() {
             browser::capture_session_snapshot,
             browser::capture_session_fetch,
             browser::capture_session_close,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_verify_account,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_read_identity,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_recovery_copies,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_restore_copy,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_recovery_reveal,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_remember_identity,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_forget_identity,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_open,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_close,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_io,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_library::commands::local_library_reveal,
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             local_library::commands::local_library_test_environment,
@@ -811,6 +877,8 @@ pub fn run() {
             canvas_outputs::set_canvas_resource_budget,
             canvas_outputs::read_canvas_resource_budget,
             canvas_outputs::discard_canvas_derived_resources,
+            #[cfg(not(target_vendor = "apple"))]
+            canvas_outputs::initialize_native_canvas,
             canvas_outputs::create_canvas_output,
             canvas_outputs::set_canvas_output_rect,
             canvas_outputs::close_canvas_output,
@@ -836,52 +904,57 @@ pub fn run() {
             commands::export_node_pdf,
             commands::set_canvas_active,
             commands::host_platform,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             native_crash_host::native_crash_set_identity,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             native_crash_host::native_crash_set_privacy_policy,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
+            web_content::sync_web_content_diagnostic,
+            #[cfg(desktop)]
             native_crash_host::native_crash_pending,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             native_crash_host::native_crash_health,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             native_crash_host::native_crash_upload,
             #[cfg(target_os = "macos")]
             platform::macos::color_sampler::sample_screen_color,
             #[cfg(target_os = "macos")]
             platform::macos::file_picker::pick_file_entries,
-            #[cfg(target_os = "macos")]
-            platform::macos::file_clipboard::read_clipboard_file_entries,
-            #[cfg(target_os = "macos")]
-            platform::macos::file_drop::describe_dropped_file_entries,
+            #[cfg(desktop)]
+            platform::file_entries::read_clipboard_file_entries,
+            #[cfg(desktop)]
+            platform::file_entries::describe_dropped_file_entries,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::restore_canvas_cursor,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::set_canvas_cursor,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_bundled,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_bind_principal,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_device_id,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_public_key,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_sign_challenge,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_discover,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_agent_catalog,
+            #[cfg(desktop)]
             local_ai::local_ai_user_mcp_servers,
+            #[cfg(desktop)]
             local_ai::local_ai_user_mcp_preferences,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_connect_provider,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_connect_agent,
+            #[cfg(desktop)]
             local_ai::local_ai_connect_user_mcp,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::provider_tools::local_ai_prepare_provider,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::acp_agents::local_ai_prepare_agent,
             #[cfg(target_os = "macos")]
             local_ai::setup::local_ai_setup_issues,
@@ -889,51 +962,53 @@ pub fn run() {
             local_ai::setup::local_ai_retry_setup,
             #[cfg(target_os = "macos")]
             local_ai::setup::local_ai_resume_setup,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_execute,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_agent_rpc,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_agent_rpc_cancel,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_agent_document,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_agent_document_subscribe,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_agent_editor_response,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_agent_editor_diagnostic,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_browser_response,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_cancel,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_acknowledge,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_status,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_project_create,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_code_project,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_file,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_ai::local_ai_dispose,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            local_mcp::local_mcp_bundled,
+            #[cfg(desktop)]
             local_mcp::local_mcp_start,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_mcp::local_mcp_authorize_host,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_mcp::local_mcp_stop,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_mcp::local_mcp_setup_state,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_mcp::local_mcp_inspect_clients,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_mcp::local_mcp_observed_clients,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_mcp::local_mcp_apply_setup,
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             local_mcp::local_mcp_disconnect_client,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,
@@ -948,6 +1023,7 @@ pub fn run() {
             plugin_artifact_store::plugin_artifact_store_remove,
             #[cfg(target_os = "macos")]
             platform::macos::sandbox::plugin_sandbox_execute,
+            #[cfg(target_vendor = "apple")]
             plugin_network::plugin_network_request,
             detached_renderer::detached_renderer_create_session,
             detached_renderer::detached_renderer_destroy_session,
@@ -970,11 +1046,13 @@ pub fn run() {
         .run(|app_handle, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
-                if local_close::emit(app_handle, local_close::CloseKind::Quit) { api.prevent_exit(); }
+                if local_close::emit(app_handle, local_close::CloseKind::Quit) {
+                    api.prevent_exit();
+                }
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(desktop)]
             if matches!(event, tauri::RunEvent::Ready) {
-                platform::macos::app_updates::start(app_handle);
+                app_updates::start(app_handle);
             }
             // Tauri applies its configured development icon during its own
             // Ready handling. Reapply the appearance-aware fallback afterward
@@ -1007,23 +1085,27 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "macos")]
                 platform::macos::window_geometry::save(app_handle);
-                #[cfg(target_os = "macos")]
+                #[cfg(desktop)]
                 app_handle.state::<local_mcp::LocalMcpState>().shutdown();
                 #[cfg(target_os = "macos")]
-                app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
+                app_handle
+                    .state::<local_ai::provider_tools::ProviderTools>()
+                    .shutdown();
                 #[cfg(target_os = "macos")]
-                app_handle.state::<local_ai::node_runtime::NodeRuntime>().shutdown();
-                #[cfg(target_os = "macos")]
-                app_handle.state::<local_ai::acp_agents::AcpAgents>().shutdown();
-                #[cfg(target_os = "macos")]
-                app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
+                app_handle
+                    .state::<local_ai::node_runtime::NodeRuntime>()
+                    .shutdown();
+                #[cfg(desktop)]
+                app_handle
+                    .state::<local_ai::acp_agents::AcpAgents>()
+                    .shutdown();
+                #[cfg(desktop)]
+                app_handle
+                    .state::<local_ai::LocalAiProcessState>()
+                    .shutdown();
                 let state = app_handle.state::<AppState>();
                 state.detached_sessions.shutdown_all();
-                let host = state
-                    .host
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .take();
+                let host = state.host.lock().unwrap_or_else(|e| e.into_inner()).take();
                 if let Some(host) = host {
                     host.shutdown();
                 }
@@ -1054,6 +1136,8 @@ pub fn run() {
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
                     .clear();
+                #[cfg(windows)]
+                app_updates::install_on_exit(app_handle);
             }
         });
 }

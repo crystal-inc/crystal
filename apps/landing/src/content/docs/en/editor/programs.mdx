@@ -28,7 +28,7 @@ There is no code editor for programs in Crystal. You ask an agent.
 <Steps>
 
 1. Select the layer the program should draw on, such as a frame for a background.
-2. Click **Crystal** at the end of the toolbar to open the [built-in agent](/docs/agents/built-in-agent), or use an [agent you connect](/docs/agents/connect-your-agent).
+2. Click **New chat** in the sidebar to open the [built-in agent](/docs/agents/built-in-agent), or use an [agent you connect](/docs/agents/connect-your-agent).
 3. Describe the visual. Be specific about motion, colour and interaction, for example "a slow aurora band in deep blue behind the hero" or "dither this photo in two inks".
 4. The agent writes the program, gives it knobs and applies it to your layer.
 
@@ -46,7 +46,7 @@ Select the layer. The program shows as one row in the **Fill** or **Effects** se
 
 <Figure
   id='program-fill'
-  alt='The Fill section showing a program fill row labelled Aurora with a sparkle icon, at 100% opacity.'
+  alt='The Fill section showing a program fill row labelled Aurora, at 100% opacity.'
   caption='A program fill reads as one row, named after the program.'
 />
 
@@ -54,7 +54,7 @@ Click the program's name to expand its knobs.
 
 <Figure
   id='program-knobs'
-  alt='The Aurora fill expanded, showing knobs in three groups: Motion with Speed 0.40, Shape with Spread 1.20, and Color with Tint #1336C4.'
+  alt='The Aurora fill expanded, showing knobs in three groups: Motion with Speed 0.4, Shape with Spread 1.2, and Color with Tint #1336C4.'
   caption='Knobs grouped under Motion, Shape and Color. The agent chose the groups and ranges.'
 />
 
@@ -84,7 +84,7 @@ On an instance of a component, changing a knob is an override like any other. Re
 
 ## Preview animation and pointer effects
 
-The switch at the top right of the canvas, next to the zoom, sets the canvas mode:
+The **Live mode** switch sets the canvas mode. With nothing selected, it is in the **Canvas** card at the top right of the canvas:
 
 | Mode            | What you see                         |
 | --------------- | ------------------------------------ |
@@ -111,8 +111,6 @@ How a program comes out depends on the format. See [Export](/docs/files/export) 
 
 Video export works on one selected layer at a time.
 
-**Open in browser**, beside the layer's name, previews a frame as a web page. Program fills appear there as still images of their first frame.
-
 ## Troubleshooting
 
 ### The program row says "Missing program"
@@ -121,7 +119,7 @@ The layer uses a program the file doesn't have, so there are no knobs. This happ
 
 ### My program doesn't move
 
-The canvas is in Static mode. Click the switch at the top right of the canvas, next to the zoom, to turn on **Live mode**. If it still doesn't move, the program may not be animated: ask the agent to add motion.
+The canvas is in Static mode. Deselect everything and turn on **Live mode** in the **Canvas** card at the top right of the canvas. If it still doesn't move, the program may not be animated: ask the agent to add motion.
 
 ### Clicking the layer selects it instead of triggering the effect
 

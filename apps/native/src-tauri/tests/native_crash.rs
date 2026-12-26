@@ -5,6 +5,8 @@ mod native_crash;
 #[allow(dead_code)]
 #[path = "../src/native_crash_delivery.rs"]
 mod native_crash_delivery;
+#[path = "../src/tls_provider.rs"]
+mod tls_provider;
 use crate::native_crash::Spool;
 
 #[test]

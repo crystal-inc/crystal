@@ -6,10 +6,6 @@ import type { ModernBenchSceneId } from '../modern/catalog';
  * imports each scene once per backend/account through the normal file importer.
  * The local v2 server also consumes the manifest prefixes below to provision
  * its Performance project.
- *
- * `modern-100k` is about 136 MiB, over the production document limit
- * (128 MiB); the development stack raises that limit for it (`DOCUMENT_MAX_MIB`
- * in `scripts/dev-stack.ts`).
  */
 export const BENCH_WORKSPACE_SCENES = [
   { sceneId: 'modern-1k', name: 'Modern · 1k' },

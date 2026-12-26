@@ -72,7 +72,7 @@
     "@types/react": "catalog:react-19",
     "@types/react-dom": "catalog:react-19",
     "@vitejs/plugin-react": "catalog:vite-8",
-    "@wdio/tauri-plugin": "2.0.0-next.1",
+    "@wdio/tauri-plugin": "2.0.0",
     "babel-plugin-react-compiler": "catalog:react-19",
     "commander": "15.1.0",
     "eslint": "catalog:eslint-9",

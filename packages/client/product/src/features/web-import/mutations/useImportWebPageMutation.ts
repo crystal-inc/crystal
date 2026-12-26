@@ -33,7 +33,7 @@ export function useImportWebPageMutation(
   const available = server || !!capturePage;
   const context = useWorkspaceCatalog();
   const documents = useOptionalWorkspaceDocumentService();
-  return useWorkspaceImport({
+  const mutation = useWorkspaceImport({
     location,
     origin,
     onImported,
@@ -46,9 +46,8 @@ export function useImportWebPageMutation(
         reference: (workspaceId: string) =>
           workspaceReferenceForCatalog(context, workspaceId, documents),
       };
-      // A device that captures pages itself (the macOS app) always does: it costs the server
-      // nothing, reaches the person's own signed-in and local pages, and is not refused as a
-      // bot. The server captures only for a host without its own browser (the web app).
+      // Local capture can reach signed-in and private pages. Never retry a
+      // failed local capture by handing its target to the service.
       if (capturePage)
         return importWebPage(input, {
           ...options,
@@ -57,11 +56,16 @@ export function useImportWebPageMutation(
           lookupHost: browser?.resolvePageHost?.bind(browser),
         });
       if (!server) throw new ProductCapabilityUnavailableError();
-      // TODO: no host pre-check on the server path, so a host that does not
-      // resolve fails only once the file exists. If needed, add a light server
-      // `capture.checkTarget(url)` over its `resolvePublicAddresses` and call it
-      // here before registering the file.
-      return importWebPage(input, { ...options, ...fill });
+      return importWebPage(input, {
+        ...options,
+        ...fill,
+        checkServerCaptureOrigin:
+          browser?.checkServerCaptureOrigin?.bind(browser),
+      });
     },
   });
+  return {
+    ...mutation,
+    publicSitesOnly: !capturePage && !!browser?.checkServerCaptureOrigin,
+  };
 }

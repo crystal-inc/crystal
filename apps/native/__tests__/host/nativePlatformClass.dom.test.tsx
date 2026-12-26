@@ -6,7 +6,10 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 const stopTracking = vi.fn();
 const trackWindowControlsVisibility = vi.fn(() => stopTracking);
-vi.mock('../../src/host/windowControlsVisibility', () => ({
+vi.mock('../../src/host/windowControlsVisibility', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../src/host/windowControlsVisibility')
+  >()),
   trackWindowControlsVisibility: (document: Document) =>
     trackWindowControlsVisibility(document),
 }));
@@ -41,6 +44,24 @@ describe('applyNativePlatformClass', () => {
     );
     expect(stopTracking).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['windows', 'linux'])(
+    'keeps no room for window controls in the titlebar on %s',
+    async (platform) => {
+      const root = document.documentElement;
+      const cleanup = applyNativePlatformClass(document, platform);
+      await vi.waitFor(() =>
+        expect([...root.classList]).toEqual([
+          'window-controls-hidden',
+          `native-${platform}`,
+        ]),
+      );
+      expect(trackWindowControlsVisibility).not.toHaveBeenCalled();
+
+      cleanup();
+      expect(root.className).toBe('');
+    },
+  );
 
   it('leaves iOS unstyled: it has no titlebar to clear', async () => {
     invoke.mockResolvedValue('ios');

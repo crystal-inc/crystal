@@ -37,11 +37,7 @@ use std::{
 
 /// Data and cache roots, shared by every Crystal app of this macOS user.
 pub fn roots(data: PathBuf, cache: PathBuf) -> (PathBuf, PathBuf) {
-    // Keep the production namespace even for dev/E2E bundle identifiers.
-    (
-        data.join("com.crystal.design/runtimes/node"),
-        cache.join("com.crystal.design/runtimes/node"),
-    )
+    crate::local_ai::target::store_roots(data, cache, "runtimes/node")
 }
 
 /// Receives install progress while a caller follows it.

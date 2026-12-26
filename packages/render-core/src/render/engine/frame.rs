@@ -1532,7 +1532,7 @@ impl RenderState {
             VisibleRaster::BakeLevel
         };
         let compose_start_ms = clock.now_ms();
-        #[cfg(all(target_os = "macos", feature = "metal"))]
+        #[cfg(desktop_zoom_preview)]
         super::zoom_preview::prepare(
             state,
             pending_remaining == 0
@@ -1646,14 +1646,13 @@ impl RenderState {
             .collect();
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
         for tile in ghosts {
-            #[cfg(all(target_os = "macos", feature = "metal"))]
-            let factor = state.bake_factors[&tile];
-            #[cfg(all(target_os = "macos", feature = "metal"))]
+            #[cfg(desktop_zoom_preview)]
             {
-                let mut retired = drop_tile(state, tile);
-                state.zoom_preview.retire(tile, factor, retired.as_mut());
+                let factor = state.bake_factors[&tile];
+                if super::zoom_preview::retire(state, tile, factor) {
+                    continue;
+                }
             }
-            #[cfg(not(all(target_os = "macos", feature = "metal")))]
             drop_tile(state, tile);
         }
         // Retirements and released overview frames move the live pool's share.

@@ -5,6 +5,7 @@ import { readAuthErrorCode } from './readAuthErrorCode';
 import type { SessionCarrier } from '@/platform';
 import {
   carrierRequestCredentials,
+  authFetchFor,
   COOKIE_SESSION_CARRIER,
   hostSessionCarrier,
   type ResolveSessionCarrier,
@@ -114,8 +115,8 @@ export function createPasswordAuthApi(
     sessionCarrier?: ResolveSessionCarrier | undefined;
   }>,
 ): PasswordAuthApi {
-  const fetchRequest = input.fetch ?? globalThis.fetch;
   const carrier = input.sessionCarrier ?? (() => COOKIE_SESSION_CARRIER);
+  const fetchRequest = input.fetch ?? authFetchFor(carrier);
 
   const request = async (
     path: string,

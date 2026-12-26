@@ -103,7 +103,10 @@ export {
   type ResolvedInstanceLayerTarget,
   type ResolvedInstanceTree,
 } from './resolvedInstanceTree';
-export { InstanceTreeMemo } from './instanceTreeMemo';
+export {
+  InstanceTreeMemo,
+  type InstanceTreeMemoPass,
+} from './instanceTreeMemo';
 export {
   transact,
   installLocalMutationGuard,

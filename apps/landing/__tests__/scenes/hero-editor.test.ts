@@ -20,10 +20,7 @@ const BODY = PAGE.slice(
 );
 
 /** The canvas pane's width in the 1280px window. */
-const CANVAS_WIDTH = 1256;
-/** What the Layers card's column covers. */
-const LAYERS_RIGHT = 8 + 240;
-
+const CANVAS_WIDTH = 1046;
 function load() {
   document.body.innerHTML = BODY;
   return createHeroEditor(document);
@@ -37,33 +34,15 @@ describe('hero editor scene', () => {
     expect(Math.max(...times, scene.still)).toBeLessThan(HERO_DURATION);
   });
 
-  it('holds one view with both pages whole in width, clear of the Layers card', () => {
+  it('holds one view with the whole board in width', () => {
     expect(HERO_CAMERA).toHaveLength(1);
     const view = cameraAt(HERO_CAMERA, load().labels.done!);
     for (const { id, box } of BOARD) {
       const [x, , width] = box;
       const left = view.x + x * view.zoom;
-      expect(left, id).toBeGreaterThan(LAYERS_RIGHT);
-      expect(left, id).toBeLessThan(CANVAS_WIDTH);
-      if (id !== 'desktop' && id !== 'mobile') continue;
+      expect(left, id).toBeGreaterThan(0);
       expect(left + width * view.zoom, id).toBeLessThan(CANVAS_WIDTH);
     }
-  });
-
-  it('lists each layer once it is made, and only then', () => {
-    const scene = load();
-    const shown = () =>
-      Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '.layers [data-layer][data-shown]',
-        ),
-        (row) => row.textContent,
-      );
-    scene.render(0);
-    expect(shown()).toEqual(['Landing — Desktop']);
-    scene.render(scene.labels.done!);
-    expect(shown()).toHaveLength(BOARD.length);
-    expect(shown()[0]).toBe('Hero — Editorial');
   });
 
   it('draws the same page for a moment however it was reached', () => {

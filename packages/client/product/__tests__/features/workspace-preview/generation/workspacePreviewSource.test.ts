@@ -3,6 +3,38 @@ import { createWorkspacePreviewSource } from '@/features/workspace-preview/gener
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { localLibraryFixture } from '../../workspace-runtime/_library';
 describe('workspace preview source', () => {
+  it('counts the checkpoint and updates on an older shell, releasing the reader', async () => {
+    const lib = localLibraryFixture();
+    vi.mocked(lib.journal.load).mockResolvedValueOnce({
+      checkpoint: new Uint8Array(10),
+      updates: [new Uint8Array(2), new Uint8Array(5)],
+      sequence: '3',
+    });
+    const documents = createWorkspaceDocumentService({
+      localLibrary: lib.host,
+    });
+    expect(await documents.storedDocumentBytes!(lib.ref)).toBe(17);
+    expect(lib.close).toHaveBeenCalledOnce();
+    expect(lib.journal.append).not.toHaveBeenCalled();
+  });
+
+  it('checks a large journal without opening an editor or changing its contents', async () => {
+    const lib = localLibraryFixture();
+    const documents = createWorkspaceDocumentService({
+      localLibrary: lib.host,
+    });
+    const open = vi.spyOn(documents, 'open');
+    const size = vi
+      .spyOn(documents, 'storedDocumentBytes')
+      .mockResolvedValue(153463953);
+    const source = createWorkspacePreviewSource(documents);
+    expect(await source.canRepair!(lib.ref)).toBe(false);
+    size.mockResolvedValue(864335);
+    expect(await source.canRepair!(lib.ref)).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    expect(lib.journal.append).not.toHaveBeenCalled();
+  });
+
   it('never seeds a missing document and waits for pending bytes of an existing document', async () => {
     const lib = localLibraryFixture(),
       documents = createWorkspaceDocumentService({ localLibrary: lib.host });

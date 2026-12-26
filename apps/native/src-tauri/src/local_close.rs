@@ -7,6 +7,8 @@ use uuid::Uuid;
 pub enum CloseKind {
     Window,
     Quit,
+    #[cfg(any(windows, target_os = "linux"))]
+    Update,
 }
 #[derive(Clone, Serialize)]
 pub struct CloseRequest {
@@ -32,6 +34,13 @@ pub struct CloseGate(Mutex<State>);
 impl CloseGate {
     pub(crate) fn is_pending(&self) -> bool {
         self.0.lock().is_ok_and(|state| state.pending.is_some())
+    }
+
+    // A replacement frontend can adopt the outstanding close ticket on arm.
+    pub(crate) fn retire_page(&self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.owner = None;
+        }
     }
 
     pub fn arm(&self) -> Result<Armed, String> {
@@ -65,7 +74,7 @@ impl CloseGate {
         let pending = state
             .pending
             .get_or_insert_with(|| (Uuid::new_v4().to_string(), kind));
-        if kind == CloseKind::Quit {
+        if kind != CloseKind::Window {
             pending.1 = kind;
         }
         Ok(Decision {
@@ -148,6 +157,9 @@ pub fn local_close_complete(
         .map_err(|_| "Local files are still open")?;
     match gate.complete(&owner, &ticket)? {
         CloseKind::Quit => app.exit(0),
+        #[cfg(any(windows, target_os = "linux"))]
+        CloseKind::Update => crate::app_updates::restart_after_close(app)?,
+
         CloseKind::Window => {
             if let Some(window) = app.get_webview_window("main") {
                 window.close().map_err(|_| "Could not close window")?;

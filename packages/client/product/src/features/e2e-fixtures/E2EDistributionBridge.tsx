@@ -1,3 +1,4 @@
+import { openWorkspaceSocket } from '@/features/editor/core/workspace/openWorkspaceSocket';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
@@ -205,9 +206,10 @@ export function E2EDistributionBridge({
       };
       const endpoint = new URL('/realtime/workspace', env.VITE_API_URL);
       endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
-      const socket = new WebSocket(endpoint.href, [
-        ...(await session.requireRealtimeProtocols()),
-      ]);
+      const socket = openWorkspaceSocket(
+        endpoint.href,
+        await session.requireRealtimeProtocols(),
+      );
       const frameSchema = canonicalSnapshotFrameSchema;
       let update: Uint8Array, head: { headSeq: number; headStateHash: string };
       try {

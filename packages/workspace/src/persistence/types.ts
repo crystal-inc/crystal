@@ -19,6 +19,25 @@ export interface WorkspaceWriteStatus {
   readonly pendingBytes: number;
   readonly error: Error | null;
 }
+/** What a stream's journal occupies on disk. */
+export interface WorkspaceJournalSize {
+  readonly checkpointBytes: number;
+  readonly updateCount: number;
+  readonly updateBytes: number;
+  readonly largestUpdateBytes: number;
+}
+/** A document that has just replayed a whole durable prefix, before any edit. */
+export interface ReplayedCheckpoint {
+  readonly streamId: string;
+  readonly throughSequence: string;
+  readonly size: WorkspaceJournalSize;
+  /**
+   * The state to store in place of that prefix, or null when the document is
+   * not exactly it. Callable only during the offer: the document is editable
+   * right after.
+   */
+  encode(): Uint8Array | null;
+}
 export interface WorkspaceJournal {
   load(streamId: string): Promise<{
     checkpoint: Uint8Array | null;
@@ -45,6 +64,8 @@ export interface WorkspaceJournal {
   resolveReceipt(operationId: string): Promise<WorkspaceWriteReceipt | null>;
   /** Keep appending this stream while its current write finishes integrating. */
   deferCompaction?(streamId: string): () => void;
+  /** The journal decides whether a checkpoint is due, and stores it in the background. */
+  offerCheckpoint?(offer: ReplayedCheckpoint): void;
   flush(): Promise<void>;
 }
 export class WorkspaceWriteError extends Error {
@@ -72,6 +93,7 @@ export interface WorkspacePersistenceProvider {
     preparation: WorkspaceCommitPreparation | undefined,
   ): void;
   prepareCommit?(mode: 'atomic' | 'direct'): Promise<void>;
+  beginImportResources?(): void;
   assertCanCaptureBytes?(bytes: number): void;
   deferCompaction?(): (() => void) | undefined;
   readonly durability: 'browser' | 'disk';

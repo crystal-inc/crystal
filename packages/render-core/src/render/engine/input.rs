@@ -200,7 +200,7 @@ impl RenderState {
         (self.screen.width(), self.screen.height())
     }
 
-    #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
     pub(crate) fn set_frame_viewport(
         &mut self,
         values: [f32; 6],

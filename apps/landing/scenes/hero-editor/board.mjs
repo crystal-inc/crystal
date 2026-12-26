@@ -211,19 +211,3 @@ export const BOARD = [
 </div>`,
   },
 ];
-
-/** The Layers tree, newest layer first, as the panel lists a page's roots. */
-export const LAYERS = [...BOARD].reverse().flatMap((item) => [
-  {
-    id: item.id,
-    name: item.name,
-    type: item.type,
-    parent: item.type === 'frame',
-    expanded: Boolean(item.children),
-  },
-  ...(item.children ?? []).map((child) => ({
-    ...child,
-    depth: 1,
-    of: item.id,
-  })),
-]);

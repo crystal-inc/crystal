@@ -1,5 +1,6 @@
-//! Shared source preparation and ordered composition for an injected filter
-//! executor. No retained scene cache: all pictures/scopes belong to this slice.
+//! Shared Gaussian source preparation and ordered composition. The native
+//! executor batches adjacent sources. Skia can render one isolated source
+//! wherever the tile's ordinary bleed would truncate its blur.
 use super::{
     walk::{paint_subtree_scope, ActivePath, PaintWalkError, RootPaintScope},
     PaintPass,
@@ -153,8 +154,13 @@ fn mapping(
     pass: &PaintPass<'_>,
     scope: &UnitScope,
     id: u32,
+    min_sigma: f32,
 ) -> Option<SourceMapping> {
     let shape = pass.pool.get(id)?;
+    let sigma = single_layer_sigma(shape)?;
+    if sigma <= min_sigma {
+        return None;
+    }
     // An outer instance's appearance is payload for the effective variant root;
     // it cannot be detached at its physical stub. Its ordinary walk owns that.
     if !shape.visible || matches!(shape.kind, Kind::Instance | Kind::Slice) {
@@ -173,10 +179,6 @@ fn mapping(
     if fused_leaf_blur_sigma(shape, container).is_some() {
         return None;
     }
-    // The injected executor records the complete input domain, including its
-    // own filter halo. The scratch margin bounds only the destination crop;
-    // limiting sigma to that margin would change the authored effect on zoom.
-    let sigma = single_layer_sigma(shape, f32::INFINITY)?;
     let effective = pass.modifiers.effective_local(shape);
     let local = local_matrix(&effective);
     let parent = canvas.local_to_device_as_3x3() * scope.local;
@@ -296,6 +298,85 @@ fn mapping(
     })
 }
 
+fn record(
+    mapping: &SourceMapping,
+    pass: &PaintPass<'_>,
+    id: u32,
+    world: &Matrix,
+    opacity: f32,
+    depth: usize,
+    active: &mut ActivePath,
+) -> Result<(Picture, Paint), PaintWalkError> {
+    let mut recorder = PictureRecorder::new();
+    let source = recorder.begin_recording(
+        Rect::from_wh(mapping.domain.width(), mapping.domain.height()),
+        false,
+    );
+    source.concat(&mapping.source_base);
+    let source_pass = PaintPass {
+        tile_world: mapping.world_input,
+        // Preserve the ordinary ordered stack inside the isolated source.
+        // Nested filters must not recursively allocate more captures.
+        isolate_wide_blurs: false,
+        ..*pass
+    };
+    let composition = paint_subtree_scope(
+        source,
+        &source_pass,
+        id,
+        world,
+        opacity,
+        depth,
+        active,
+        RootPaintScope::LayerBlurSource,
+    )?
+    .unwrap_or_default();
+    let picture = recorder
+        .finish_recording_as_picture(None)
+        .ok_or(PaintWalkError::ResourceLimit)?;
+    Ok((picture, composition))
+}
+
+/// The ordinary walk already carries its ancestor transforms and clips.
+/// Capture only the current node, then composite through that same canvas.
+pub(super) fn paint_wide_blur(
+    canvas: &Canvas,
+    pass: &PaintPass<'_>,
+    id: u32,
+    world: &Matrix,
+    opacity: f32,
+    depth: usize,
+    active: &mut ActivePath,
+) -> Result<bool, PaintWalkError> {
+    let scope = UnitScope {
+        world: *world,
+        local: Matrix::new_identity(),
+        steps: Vec::new(),
+    };
+    let Some(mapping) = mapping(canvas, pass, &scope, id, pass.blur_sigma_cap) else {
+        return Ok(false);
+    };
+    let (picture, composition) = record(&mapping, pass, id, world, opacity, depth, active)?;
+    canvas.save();
+    canvas.concat(&mapping.placement);
+    let drawn = crate::render::effects::gaussian_skia::draw(
+        canvas,
+        &mapping.plan,
+        &picture,
+        [mapping.domain.left, mapping.domain.top],
+        composition,
+    );
+    canvas.restore();
+    if drawn {
+        // This isolated layer replaces one ordinary blur saveLayer. Keep
+        // charging it against the region continuation's layer budget.
+        super::telemetry::bump_save_layer_count(1);
+        crate::metrics::with_paint(|p| p.blur_layers = p.blur_layers.saturating_add(1));
+        crate::metrics::bump_effect_rebakes(1);
+    }
+    Ok(drawn)
+}
+
 pub(super) enum Preparation {
     Ordinary(UnitScope),
     Pending,
@@ -312,7 +393,7 @@ pub(super) fn prepare(
     executor: &mut dyn EffectExecutor,
     expected: Option<&GaussianPlan>,
 ) -> Result<Preparation, PaintWalkError> {
-    let Some(mapping) = mapping(canvas, pass, &scope, id) else {
+    let Some(mapping) = mapping(canvas, pass, &scope, id, 0.0) else {
         return Ok(Preparation::Ordinary(scope));
     };
     if expected.is_some_and(|p| !p.compatible(&mapping.plan)) {
@@ -323,34 +404,22 @@ pub(super) fn prepare(
         Admission::Unsupported => return Ok(Preparation::Ordinary(scope)),
         Admission::Ready(_) => {}
     }
-    let mut recorder = PictureRecorder::new();
-    let source = recorder.begin_recording(
-        Rect::from_wh(mapping.domain.width(), mapping.domain.height()),
-        false,
-    );
-    source.concat(&mapping.source_base);
-    let source_pass = PaintPass {
-        tile_world: mapping.world_input,
-        ..*pass
-    };
     let mut active = ActivePath::default();
     scope.active(&mut active)?;
     for _ in &scope.steps {
         crate::metrics::bump_paint_walk_nodes();
     }
-    let composition = paint_subtree_scope(
-        source,
-        &source_pass,
+    let captured = record(
+        &mapping,
+        pass,
         id,
         &scope.world,
         1.0,
         scope.steps.len(),
         &mut active,
-        RootPaintScope::LayerBlurSource,
-    )?
-    .unwrap_or_default();
+    );
     scope.leave(&mut active);
-    let picture = recorder.finish_recording_as_picture(None).unwrap();
+    let (picture, composition) = captured?;
     Ok(Preparation::Filtered(PreparedSource {
         plan: mapping.plan,
         picture,

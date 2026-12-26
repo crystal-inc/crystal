@@ -6,25 +6,15 @@ use crate::render::snapshot_cache::SnapshotKey;
 use crate::tiles::grid::Tile;
 use skia_safe::gpu;
 
-/// CROSS-POOL PRIORITY EVICTION ENTRY (phase 8b.2). Read total VRAM; if it is at
-/// or below the soft target nothing happens (the cheap common path: one
-/// resource-cache read). Otherwise build the warm set and run the priority-order
-/// eviction until total estimated VRAM is back under the target. Returns the
-/// per-pool `EvictionReport` (used by the forced-eviction test to assert the
-/// pool ORDER; pure observability otherwise).
-/// What the over-target handler should do, decided purely from the budget target
-/// and Skia's `(resource_bytes, purgeable)` reading: split out so the THRESHOLD
-/// policy (the bug was judging on TOTAL, not PINNED) is unit-tested without Skia.
+/// Choose the first step before considering a GPU queue drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OverTargetAction {
-    /// Under target on pinned bytes AND nothing reclaimable over target → no-op.
+    /// Even the raw total fits.
     Nothing,
-    /// The estimate suggests reclaimable scratch accounts for the excess.
-    /// Attempt reclamation before touching a cached tile or draining the queue.
-    PurgeThenNothing,
-    /// The PINNED working set itself exceeds the target → reclaim scratch first,
-    /// then evict pools against whatever remains resident.
-    PurgeThenEvict,
+    /// Reclaimable scratch might account for all the excess.
+    TryPurge,
+    /// Even the estimated locked set is too large. Drain in-flight work.
+    Drain,
 }
 
 /// Select a pressure action using Skia's budgeted total and purgeable bytes.
@@ -39,14 +29,21 @@ fn over_target_action(
     resource_bytes: usize,
     purgeable: usize,
 ) -> OverTargetAction {
-    let pinned = resource_bytes.saturating_sub(purgeable);
-    if pinned > soft_target {
-        OverTargetAction::PurgeThenEvict
-    } else if resource_bytes > soft_target && purgeable > 0 {
-        OverTargetAction::PurgeThenNothing
-    } else {
+    if resource_bytes <= soft_target {
         OverTargetAction::Nothing
+    } else if resource_bytes.saturating_sub(purgeable) <= soft_target {
+        OverTargetAction::TryPurge
+    } else {
+        OverTargetAction::Drain
     }
+}
+
+/// Only a fresh budgeted total can confirm how much the purge released.
+fn resident_after_purge(ctx: &mut gpu::DirectContext) -> usize {
+    if ctx.resource_cache_purgeable_bytes() > 0 {
+        ctx.purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
+    }
+    ctx.resource_cache_usage().resource_bytes
 }
 
 pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionReport {
@@ -58,82 +55,41 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // Optional raster scratch is cheaper to discard than document content when
     // the pinned working set crosses the hard ceiling. In-flight snapshots stay
     // charged until the existing pressure drain below completes.
-    let usage = state.ctx.resource_cache_usage().resource_bytes;
-    let pinned = usage.saturating_sub(state.ctx.resource_cache_purgeable_bytes());
-    if pinned > state.budget.cap_bytes() {
+    let (_, mut resource_bytes, mut purgeable) = crate::metrics::read_vram(&state.ctx);
+    if resource_bytes.saturating_sub(purgeable) > state.budget.cap_bytes() {
         state.coverage.clear();
+        (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
     }
     let soft_target = state.budget.soft_target_bytes();
-    let (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
-
-    // THE CHEAP COMMON PATH: at or under the soft target on the RAW read → one
-    // resource-cache read, no sync, no eviction work. Every steady-state frame
-    // takes this exit.
     let action = over_target_action(soft_target, resource_bytes, purgeable);
-    if action == OverTargetAction::Nothing {
+    if action == OverTargetAction::Nothing
+        || (action == OverTargetAction::TryPurge
+            && resident_after_purge(&mut state.ctx) <= soft_target)
+    {
         return EvictionReport::default();
     }
-    state.invalidate_zoom_preview();
 
-    // Reclaim already-unlocked resources before waiting for work in flight.
-    // The existing estimate selects a cheap attempt, not permission to skip the
-    // pressure drain: Skia's budgeted total and purgeable bytes need not cover
-    // the same resources. Only a fresh TOTAL at/below the target proves that
-    // reclamation sufficed. Otherwise retain the synchronized fallback below.
-    if action == OverTargetAction::PurgeThenNothing {
-        state
-            .ctx
-            .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
-        let (_, resource_bytes, _) = crate::metrics::read_vram(&state.ctx);
-        if resource_bytes <= soft_target {
-            return EvictionReport::default();
-        }
-    }
-
-    // GPU-QUEUE DRAIN UNDER PRESSURE (the forced-eviction "line held" fix).
-    // In-flight (submitted-but-unfinished) command buffers PIN every texture they
-    // reference, including tiles/images this frame already DROPPED, so when the
-    // CPU runs ahead of the GPU (an unpaced burst of frames) the raw
-    // `resource_bytes` read is INFLATED by the whole in-flight set (measured:
-    // ~+0.3 MB/frame accumulating, purgeable = 0, resource COUNT climbing), and an
-    // eviction decided on it frees NOTHING until the GPU catches up: the line
-    // breaks in the exact frame it should hold. Draining the queue (flush +
-    // submit(SyncCpu)) releases the completed work's refs, so the re-read below is
-    // ground truth and the eviction that follows actually frees memory. The sync
-    // is paid ONLY if pressure remains (never in steady state), and doubling
-    // as BACKPRESSURE there is desirable: under memory pressure a CPU that
-    // outruns the GPU is the pathology, not the goal.
+    // Work in flight keeps discarded textures pinned. Drain the queue only
+    // under unresolved pressure, then reclaim what completion unlocked.
     let _ = state.ctx.flush_submit_and_sync_cpu();
-    let (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
-
-    match over_target_action(soft_target, resource_bytes, purgeable) {
-        OverTargetAction::Nothing => EvictionReport::default(),
-        OverTargetAction::PurgeThenNothing => {
-            // Reclaim the purgeable scratch so the cache total reflects reality and
-            // leaves headroom: `AllResources` purges only UNLOCKED resources
-            // (scratch + our already-dropped tiles); a locked/in-use texture (a
-            // cached tile, the live atlas) is never freed.
-            state
-                .ctx
-                .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
-            EvictionReport::default()
-        }
-        OverTargetAction::PurgeThenEvict => {
-            // Genuinely over budget on PINNED bytes (working set too big for the
-            // cap). Reclaim scratch first (free, no tile loss), then size the pool
-            // eviction against whatever is still resident after the purge.
-            state
-                .ctx
-                .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
-            let (_, resource_bytes, _) = crate::metrics::read_vram(&state.ctx);
-            if resource_bytes <= soft_target {
-                return EvictionReport::default();
-            }
-            let need = resource_bytes - soft_target;
-            let warm = build_warm_set(state);
-            run_priority_eviction(state, &warm, need)
-        }
+    // Keep the preview whenever the measured total fits, even if the
+    // initial estimate suggested the locked set was too large.
+    if state.ctx.resource_cache_usage().resource_bytes <= soft_target
+        || resident_after_purge(&mut state.ctx) <= soft_target
+    {
+        return EvictionReport::default();
     }
+
+    // Some preview textures may still be shared with a presentation or a
+    // retained tile. Credit only what Skia actually releases before sizing
+    // the remaining cross-pool eviction.
+    state.invalidate_zoom_preview();
+    let resident = resident_after_purge(&mut state.ctx);
+    if resident <= soft_target {
+        return EvictionReport::default();
+    }
+    let warm = build_warm_set(state);
+    run_priority_eviction(state, &warm, resident - soft_target)
 }
 
 /// Build the frame's WARM set from the current viewport's visible tile range:
@@ -475,6 +431,12 @@ fn evict_cold_images(
 }
 
 impl RenderState {
+    /// Preview charge to the live tile pool, including leased overviews.
+    #[cfg(desktop_zoom_preview)]
+    pub fn zoom_preview_bytes_for_test(&mut self) -> usize {
+        self.zoom_preview_bytes()
+    }
+
     /// TEST PROBE: whether the last frame kept a tile at its previous
     /// generation while an image it draws waited for its texture.
     pub fn image_tiles_held_for_test(&self) -> bool {
@@ -549,7 +511,7 @@ mod eviction_policy_tests {
         let target = 410 * MB;
         assert_eq!(
             over_target_action(target, 451 * MB, 296 * MB),
-            OverTargetAction::PurgeThenNothing
+            OverTargetAction::TryPurge
         );
     }
 
@@ -559,7 +521,7 @@ mod eviction_policy_tests {
         let target = 410 * MB;
         assert_eq!(
             over_target_action(target, 500 * MB, 20 * MB),
-            OverTargetAction::PurgeThenEvict
+            OverTargetAction::Drain
         );
     }
 

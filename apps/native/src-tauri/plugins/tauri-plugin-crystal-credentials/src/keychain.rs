@@ -2,10 +2,10 @@ use apple_native_keyring_store::protected::{AccessPolicy, Cred};
 use keyring::{Entry, Error as KeyringError};
 use security_framework::base::Error as SecurityError;
 
-use crate::store::{CredentialError, RefreshToken, RefreshTokenStore};
-
-/// The Keychain account the refresh token is filed under, within its service.
-pub const REFRESH_TOKEN_ACCOUNT: &str = "refresh-token";
+use crate::store::{
+    CredentialError, LocalLibraryIdentity, LocalLibraryIdentityStore, RefreshToken,
+    RefreshTokenStore, LOCAL_LIBRARY_IDENTITY_ACCOUNT, REFRESH_TOKEN_ACCOUNT,
+};
 
 // Security.framework returns errSecInteractionNotAllowed for locked protected items.
 const ERR_SEC_INTERACTION_NOT_ALLOWED: i32 = -25308;
@@ -101,25 +101,19 @@ impl KeychainIdentityStore {
         }
     }
     fn entry(&self) -> Result<Entry, CredentialError> {
-        protected_entry(&self.service, "local-library-identity-v1")
+        protected_entry(&self.service, LOCAL_LIBRARY_IDENTITY_ACCOUNT)
     }
 }
-impl crate::store::LocalLibraryIdentityStore for KeychainIdentityStore {
-    fn load(&self) -> Result<Option<crate::store::LocalLibraryIdentity>, CredentialError> {
+impl LocalLibraryIdentityStore for KeychainIdentityStore {
+    fn load(&self) -> Result<Option<LocalLibraryIdentity>, CredentialError> {
         match self.entry()?.get_password() {
-            Ok(raw) => {
-                let identity: crate::store::LocalLibraryIdentity = serde_json::from_str(&raw)
-                    .map_err(|_| CredentialError::StoredValueUnreadable)?;
-                identity.validate()?;
-                Ok(Some(identity))
-            }
+            Ok(raw) => LocalLibraryIdentity::decode(raw.as_bytes()).map(Some),
             Err(KeyringError::NoEntry) => Ok(None),
             Err(e) => Err(credential_error(&e)),
         }
     }
-    fn save(&self, identity: &crate::store::LocalLibraryIdentity) -> Result<(), CredentialError> {
-        identity.validate()?;
-        let raw = serde_json::to_string(identity).map_err(|_| CredentialError::StoreFailure)?;
+    fn save(&self, identity: &LocalLibraryIdentity) -> Result<(), CredentialError> {
+        let raw = identity.encode()?;
         self.entry()?
             .set_password(&raw)
             .map_err(|e| credential_error(&e))

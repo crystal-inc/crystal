@@ -89,8 +89,8 @@ pub struct GpuFrameSpan {
     /// GPU-side elapsed time for the bracketed frame, in seconds.
     pub gpu_seconds: f64,
     /// Frames the target has ended between the measured frame and this drain.
-    /// `0` would mean the measurement was ready in the same frame it describes,
-    /// which a completion-based clock cannot do: expect 1–3.
+    /// A query can be ready on the same frame (0). Completion callbacks
+    /// normally report a previous frame.
     pub frames_ago: u32,
 }
 

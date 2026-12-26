@@ -1,5 +1,9 @@
+import { fetchWindowsAuth } from './windowsAuth';
+import { fetchWindowsProduct } from './windowsHttp';
+import { openWindowsRealtimeSocket } from './windowsRealtime';
 import { createNativeDiagnosticsHost } from './nativeDiagnosticsHost';
 import {
+  type AttachmentPicker,
   createNativeFileHost,
   readNativeClipboardFiles,
   readNativeDroppedFiles,
@@ -38,7 +42,10 @@ import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeLocalAgentHost } from './localAgent';
 import { createNativeBrowserHost } from './browserHost';
 import { createExternalBrowserHost } from './externalBrowserHost';
-import { createNativeColorSampler } from './colorSampler';
+import {
+  createNativeColorSampler,
+  createWebViewColorSampler,
+} from './colorSampler';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -79,6 +86,7 @@ export function replaceNativeNavigation(
 }
 
 async function subscribeLocalFileDrag(
+  platform: string | undefined,
   listener: (event: LocalFileDragEvent) => void,
 ): Promise<() => void> {
   let active = true;
@@ -89,10 +97,11 @@ async function subscribeLocalFileDrag(
         return;
       }
 
-      // Wry's macOS drag payload contains AppKit points. Tauri labels them as
-      // physical positions but forwards their values without scaling them.
+      // Wry passes Win32 client pixels from ScreenToClient, AppKit points and
+      // GTK widget coordinates. Hit testing in the editor always uses CSS pixels.
       const { x, y } = payload.position;
-      const position = { x, y };
+      const scale = platform === 'windows' ? window.devicePixelRatio || 1 : 1;
+      const position = { x: x / scale, y: y / scale };
       if (payload.type === 'drop') {
         listener({
           type: 'drop',
@@ -116,24 +125,30 @@ async function subscribeLocalFileDrag(
 
 const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
 
-/**
- * Which carrier this shell's session rides on, decided by where the document was loaded from.
- *
- * The packaged app serves its document from `tauri://localhost`. The server hands that origin
- * no cookie (it is not an origin a browser could ever present) and answers it with a token
- * pair instead, so the session is a bearer token and its refresh token lives in the Keychain.
- *
- * A bare Vite preview over `http://` is an ordinary browser origin and uses cookies. The
- * signed `native:dev` app keeps `tauri://localhost` while Vite serves its modules, so provider pages
- * open in the system browser and return through its slot-specific deep link.
- */
+type DocumentLocation = Pick<Location, 'protocol'> &
+  Partial<Pick<Location, 'origin'>>;
+
+/** Only the local, packaged shell uses native credentials. Bare Vite previews keep cookies. */
 function createSessionCarrier(
-  documentLocation: Pick<Location, 'protocol'>,
+  documentLocation: DocumentLocation,
+  platform?: string,
   providerPorts?: ProviderSignInPorts,
 ): SessionCarrier {
-  if (documentLocation.protocol !== 'tauri:') return { kind: 'cookie' };
+  const windowsPackage =
+    platform === 'windows' &&
+    (documentLocation.origin === 'http://tauri.localhost' ||
+      documentLocation.origin === 'https://tauri.localhost');
+  if (documentLocation.protocol !== 'tauri:' && !windowsPackage)
+    return { kind: 'cookie' };
   return {
     kind: 'bearer',
+    ...(windowsPackage
+      ? {
+          fetchAuth: fetchWindowsAuth,
+          fetchProduct: fetchWindowsProduct,
+          openRealtimeSocket: openWindowsRealtimeSocket,
+        }
+      : {}),
     loadRefreshToken: () =>
       invoke<string | null>(`${CREDENTIALS_PLUGIN}|load_refresh_token`),
     saveRefreshToken: (token) =>
@@ -157,11 +172,13 @@ function createSessionCarrier(
 }
 
 interface CreateNativeHostOptions {
+  /** OS reported by Rust at startup. */
+  readonly platform?: string;
   /** Selected from the authoritative Rust host_platform value at startup. */
   readonly enableBrowser?: boolean;
   readonly enableLocalLibrary?: boolean;
   readonly enableLocalAi?: boolean;
-  readonly enableMixedFilePicker?: boolean;
+  readonly attachmentPicker?: AttachmentPicker;
   readonly enableFileClipboard?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
@@ -174,12 +191,20 @@ interface CreateNativeHostOptions {
   readonly enableAppUpdates?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
-  readonly documentLocation?: Pick<Location, 'protocol'>;
+  readonly documentLocation?: DocumentLocation;
 }
 
 export function createNativeHost(
   options: CreateNativeHostOptions = {},
 ): ClientHost {
+  const isMac = options.platform === 'macos' || options.platform === undefined;
+  const colorSampler = options.enableColorSampling
+    ? !isMac
+      ? createWebViewColorSampler()
+      : createNativeColorSampler(() =>
+          invoke<RGBA | null>('sample_screen_color'),
+        )
+    : undefined;
   let geometryWorker: Promise<GeometryWorkerClient> | undefined;
   const loadGeometryWorker = () =>
     (geometryWorker ??= import('./agent-geometry/nativeAgentGeometry')
@@ -244,7 +269,14 @@ export function createNativeHost(
             (command, args) => invoke(command, args),
             (url) => openUrl(url),
             {
-              channel: (receive) => new Channel<unknown>(receive),
+              // Only macOS has the guest browser both of these run in.
+              enableCapture: options.platform === 'macos',
+              ...(options.platform === 'macos'
+                ? {
+                    channel: (receive: (event: unknown) => void) =>
+                      new Channel<unknown>(receive),
+                  }
+                : {}),
               externalBrowsers: createExternalBrowserHost((command, args) =>
                 invoke(command, args),
               ),
@@ -256,12 +288,13 @@ export function createNativeHost(
     publicApplicationOrigin: () =>
       publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
     files: {
-      ...createNativeFileHost(options.enableMixedFilePicker),
+      ...createNativeFileHost(options.attachmentPicker),
       ...(options.enableFileClipboard && {
         readClipboardFiles: readNativeClipboardFiles,
       }),
       exposesLocalFileReferences: true,
-      subscribeLocalFileDrag,
+      subscribeLocalFileDrag: (listener) =>
+        subscribeLocalFileDrag(options.platform, listener),
     },
     renderer: {
       kind: 'native',
@@ -389,6 +422,7 @@ export function createNativeHost(
       : {}),
     sessionCarrier: createSessionCarrier(
       options.documentLocation ?? window.location,
+      options.platform,
       options.providerSignInPorts,
     ),
     ...(options.enablePreviewRuntimes
@@ -399,13 +433,7 @@ export function createNativeHost(
           },
         }
       : {}),
-    ...(options.enableColorSampling
-      ? {
-          colorSampler: createNativeColorSampler(() =>
-            invoke<RGBA | null>('sample_screen_color'),
-          ),
-        }
-      : {}),
+    ...(colorSampler && { colorSampler }),
     ...(options.enableLocalAi
       ? {
           async renderDetached(
@@ -452,11 +480,16 @@ export function createNativeHost(
             (command, args) => invoke(command, args),
             (onmessage) => new Channel<unknown>(onmessage),
             (url) => openUrl(url),
-            (listener) => listen('crystal://provider-tools-ready', listener),
-            (listener) =>
-              listen<unknown>('crystal://local-ai-setup-issues', (event) =>
-                listener(event.payload),
-              ),
+            isMac
+              ? (listener) => listen('crystal://provider-tools-ready', listener)
+              : undefined,
+            isMac
+              ? (listener) =>
+                  listen<unknown>('crystal://local-ai-setup-issues', (event) =>
+                    listener(event.payload),
+                  )
+              : undefined,
+            { videoPosters: isMac },
           ),
           localAgent: createNativeLocalAgentHost(
             (command, args, options) => invoke(command, args, options),
@@ -494,7 +527,10 @@ export function createNativeHost(
         }),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);
-      const removePlatformClass = applyNativePlatformClass(document);
+      const removePlatformClass = applyNativePlatformClass(
+        document,
+        options.platform,
+      );
       return () => {
         removePlatformClass();
         restoreViewport();

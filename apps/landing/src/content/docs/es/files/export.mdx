@@ -27,15 +27,9 @@ Sin nada configurado, la sección muestra una fila con PNG a 1×. Los ajustes qu
 
 <Figure
   id='export-section'
-  alt='La sección Export de un frame llamado Pricing card: dos filas con 1× PNG y botones para quitarlas, un botón Export Pricing card y controles de video con 5.0 segundos, 1.00× y 30 fps sobre un botón Export video.'
-  caption='La sección Export de un frame seleccionado. Las filas de imagen están encima de los controles de video.'
+  alt='La sección Export de un frame llamado Pricing card: una fila con 1× y PNG, encima de un botón Export Pricing card.'
+  caption='La sección Export de un frame seleccionado.'
 />
-
-### Exporta varios tamaños o formatos a la vez
-
-Haz clic en **+** (**Add export**) en el encabezado de la sección para añadir otra fila. Cada fila es un archivo. Una configuración habitual es la misma capa en PNG a 1×, 2× y 3×, o un PNG para una presentación más un SVG para la web. El botón de exportar guarda todas las filas de una vez.
-
-Haz clic en **−** (**Remove export**) junto a una fila para quitarla.
 
 ## Formatos y opciones
 
@@ -78,7 +72,7 @@ Con varias capas seleccionadas, la sección **Export** del panel de propiedades 
 
 ## Exporta un video
 
-La exportación de video graba una capa como MP4, con los rellenos y efectos de [programa](/docs/editor/programs) moviéndose igual que en el lienzo. Selecciona exactamente una capa y abre la sección **Export**; los controles de video están bajo el botón de exportar imagen.
+La exportación de video graba una capa como MP4, con los rellenos y efectos de [programa](/docs/editor/programs) moviéndose igual que en el lienzo. Selecciona exactamente una capa y abre la sección **Export**; si algo en ella se mueve, los controles de video están bajo el botón de exportar imagen.
 
 | Ajuste                 | Rango                | Valor predeterminado |
 | ---------------------- | -------------------- | -------------------- |
@@ -113,7 +107,7 @@ En el editor:
 
 <Steps>
 
-1. Haz clic en el nombre del archivo, arriba a la izquierda.
+1. Pasa el cursor sobre la fila del archivo en la barra lateral y haz clic en su botón **…**.
 2. Elige **Export .crystal**.
 3. Elige dónde guardarlo.
 
@@ -131,7 +125,7 @@ No hay nada seleccionado. Selecciona una capa; la sección aparece junto a las d
 
 ### No aparecen los controles de video
 
-La exportación de video funciona con una sola capa a la vez. Selecciona una única capa.
+La exportación de video funciona con una sola capa a la vez, y solo si la capa se mueve. Selecciona una única capa que contenga un programa animado.
 
 ### "Video export isn't supported here."
 

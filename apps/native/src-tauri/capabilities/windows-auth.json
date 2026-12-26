@@ -1,0 +1,18 @@
+{
+  "identifier": "windows-auth",
+  "description": "Allow the bundled Windows main webview to use the configured Crystal session, RPC and workspace endpoints.",
+  "platforms": ["windows"],
+  "webviews": ["main"],
+  "permissions": [
+    "allow-native-auth-request",
+    "allow-native-http-open",
+    "allow-native-http-write",
+    "allow-native-http-send",
+    "allow-native-http-read",
+    "allow-native-http-cancel",
+    "allow-native-realtime-open",
+    "allow-native-realtime-receive",
+    "allow-native-realtime-send",
+    "allow-native-realtime-close"
+  ]
+}

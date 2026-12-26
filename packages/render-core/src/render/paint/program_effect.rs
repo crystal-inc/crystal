@@ -246,6 +246,7 @@ pub(super) fn paint_effect_content(
     let content_pass = PaintPass {
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
         factor,
+        isolate_wide_blurs: false,
         blur_sigma_cap: f32::INFINITY,
         relevant: None,
         path_simplify_area: 0.0,

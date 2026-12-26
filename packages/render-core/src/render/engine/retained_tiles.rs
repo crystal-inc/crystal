@@ -11,9 +11,9 @@
 //!
 //! So every generation is kept until it is no longer visible: a tile leaves once
 //! it is off screen, or once its world region is covered by the current factor's
-//! textures or by one newer generation. Older generations draw first, newer ones
-//! over them, and each draw clips out what something newer already shows, so a
-//! screen region composes exactly one source (no doubled shadows or halos).
+//! textures or by one newer generation. Each draws only what nothing newer shows
+//! (`tile_layers`), so a screen region composes exactly one source (no doubled
+//! shadows or halos).
 //!
 //! Generic over the stored image so the coverage rules are testable without a
 //! GPU context.

@@ -211,6 +211,38 @@ describe('Yjs history target', () => {
     revert(target, batches[1]!);
     expect(text(nodes, 'a').toString()).toBe('>hello');
   });
+
+  it('follows a row by its current identity between two uses of one path', () => {
+    const { ydoc, nodes, target } = fixture();
+    ydoc.transact(() => addNode(nodes, 'a'));
+    const path = ['nodes', 'a', 'fills', '#f1'];
+    target.transact({ undo: true }, () => {
+      target.writeProperty(path, 'opacity', 0.5);
+      target.writeProperty(path, 'referenceId', 'f9');
+      expect(target.readProperty(path, 'opacity')).toBe(UNRESOLVED);
+      target.writeProperty(path, 'opacity', 0.1);
+    });
+    const fills = nodes.get('a')!.get('fills') as Y.Array<Y.Map<unknown>>;
+    expect(fills.get(0).toJSON()).toEqual({ referenceId: 'f9', opacity: 0.5 });
+  });
+
+  it('sees an entity come back and go again between two uses of one path', () => {
+    const { ydoc, nodes, batches, target } = fixture();
+    ydoc.transact(() => addNode(nodes, 'a'));
+    ydoc.transact(() => nodes.delete('a'));
+    const removal = batches[1]![0]!;
+    if (removal.kind !== 'lifecycle' || !removal.before)
+      throw new Error('expected a removal');
+    const instance = removal.before;
+    const path = ['nodes', 'a'];
+    target.transact({ undo: true }, () => {
+      expect(target.readProperty(path, 'x')).toBe(UNRESOLVED);
+      target.restoreInstances([{ entity: path, instance }]);
+      expect(target.readProperty(path, 'x')).toBe(1);
+      target.removeInstance(path);
+      expect(target.readProperty(path, 'x')).toBe(UNRESOLVED);
+    });
+  });
 });
 
 describe('Yjs history retention', () => {

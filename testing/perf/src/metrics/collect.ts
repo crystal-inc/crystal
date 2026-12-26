@@ -6,7 +6,8 @@ import {
 import { bootEditor, type BootedEditor } from '../boot/bootEditor';
 import { addVariantFixture } from '../scene/addVariantFixture';
 import { addFlexPageFixture } from '../scene/addFlexPageFixture';
-import { loadScene } from '../scene/loadScene';
+import { addTokenBindingsFixture } from '../scene/addTokenBindingsFixture';
+import { loadScene, verifiedScene } from '../scene/loadScene';
 import { runScript } from '../script/runScript';
 import type { Script, Step } from '../script/types';
 import { METRIC_LABELS } from './labels';
@@ -25,19 +26,6 @@ import {
  * refuse a gate on one of them.
  */
 export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
-  [
-    'geometryPatches',
-    'SceneGeometrySystem.takeFrameStats() is drained unconditionally on every ' +
-      'rendered frame inside RenderCoreCanvasEngine.takeTsCounters(), whether or ' +
-      'not anything is listening, by the time this module regains control after ' +
-      'flushFrames(), the internal drain has already zeroed it. No public getter ' +
-      'exposes the drained value afterward.',
-  ],
-  [
-    'geometryPasses',
-    'Same drain as geometryPatches: SceneGeometrySystem.takeFrameStats() empties ' +
-      'both counters together, unconditionally, every rendered frame.',
-  ],
   [
     'dirtyNodes',
     'DirtyTracker.flush() is private inside RenderCoreCanvasEngine with no getter. ' +
@@ -71,6 +59,8 @@ const VIEWPORT = { width: 1200, height: 800, dpr: 1 } as const;
 
 /** Frames given to `loadScene`'s own bulk insert to settle before counters reset. */
 const SETTLE_FRAMES_AFTER_LOAD = 3;
+/** Bindings the `token-bindings` fixture adds. */
+const TOKEN_BINDINGS = 2000;
 /** Frames a staged load may take to land before a script runs, at most. */
 const MAX_LANDING_FRAMES = 2000;
 
@@ -85,8 +75,8 @@ export function drainToSleep(
     throw new Error(`scene load did not settle within ${maxFrames} frames`);
 }
 
-/** The `HostCounts` fields this module reads, snapshotted before/after a step. */
-interface HostCountsSnapshot {
+/** Every running total this module reads, snapshotted before/after a step. */
+interface WorkSnapshot {
   applyCalls: number;
   bulkCalls: number;
   deltaBytes: number;
@@ -96,9 +86,30 @@ interface HostCountsSnapshot {
   modifierPushes: number;
   modifierIds: number;
   programRegistrations: number;
+  geometryPatches: number;
+  geometryPasses: number;
+  instanceTreeWalks: number;
+  bindingChecks: number;
 }
 
-function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
+/** Where every total stands before the editor has done anything. */
+const NO_WORK: WorkSnapshot = {
+  applyCalls: 0,
+  bulkCalls: 0,
+  deltaBytes: 0,
+  deltaRecords: 0,
+  chromeBytes: 0,
+  renderCalls: 0,
+  modifierPushes: 0,
+  modifierIds: 0,
+  programRegistrations: 0,
+  geometryPatches: 0,
+  geometryPasses: 0,
+  instanceTreeWalks: 0,
+  bindingChecks: 0,
+};
+
+function snapshotWork(booted: BootedEditor): WorkSnapshot {
   const c = booted.counts;
   return {
     applyCalls: c.applyCalls,
@@ -110,6 +121,8 @@ function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
     modifierPushes: c.modifierPushes,
     modifierIds: c.modifierIds,
     programRegistrations: c.programRegistrations,
+    ...booted.engineWork(),
+    bindingChecks: booted.bindingChecks(),
   };
 }
 
@@ -163,9 +176,18 @@ export async function runScenario(opts: {
   script: Script;
   onReleaseTiming?: (sample: DragReleaseTiming) => void;
 }): Promise<PerfResult[]> {
+  const { openPhase } = opts.script;
+  const workspaceId = `perf-${opts.script.id}`;
   const booted = await bootEditor({
-    workspaceId: `perf-${opts.script.id}`,
+    workspaceId,
     ...VIEWPORT,
+    ...(openPhase !== undefined && {
+      snapshot: {
+        workspaceId,
+        update: (await verifiedScene(opts.scene)).update,
+        revision: opts.scene,
+      },
+    }),
   });
 
   const wasRecording = isInteractionCostRecording();
@@ -179,7 +201,7 @@ export async function runScenario(opts: {
     gesturePhase: string;
     startedMs: number | null;
     selectedCount: number;
-    before: HostCountsSnapshot;
+    before: WorkSnapshot;
     framesBefore: number;
     totals: Record<PerfMetric, number>;
   } | null = null;
@@ -194,10 +216,10 @@ export async function runScenario(opts: {
     return totals;
   }
 
-  function addHostWork(
+  function addWork(
     totals: Record<PerfMetric, number>,
-    before: HostCountsSnapshot,
-    after: HostCountsSnapshot,
+    before: WorkSnapshot,
+    after: WorkSnapshot,
     frames: number,
   ): void {
     totals.deltaBytes += after.deltaBytes - before.deltaBytes;
@@ -210,6 +232,11 @@ export async function runScenario(opts: {
     totals.hostModifierIds += after.modifierIds - before.modifierIds;
     totals.hostProgramRegistrations +=
       after.programRegistrations - before.programRegistrations;
+    totals.geometryPatches += after.geometryPatches - before.geometryPatches;
+    totals.geometryPasses += after.geometryPasses - before.geometryPasses;
+    totals.instanceTreeWalks +=
+      after.instanceTreeWalks - before.instanceTreeWalks;
+    totals.tokenBindingChecks += after.bindingChecks - before.bindingChecks;
     totals.framesRendered += after.renderCalls - before.renderCalls;
     totals.framesSignalled += frames;
   }
@@ -228,7 +255,7 @@ export async function runScenario(opts: {
   async function runOneStep(step: Step): Promise<void> {
     if (release && step.kind !== 'settle')
       throw new Error('drag release must be followed by a settle step');
-    const before = snapshotHostCounts(booted);
+    const before = snapshotWork(booted);
     const framesBefore = framesTicked();
     let beforeReleaseEvents: ReturnType<typeof drainInteractionEventCosts> = [];
     const [outcome] = await runScript(
@@ -244,14 +271,14 @@ export async function runScenario(opts: {
             gesturePhase: pointer.phase,
             startedMs: opts.onReleaseTiming ? performance.now() : null,
             selectedCount: booted.selectionCount(),
-            before: snapshotHostCounts(booted),
+            before: snapshotWork(booted),
             framesBefore: framesTicked(),
             totals: zeroPhaseTotals(),
           };
         },
       },
     );
-    const after = snapshotHostCounts(booted);
+    const after = snapshotWork(booted);
     const interactionEvents = drainInteractionEventCosts();
     if (release) {
       addInteractionWork(release.totals, interactionEvents);
@@ -260,7 +287,7 @@ export async function runScenario(opts: {
       if (step.kind === 'settle') {
         if (booted.pending() !== 0)
           throw new Error('drag release did not settle');
-        addHostWork(
+        addWork(
           release.totals,
           release.before,
           after,
@@ -284,22 +311,31 @@ export async function runScenario(opts: {
     if (!outcome?.executed) return;
 
     const totals = totalsFor(step.phase);
-    addHostWork(totals, before, after, framesTicked() - framesBefore);
+    addWork(totals, before, after, framesTicked() - framesBefore);
     addInteractionWork(totals, beforeReleaseEvents);
     addInteractionWork(totals, interactionEvents);
   }
 
   try {
-    await loadScene(booted.doc, opts.scene);
+    if (openPhase === undefined) await loadScene(booted.doc, opts.scene);
     const graph = booted.doc.getPages()[0]!.sceneGraph;
     if (opts.script.fixture === 'variant') addVariantFixture(graph, 1, 4);
     // Rows grow with the scene, so a cost that follows the page shows as growth.
     if (opts.script.fixture === 'flex-page')
       addFlexPageFixture(graph, Math.round(graph.getAllNodes().size / 150));
+    if (opts.script.fixture === 'token-bindings')
+      addTokenBindingsFixture(booted.doc, TOKEN_BINDINGS);
     // Settle the load's bulk delta first so hydration cost doesn't land in phase 1.
-    booted.flushFrames(SETTLE_FRAMES_AFTER_LOAD);
+    instrumented.flushFrames(SETTLE_FRAMES_AFTER_LOAD);
     // A load large enough to land in stages finishes landing first too.
-    drainToSleep(booted, MAX_LANDING_FRAMES);
+    drainToSleep(instrumented, MAX_LANDING_FRAMES);
+    if (openPhase !== undefined)
+      addWork(
+        totalsFor(openPhase),
+        NO_WORK,
+        snapshotWork(booted),
+        framesTicked(),
+      );
     booted.resetCounters();
     drainInteractionEventCosts();
 

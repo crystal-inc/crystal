@@ -13,6 +13,10 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
+import { buildInvocation, desktopTarget } from './desktop.ts';
+import { prepareDesktopLocalAi, privateServerDirectory } from './localAi.ts';
+import { prepareLocalMcp } from './localMcp.ts';
 import { resolveE2EApiServer } from '../../../../scripts/e2e-api.ts';
 import { symbolConfig } from '../../../../scripts/analytics-symbols.ts';
 import {
@@ -355,22 +359,45 @@ export async function runNativeLifecycle(
       args: ['prepare:wasm'],
       cwd: nativeRoot,
     });
-  const prepareLocalAi = async (): Promise<void> => {
-    await runBuildStep('mcp', {
+  const buildMcp = () =>
+    runBuildStep('mcp', {
       command: 'pnpm',
       args: ['--filter', '@crystal/mcp', 'build'],
       cwd: repoRoot,
     });
-    await runBuildStep('local-ai-server', {
+  const privateServer = privateServerDirectory(repoRoot);
+  const buildExecutor = () =>
+    runBuildStep('local-ai-server', {
       command: 'pnpm',
-      args: [
-        '--dir',
-        join(repoRoot, '.private', 'crystal-server', 'apps', 'server'),
-        'run',
-        'build:local-ai',
-      ],
+      args: ['--dir', privateServer, 'run', 'build:local-ai'],
       cwd: repoRoot,
     });
+  const prepareDesktopHelpers = async () => {
+    const env = deps.env ?? process.env;
+    const includeExecutor = env.CRYSTAL_BUNDLE_LOCAL_AI === '1';
+    if (includeExecutor && !exists(join(privateServer, 'package.json')))
+      throw new Error(
+        'CRYSTAL_BUNDLE_LOCAL_AI=1 requires the private crystal-server checkout.',
+      );
+    await buildMcp();
+    const mcp = await prepareLocalMcp(repoRoot);
+    // Always replace an inherited digest. A public build must ignore any
+    // helper files left in the resource directory by a private dev build.
+    if (!includeExecutor)
+      return {
+        resources: mcp.resources,
+        env: { ...mcp.env, CRYSTAL_LOCAL_AI_MANIFEST_SHA256: '' },
+      };
+    await buildExecutor();
+    const ai = await prepareDesktopLocalAi(repoRoot, env);
+    return {
+      resources: { ...mcp.resources, ...ai.resources },
+      env: { ...mcp.env, ...ai.env },
+    };
+  };
+  const prepareLocalAi = async (): Promise<void> => {
+    await buildMcp();
+    await buildExecutor();
     await runBuildStep('local-ai-resources', {
       command: 'pnpm',
       args: ['prepare:local-ai'],
@@ -385,6 +412,84 @@ export async function runNativeLifecycle(
       args: ['prepare:third-party-licenses'],
       cwd: nativeRoot,
     });
+
+  const target = desktopTarget();
+  if (target && mode === 'release') {
+    // These platforms use the native Tauri bundle types and system credentials.
+    // The Mac distribution pipeline owns its private helpers and signing.
+    if (deps.release) {
+      throw new Error('The macOS distribution pipeline requires a macOS host.');
+    }
+    const hosted = parseEnv(readFile(join(nativeRoot, 'hosted.env')));
+    const env = deps.env ?? process.env;
+    const api = new URL(env.VITE_API_URL ?? hosted.VITE_API_URL ?? '');
+    if (
+      api.protocol !== 'https:' ||
+      api.username ||
+      api.password ||
+      api.search ||
+      api.hash
+    ) {
+      throw new Error(
+        'A desktop release requires an HTTPS API URL without credentials, query or fragment.',
+      );
+    }
+    const apiUrl = api.href.replace(/\/$/u, '');
+    await prepareFrontend();
+    const helpers = await prepareDesktopHelpers();
+    await prepareThirdPartyLicenses();
+    await runBuildStep('frontend', {
+      command: 'pnpm',
+      args: ['build:frontend'],
+      cwd: nativeRoot,
+      env: {
+        NODE_ENV: 'production',
+        VITE_API_URL: apiUrl,
+        VITE_LOCAL_DOCUMENT_CONNECTION:
+          hosted.VITE_LOCAL_DOCUMENT_CONNECTION ?? 'true',
+        VITE_NATIVE_AUTH_SCHEME:
+          hosted.VITE_NATIVE_AUTH_SCHEME ?? 'crystal-auth',
+        VITE_DEV_ACCOUNT: 'false',
+        VITE_E2E: 'false',
+      },
+    });
+    await runBuildStep('native-app', {
+      command: 'cargo',
+      cwd: tauriRoot,
+      env: {
+        ...helpers.env,
+        VITE_API_URL: apiUrl,
+        CRYSTAL_LOCAL_LIBRARY_API_URL: apiUrl,
+        CRYSTAL_SIGNED_UPDATES: env.TAURI_SIGNING_PRIVATE_KEY ? '1' : '0',
+      },
+      args: [
+        'tauri',
+        'build',
+        '--ci',
+        '--target',
+        target,
+        '--config',
+        JSON.stringify({
+          build: { devUrl: null },
+          bundle: {
+            createUpdaterArtifacts: Boolean(env.TAURI_SIGNING_PRIVATE_KEY),
+            resources: {
+              ...helpers.resources,
+              'resources/THIRD_PARTY_LICENSES': 'THIRD_PARTY_LICENSES',
+            },
+          },
+        }),
+        '--',
+        '--locked',
+      ],
+    });
+    return;
+  }
+  if (target && mode === 'e2e') {
+    throw new Error(
+      'The signed macOS E2E bundle is unavailable on this desktop host.',
+    );
+  }
 
   if (mode === 'release') {
     const profile = createNativeWorktreeProfile(
@@ -553,6 +658,46 @@ export async function runNativeLifecycle(
   const windows = tauriConfig.app?.windows?.map((window) =>
     window.label === 'main' ? { ...window, title: windowTitle } : window,
   );
+  const devAccount = (deps.env ?? process.env).VITE_DEV_ACCOUNT === 'true';
+  const devFeatures = devAccount ? ['--features', 'dev-account'] : [];
+  const devConfig = {
+    identifier: profile.identifier,
+    ...(windows === undefined ? {} : { app: { windows } }),
+    plugins: {
+      'deep-link': { desktop: { schemes: [authScheme] } },
+    },
+  };
+  if (target) {
+    const helpers = await prepareDesktopHelpers();
+    const apiUrl = (deps.env ?? process.env).VITE_API_URL ?? stack.apiOrigin;
+    // Stay in the launcher's process tree. Only Apple needs a signed .app
+    // and a staged document to preserve its custom protocol origin.
+    await deps.run({
+      command: 'cargo',
+      env: {
+        ...helpers.env,
+        CRYSTAL_MCP_DEV_BINARY_NAME: profile.appName,
+        VITE_MCP_WEB_ORIGIN:
+          (deps.env ?? process.env).VITE_MCP_WEB_ORIGIN ?? stack.webOrigin,
+        VITE_API_URL: apiUrl,
+        CRYSTAL_LOCAL_LIBRARY_API_URL: apiUrl,
+      },
+      args: [
+        'tauri',
+        'dev',
+        '--no-watch',
+        ...devFeatures,
+        '--config',
+        JSON.stringify({
+          ...devConfig,
+          build: { devUrl: stack.nativeOrigin },
+          bundle: { resources: helpers.resources },
+        }),
+      ],
+      cwd: tauriRoot,
+    });
+    return;
+  }
   const stagingDirectory = join(
     resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-dev-app-bundles'),
     `s${profile.slot}`,
@@ -570,7 +715,6 @@ export async function runNativeLifecycle(
   const appBundlePath = join('/Applications', `${profile.appName}.app`);
   // `pnpm native:dev` signs in to the fixed dev account (src/dev/devAccount.ts), which
   // touches no Keychain, so it needs no Apple signing identity.
-  const devAccount = (deps.env ?? process.env).VITE_DEV_ACCOUNT === 'true';
   const signing = devAccount
     ? KEYCHAIN_FREE_DEV_SIGNING
     : credentialSigning(profile.identifier);
@@ -594,7 +738,6 @@ export async function runNativeLifecycle(
   );
   // Local AI is built from the private server source. Without that checkout the fixed dev
   // account still runs, without the on-device agent and MCP: the bundle gets an empty folder.
-  const privateServer = join(repoRoot, '.private/crystal-server/apps/server');
   if (devAccount && !exists(join(privateServer, 'package.json'))) {
     console.warn(
       '[native:dev] No crystal-server checkout: building without Local AI (no on-device agent or MCP).',
@@ -617,19 +760,15 @@ export async function runNativeLifecycle(
       'build',
       '--debug',
       '--no-sign',
-      ...(devAccount ? ['--features', 'dev-account'] : []),
+      ...devFeatures,
       '--config',
       JSON.stringify({
-        identifier: profile.identifier,
+        ...devConfig,
         // The executable carries the app name too, so a process list tells slots apart.
         mainBinaryName: profile.appName,
         build: { devUrl: null, frontendDist: frontendDirectory },
-        ...(windows === undefined ? {} : { app: { windows } }),
         bundle: {
           macOS: { infoPlist: infoPlistPath },
-        },
-        plugins: {
-          'deep-link': { desktop: { schemes: [authScheme] } },
         },
       }),
     ],
@@ -712,7 +851,8 @@ export async function runNativeLifecycle(
 
 export function runNativeProcess(step: NativeProcessStep): Promise<void> {
   return new Promise((resolveStep, rejectStep) => {
-    const child = spawn(step.command, step.args, {
+    const { executable, args } = buildInvocation(step.command, step.args);
+    const child = spawn(executable, args, {
       cwd: step.cwd,
       env: { ...process.env, ...step.env },
       stdio: 'inherit',

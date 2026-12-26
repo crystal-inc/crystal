@@ -98,6 +98,8 @@ for (const [signal, behavior] of [
         'native-dev.ts',
         'dev-stack.ts',
         'dev-processes.ts',
+        'windows-dev-process.ts',
+        'pnpm-invocation.ts',
         'bench-workspaces.ts',
         'apps/native/scripts/dev/quit-worktree-app.swift',
       ]) {

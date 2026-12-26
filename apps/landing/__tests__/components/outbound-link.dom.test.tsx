@@ -7,6 +7,7 @@ import { OutboundLink } from '../../src/components/outbound-link';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
 });
 
 function stubFetch() {
@@ -36,6 +37,34 @@ it.each([
       locale: 'en',
     }),
   ]);
+});
+
+it('names the page a menu link was followed from', async () => {
+  const events = stubFetch();
+  window.history.replaceState(null, '', '/ja/pricing?email=private#receipt');
+  render(
+    <NavAnchor href='https://github.com/crystal-inc/crystal' label='GitHub' />,
+  );
+  await userEvent.click(screen.getByRole('link'));
+  expect(events()).toEqual([
+    expect.objectContaining({ placement: 'navigation', path: '/ja/pricing' }),
+  ]);
+});
+
+it('keeps the path of an invitation to itself', async () => {
+  const events = stubFetch();
+  window.history.replaceState(null, '', '/ja/invite#secret');
+  render(
+    <OutboundLink
+      href='https://github.com/crystal-inc/crystal'
+      placement='footer'
+    >
+      Go
+    </OutboundLink>,
+  );
+  await userEvent.click(screen.getByRole('link'));
+  expect(events()).toHaveLength(1);
+  expect(events()[0]).not.toHaveProperty('path');
 });
 
 it('does not count another site', async () => {

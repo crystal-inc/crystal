@@ -19,12 +19,15 @@ export function isCountedPath(path: string): boolean {
   );
 }
 
+/** The path when it may be counted; anything else is dropped. */
+export function countedPath(path: unknown): string | undefined {
+  return typeof path === 'string' && isCountedPath(path) ? path : undefined;
+}
+
 export function parsePageViewEvent(
   body: Record<string, unknown>,
 ): PageViewEvent | undefined {
-  const { path } = body;
+  const path = countedPath(body.path);
   const visit = parseVisitDetails(body);
-  if (!visit) return;
-  if (typeof path !== 'string' || !isCountedPath(path)) return;
-  return { ...visit, path };
+  return visit && path ? { ...visit, path } : undefined;
 }

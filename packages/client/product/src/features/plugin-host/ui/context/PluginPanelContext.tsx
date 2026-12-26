@@ -7,11 +7,11 @@ import {
   type ReactNode,
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import {
-  QuickJsWorkerVm,
-  type PluginInstallConfirmation,
-  type PluginVm,
+import type {
+  PluginInstallConfirmation,
+  PluginVm,
 } from '@crystal/plugin-runtime';
+import { createPluginVm } from '../../core/createPluginVm';
 import { openPlugin } from '../../core/openPlugin';
 import { createPluginBackend } from '../../core/pluginBackend';
 import { createPluginRpcDispatcher } from '../../core/rpcDispatcher';
@@ -89,7 +89,7 @@ export function PluginPanelProvider({
   const doc = useWorkspaceDoc();
   const surface = useWorkspaceSurface();
   const vmRef = useRef<PluginVm | null>(null);
-  vmRef.current ??= providedVm ?? new QuickJsWorkerVm();
+  vmRef.current ??= providedVm ?? createPluginVm();
   const vm = vmRef.current;
   const runtimeHandleRef = useRef<{ close: () => Promise<void> } | null>(null);
   const pendingLaunchRef = useRef<Promise<void> | null>(null);

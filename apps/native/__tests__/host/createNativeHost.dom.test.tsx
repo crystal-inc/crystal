@@ -387,7 +387,7 @@ describe('createNativeHost', () => {
     vi.mocked(readFile).mockResolvedValue(new Uint8Array([1, 2, 3]));
     const files = createNativeHost({
       enableFileClipboard: true,
-      enableMixedFilePicker: true,
+      attachmentPicker: 'combined',
     }).files;
     const pasted = await files.readClipboardFiles?.();
     expect(invoke).toHaveBeenCalledWith('read_clipboard_file_entries');
@@ -406,97 +406,105 @@ describe('createNativeHost', () => {
     expect(createNativeHost().files.readClipboardFiles).toBeUndefined();
   });
 
-  it('keeps Retina drop coordinates and preserves a dropped folder as a directory reference', async () => {
-    vi.mocked(invoke).mockResolvedValue([
-      { path: '/Users/example/mockup.png', kind: 'file' },
-      { path: '/Users/example/Project', kind: 'directory' },
-    ]);
-    const devicePixelRatio = Object.getOwnPropertyDescriptor(
-      window,
-      'devicePixelRatio',
-    );
-    Object.defineProperty(window, 'devicePixelRatio', {
-      configurable: true,
-      value: 2,
-    });
-    const listener = vi.fn();
-
-    try {
-      const unsubscribe =
-        await createNativeHost().files.subscribeLocalFileDrag?.(listener);
-
-      nativeDragDrop.emit({
-        type: 'enter',
-        paths: ['/Users/example/mockup.png'],
-        position: { x: 820, y: 120 },
-      });
-      nativeDragDrop.emit({
-        type: 'drop',
-        paths: [
-          '/Users/example/mockup.png',
-          '/Users/example/Project',
-          '/Users/example/missing',
-        ],
-        position: { x: 840, y: 140 },
-      });
-      await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
-      expect(listener).toHaveBeenNthCalledWith(1, {
-        type: 'enter',
-        position: { x: 820, y: 120 },
-      });
-      expect(listener).toHaveBeenNthCalledWith(2, {
-        type: 'drop',
-        position: { x: 840, y: 140 },
-        pickFiles: expect.any(Function),
-      });
-      expect(invoke).not.toHaveBeenCalledWith(
-        'describe_dropped_file_entries',
-        expect.anything(),
-      );
-      const drop = listener.mock.calls[1]![0];
-      await expect(drop.pickFiles()).resolves.toEqual([
-        {
-          name: 'mockup.png',
-          localReference: {
-            path: '/Users/example/mockup.png',
-            name: 'mockup.png',
-            previewUrl: 'asset:///Users/example/mockup.png',
-          },
-          toFile: expect.any(Function),
-        },
-        {
-          kind: 'directory',
-          name: 'Project',
-          mediaType: 'inode/directory',
-          localReference: {
-            path: '/Users/example/Project',
-            name: 'Project',
-          },
-          toFile: expect.any(Function),
-        },
+  it.each([
+    { platform: 'macos', scale: 1 },
+    { platform: 'linux', scale: 1 },
+    { platform: 'windows', scale: 2 },
+  ])(
+    'uses CSS coordinates and preserves dropped folders on $platform',
+    async ({ platform, scale }) => {
+      vi.mocked(invoke).mockResolvedValue([
+        { path: '/Users/example/mockup.png', kind: 'file' },
+        { path: '/Users/example/Project', kind: 'directory' },
       ]);
-      expect(invoke).toHaveBeenCalledWith('describe_dropped_file_entries', {
-        paths: [
-          '/Users/example/mockup.png',
-          '/Users/example/Project',
-          '/Users/example/missing',
-        ],
+      const devicePixelRatio = Object.getOwnPropertyDescriptor(
+        window,
+        'devicePixelRatio',
+      );
+      Object.defineProperty(window, 'devicePixelRatio', {
+        configurable: true,
+        value: 2,
       });
+      const listener = vi.fn();
 
-      expect(readFile).not.toHaveBeenCalled();
-      nativeDragDrop.emit({ type: 'leave' });
-      expect(listener).toHaveBeenNthCalledWith(3, { type: 'leave' });
+      try {
+        const unsubscribe = await createNativeHost({
+          platform,
+        }).files.subscribeLocalFileDrag?.(listener);
 
-      unsubscribe?.();
-      expect(nativeDragDrop.unlisten).toHaveBeenCalledOnce();
-    } finally {
-      if (devicePixelRatio) {
-        Object.defineProperty(window, 'devicePixelRatio', devicePixelRatio);
-      } else {
-        Reflect.deleteProperty(window, 'devicePixelRatio');
+        nativeDragDrop.emit({
+          type: 'enter',
+          paths: ['/Users/example/mockup.png'],
+          position: { x: 820, y: 120 },
+        });
+        nativeDragDrop.emit({
+          type: 'drop',
+          paths: [
+            '/Users/example/mockup.png',
+            '/Users/example/Project',
+            '/Users/example/missing',
+          ],
+          position: { x: 840, y: 140 },
+        });
+        await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
+        expect(listener).toHaveBeenNthCalledWith(1, {
+          type: 'enter',
+          position: { x: 820 / scale, y: 120 / scale },
+        });
+        expect(listener).toHaveBeenNthCalledWith(2, {
+          type: 'drop',
+          position: { x: 840 / scale, y: 140 / scale },
+          pickFiles: expect.any(Function),
+        });
+        expect(invoke).not.toHaveBeenCalledWith(
+          'describe_dropped_file_entries',
+          expect.anything(),
+        );
+        const drop = listener.mock.calls[1]![0];
+        await expect(drop.pickFiles()).resolves.toEqual([
+          {
+            name: 'mockup.png',
+            localReference: {
+              path: '/Users/example/mockup.png',
+              name: 'mockup.png',
+              previewUrl: 'asset:///Users/example/mockup.png',
+            },
+            toFile: expect.any(Function),
+          },
+          {
+            kind: 'directory',
+            name: 'Project',
+            mediaType: 'inode/directory',
+            localReference: {
+              path: '/Users/example/Project',
+              name: 'Project',
+            },
+            toFile: expect.any(Function),
+          },
+        ]);
+        expect(invoke).toHaveBeenCalledWith('describe_dropped_file_entries', {
+          paths: [
+            '/Users/example/mockup.png',
+            '/Users/example/Project',
+            '/Users/example/missing',
+          ],
+        });
+
+        expect(readFile).not.toHaveBeenCalled();
+        nativeDragDrop.emit({ type: 'leave' });
+        expect(listener).toHaveBeenNthCalledWith(3, { type: 'leave' });
+
+        unsubscribe?.();
+        expect(nativeDragDrop.unlisten).toHaveBeenCalledOnce();
+      } finally {
+        if (devicePixelRatio) {
+          Object.defineProperty(window, 'devicePixelRatio', devicePixelRatio);
+        } else {
+          Reflect.deleteProperty(window, 'devicePixelRatio');
+        }
       }
-    }
-  });
+    },
+  );
 
   it('uses the dev cookie carrier and preserves auth queries in webview history', () => {
     const host = createNativeHost({ documentLocation: { protocol: 'http:' } });
@@ -516,6 +524,56 @@ describe('createNativeHost', () => {
     expect(host.navigation.currentQuery()).toBe('?token=from-mail');
     expect(listener).toHaveBeenCalledOnce();
     unsubscribe();
+  });
+
+  it.each([
+    { platform: 'macos', embeds: true },
+    { platform: 'windows', embeds: false },
+    { platform: 'linux', embeds: false },
+  ])(
+    'embeds pages inside the app on $platform: $embeds, and opens the system browser everywhere',
+    async ({ platform, embeds }) => {
+      const { browser } = createNativeHost({ platform, enableBrowser: true });
+
+      expect(browser?.createSession !== undefined).toBe(embeds);
+      expect(browser?.capturePage !== undefined).toBe(embeds);
+      expect(browser?.checkServerCaptureOrigin !== undefined).toBe(!embeds);
+      await browser!.openExternal('https://example.com/');
+      expect(openUrl).toHaveBeenCalledWith('https://example.com/');
+    },
+  );
+
+  it('uses the restricted native auth transport only for the bundled Windows origin', async () => {
+    const carrierFor = (origin: string) =>
+      createNativeHost({
+        platform: 'windows',
+        documentLocation: new URL(origin),
+      }).sessionCarrier;
+    for (const origin of [
+      'http://localhost:5172',
+      'https://tauri.localhost.example',
+      'http://tauri.localhost:8787',
+    ]) {
+      expect(carrierFor(origin).kind).toBe('cookie');
+    }
+    const carrier = carrierFor('http://tauri.localhost');
+    if (carrier.kind !== 'bearer' || !carrier.fetchAuth)
+      throw new Error('expected native transport');
+    expect(carrier.fetchProduct).toBeTypeOf('function');
+    expect(carrier.openRealtimeSocket).toBeTypeOf('function');
+    vi.mocked(invoke).mockResolvedValueOnce({ status: 204, body: '' });
+    const url = 'https://crystal.test/auth/native/sign-out';
+    const response = await carrier.fetchAuth(url, {
+      method: 'POST',
+      headers: { authorization: 'Bearer fixture' },
+    });
+    expect(response.status).toBe(204);
+    expect(invoke).toHaveBeenCalledWith('native_auth_request', {
+      url,
+      method: 'POST',
+      authorization: 'Bearer fixture',
+      body: null,
+    });
   });
 
   it('carries the packaged document as a bearer session kept in the Keychain plugin', async () => {

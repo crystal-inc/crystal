@@ -1,6 +1,6 @@
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use skia_safe::gpu::DirectContext;
 
@@ -39,6 +39,11 @@ use super::surface_reads::SurfaceReads;
 /// of a zoom on a loaded machine (p95 84–94 ms). Cached scene pixels can be
 /// presented throughout this window.
 const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 100.0;
+
+// A large effect can leave more than a desktop cache of reusable surfaces.
+// Keep them through brief pauses between gestures. One interruptible idle
+// wait lets submitted work finish without a CPU/GPU fence or polling.
+const SCRATCH_IDLE: Duration = Duration::from_secs(5);
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -770,6 +775,10 @@ trait FrameCycle {
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType;
 
+    fn submit_scene(&mut self) -> bool {
+        true
+    }
+
     fn acquire_presentation(&mut self) -> bool {
         true
     }
@@ -822,6 +831,10 @@ impl FrameCycle for RenderFrameCycle<'_> {
             self.state.set_animation_present_lead_ms(lead_ms);
         }
         self.state.render(budget_ms, clock)
+    }
+
+    fn submit_scene(&mut self) -> bool {
+        self.target.submit_scene(self.ctx)
     }
 
     fn acquire_presentation(&mut self) -> bool {
@@ -882,6 +895,10 @@ fn drive_frame_cycle(
         return PresentAttempt::MissingDrawable;
     }
     let frame_type = cycle.render(budget_ms, clock);
+    if !cycle.submit_scene() {
+        recorder.drawable_missed();
+        return PresentAttempt::MissingDrawable;
+    }
     recorder.render_returned(clock.now_ms());
     if !cycle.acquire_presentation() {
         recorder.drawable_missed();
@@ -976,11 +993,49 @@ fn present_one_frame(
     )
 }
 
+/// Input wins over idle work. A read-only message keeps the same deadline;
+/// a new full frame replaces it. Never hold a work guard while sleeping.
+fn receive_at_rest(
+    rx: &Receiver<Msg>,
+    control: &Arc<RenderHostControl>,
+    _target: &mut dyn FrameTarget,
+    state: &mut RenderState,
+    scratch_deadline: &mut Option<Instant>,
+) -> Option<Msg> {
+    #[cfg(desktop_zoom_preview)]
+    while state.idle_zoom_overview_pose().is_some() {
+        match rx.try_recv() {
+            Ok(message) => return Some(message),
+            Err(mpsc::TryRecvError::Disconnected) => return None,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        let Some(_work) = RenderWorkGuard::try_start(control) else {
+            break;
+        };
+        if !_target.prepare_idle_zoom_overview(state) {
+            break;
+        }
+    }
+    if let Some(deadline) = *scratch_deadline {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(message) => return Some(message),
+            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Timeout) => {
+                *scratch_deadline = None;
+                if let Some(_work) = RenderWorkGuard::try_start(control) {
+                    state.release_idle_scratch();
+                }
+            }
+        }
+    }
+    rx.recv().ok()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_thread(
-    mut state: RenderState,
-    mut ctx: DirectContext,
-    mut target: Box<dyn FrameTarget>,
+    state: RenderState,
+    ctx: DirectContext,
+    target: Box<dyn FrameTarget>,
     mut resize: ResizeFn,
     budget_ms: f64,
     render_drive: RenderDrivePolicy,
@@ -990,6 +1045,9 @@ pub(crate) fn run_thread(
     control: Arc<RenderHostControl>,
     #[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>,
 ) {
+    // Keep the device owner alive until all Skia resources have dropped,
+    // including on early return and unwind.
+    let (mut target, mut ctx, mut state) = (target, ctx, state);
     let clock = InstantClock::new();
     if render_drive == RenderDrivePolicy::Autonomous {
         // This loop renders on its own thread, back to back while tiles are owed,
@@ -1030,7 +1088,8 @@ pub(crate) fn run_thread(
         .then(|| Arc::new(WarmupGate::new()))
         .filter(|gate| target.start_pipeline_warmup(Arc::clone(gate)));
 
-    loop {
+    let mut scratch_deadline: Option<Instant> = None;
+    while target.terminal_error().is_none() {
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
             // A skipped drawable uses the same interruptible wait as failed acquisition.
             // The terminal pose may have no further animation of its own.
@@ -1130,29 +1189,24 @@ pub(crate) fn run_thread(
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
             },
-            #[cfg(all(target_os = "macos", feature = "metal"))]
             ReceiveStrategy::Block
                 if resource_active
                     && !fresh
                     && at_rest(dirty, &state)
                     && render_drive == RenderDrivePolicy::Autonomous
                     && !surface_reads.has_parked()
-                    && state.idle_zoom_overview_pose().is_some()
                     && !state.needs_animation_frame(demand_checked_ms) =>
             {
-                match rx.try_recv() {
-                    Ok(message) => Some(message),
-                    Err(mpsc::TryRecvError::Disconnected) => break,
-                    Err(mpsc::TryRecvError::Empty) => {
-                        if let Some(_work) = RenderWorkGuard::try_start(&control) {
-                            target.prepare_idle_zoom_overview(&mut state);
-                        }
-                        match rx.recv() {
-                            Ok(message) => Some(message),
-                            Err(_) => break,
-                        }
-                    }
-                }
+                let Some(message) = receive_at_rest(
+                    &rx,
+                    &control,
+                    &mut *target,
+                    &mut state,
+                    &mut scratch_deadline,
+                ) else {
+                    break;
+                };
+                Some(message)
             }
             ReceiveStrategy::Block => match rx.recv() {
                 Ok(message) => Some(message),
@@ -1357,6 +1411,11 @@ pub(crate) fn run_thread(
                         trace.as_mut(),
                     );
                     presentations.demand = None;
+                    if matches!(attempt, PresentAttempt::Presented(FrameType::Full)) {
+                        scratch_deadline = state
+                            .may_have_excess_scratch()
+                            .then(|| Instant::now() + SCRATCH_IDLE);
+                    }
                     if let (Some(gate), PresentAttempt::Presented(_)) = (&warmup, attempt) {
                         gate.mark_presented();
                     }
@@ -1385,8 +1444,8 @@ pub(crate) fn run_thread(
     drop(export_replies);
     drop(surface_reads);
     drop(state);
-    drop(target);
     drop(ctx);
+    drop(target);
 }
 
 /// Answer the read-backs that CANNOT be answered before the host has a
@@ -1642,6 +1701,7 @@ fn handle(
             height,
             dpr,
         } => state.set_viewport(x, y, scale, width, height, dpr),
+        Msg::Redraw => state.has_background(),
         Msg::ResizeSurface {
             width,
             height,

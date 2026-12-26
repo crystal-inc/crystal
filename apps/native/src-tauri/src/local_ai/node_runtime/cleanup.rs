@@ -70,7 +70,7 @@ pub fn installed_majors(data: &Path) -> Vec<u32> {
         };
         let installed = directories(&directory)
             .iter()
-            .any(|(_, tree)| tree.join("bin/node").is_file());
+            .any(|(_, tree)| tree.join(super::install::NODE).is_file());
         if installed && !majors.contains(&major) {
             majors.push(major);
         }

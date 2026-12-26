@@ -1,5 +1,6 @@
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
+use super::tile_layers::{source_of, TileLayers};
 use super::tile_space::{screen_world_rect, tile_device_rect};
 use super::{alloc_render_target, BleedScratches, RenderState};
 use crate::render::background::{paint_background, paint_pixel_grid_overlay};
@@ -23,8 +24,8 @@ use crate::tiles::grid::{world_to_tiles, Tile, TileGrid, TileRange, TILE_SIZE};
 use crate::tiles::pending::TileBatch;
 use crate::tiles::pool::TexturePool;
 use skia_safe::{
-    gpu, sampling_options::FilterMode, Color, Paint, PictureRecorder, Rect, SamplingOptions,
-    Surface,
+    canvas::SrcRectConstraint, gpu, sampling_options::FilterMode, Canvas, Color, Image, Paint,
+    PictureRecorder, Rect, SamplingOptions, Surface,
 };
 
 #[cfg(test)]
@@ -34,7 +35,7 @@ thread_local! {
 }
 
 const METATILE_UNITS_PER_SLICE: usize = 1_024;
-const METATILE_SAVE_LAYERS_PER_SLICE: u32 = 8;
+pub(super) const REGION_SAVE_LAYERS_PER_SLICE: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct MetatilePaintKey {
@@ -531,7 +532,7 @@ pub(super) fn paint_tile_batch_with_effects(
         fast_mode,
         Some(&plan),
         0..METATILE_UNITS_PER_SLICE,
-        METATILE_SAVE_LAYERS_PER_SLICE,
+        REGION_SAVE_LAYERS_PER_SLICE,
         false,
     );
     if next_unit < plan.unit_count() {
@@ -589,7 +590,7 @@ pub(super) fn continue_metatile_with_effects(
             fast_mode,
             Some(&job.plan),
             job.next_unit..job.next_unit.saturating_add(METATILE_UNITS_PER_SLICE),
-            METATILE_SAVE_LAYERS_PER_SLICE,
+            REGION_SAVE_LAYERS_PER_SLICE,
             false,
             ctx,
             executor,
@@ -622,7 +623,7 @@ pub(super) fn continue_metatile_with_effects(
         fast_mode,
         Some(&job.plan),
         job.next_unit..job.next_unit.saturating_add(METATILE_UNITS_PER_SLICE),
-        METATILE_SAVE_LAYERS_PER_SLICE,
+        REGION_SAVE_LAYERS_PER_SLICE,
         false,
     );
     if job.next_unit < job.plan.unit_count() {
@@ -955,13 +956,7 @@ pub(super) fn time_compose_passes(
                     Some(&reveal),
                 );
             } else {
-                blit_visible(
-                    state,
-                    instance_images,
-                    instance_hashes,
-                    fast_mode,
-                    canonical_tiles_ready,
-                );
+                blit_visible(state, instance_images, instance_hashes, fast_mode);
             }
         }
     } else if state.scene_presentation.is_pending()
@@ -992,13 +987,7 @@ pub(super) fn time_compose_passes(
         }
     } else {
         state.scene_presentation.clear();
-        blit_visible(
-            state,
-            instance_images,
-            instance_hashes,
-            fast_mode,
-            canonical_tiles_ready,
-        );
+        blit_visible(state, instance_images, instance_hashes, fast_mode);
     }
     crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
 
@@ -1427,11 +1416,10 @@ pub(super) fn current_tiles_cover_view(state: &RenderState) -> bool {
 /// When `bf == cf` (tile baked at the current scale) the stretch is 1:1 and the
 /// rect is identical to the legacy unscaled blit.
 ///
-/// LAYERING. Tiles are drawn coarsest-first: STALE tiles (baked at a factor ≠ the
-/// current factor) form the blurry background, then CURRENT-factor tiles are drawn
-/// on top, so as the new band's tiles re-bake they progressively sharpen the view
-/// over the stale backdrop. Within each group order is unspecified (the tiles
-/// don't overlap in their own group, so order is immaterial there).
+/// LAYERING (`tile_layers`). Sources are visited newest first: tiles of the
+/// current bake, then older live tiles, then the retained generations. Each draws
+/// only what no newer source holds, so re-baked tiles sharpen the view one region
+/// at a time and translucent paint is never composed over its older copy.
 ///
 /// ANTI-COW CONTRACT: each tile is composited via `Surface::draw_image_rect` on a
 /// SNAPSHOT taken + consumed WITHIN this call (never held across a frame). The
@@ -1446,7 +1434,6 @@ pub(super) fn blit_visible(
     instance_images: &ResolvedSnapshots,
     instance_hashes: &InstancePropsHashes,
     fast_mode: bool,
-    canonical_tiles_ready: bool,
 ) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
@@ -1478,7 +1465,7 @@ pub(super) fn blit_visible(
     let (gesture_tx, gesture_ty) = state.compositor_translation.unwrap_or((0.0, 0.0));
     let gesture_dx = gesture_tx * current_factor;
     let gesture_dy = gesture_ty * current_factor;
-    let translated = |mut rect: skia_safe::Rect| {
+    let translated = |mut rect: Rect| {
         rect.offset((gesture_dx, gesture_dy));
         rect
     };
@@ -1486,38 +1473,12 @@ pub(super) fn blit_visible(
     // Linear sampling so a stretched stale tile is smoothly interpolated rather
     // than blocky during the (brief) window before the crisp re-bake lands.
     let sampling = SamplingOptions::from(FilterMode::Linear);
-    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[cfg(desktop_zoom_preview)]
     super::zoom_preview::draw(state, &vp, sampling);
 
-    // Order: stale (factor ≠ current) tiles first as the blurry backdrop, then
-    // current-factor tiles on top so re-baked tiles sharpen the view progressively.
-    // `bake_factors` holds exactly the pool's live keys (kept in lockstep).
-    let mut saw_stale = false;
-    let mut staged: Vec<(Tile, f32)> = state
-        .bake_factors
-        .iter()
-        .map(|(&tile, &bf)| {
-            saw_stale |= bf != current_factor;
-            (tile, bf)
-        })
-        .collect();
-    if saw_stale && canonical_tiles_ready && current_tiles_cover_view(state) {
-        // A DPR change can leave old-factor live textures until the end of
-        // this frame. Drawing them under complete current tiles composites
-        // translucent content twice.
-        staged.retain(|&(_, factor)| factor == current_factor);
-    } else if saw_stale {
-        staged.sort_by(|a, b| {
-            let a_current = (a.1 - current_factor).abs() <= f32::EPSILON;
-            let b_current = (b.1 - current_factor).abs() <= f32::EPSILON;
-            a_current.cmp(&b_current)
-        });
-    }
-
-    // Split the borrow: the screen canvas + each tile surface are distinct
-    // Surfaces, both living in `state` (different fields → no alias). The
-    // background state is read here too (a Copy struct, distinct field).
-    let bake_scale = state.bake_scale;
+    // Newest first. Live tiles whose factor is not the current bake's have no
+    // recorded age; the closest one is the sharpest.
+    let bake_factor = state.bake_viewport().factor();
     let RenderState {
         screen,
         textures,
@@ -1527,151 +1488,109 @@ pub(super) fn blit_visible(
         ..
     } = &mut *state;
     let canvas = screen.canvas();
+    let on_screen = |tile: Tile, factor: f32| {
+        // A garbage factor never happens with a real dpr and scale.
+        let dest = (factor > 0.0).then(|| translated(tile_device_rect(tile, factor, &vp)))?;
+        (dest.right > 0.0 && dest.bottom > 0.0 && dest.left < screen_w && dest.top < screen_h)
+            .then_some(dest)
+    };
+    let mut layers = TileLayers::default();
 
-    // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generations'
-    // tile snapshots (taken at each settle bump), oldest first, UNDER the fresh
-    // tiles, stretched to the current viewport by the SAME projection. The fresh
-    // current-factor tiles over-paint them where baked; they only show through the
-    // gap the re-bake hasn't filled yet, so the periphery is never blank during a
-    // settle. It just sharpens. EMPTY at rest, so a static (golden) frame skips
-    // this entirely. The per-frame coverage-drain (frame.rs) drops each once
-    // something newer covers its region.
-    let generations = retained_prev.generations();
-    for (index, generation) in generations.iter().enumerate() {
-        let factor = generation.factor;
-        let newer = &generations[index + 1..];
-        for (tile, image) in &generation.tiles {
-            // Empty cells still mask older coverage through the keys below.
-            let Some(image) = image else { continue };
-            // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17: the one-frame "shadow
-            // got stronger" flash when a zoom stops). The newest retained entry is
-            // a snapshot OF the live tile taken at the settle bump; until that tile
-            // re-bakes at the new factor the live pool still holds the SAME pixels
-            // and the staged loop below draws them at the SAME projection:
-            // drawing the retained copy too composites every SEMI-TRANSPARENT
-            // pixel (shadow tails, blur halos, AA edges) twice. Skip while the
-            // identical live copy exists; once the live tile re-bakes (factor
-            // flips to current), the retained copy becomes the only old-content
-            // source for the uncovered periphery and draws again.
-            if textures.contains(*tile)
-                && bake_factors
-                    .get(tile)
-                    .is_some_and(|&bf| (bf - factor).abs() <= 1e-3)
-            {
-                continue;
-            }
-            let dest = translated(tile_device_rect(*tile, factor, &vp));
-            if dest.right <= 0.0
-                || dest.bottom <= 0.0
-                || dest.left >= screen_w
-                || dest.top >= screen_h
-            {
-                continue;
-            }
-            // SHARPENING-FRONTIER GUARD (same flash, second half): while the
-            // drain is in flight a retained tile is only PARTIALLY covered by
-            // something newer; fresh current-factor tiles or a newer retained
-            // generation. Its covered part would composite under that content
-            // (old shadow + new shadow = double darkening along the moving
-            // frontier). Clip the covered sub-rects OUT of the retained draw: each
-            // screen region then shows exactly ONE source (the newest that has it:
-            // the cc coverage-iterator rule, applied at draw time).
-            canvas.save();
-            let world = crate::tiles::grid::tile_baked_world_rect(*tile, factor);
-            let current_bake_factor = bake_scale * vp.dpr;
-            for t in crate::tiles::grid::world_to_tiles(&world, bake_scale, vp.dpr).tiles() {
-                let covered = textures.contains(t)
-                    && bake_factors
-                        .get(&t)
-                        .is_some_and(|&bf| (bf - current_bake_factor).abs() <= 1e-3);
-                if covered {
-                    let cover_dest = translated(tile_device_rect(t, current_bake_factor, &vp));
-                    canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
-                }
-            }
-            for later in newer {
-                for t in crate::tiles::grid::world_to_tiles(&world, later.factor, 1.0).tiles() {
-                    if later.tiles.contains_key(&t) {
-                        let cover_dest = translated(tile_device_rect(t, later.factor, &vp));
-                        canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
-                    }
-                }
-            }
-            canvas.draw_image_rect_with_sampling_options(
-                image,
-                None,
-                dest,
-                sampling,
-                &Paint::default(),
-            );
-            canvas.restore();
-        }
-    }
-
-    for (tile, bf) in staged {
-        if bf <= 0.0 {
-            continue; // guard against a garbage factor (never happens with real dpr/scale).
-        }
-        // A tile held for a reveal keeps its pre-reveal pixels until release.
-        let image = match reveal_hold.image(tile, bf) {
-            Some(Some(image)) => image.clone(),
-            Some(None) => continue,
-            None => {
-                let Some(surface) = textures.get_mut(tile) else {
-                    continue; // evicted between prune and now (shouldn't happen): skip.
-                };
-                surface.image_snapshot()
-            }
-        };
-        // The tile's baked WORLD rect projected to the CURRENT device rect.
-        let dest = translated(tile_device_rect(tile, bf, &vp));
-
-        // Cull tiles fully off-screen (cheap; the dest rect is in device px).
-        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h
-        {
-            continue;
-        }
-        blitted_count += 1;
-        if (bf - current_factor).abs() > 1e-3 {
-            stale_blitted_count += 1;
-        }
-
-        // ANTI-COW: a live snapshot is taken + drawn + dropped here, never held
-        // across a frame (the tile is repainted on a LATER frame, by which point
-        // this Image is long gone). Only a reveal's held snapshot outlives it. `draw_image_rect_with_sampling_options` stretches the tile
-        // image into the dest rect with linear sampling.
-        canvas.draw_image_rect_with_sampling_options(
-            &image,
-            None,
-            dest,
-            sampling,
-            &Paint::default(),
-        );
-    }
     // A held tile whose live texture went (evicted mid-reveal) still shows
     // what it showed before the reveal.
     for (tile, factor, image) in reveal_hold.tiles() {
         if bake_factors.contains_key(&tile) {
             continue;
         }
-        let dest = translated(tile_device_rect(tile, factor, &vp));
-        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h
-        {
-            continue;
+        if let Some(dest) = on_screen(tile, factor) {
+            draw_tile_parts(canvas, image, dest, &layers.take(dest), sampling);
         }
-        canvas.draw_image_rect_with_sampling_options(
-            image,
-            None,
-            dest,
-            sampling,
-            &Paint::default(),
-        );
+    }
+    layers.next_layer();
+
+    // `bake_factors` holds exactly the pool's live keys (kept in lockstep).
+    let mut live: Vec<(Tile, f32, Rect)> = bake_factors
+        .iter()
+        .filter(|(&tile, _)| textures.contains(tile))
+        .filter_map(|(&tile, &factor)| Some((tile, factor, on_screen(tile, factor)?)))
+        .collect();
+    let age = |factor: f32| (factor / bake_factor).ln().abs();
+    live.sort_by(|a, b| age(a.1).total_cmp(&age(b.1)).then(a.1.total_cmp(&b.1)));
+    for generation in live.chunk_by(|a, b| a.1 == b.1) {
+        for &(tile, factor, dest) in generation {
+            let parts = layers.take(dest);
+            // A tile held for a reveal keeps its pre-reveal pixels until release.
+            let image = match reveal_hold.image(tile, factor) {
+                Some(Some(image)) => image.clone(),
+                Some(None) => continue,
+                None if parts.is_empty() => continue,
+                None => {
+                    let Some(surface) = textures.get_mut(tile) else {
+                        continue; // known empty
+                    };
+                    // ANTI-COW: a live snapshot is taken + drawn + dropped here,
+                    // never held across a frame (the tile is repainted on a LATER
+                    // frame, by which point this Image is long gone). Only a
+                    // reveal's held snapshot outlives it.
+                    surface.image_snapshot()
+                }
+            };
+            draw_tile_parts(canvas, &image, dest, &parts, sampling);
+            blitted_count += 1;
+            if (factor - current_factor).abs() > 1e-3 {
+                stale_blitted_count += 1;
+            }
+        }
+        layers.next_layer();
+    }
+
+    // RETAIN UNDER-LAYER (coverage-aware retain): the PREVIOUS generations' tile
+    // snapshots, taken at each settle bump and stretched to the current viewport by
+    // the SAME projection. They only fill what the re-bake has not reached yet, so
+    // the periphery is never blank during a settle. EMPTY at rest, so a static
+    // (golden) frame skips this entirely. The per-frame coverage-drain (frame.rs)
+    // drops each once something newer covers its region.
+    for generation in retained_prev.generations().iter().rev() {
+        for (&tile, image) in &generation.tiles {
+            let Some(dest) = on_screen(tile, generation.factor) else {
+                continue;
+            };
+            let parts = layers.take(dest);
+            if let Some(image) = image {
+                draw_tile_parts(canvas, image, dest, &parts, sampling);
+            }
+        }
+        layers.next_layer();
     }
 
     crate::metrics::with_metrics(|m| {
         m.tiles_blitted = blitted_count;
         m.stale_tiles_blitted = stale_blitted_count;
     });
+}
+
+/// Draw `parts` of a tile whose whole image is stretched over `dest`.
+fn draw_tile_parts(
+    canvas: &Canvas,
+    image: &Image,
+    dest: Rect,
+    parts: &[Rect],
+    sampling: SamplingOptions,
+) {
+    let paint = Paint::default();
+    for &part in parts {
+        let source = (part != dest).then(|| source_of(part, dest, image.dimensions()));
+        canvas.draw_image_rect_with_sampling_options(
+            image,
+            // Neighbouring parts sample across their cut, as the whole tile does.
+            source
+                .as_ref()
+                .map(|source| (source, SrcRectConstraint::Fast)),
+            part,
+            sampling,
+            &paint,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2184,7 +2103,7 @@ fn paint_filtered_batch(
         fast_mode,
         Some(&plan),
         0..METATILE_UNITS_PER_SLICE,
-        METATILE_SAVE_LAYERS_PER_SLICE,
+        REGION_SAVE_LAYERS_PER_SLICE,
         false,
         ctx,
         executor,

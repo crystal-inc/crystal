@@ -1,8 +1,38 @@
-use super::{types::validate_id, LibraryIdentity, LibraryStore, LocalLibraryError};
+use super::{types::validate_id, JournalSize, LibraryIdentity, LibraryStore, LocalLibraryError};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
 impl LibraryStore {
+    /// SQLite reads length(BLOB) from the record header, so no payload is loaded.
+    pub fn journal_size(
+        &self,
+        identity: &LibraryIdentity,
+        stream: &str,
+    ) -> Result<JournalSize, LocalLibraryError> {
+        self.require_binding(identity)?;
+        validate_id(stream)?;
+        let checkpoint_bytes = self
+            .connection
+            .query_row(
+                "SELECT COALESCE(length(checkpoint),0) FROM streams WHERE stream_id=?1",
+                [stream],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(LocalLibraryError::MissingStream)?;
+        Ok(self.connection.query_row(
+            "SELECT COUNT(*),COALESCE(SUM(length(update_bytes)),0),COALESCE(MAX(length(update_bytes)),0) FROM journal_updates WHERE stream_id=?1",
+            [stream],
+            |row| {
+                Ok(JournalSize {
+                    checkpoint_bytes,
+                    update_count: row.get(0)?,
+                    update_bytes: row.get(1)?,
+                    largest_update_bytes: row.get(2)?,
+                })
+            },
+        )?)
+    }
     pub fn checkpoint(
         &mut self,
         identity: &LibraryIdentity,

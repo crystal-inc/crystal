@@ -1,5 +1,6 @@
 import { DetailedError, Upload, type HttpStack } from 'tus-js-client';
 import type { RequestAuthorization } from '@/features/auth/authSession';
+import { hostUploadStack } from './hostUploadStack';
 
 export class StagedUploadError extends Error {
   readonly status: number | null;
@@ -11,7 +12,7 @@ export class StagedUploadError extends Error {
   }
 }
 
-/** The same browser transport runs in web and in the native app's WebView. */
+/** Web and native hosts share one resumable upload and retry policy. */
 export function uploadStagedBytes(input: {
   url: string;
   bytes: Uint8Array;
@@ -23,6 +24,7 @@ export function uploadStagedBytes(input: {
   httpStack?: HttpStack;
 }): Promise<void> {
   input.signal?.throwIfAborted();
+  const httpStack = input.httpStack ?? hostUploadStack(input.url);
   const bytes = input.bytes;
   const source =
     bytes.buffer instanceof ArrayBuffer &&
@@ -49,7 +51,7 @@ export function uploadStagedBytes(input: {
       chunkSize: input.maxBodyBytes,
       uploadDataDuringCreation:
         input.creationWithUpload && bytes.byteLength <= input.maxBodyBytes,
-      ...(input.httpStack ? { httpStack: input.httpStack } : {}),
+      ...(httpStack ? { httpStack } : {}),
       storeFingerprintForResuming: false,
       retryDelays: [0, 500, 1_500, 3_000, 5_000],
       onAfterResponse(_request, response) {

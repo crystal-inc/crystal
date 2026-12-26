@@ -8,6 +8,7 @@ import {
   componentLayerId,
   InstanceTreeMemo,
   LocalScene,
+  type ResolveInstanceTreeResult,
   type SceneGraph,
 } from '@repo/engine/scene';
 import {
@@ -129,7 +130,7 @@ function serializerFor(graph: SceneGraph) {
   return new DeltaSerializerV2(graph, new LocalScene(graph), {
     pageId: 'page',
     components: createTestComponentIndex(graph),
-    memo: new InstanceTreeMemo(),
+    memo: new InstanceTreeMemo<ResolveInstanceTreeResult>().pass(),
   });
 }
 

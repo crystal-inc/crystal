@@ -1,3 +1,4 @@
+import { AtomicError } from '@repo/workspace';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const observed = vi.hoisted(() => [] as unknown[]);
@@ -22,12 +23,30 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
+it('shows a safe write failure without exposing the underlying diagnostic', async () => {
+  const cause = Object.assign(new Error('private file path'), {
+    userMessage: 'Local write limit exceeded.',
+  });
+  const job = runImportJob('limit', () =>
+    Promise.reject(new AtomicError('Import', cause, true)),
+  );
+  await settle();
+  expect(importJob('limit')).toMatchObject({
+    status: 'failed',
+    message: cause.userMessage,
+  });
+  job.cancel();
+});
+
 it('counts a job that ends after a failure as failed, once', async () => {
   const job = runImportJob('failed-then-ended', () =>
     Promise.reject(new Error('boom')),
   );
   await settle();
-  expect(importJob('failed-then-ended')?.status).toBe('failed');
+  expect(importJob('failed-then-ended')).toMatchObject({
+    status: 'failed',
+    message: 'Import failed',
+  });
   job.cancel();
   job.cancel();
   expect(observed).toEqual([outcome('failed')]);

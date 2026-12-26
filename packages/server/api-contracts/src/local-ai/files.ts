@@ -2,7 +2,13 @@ import { z } from 'zod';
 
 export const LocalFilePathSchema = z
   .string()
-  .startsWith('/')
+  // The host checks file grants and binary provenance. Only absolute local
+  // paths cross this boundary, never UNC hosts, device names or drive-relative paths.
+  .refine(
+    (value) =>
+      (value.startsWith('/') && !value.startsWith('//')) ||
+      /^[a-zA-Z]:[\\/][^:]*$/.test(value),
+  )
   .max(4096)
   .refine((value) => !value.includes('\0'));
 export const AgentLocalFileSchema = z

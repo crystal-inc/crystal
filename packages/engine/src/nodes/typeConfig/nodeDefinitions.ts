@@ -29,6 +29,7 @@ import {
   TEXT_DEFAULTS,
 } from './defaultComponents';
 import type {
+  CleanupConfig,
   CreationSize,
   DirectCreationInteraction,
   NodeTypeDefinitionMap,
@@ -53,6 +54,15 @@ function viewportBoxCreation({
     drag: { geometry: 'bounds', captureContainedSiblings },
   } as const;
 }
+
+// A stroked segment still paints when its endpoints share one axis.
+const segmentCleanup: CleanupConfig = {
+  shouldRemove: ({
+    components: {
+      transform: { width, height },
+    },
+  }) => width < 0 || height < 0 || (width === 0 && height === 0),
+};
 
 function linearSegmentCreation() {
   return {
@@ -201,6 +211,7 @@ export const NODE_TYPE_DEFINITIONS = {
     LINE_DEFAULTS,
     linearSegmentCreation(),
     {
+      cleanup: segmentCleanup,
       geometry: {
         primitive: 'polyline',
         transformWritePrecision: 'exact',
@@ -211,6 +222,7 @@ export const NODE_TYPE_DEFINITIONS = {
     ARROW_DEFAULTS,
     linearSegmentCreation(),
     {
+      cleanup: segmentCleanup,
       geometry: {
         primitive: 'polyline',
         transformWritePrecision: 'exact',

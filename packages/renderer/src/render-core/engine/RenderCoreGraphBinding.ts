@@ -480,8 +480,9 @@ export class RenderCoreGraphBinding {
         ? {
             pageId: context.state.getActivePageId(),
             components: context.state.getComponentIndex(),
+            // Each wire batch copies its resolution once: one pass per batch.
             get memo() {
-              return context.instanceTrees;
+              return context.instanceTrees?.pass();
             },
           }
         : undefined,

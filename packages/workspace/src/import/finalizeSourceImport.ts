@@ -174,13 +174,15 @@ export async function finalizeSourceImport(
   const runner = new WorkspaceActionRunner(doc, { ownerId: 'source-import' });
   const outcome = await runner.run(options.label, async (mutation) => {
     // 2. Stage assets content-addressed; dedup: skip a hash already registered.
-    doc.stageBinaryResourcesForAtomic({
-      fonts,
-      images: [...ir.assets]
-        .filter(([id]) => !doc.hasImage(id))
-        .map(([id, bytes]) => ({ id, bytes })),
-    });
-    await options.slices?.yield();
+    await doc.stageImportResources(
+      {
+        fonts,
+        images: [...ir.assets]
+          .filter(([id]) => !doc.hasImage(id))
+          .map(([id, bytes]) => ({ id, bytes })),
+      },
+      options.slices,
+    );
 
     // 3. Insert each page's nodes (parents-first is a validated invariant → no
     //    re-sort) and name the page after its IR meta.

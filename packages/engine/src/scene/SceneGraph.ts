@@ -370,14 +370,16 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       const current =
         key === undefined ? undefined : graph.yNodes.get(nodeId)?._map.get(key);
       const visited = new Set<string>();
-      let coordinate =
+      let restored =
         current && !current.deleted
-          ? restoredWriteOf(graph.ydoc, writeCoordinate(current.id))
+          ? restoredWriteOf(graph.ydoc, current.id)
           : undefined;
-      while (coordinate !== undefined && !visited.has(coordinate)) {
+      while (restored !== undefined) {
+        const coordinate = writeCoordinate(restored);
         if (coordinate === token) return true;
+        if (visited.has(coordinate)) break;
         visited.add(coordinate);
-        coordinate = restoredWriteOf(graph.ydoc, coordinate);
+        restored = restoredWriteOf(graph.ydoc, restored);
       }
     }
     const match = /^(\d{1,16}):(\d{1,16})$/.exec(token);
@@ -729,7 +731,10 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   /** Depth-first descendants under `id` (excluding the node itself). */
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
-    visitSceneHierarchy(this.getChildIds(id), (childId) => {
+    const childIds = this.getChildIds(id);
+    // Most nodes are leaves, and a bulk edit asks about every one it moved.
+    if (childIds.length === 0) return out;
+    visitSceneHierarchy(childIds, (childId) => {
       const child = this.getNode(childId);
       if (!child) return;
       out.push(child);

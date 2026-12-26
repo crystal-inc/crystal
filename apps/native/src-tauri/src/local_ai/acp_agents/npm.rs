@@ -4,6 +4,7 @@ use super::plan::{PackageName, Version};
 use crate::local_ai::downloads::disk::io_error;
 use crate::local_ai::downloads::transfer::Stop;
 use crate::local_ai::node_runtime::NodeRuntime;
+use crate::node_helper as launch;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -184,12 +185,16 @@ pub async fn install_registered(
     groups: &Groups,
 ) -> Result<(), String> {
     let bin = NodeRuntime::bin_directory(request.node);
-    let npm_cli = bin.join("../lib/node_modules/npm/bin/npm-cli.js");
+    let npm_cli = if cfg!(windows) {
+        bin.join("node_modules/npm/bin/npm-cli.js")
+    } else {
+        bin.join("../lib/node_modules/npm/bin/npm-cli.js")
+    };
     if !request.prefix.is_absolute() {
         return Err("LOCAL_AI_AGENT_NPM_FAILED: prefix must be an absolute path".to_string());
     }
     std::fs::create_dir_all(request.prefix).map_err(io_error)?;
-    let mut command = Command::new(request.node);
+    let mut command = Command::from(launch::command(request.node, request.home));
     command
         .arg(npm_cli)
         .args(["install", "--prefix"])
@@ -212,16 +217,15 @@ pub async fn install_registered(
                 .map(|dependency| format!("{}@{}", dependency.name, dependency.version)),
         )
         .current_dir(request.prefix)
-        .env_clear()
-        .env("HOME", request.home)
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-        .env("LANG", "en_US.UTF-8")
+        .env("PATH", launch::search_path(&[&bin], None)?)
         .env("npm_config_cache", request.cache)
-        .env("npm_config_userconfig", "/dev/null")
+        .env(
+            "npm_config_userconfig",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
         .kill_on_drop(true);
     let mut child = command
         .spawn()

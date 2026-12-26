@@ -18,6 +18,10 @@ import {
 } from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { SystemLayer } from '../systems/SystemLayer';
+import {
+  publishPendingMove,
+  type PendingMovePreviewPort,
+} from '../interactions/PendingMovePreview';
 import { InteractionLayer } from '../interactions/InteractionLayer';
 import type { ContainerLabelHitProvider } from '../interactions/helpers/chromeHitTest';
 import type {
@@ -36,6 +40,7 @@ import type { RenderCoreHost } from './RenderCoreHost';
 import {
   IN_PROCESS_FRAME_METRICS,
   ZERO_TS_ENGINE_COUNTERS,
+  type EngineWorkTotals,
   type TsEngineCounters,
   type TsEngineTiming,
   type FrameMetricsSink,
@@ -88,6 +93,7 @@ export type {
   StageTiming,
   TsEngineTiming,
   TsEngineCounters,
+  EngineWorkTotals,
   FrameMetricsCapabilities,
   FrameMetricsSample,
   FrameMetricsSink,
@@ -393,6 +399,7 @@ export class RenderCoreCanvasEngine {
   /** Exact identity retained while one in-process pixel frame is timesliced. */
   private pixelFrameIdentity: InputVisualIdentity | null = null;
   private pixelFrameInProgress = false;
+  private readonly geometryWork = { geometryPatches: 0, geometryPasses: 0 };
   /** A full frame cannot donate the same still-pending identity to a later frame. */
   private lastCompletedPixelInputSeq: number | null = null;
   /**
@@ -925,6 +932,18 @@ export class RenderCoreCanvasEngine {
     return this.latencyProbe.claimLatestPendingIdentity();
   }
 
+  /**
+   * What the systems have done since this engine started, whether or not a
+   * metrics sink is listening. A caller reads the difference around the work
+   * it measures.
+   */
+  readWorkTotals(): EngineWorkTotals {
+    return {
+      ...this.geometryWork,
+      instanceTreeWalks: this.context?.instanceTrees?.misses ?? 0,
+    };
+  }
+
   /** The registered geometry system, when the composition root registered one. */
   private geometrySystem(): SceneGeometrySystem | null {
     const plugin = this.plugins.get(SCENE_GEOMETRY_SYSTEM_NAME);
@@ -953,6 +972,8 @@ export class RenderCoreCanvasEngine {
       };
     }
     const stats = geometry.takeFrameStats();
+    this.geometryWork.geometryPatches += stats.patches;
+    this.geometryWork.geometryPasses += stats.passes;
     return {
       counters: {
         geometryPatches: stats.patches,
@@ -1655,6 +1676,33 @@ export class RenderCoreCanvasEngine {
         autoLayoutCanvasPreviewStore(this.context).clearPreview();
     },
   };
+
+  public readonly pendingMovePreview: PendingMovePreviewPort = {
+    show: async (move) => {
+      // A hidden page is never painted, so there is no frame to wait for.
+      if (!this.context || document.visibilityState !== 'visible') return null;
+      const release = publishPendingMove(this.context, move);
+      if (!release) return null;
+      try {
+        await this.showFrameNow();
+        return release;
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
+  };
+
+  /** Draw the current state, and resolve once it shows without this thread. */
+  private async showFrameNow(): Promise<void> {
+    this.frameDriver.renderImmediately();
+    if (this.core?.awaitSubmittedFrame) await this.core.awaitSubmittedFrame();
+    // Painted here: the browser composites it at the end of its next frame.
+    else
+      await new Promise<void>((shown) =>
+        requestAnimationFrame(() => setTimeout(shown)),
+      );
+  }
 
   destroy(): void {
     this.autoLayoutPreview.clearPreview();

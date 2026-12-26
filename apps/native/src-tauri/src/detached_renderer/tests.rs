@@ -1623,7 +1623,7 @@ fn bulk_preflight_accepts_exact_record_cap_and_rejects_incremental_and_plus_one(
 #[cfg(target_os = "macos")]
 mod metal {
     use super::*;
-    use crate::platform::apple::host::spawn_offscreen_render_host;
+    use crate::platform::host::spawn_offscreen_render_host;
     use render_core::native_api::RenderHost;
 
     fn metal_available() -> bool {

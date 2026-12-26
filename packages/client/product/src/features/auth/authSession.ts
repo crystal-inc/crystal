@@ -16,6 +16,7 @@ import {
 } from './refreshRecovery';
 import type { SessionCarrier } from '@/platform';
 import {
+  authFetchFor,
   COOKIE_SESSION_CARRIER,
   hostSessionCarrier,
   type ResolveSessionCarrier,
@@ -335,8 +336,8 @@ export function createBrowserAuthSession(
     sessionCarrier?: ResolveSessionCarrier | undefined;
   }>,
 ): BrowserAuthSession {
-  const fetchRequest = input.fetch ?? globalThis.fetch;
   const carrier = input.sessionCarrier ?? (() => COOKIE_SESSION_CARRIER);
+  const fetchRequest = input.fetch ?? authFetchFor(carrier);
   const cookieRecovery = createCookieRefreshRecovery(input.baseUrl);
   const listeners = new Set<() => void>();
   const authRequests = createAuthRequests(fetchRequest);

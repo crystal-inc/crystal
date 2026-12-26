@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -44,7 +44,13 @@ function relayFull(error: unknown) {
 }
 
 async function openApplication(path: string): Promise<void> {
-  if (path.endsWith('.app')) {
+  if (
+    !isAbsolute(path) ||
+    (process.platform === 'win32' && !/\.exe$/i.test(path))
+  )
+    throw new Error('MCP_APPLICATION_OPEN_FAILED');
+  const bundle = process.platform === 'darwin' && path.endsWith('.app');
+  if (bundle) {
     const status = await new Promise<string>((resolve, reject) => {
       execFile(
         '/usr/bin/osascript',
@@ -76,11 +82,11 @@ function run(paths) {
     if (status !== 'closed') throw new Error('MCP_APPLICATION_OPEN_FAILED');
   }
   return new Promise((resolve, reject) => {
-    const child = path.endsWith('.app')
+    const child = bundle
       ? spawn('/usr/bin/open', ['-a', path], { stdio: 'ignore' })
       : spawn(path, [], { stdio: 'ignore', detached: true });
     child.once('error', () => reject(new Error('MCP_APPLICATION_OPEN_FAILED')));
-    if (path.endsWith('.app'))
+    if (bundle)
       child.once('exit', (code) =>
         code === 0
           ? resolve()

@@ -46,15 +46,10 @@ pub(crate) mod scratch;
 // The `metal` submodule is compiled behind the `metal` feature on Apple targets.
 pub mod platform;
 
-// Native driver: the render thread owning `RenderState` behind an
-// export-mirroring channel (the native analog of `wasm_api`). Gated to the
-// native Metal build. It must NOT leak into the featureless or emscripten
-// builds: it drives render OFF the input thread via std threads (the native
-// model), which the single-threaded emscripten target neither has nor wants.
-// The module itself is platform-agnostic over the `FrameTarget` trait. It does
-// NOT import `platform::metal`; the concrete Metal target is supplied by the
-// caller (apps/native).
-#[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+// The opt-in native driver owns `RenderState` on a dedicated thread. The
+// caller supplies the concrete `FrameTarget` and its Ganesh context.
+// Emscripten uses its own single-threaded driver.
+#[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
 pub mod native_api;
 
 // Export subsystem (Task 5.3): the direct vector-PDF emitter walks the scene
