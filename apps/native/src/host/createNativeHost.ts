@@ -47,6 +47,7 @@ import {
   createNativeColorSampler,
   createWebViewColorSampler,
 } from './colorSampler';
+import { createNativeBackgroundWork } from './backgroundWork';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -186,6 +187,8 @@ interface CreateNativeHostOptions {
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
+  /** The shell can run a page the user cannot see at full speed (`background_work`). */
+  readonly enableBackgroundWork?: boolean;
   /** Keep the document previews' parsers in the per-user store (`preview_runtimes`). */
   readonly enablePreviewRuntimes?: boolean;
   readonly enableNativeDiagnostics?: boolean;
@@ -438,6 +441,13 @@ export function createNativeHost(
       : {}),
     ...(colorSampler && { colorSampler }),
     ...(options.enableCodeOpen ? { codeOpen: codeOpenHost } : {}),
+    ...(options.enableBackgroundWork
+      ? {
+          holdBackgroundWork: createNativeBackgroundWork((command, args) =>
+            invoke(command, args),
+          ),
+        }
+      : {}),
     ...(options.enableLocalAi
       ? {
           async renderDetached(

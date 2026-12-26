@@ -4,6 +4,7 @@
 //! macOS-only; iOS enables only the network broker, so the sandbox launcher
 //! lives here rather than under the shared `apple` folder.
 pub mod app_icon;
+pub mod background_work;
 pub(crate) mod camera_gesture;
 pub mod color_sampler;
 pub mod cursor;

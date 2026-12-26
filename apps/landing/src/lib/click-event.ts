@@ -1,3 +1,4 @@
+import { countedPath } from './page-view-event';
 import { parseVisitDetails, type VisitDetails } from './visit-details';
 
 const DOWNLOAD_PLACEMENTS = [
@@ -55,12 +56,16 @@ function parseClick(body: Record<string, unknown>): ClickEvent | undefined {
   }
 }
 
+/**
+ * A click counts without its page too: invitation pages keep their path to
+ * themselves, and a tab opened before a deploy does not send one.
+ */
 export function parseClickEvent(
   body: Record<string, unknown>,
-): { click: ClickEvent; visit: VisitDetails } | undefined {
+): { click: ClickEvent; visit: VisitDetails; path?: string } | undefined {
   const click = parseClick(body);
   const visit = parseVisitDetails(body);
-  return click && visit && { click, visit };
+  return click && visit && { click, visit, path: countedPath(body.path) };
 }
 
 /** The sites whose clicks are counted, by the link's address. */

@@ -144,6 +144,7 @@ interface ClientHost {
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
   codeOpen?: CodeOpenHost; // macOS development builds only, a separate local service that opens a code project as a file
+  holdBackgroundWork?(): () => void; // macOS-only, full speed while the window is out of sight
   /** Page capture, and `createSession` where the shell can show a live page. */
   browser?: BrowserHost;
 }
@@ -507,6 +508,13 @@ runs the on-device agent (macOS), the host serves the library itself
 
 A hosted library (Pro) and the web keep the open-file host alone: with no file
 open there is no host.
+
+**While Crystal is out of sight.** `shared/agent-work` owns "an agent is using
+Crystal": every MCP call for as long as it runs, and every live event of an
+in-app agent's turn. While that lasts, and for 90 seconds after, it holds
+`ClientHost.holdBackgroundWork`, so a covered or hidden window answers agents at
+full speed. A connected but silent agent, or a turn waiting for the user's
+answer, does not count: a hidden Crystal then saves energy as before.
 
 Most tools are the document tools
 the server or the on-device helper executes; `McpWorkspaceAttachment` adds the

@@ -81,6 +81,7 @@ async function startNativeApp(): Promise<void> {
     attachmentPicker: isMacOS ? 'combined' : desktop ? 'separate' : 'files',
     enableFileClipboard: desktop,
     enableColorSampling: desktop,
+    enableBackgroundWork: isMacOS,
     enablePreviewRuntimes: desktop,
     enableNativeDiagnostics: desktop,
     enableCameraPresentation: isMacOS,

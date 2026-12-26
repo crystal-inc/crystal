@@ -1,4 +1,5 @@
 import type { AgentTimelineEvent } from '../domain/agentTimeline';
+import { noteAgentWork } from '@/shared/agent-work/agentWork';
 import { noteAgentGeneration } from '@/shared/usage-milestones/usageMilestones';
 import {
   createAgentTimelineStream,
@@ -77,12 +78,18 @@ export function createAgentTimelineRegistry(input: {
       if (entry.stream !== stream) return;
       for (const listener of [...entry.eventListeners]) listener(event);
     });
-    // A top-level turn finishing live is one agent generation; replayed history is not.
+    // Replayed history is neither an agent at work nor a new generation.
     stream.observe((observation) => {
       if (
-        entry.stream === stream &&
-        observation.kind === 'event' &&
-        observation.delivery === 'live' &&
+        entry.stream !== stream ||
+        observation.kind !== 'event' ||
+        observation.delivery !== 'live'
+      )
+        return;
+      // Its progress, not the open turn: one waiting for the user's answer can wait all night.
+      noteAgentWork();
+      // A top-level turn finishing is one agent generation.
+      if (
         observation.event.payload.kind === 'turn.completed' &&
         observation.event.sessionPath.length === 0
       )
