@@ -266,6 +266,27 @@ describe('connecting a changed design again', () => {
     expect(said(connectedAgain(text, square).report)).toEqual([]);
   });
 
+  it.each(['dimension', 'spacing', 'sizing', 'borderRadius'])(
+    'compares a size a designer keeps as a %s token',
+    (type) => {
+      const typed = (radius: string) =>
+        design.replace(
+          /<Tokens[\s\S]*?<\/Tokens>/,
+          `<Tokens id="code" name="Code">
+ color.accent: color = "#5b3df5"
+ color.ink: color = "#16141f"
+ color.surface: color = "#ffffff"
+ size.radius: ${type} = "${radius}"
+</Tokens>`,
+        );
+      expect(said(connectedAgain(typed('14px')).report)).toEqual([]);
+      expect(said(connectedAgain(typed('14.5px')).report)).toEqual([
+        'radius design-ahead',
+        'size.radius design-ahead',
+      ]);
+    },
+  );
+
   it('has nothing to say of an untouched design', () => {
     expect(said(connectedAgain(design).report)).toEqual([]);
   });

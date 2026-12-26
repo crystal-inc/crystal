@@ -31,7 +31,7 @@ const PIXEL_UNITS = /^(?:px|f|dp|sp)?$/;
 /** What a constant says as a token of a design. Only a size in pixels, or zero, is one in `px`. */
 export function constantAsToken(l: Literal, type: string): string {
   if (l.kind === 'color') return colorHex(l);
-  if (type !== 'dimension') return String(l.value);
+  if (!LENGTHS.has(type)) return String(l.value);
   const plain = l.unit === '' && l.region === 'css' && l.value !== 0;
   return `${l.value}${PIXEL_UNITS.test(l.unit) && !plain ? 'px' : l.unit}`;
 }
