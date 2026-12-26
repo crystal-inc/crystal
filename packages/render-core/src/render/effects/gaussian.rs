@@ -2,6 +2,13 @@
 //! Plans describe filter-space pixels, not document IDs or retained scene state.
 //! Platform adapters only allocate resources and execute these stages.
 
+use skia_safe::{canvas::SrcRectConstraint, Canvas, FilterMode, Image, Paint, Rect};
+
+/// Upper bounds before the backend applies its own available memory and
+/// dimension limits. Skia draws one cell, Metal may pack a page of them.
+pub(crate) const MAX_FILTER_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_FILTER_EDGE: u32 = 4096;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rescale {
     pub size: [u32; 2],
@@ -87,6 +94,29 @@ impl GaussianPlan {
         Some(plan)
     }
 
+    /// Map a destination pixel center to the preceding stage. Only the first
+    /// reduction introduces the source anchor. Later stages already use it.
+    pub fn resample(&self, index: usize) -> ([f32; 2], [f32; 2]) {
+        let step = self.stages[index];
+        let previous = index.checked_sub(1).map(|i| self.stages[i]);
+        let inverse = std::array::from_fn(|i| previous.map_or(1.0, |p| p.scale[i]) / step.scale[i]);
+        let offset = std::array::from_fn(|i| {
+            step.origin[i] * inverse[i]
+                + if index == 0 && step.scale[i] < 1.0 {
+                    self.anchor[i]
+                } else {
+                    0.0
+                }
+                - previous.map_or(0.0, |p| p.origin[i])
+        });
+        (inverse, offset)
+    }
+
+    pub fn output_sigma(&self) -> [f32; 2] {
+        let scale = self.output_scale();
+        std::array::from_fn(|i| self.sigma[i] * scale[i])
+    }
+
     /// Same shader, storage layout and coefficients; phase is per source cell.
     pub fn compatible(&self, other: &Self) -> bool {
         self.input == other.input
@@ -109,7 +139,6 @@ impl GaussianPlan {
 
     /// All resources owned by one isolated cell: source, every resample,
     /// separable scratch and immutable output. RGBA8 storage, float accumulation.
-    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub fn cell_bytes(&self) -> Option<usize> {
         let bytes = |[w, h]: [u32; 2]| (w as usize).checked_mul(h as usize)?.checked_mul(4);
         let mut total = bytes(self.input)?;
@@ -140,9 +169,31 @@ impl GaussianPlan {
         )
     }
 
+    /// Reconstruct one isolated result. Strict sampling also keeps neighbours
+    /// out of the bilinear footprint when the image is an atlas.
+    pub fn draw_output(
+        &self,
+        canvas: &Canvas,
+        image: &Image,
+        cell: [u32; 2],
+        origin: [f32; 2],
+        composition: &Paint,
+    ) {
+        let [w, h] = self.output_size().map(|n| n as f32);
+        let src = Rect::from_xywh(cell[0] as f32 * w, cell[1] as f32 * h, w, h);
+        let mut dst = self.output_rect();
+        dst.offset((origin[0], origin[1]));
+        canvas.draw_image_rect_with_sampling_options(
+            image,
+            Some((&src, SrcRectConstraint::Strict)),
+            dst,
+            FilterMode::Linear,
+            composition,
+        );
+    }
+
     /// Uniform rectangular cells on a bounded atlas page. Unused slots count
     /// against the capacity too; count never changes the filtering algorithm.
-    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub fn page(&self, remaining: usize, byte_limit: usize, dimension_limit: u32) -> Option<Page> {
         let bytes = self.cell_bytes()?;
         let largest = self.stages.iter().fold(self.input, |a, s| {

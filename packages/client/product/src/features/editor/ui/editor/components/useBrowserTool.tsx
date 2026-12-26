@@ -21,7 +21,8 @@ export function useBrowserTool(document: WorkspaceDoc) {
   const canvas = useOptionalCanvasSession();
   const browserHost = getClientHost().browser;
   const [execute] = useState(() => {
-    if (!editor || !browserHost) return;
+    if (!editor || !browserHost?.capturePage || !browserHost.captureScreenshot)
+      return;
     const reference = binding?.ref ?? getWorkspaceDocumentRef(document);
     if (reference && reference.workspaceId !== document.id) return;
     const workspaceKey = workspaceViewIdentity(document.id, reference).key;

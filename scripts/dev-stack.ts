@@ -237,9 +237,6 @@ export function serverEnv(
     // Analytics a development server exports (when `.env.local` turns the export on) is filed
     // under `development`, never mixed into production's dashboards.
     ANALYTICS_ENVIRONMENT: 'development',
-    // The largest bench scene (modern-100k, ~136 MiB) is over the production
-    // document limit of 128 MiB; a development server stores it anyway.
-    DOCUMENT_MAX_MIB: '256',
     // Every stack shares one database and so one agent turn queue: a stack's
     // worker runs only the turns its own API created, and no other stack's.
     AGENT_WORKER_SCOPE: `dev-${stack.apiPort}`,

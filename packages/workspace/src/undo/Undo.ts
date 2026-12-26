@@ -17,10 +17,11 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * while open; the product registers the ProseMirror binding key for typing.
  */
 
-import { NODES } from '@repo/engine/scene';
+import { NODES, TRANSFORM_X, TRANSFORM_Y } from '@repo/engine/scene';
 import {
   type HistoryBatch,
   type HistoryEntityPath,
+  type HistoryStep,
   type HistoryTarget,
 } from '@repo/engine/history';
 import {
@@ -48,6 +49,13 @@ function nodeOfEntity(entity: HistoryEntityPath): string | undefined {
 /** Is `entity` a node itself, not one of its rows or its text body? */
 const isNodeEntity = (entity: HistoryEntityPath): boolean =>
   entity.length === (entity[0] === PAGES ? 4 : 2);
+
+/** Does `step` write one of a node's own two coordinates? */
+const isPositionStep = (step: HistoryStep): boolean =>
+  step.kind === 'property' &&
+  (step.key === TRANSFORM_X || step.key === TRANSFORM_Y) &&
+  nodeOfEntity(step.entity) !== undefined &&
+  isNodeEntity(step.entity);
 
 export interface UndoStackItem {
   meta: Map<string, unknown>;
@@ -350,6 +358,8 @@ export class Undo {
       this.history.recordHistory(batch);
       return;
     }
+    // An agent or another untracked writer can replace a body, too.
+    if (kind !== 'tracked') this.history.observeUntrackedReplacements(batch);
     if (kind === 'foreign') {
       this.history.recordForeign(batch);
       return;
@@ -416,6 +426,31 @@ export class Undo {
   /** Awaitable form for callers that need to observe queue contention. */
   redoAsync(): Promise<void> {
     return this.scheduleHistoryAction(() => this.runHistoryAction('redo'));
+  }
+
+  /**
+   * Where the next undo or redo puts elements (node id → the parent-local
+   * coordinates it writes), when moving them is all it does; null otherwise.
+   * An element another writer has moved since stays out, as undo leaves it.
+   * Reads only: the canvas can show the outcome before history writes it.
+   */
+  nextMove(
+    action: 'undo' | 'redo',
+  ): ReadonlyMap<string, { readonly x?: number; readonly y?: number }> | null {
+    const entry =
+      action === 'undo' ? this.history.peekUndo() : this.history.peekRedo();
+    if (!entry?.steps.every(isPositionStep)) return null;
+    const writes = this.history.nextPropertyWrites(action, this.target);
+    if (!writes) return null;
+    const moved = new Map<string, { x?: number; y?: number }>();
+    for (const { entity, key, value } of writes) {
+      if (typeof value !== 'number') return null;
+      const id = nodeOfEntity(entity)!;
+      let position = moved.get(id);
+      if (!position) moved.set(id, (position = {}));
+      position[key === TRANSFORM_X ? 'x' : 'y'] = value;
+    }
+    return moved;
   }
 
   /**

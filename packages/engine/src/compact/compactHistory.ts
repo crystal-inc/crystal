@@ -255,31 +255,23 @@ export function compactHistorySteps(
     lifecycleOf(entry);
     // A body edited and then removed with its node is still reverted once
     // the node is restored (its snapshot does not hold the body).
-    if (
-      op.op === 'text' &&
-      entry.liveBefore &&
-      store.incarnationOf(kind, op.id) === entry.incarnationBefore
-    ) {
+    if (op.op === 'text') {
+      if (
+        !entry.liveBefore ||
+        store.incarnationOf(kind, op.id) !== entry.incarnationBefore
+      )
+        continue;
       const bytes = decodeBase64(op.update);
       if (bytes)
         steps.push({
           kind: 'text',
           entity: [kind, op.id, TEXT_BODY_SEGMENT],
           change: textBodyChangeOfUpdate(bytes) as unknown as TextChange,
+          ...(change.replacements?.has(op.id) ? { replacesBody: true } : {}),
         });
       continue;
     }
     if (!sameIncarnation.get(entityKey(kind, op.id))) continue;
-    if (op.op === 'text') {
-      const bytes = decodeBase64(op.update);
-      if (bytes)
-        steps.push({
-          kind: 'text',
-          entity: [kind, op.id, TEXT_BODY_SEGMENT],
-          change: textBodyChangeOfUpdate(bytes) as unknown as TextChange,
-        });
-      continue;
-    }
     if (op.op === 'set') property(entry, op.key);
   }
   // A server change addresses entities its ops name; a rejection publishes

@@ -218,6 +218,7 @@ async function library(
     localAgent: leased,
   } as unknown as WorkspaceDocumentService;
   const cache = createCacheScope();
+  const shown: string[] = [];
   const value: McpLibrary = createMcpLibrary(
     {
       origin,
@@ -242,6 +243,7 @@ async function library(
         session: signedInProductAuth().session,
       },
       described: cache.slot<DescribedTools | null>(null),
+      showFile: (fileId) => shown.push(fileId),
       assertActive() {},
     },
     {
@@ -282,7 +284,18 @@ async function library(
     );
     return answered.at(-1);
   };
-  return { value, port, fake, requests, gate, open, host, docs, askEditor };
+  return {
+    value,
+    port,
+    fake,
+    requests,
+    gate,
+    open,
+    host,
+    docs,
+    askEditor,
+    shown,
+  };
 }
 
 /** The open editor's own port: what a call without `fileId` reached before. */
@@ -778,4 +791,39 @@ it('advertises fileId on every document tool that takes it, whatever shape its i
     for (const name of ['navigate', 'comments'])
       if (byName.has(name)) expect(takesFileId(byName.get(name)!)).toBe(false);
   }
+});
+
+it('opens the file dev_agent_turn names in the editor, with a file open or none, and hands the open file’s call to the editor', async () => {
+  const lib = await library([
+    { id: 'open', name: 'Open', updatedAt: 3_000 },
+    { id: 'other', name: 'Other', updatedAt: 1_000 },
+  ]);
+  const editor = openEditor('open');
+  const text = (result: McpToolResult) => JSON.stringify(result.content);
+  for (const port of [lib.port(editor.base, 'open'), lib.port()]) {
+    const opening = await port.execute(
+      'dev_agent_turn',
+      { fileId: 'other', message: 'x' },
+      context(),
+    );
+    expect(opening.isError).toBe(true);
+    expect(text(opening)).toContain('file-opening: Crystal is opening other');
+    const missing = await port.execute(
+      'dev_agent_turn',
+      { fileId: 'gone', message: 'x' },
+      context(),
+    );
+    expect(text(missing)).toContain('no-file');
+  }
+  expect(lib.shown).toEqual(['other', 'other']);
+  // Nothing ran in the background: the turn starts only in the editor.
+  expect(lib.requests).toEqual([]);
+
+  await lib
+    .port(editor.base, 'open')
+    .execute('dev_agent_turn', { fileId: 'open', message: 'x' }, context());
+  expect(editor.calls.at(-1)).toEqual({
+    name: 'dev_agent_turn',
+    input: { message: 'x' },
+  });
 });

@@ -1,3 +1,4 @@
+import { openWorkspaceSocket } from './openWorkspaceSocket';
 import {
   createReconnectBackoff,
   type ReconnectBackoff,
@@ -253,15 +254,6 @@ function defaultSetTimer(callback: () => void, delayMs: number): () => void {
   return () => clearTimeout(handle);
 }
 
-function defaultSocketFactory(
-  endpoint: string,
-  protocols: readonly string[],
-): WorkspaceRealtimeSocket {
-  return new WebSocket(endpoint, [
-    ...protocols,
-  ]) as unknown as WorkspaceRealtimeSocket;
-}
-
 /** The writer a replayed row names, spelled as the server's broadcast spells it. */
 function actorOf(author: RealtimeAuthor | undefined): string {
   return author?.kind === 'agent' ? `agent:${author.runId}` : 'user';
@@ -329,7 +321,7 @@ export function createCompactRealtimeClient(
   const backoff =
     options.reconnectBackoff ?? createReconnectBackoff({ setTimer });
   const gapDelay = options.gapReplayDelayMs ?? DEFAULT_GAP_REPLAY_DELAY_MS;
-  const createSocket = options.webSocketFactory ?? defaultSocketFactory;
+  const createSocket = options.webSocketFactory ?? openWorkspaceSocket;
   const connectTimeout = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
   const firstFrameTimeout =
     options.firstFrameTimeoutMs ?? FIRST_FRAME_TIMEOUT_MS;

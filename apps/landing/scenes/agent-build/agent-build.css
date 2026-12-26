@@ -1,122 +1,18 @@
-/* The editor window with one canvas pane, as hero-editor draws it (the
-   product's app-shell values: a 42px titlebar whose active tab runs into the
-   work-surface tray, 6px off the window, radius 18; the pane 6px inside it,
-   radius 12). On the pane, as the editor floats them: the Layers card on the
-   left (CANVAS_SIDEBAR_DEFAULT_WIDTH, 240) and the right panel
-   (PROPERTIES_PANEL_DEFAULT_WIDTH, 264), each 8px in, and the tools row. */
-html,
-body {
-  margin: 0;
-  height: 100%;
-  overflow: hidden;
-  background: var(--app-shell-bg);
-}
-
-body {
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
-
-img {
-  display: block;
-}
-
-[hidden] {
-  display: none !important;
-}
-
-.window {
-  display: flex;
-  flex-direction: column;
-  width: 100vw;
-  height: 100vh;
-}
-
-.bar {
-  position: relative;
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  height: 42px;
-  padding-right: 8px;
-}
-
-.bar > img {
-  clip-path: inset(1px 0 0);
-}
-
-.tray {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  margin: 0 6px 6px;
-  padding: 6px;
-  border-radius: 18px;
-  background: var(--app-split-tray-bg);
-  box-shadow: var(--app-contour-shadow);
-}
-
-.canvas {
-  --side: 256px;
-  --panel: 272px;
-
-  position: relative;
-  container-type: size;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #fafafa;
-  box-shadow: var(--app-split-pane-shadow);
-}
-
-/* ---- Chrome on the canvas -------------------------------------------- */
-
-.layers {
-  position: absolute;
-  z-index: 3;
-  top: 8px;
-  left: 8px;
-  width: 240px;
-}
-
-/* The right panel runs the canvas's height, as the editor's does. */
+/* The page the agent builds, on the editor's canvas (kit/chrome/window.css)
+   between two cards 280px wide: Layers and the inspector. */
 .inspector {
-  position: absolute;
-  z-index: 3;
-  top: 8px;
-  right: 8px;
-  bottom: 8px;
-  display: flex;
-  width: 264px;
   will-change: opacity;
-}
-
-.inspector > * {
-  overflow: hidden;
-}
-
-.tools {
-  position: absolute;
-  z-index: 3;
-  bottom: 12px;
-  left: calc(var(--side) + (100cqw - var(--side) - var(--panel)) / 2);
-  translate: -50% 0;
 }
 
 /* ---- The page the agent builds --------------------------------------- */
 
-/* Between the two panels, centred, at the zoom that fits it. */
+/* Between the two cards, centred, at the zoom that fits it. */
 .design {
   --design-width: min(600px, calc((100cqh - 220px) * 1280 / 775));
 
   position: absolute;
   top: calc((100cqh - var(--design-width) * 775 / 1280) / 2 - 12px);
-  left: calc(
-    var(--side) + (100cqw - var(--side) - var(--panel) - var(--design-width)) /
-      2
-  );
+  left: calc((100cqw - var(--design-width)) / 2);
   width: var(--design-width);
 }
 
@@ -188,54 +84,4 @@ img {
   left: calc(453 / 1280 * 100%);
   width: calc(373 / 1280 * 100%);
   height: calc(337 / 775 * 100%);
-  display: none;
-  box-shadow: 0 0 0 1px var(--selection-color);
-}
-
-.selection[data-shown] {
-  display: block;
-}
-
-.selection i {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  margin: -4px;
-  border-radius: 2px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--selection-color);
-}
-
-.selection i:nth-child(1) {
-  top: 0;
-  left: 0;
-}
-
-.selection i:nth-child(2) {
-  top: 0;
-  left: 100%;
-}
-
-.selection i:nth-child(3) {
-  top: 100%;
-  left: 100%;
-}
-
-.selection i:nth-child(4) {
-  top: 100%;
-  left: 0;
-}
-
-.selection-size {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 50%;
-  padding: 2px 4px;
-  border-radius: 3px;
-  background: var(--selection-color);
-  color: #fff;
-  font-size: 10px;
-  line-height: 12px;
-  white-space: nowrap;
-  translate: -50% 0;
 }

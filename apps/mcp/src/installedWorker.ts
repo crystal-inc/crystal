@@ -22,6 +22,14 @@ export function installedWorker(directory: string) {
         if (
           !isJsonObject(manifest) ||
           manifest.protocolVersion !== 1 ||
+          // Only legacy Mac bundles predate the platform tag. A running bridge may
+          // observe an installation replaced for a different CPU during an update.
+          (manifest.targetPlatform === undefined
+            ? process.platform !== 'darwin' ||
+              (manifest.targetArch !== undefined &&
+                manifest.targetArch !== process.arch)
+            : manifest.targetPlatform !== process.platform ||
+              manifest.targetArch !== process.arch) ||
           !isJsonObject(manifest.assets)
         )
           return undefined;

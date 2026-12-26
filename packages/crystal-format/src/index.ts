@@ -122,6 +122,7 @@ export {
 export { CrystalProjection } from './scene/CrystalProjection';
 export {
   applyAssetRestore,
+  recordMissingAssets,
   collectAssets,
   planAssetRestore,
   restoreAssets,

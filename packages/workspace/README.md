@@ -122,12 +122,20 @@ caller learns all of them from one attempt. A lock stops the user editing a laye
 declared value re-resolving: propagation plans with `reevaluation`, so a
 locked bound layer follows its Tokens, Themes and source swaps.
 
-`reconcileAllPropertySourceDiagnostics`, run after every undo and redo, keeps
-undo as cheap as preparing every consumer: a binding whose layer the restored
-state no longer draws is diagnosed, a clean one stays clean, and a diagnosed
-one is cleared only when the planner (with `reevaluation`, over the target
-already resolved) would write nothing. One that would write is out of date and
-is diagnosed `stale-value`, never with a cause the restored state no longer has.
+After every undo and redo `refreshPropertySourceDiagnostics` brings diagnostics
+up to date. It visits no binding while nothing is diagnosed and neither the
+scenes nor the Tokens changed since every binding was last checked. A layer's
+own `transform` does not count: resolution never reads it, so undoing a move
+costs the move. The inputs are `ValueSourceIndex.getResolutionRevision()` and
+`TokenStore.getVersion()`; anything new that resolution reads must move one of
+them.
+
+Otherwise `reconcileAllPropertySourceDiagnostics` keeps undo as cheap as
+preparing every consumer: a binding whose layer the restored state no longer
+draws is diagnosed, a clean one stays clean, and a diagnosed one is cleared only
+when the planner (with `reevaluation`, over the target already resolved) would
+write nothing. One that would write is out of date and is diagnosed
+`stale-value`, never with a cause the restored state no longer has.
 
 Which writes move a source is decided in one place,
 `operations/values/componentSourceScope.ts` (`writesComponentSource`), from
@@ -303,6 +311,10 @@ any other entry that changes nothing is dropped and the next one undone. A delet
 entity comes back as the SAME incarnation (a Yjs redo of its original items today, a cleared tombstone in the compact store), so text edits recorded before the
 delete still apply. The writes undo makes are recorded like any others and become the
 redo entry.
+
+`Undo.nextMove(action)` reads where the next undo or redo puts elements without writing,
+when moving them is all that step does (null otherwise). It decides each value by the same
+rule as the write, so an element a peer has moved since stays out of it.
 
 **Retention.** Each tracked or history batch carries what the store kept alive for it
 (removed content, deleted text). It follows the action (an undone entry hands it to its

@@ -13,7 +13,9 @@ pub fn activate(app: &tauri::AppHandle) {
         .store(true, Ordering::Release);
     // Node and the provider CLIs are prepared from app launch (`local_ai::setup`), not here:
     // they do not depend on the account, so signing in or up never waits for them.
-    crate::local_ai::start_auth_discovery(app);
+    if app.state::<crate::local_ai::LocalAiBundle>().0 {
+        crate::local_ai::start_auth_discovery(app);
+    }
 }
 pub async fn deactivate(app: &tauri::AppHandle) -> Result<(), String> {
     app.state::<crate::local_ai::file_previews::FilePreviewState>()

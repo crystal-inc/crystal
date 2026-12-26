@@ -10,7 +10,7 @@ use super::Provider;
 use std::path::{Path, PathBuf};
 
 pub(super) fn detect() -> Vec<Provider> {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = crate::node_helper::home() else {
         return Vec::new();
     };
     let mut signed_in = Vec::new();
@@ -37,7 +37,8 @@ fn claude(home: &Path) -> bool {
         .unwrap_or_else(|| home.join(".claude"));
     // On macOS Claude Code keeps its sign-in in the Keychain; elsewhere, or when the Keychain
     // is unavailable to it, in this file.
-    root.join(".credentials.json").is_file() || keychain_item("Claude Code-credentials")
+    root.join(".credentials.json").is_file()
+        || (cfg!(target_os = "macos") && keychain_item("Claude Code-credentials"))
 }
 
 /// Whether a generic-password item with this service exists. Attributes only: the password is

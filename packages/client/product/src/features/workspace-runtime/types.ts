@@ -1,3 +1,4 @@
+import { isCorruptLibraryError } from '@/features/local-library/localLibraryOpenError';
 import type { StoredWorkspaceRef } from './storedWorkspaceRef';
 import type {
   WorkspaceDoc,
@@ -28,6 +29,8 @@ export type HostedWorkspaceConfiguration = WorkspaceRealtimeConfiguration & {
 export interface WorkspaceDocumentService {
   reference(workspaceId: string, origin?: WorkspaceOrigin): WorkspaceRef;
   restore(reference: StoredWorkspaceRef | string): WorkspaceRef;
+  /** Size of the local journal without constructing an editor document. */
+  storedDocumentBytes?(reference: WorkspaceRef): Promise<number | undefined>;
   assertCanExport(reference: WorkspaceRef): Promise<void>;
   open(ref: WorkspaceRef, signal: AbortSignal): Promise<OpenedWorkspace>;
   flush(): Promise<void>;
@@ -46,9 +49,15 @@ export interface WorkspaceDocumentService {
 export class LocalWorkspaceOpenError extends Error {
   readonly code = 'LOCAL_LIBRARY_OPEN_FAILED';
   readonly ref: WorkspaceRef;
-  constructor(ref: WorkspaceRef, cause: unknown) {
+  readonly scope: 'file' | 'library';
+  constructor(
+    ref: WorkspaceRef,
+    cause: unknown,
+    scope: LocalWorkspaceOpenError['scope'] = 'file',
+  ) {
     super('Could not open this file from the local library.', { cause });
     this.name = 'LocalWorkspaceOpenError';
     this.ref = ref;
+    this.scope = isCorruptLibraryError(cause) ? 'library' : scope;
   }
 }

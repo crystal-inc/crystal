@@ -30,7 +30,10 @@ import {
 } from '@/features/agent/domain/agentAttachments';
 import { pickAgentAttachmentFiles } from '@/features/agent/application/pickAgentAttachmentFiles';
 import { setPendingEditorPrompt } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
-import { useProductCapability } from '@/features/product-access/useProductAccess';
+import {
+  useDeviceAgentAvailable,
+  useProductCapability,
+} from '@/features/product-access/useProductAccess';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import { TypingGreeting } from './TypingGreeting';
 import { PressedCrystalMark } from '@/shared/components/CrystalMark';
@@ -58,7 +61,8 @@ export function DashboardPrompt({
   readonly variant?: PromptVariant;
 }) {
   const cloud = useProductCapability('cloud-account');
-  if (variant === 'compact') return <PromptInput />;
+  const agentAvailable = useDeviceAgentAvailable();
+  if (variant === 'compact') return agentAvailable ? <PromptInput /> : null;
   return (
     <div className='flex flex-col items-center'>
       <PressedCrystalMark className='size-[72px]' />
@@ -69,7 +73,13 @@ export function DashboardPrompt({
           <TypingGreeting {...GREETING_PROPS} lead='Hi,' />
         )}
       </div>
-      <PromptInput />
+      {agentAvailable ? (
+        <PromptInput />
+      ) : (
+        <p className='text-center text-label text-foreground-muted'>
+          AI agents are unavailable here. Choose New file to start designing.
+        </p>
+      )}
     </div>
   );
 }

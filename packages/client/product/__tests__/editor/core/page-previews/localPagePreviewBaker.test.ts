@@ -219,6 +219,36 @@ async function start(worker: FakeWorker, webgl2 = true): Promise<void> {
 }
 
 describe('localPagePreviewBaker', () => {
+  it('keeps existing page pictures without creating a replica at the document budget', async () => {
+    const { repository } = memoryRepository([record(pageA, 'old')]);
+    const createWorker = vi.fn(() => new FakeWorker());
+    const snapshot = vi.spyOn(doc, 'captureSnapshot');
+    const pages = doc.getPages();
+    const counts = pages
+      .slice(0, 2)
+      .map((page) =>
+        vi.spyOn(page.yNodes, 'size', 'get').mockReturnValue(50_000),
+      );
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker,
+      resources: resources(),
+    });
+    try {
+      await settle(2_000);
+      expect(createWorker).not.toHaveBeenCalled();
+      expect(snapshot).not.toHaveBeenCalled();
+      expect(
+        await repository.list(REF.workspaceId as WorkspaceId),
+      ).toHaveLength(1);
+    } finally {
+      counts.forEach((spy) => spy.mockRestore());
+      await baker.stop();
+    }
+  });
+
   it('transfers the snapshot and wasm before scheduling every page on start', async () => {
     const worker = new FakeWorker();
     const post = vi.spyOn(worker, 'postMessage');

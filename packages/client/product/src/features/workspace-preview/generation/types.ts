@@ -5,10 +5,11 @@ import type {
   WorkspacePreviewAsset,
 } from '@repo/workspace';
 import type { WorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import type { PreviewDocumentSize } from '../automaticPreviewBudget';
 
 export interface WorkspacePreviewDocument {
   readonly ref: WorkspaceRef;
-  readonly doc: {
+  readonly doc: PreviewDocumentSize & {
     isAwaitingAuthority(): boolean;
     captureSnapshot(): WorkspaceDocumentSnapshot;
     getUserPages(): readonly { id: string; name: string }[];
@@ -16,6 +17,7 @@ export interface WorkspacePreviewDocument {
   close(): Promise<void>;
 }
 export interface WorkspacePreviewSource {
+  canRepair?(ref: WorkspaceRef): Promise<boolean>;
   open(
     ref: WorkspaceRef,
     signal?: AbortSignal,

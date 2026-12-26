@@ -14,7 +14,7 @@ gestures (the same interaction code paths a user's pointer and keyboard
 trigger) against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> The editor boots, its frames are steppable and counted, sixteen committed
+> The editor boots, its frames are steppable and counted, nineteen committed
 > scenario scripts drive real input through it, and `runScenario` loads a
 > scene, runs a script, and turns the result into `PerfResult[]`: one record
 > per (phase, metric). Two classes of CI check ride on that: **scaling gates**
@@ -57,6 +57,13 @@ measuring what a real host actually sees. If a count the harness needs isn't
 observable through an existing injected interface, that's a gap in the
 interface's contract to close at its owner, `@repo/renderer` or
 `@repo/product`, not a reason to import the internal class here.
+
+Two counts come from public reads rather than from an injected interface.
+`RenderCoreCanvasEngine.readWorkTotals()` answers what the engine's own systems
+did since it was created (geometry patches and passes, component instances
+resolved from scratch). `src/boot/countBindingChecks.ts` wraps the document's
+public `valueSourceIndex.getAllConsumers`: whoever checks every token binding
+asks it for the whole list, so the list's length is that caller's work.
 
 ## Environment
 
@@ -203,10 +210,22 @@ the other two.
 ## Scenario scripts
 
 `src/script/types.ts` defines a `Script` (`{ id, scene, steps }`) as DATA: a
-`Step` union of `pointer`, `key`, `camera`, `tool`, `resize-node`, `idle`, and `settle`. `scene` names
+`Step` union of `pointer`, `key`, `camera`, `tool`, `resize-node`, `depart-remove`, `history`,
+`idle`, and `settle`. `scene` names
 a `SCENE_MANIFEST` id; it is inert to the interpreter itself, read by whatever
 loads the scene before running the script (`runScenario`, below), not by
 `runScript`.
+
+Two optional fields shape what a script starts from:
+
+- **`fixture`** adds content to the scene before anything is counted: `variant`,
+  `flex-page`, or `token-bindings` (2,000 cards whose widths are bound to one
+  Token).
+- **`openPhase`** measures the opening itself. The editor boots from the scene's
+  captured document, the way it meets a stored file, and everything from the
+  boot until the loop sleeps is recorded under that phase. Without it the scene
+  is loaded and settled first, and none of that is counted. The `open-file`
+  script opens `selection-mixed-10000` this way.
 
 `src/script/runScript.ts` interprets one `Script` against a `BootedEditor`,
 returning one `StepOutcome` (`{ phase, executed, skipReason?, note? }`) per
@@ -260,6 +279,12 @@ step, in order:
   of bypassing it, since every tool id the renderer/engine ever sees came from
   that same store either way. One `flushFrames(1)` lets anything the tool
   change wakes (hover reset, editing exit) run before the next step.
+- **`history`** undoes or redoes through `runCanvasHistory`, the operation the
+  editor's shortcut runs, and flushes frames until it is done. `undo-all` moves
+  all 10,005 top-level elements, then undoes and redoes the move: each shows one
+  preview of the whole move before it writes. `undo-with-tokens` moves one
+  element in a file with 2,000 token bindings: the first undo (`cold`) checks
+  every binding once, the next (`warm`) checks none.
 - **`idle`** is `flushFrames(frames)` with no input: silence, on purpose. It is
   a first-class step because the silent tail after a gesture is where "the
   loop never went back to sleep" lives, and a script that stops at the last
@@ -317,7 +342,7 @@ collateral diff this rule (see `SCRIPT_LABELS`'s doc comment) exists to avoid.
 ## Counter collection: `runScenario`
 
 `src/metrics/result.ts` defines the closed v1 metric set (`PERF_METRICS`, a
-fixed array of 20 identifiers, each tagged with its unit, `'count'` or
+fixed array of 22 identifiers, each tagged with its unit, `'count'` or
 `'bytes'`: nothing in this set is a duration; see "Why counters, not
 timings" above) and the `PerfResult` record shape: one
 `{ target, scene, script, phase, metric, label, value, unit, lowerIsBetter }`
@@ -405,10 +430,11 @@ count can therefore understate the real work, never overstate it.
 
 ### Three labels, one number
 
-`framesRendered`, `hostRenderCalls` and `framesSignalled` are byte-identical
-in all 35 phase groups of a full run. `collect.ts` reads the first two off the
-same `renderCalls` delta, and the third matches because every rAF tick that
-runs issues exactly one `render()` and the loop never re-arms:
+`framesRendered` and `hostRenderCalls` are always equal: `collect.ts` reads both
+off the same `renderCalls` delta. `framesSignalled` equals them in every phase
+of a full run except `undo-all`'s `undo` and `redo`, where the history operation
+waits one frame of its own that draws nothing. Everywhere else every rAF tick
+that runs issues exactly one `render()` and the loop never re-arms:
 `recordingHost.render()` returns `0`, the value meaning "the tile schedule
 drained", on every call, whereas a real host returns nonzero while tiles
 remain and the frame driver schedules another. So `framesRendered` here means
@@ -419,12 +445,12 @@ comment renders one fact as three rows and counts it three times in its
 
 ### What is UNAVAILABLE here, and why, not a measured `0`
 
-`geometryPatches`, `geometryPasses`, `dirtyNodes`, `dirtyTouches` are part of
-the closed set (so a result always has a record to find) but none of the
-four has a safe external read today, for two different reasons below.
+`dirtyNodes`, `dirtyTouches`, `programLiveVisible` and `programEffectBakes` are
+part of the closed set (so a result always has a record to find) but none of the
+four has a safe external read, for the two reasons below.
 
 Reporting them as a measured `0` would be indistinguishable from "this run
-genuinely touched no geometry and marked nothing dirty": a comparator built
+genuinely marked nothing dirty and baked no effect": a comparator built
 on these records would count them among its unchanged measurements forever,
 implying coverage this harness does not have. So `PerfResult` is a
 discriminated union: `MeasuredPerfResult` (`value: number`, `unavailable:
@@ -446,29 +472,23 @@ consumer is forced to narrow on `unavailable` before `value` type-checks as
 
 The two reasons themselves:
 
-- `geometryPatches` / `geometryPasses` come from
-  `SceneGeometrySystem.takeFrameStats()`, which
-  `RenderCoreCanvasEngine.takeTsCounters()` DRAINS unconditionally on every
-  rendered frame, sink or no sink. By the time control returns to this
-  package after `flushFrames`, that internal drain has already run and
-  zeroed it. There is no window in which an external caller could read it
-  first, and no public getter exposes the last-drained value.
 - `dirtyNodes` / `dirtyTouches` come from `DirtyTracker.flush()`, entirely
   private inside `RenderCoreCanvasEngine` (no getter; the flushed
   `DirtyFlags` is a local variable consumed and discarded inside one method).
   The technically reachable `SceneGraph.getRecentNodeChanges()` is the same
   drain-once journal consumed by `DirtyTracker.poll()`. This package must not
   call it: an external drain would silently steal the engine's own dirty signal
-  rather than safely measure it.
+  rather than safely measure it. Closing this gap is a `@repo/renderer` change
+  (a running total beside the ones `readWorkTotals()` answers), not something
+  reachable from outside the package.
+- `programLiveVisible` / `programEffectBakes` are render-core's own frame
+  counters, reached only through `RenderCoreHost.readFrameMetrics`, and no
+  render-core runs behind the recording host. Closing this one needs a real
+  render-core, not a renderer getter.
 
-Closing either gap is a `@repo/renderer` change (a getter that exposes the
-already-computed last-frame counters, mirroring `setFrameMetricsSink`'s
-shape), not something reachable from outside the package.
-
-`programLiveVisible` / `programEffectBakes` are unavailable for a third reason:
-they are render-core's own frame counters, reached only through
-`RenderCoreHost.readFrameMetrics`, and no render-core runs behind the recording
-host. Closing this one needs a real render-core, not a renderer getter.
+For the same reason nothing here counts drawing itself: what a blur or a shadow
+costs, how a zoom fills its tiles, and how much graphics memory a file takes
+need a graphics card.
 
 `deltaRecords` has no such gap: `recordingHost.ts` reads it straight out of
 the delta header's `count` u32 (byte offset 6, alongside the `flags` u16 at
@@ -522,14 +542,15 @@ The recording host implements the group methods deliberately, so the harness
 measures the same capability production web and native hosts expose instead of
 silently forcing the compatibility fallback. Measured per phase:
 
-| Script                   | modifier commands | modifier ids | `cleanModifiers` |
-| ------------------------ | ----------------: | -----------: | ---------------: |
-| `drag-all` @ mixed-15006 |                20 |       10,005 |                1 |
-| `drag-many` @ mixed-4506 |                13 |           49 |                1 |
-| `drag-one` @ mixed-1506  |                20 |           20 |                1 |
-| `resize` @ mixed-1506    |           18 / 17 |      18 / 17 |                1 |
-| `rotate` @ mixed-1506    |                20 |           20 |                1 |
-| every other script       |                 0 |            0 |                0 |
+| Script                    | modifier commands | modifier ids | `cleanModifiers` |
+| ------------------------- | ----------------: | -----------: | ---------------: |
+| `drag-all` @ mixed-15006  |                20 |       10,005 |                1 |
+| `drag-many` @ mixed-4506  |                13 |           49 |                1 |
+| `drag-one` @ mixed-1506   |                20 |           20 |                1 |
+| `resize` @ mixed-1506     |           18 / 17 |      18 / 17 |                1 |
+| `rotate` @ mixed-1506     |                20 |           20 |                1 |
+| `undo-all`: undo, redo    |                 1 |       10,005 |                2 |
+| scripts that move nothing |                 0 |            0 |                0 |
 
 The `drag-many` compatibility path used to send `637` commands and `637` ids
 per phase for the same 49-element selection. The group path sends membership
@@ -620,11 +641,10 @@ unwind", above, for why concurrent boots are not safe here), sums
 every field (including that the named script file and scene ids actually
 exist) at LOAD time, before any scenario runs.
 
-A gate can never be declared on `geometryPatches` / `geometryPasses` /
-`dirtyNodes` / `dirtyTouches`: the four metrics `collect.ts`'s
-`UNAVAILABLE_METRICS` always reports as `unavailable: true`. Both
-`evaluateScalingSeries` and `runScalingGate` check this (reading the SAME
-map `collect.ts` exports, not a second copy of the four names) and throw
+A gate can never be declared on a metric `collect.ts`'s `UNAVAILABLE_METRICS`
+always reports as `unavailable: true`. Both `evaluateScalingSeries` and
+`runScalingGate` check this (reading the SAME map `collect.ts` exports, not a
+second copy of the names) and throw
 rather than silently treating a `null` value as a measured `0`.
 
 **The committed `gates.json`** declares seven gates, each measured
@@ -774,7 +794,7 @@ unavailable-on-either-side rules. It sorts each row into one of three
 outcomes, and the third is the one worth stating: a row **unavailable on both
 sides** carries no information at all, so it is counted in `notMeasured` and
 never listed. Four metrics per phase are always unavailable and a full run
-has 35 phases, so without that rule every comment would carry ~140 rows
+has 69 phases, so without that rule every comment would carry 276 rows
 reading `unavailable | unavailable | unavailable`. Unavailable on exactly ONE
 side stays listed: a metric becoming or ceasing to be measurable is real news.
 
@@ -898,9 +918,8 @@ counting, while the real scenario pins the resulting `13` commands / `49` ids.
 Three further
 findings from that sweep are worth keeping here:
 
-- **`hostBulkCount` is always `0` across every phase of every one of the eleven
-  committed scripts, and that is a scenario-coverage gap, not a dead
-  counter.** `runScenario` settles and resets counters immediately after the
+- **`hostBulkCount` is `0` in every phase but `open-file`'s `open`, and that is
+  what the scripts do, not a dead counter.** `runScenario` settles and resets counters immediately after the
   scene's own bulk load (`collect.ts`'s `SETTLE_FRAMES_AFTER_LOAD` +
   `resetCounters()`), and no committed script does anything mid-run (a page
   switch, a mirror-recovery re-BULK) that would trigger a SECOND bulk push.

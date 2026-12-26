@@ -25,8 +25,13 @@ const digest = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 const MAX_BODY_BYTES = MCP_HOST_MAX_BODY_BYTES;
 const POLL_MS = 25_000;
-const NO_HOST =
-  'No signed-in Crystal is connected. Open Crystal and sign in.';
+/**
+ * How long a host whose poll its client cut off may take to poll again. An
+ * editor polls again as soon as an answer arrives; a view that reloaded or
+ * closed without reaching /host/disconnect never does.
+ */
+const ABANDONED_POLL_MS = 10_000;
+const NO_HOST = 'No signed-in Crystal is connected. Open Crystal and sign in.';
 type Pending = {
   readonly connectionId: string;
   cancel(error: Error): void;
@@ -64,6 +69,8 @@ type Host = {
     deliver(command: HostCommand | null): void;
     reject(error: Error): void;
   };
+  /** Set while the client has cut its last poll off and has not polled again. */
+  abandoned?: ReturnType<typeof setTimeout>;
 };
 type Caller = {
   principal?: Principal;
@@ -179,6 +186,7 @@ export function createHostBridge(options: {
     options.trace?.('removed', hosts.size, error.message);
     host.poll?.reject(error);
     host.poll = undefined;
+    clearTimeout(host.abandoned);
     for (const pending of [...host.pending.values()]) pending.reject(error);
     host.queue.length = 0;
     host.scope.dispose();
@@ -290,7 +298,11 @@ export function createHostBridge(options: {
     releaseConnection,
     async execute(name, input, context) {
       const apps = [...hosts.values()].filter((host) => host.surface === 'app');
-      const candidates = apps.length ? apps : [...hosts.values()];
+      const connected = apps.length ? apps : [...hosts.values()];
+      // A view whose client cut its poll off and never came back is not one to
+      // choose between: it is a reloaded or closed editor still being timed out.
+      const live = connected.filter((host) => host.abandoned === undefined);
+      const candidates = live.length ? live : connected;
       if (!candidates.length) {
         options.trace?.('no-host', hosts.size);
         throw new McpToolError(NO_HOST);
@@ -538,6 +550,8 @@ export function createHostBridge(options: {
               'A Crystal host poll is already active.',
               409,
             );
+          clearTimeout(host.abandoned);
+          host.abandoned = undefined;
           const command = host.queue.shift();
           if (command) {
             if (!delivered(host, command)) {
@@ -564,10 +578,17 @@ export function createHostBridge(options: {
                   reject(error);
                 },
               };
-              const close = () =>
+              const close = () => {
                 poll.reject(
                   new HostAccessError('Crystal host poll disconnected.', 410),
                 );
+                clearTimeout(host.abandoned);
+                host.abandoned = setTimeout(
+                  () => remove(host),
+                  ABANDONED_POLL_MS,
+                );
+                host.abandoned.unref?.();
+              };
               const timer = setTimeout(() => poll.deliver(null), POLL_MS);
               response.once('close', close);
               host.poll = poll;

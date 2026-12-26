@@ -86,9 +86,11 @@ mod apply;
 mod backdrop;
 mod blur;
 mod drop_shadow;
+mod gaussian_cdf;
 mod inner_shadow;
 mod reach;
 mod registry;
+mod wide_shadow;
 
 #[cfg(test)]
 mod tests;
@@ -125,7 +127,9 @@ fn shadow_sigma(radius: f32) -> f32 {
 }
 
 pub(crate) mod gaussian;
+pub(crate) mod gaussian_skia;
 
 pub(crate) mod executor;
 
 pub(crate) use blur::single_layer_sigma;
+pub(crate) use wide_shadow::warm_wide_shadow;

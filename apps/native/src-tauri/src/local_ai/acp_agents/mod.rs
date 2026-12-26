@@ -5,50 +5,78 @@
 //! the provider tools, with one folder per version so that a running conversation keeps its path
 //! when a newer version is installed beside it.
 pub mod archive;
+pub(super) mod executable;
+#[cfg(not(target_os = "macos"))]
+mod pinned;
+#[cfg(not(target_os = "macos"))]
+pub(super) use pinned::pinned_registry;
+#[cfg(target_os = "macos")]
 pub mod npm;
 pub mod plan;
+#[cfg(target_os = "macos")]
 mod store;
 
-use crate::local_ai::downloads::{
+use crate::local_ai::LocalAiProcessState;
+use crate::managed_downloads::{
     admission::Admission,
     disk::{private_directory, Staging},
-    locks,
-    retention::Running,
-    transfer::{download_unpinned, Stop, UnpinnedSource},
+    transfer::Stop,
     Progress,
 };
-use crate::local_ai::node_runtime::NodeRuntime;
-use crate::local_ai::provider_tools::releases::{production_source, MetadataSource};
-use crate::local_ai::LocalAiProcessState;
-use futures_util::future::BoxFuture;
-use plan::{expected_digest, parse, AgentId, Expected, Plan, RegistryLaunch, RelativeCmd, Version};
+use plan::{parse, AgentId, Plan, RegistryLaunch};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+#[cfg(target_os = "macos")]
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
 use tauri::{ipc::Channel, State};
+#[cfg(target_os = "macos")]
+use {
+    crate::local_ai::{
+        downloads::{
+            retention::Running,
+            transfer::{download_unpinned, UnpinnedSource},
+        },
+        node_runtime::NodeRuntime,
+        provider_tools::releases::{production_source, MetadataSource},
+    },
+    crate::managed_downloads::locks,
+    futures_util::future::BoxFuture,
+    plan::{expected_digest, Expected, RelativeCmd, Version},
+    std::{
+        path::Path,
+        time::{Duration, SystemTime},
+    },
+};
 
 pub(super) const NOT_FOUND: &str = "LOCAL_AI_AGENT_NOT_FOUND";
 const UNAVAILABLE: &str = "LOCAL_AI_AGENT_UNAVAILABLE";
 const INTEGRITY_FAILED: &str = "LOCAL_AI_AGENT_INTEGRITY_FAILED";
 const PLAN_INVALID: &str = "LOCAL_AI_AGENT_PLAN_INVALID";
+#[cfg(target_os = "macos")]
 const COMMAND_MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
 const STORAGE_FAILED: &str = "LOCAL_AI_AGENT_STORAGE_FAILED";
+#[cfg(target_os = "macos")]
 const NPM_FAILED: &str = "LOCAL_AI_AGENT_NPM_FAILED";
+#[cfg(target_os = "macos")]
 const NPM_TIMED_OUT: &str = "LOCAL_AI_AGENT_NPM_TIMEOUT";
+#[cfg(target_os = "macos")]
 const AGENT_BUSY: &str = "LOCAL_AI_AGENT_BUSY";
 const INTERRUPTED: &str = "PROVIDER_DOWNLOAD_INTERRUPTED";
 /// What a registry archive may weigh on the wire.
+#[cfg(target_os = "macos")]
 const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
 /// Admission for an install whose size is not known yet: the download, its unpacked tree and
 /// the room npm needs. `download_unpinned` narrows it once the archive states its length.
+#[cfg(target_os = "macos")]
 const INSTALL_RESERVATION: u64 = 512 * 1024 * 1024;
+#[cfg(target_os = "macos")]
 const NPM_TIMEOUT: Duration = Duration::from_secs(600);
 /// The version the helper is told for a user's own program whose version is unknown.
+#[cfg(target_os = "macos")]
 const USER_VERSION: &str = "user";
 
 /// How the helper starts the prepared program.
@@ -63,6 +91,7 @@ pub enum Runtime {
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Crystal,
+    #[cfg(target_os = "macos")]
     User,
 }
 
@@ -83,6 +112,7 @@ pub struct AcpAgents {
     data: PathBuf,
     cache: PathBuf,
     /// The shared Node runtime store: the majors installed there decide which npm trees stay.
+    #[cfg(target_os = "macos")]
     node_store: PathBuf,
     admission: Arc<Admission>,
     /// One install of an agent at a time in this process; the file lock extends it to other apps.
@@ -90,9 +120,11 @@ pub struct AcpAgents {
     next_staging: AtomicU64,
     /// The installs in progress, so that `shutdown` can stop them.
     active: Mutex<HashMap<u64, Arc<Stop>>>,
+    #[cfg(target_os = "macos")]
     groups: npm::Groups,
     stopped: AtomicBool,
     /// Which executables run right now; tests replace it.
+    #[cfg(target_os = "macos")]
     running: Box<dyn Fn() -> Result<Running, String> + Send + Sync>,
 }
 
@@ -112,13 +144,16 @@ impl Drop for Active<'_> {
 }
 
 /// A download in the cache, removed whatever becomes of the install.
+#[cfg(target_os = "macos")]
 struct Download(PathBuf);
+#[cfg(target_os = "macos")]
 impl Drop for Download {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
 }
 
+#[cfg(target_os = "macos")]
 enum Install<'a> {
     Binary {
         archive: &'a url::Url,
@@ -135,21 +170,27 @@ enum Install<'a> {
 impl AcpAgents {
     /// `roots` are the platform's data and cache directories, as for the Node runtime.
     pub fn new(roots: (PathBuf, PathBuf), admission: Arc<Admission>) -> Self {
-        let store = "com.crystal.design/acp-agents";
+        #[cfg(target_os = "macos")]
+        let node_store = crate::local_ai::node_runtime::roots(roots.0.clone(), roots.1.clone()).0;
+        let (data, cache) = super::target::store_roots(roots.0, roots.1, "acp-agents");
         Self {
-            data: roots.0.join(store),
-            cache: roots.1.join(store),
-            node_store: crate::local_ai::node_runtime::roots(roots.0.clone(), roots.1.clone()).0,
+            data,
+            cache,
+            #[cfg(target_os = "macos")]
+            node_store,
             admission,
             gates: Mutex::new(HashMap::new()),
             next_staging: AtomicU64::new(0),
             active: Mutex::new(HashMap::new()),
+            #[cfg(target_os = "macos")]
             groups: npm::Groups::default(),
             stopped: AtomicBool::new(false),
+            #[cfg(target_os = "macos")]
             running: Box::new(Running::now),
         }
     }
 
+    #[cfg(target_os = "macos")]
     pub(crate) fn installed_bindings(&self) -> Vec<(AgentId, Binding)> {
         store::installed(&self.data)
     }
@@ -166,6 +207,7 @@ impl AcpAgents {
         {
             stop.stop();
         }
+        #[cfg(target_os = "macos")]
         self.groups.kill_all();
     }
 
@@ -194,7 +236,10 @@ impl AcpAgents {
             .or_default()
             .clone()
     }
+}
 
+#[cfg(target_os = "macos")]
+impl AcpAgents {
     /// The runnable for `agent`. `plan` is what the helper answered; `None` means it had none
     /// (the registry is unreachable), and the newest installed version is bound instead.
     pub async fn prepare(
@@ -403,9 +448,7 @@ impl AcpAgents {
             Install::Npm { package, .. } => {
                 let node = node.ready().await?;
                 notify(Progress::Installing);
-                let home = std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .ok_or(STORAGE_FAILED)?;
+                let home = crate::node_helper::home().ok_or(STORAGE_FAILED)?;
                 let npm_cache = self.cache.join("npm-cache");
                 private_directory(&npm_cache)?;
                 npm::install_registered(
@@ -484,6 +527,7 @@ impl AcpAgents {
 
 /// Records the use of an installed version. A failed stamp only makes the sweep less informed:
 /// the install itself is good, so it is reported and the version is bound anyway.
+#[cfg(target_os = "macos")]
 fn stamp_used(agent_dir: &Path, version: &str) {
     if let Err(error) = store::touch_used(agent_dir, version, SystemTime::now()) {
         eprintln!("[crystal-native] ACP agent use not recorded: {error}");
@@ -491,12 +535,9 @@ fn stamp_used(agent_dir: &Path, version: &str) {
 }
 
 /// A program the user already has. It is not downloaded or verified by Crystal.
+#[cfg(target_os = "macos")]
 fn user_binding(path: PathBuf, version: Option<String>) -> Result<Binding, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let executable = path.is_absolute()
-        && fs::metadata(&path)
-            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0);
-    if !executable {
+    if !path.is_absolute() || !executable::runnable(&path) {
         return Err(COMMAND_MISSING.into());
     }
     Ok(Binding {
@@ -531,7 +572,7 @@ pub async fn local_ai_prepare_agent(
     channel: Channel<Progress>,
     state: State<'_, LocalAiProcessState>,
     agents: State<'_, AcpAgents>,
-    node: State<'_, NodeRuntime>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
     let agent = AgentId::new(&agent_id).map_err(|_| NOT_FOUND.to_owned())?;
     // Raw: the helper's error code decides between "no plan" and "no such agent".
@@ -539,12 +580,25 @@ pub async fn local_ai_prepare_agent(
         .request_raw(json!({"kind":"agent-install-plan","agentId":agent.as_str()}))
         .await?;
     let plan = plan_from_reply(&reply)?;
-    let mut metadata = Production(None);
-    let binding = agents
-        .prepare(plan, &agent, &node, &mut metadata, &|progress| {
-            let _ = channel.send(progress);
-        })
-        .await?;
+    let notify = |progress| {
+        let _ = channel.send(progress);
+    };
+    #[cfg(target_os = "macos")]
+    let binding = {
+        use tauri::Manager;
+        let node = app.state::<NodeRuntime>();
+        agents
+            .prepare(plan, &agent, &node, &mut Production(None), &notify)
+            .await?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let binding = {
+        use tauri::Manager;
+        if !app.state::<super::LocalAiBundle>().0 {
+            return Err(UNAVAILABLE.into());
+        }
+        agents.prepare_pinned(plan, &agent, &notify).await?
+    };
     state.bind_agent(&agent, &binding).await?;
     // Ready means the helper holds the binding.
     let _ = channel.send(Progress::Ready);
@@ -553,7 +607,9 @@ pub async fn local_ai_prepare_agent(
 
 /// The production metadata reader, built when a plan first needs release metadata (only a
 /// binary archive does).
+#[cfg(target_os = "macos")]
 struct Production(Option<Box<dyn MetadataSource>>);
+#[cfg(target_os = "macos")]
 impl MetadataSource for Production {
     fn read(&mut self, url: String, limit: usize) -> BoxFuture<'_, Result<Vec<u8>, String>> {
         if self.0.is_none() {
@@ -566,5 +622,5 @@ impl MetadataSource for Production {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests;

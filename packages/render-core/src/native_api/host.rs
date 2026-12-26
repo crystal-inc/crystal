@@ -308,9 +308,9 @@ impl RenderHost {
                     super::thread_priority::mark_render_thread();
                 }
                 let BuiltTarget {
+                    mut target,
                     ctx,
                     screen,
-                    mut target,
                     resize,
                 } = built;
                 let mut state = match config.budget {
@@ -636,6 +636,12 @@ impl RenderHost {
             height,
             dpr,
         })
+    }
+
+    /// Repaint the current scene after native window damage. Never block the
+    /// window procedure waiting for WSI, or change the document/camera.
+    pub fn request_redraw(&self) -> Result<(), HostDead> {
+        self.send(Msg::Redraw)
     }
 
     pub fn resize_surface(&self, width: i32, height: i32) -> Result<i32, HostDead> {

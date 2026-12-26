@@ -28,7 +28,7 @@ Não existe editor de código para programas no Crystal. Você pede a um agente.
 <Steps>
 
 1. Selecione a camada em que o programa vai desenhar, como um frame para um fundo.
-2. Clique em **Crystal** no fim da barra de ferramentas para abrir o [agente integrado](/docs/agents/built-in-agent), ou use um [agente que você conectou](/docs/agents/connect-your-agent).
+2. Clique em **New chat** na barra lateral para abrir o [agente integrado](/docs/agents/built-in-agent), ou use um [agente que você conectou](/docs/agents/connect-your-agent).
 3. Descreva o visual. Seja específico sobre movimento, cor e interação, por exemplo "uma faixa de aurora lenta em azul profundo atrás do hero" ou "aplique dithering nesta foto com duas tintas".
 4. O agente escreve o programa, cria os controles e o aplica na sua camada.
 
@@ -46,7 +46,7 @@ Selecione a camada. O programa aparece como uma linha na seção **Fill** ou **E
 
 <Figure
   id='program-fill'
-  alt='A seção Fill mostrando uma linha de preenchimento de programa chamada Aurora, com um ícone de brilho, em 100% de opacidade.'
+  alt='A seção Fill mostrando uma linha de preenchimento de programa chamada Aurora, em 100% de opacidade.'
   caption='Um preenchimento de programa aparece como uma linha, com o nome do programa.'
 />
 
@@ -54,7 +54,7 @@ Clique no nome do programa para expandir os controles.
 
 <Figure
   id='program-knobs'
-  alt='O preenchimento Aurora expandido, com controles em três grupos: Motion com Speed 0.40, Shape com Spread 1.20 e Color com Tint #1336C4.'
+  alt='O preenchimento Aurora expandido, com controles em três grupos: Motion com Speed 0.4, Shape com Spread 1.2 e Color com Tint #1336C4.'
   caption='Controles agrupados em Motion, Shape e Color. O agente escolheu os grupos e os intervalos.'
 />
 
@@ -84,7 +84,7 @@ Em uma instância de componente, mudar um controle é um override como qualquer 
 
 ## Visualize animação e efeitos de ponteiro
 
-O seletor no canto superior direito do canvas, ao lado do zoom, define o modo do canvas:
+O seletor **Live mode** define o modo do canvas. Quando nada está selecionado, ele fica no card **Canvas**, no canto superior direito do canvas:
 
 | Modo            | O que você vê                                 |
 | --------------- | --------------------------------------------- |
@@ -111,8 +111,6 @@ O resultado de um programa depende do formato. Veja [Exportação](/docs/files/e
 
 A exportação de vídeo funciona com uma camada selecionada por vez.
 
-**Open in browser**, ao lado do nome da camada, mostra a prévia de um frame como página web. Preenchimentos de programa aparecem ali como imagens estáticas do primeiro quadro.
-
 ## Solução de problemas
 
 ### A linha do programa diz "Missing program"
@@ -121,7 +119,7 @@ A camada usa um programa que o arquivo não tem, então não há controles. Isso
 
 ### Meu programa não se move
 
-O canvas está em Static mode. Clique no seletor no canto superior direito do canvas, ao lado do zoom, para ligar o **Live mode**. Se ainda não se mover, talvez o programa não seja animado: peça ao agente para adicionar movimento.
+O canvas está em Static mode. Desfaça a seleção e ligue o **Live mode** no card **Canvas**, no canto superior direito do canvas. Se ainda não se mover, talvez o programa não seja animado: peça ao agente para adicionar movimento.
 
 ### Clicar na camada a seleciona em vez de acionar o efeito
 

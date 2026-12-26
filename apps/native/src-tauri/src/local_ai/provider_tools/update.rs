@@ -95,7 +95,7 @@ pub fn catalog_from_verified_archive(
     };
     if catalog.schema != 1
         || catalog.app_version != expected_version
-        || catalog.architecture != architecture()
+        || !crate::local_ai::target::matches_mac_catalog(&catalog.architecture)
         || info
             .get("CFBundleShortVersionString")
             .and_then(plist::Value::as_string)

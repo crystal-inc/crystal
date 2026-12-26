@@ -5,6 +5,7 @@ use crate::{
 use std::{path::PathBuf, sync::OnceLock};
 static SERVICE: OnceLock<CrashService> = OnceLock::new();
 
+#[cfg(target_os = "macos")]
 fn profile_root() -> Option<PathBuf> {
     let identifier = objc2_foundation::NSBundle::mainBundle()
         .bundleIdentifier()?
@@ -25,9 +26,19 @@ fn profile_root() -> Option<PathBuf> {
     )
 }
 /// Runs before Tauri. The reporter re-exec enters the SDK and never returns.
+#[cfg(target_os = "macos")]
 pub fn initialize() -> Option<Initialized> {
+    initialize_at(profile_root())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn initialize(identifier: &str) -> Option<Initialized> {
+    initialize_at(dirs::data_local_dir().map(|root| root.join(identifier).join("native-crash")))
+}
+
+fn initialize_at(root: Option<PathBuf>) -> Option<Initialized> {
     let reporter = native_crash::is_reporter_process();
-    let result = profile_root()
+    let result = root
         .ok_or_else(|| std::io::Error::other("native crash profile unavailable"))
         .and_then(native_crash::init);
     match result {

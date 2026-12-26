@@ -88,6 +88,8 @@ export async function retireOlderWorker(
   port: number,
   connectionPaths: readonly string[],
 ): Promise<boolean> {
+  // Only macOS shipped workers old enough to need this process-based fallback.
+  if (process.platform !== 'darwin') return false;
   const pid = await listenerOf(port);
   if (pid === undefined || pid === process.pid) return false;
   const command = await commandOf(pid);

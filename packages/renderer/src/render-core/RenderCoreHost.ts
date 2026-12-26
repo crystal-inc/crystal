@@ -47,6 +47,12 @@ export interface RenderCoreHost {
   scheduleFrame?(callback: () => void): () => void;
   /** Ordered production quota + derived-cache lifecycle; absent means independent reference limits. */
   resourceBudget?: ResourceBudgetPort;
+  /**
+   * Resolves once a renderer on another thread holds the newest frame `render`
+   * submitted, and so shows it even while this thread is busy. Absent on a
+   * host that paints inside `render`.
+   */
+  awaitSubmittedFrame?(): Promise<unknown>;
   /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
   awaitPresentedScene?(
     signal: AbortSignal,

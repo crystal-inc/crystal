@@ -25,6 +25,23 @@ interface RetainedDiagnostic {
 export class PropertySourceDiagnostics {
   private readonly active = new Map<string, PropertySourceDiagnostic>();
   private readonly retained = new Map<string, RetainedDiagnostic>();
+  /** Inputs of the last check of every binding; `null` once it no longer holds. */
+  private checkedInputs: string | null = null;
+
+  /**
+   * Whether checking every binding against `inputs` would change nothing. A
+   * diagnosed binding is always checked again: only its own check clears it.
+   */
+  holdsFor(inputs: string | null): boolean {
+    return (
+      inputs !== null && this.active.size === 0 && this.checkedInputs === inputs
+    );
+  }
+
+  /** Every binding was checked against `inputs`; `null` when they are unknown. */
+  markChecked(inputs: string | null): void {
+    this.checkedInputs = inputs;
+  }
 
   get(address: ConsumerAddress): PropertySourceDiagnostic | undefined {
     return this.active.get(consumerAddressKey(address));
@@ -48,13 +65,14 @@ export class PropertySourceDiagnostics {
       consumerAddress: address,
       message: error.message,
     };
+    this.checkedInputs = null;
     this.active.set(key, diagnostic);
     this.retained.set(key, { sourceKey: valueSourceKey(source), diagnostic });
   }
 
   resolve(address: ConsumerAddress): void {
     const key = consumerAddressKey(address);
-    this.active.delete(key);
+    if (this.active.delete(key)) this.checkedInputs = null;
     this.retained.delete(key);
   }
 
@@ -79,6 +97,7 @@ export class PropertySourceDiagnostics {
   }
 
   clear(): void {
+    this.checkedInputs = null;
     this.active.clear();
     this.retained.clear();
   }

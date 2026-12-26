@@ -4042,7 +4042,7 @@ describe('realtime reconnect backoff', () => {
     await client.dispose();
   });
 
-  it('accepts a snapshot over 128 MiB that a server configured for it points at', async () => {
+  it('accepts a snapshot over 128 MiB that the server points at', async () => {
     const doc = await openDoc();
     const socket = new FakeSocket();
     const head = createWorkspaceHeadController(doc.id);
@@ -4068,7 +4068,7 @@ describe('realtime reconnect backoff', () => {
       snapshotUpdateDigest: digest('b'),
       stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
       digest: digest('b'),
-      // modern-100k on a development server with DOCUMENT_MAX_MIB=256.
+      // The size of modern-100k, the largest Performance scene.
       byteLength: 136 * 1024 * 1024,
       url: '/rpc/documents/document-1/snapshot',
     });

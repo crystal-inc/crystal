@@ -16,10 +16,14 @@ export const PERF_METRICS = [
   'hostModifierPushes',
   'hostModifierIds',
   'hostProgramRegistrations',
-  // What the engine's per-frame systems did. These four are always reported UNAVAILABLE
-  // (never a measured `0`); see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
+  // What the engine's systems did; see `RenderCoreCanvasEngine.readWorkTotals`.
   'geometryPatches',
   'geometryPasses',
+  'instanceTreeWalks',
+  // What the document checked; see `boot/countBindingChecks.ts`.
+  'tokenBindingChecks',
+  // Always reported UNAVAILABLE (never a measured `0`); see `collect.ts`'s
+  // `UNAVAILABLE_METRICS` for why.
   'dirtyNodes',
   'dirtyTouches',
   // The interaction-cost family: what a routed pointer/key event did. See
@@ -54,6 +58,8 @@ export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {
   hostProgramRegistrations: 'count',
   geometryPatches: 'count',
   geometryPasses: 'count',
+  instanceTreeWalks: 'count',
+  tokenBindingChecks: 'count',
   dirtyNodes: 'count',
   dirtyTouches: 'count',
   effectiveSceneGraph: 'count',

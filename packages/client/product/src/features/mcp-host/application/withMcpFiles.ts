@@ -24,6 +24,7 @@ import {
 } from '@repo/api-contracts/mcp-host/relay';
 import type { BackgroundMcpFiles } from './backgroundMcpFiles';
 import { parseToolInput } from './editorMcpTools';
+import { DEV_AGENT_TURN_TOOL_NAME } from './devAgentTurnMcpTool';
 
 /** The user's files, as the file tools see them: metadata only. */
 export interface McpFileLibrary {
@@ -41,6 +42,11 @@ export interface McpFileLibrary {
    * file joins the user's Recents.
    */
   markEdited?(fileId: string): Promise<void>;
+  /**
+   * Show the file in the editor, as the file list opens it; false when the library holds no
+   * such file. Only what a tool must run in the open editor asks for it.
+   */
+  open?(fileId: string): Promise<boolean>;
 }
 
 /** The document tools' catalog as their executor last described it. */
@@ -86,6 +92,13 @@ const OPEN_FILE_ONLY: ReadonlySet<string> = new Set([
  * they still answer, so an agent can read the format before it has a file.
  */
 const DOCUMENT_FREE_TOOLS: ReadonlySet<string> = new Set(['guide']);
+/**
+ * Tools that run only in the open editor yet take `fileId`: a call naming another file opens it
+ * in the editor and asks the agent to call again once it shows. Development builds only.
+ */
+const EDITOR_OPENS_FILE: ReadonlySet<string> = new Set(
+  import.meta.env.DEV ? [DEV_AGENT_TURN_TOOL_NAME] : [],
+);
 const FILE_TOOLS = [LIST_FILES_TOOL, CREATE_FILE_TOOL];
 const FILE_ID_JSON_SCHEMA = (() => {
   const { $schema: _dialect, ...schema } = z.toJSONSchema(FileIdSchema, {
@@ -258,6 +271,19 @@ export function withMcpFiles(
         const fileId = parsed.data;
         if (fileId === openFileId && base)
           return await base.execute(name, rest, context);
+        if (EDITOR_OPENS_FILE.has(name)) {
+          if (!library.open)
+            return toolError(
+              `open-file-only: ${name} works on the file open in Crystal, and this host cannot open another.`,
+            );
+          return (await library.open(fileId))
+            ? toolError(
+                `file-opening: Crystal is opening ${fileId}; call ${name} again once list_files shows it open.`,
+              )
+            : toolError(
+                `no-file: there is no file ${fileId} in the user’s library. list_files answers the ids.`,
+              );
+        }
         if (OPEN_FILE_ONLY.has(name))
           return toolError(
             `open-file-only: ${name} works on the file open in Crystal; call it without fileId.`,

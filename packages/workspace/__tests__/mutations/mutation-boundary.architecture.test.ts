@@ -274,11 +274,20 @@ describe('mutation boundary architecture invariant', () => {
         'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
         // Prepares exact font bytes inside the already-active native write.
         'packages/client/product/src/features/local-library/localResourceOwner.ts',
-        // Source import stages inside its WorkspaceActionRunner action and
-        // shares that atomic's rollback.
-        'packages/workspace/src/import/finalizeSourceImport.ts',
+        // The import batcher stages each chunk inside the same atomic.
+        'packages/workspace/src/design-document/WorkspaceDoc.ts',
       ],
     );
     expect(stagingCallers).toEqual([]);
+    // Both import paths own an atomic. No other caller may opt into the
+    // larger journal budget by going through the batcher.
+    const importCallers = violators(
+      (e) => /\.stageImportResources\s*\(/.test(e.code),
+      [
+        'packages/workspace/src/import/finalizeSourceImport.ts',
+        'packages/client/product/src/features/crystal-file/importCrystalFile.ts',
+      ],
+    );
+    expect(importCallers).toEqual([]);
   });
 });

@@ -7,6 +7,7 @@ export async function readLibraryRecords(
   io: (operation: string, metadata: Record<string, unknown>) => Promise<Part>,
   loadId: string,
   count: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array[]> {
   libraryString(loadId);
   try {
@@ -17,6 +18,7 @@ export async function readLibraryRecords(
       let target: Uint8Array | null = null,
         offset = 0;
       do {
+        signal?.throwIfAborted();
         const part = await io('load_part', {
           loadId,
           recordIndex: String(index),

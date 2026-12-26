@@ -38,6 +38,11 @@ export interface ResolvedStyle {
   fill: string;
   stroke: string;
   strokeWidth: number;
+  /**
+   * `vector-effect: non-scaling-stroke`: the stroke keeps its authored width
+   * whatever transform draws the element. Not inherited, as in SVG.
+   */
+  nonScalingStroke: boolean;
   fillRule: FillRule;
   opacity: number;
   fillOpacity: number;
@@ -71,6 +76,7 @@ const DEFAULTS: ResolvedStyle = {
   fill: 'black',
   stroke: 'none',
   strokeWidth: 1,
+  nonScalingStroke: false,
   fillRule: 'nonzero',
   opacity: 1,
   fillOpacity: 1,
@@ -194,6 +200,9 @@ export function resolveStyle(
         stylesheet['stroke-width'],
       inherited.strokeWidth ?? DEFAULTS.strokeWidth,
     ),
+    nonScalingStroke:
+      pick('vector-effect', 'none').trim().toLowerCase() ===
+      'non-scaling-stroke',
     fillRule,
     opacity: n(
       inline['opacity'] ?? attrs['opacity'] ?? stylesheet['opacity'],

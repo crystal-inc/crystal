@@ -178,24 +178,30 @@ async function cursorLayerReasons(page: Page): Promise<string[][]> {
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send('DOM.getDocument', { depth: -1 });
-    const changed = new Promise<{ layerId: string; backendNodeId?: number }[]>(
-      (done) =>
-        cdp.on('LayerTree.layerTreeDidChange', (event) => {
-          if (event.layers) done(event.layers);
-        }),
-    );
+    // The first tree can predate the frame that gives the cursor its layer, so
+    // the answer is the last one reported once that frame is out.
+    let layers: { layerId: string; backendNodeId?: number }[] = [];
+    let report = () => {};
+    cdp.on('LayerTree.layerTreeDidChange', (event) => {
+      if (!event.layers) return;
+      layers = event.layers;
+      report();
+    });
     await cdp.send('LayerTree.enable');
     // the tree is reported on its next change: a frame that paints something makes one
-    await page.evaluate(async () => {
-      const dot = document.body.appendChild(document.createElement('i'));
-      dot.style.cssText =
-        'position:fixed;left:0;top:0;width:1px;height:1px;background:#000;will-change:transform';
-      await new Promise((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done)),
-      );
-      dot.remove();
-    });
-    const layers = await changed;
+    for (let frame = 0; frame < 2; frame++) {
+      const reported = new Promise<void>((done) => (report = done));
+      await page.evaluate(async () => {
+        const dot = document.body.appendChild(document.createElement('i'));
+        dot.style.cssText =
+          'position:fixed;left:0;top:0;width:1px;height:1px;background:#000;will-change:transform';
+        await new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        );
+        dot.remove();
+      });
+      await reported;
+    }
     const reasons: string[][] = [];
     for (const layer of layers) {
       if (!layer.backendNodeId) continue;

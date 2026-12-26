@@ -13,7 +13,11 @@ import {
   HostedAgentDocumentResultSchema,
 } from '../agent/hosted-document';
 import { StockImageWireSchema } from '../image-search/contract';
-import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
+import {
+  AgentLocalFileSchema,
+  LocalFilePathSchema,
+  LocalFileRequestSchema,
+} from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { LocalAiAssignmentFenceSchema } from './execution';
 import { CodeProjectWireResultSchema } from './code-project-wire';
@@ -843,8 +847,8 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('provider-binaries'),
-          codex: z.string().startsWith('/').max(4096).optional(),
-          claude: z.string().startsWith('/').max(4096).optional(),
+          codex: LocalFilePathSchema.optional(),
+          claude: LocalFilePathSchema.optional(),
         })
         .strict(),
       // The local agent catalog: asked of the helper, answered with the list.

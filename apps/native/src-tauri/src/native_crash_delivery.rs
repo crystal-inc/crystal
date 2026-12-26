@@ -141,7 +141,7 @@ impl CrashService {
         launch: uuid::Uuid,
         config: Option<Configuration>,
     ) -> Result<Self, String> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::tls_provider::install();
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(15))

@@ -725,3 +725,89 @@ describe('EyedropperHandler: awaited sampler (Task F2-2)', () => {
     handler.destroy();
   });
 });
+
+describe('pendingMovePreview', () => {
+  function mounted(core: RenderCoreHost) {
+    const graph = seedGraph();
+    const presence = makePresence();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SpatialIndexSystem());
+    const container = document.createElement('div');
+    Object.defineProperties(container, {
+      clientWidth: { value: 800 },
+      clientHeight: { value: 600 },
+    });
+    engine.init(container, makeStateProvider(graph).provider, presence);
+    flushFrames(2);
+    return { engine, graph, presence, id: graph.getRootIds()[0]! };
+  }
+
+  it('hands the renderer the moved frame, and waits until it holds it', async () => {
+    const { core } = asyncRecordingCore([]);
+    const sent: string[] = [];
+    let held!: () => void;
+    core.setModifier = (_id, tx, ty) => sent.push(`move ${tx},${ty}`);
+    core.cleanModifiers = () => sent.push('clean');
+    core.render = () => {
+      sent.push('frame');
+      return 0;
+    };
+    core.awaitSubmittedFrame = () =>
+      new Promise<void>((resolve) => {
+        held = resolve;
+      });
+    const { engine, graph, presence, id } = mounted(core);
+    sent.length = 0;
+
+    let release: (() => void) | null | undefined;
+    const shown = engine.pendingMovePreview
+      .show(new Map([[id, { x: 110 }]]))
+      .then((value) => (release = value));
+    // Submitted at once: the write that follows may block every later frame.
+    expect(sent.filter((entry) => entry !== 'clean')).toEqual([
+      'move 100,0',
+      'frame',
+    ]);
+    await flushMicrotasks();
+    expect(release).toBeUndefined();
+
+    held();
+    await shown;
+    sent.length = 0;
+    graph.updateComponent(id, 'transform', { x: 110 });
+    release!();
+    expect(presence.getLocalPresence()).toBeNull();
+    flushFrames(1);
+    expect(sent).toEqual(['clean', 'frame']);
+    engine.destroy();
+  });
+
+  it('lets the browser composite a frame painted on this thread', async () => {
+    const { core } = asyncRecordingCore([]);
+    const { engine, id } = mounted(core);
+    let shown = false;
+    const showing = engine.pendingMovePreview
+      .show(new Map([[id, { x: 110 }]]))
+      .then(() => (shown = true));
+    await flushMicrotasks();
+    expect(shown).toBe(false);
+    flushFrames(1);
+    expect(shown).toBe(false);
+    await showing;
+    engine.destroy();
+  });
+
+  it('draws nothing on a hidden page, where no frame would come', async () => {
+    const { core, renders } = asyncRecordingCore([]);
+    const { engine, presence, id } = mounted(core);
+    const before = renders.n;
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    expect(
+      await engine.pendingMovePreview.show(new Map([[id, { x: 110 }]])),
+    ).toBeNull();
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(renders.n).toBe(before);
+    vi.restoreAllMocks();
+    engine.destroy();
+  });
+});

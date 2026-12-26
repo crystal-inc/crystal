@@ -420,3 +420,54 @@ it('tells MCP sessions the tools changed when a connected host says so, and only
     await f.close();
   }
 });
+
+it('a view that reloaded without saying goodbye does not make calls ambiguous', async () => {
+  const f = await fixture();
+  try {
+    // The first editor view registers and waits for work, then its page reloads:
+    // its poll is cut off and it never reaches /host/disconnect.
+    const first = await (await f.register()).json();
+    const dropped = new AbortController();
+    const abandoned = fetch(f.origin + '/host/poll', {
+      headers: {
+        Origin: 'tauri://localhost',
+        Authorization: 'Bearer ' + first.hostToken,
+      },
+      signal: dropped.signal,
+    }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    dropped.abort();
+    await abandoned;
+
+    // The reloaded view registers as a new host.
+    const hostId = randomUUID();
+    const authorization = signLocalHostAuthorization(
+      'installation',
+      { relayId: f.bridge.relayId, hostId, relayOrigin: f.origin },
+      scope,
+      Date.now() + 60_000,
+    );
+    const second = await (
+      await f.post('/host/register', { hostId, surface: 'app', authorization })
+    ).json();
+
+    const call = f.bridge.execution.execute(
+      'list_files',
+      {},
+      { connectionId: 'agent', signal: new AbortController().signal },
+    );
+    const command = await (await f.poll(second.hostToken)).json();
+    expect(command).toMatchObject({ kind: 'call', name: 'list_files' });
+    await f.post(
+      '/host/results',
+      {
+        callId: command.callId,
+        result: { content: [], structuredContent: { files: [] } },
+      },
+      second.hostToken,
+    );
+    expect((await call).structuredContent).toEqual({ files: [] });
+  } finally {
+    await f.close();
+  }
+});

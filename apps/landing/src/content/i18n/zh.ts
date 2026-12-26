@@ -44,7 +44,7 @@ export const zh: Copy = {
       primaryAction: '下载 Mac 版',
       secondaryAction: '在 GitHub 上加星标',
       editorAlt:
-        'Crystal 编辑器：智能体在画布上打造一套品牌形象，从情绪板到落地页及其各类应用',
+        'Crystal 编辑器：智能体在画布上设计一个落地页，接着是它的移动版和另外三种主视觉方案',
     },
   },
   agentSection: {

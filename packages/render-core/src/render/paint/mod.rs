@@ -1066,7 +1066,10 @@ struct PaintPass<'a> {
     /// its bake factor (full detail: the bake factor keeps every variant glyph
     /// above 1 px), so the skip stays scale-correct there too.
     factor: f32,
-    /// LAYER-BLUR σ CAP in LOCAL units (Penpot's `EFFECT_BLEED_PX` model): the
+    /// Tile interiors can obtain a separate input halo for one layer blur.
+    /// A captured source, a viewport replay or an export cannot detach again.
+    isolate_wide_blurs: bool,
+    /// In-place σ CAP in LOCAL units (Penpot's `EFFECT_BLEED_PX` model): the
     /// bleed margin bounds how far a layer blur may SAMPLE past the tile edge,
     /// so a σ whose 3σ write extent exceeds the largest bucket would SEAM at
     /// the boundary (each side of the edge misses different out-of-margin

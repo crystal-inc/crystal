@@ -1,9 +1,9 @@
 /**
  * The agent section's editor window, built from the real product: the chat
  * column is the product's own AgentChat compounds rendered from the current
- * source (sources/agent-turn.jsx) and styled by the product's stylesheet. The
- * canvas chrome (titlebar, Agents button) is cut at 2× from a capture of the
- * running editor and the design is Crystal's own export of it.
+ * source (sources/agent-turn.jsx), as is the window around it
+ * (kit/chrome/window.jsx), and styled by the product's stylesheet. The design is
+ * Crystal's own export of it.
  */
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -89,6 +89,15 @@ function prepareStage(JSDOM, name, html) {
   return `<div class="stage" data-stage="${name}">${document.body.innerHTML}</div>`;
 }
 
+/** Mark every text that is the chat's name (`draft`), for the scene to change. */
+function nameChat(JSDOM, html, draft) {
+  const { document } = new JSDOM(`<body>${html}</body>`).window;
+  for (const element of document.querySelectorAll('body *'))
+    if (!element.children.length && element.textContent === draft)
+      element.dataset.chatTitle = '';
+  return document.body.innerHTML;
+}
+
 const attribute = (value) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 
@@ -107,19 +116,14 @@ export default async function build(kit) {
       .map(([name, html]) => prepareStage(JSDOM, name, html))
       .join('');
 
-  // 2. The product stylesheet, for exactly the classes the chat uses.
-  const productCss = await kit.productCss(chat);
-
-  // 3. The scene's script: the kit runtime, the agent's canvas presence and the turn.
+  // 2. The scene's script: the kit runtime, the agent's canvas presence and the turn.
   const runtime = await kit.bundleBrowser(join(here, 'scene.ts'));
 
-  // 4. The canvas: Crystal's export of the design and the editor's own chrome.
+  // 3. The canvas: Crystal's export of the design.
   const image = (name, source, quality) => {
     const { file, url } = kit.assetPath(ID, `${name}.webp`);
     return kit.webp(source, file, quality).then(() => url);
   };
-  const titlebar = await image('titlebar', kit.captures.titlebar, 92);
-  const agents = await image('agents', kit.captures.agents, 92);
   const design = await image(
     'design',
     join(sources, 'pricing-lumen@2x.png'),
@@ -132,28 +136,32 @@ export default async function build(kit) {
         `<img class="design-part" style="--band: ${band}" src="${design}" width="1280" height="775" alt="">`,
     )
     .join('\n          ');
-  const body = `<div class="window" data-prompt="${attribute(turn.prompt)}" data-title="${attribute(turn.title)}">
-  <div class="bar">
-    <img src="${titlebar}" width="520" height="42" alt="">
-    ${kit.trafficLights.html()}
-    <img src="${agents}" width="80" height="42" alt="">
-  </div>
-  <div class="body">
-    <div class="canvas">
-      <div class="design">
-        <span class="design-label"><span class="design-label-indicator">${turn.indicator}</span>Pricing — Lumen</span>
-        <div class="design-art">
-          <div class="design-frame">
-            ${parts}
+  const column = `<section class="chat" style="background: ${turn.background}; --app-prompt-tray-bg: var(--app-shell-bg)">${chat}</section>`;
+  const body = kit.editorWindow.html({
+    // The chat's name changes as its first message is sent, wherever it stands.
+    parts: {
+      ...turn.window,
+      titlebar: nameChat(JSDOM, turn.window.titlebar, turn.draft),
+    },
+    attributes: ` data-prompt="${attribute(turn.prompt)}" data-title="${attribute(turn.title)}"`,
+    chat: nameChat(JSDOM, column, turn.draft),
+    canvas: `<div class="design">
+          <span class="design-label"><span class="design-label-indicator">${turn.indicator}</span>Pricing — Lumen</span>
+          <div class="design-art">
+            <div class="design-frame">
+              ${parts}
+            </div>
           </div>
         </div>
-      </div>
-    </div>
-    ${terminal()}
-    <div class="window-veil"></div>
-    <section class="chat" style="background: ${turn.background}; --app-prompt-tray-bg: var(--app-shell-bg); --app-prompt-card-shadow: var(--app-raised-shadow)">${chat}</section>
-  </div>
-</div>`;
+        <div class="layers">${turn.layers}</div>
+        <div class="cards">${turn.window.canvasCard}</div>
+        <div class="tools">${turn.toolbar}</div>`,
+    over: `${terminal()}
+  <div class="window-veil"></div>`,
+  });
+
+  // 4. The product stylesheet, for exactly the classes used.
+  const productCss = await kit.productCss(body);
 
   return kit.writeScene({
     id: ID,
@@ -162,7 +170,7 @@ export default async function build(kit) {
       productCss,
       componentCss,
       runtime.css,
-      await kit.trafficLights.css(),
+      await kit.editorWindow.css(),
       await readFile(join(here, 'window.css'), 'utf8'),
     ].join('\n'),
     body,

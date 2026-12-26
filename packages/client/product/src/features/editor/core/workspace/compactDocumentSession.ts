@@ -335,7 +335,7 @@ export async function openCompactDocumentSession(
     batchOrigin: (opId) => {
       const origin = origins.get(opId);
       // Batches coalesced away keep no entry beyond the ones still pending.
-      const pending = workspace?.compactDocument?.pendingBatches;
+      const pending = workspace?.compactDocument?.effectiveBatches;
       if (pending && origins.size > pending.length * 2 + 16) {
         const live = new Set(pending.map((batch) => batch.opId));
         for (const id of origins.keys()) if (!live.has(id)) origins.delete(id);

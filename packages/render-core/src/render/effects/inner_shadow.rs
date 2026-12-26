@@ -3,8 +3,8 @@
 //! OVER the body. See the `effects` module doc for the full chain provenance.
 
 use skia_safe::{
-    color_filters, image_filters, BlendMode as SkBlendMode, BlurStyle, Canvas, Color, Color4f,
-    ImageFilter, MaskFilter, Paint, PathBuilder, PathOp,
+    color_filters, image_filters, BlendMode as SkBlendMode, Canvas, Color, Color4f, ImageFilter,
+    Paint, PathBuilder, PathOp,
 };
 
 use crate::render::geometry::{body_is_stroke_only, silhouette};
@@ -72,7 +72,7 @@ fn draw_zero_spread_inner_shadow(
     paint.set_alpha_f(paint.alpha_f() * world_opacity);
     apply_user_blend(&mut paint, effect.blend_mode);
     if sigma > 0.0 {
-        paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sigma, None));
+        super::blur::apply_mask_blur(canvas, &mut paint, sigma);
     }
 
     canvas.save();

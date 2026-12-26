@@ -121,6 +121,18 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   containing block. Own identity transforms preserve that anchor; ancestor
   identity transforms still establish a containing block and remain guarded.
   Fixed bottom inset is retained for HTML preview viewport resize.
+- A captured clip cuts what the browser cuts. `overflow` clips where it applies (not
+  a plain inline, a table row, or a body whose overflow is the viewport's), also
+  on a box that paints nothing itself, and only descendants whose containing-block
+  chain passes the box. A frame clips both axes and everything inside it, so a clip
+  changes only where it would cut something visible that CSS does not cut. A box it
+  does not apply to then hangs from further out, unless it would cover what CSS
+  paints above it. Otherwise the clip goes if it hides nothing else, or moves to a
+  frame inside its box that holds the rest. A clip on one axis (`overflow-x: clip`)
+  gets the same frame, as long as the content on the open axis. If none of these keeps
+  the paint order of the whole page, or there are too many boxes to compare, the clip
+  stays; a box that paints nothing itself then clips nothing, as it could hide all it
+  holds. A picked element keeps the clip of its own box.
 - Generated `::before`/`::after` styles are read before materializing any spans
   or suppressing the source pseudos. Changing the DOM between those reads can
   change selectors such as `:has(span)` and forces repeated style flushes.

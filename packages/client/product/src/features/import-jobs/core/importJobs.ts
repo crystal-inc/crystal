@@ -10,6 +10,7 @@
  * The import counts once: as succeeded once its content has landed, as failed
  * when it ends after a failed attempt, and as cancelled when it ends otherwise.
  */
+import { describeFailure } from '@/shared/describeFailure';
 import { observeProduct } from '@/features/product-analytics/core/observe';
 
 export type ImportJob =
@@ -18,7 +19,7 @@ export type ImportJob =
       /** The file's route shows its loading surface until the content is in. */
       readonly holdsFile: boolean;
     }
-  | { readonly status: 'failed'; retry(): void };
+  | { readonly status: 'failed'; readonly message: string; retry(): void };
 
 export interface ImportJobOwner {
   /** Ends with what the job ran for: the account's services, a hosted scope. */
@@ -89,7 +90,11 @@ export function runImportJob(
         if (ended || current.signal.aborted) return;
         console.error('Import failed:', error);
         lastFailed = true;
-        publish(workspaceId, { status: 'failed', retry: attempt });
+        publish(workspaceId, {
+          status: 'failed',
+          message: describeFailure(error, 'Import failed'),
+          retry: attempt,
+        });
       },
     );
   };

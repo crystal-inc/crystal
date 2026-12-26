@@ -35,3 +35,4 @@ export {
 
 export { createEditorSpace } from '../editor-space/editorSpace';
 export { registerMainCanvasSession } from '../workspace/canvasSession';
+export { runCanvasHistory } from '../operations/runCanvasHistory';

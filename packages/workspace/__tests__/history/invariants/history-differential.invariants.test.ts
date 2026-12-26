@@ -248,6 +248,20 @@ describe('differential harness sanity', () => {
     }
   });
 
+  it('rolls back only the failed action when nothing it wrote survives', async () => {
+    await runScenario([
+      { kind: 'local', edit: { kind: 'editFill', target: 'n0', color: 1 } },
+      {
+        kind: 'failing',
+        edits: [
+          { kind: 'addPage', id: 'p2' },
+          { kind: 'removePage', id: 'p2' },
+        ],
+      },
+      { kind: 'undo' },
+    ]);
+  });
+
   it('runs both histories on the same clock (coalescing follows it)', async () => {
     const { yjs, history } = await createWorlds();
     try {

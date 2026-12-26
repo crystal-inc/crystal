@@ -288,6 +288,17 @@ fn run() -> Result<(), String> {
 }
 
 fn main() {
+    // One gate for every part of the preview lifetime, including eviction and
+    // accounting. Mobile, browser and backend-free builds do not retain tiles.
+    println!("cargo:rustc-check-cfg=cfg(desktop_zoom_preview)");
+    let desktop_preview = match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => env::var_os("CARGO_FEATURE_METAL").is_some(),
+        Ok("windows" | "linux") => env::var_os("CARGO_FEATURE_VULKAN").is_some(),
+        _ => false,
+    };
+    if desktop_preview {
+        println!("cargo:rustc-cfg=desktop_zoom_preview");
+    }
     if let Err(error) = run() {
         panic!("{error}");
     }

@@ -148,6 +148,16 @@ it.each(['conflict', 'bad-receipt'] as const)(
     if (mode === 'conflict') expect(rig.updates).toHaveLength(2);
   },
 );
+it('never offers a checkpoint of the opening that migrated the document', async () => {
+  const rig = await fixture();
+  const encoded: (Uint8Array | null)[] = [];
+  rig.journal.offerCheckpoint = (offer) => void encoded.push(offer.encode());
+  await (await rig.open()).destroy();
+  expect(encoded).toEqual([null]);
+  await (await rig.open()).destroy();
+  expect(encoded[1]).toBeInstanceOf(Uint8Array);
+  expect(encoded).toHaveLength(2);
+});
 it('resolves an acknowledged migration after the transport loses its reply', async () => {
   const rig = await fixture();
   rig.setMode('unknown');

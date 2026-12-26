@@ -2,13 +2,16 @@
 use super::tile_space::{tile_device_rect, tile_on_screen, viewport_center_tile};
 use super::RenderState;
 use crate::native_api::CameraPose;
+#[cfg(target_os = "macos")]
 use crate::platform::metal::zoom_overview::{
     make_overview, overview_allocation_bytes, ZoomOverview,
 };
 use crate::render::Viewport;
 use crate::tiles::grid::{Tile, TileRange};
 use crate::tiles::pool::TILE_BYTES;
+#[cfg(target_os = "macos")]
 use objc2::runtime::ProtocolObject;
+#[cfg(target_os = "macos")]
 use objc2_metal::{MTLDevice, MTLResource};
 use skia_safe::{
     ClipOp, Color, Contains, FilterMode, Image, Paint, QuickReject, Rect, SamplingOptions, Surface,
@@ -17,14 +20,19 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
+// Metal shares its texture with a second thread. For a Skia-only presenter
+// the image stays on the render thread, so only its pose needs a lease.
+#[cfg(not(target_os = "macos"))]
+type ZoomOverview = CameraPose;
+
 struct WideView {
     image: Image,
-    metal: Arc<ZoomOverview>,
+    overview: Arc<ZoomOverview>,
 }
 
 impl WideView {
     fn rect(&self, view: &Viewport) -> Option<Rect> {
-        let [scale, x, y] = self.metal.projection(CameraPose::from_viewport(*view))?;
+        let [scale, x, y] = self.overview.projection(CameraPose::from_viewport(*view))?;
         Some(Rect::from_xywh(
             -x / scale,
             -y / scale,
@@ -72,17 +80,29 @@ impl OverviewLeases {
 // cells the last completed visit wins, even when the cache is already full.
 type Priority = (Reverse<u32>, u64, Tile);
 
+mod overview;
+mod restore;
+pub(super) use restore::restore;
+
+struct ExactBake {
+    dpr: f32,
+    lod: crate::render::lod::TileLod,
+    content_version: u64,
+}
+
 struct Candidate {
     factor: f32,
     generation: Option<u32>,
     priority: Priority,
+    exact: Option<ExactBake>,
 }
 
 struct PreviewTile {
     tile: Tile,
     factor: f32,
-    image: Option<Image>,
+    surface: Option<Surface>,
     priority: Priority,
+    exact: Option<ExactBake>,
 }
 
 #[derive(Default)]
@@ -98,11 +118,12 @@ pub(super) struct ZoomPreview {
     draw: bool,
     wide: Option<WideView>,
     idle_capture: bool,
+    pending: Option<overview::Capture>,
 }
 
 impl ZoomPreview {
     fn held_bytes(&self) -> usize {
-        self.tiles.iter().filter(|t| t.image.is_some()).count() * TILE_BYTES
+        self.tiles.iter().filter(|t| t.surface.is_some()).count() * TILE_BYTES
     }
 
     fn least_valuable(&self) -> Option<usize> {
@@ -116,15 +137,18 @@ impl ZoomPreview {
         }
     }
 
-    pub(super) fn retire(&mut self, tile: Tile, factor: f32, mut surface: Option<&mut Surface>) {
-        let Some(candidate) = self.candidates.remove(&tile) else {
-            return;
-        };
+    fn admit(
+        &mut self,
+        tile: Tile,
+        factor: f32,
+        surface: Option<&mut Surface>,
+    ) -> Option<Candidate> {
+        let candidate = self.candidates.remove(&tile)?;
         if self.capacity == 0
             || candidate.factor != factor
-            || candidate.generation != surface.as_deref_mut().map(Surface::generation_id)
+            || candidate.generation != surface.map(Surface::generation_id)
         {
-            return;
+            return None;
         }
         if let Some(i) = self
             .tiles
@@ -135,36 +159,45 @@ impl ZoomPreview {
         } else if self.tiles.len() == self.capacity {
             let i = self.least_valuable().unwrap();
             if candidate.priority < self.tiles[i].priority {
-                return;
+                return None;
             }
             self.tiles.remove(i);
         }
-        let i = self.tiles.partition_point(|entry| entry.factor > factor);
-        self.tiles.insert(
-            i,
-            PreviewTile {
-                tile,
-                factor,
-                image: surface.map(Surface::image_snapshot),
-                priority: candidate.priority,
-            },
-        );
+        Some(candidate)
     }
 }
 
-/// Arm pixels only after a fully drained view. Live surfaces stay exclusively
-/// writable; the regular settle or ghost retirement supplies the saved image.
-pub(super) fn prepare(
-    state: &mut RenderState,
-    ready: bool,
-    visible: TileRange,
-    interest: TileRange,
-) {
-    let factor = state.bake_scale * state.viewport.dpr;
-    let changing_pixels = state.needs_animation_frame(state.animation_frame_ms)
-        || state.program_pointer_live_visible != 0;
-    let preview = &mut state.zoom_preview;
-    if changing_pixels
+/// Transfer the original surface only when the preview accepts it. The
+/// outgoing generation can still draw its read-only Skia snapshot.
+pub(super) fn retire(state: &mut RenderState, tile: Tile, factor: f32) -> bool {
+    if state.fast_baked_tiles.contains(&tile) || state.bake_factors.get(&tile) != Some(&factor) {
+        return false;
+    }
+    let Some(candidate) = state
+        .zoom_preview
+        .admit(tile, factor, state.textures.get_mut(tile))
+    else {
+        return false;
+    };
+    let surface = super::tiles::drop_tile(state, tile);
+    let tiles = &mut state.zoom_preview.tiles;
+    let i = tiles.partition_point(|entry| entry.factor > factor);
+    tiles.insert(
+        i,
+        PreviewTile {
+            tile,
+            factor,
+            surface,
+            priority: candidate.priority,
+            exact: candidate.exact,
+        },
+    );
+    true
+}
+
+fn transient_pixels(state: &RenderState) -> bool {
+    state.needs_animation_frame(state.animation_frame_ms)
+        || state.program_pointer_live_visible != 0
         || state.direct_modifier_paint
         || state.reveal_hold.is_active()
         || !state.modifiers.is_empty()
@@ -175,14 +208,32 @@ pub(super) fn prepare(
             .growth
             .reveals(&state.chrome.scene_reveals)
             .is_empty()
-    {
+}
+
+fn same_scene(state: &RenderState) -> bool {
+    state.content_epoch == state.zoom_preview.epoch
+        && state.modifiers.revision() == state.zoom_preview.modifier_revision
+}
+
+/// Arm pixels only after a fully drained view. Live surfaces stay exclusively
+/// writable; the regular settle or ghost retirement supplies the saved image.
+pub(super) fn prepare(
+    state: &mut RenderState,
+    ready: bool,
+    visible: TileRange,
+    interest: TileRange,
+) {
+    // A real frame supersedes any unpublished idle work.
+    if state.zoom_preview.pending.take().is_some() {
+        state.sync_tile_pool_target();
+    }
+    let factor = state.bake_scale * state.viewport.dpr;
+    if transient_pixels(state) {
         state.invalidate_zoom_preview();
         return;
     }
-    if state.content_epoch != preview.epoch
-        || state.modifiers.revision() != preview.modifier_revision
-    {
-        *preview = ZoomPreview {
+    if !same_scene(state) {
+        state.zoom_preview = ZoomPreview {
             epoch: state.content_epoch,
             modifier_revision: state.modifiers.revision(),
             ..Default::default()
@@ -217,6 +268,17 @@ pub(super) fn prepare(
         state.bake_factors.get(tile) == Some(&candidate.factor) && state.textures.contains(*tile)
     });
     let center = viewport_center_tile(&state.viewport);
+    // Programs can resume offscreen, even when no animation is live here.
+    // Fonts and text layout changes already invalidate the entire preview.
+    // A partial restore also changes how neighboring cells are grouped
+    // for filtering. Repaint the full band together in context-sensitive
+    // scenes to keep rounding at blur edges identical to a fresh render.
+    let stable = !state.pool.has_backdrop_or_spatial_filter()
+        && state.program_users.nodes().next().is_none()
+        && state.inflight_metatile.is_none()
+        && state.deferred_bake_ids.is_empty()
+        && !state.resource_needs.text.pending()
+        && !state.image_hold.is_holding();
     for (&tile, &bake_factor) in &state.bake_factors {
         if factor != bake_factor
             || !interest.contains(tile)
@@ -226,12 +288,30 @@ pub(super) fn prepare(
             continue;
         }
         let distance = tile.0.abs_diff(center.0).max(tile.1.abs_diff(center.1));
+        let exact = state
+            .tile_content_versions
+            .get(&tile)
+            .and_then(|&content_version| {
+                (stable
+                    && state.resource_needs.independent_of_raster_resources(
+                        &state.grid,
+                        tile,
+                        factor,
+                        MAX_TILES,
+                    ))
+                .then_some(ExactBake {
+                    dpr: state.viewport.dpr,
+                    lod: state.lod_flags.tile_content(),
+                    content_version,
+                })
+            });
         preview.candidates.insert(
             tile,
             Candidate {
                 factor,
                 generation: state.textures.get_mut(tile).map(Surface::generation_id),
                 priority: (Reverse(distance), state.frame_counter, tile),
+                exact,
             },
         );
     }
@@ -240,7 +320,9 @@ pub(super) fn prepare(
 impl RenderState {
     /// Retired tiles plus overview frames still owned by a presentation.
     pub(super) fn zoom_preview_bytes(&mut self) -> usize {
-        self.zoom_preview.held_bytes() + self.zoom_overview_leases.live_bytes()
+        self.zoom_preview.held_bytes()
+            + self.zoom_overview_leases.live_bytes()
+            + self.zoom_preview.pending.as_ref().map_or(0, |p| p.bytes)
     }
 
     pub(crate) fn idle_zoom_overview_pose(&self) -> Option<CameraPose> {
@@ -249,91 +331,19 @@ impl RenderState {
             .then(|| CameraPose::from_viewport(self.viewport))
     }
 
+    #[cfg(target_os = "macos")]
     pub(crate) fn zoom_overview(&self) -> Option<Arc<ZoomOverview>> {
         self.zoom_preview
             .wide
             .as_ref()
-            .map(|wide| Arc::clone(&wide.metal))
-    }
-
-    pub(crate) fn prepare_idle_zoom_overview(&mut self, device: &ProtocolObject<dyn MTLDevice>) {
-        if !std::mem::take(&mut self.zoom_preview.idle_capture) {
-            return;
-        }
-        let view = self.viewport;
-        let factor = self.bake_viewport().factor();
-        let (visible, interest) = super::tile_space::visible_interest_rects(&self.bake_viewport());
-        // Bound both the idle command batch and its texture. A partial set of
-        // tiles cannot certify the transparent pixels within this rectangle.
-        if visible.is_empty()
-            || visible.tiles().nth(64).is_some()
-            || !visible.tiles().all(|tile| {
-                self.textures.contains(tile)
-                    && self.bake_factors.get(&tile) == Some(&factor)
-                    && !self.fast_baked_tiles.contains(&tile)
-            })
-            || !visible
-                .tiles()
-                .any(|tile| self.textures.get(tile).is_some())
-        {
-            return;
-        }
-        let scale = (1024. / view.surface_w.max(view.surface_h)).min(1.);
-        let size = (
-            (view.surface_w * scale).round().max(1.) as i32,
-            (view.surface_h * scale).round().max(1.) as i32,
-        );
-        let bytes = overview_allocation_bytes(device, size);
-        let free = preview_quota(self, interest);
-        let Some(remaining) = free.checked_sub(bytes) else {
-            return;
-        };
-        // Charge both the outgoing and incoming textures before allocating.
-        self.zoom_preview.set_tile_capacity(remaining);
-        let Some((mut surface, image, metal)) =
-            make_overview(device, &mut self.ctx, CameraPose::from_viewport(view), size)
-        else {
-            return;
-        };
-        let allocated = metal.texture.allocatedSize();
-        let Some(remaining) = free.checked_sub(allocated) else {
-            return;
-        };
-        self.zoom_preview.set_tile_capacity(remaining);
-        let canvas = surface.canvas();
-        canvas.clear(Color::TRANSPARENT);
-        canvas.scale((
-            size.0 as f32 / view.surface_w,
-            size.1 as f32 / view.surface_h,
-        ));
-        let sampling = SamplingOptions::from(FilterMode::Linear);
-        let paint = Paint::default();
-        for tile in visible.tiles() {
-            if let Some(tile_surface) = self.textures.get_mut(tile) {
-                canvas.draw_image_rect_with_sampling_options(
-                    tile_surface.image_snapshot(),
-                    None,
-                    tile_device_rect(tile, factor, &view),
-                    sampling,
-                    &paint,
-                );
-            }
-        }
-        // No CPU wait. On desktop, publication of a later ready frame is ordered
-        // after this write by the scene command queue. Skia samples on that same queue.
-        let _ = self.ctx.flush_and_submit_surface(&mut surface, None);
-        self.zoom_overview_leases
-            .0
-            .push((Arc::downgrade(&metal), allocated));
-        self.zoom_preview.wide = Some(WideView { image, metal });
-        self.sync_tile_pool_target();
+            .map(|wide| Arc::clone(&wide.overview))
     }
 }
 
 /// Cut out every newer source, including known-empty cells. The underlying
 /// page and translucent paint are consequently composed exactly once.
 pub(super) fn draw(state: &mut RenderState, vp: &Viewport, sampling: SamplingOptions) {
-    let preview = &state.zoom_preview;
+    let preview = &mut state.zoom_preview;
     if !preview.draw {
         return;
     }
@@ -365,12 +375,14 @@ pub(super) fn draw(state: &mut RenderState, vp: &Viewport, sampling: SamplingOpt
             .and_then(|wide| Some((&wide.image, wide.rect(vp)?)))
             .filter(|(_, rect)| !canvas.quick_reject(rect));
         let coarsest = preview.tiles.last().map(|entry| entry.factor);
-        for entry in &preview.tiles {
+        for entry in &mut preview.tiles {
             let rect = tile_device_rect(entry.tile, entry.factor, vp);
             if !canvas.quick_reject(&rect) {
-                if let Some(image) = &entry.image {
-                    canvas
-                        .draw_image_rect_with_sampling_options(image, None, rect, sampling, &paint);
+                if let Some(surface) = &mut entry.surface {
+                    let image = surface.image_snapshot();
+                    canvas.draw_image_rect_with_sampling_options(
+                        &image, None, rect, sampling, &paint,
+                    );
                 }
                 if wide.is_some() || Some(entry.factor) != coarsest {
                     canvas.clip_rect(rect, ClipOp::Difference, false);
@@ -386,7 +398,7 @@ pub(super) fn draw(state: &mut RenderState, vp: &Viewport, sampling: SamplingOpt
     canvas.restore();
 }
 
-#[cfg(all(test, feature = "metal"))]
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod tests {
     use super::*;
     use skia_safe::{Color, FilterMode};
@@ -412,8 +424,150 @@ mod tests {
     }
 
     fn retire_tile(state: &mut RenderState, tile: Tile, factor: f32) {
-        let mut retired = super::super::tiles::drop_tile(state, tile);
-        state.zoom_preview.retire(tile, factor, retired.as_mut());
+        if !retire(state, tile, factor) {
+            super::super::tiles::drop_tile(state, tile);
+        }
+    }
+
+    #[test]
+    fn returning_to_the_same_bake_moves_the_surface_and_preserves_its_stamp() {
+        use super::super::{resource_needs::prepare_resource_needs, tiles::start_settle_retile};
+        let vp = Viewport {
+            surface_w: 32.,
+            surface_h: 32.,
+            ..Viewport::default()
+        };
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(32, 32).unwrap();
+        let mut state = RenderState::new(ctx, screen, vp);
+        state.zoom_settled = true;
+        let tile = (0, 0);
+        let area = single(tile);
+        prepare_resource_needs(&mut state, &crate::render::InstantClock::new(), f64::MAX);
+        install_tile(&mut state, tile, 1., Some(Color::RED));
+        let generation = state.textures.get_mut(tile).unwrap().generation_id();
+        state.tile_content_versions.insert(tile, 17);
+        prepare(&mut state, true, area, area);
+        state.viewport.scale = 4.;
+        start_settle_retile(&mut state);
+        assert!(!state.textures.contains(tile));
+        assert_eq!(state.zoom_preview.held_bytes(), TILE_BYTES);
+        assert!(state.retained_prev.covers_point(1., 1.));
+
+        // Same product, wrong pixel density. The preview must remain usable.
+        state.viewport.dpr = 2.;
+        state.viewport.scale = 0.5;
+        start_settle_retile(&mut state);
+        assert!(!state.textures.contains(tile));
+        state.viewport = vp;
+        state.bake_scale = 1.;
+        state.lod_flags.show_shadows = !state.lod_flags.show_shadows;
+        restore(&mut state);
+        assert!(!state.textures.contains(tile));
+        state.lod_flags.show_shadows = !state.lod_flags.show_shadows;
+        state.content_epoch += 1;
+        restore(&mut state);
+        assert!(!state.textures.contains(tile));
+        state.content_epoch -= 1;
+
+        state.bake_scale = 4.;
+        install_tile(&mut state, tile, 4., Some(Color::BLUE));
+        state.fast_baked_tiles.insert(tile);
+        start_settle_retile(&mut state);
+        assert_eq!(
+            state.textures.get_mut(tile).unwrap().generation_id(),
+            generation
+        );
+        assert_eq!(state.tile_content_versions[&tile], 17);
+        assert!(!state.fast_baked_tiles.contains(&tile));
+        assert_eq!(state.bake_factors[&tile], 1.);
+        assert_eq!(state.zoom_preview.held_bytes(), 0);
+        assert_eq!(
+            state.textures.budget_bytes(),
+            state.budget.tile_pool_bytes()
+        );
+    }
+
+    #[test]
+    fn only_static_cells_can_return_as_final_pixels_after_an_image_detail_change() {
+        use super::super::resource_needs::{
+            invalidate_resource_users, prepare_resource_needs, ResourceChange,
+        };
+        use crate::scene::{
+            paint_data::ImageRef,
+            shape::{Kind, Shape},
+        };
+        let vp = Viewport {
+            surface_w: 1024.,
+            surface_h: 32.,
+            ..Viewport::default()
+        };
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(1024, 32).unwrap();
+        let mut state = RenderState::new(ctx, screen, vp);
+        state.zoom_settled = true;
+        state.pool.upsert(Shape {
+            id: 1,
+            kind: Kind::Image,
+            w: 16.,
+            h: 16.,
+            image: Some(ImageRef {
+                asset_id: 7,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        super::super::tiles::reindex_grid(&mut state);
+        prepare_resource_needs(&mut state, &crate::render::InstantClock::new(), f64::MAX);
+        let (visible, interest) = super::super::tile_space::visible_interest_rects(&vp);
+        let (image, empty, fast) = ((0, 0), (1, 0), (2, 0));
+        for tile in [image, empty, fast] {
+            install_tile(&mut state, tile, 1., (tile != empty).then_some(Color::RED));
+            state.tile_content_versions.insert(tile, 17);
+        }
+        state.fast_baked_tiles.insert(fast);
+        prepare(&mut state, true, visible, interest);
+        for tile in [image, empty, fast] {
+            retire_tile(&mut state, tile, 1.);
+        }
+        invalidate_resource_users(&mut state, 7, ResourceChange::Resolution);
+        restore(&mut state);
+        assert!(state.textures.contains(empty));
+        assert!(state.textures.get(empty).is_none());
+        assert!(!state.textures.contains(fast));
+        assert!(!state.textures.contains(image));
+        assert_eq!(state.zoom_preview.tiles.len(), 1);
+        assert_eq!(state.zoom_preview.tiles[0].tile, image);
+    }
+
+    #[test]
+    fn backdrop_dependent_scene_keeps_even_static_neighbors_preview_only() {
+        use super::super::resource_needs::prepare_resource_needs;
+        use crate::scene::{paint_data::BlendMode, shape::Shape};
+        let vp = Viewport {
+            surface_w: 1024.,
+            surface_h: 32.,
+            ..Viewport::default()
+        };
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(1024, 32).unwrap();
+        let mut state = RenderState::new(ctx, screen, vp);
+        state.zoom_settled = true;
+        state.pool.upsert(Shape {
+            id: 1,
+            w: 16.,
+            h: 16.,
+            blend_mode: BlendMode::Multiply,
+            ..Default::default()
+        });
+        super::super::tiles::reindex_grid(&mut state);
+        prepare_resource_needs(&mut state, &crate::render::InstantClock::new(), f64::MAX);
+        let (visible, interest) = super::super::tile_space::visible_interest_rects(&vp);
+        let tile = (1, 0);
+        install_tile(&mut state, tile, 1., Some(Color::RED));
+        state.tile_content_versions.insert(tile, 17);
+        prepare(&mut state, true, visible, interest);
+        retire_tile(&mut state, tile, 1.);
+        restore(&mut state);
+        assert!(!state.textures.contains(tile));
+        assert_eq!(state.zoom_preview.held_bytes(), TILE_BYTES);
     }
 
     #[test]
@@ -642,7 +796,7 @@ mod tests {
         let tiles = &state.zoom_preview.tiles;
         assert!(tiles
             .iter()
-            .any(|entry| entry.tile == (8, 0) && entry.image.is_none()));
+            .any(|entry| entry.tile == (8, 0) && entry.surface.is_none()));
         assert!(tiles.iter().any(|entry| entry.tile == (16, 0)));
     }
 
@@ -696,6 +850,7 @@ mod tests {
 
     #[test]
     fn overview_replacements_share_the_tile_quota_with_published_frames() {
+        #[cfg(target_os = "macos")]
         use objc2_metal::MTLResource;
         let vp = Viewport {
             surface_w: 512.,
@@ -758,6 +913,65 @@ mod tests {
             .sum();
         assert_eq!(state.zoom_overview_leases.live_bytes(), live_bytes);
         assert!(live_bytes <= quota);
+    }
+
+    #[test]
+    fn incomplete_overview_is_disposable_and_only_the_completed_one_fills_distant_gaps() {
+        use crate::scene::{
+            paint_data::{Fill, Paint as ShapePaint},
+            shape::Shape,
+        };
+        let vp = Viewport {
+            surface_w: 512.,
+            surface_h: 512.,
+            ..Viewport::default()
+        };
+        let mut metal = crate::platform::metal::make_context().unwrap();
+        let screen = crate::platform::metal::offscreen_surface(&mut metal.skia, 512, 512).unwrap();
+        let mut state = RenderState::new(metal.skia, screen, vp);
+        state.zoom_settled = true;
+        for id in 1..=600 {
+            state.pool.upsert(Shape {
+                id,
+                w: 2048.,
+                h: 2048.,
+                fills: vec![Fill {
+                    visible: true,
+                    opacity: 1.,
+                    blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                    paint: ShapePaint::Solid {
+                        rgba: if id == 600 { 0x0000FFFF } else { 0xFF0000FF },
+                    },
+                }],
+                ..Default::default()
+            });
+        }
+        let tile = (0, 0);
+        install_tile(&mut state, tile, 1., Some(Color::GREEN));
+        prepare(&mut state, true, single(tile), single(tile));
+        assert!(state.prepare_idle_zoom_overview(&metal.device));
+        assert!(state.zoom_overview().is_none());
+        assert!(state.zoom_preview_bytes() > 0);
+        prepare(&mut state, false, single(tile), single(tile));
+        assert_eq!(state.zoom_preview_bytes(), 0);
+        assert!(state.zoom_overview().is_none());
+        prepare(&mut state, true, single(tile), single(tile));
+        for _ in 0..10 {
+            if !state.prepare_idle_zoom_overview(&metal.device) {
+                break;
+            }
+            assert!(state.zoom_overview().is_none());
+        }
+        let wide = state.zoom_preview.wide.as_ref().unwrap();
+        state.screen.canvas().clear(Color::WHITE);
+        state.screen.canvas().draw_image(&wide.image, (0, 0), None);
+        let pixels = state.read_screen_rgba_for_test();
+        let at = |x: usize, y: usize| &pixels[(y * 512 + x) * 4..(y * 512 + x) * 4 + 4];
+        assert_eq!(at(256, 256), &[0, 255, 0, 255]); // the actual visible tile
+        assert_eq!(at(320, 320), &[0, 0, 255, 255]); // last root outside the viewport
+        assert_eq!(at(100, 100), &[255, 255, 255, 255]); // no background baked in
+        state.invalidate_recorded_scene();
+        assert!(state.zoom_overview().is_none());
     }
 
     #[test]

@@ -5,6 +5,29 @@ use super::{
 use crate::budget::VramBudget;
 use crate::resource_budget::{valid_budget, ResourceBudgetError, ResourceBudgetSnapshot};
 use skia_safe::gpu;
+
+#[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+impl RenderState {
+    // The device budget can grow into GiB. Keep the ordinary desktop cache
+    // warm even on those devices. Only schedule work for a larger burst.
+    pub(crate) fn may_have_excess_scratch(&self) -> bool {
+        self.ctx.resource_cache_usage().resource_bytes
+            > VramBudget::desktop().skia_cache_limit_bytes()
+    }
+
+    pub(crate) fn release_idle_scratch(&mut self) {
+        self.ctx.check_async_work_completion();
+        // Keep the normal working set warm. Only Skia may decide which
+        // scratch surfaces are unlocked. Never evict tiles or lower the LOD.
+        if self.ctx.resource_cache_purgeable_bytes()
+            > VramBudget::desktop().skia_cache_limit_bytes()
+        {
+            self.ctx
+                .purge_unlocked_resources(gpu::PurgeResourceOptions::ScratchResourcesOnly);
+        }
+    }
+}
+
 impl RenderState {
     pub fn claim_resource_budget(
         &mut self,
@@ -91,9 +114,9 @@ impl RenderState {
     /// Zoom-preview pixels share the tile pool's byte budget, so live tiles
     /// shrink by what the preview holds and the two never exceed it together.
     pub(super) fn sync_tile_pool_target(&mut self) {
-        #[cfg(all(target_os = "macos", feature = "metal"))]
+        #[cfg(desktop_zoom_preview)]
         let preview = self.zoom_preview_bytes();
-        #[cfg(not(all(target_os = "macos", feature = "metal")))]
+        #[cfg(not(desktop_zoom_preview))]
         let preview = 0;
         self.textures
             .set_budget_bytes(self.budget.tile_pool_bytes().saturating_sub(preview));

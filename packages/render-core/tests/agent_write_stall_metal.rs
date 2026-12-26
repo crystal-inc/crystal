@@ -100,7 +100,7 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
         ),
         &frame,
     );
-    let blurred = i % 50 == 0 && i < seed_cards() && std::env::var("AGENT_BLUR").is_ok();
+    let blurred = i.is_multiple_of(50) && i < seed_cards() && std::env::var("AGENT_BLUR").is_ok();
     let mut body = solid_fills(rgba);
     let mut body_mask = SECTION_BIT_FILLS;
     if blurred {

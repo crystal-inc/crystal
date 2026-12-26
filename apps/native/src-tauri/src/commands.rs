@@ -152,7 +152,7 @@ fn raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
 /// Clone the current host out of install/teardown ownership. The AppState lock is
 /// released before any channel call or ticket wait, so a long export cannot hold
 /// back a frame commit or cancellation command.
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 fn clone_host(state: &AppState) -> Result<Arc<RenderHost>, String> {
     state
         .host
@@ -422,7 +422,7 @@ pub async fn profile_trace_stop(
 /// before invoking the closure.
 /// Registrations wait for a render-thread acknowledgement. Keep that wait off
 /// the UI thread, just like frame commits and renderer read-backs.
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 async fn with_blocking_host<T: Send + 'static>(
     state: &AppState,
     f: impl FnOnce(&RenderHost) -> Result<T, HostDead> + Send + 'static,
@@ -1173,9 +1173,11 @@ pub async fn set_canvas_active(
                     let layer = unsafe { layer.as_raw_unchecked() };
                     crate::platform::apple::layer::set_layer_active(layer, active);
                 }
+                #[cfg(not(target_vendor = "apple"))]
+                if let Some(layer) = layer {
+                    layer.set_active(active);
+                }
             }
-            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-            let _ = layer;
             Ok::<_, String>(ticket)
         })();
         let _ = tx.send(result);
@@ -1197,6 +1199,10 @@ pub fn host_platform() -> &'static str {
         "macos"
     } else if cfg!(target_os = "ios") {
         "ios"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
     } else {
         "other"
     }
@@ -1205,11 +1211,11 @@ pub fn host_platform() -> &'static str {
 /// A read-only snapshot also covers updates completed before the webview subscribed.
 #[tauri::command]
 pub fn app_update_ready(app: tauri::AppHandle) -> Option<String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     {
-        crate::platform::macos::app_updates::ready(&app)
+        crate::app_updates::ready(&app)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(desktop))]
     {
         let _ = app;
         None
@@ -1218,11 +1224,11 @@ pub fn app_update_ready(app: tauri::AppHandle) -> Option<String> {
 
 #[tauri::command]
 pub fn app_update_restart(app: tauri::AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     {
-        crate::platform::macos::app_updates::restart(&app)
+        crate::app_updates::restart(&app)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(desktop))]
     {
         let _ = app;
         Err("Desktop updates are not supported on this platform".into())

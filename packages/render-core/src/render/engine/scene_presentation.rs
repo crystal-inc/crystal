@@ -104,7 +104,7 @@ impl super::RenderState {
     }
 
     pub(super) fn invalidate_zoom_preview(&mut self) {
-        #[cfg(all(target_os = "macos", feature = "metal"))]
+        #[cfg(desktop_zoom_preview)]
         {
             self.zoom_preview = Default::default();
             self.sync_tile_pool_target();

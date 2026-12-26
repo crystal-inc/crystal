@@ -5,10 +5,11 @@
 //! address DNS returns (the connection only ever uses those), and again on every
 //! redirect hop) and only bodies of the requested [`FetchKind`] under its byte
 //! cap come back.
+use super::public_address::is_public_ip;
 use base64::Engine;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs},
+    net::{IpAddr, SocketAddr, ToSocketAddrs},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -121,53 +122,6 @@ pub(super) fn target_allowed(url: &tauri::Url, policy: &AssetPolicy) -> bool {
     is_public_ip(ip) || policy.exempt.contains(&SocketAddr::new(ip, port))
 }
 
-/// Globally routable unicast only: no loopback, private, shared (CGNAT),
-/// link-local, unspecified, multicast, broadcast or reserved space, including
-/// IPv4 addresses smuggled inside IPv6 (mapped, compatible, NAT64). The
-/// tunnelling prefixes 6to4 (`2002::/16`) and Teredo (`2001::/32`) are NOT
-/// unwrapped: their embedded IPv4 address is not checked, so such an address
-/// counts as public whatever IPv4 it carries.
-pub(super) fn is_public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => public_v4(ip),
-        IpAddr::V6(ip) => {
-            if let Some(v4) = ip.to_ipv4_mapped() {
-                return public_v4(v4);
-            }
-            let s = ip.segments();
-            if s[..6] == [0, 0, 0, 0, 0, 0] {
-                // `::`, `::1` and the deprecated IPv4-compatible `::a.b.c.d`.
-                return false;
-            }
-            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-                // The NAT64 well-known prefix reaches the embedded IPv4 address.
-                return public_v4(Ipv4Addr::new(
-                    (s[6] >> 8) as u8,
-                    s[6] as u8,
-                    (s[7] >> 8) as u8,
-                    s[7] as u8,
-                ));
-            }
-            !(ip.is_unspecified()
-                || ip.is_loopback()
-                || ip.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
-                || (s[0] & 0xffc0) == 0xfe80) // link-local fe80::/10
-        }
-    }
-}
-fn public_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    !(a == 0
-        || ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_multicast()
-        || ip.is_broadcast()
-        || a >= 240
-        || (a == 100 && (64..128).contains(&b)))
-}
-
 /// Resolves names the system way, then keeps only public addresses: a name
 /// that points at the local network is refused even when the URL looked fine.
 struct PublicResolver;
@@ -207,7 +161,7 @@ pub(super) fn clients_built() -> usize {
 /// installed first, and certificates verify against the platform trust store
 /// through reqwest's `rustls-platform-verifier`.
 fn asset_client(policy: &AssetPolicy) -> reqwest::Result<reqwest::Client> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install();
     let redirects = policy.clone();
     let client = reqwest::Client::builder()
         // A proxy would resolve the name itself, past the address check.

@@ -119,8 +119,8 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     // RETAIN the OUTGOING band as the newest previous generation so the settle
     // re-bake never blanks (coverage-aware retain: Chromium `cc`'s model). Snapshot
     // each on-screen cached tile BEFORE the bump: Skia copy-on-write keeps the
-    // pre-overwrite pixels on a distinct texture at ZERO FBO allocs (the live surface
-    // is still overwritten in place by the new-factor bake, fast). Older generations
+    // pre-overwrite pixels without an explicit copy. A zoom preview may take
+    // ownership of the original surface after that snapshot. Older generations
     // stay: a settle can follow the previous one before it finished re-baking, and
     // those generations are still what covers the rest of the screen.
     // `blit_visible` draws them UNDER the fresh tiles; the per-frame coverage-drain
@@ -140,16 +140,10 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     let snapshots: Vec<_> = outgoing
         .into_iter()
         .map(|tile| {
-            let surface = state.textures.get_mut(tile);
-            #[cfg(all(target_os = "macos", feature = "metal"))]
-            let surface = {
-                let mut surface = surface;
-                state
-                    .zoom_preview
-                    .retire(tile, outgoing_factor, surface.as_deref_mut());
-                surface
-            };
-            (tile, surface.map(Surface::image_snapshot))
+            let image = state.textures.get_mut(tile).map(Surface::image_snapshot);
+            #[cfg(desktop_zoom_preview)]
+            super::zoom_preview::retire(state, tile, outgoing_factor);
+            (tile, image)
         })
         .collect();
     state
@@ -161,6 +155,8 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     // tiles (the blit stretches them down) instead of scene-spanning monsters.
     state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
     state.baked_step = state.zoom_step;
+    #[cfg(desktop_zoom_preview)]
+    super::zoom_preview::restore(state);
     // Held reveal pixels belong to the outgoing band; the settle shows the
     // new one as it bakes.
     state.reveal_hold.release();

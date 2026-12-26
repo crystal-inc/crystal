@@ -578,10 +578,10 @@ fn paint_region_root_slice_inner(
         // paint walk (`gradient_below_perceptible`), not a global zoom flag.
         // Drop/inner shadows draw when the held flag is on, off below. Layer blur
         // is NOT gated (changes the shape's own appearance: TS parity).
-        // Penpot's margin/3 rule: the blur may sample at most `margin_px` past
-        // the tile edge, so its σ (device) is capped at margin/3; converted to
-        // LOCAL units here (the CTM scales σ by `factor`). Margin 0 = direct
-        // path (only sub-pixel blurs) → uncapped.
+        // A single wide layer blur can capture its own source halo. Filters
+        // that sample the scratch in place still need the margin/3 limit in
+        // local units. Margin 0 is the uncapped direct path.
+        isolate_wide_blurs: margin_px > 0,
         blur_sigma_cap: if margin_px > 0 {
             (margin_px as f32 / 3.0) / factor
         } else {
@@ -878,6 +878,7 @@ fn paint_viewport_impl(
         modifiers,
         tile_world: world,
         factor,
+        isolate_wide_blurs: false,
         blur_sigma_cap: if plan.sampling_outset > 0. {
             plan.sampling_outset / 3.
         } else {
@@ -1015,6 +1016,7 @@ pub fn snapshot_variant(
         factor,
         // A snapshot bakes the WHOLE padded subtree in one surface: no tile
         // boundary to seam at, so the blur σ is never capped here.
+        isolate_wide_blurs: false,
         blur_sigma_cap: f32::INFINITY,
         // A snapshot bakes the variant's full detail (no LOD skip): it's a
         // fixed-resolution intermediate, not a zoom-dependent tile. The per-shape
@@ -1095,6 +1097,7 @@ pub fn bake_program_effect_content(
         modifiers,
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
         factor: density,
+        isolate_wide_blurs: false,
         blur_sigma_cap: f32::INFINITY,
         show_shadows: true,
         screen_scale: 1.0,
@@ -1387,6 +1390,7 @@ fn try_paint_root_slice_scope(
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
         factor,
         // One surface, no tile boundary to seam a blur at, never cap σ.
+        isolate_wide_blurs: false,
         blur_sigma_cap: f32::INFINITY,
         // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
         show_shadows: true,

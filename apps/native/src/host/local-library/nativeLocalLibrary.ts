@@ -13,6 +13,7 @@ import {
   createJournalWorkspaceStorage,
   type WorkspaceReservation,
   type WorkspaceJournal,
+  type WorkspaceJournalSize,
   type WorkspaceWriteReceipt,
 } from '@repo/workspace/persistence';
 import {
@@ -41,7 +42,8 @@ interface SharedHandle {
   pending: Set<Promise<unknown>>;
   journal?: WorkspaceJournal;
   compactor?: ReturnType<typeof createJournalCompactor>;
-  loadTail: Promise<unknown>;
+  /** Settles with the last queued load, and never holds what it read. */
+  loadTail: Promise<void>;
 }
 function writeFailure(cause: unknown): WorkspaceWriteError {
   if (cause instanceof WorkspaceWriteError) return cause;
@@ -134,6 +136,7 @@ export function createNativeLocalLibrary(
       | 'values_cas_start',
     metadata: Record<string, unknown>,
     body: Uint8Array,
+    signal?: AbortSignal,
   ) {
     const started = await io(shared, operation, {
       ...metadata,
@@ -145,13 +148,16 @@ export function createNativeLocalLibrary(
         let offset = 0;
         offset < body.byteLength;
         offset += LIBRARY_FRAME_MAX_BODY
-      )
+      ) {
+        signal?.throwIfAborted();
         await io(
           shared,
           'append_part',
           { transferId, offset: String(offset) },
           body.subarray(offset, offset + LIBRARY_FRAME_MAX_BODY),
         );
+      }
+      signal?.throwIfAborted();
       return await io(shared, 'append_commit', { transferId });
     } catch (error) {
       await io(shared, 'append_abort', { transferId }).catch(() => {});
@@ -220,7 +226,7 @@ export function createNativeLocalLibrary(
       shared.retiring = true;
       return (shared.closing ??= (async () => {
         await shared.compactor?.close();
-        await shared.loadTail.catch(() => {});
+        await shared.loadTail;
         await Promise.allSettled([...shared.pending]);
         await transport.invoke('local_library_close', {
           handleId: shared.handleId,
@@ -265,8 +271,11 @@ export function createNativeLocalLibrary(
       return pending;
     }
     function withLoad<T>(action: () => Promise<T>): Promise<T> {
-      const loading = shared.loadTail.catch(() => {}).then(() => run(action));
-      shared.loadTail = loading;
+      const loading = shared.loadTail.then(() => run(action));
+      shared.loadTail = loading.then(
+        () => {},
+        () => {},
+      );
       return loading;
     }
     function writeUpdate(
@@ -302,6 +311,53 @@ export function createNativeLocalLibrary(
         return receipt;
       });
     }
+    const load = (streamId: string, signal?: AbortSignal) =>
+      withLoad(async () => {
+        signal?.throwIfAborted();
+        const started = await io(shared, 'load_start', { streamId });
+        const loadId = libraryString(started.header.loadId);
+        if (typeof started.header.hasCheckpoint !== 'boolean')
+          throw new Error('INVALID_LIBRARY_LOAD');
+        const updateCount = Number(librarySequence(started.header.updateCount));
+        const records = await readLibraryRecords(
+          (op, meta) => io(shared, op, meta),
+          loadId,
+          updateCount + (started.header.hasCheckpoint ? 1 : 0),
+          signal,
+        );
+        return {
+          checkpoint: started.header.hasCheckpoint ? records.shift()! : null,
+          updates: records,
+          sequence: librarySequence(started.header.sequence),
+        };
+      });
+    const journalSize = (streamId: string): Promise<WorkspaceJournalSize> =>
+      run(async () => {
+        const { header } = await io(shared, 'journal_size', { streamId });
+        return {
+          checkpointBytes: Number(librarySequence(header.checkpointBytes)),
+          updateCount: Number(librarySequence(header.updateCount)),
+          updateBytes: Number(librarySequence(header.updateBytes)),
+          largestUpdateBytes: Number(
+            librarySequence(header.largestUpdateBytes),
+          ),
+        };
+      });
+    const checkpoint = (
+      streamId: string,
+      throughSequence: string,
+      snapshot: Uint8Array,
+      signal?: AbortSignal,
+    ) =>
+      run(async () => {
+        await transfer(
+          shared,
+          'checkpoint_start',
+          { streamId, throughSequence },
+          snapshot,
+          signal,
+        );
+      });
     const journal: WorkspaceJournal = {
       append: (input) => writeUpdate(input),
       publishMigration: (input) => writeUpdate(input, input.expectedSequence),
@@ -319,39 +375,14 @@ export function createNativeLocalLibrary(
         run(async () => {
           await io(shared, 'flush');
         }),
+      offerCheckpoint: (offer) => shared.compactor?.offered(offer),
       checkpoint: (streamId, throughSequence, snapshot) =>
-        run(async () => {
-          await transfer(
-            shared,
-            'checkpoint_start',
-            { streamId, throughSequence },
-            snapshot,
-          );
-        }),
-      load: (streamId) =>
-        withLoad(async () => {
-          const started = await io(shared, 'load_start', { streamId });
-          const loadId = libraryString(started.header.loadId);
-          if (typeof started.header.hasCheckpoint !== 'boolean')
-            throw new Error('INVALID_LIBRARY_LOAD');
-          const updateCount = Number(
-            librarySequence(started.header.updateCount),
-          );
-          const records = await readLibraryRecords(
-            (op, meta) => io(shared, op, meta),
-            loadId,
-            updateCount + (started.header.hasCheckpoint ? 1 : 0),
-          );
-          return {
-            checkpoint: started.header.hasCheckpoint ? records.shift()! : null,
-            updates: records,
-            sequence: librarySequence(started.header.sequence),
-          };
-        }),
+        checkpoint(streamId, throughSequence, snapshot),
+      load: (streamId) => load(streamId),
     };
     shared.journal ??= journal;
     shared.compactor ??= createJournalCompactor(
-      shared.journal,
+      { size: journalSize, load, checkpoint },
       compactInWorker,
     );
     const borrowed = <T>(action: () => Promise<T>): Promise<T> =>
@@ -546,12 +577,18 @@ export function createNativeLocalLibrary(
               assertActive(shared);
               const provider = binding.create(name, doc);
               shared.borrowers++;
+              // The catalog stays open for the library's whole life.
+              const documentClosed =
+                workspaceId === 'catalog'
+                  ? undefined
+                  : shared.compactor?.documentOpened();
               const destroy = provider.destroy.bind(provider);
               let released = false;
               let destroying: Promise<void> | undefined;
               provider.destroy = () =>
                 (destroying ??= (async () => {
                   await destroy();
+                  documentClosed?.();
                   if (!released) {
                     released = true;
                     shared.borrowers--;
@@ -577,7 +614,11 @@ export function createNativeLocalLibrary(
       assertCanOpenDocument: (workspaceId) =>
         borrowed(() =>
           run(async () => {
-            await io(shared, 'document_admission', { streamId: workspaceId });
+            const { header } = await io(shared, 'document_admission', {
+              streamId: workspaceId,
+            });
+            if (header.documentBytes !== undefined)
+              return Number(librarySequence(header.documentBytes));
           }),
         ),
       async close() {

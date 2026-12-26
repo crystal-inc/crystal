@@ -5,7 +5,7 @@ use skia_safe::{
     runtime_effect::ChildPtr, Canvas, Data, Paint, PathBuilder, RuntimeEffect, Shader,
 };
 
-use crate::render::effects::shadow_sigma;
+use crate::render::effects::{gaussian_cdf::GAUSSIAN_CDF_SKSL, shadow_sigma};
 use crate::render::paints::{apply_user_blend, unpack_color4f};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::EffectKind;
@@ -16,18 +16,6 @@ const INNER_SHADOW_CDF_SKSL: &str = r#"
 uniform float4 geometry; // width, height, offset x, offset y
 uniform float4 color;    // straight sRGB rgba, opacity already folded in
 uniform float4 sampling; // sigma, local pixel footprint x/y, corner radius
-
-float erf_polynomial(float a) {
-    float t = 1.0 / (1.0 + 0.3275911 * a);
-    return (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t
-        - 0.284496736) * t + 0.254829592) * t);
-}
-
-float normal_cdf(float x) {
-    float a = abs(x) * 0.70710678118;
-    float sign_x = x < 0.0 ? -1.0 : 1.0;
-    return 0.5 * (1.0 + sign_x * (1.0 - erf_polynomial(a) * exp(-0.5 * x * x)));
-}
 
 float cdf_integral(float x, float sigma) {
     float z = x / sigma;
@@ -106,7 +94,7 @@ half4 main(float2 p) {
 "#;
 
 pub(super) fn inner_shadow_source(main: &str) -> String {
-    format!("{INNER_SHADOW_CDF_SKSL}{main}")
+    format!("{GAUSSIAN_CDF_SKSL}{INNER_SHADOW_CDF_SKSL}{main}")
 }
 
 fn compile_inner_shadow(main: &str) -> RuntimeEffect {

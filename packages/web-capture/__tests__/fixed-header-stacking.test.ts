@@ -360,3 +360,121 @@ it.each(['chromium', 'webkit'])(
     ).toBe(1);
   },
 );
+
+const box = (id: string, color: string, style: string, content = '') =>
+  `<div id="${id}" style="background:${color};${style}">${content}</div>`;
+const covered = (child: string, cover: string) =>
+  `<div style="position:relative;z-index:0;height:100px">
+    <div><div style="height:10px;overflow:hidden">
+      ${box('child', '#f00', `position:absolute;left:0;top:0;width:200px;height:60px;${child}`)}
+    </div></div>
+    ${box('cover', '#00f', `width:200px;height:60px;${cover}`)}
+  </div>`;
+/** Pages of opaque boxes around a clip that does not apply to one of them. */
+const SPARED_LAYOUTS: Record<string, string> = {
+  'an absolute box over a later plain one': covered('', ''),
+  'an absolute box under a later positioned one': covered(
+    '',
+    'position:relative',
+  ),
+  'an absolute box over a positioned one of lower z-index': covered(
+    'z-index:2',
+    'position:relative;z-index:1',
+  ),
+  'an absolute box under everything': covered('z-index:-1', ''),
+  'a page wrapper with a backdrop under its content': `
+    <div style="overflow-x:hidden;min-height:600px">
+      ${box('backdrop', '#00f', 'position:absolute;left:0;top:0;width:800px;height:400px')}
+      ${box('main', '#ff0', 'position:relative;z-index:10;width:300px;height:100px')}
+    </div>`,
+  'a card whose media reaches past the clip, under its label': `
+    <article style="position:relative;width:200px;height:200px">
+      <div style="overflow:hidden;height:100px">
+        ${box('media', '#f00', 'position:absolute;inset:0')}
+        ${box('label', '#0f0', 'position:relative;width:100px;height:40px')}
+      </div>
+    </article>`,
+  'an absolute header under a later positioned hero': `
+    <div style="overflow-x:hidden">
+      ${box('header', '#f00', 'position:absolute;left:0;top:0;width:100%;height:60px')}
+      ${box('hero', '#0f0', 'position:relative;height:300px')}
+    </div>`,
+  'a backdrop that starts above its clip, under an earlier nav': `
+    <header>${box('nav', '#0f0', 'position:relative;z-index:10;height:40px')}</header>
+    <main style="overflow:hidden;min-height:536px">
+      ${box('sky', '#00f', 'position:absolute;left:0;top:0;width:800px;height:400px')}
+      ${box('content', '#ff0', 'position:relative;z-index:10;height:40px')}
+    </main>`,
+  'a fixed button outside a section that hides a larger shape': `
+    ${box('before', '#ddd', 'height:100px')}
+    <section style="position:relative;z-index:1;overflow:hidden;height:200px">
+      ${box('shape', '#00f', 'position:absolute;left:100px;top:-50px;width:300px;height:300px')}
+      ${box('button', '#f00', 'position:fixed;left:700px;top:500px;width:50px;height:50px')}
+    </section>
+    ${box('after', '#ccc', 'height:300px')}`,
+  'an absolute box outside a translucent clip': `
+    <div style="position:relative;height:200px">
+      <div style="width:100px;height:50px;overflow:hidden;opacity:0.9">
+        ${box('wide', '#00f', 'width:300px;height:100px')}
+        ${box('badge', '#f00', 'position:absolute;left:80px;top:30px;width:50px;height:50px')}
+      </div>
+    </div>`,
+};
+it.each(['chromium', 'webkit'] as const)(
+  '%s paints a box its surrounding clip spares where the browser does',
+  async (browser) => {
+    ({ page } = await headerFixturePage(browser));
+    const wrong: Record<string, string[]> = {};
+    for (const [layout, html] of Object.entries(SPARED_LAYOUTS)) {
+      await page.goto('about:blank');
+      await page.setContent(
+        `<!doctype html><style>body { margin: 0 }</style>${html}`,
+      );
+      const points = await page.evaluate(() =>
+        Array.from({ length: 80 * 60 }, (_, index) => {
+          const x = (index % 80) * 10 + 5;
+          const y = Math.floor(index / 80) * 10 + 5;
+          const top = document.elementsFromPoint(x, y).find(({ id }) => id);
+          return { x, y, id: top?.id ?? 'Web page' };
+        }),
+      );
+      const { layerTree } = await extractPageLayers(playwrightTestHost(page), {
+        limits: DEFAULT_CAPTURE_LIMITS,
+        pageHeight: 600,
+      });
+      // Each mismatch once, however many points show it.
+      wrong[layout] = [
+        ...new Set(
+          points.flatMap(({ x, y, id }) => {
+            const captured = topBox(layerTree.root, x, y);
+            return captured === id ? [] : [`${captured} instead of ${id}`];
+          }),
+        ),
+      ];
+    }
+    expect(wrong).toEqual(
+      Object.fromEntries(Object.keys(SPARED_LAYOUTS).map((name) => [name, []])),
+    );
+  },
+);
+
+it('keeps a clip when the box it spares lies under what the clip holds', async () => {
+  page = await newPage({ width: 800, height: 600 });
+  await page.setContent(`<!doctype html><style>body { margin: 0 }</style>
+    <article style="position:relative;width:200px;height:200px">
+      <div style="overflow:hidden;height:100px">
+        ${box('media', '#f00', 'position:absolute;inset:0')}
+        ${box('label', '#0f0', 'position:relative;width:300px;height:40px')}
+      </div>
+    </article>`);
+  const { layerTree } = await extractPageLayers(playwrightTestHost(page), {
+    limits: DEFAULT_CAPTURE_LIMITS,
+    pageHeight: 600,
+  });
+  const top = (x: number, y: number) => topBox(layerTree.root, x, y);
+  expect([top(50, 20), top(50, 80), top(250, 20)]).toEqual([
+    'label',
+    'media',
+    'Web page',
+  ]);
+});
