@@ -526,6 +526,14 @@ it('closes its hidden capture on cancellation while native snapshot is pending',
 });
 
 describe('native frame session (code link)', () => {
+  it('is not offered by a shell without the guest browser, so nothing offers to run a project', () => {
+    const host = createNativeBrowserHost(async () => {}, undefined, {
+      enableCapture: false,
+    });
+    expect(host.openFrameSession).toBeUndefined();
+    expect(host.capturePage).toBeUndefined();
+  });
+
   it('loads the page with the page script, answers closures as JSON and frees its slot on close', async () => {
     const native = captureTransport();
     native.invoke.mockImplementation(async (command) => {
