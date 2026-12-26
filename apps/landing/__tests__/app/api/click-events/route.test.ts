@@ -82,6 +82,44 @@ describe('POST /api/click-events', () => {
     });
   });
 
+  it('names the page of the click as a page view does', async () => {
+    expect(
+      await post({
+        event: 'outbound_link_clicked',
+        destination: 'github',
+        placement: 'navigation',
+        pageId,
+        path: '/ja/pricing',
+      }),
+    ).toBe(204);
+    const body = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
+    expect(body.properties).toMatchObject({
+      placement: 'navigation',
+      $current_url: 'https://crystal.design/ja/pricing',
+      $host: 'crystal.design',
+      $pathname: '/ja/pricing',
+    });
+  });
+
+  it.each(['/invite', '/ja/invite', '/pricing?email=private', 7])(
+    'counts a click on %s without its page',
+    async (path) => {
+      expect(
+        await post({
+          event: 'download_cta_clicked',
+          placement: 'navigation',
+          pageId,
+          path,
+        }),
+      ).toBe(204);
+      const body = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
+      expect(body.event).toBe('download_cta_clicked');
+      expect(body.properties).not.toHaveProperty('$pathname');
+      expect(body.properties).not.toHaveProperty('$current_url');
+      expect(JSON.stringify(body)).not.toMatch(/invite|private/);
+    },
+  );
+
   it.each([
     [{ event: 'other', placement: 'hero', pageId }],
     [{ event: 'download_cta_clicked', placement: 'other', pageId }],
