@@ -79,6 +79,9 @@ self.onmessage = (event: MessageEvent<InboundMessage>): void => {
   activeSession = message.sessionId;
   void run(message);
 };
+// WebKit can drop a start message posted before the module installs its handler.
+// This precedes the session-bound 'ready' sent after WASM initialization.
+self.postMessage({ kind: 'started' });
 
 async function run(message: StartMessage): Promise<void> {
   try {

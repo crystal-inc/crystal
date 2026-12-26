@@ -26,11 +26,16 @@ import { invoke } from '@tauri-apps/api/core';
 import { nativeProductComposition } from './productComposition';
 import { env } from '@repo/product/env';
 import { startNativeMcpHost } from './host/localMcpHost';
+import {
+  isDesktopPlatform,
+  readNativePlatform,
+} from './host/nativePlatformClass';
 
 setIdGenerator(() => nanoid());
+const build = import.meta.env.VITE_APP_BUILD || 'development';
 const stopAnalytics = startApplicationAnalytics({
   platform: 'unknown',
-  build: import.meta.env.VITE_APP_BUILD || 'development',
+  build,
 });
 import.meta.hot?.dispose(() => {
   void stopAnalytics();
@@ -49,44 +54,70 @@ async function startNativeApp(): Promise<void> {
           ports: { openUrl: (url) => openUrl(url), onOpenUrl },
         })
       : undefined;
-  const platform = await invoke<string>('host_platform');
-  // A build without the Local AI helper (no private server checkout) offers no AI or MCP.
-  const enableLocalAi =
-    platform === 'macos' && (await invoke<boolean>('local_ai_bundled'));
+  const platform = await readNativePlatform();
+  const desktop = isDesktopPlatform(platform);
+  const isMacOS = platform === 'macos';
+  if (desktop && !isMacOS) {
+    try {
+      await invoke('initialize_native_canvas');
+    } catch (error) {
+      const root = document.getElementById('root');
+      if (root)
+        root.textContent = `Crystal could not start the native canvas. ${String(error)}`;
+      return;
+    }
+  }
+  const devAccount =
+    import.meta.env.DEV && import.meta.env.VITE_DEV_ACCOUNT === 'true'
+      ? await import('./dev/devAccount')
+      : undefined;
+  // On Apple the relay ships in the private helper. Other desktops can bundle it independently.
+  const enableLocalAi = desktop && (await invoke<boolean>('local_ai_bundled'));
   const host = createNativeHost({
+    platform,
     providerSignInPorts,
-    enableBrowser: platform === 'macos',
-    enableLocalLibrary: platform === 'macos',
-    enableMixedFilePicker: platform === 'macos',
-    enableFileClipboard: platform === 'macos',
-    enableColorSampling: platform === 'macos',
-    enablePreviewRuntimes: platform === 'macos',
-    enableNativeDiagnostics: platform === 'macos',
-    enableCameraPresentation: platform === 'macos',
-    // A packaged macOS release installs its own updates; the product tells
+    enableBrowser: desktop,
+    enableLocalLibrary: desktop,
+    attachmentPicker: isMacOS ? 'combined' : desktop ? 'separate' : 'files',
+    enableFileClipboard: desktop,
+    enableColorSampling: desktop,
+    enablePreviewRuntimes: desktop,
+    enableNativeDiagnostics: desktop,
+    enableCameraPresentation: isMacOS,
+    // Signed desktop builds manage updates in the shell. The product tells
     // the reader once sign-in and onboarding are behind them.
     enableAppUpdates:
-      platform === 'macos' &&
-      import.meta.env.PROD &&
-      import.meta.env.MODE !== 'e2e',
+      desktop && import.meta.env.PROD && import.meta.env.MODE !== 'e2e',
     enableLocalAi,
   });
-  host.runtimeInfo = {
-    platform: platform === 'macos' ? 'macos' : 'ios',
-    build: import.meta.env.VITE_APP_BUILD || 'development',
-  };
+  const runtimePlatform = desktop || platform === 'ios' ? platform : undefined;
+  if (runtimePlatform) {
+    host.runtimeInfo = { platform: runtimePlatform, build };
+  }
   configureAnalyticsRuntime({
-    ...host.runtimeInfo,
+    platform: runtimePlatform ?? 'unknown',
+    build,
     nativeDiagnostics: host.nativeDiagnostics,
   });
-  if (enableLocalAi) {
+  const enableMcp =
+    enableLocalAi ||
+    ((platform === 'windows' || platform === 'linux') &&
+      (await invoke<boolean>('local_mcp_bundled')));
+  if (enableMcp) {
+    // Vite supplies a loopback web companion for local development. Only the
+    // dev server can grant it access to the standalone desktop relay.
+    const webOrigin = import.meta.env.VITE_MCP_WEB_ORIGIN;
+    const allowCompanion =
+      isMacOS ||
+      host.sessionCarrier.kind === 'cookie' ||
+      webOrigin?.startsWith('https://');
     const deviceRuntime = createDeviceServicesRuntime({
       async start() {
         host.mcp = await startNativeMcpHost({
           invoke,
           apiOrigin: env.VITE_API_URL,
           hostOrigin: window.location.origin,
-          webOrigin: import.meta.env.VITE_MCP_WEB_ORIGIN,
+          webOrigin: allowCompanion ? webOrigin : undefined,
         });
       },
       async stop() {
@@ -96,11 +127,6 @@ async function startNativeApp(): Promise<void> {
     });
     host.startDeviceServices = (signal) => deviceRuntime.acquire(signal);
   }
-  // `pnpm native:dev` without a server: one fixed signed-in account (src/dev/devAccount.ts).
-  const devAccount =
-    import.meta.env.DEV && import.meta.env.VITE_DEV_ACCOUNT === 'true'
-      ? await import('./dev/devAccount')
-      : undefined;
   devAccount?.adaptHost(host);
   const composition =
     devAccount?.withDevAccount(nativeProductComposition) ??
@@ -109,7 +135,7 @@ async function startNativeApp(): Promise<void> {
   if (
     import.meta.env.DEV &&
     import.meta.env.VITE_CRYSTAL_AGENT_CANVAS_CAPTURE === '1' &&
-    platform === 'macos'
+    isMacOS
   ) {
     void import('./dev/agentCanvasCapture').then(
       ({ startAgentCanvasCapture }) => startAgentCanvasCapture(),

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 
+import { pnpmInvocation } from '../../../scripts/pnpm-invocation.ts';
 import {
   AUTOMATION_PROFILES,
   type AutomationProfileId,
@@ -94,11 +95,7 @@ function packageManagerInvocation(
   env: CommandEnvironment,
   execPath: string,
 ): Pick<ChildCommand, 'executable' | 'args'> {
-  const entryPoint = requireNpmExecPath(env);
-  // pnpm may provide a Node script or its standalone native executable.
-  return /\.[cm]?js$/i.test(entryPoint)
-    ? { executable: execPath, args: [entryPoint, 'run', script] }
-    : { executable: entryPoint, args: ['run', script] };
+  return pnpmInvocation(requireNpmExecPath(env), ['run', script], execPath);
 }
 
 /**

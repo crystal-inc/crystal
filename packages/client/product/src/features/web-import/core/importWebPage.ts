@@ -14,7 +14,8 @@ import { holdImportPlace } from '@/features/editor/core/operations/landing/holdI
 import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
-import type { PageHostLookup } from '@/platform';
+import type { BrowserHost, PageHostLookup } from '@/platform';
+import { checkServerCaptureTarget } from './checkServerCaptureTarget';
 import { placeRightOfContent } from '@repo/engine/geometry';
 import {
   startImportJob,
@@ -52,6 +53,8 @@ export interface ImportWebPageDeps extends ImportJobDeps {
    * itself: a name it cannot resolve can never load here.
    */
   lookupHost?: (url: string) => Promise<PageHostLookup>;
+  /** Applies only to a URL the desktop would send to the capture service. */
+  checkServerCaptureOrigin?: BrowserHost['checkServerCaptureOrigin'];
 }
 
 /** What an import needs from a capture: the layer tree and what the capture warns about. */
@@ -167,7 +170,14 @@ export async function importWebPage(
           ));
   // The capture's answer is large: it is taken undecoded (or, from a device,
   // unchecked) and parsed with the conversion, off this thread.
-  const target = normalizeImportUrl(url);
+  const normalized = normalizeImportUrl(url);
+  const target =
+    !deps.render && deps.checkServerCaptureOrigin
+      ? await checkServerCaptureTarget(
+          normalized,
+          deps.checkServerCaptureOrigin,
+        )
+      : normalized;
   // A page whose name does not exist fails before any file is made.
   // The host bounds the lookup and answers `unknown` when it cannot tell.
   const lookup = deps.lookupHost?.(target).catch(() => 'unknown' as const);

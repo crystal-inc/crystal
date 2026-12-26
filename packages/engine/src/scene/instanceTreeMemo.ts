@@ -85,6 +85,12 @@ const MAX_RECORDED_READS = 50_000;
 /** Instances remembered at once; the least recently stored goes first. */
 const MAX_INSTANCES = 512;
 /**
+ * Resolutions one pass may remember among its first reads. Half the capacity:
+ * a pass over a whole scene repeats the same first reads each time, so it can
+ * claim no more than these and leaves the rest to local work.
+ */
+const MAX_PASS_READS = MAX_INSTANCES / 2;
+/**
  * Resolutions kept per instance. Readers that see a source differently (a
  * pinned staged read beside the settled one) each find their own instead of
  * evicting the other's.
@@ -149,40 +155,25 @@ interface Recording {
   overflow: boolean;
 }
 
-/** Notes the text bodies the walk read: an in-place edit keeps the fragment,
- * so only its revision tells the tree is stale. Builds no lazy body. */
-function noteBodies(
-  bodies: Map<Y.XmlFragment, number>,
-  value: unknown,
-  depth = READ_DEPTH + 1,
-): void {
-  if (value instanceof Y.XmlFragment) {
-    // A detached fragment has no tracked revision; nothing edits it in place.
-    if (value.doc !== null && !bodies.has(value))
-      bodies.set(value, textBodyRevision(value));
+/**
+ * Notes the text bodies a read returned: an in-place edit keeps the fragment,
+ * so only its revision tells the tree is stale. A node carries its body in its
+ * text component and nowhere else, so nothing else is searched. Builds no lazy
+ * body: one the walk never read cannot have shaped the tree.
+ */
+function noteBodies(bodies: Map<Y.XmlFragment, number>, result: unknown): void {
+  if (typeof result !== 'object' || result === null) return;
+  if (Array.isArray(result)) {
+    for (const item of result) noteBodies(bodies, item);
     return;
   }
-  if (depth === 0 || typeof value !== 'object' || value === null) return;
-  if (Array.isArray(value)) {
-    for (const item of value) noteBodies(bodies, item, depth - 1);
-    return;
-  }
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return;
-  const built = builtTextBody(value);
-  if (built !== null) {
-    if (built !== undefined) noteBodies(bodies, built, depth - 1);
-    return;
-  }
-  for (const [key, descriptor] of Object.entries(
-    Object.getOwnPropertyDescriptors(value),
-  ))
-    if (
-      descriptor.enumerable &&
-      typeof key === 'string' &&
-      'value' in descriptor
-    )
-      noteBodies(bodies, descriptor.value, depth - 1);
+  const text = (result as Partial<BaseNode>).components?.text;
+  if (text === undefined) return;
+  const built = builtTextBody(text);
+  const body = built === null ? text.doc : built;
+  // A detached fragment has no tracked revision; nothing edits it in place.
+  if (body === undefined || body.doc === null || bodies.has(body)) return;
+  bodies.set(body, textBodyRevision(body));
 }
 
 function push(recording: Recording, read: RecordedRead): void {
@@ -432,6 +423,7 @@ function readsStand(
  * revision, so views that differ never share a tree. Capacity:
  * {@link VIEWS_PER_INSTANCE} per instance id, {@link MAX_INSTANCES} ids.
  * Cleared when the engine rebinds its graph, disposed with the engine.
+ * Readers resolve through a {@link InstanceTreeMemoPass}, one per operation.
  */
 export class InstanceTreeMemo<Result = unknown> {
   private readonly cacheScope = createCacheScope();
@@ -439,6 +431,11 @@ export class InstanceTreeMemo<Result = unknown> {
     string,
     readonly InstanceTreeMemoEntry<Result>[]
   >(MAX_INSTANCES);
+
+  /** Begin one operation's reads: a frame's index update, a wire batch. */
+  pass(): InstanceTreeMemoPass<Result> {
+    return new InstanceTreeMemoPass(this);
+  }
 
   /** The remembered resolution of `instanceId` if `input` reads it the same. */
   lookup(
@@ -485,5 +482,40 @@ export class InstanceTreeMemo<Result = unknown> {
 
   dispose(): void {
     this.cacheScope.dispose();
+  }
+}
+
+/**
+ * The reads one operation makes through a canvas's {@link InstanceTreeMemo}.
+ *
+ * Remembering pays only when an instance is read again before it leaves the
+ * memo. A few instances are; a scan of more than the memo holds would evict
+ * each entry just before returning to it, and pay to record every one. So only
+ * the first {@link MAX_PASS_READS} reads may remember what they resolve. Later
+ * ones still reuse what is remembered and otherwise walk unrecorded. The rule
+ * counts what the operation reads, never what the document holds.
+ */
+export class InstanceTreeMemoPass<Result = unknown> {
+  private readonly memo: InstanceTreeMemo<Result>;
+  private reads = 0;
+
+  constructor(memo: InstanceTreeMemo<Result>) {
+    this.memo = memo;
+  }
+
+  /** Whether the resolution just looked up is worth recording. */
+  get remembers(): boolean {
+    return this.reads <= MAX_PASS_READS;
+  }
+
+  lookup(
+    ...args: Parameters<InstanceTreeMemo<Result>['lookup']>
+  ): InstanceTreeMemoEntry<Result> | undefined {
+    this.reads += 1;
+    return this.memo.lookup(...args);
+  }
+
+  store(...args: Parameters<InstanceTreeMemo<Result>['store']>): void {
+    this.memo.store(...args);
   }
 }

@@ -103,12 +103,23 @@ export function sceneMirrorHeadStart(
   workspaceId: string,
   budgetMs = 1500,
 ): Promise<void> {
-  // Nothing is being shown for this file: nothing to wait for.
-  if (current?.workspaceId !== workspaceId) return Promise.resolve();
-  return Promise.race([
-    readinessFor(workspaceId).promise,
-    new Promise<void>((resolve) => setTimeout(resolve, budgetMs)),
-  ]);
+  // In a hidden webview the two presentation frames can be suspended.
+  // Stop waiting for the picture, but keep it available on return.
+  if (current?.workspaceId !== workspaceId || document.hidden)
+    return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      resolve();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) finish();
+    };
+    const timer = setTimeout(finish, budgetMs);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    void readinessFor(workspaceId).promise.then(finish);
+  });
 }
 
 function dispose(preview: Preview): void {

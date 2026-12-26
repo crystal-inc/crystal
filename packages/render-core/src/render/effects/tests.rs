@@ -548,6 +548,43 @@ fn layer_blur_sigma_is_radius_half() {
 }
 
 #[test]
+fn isolated_layer_blur_samples_beyond_the_tile_margin_without_a_seam() {
+    // At the seam the opaque edge is one sigma beyond the tile. The old
+    // margin/3 clamp gave 21.3 px instead of 96 and lost the fringe entirely.
+    let mut pool = ShapesPool::new();
+    let mut shape = filled_rect(608.0, -128.0, 640.0, 768.0, RED);
+    shape.fills.push(solid_fill(RED)); // Exercise the non-fused layer path.
+    shape.effects = vec![layer_blur(192.0)];
+    pool.upsert(shape);
+    let margin = 64;
+    let sample = |tile, x| {
+        let mut surface = surfaces::raster_n32_premul((640, 640)).unwrap();
+        surface.canvas().translate((margin as f32, margin as f32));
+        paint_tile(
+            surface.canvas(),
+            (tile, 0),
+            margin,
+            &pool,
+            &Modifiers::new(),
+            &test_viewport(),
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
+            crate::render::lod::lod_flags_for(1.0),
+            false,
+            None,
+        );
+        read_px(&mut surface, x + margin, 256 + margin)[3]
+    };
+    let left = sample(0, 511);
+    let right = sample(1, 0);
+    // Gaussian CDF at -1 sigma gives 40/255 coverage.
+    assert!(left.abs_diff(40) <= 8 && right.abs_diff(40) <= 8);
+    assert!(left.abs_diff(right) <= 3);
+}
+
+#[test]
 fn layer_blur_on_a_container_blurs_its_children() {
     // BLUR-CHILDREN DECISION pin (TS evidence in the paint.rs module
     // note): a frame's blur applies to its children too. Non-clipping

@@ -1,3 +1,4 @@
+import { canReplicateForPreview } from '@/features/workspace-preview/automaticPreviewBudget';
 import { workspacePageFingerprint } from '@repo/crystal-format';
 import { getPrimaryContent } from '@repo/engine/scene';
 import {
@@ -300,8 +301,14 @@ export function localPagePreviewBaker(
           resources.loadWasm(),
           resources.bundledFonts(),
         ]);
-        if (!stopped && worker === target)
-          initialize(target, wasm, bundledFonts);
+        if (stopped || worker !== target) return;
+        // A large import can land while the fonts and WASM are loading.
+        if (!canReplicateForPreview(doc)) {
+          target.terminate();
+          worker = null;
+          return;
+        }
+        initialize(target, wasm, bundledFonts);
         return;
       }
       case 'needFonts': {
@@ -394,6 +401,10 @@ export function localPagePreviewBaker(
         visibility.hidden() &&
         doc.getRevision() === revision
       ) {
+        if (!canReplicateForPreview(doc)) {
+          fallbackQueue = [];
+          return;
+        }
         const pageId = fallbackQueue.shift()!;
         const page = doc.getPage(pageId);
         const fingerprint = workspacePageFingerprint(doc, pageId);
@@ -490,6 +501,7 @@ export function localPagePreviewBaker(
    * only resources), so its pages are fingerprinted and rendered here.
    */
   const startOnThisThread = (): void => {
+    if (!canReplicateForPreview(doc)) return;
     fallback = options.createFallbackRenderer?.() ?? null;
     if (fallback) cleanups.push(visibility.subscribe(visibilityChanged));
     watchPages();
@@ -499,7 +511,7 @@ export function localPagePreviewBaker(
 
   const start = async (): Promise<void> => {
     await readStored();
-    if (stopped) return;
+    if (stopped || !canReplicateForPreview(doc)) return;
     if (doc.backend === 'compact') return startOnThisThread();
     worker = options.createWorker();
     worker.onmessage = ({ data }) => {

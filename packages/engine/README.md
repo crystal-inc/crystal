@@ -1422,8 +1422,8 @@ the main screens rather than a far-off sketch or a stray marker.
 
 ### Shared instance resolutions
 
-`resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemo`, so the
-readers of one canvas resolve an instance once instead of once each. An entry
+`resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemoPass`, so
+the readers of one canvas resolve an instance once instead of once each. An entry
 keeps the resolved tree with every read its walk made (graph and
 component-index calls, the parent placement it derived, each layout projection),
 and is reused only where replaying those reads against the asking view gets
@@ -1433,8 +1433,18 @@ step, and the work a walk would charge is charged to the caller's budget all
 the same. A walk reads only a set node's name, property definitions and default
 variant, and of the instance's parent only its Flex layout and world affine, so
 moving a set or renaming an ancestor keeps the tree. A projected switch
-(`projection`) is never remembered. Two trees per instance, 512 instances,
-cleared by the owner when it rebinds its graph.
+(`projection`) is never remembered. A text body edited in place keeps its
+identity, so an entry also keeps the revision of every body its reads returned.
+Two trees per instance, 512 instances, cleared by the owner when it rebinds its
+graph.
+
+The canvas holds one `InstanceTreeMemo`; each operation (an index update, a
+geometry projection, a wire batch) reads through its own `memo.pass()`.
+Recording a walk costs several times the walk, and pays only when the instance
+is read again before it leaves the memo. So a pass may remember only what its
+first 256 reads resolve; later reads reuse remembered trees and otherwise walk
+unrecorded. A scan of a whole page therefore cannot push out the instances
+being worked on. Open one pass per operation, never one per instance.
 
 ## Operations (`@repo/engine/operations`)
 

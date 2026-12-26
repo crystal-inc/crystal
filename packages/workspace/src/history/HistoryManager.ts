@@ -180,6 +180,9 @@ interface ForeignWrites {
 }
 
 export interface HistoryScope {
+  /** Alternate text history used only if this action is rolled back. */
+  textRollback?: Map<MutableEntry, Map<string, TextChange | null>>;
+  textTransfers?: Map<MutableEntry, HistoryStep[]>;
   readonly label: string | undefined;
   readonly origin: unknown;
   baselineUndoLength: number;
@@ -216,6 +219,13 @@ export interface HistoryManagerOptions {
   readonly limit?: number;
 }
 
+/** A property value an undo or redo is about to write. */
+export interface HistoryPropertyWrite {
+  readonly entity: HistoryEntityPath;
+  readonly key: string;
+  readonly value: unknown;
+}
+
 /** How one inversion treats what it finds (undo / redo vs rollback). */
 interface InvertRules {
   /** Keep an entity the steps created when foreign content lives in it. */
@@ -243,6 +253,17 @@ function stepKey(step: HistoryStep): string {
   return step.kind === 'property'
     ? propertyKey(step.entity, step.key)
     : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entityPathKey(step.entity)}`;
+}
+
+/** What inverting `step` writes over `current` when no timeline decides the
+ * property, or null: theirs wins once the store left what the step wrote. */
+function plainInversion(
+  step: PropertyStep,
+  current: unknown,
+): { write: unknown } | null {
+  return historyValuesEqual(current, step.after)
+    ? { write: step.before }
+    : null;
 }
 
 function releaseAll(retained: readonly HistoryRetention[]): void {
@@ -339,16 +360,12 @@ export class HistoryManager {
             : null
         : null;
     this.forgetOutsideWrites(batch.steps);
-    if (target) {
-      this.noteWrites(target, batch.steps);
-      this.appendSteps(target, batch.steps);
-      if (batch.retention) target.retained.push(batch.retention);
-      target.localOnly = false;
-    } else {
-      const entry = this.createEntry(batch.origin);
-      this.noteWrites(entry, batch.steps);
-      this.appendSteps(entry, batch.steps);
-      if (batch.retention) entry.retained.push(batch.retention);
+    const entry = target ?? this.createEntry(batch.origin);
+    this.noteWrites(entry, batch.steps);
+    this.appendSteps(entry, batch.steps);
+    if (batch.retention) entry.retained.push(batch.retention);
+    if (target) entry.localOnly = false;
+    else {
       this.undoStack.push(entry);
       if (member) {
         scope.entry = entry;
@@ -356,6 +373,22 @@ export class HistoryManager {
       }
       added = true;
       this.emit('added', { entry, origin: batch.origin, type: 'undo' });
+    }
+    if (scope) {
+      if (member) {
+        const remaining = scope.textRollback?.get(entry);
+        if (remaining)
+          for (const step of batch.steps) {
+            if (step.kind !== 'text') continue;
+            const key = stepKey(step);
+            const prior = remaining.get(key);
+            if (prior !== undefined)
+              remaining.set(
+                key,
+                prior ? this.mergeText(prior, step.change) : step.change,
+              );
+          }
+      } else this.observeReplacements(scope, batch, entry);
     }
     this.lastChange = now;
     if (scope && !member) {
@@ -369,6 +402,44 @@ export class HistoryManager {
     }
     this.trim();
     return added;
+  }
+
+  /** Even an untracked replacement supersedes an interrupted action's text. */
+  observeUntrackedReplacements(batch: HistoryBatch): void {
+    if (this.scope) this.observeReplacements(this.scope, batch, null);
+  }
+
+  /**
+   * If another writer replaces a body mid-action, restoring the earlier
+   * deletions would splice stale words into the replacement. On rollback,
+   * transfer that prefix to the surviving writer so its own undo restores
+   * the original text. A successful action keeps its normal history.
+   */
+  private observeReplacements(
+    scope: HistoryScope,
+    batch: HistoryBatch,
+    writer: MutableEntry | null,
+  ): void {
+    for (const step of batch.steps) {
+      if (step.kind !== 'text' || !step.replacesBody) continue;
+      const key = stepKey(step);
+      for (const entry of scope.entries) {
+        const at = entry.index.get(key);
+        if (at === undefined) continue;
+        const earlier = entry.steps[at]!;
+        if (earlier.kind !== 'text') continue;
+        const rollback = (scope.textRollback ??= new Map());
+        let remaining = rollback.get(entry);
+        if (!remaining) rollback.set(entry, (remaining = new Map()));
+        const prefix = remaining.has(key) ? remaining.get(key) : earlier.change;
+        remaining.set(key, null);
+        if (!writer || !prefix) continue;
+        const transfers = (scope.textTransfers ??= new Map());
+        let steps = transfers.get(writer);
+        if (!steps) transfers.set(writer, (steps = []));
+        steps.push({ ...earlier, change: prefix });
+      }
+    }
   }
 
   /** Record a transaction this manager wrote (an undo/redo or a rollback). */
@@ -1161,10 +1232,21 @@ export class HistoryManager {
     let firstFailure: { error: unknown } | null = null;
     try {
       if (target && entries.length > 0) {
-        const steps = entries.flatMap((entry) => entry.steps);
-        const owners = entries.flatMap((entry) =>
-          entry.steps.map(() => entry.lineage),
-        );
+        for (const [writer, prefix] of scope.textTransfers ?? [])
+          this.appendSteps(writer, prefix);
+        const steps: HistoryStep[] = [];
+        const owners: Lineage[] = [];
+        for (const entry of entries) {
+          const remaining = scope.textRollback?.get(entry);
+          for (const step of entry.steps) {
+            if (remaining && step.kind === 'text') {
+              const change = remaining.get(stepKey(step));
+              if (change === null) continue;
+              steps.push(change ? { ...step, change } : step);
+            } else steps.push(step);
+            owners.push(entry.lineage);
+          }
+        }
         this.invertSteps(steps, target, {
           keeps: (entity) => this.foreignContentLives(scope, entity, target),
           flip: new Set(entries.map((entry) => entry.lineage)),
@@ -1259,6 +1341,32 @@ export class HistoryManager {
 
   redo(target: HistoryTarget): HistoryEntry | null {
     return this.pop('redo', target);
+  }
+
+  /**
+   * The writes the next undo or redo makes, read without making them, when
+   * plain property writes are all it does. Null when it also restores
+   * entities, text or local effects, when other actions' writes take part in
+   * deciding a value, or when nothing it wrote is left to revert.
+   */
+  nextPropertyWrites(
+    kind: 'undo' | 'redo',
+    target: Pick<HistoryTarget, 'readProperty'>,
+  ): readonly HistoryPropertyWrite[] | null {
+    const entry = (kind === 'undo' ? this.undoStack : this.redoStack).at(-1);
+    if (!entry || entry.effects.length > 0) return null;
+    const writes: HistoryPropertyWrite[] = [];
+    for (const step of entry.steps) {
+      if (step.kind !== 'property') return null;
+      if (this.timelines.size > 0 && this.timelines.has(stepKey(step)))
+        return null;
+      const { entity, key } = step;
+      const current = target.readProperty(entity, key);
+      const inversion =
+        current === UNRESOLVED ? null : plainInversion(step, current);
+      if (inversion) writes.push({ entity, key, value: inversion.write });
+    }
+    return writes.length > 0 ? writes : null;
   }
 
   /** Undo or redo the next effective entry. An edit a held import, or a writer
@@ -1377,9 +1485,7 @@ export class HistoryManager {
                 index,
                 decided,
               )
-            : historyValuesEqual(current, step.after)
-              ? { write: step.before }
-              : null;
+            : plainInversion(step, current);
           if (!timeline && !value)
             this.overwrites.push({ key: stepKey(step), value: current });
           if (!value) continue;
@@ -1458,6 +1564,8 @@ export class HistoryManager {
       this.scope.baselineUndoLength = 0;
       this.scope.entry = null;
       this.scope.entries.clear();
+      this.scope.textRollback?.clear();
+      this.scope.textTransfers?.clear();
     }
     // Nothing is left to undo or redo: no write timeline matters any more,
     // and history stops following the held actions' writes (they still land

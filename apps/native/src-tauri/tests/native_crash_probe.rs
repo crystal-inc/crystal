@@ -1,11 +1,21 @@
-#![cfg(target_os = "macos")]
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("native_crash_probe requires macOS");
+}
+
+#[cfg(target_os = "macos")]
 #[allow(dead_code)]
 #[path = "../src/native_crash.rs"]
 mod native_crash;
+#[cfg(target_os = "macos")]
+#[path = "../src/tls_provider.rs"]
+mod tls_provider;
 // `harness = false` compiles out the module's unit tests, leaving their imports unused.
+#[cfg(target_os = "macos")]
 #[allow(dead_code, unused_imports)]
 #[path = "../src/native_crash_delivery.rs"]
 mod native_crash_delivery;
+#[cfg(target_os = "macos")]
 use std::{
     fs,
     io::{Read, Write},
@@ -15,6 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "macos")]
 fn raw_policy() -> native_crash_delivery::NativePrivacyPolicy {
     native_crash_delivery::NativePrivacyPolicy {
         allowed: true,
@@ -26,6 +37,7 @@ fn raw_policy() -> native_crash_delivery::NativePrivacyPolicy {
         }),
     }
 }
+#[cfg(target_os = "macos")]
 fn crash(kind: &str) -> ! {
     match kind {
         "segfault" => unsafe {
@@ -43,6 +55,7 @@ fn crash(kind: &str) -> ! {
         _ => std::process::abort(),
     }
 }
+#[cfg(target_os = "macos")]
 fn main() {
     if std::env::var_os("CRYSTAL_CRASH_PROBE_GRANDCHILD").is_some() {
         crash("segfault");

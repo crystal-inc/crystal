@@ -145,7 +145,7 @@ impl SceneRevealRegion {
                 .canvas()
                 .clip_irect(project(region.output).round(), ClipOp::Difference);
         }
-        blit_visible(state, images, hashes, fast_mode, true);
+        blit_visible(state, images, hashes, fast_mode);
         let canvas = state.screen.canvas();
         canvas.restore();
         for region in regions.iter_mut().filter(|r| visible(r)) {

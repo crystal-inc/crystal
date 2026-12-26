@@ -1,3 +1,4 @@
+import { openWorkspaceSocket } from './openWorkspaceSocket';
 import { isWorkspaceSchemaUpgradeOrigin } from '@repo/workspace/migrations';
 import {
   createReconnectBackoff,
@@ -93,10 +94,8 @@ const MAX_STATE_VECTOR_BYTES = 2_000_000;
 const MAX_WEBSOCKET_UPDATE_CHARACTERS = 2_000_000;
 const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;
 /**
- * The largest update a held atomic action is merged into. Production servers
- * refuse a staged update over their document limit (128 MiB by default, read
- * from upload capabilities), so half of it keeps a merged action sendable; an
- * action that wrote more leaves as consecutive records of at most this size.
+ * Keep the size of held updates independent of the server document limit.
+ * Large actions leave as consecutive records, without merging the entire file.
  * Without a staged transport the bound is what fits one inline frame.
  */
 const MAX_HELD_UPDATE_BYTES = 64 * 1024 * 1024;
@@ -423,15 +422,6 @@ type SeenUpdate = Readonly<{
   stateHash: string;
 }>;
 
-function defaultSocketFactory(
-  endpoint: string,
-  protocols: readonly string[],
-): WorkspaceRealtimeSocket {
-  return new WebSocket(endpoint, [
-    ...protocols,
-  ]) as unknown as WorkspaceRealtimeSocket;
-}
-
 // Statuses a repeated request may resolve (RFC 9110 §15, RFC 6585, RFC 8470).
 const TRANSIENT_REPLAY_HTTP_STATUSES: ReadonlySet<number> = new Set([
   408, 425, 429, 500, 502, 503, 504,
@@ -666,7 +656,7 @@ export function createWorkspaceRealtimeClient(
       'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
     );
   }
-  const createSocket = options.webSocketFactory ?? defaultSocketFactory;
+  const createSocket = options.webSocketFactory ?? openWorkspaceSocket;
   const defaultBackoff = options.scheduleReconnect
     ? null
     : (options.reconnectBackoff ?? createReconnectBackoff());

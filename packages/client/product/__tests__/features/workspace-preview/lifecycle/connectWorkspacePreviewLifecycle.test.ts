@@ -65,6 +65,21 @@ function fixture(visibilityState: DocumentVisibilityState = 'visible') {
 }
 
 describe('workspacePreviewCheckpoint', () => {
+  it('does not request a full replica of a large file on hide or close', () => {
+    const f = fixture();
+    Object.assign(f.workspace, {
+      backend: 'yjs',
+      getPages: () => [{ yNodes: { size: 100_000 } }],
+    });
+    const disconnect = f.connect();
+    f.setVisibility('hidden');
+    f.window.dispatchEvent(new Event('pagehide'));
+    disconnect();
+    expect(f.scheduler.flushBestEffort).not.toHaveBeenCalled();
+    expect(f.scheduler.documentChanged).not.toHaveBeenCalled();
+    expect(f.scheduler.dispose).toHaveBeenCalledOnce();
+  });
+
   it('pairs captured bytes only with an existing user page', () => {
     const f = fixture();
 

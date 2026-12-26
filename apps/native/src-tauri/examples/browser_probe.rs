@@ -4,6 +4,9 @@
 // Includes the real capture modules but drives only part of them.
 #![allow(dead_code)]
 #[cfg(target_os = "macos")]
+#[path = "../src/tls_provider.rs"]
+mod tls_provider;
+#[cfg(target_os = "macos")]
 #[path = "../src/browser/types.rs"]
 mod types;
 #[cfg(target_os = "macos")]
@@ -20,6 +23,9 @@ mod capture_session;
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/profile.rs"]
 mod profile;
+#[cfg(target_os = "macos")]
+#[path = "../src/browser/public_address.rs"]
+mod public_address;
 
 #[cfg(target_os = "macos")]
 fn main() {

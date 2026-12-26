@@ -65,7 +65,10 @@ export interface TextBodyHandle {
 /** Edits one body; `false` when there is no body to edit. */
 export type TextBodyEditor = (edit: (body: TextBodyHandle) => void) => boolean;
 
-function createTextBodyHandle(fragment: Y.XmlFragment): TextBodyHandle {
+function createTextBodyHandle(
+  fragment: Y.XmlFragment,
+  replaced?: () => void,
+): TextBodyHandle {
   return {
     fragment,
     applyMark: (markName, value, options) =>
@@ -88,10 +91,19 @@ function createTextBodyHandle(fragment: Y.XmlFragment): TextBodyHandle {
         kind,
         options?.range ? { range: { ...options.range } } : {},
       ),
-    setPlainText: (text) => setPlainTextOnYFragment(fragment, text),
-    materializeTextOverride: (text) =>
-      materializeTextOverrideOnYFragment(fragment, text),
-    replaceContent: (json) => hydrateTextFragment(fragment, json),
+    setPlainText: (text) => {
+      setPlainTextOnYFragment(fragment, text);
+      replaced?.();
+    },
+    materializeTextOverride: (text) => {
+      const changed = materializeTextOverrideOnYFragment(fragment, text);
+      if (changed) replaced?.();
+      return changed;
+    },
+    replaceContent: (json) => {
+      hydrateTextFragment(fragment, json);
+      replaced?.();
+    },
   };
 }
 
@@ -111,9 +123,10 @@ function createTextBodyHandle(fragment: Y.XmlFragment): TextBodyHandle {
 export function editDetachedTextBody(
   fragment: Y.XmlFragment,
   edit: (body: TextBodyHandle) => void,
+  replaced?: () => void,
 ): void {
   try {
-    edit(createTextBodyHandle(fragment));
+    edit(createTextBodyHandle(fragment, replaced));
   } finally {
     advanceTextBodyRevision(fragment);
   }

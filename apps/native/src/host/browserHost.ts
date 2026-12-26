@@ -128,6 +128,8 @@ function diagnosticImage(value: unknown): {
 
 export interface NativeBrowserHostOptions {
   readonly externalBrowsers?: ExternalBrowserHost;
+  /** Only shells with an isolated guest browser can run the capture pipeline. */
+  readonly enableCapture?: boolean;
   /** Event channels to native; without them the host embeds no live page. */
   readonly channel?: BrowserChannelFactory;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
@@ -144,7 +146,10 @@ function capturedResult({
   return { ok: true, layerTree, warnings };
 }
 
-/** Live pages and hidden page captures over native sessions; IPC stays in the composition root. */
+/**
+ * System browser links, and over native sessions the live pages and hidden page captures a shell
+ * with a guest browser offers. IPC stays in the composition root.
+ */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
   openExternal: (url: string) => Promise<void> = async () => {
@@ -152,8 +157,33 @@ export function createNativeBrowserHost(
   },
   options: NativeBrowserHostOptions = {},
 ): BrowserHost {
-  const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
   const { channel } = options;
+  const pages: BrowserHost = {
+    ...(options.externalBrowsers
+      ? { externalBrowsers: options.externalBrowsers }
+      : {}),
+    async openExternal(url) {
+      await openExternal(normalizeBrowserUrl(url));
+    },
+    ...(channel
+      ? {
+          createSession: (session: BrowserSessionOptions) =>
+            createNativeBrowserSession(invoke, channel, session),
+        }
+      : {}),
+  };
+  if (options.enableCapture === false)
+    return {
+      ...pages,
+      async checkServerCaptureOrigin(origin) {
+        const answer = await invoke('browser_resolve_host', {
+          url: origin,
+          forServerCapture: true,
+        }).catch(() => 'unknown');
+        return answer === 'public' || answer === 'private' ? answer : 'unknown';
+      },
+    };
+  const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
   let activeCaptures = 0;
   const captureHost = (sessionId: string) =>
     createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
@@ -244,18 +274,7 @@ export function createNativeBrowserHost(
     }
   };
   return {
-    ...(options.externalBrowsers
-      ? { externalBrowsers: options.externalBrowsers }
-      : {}),
-    async openExternal(url) {
-      await openExternal(normalizeBrowserUrl(url));
-    },
-    ...(channel
-      ? {
-          createSession: (session: BrowserSessionOptions) =>
-            createNativeBrowserSession(invoke, channel, session),
-        }
-      : {}),
+    ...pages,
     async resolvePageHost(url) {
       // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
       const answer: unknown = await invoke('browser_resolve_host', {

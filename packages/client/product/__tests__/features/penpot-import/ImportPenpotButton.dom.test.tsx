@@ -132,12 +132,13 @@ it('opens the new file and shows nothing more; a failed job offers a retry, neve
   ).toHaveLength(1);
   expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
 
-  // The opened file offers the retry.
+  // The opened file says why and offers the retry.
   await renderWithDoc(<ImportJobNotice />, { workspaceId });
-  await screen.findByText('Import failed');
+  const reason = 'This .penpot file uses an unsupported export format.';
+  await screen.findByText(reason);
   await user.click(screen.getByRole('button', { name: 'Retry import' }));
   await waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
-  await waitFor(() => expect(screen.queryByText('Import failed')).toBeNull());
+  await waitFor(() => expect(screen.queryByText(reason)).toBeNull());
   expect(screen.queryByText(/look a little different/)).toBeNull();
 });
 

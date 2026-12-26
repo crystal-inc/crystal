@@ -35,6 +35,7 @@ import {
   decodeBase64,
   DOCUMENT_OPS_LIMITS,
   openSnapshot,
+  ownerOf,
   type SnapshotReader,
   encodeBase64,
   readPlacement,
@@ -108,6 +109,8 @@ function changedFields(
 
 /** One published change. */
 export interface DocumentChange {
+  /** Full local body replacements, distinct from incremental typing. */
+  readonly replacements?: ReadonlySet<string>;
   readonly provenance: SceneTransactionProvenance;
   /** `kind\u0000id` → change, in first-write order. */
   readonly entities: ReadonlyMap<string, EntityChange>;
@@ -174,7 +177,15 @@ interface OverlayEntity {
   readonly props: Map<string, OverlayValue>;
 }
 
+type ClassifyWrite = (origin: unknown) => 'action' | 'derived' | 'independent';
+
+interface AtomicHold {
+  readonly start: number;
+  readonly classify: ClassifyWrite;
+}
+
 interface OpenTransaction {
+  replacements?: Set<string>;
   readonly origin: unknown;
   readonly ops: DocumentOp[];
   readonly log: Map<string, EntityChange>;
@@ -228,7 +239,10 @@ export class CompactDocument {
   /** Nesting depth of {@link holdOutbound}; batches made meanwhile wait. */
   private holdDepth = 0;
   /** Local batches made while held, in order (all at the tail of `pending`). */
-  private held: ClientBatch[] = [];
+  private readonly held = new Map<ClientBatch, unknown>();
+  /** Start of the unsettled action within the held tail. Transport-only
+   * holds can outlive an atomic action and still have durable batches. */
+  private action: AtomicHold | null = null;
   private readonly ledgerListeners = new Set<CompactLedgerListener>();
   /** Fold over every batch the committed state replayed, by op id. */
   private committedChain: string;
@@ -318,22 +332,111 @@ export class CompactDocument {
    * Hold outbound batches: local transactions still commit (and publish) at
    * once, but their batches reach the outbox only when the last hold is
    * released, coalesced in order into as few batches as the op limit allows,
-   * one user action, one batch. Returns the release (idempotent).
+   * one user action, one batch. An atomic caller classifies local
+   * writes and can withdraw its writes on rollback. Transport-only holds
+   * remain nestable. Returns the release (idempotent).
    */
-  holdOutbound(): () => void {
+  holdOutbound(classify?: ClassifyWrite): (outcome?: 'rollback') => void {
+    const start = this.held.size;
+    if (classify) {
+      if (this.action !== null)
+        throw new Error('An atomic hold is already open');
+      this.action = { start, classify };
+    }
     this.holdDepth += 1;
     let released = false;
-    return () => {
+    return (outcome) => {
       if (released) return;
       released = true;
-      this.holdDepth -= 1;
-      if (this.holdDepth === 0) this.flushHeld();
+      try {
+        if (outcome === 'rollback' && classify)
+          this.withdrawAction(start, classify);
+      } finally {
+        if (classify) this.action = null;
+        this.holdDepth -= 1;
+        if (this.holdDepth === 0) this.flushHeld();
+        else if (classify && this.held.size > start) this.publishPending();
+      }
     };
   }
 
+  /**
+   * Remove the failed writer and its history inverses from the overlay.
+   * Sending both is unsafe even when their net local effect was zero: a
+   * newer server value may be hidden by that overlay or still in flight.
+   * Other local writers (e.g. typing) keep their own batches in order.
+   */
+  private withdrawAction(start: number, classify: ClassifyWrite): void {
+    const held = [...this.held.entries()].slice(start);
+    const retained = new Set<string>();
+    const sharedBodies = new Set<string>();
+    for (const [batch, origin] of held) {
+      if (classify(origin) !== 'independent') continue;
+      for (const op of batch.ops) {
+        // An independent insert or move can need the action's new ancestors.
+        this.retainOwnerChain(
+          retained,
+          op.op === 'text' ? 'node' : op.kind,
+          op.id,
+        );
+        // Later local body updates can depend on earlier CRDT clocks. In
+        // that case keep the text updates with their selective text undo.
+        if (op.op === 'text') sharedBodies.add(op.id);
+      }
+    }
+    const removed: DocumentOp[] = [];
+    const survivors = new Map<ClientBatch, unknown>();
+    for (const [batch, origin] of held) {
+      const role = classify(origin);
+      if (role === 'independent') {
+        survivors.set(batch, origin);
+        continue;
+      }
+      const keep = batch.ops.filter((op) => {
+        if (op.op === 'text' && sharedBodies.has(op.id)) return true;
+        // Derived metadata (e.g. dismissing the empty-page intro) follows
+        // a surviving edit, but must never keep a cancelled page alive.
+        if (
+          op.op !== 'text' &&
+          (op.op === 'create' || role === 'derived') &&
+          retained.has(entityKey(op.kind, op.id))
+        )
+          return true;
+        removed.push(op);
+        return false;
+      });
+      if (keep.length) survivors.set({ ...batch, ops: keep }, origin);
+    }
+    if (!removed.length) return;
+    this.withdraw(removed, () => {
+      this.pending.length -= held.length;
+      for (const [batch] of held) this.held.delete(batch);
+      for (const [batch, writer] of survivors) {
+        this.pending.push(batch);
+        this.held.set(batch, writer);
+      }
+    });
+  }
+
+  private retainOwnerChain(
+    retained: Set<string>,
+    kind: EntityKind,
+    id: string,
+  ): void {
+    for (;;) {
+      const key = entityKey(kind, id);
+      if (retained.has(key)) return;
+      retained.add(key);
+      const parent = ownerOf(this, kind, id);
+      if (!parent) return;
+      kind = parent.kind;
+      id = parent.id;
+    }
+  }
+
   private flushHeld(): void {
-    const held = this.held;
-    this.held = [];
+    const held = [...this.held.keys()];
+    this.held.clear();
     if (held.length === 0) return;
     const first = this.pending.indexOf(held[0]!);
     if (first === -1 || this.pending.length - first !== held.length) {
@@ -362,8 +465,14 @@ export class CompactDocument {
     }
     if (current) merged.push(current);
     this.pending.splice(first, held.length, ...merged);
-    this.emitLedger({ kind: 'pending', batches: this.pending });
+    this.publishPending();
     for (const batch of merged) this.outbox?.send(batch);
+  }
+
+  // The WAL must never restore a half-finished action after a crash.
+  // An answer to an older batch may arrive while the current one is held.
+  private publishPending(): void {
+    this.emitLedger({ kind: 'pending', batches: this.pendingBatches });
   }
 
   /** Durable-copy events (see {@link CompactLedgerEvent}). */
@@ -430,7 +539,7 @@ export class CompactDocument {
   /** Hand every pending batch to the outbox again (a reconnect). */
   resendPending(): void {
     for (const batch of this.pending)
-      if (!this.held.includes(batch)) this.outbox?.send(batch);
+      if (!this.held.has(batch)) this.outbox?.send(batch);
   }
 
   /** Decode every page of a lazily opened snapshot. */
@@ -531,7 +640,14 @@ export class CompactDocument {
     return this.committed.entities[kind].get(id)?.props.get(key);
   }
 
+  /** Only settled batches may survive a reload or a realtime handoff. */
   get pendingBatches(): readonly ClientBatch[] {
+    const held = this.action === null ? 0 : this.held.size - this.action.start;
+    return held > 0 ? this.pending.slice(0, -held) : this.pending;
+  }
+
+  /** Synchronous reads and in-memory captures include the open action. */
+  get effectiveBatches(): readonly ClientBatch[] {
     return this.pending;
   }
 
@@ -909,6 +1025,14 @@ export class CompactDocument {
     if (recreate) this.bumpIncarnation(kind, id);
   }
 
+  /** A full replacement supersedes earlier edits, even when the Yjs diff
+   * happened to reuse a prefix or suffix from those edits. */
+  noteBodyReplacement(id: string): void {
+    const txn = this.requireTxn();
+    if (this.action && this.action.classify(txn.origin) === 'independent')
+      (txn.replacements ??= new Set()).add(id);
+  }
+
   /** A body update for a node, as one `text` op. */
   text(nodeId: string, update: Uint8Array): void {
     const txn = this.requireTxn();
@@ -1012,11 +1136,12 @@ export class CompactDocument {
       // event with no net key change does.
       entities.set(key, entry);
     }
-    if (this.holdDepth > 0) this.held.push(batch);
+    if (this.holdDepth > 0) this.held.set(batch, txn.origin);
     else this.outbox?.send(batch);
-    this.emitLedger({ kind: 'pending', batches: this.pending });
+    if (this.action === null) this.publishPending();
     this.publish({
       provenance: { local: true, origin: txn.origin },
+      replacements: txn.replacements,
       entities,
       text,
       rebuiltBodies: EMPTY_SET,
@@ -1034,6 +1159,7 @@ export class CompactDocument {
     const at = this.pending.findIndex((batch) => batch.opId === opId);
     if (at === -1) return false;
     const batch = this.pending[at]!;
+    if (this.held.has(batch)) return false;
     this.reconcile({ local: false, origin: null }, batch.ops, 'value', () => {
       this.pending.splice(at, 1);
       replayBatch(this.committed, batch, seq);
@@ -1041,7 +1167,7 @@ export class CompactDocument {
       this.rebuildOverlay();
     });
     this.emitLedger({ kind: 'committed', seq, batch });
-    this.emitLedger({ kind: 'pending', batches: this.pending });
+    this.publishPending();
     return true;
   }
 
@@ -1051,22 +1177,27 @@ export class CompactDocument {
     const at = this.pending.findIndex((batch) => batch.opId === opId);
     if (at === -1) return false;
     const batch = this.pending[at]!;
+    if (this.held.has(batch)) return false;
+    this.withdraw(batch.ops, () => this.pending.splice(at, 1));
+    this.publishPending();
+    return true;
+  }
+
+  private withdraw(ops: readonly DocumentOp[], remove: () => void): void {
     const rebuilt = new Set<string>();
-    for (const op of batch.ops) if (op.op === 'text') rebuilt.add(op.id);
+    for (const op of ops) if (op.op === 'text') rebuilt.add(op.id);
     for (const nodeId of rebuilt) this.bodies.takeEffect(nodeId);
     this.reconcile(
       { local: false, origin: null },
-      batch.ops,
+      ops,
       'value',
       () => {
-        this.pending.splice(at, 1);
+        remove();
         this.rebuildOverlay();
         for (const nodeId of rebuilt) this.bodies.invalidate(nodeId);
       },
       rebuilt,
     );
-    this.emitLedger({ kind: 'pending', batches: this.pending });
-    return true;
   }
 
   /** Another client's (or this client's echoed) accepted batch. The receiving

@@ -25,6 +25,8 @@ async function install(directory: string, source: string, digest?: string) {
     manifest + '.next',
     JSON.stringify({
       protocolVersion: 1,
+      targetPlatform: process.platform,
+      targetArch: process.arch,
       assets: {
         'mcp-worker.mjs':
           digest ??

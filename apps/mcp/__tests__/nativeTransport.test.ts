@@ -201,7 +201,8 @@ try {
     const openApplicationShim = join(home, 'open-application-shim.mjs');
     await writeFile(
       openApplicationShim,
-      `import childProcess from 'node:child_process';
+      `import ${JSON.stringify(new URL('_macPlatform.mjs', import.meta.url).href)};
+import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { appendFileSync, existsSync } from 'node:fs';
 const spawn = childProcess.spawn;

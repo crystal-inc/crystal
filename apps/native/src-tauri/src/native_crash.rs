@@ -1,9 +1,10 @@
 //! Crash reports are written locally; this module never sends envelopes over the network.
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -66,22 +67,58 @@ pub struct Spool {
     root: PathBuf,
     capture: Option<Arc<Capture>>,
 }
-pub(crate) struct Lock(File);
-impl Drop for Lock {
-    fn drop(&mut self) {
-        unsafe {
-            libc::flock(std::os::fd::AsRawFd::as_raw_fd(&self.0), libc::LOCK_UN);
-        }
+// File locks release on close, including when a reporter is terminated.
+pub(crate) struct Lock {
+    _file: File,
+}
+
+fn private_directory(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::managed_downloads::disk::private_directory(path).map_err(io::Error::other);
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(path)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
     }
+}
+
+fn private_file() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    options.mode(0o600);
+    options.write(true);
+    options
+}
+
+fn sync_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    return File::open(path)?.sync_all();
+    // Windows has no directory fsync. Payloads are flushed before publication.
+    #[cfg(windows)]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+fn acquire(path: PathBuf, wait: bool) -> io::Result<Lock> {
+    let file = private_file()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .open(path)?;
+    if wait {
+        file.lock()?;
+    } else {
+        file.try_lock()?;
+    }
+    Ok(Lock { _file: file })
 }
 impl Spool {
     pub fn open(root: PathBuf) -> io::Result<Self> {
-        fs::create_dir_all(&root)?;
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
+        private_directory(&root)?;
         for name in ["envelopes", "raw", "launches", "inflight", "capture-drops"] {
-            let path = root.join(name);
-            fs::create_dir_all(&path)?;
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+            private_directory(&root.join(name))?;
         }
         let spool = Self {
             root,
@@ -93,25 +130,10 @@ impl Spool {
         Ok(spool)
     }
     fn lock(&self) -> io::Result<Lock> {
-        self.lock_with(libc::LOCK_EX)
+        acquire(self.root.join("lock"), true)
     }
     fn try_lock(&self) -> io::Result<Lock> {
-        self.lock_with(libc::LOCK_EX | libc::LOCK_NB)
-    }
-    fn lock_with(&self, flags: libc::c_int) -> io::Result<Lock> {
-        use std::os::fd::AsRawFd;
-        // A lock file: held with flock, never written, so never truncated.
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .mode(0o600)
-            .open(self.root.join("lock"))?;
-        if unsafe { libc::flock(file.as_raw_fd(), flags) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Lock(file))
+        acquire(self.root.join("lock"), false)
     }
     fn health(&self) -> Health {
         fs::read(self.root.join("health.json"))
@@ -132,12 +154,13 @@ impl Spool {
     }
     fn atomic_write(&self, dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        #[cfg(unix)]
         file.as_file()
             .set_permissions(fs::Permissions::from_mode(0o600))?;
         file.write_all(bytes)?;
         file.as_file().sync_all()?;
         file.persist(dir.join(name)).map_err(|e| e.error)?;
-        File::open(dir)?.sync_all()
+        sync_directory(dir)
     }
     fn all(&self) -> io::Result<Vec<ReportMetadata>> {
         let dir = self.root.join("envelopes");
@@ -219,7 +242,7 @@ impl Spool {
                 fs::remove_file(entry.path())?;
             }
         }
-        File::open(dir)?.sync_all()?;
+        sync_directory(&dir)?;
         Ok(())
     }
     fn expire(&self, health: &mut Health) -> io::Result<()> {
@@ -298,6 +321,7 @@ impl Spool {
         }
         let limit = MAX_REPORT.min(available);
         let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+        #[cfg(unix)]
         file.as_file()
             .set_permissions(fs::Permissions::from_mode(0o600))?;
         let mut bounded = Bounded {
@@ -473,7 +497,7 @@ impl Spool {
             Err(e) => return Err(e),
         }
         match fs::remove_file(dir.join(format!("{launch}.json"))) {
-            Ok(()) => File::open(dir)?.sync_all(),
+            Ok(()) => sync_directory(&dir),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
         }
@@ -483,20 +507,9 @@ impl Spool {
         id: &str,
         owner: &str,
     ) -> io::Result<(Lock, ReportMetadata, Vec<u8>)> {
-        use std::os::fd::AsRawFd;
         uuid::Uuid::parse_str(id).map_err(|_| io::Error::other("invalid crash event id"))?;
-        // A lock file: held with flock, never written, so never truncated.
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .mode(0o600)
-            .open(self.root.join("inflight").join(&id[..1]))?;
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::other("report already uploading"));
-        }
-        let lease = Lock(file);
+        let lease = acquire(self.root.join("inflight").join(&id[..1]), false)
+            .map_err(|_| io::Error::other("report already uploading"))?;
         let _lock = self.lock()?;
         let metadata = self
             .all()?
@@ -521,7 +534,7 @@ impl Spool {
         let dir = self.root.join("envelopes");
         fs::remove_file(dir.join(format!("{id}.envelope")))?;
         fs::remove_file(dir.join(format!("{id}.json")))?;
-        File::open(dir)?.sync_all()
+        sync_directory(&dir)
     }
     #[cfg(test)]
     #[allow(dead_code)] // reached from tests/native_crash.rs, which includes this file
@@ -570,7 +583,7 @@ struct CaptureRuntime {
     raw: PathBuf,
     launch: uuid::Uuid,
     socket: PathBuf,
-    _socket_dir: Option<tempfile::TempDir>,
+    _socket_dir: tempfile::TempDir,
 }
 impl Drop for CaptureRuntime {
     fn drop(&mut self) {
@@ -605,19 +618,20 @@ impl Capture {
             .runtime
             .lock()
             .map_err(|_| io::Error::other("capture unavailable"))?;
-        let name = format!("c{}", uuid::Uuid::new_v4().simple());
-        let candidate = std::env::temp_dir().join(&name);
-        // macOS sun_path allows at most 103 bytes. An otherwise valid long
-        // TMPDIR must not disable diagnostics; use an owned 0700 short fallback.
-        use std::os::unix::ffi::OsStrExt;
-        let socket_dir = if candidate.as_os_str().as_bytes().len() >= 104 {
-            Some(tempfile::Builder::new().prefix("cc").tempdir_in("/tmp")?)
+        // A private parent also protects the reporter endpoint on Windows.
+        // AF_UNIX has 104 bytes on macOS and 108 on Windows / Linux.
+        let directory = tempfile::Builder::new().prefix("cc").tempdir()?;
+        #[cfg(unix)]
+        let directory = if directory.path().as_os_str().as_encoded_bytes().len() + 2 >= 104 {
+            tempfile::Builder::new().prefix("cc").tempdir_in("/tmp")?
         } else {
-            None
+            directory
         };
-        let socket = socket_dir
-            .as_ref()
-            .map_or(candidate, |dir| dir.path().join("s"));
+        private_directory(directory.path())?;
+        let socket = directory.path().join("s");
+        if socket.as_os_str().as_encoded_bytes().len() >= 108 {
+            return Err(io::Error::other("native reporter path too long"));
+        }
         let mut reporter = std::process::Command::new(std::env::current_exe()?)
             .env(REPORTER_SOCKET, &socket)
             .env("CRYSTAL_CRASH_LAUNCH", launch.to_string())
@@ -635,13 +649,15 @@ impl Capture {
         });
         match connection {
             Ok(handler) => {
+                #[cfg(target_os = "linux")]
+                handler.set_ptracer(Some(reporter.id()));
                 *runtime = Some(CaptureRuntime {
                     handler: Some(handler),
                     reporter,
                     raw: spool.root.join("raw"),
                     launch,
                     socket,
-                    _socket_dir: socket_dir,
+                    _socket_dir: directory,
                 });
                 Ok(())
             }
@@ -657,6 +673,7 @@ impl Capture {
 }
 
 /// `MACH_RCV_TOO_LARGE` from `<mach/message.h>`, typed by crash-context's own mach2.
+#[cfg(target_os = "macos")]
 const MACH_RCV_TOO_LARGE: crash_context::ipc::mach_msg_return_t = 0x1000_4004;
 
 /// Connects to the reporter process and attaches the crash handler. On a
@@ -687,6 +704,7 @@ fn attach_handler(
                 // The reporter acked, so the dump is written: crash-context
                 // reads the ack into a buffer without room for the trailer the
                 // kernel adds.
+                #[cfg(target_os = "macos")]
                 Err(minidumper::Error::PortError(crash_context::ipc::Error::Message(
                     MACH_RCV_TOO_LARGE,
                 ))) => true,
@@ -720,16 +738,10 @@ impl minidumper::ServerHandler for Reporter {
                         .root
                         .join("capture-drops")
                         .join(self.launch.to_string());
-                    if let Ok(mut file) = OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .mode(0o600)
-                        .open(receipt)
-                    {
+                    if let Ok(mut file) = private_file().create_new(true).open(receipt) {
                         let _ = file.write_all(b"spool-busy");
                         let _ = file.sync_all();
-                        let _ = File::open(self.spool.root.join("capture-drops"))
-                            .and_then(|dir| dir.sync_all());
+                        let _ = sync_directory(&self.spool.root.join("capture-drops"));
                     }
                     eprintln!("native-crash-capture-dropped-spool-busy");
                 }
@@ -747,11 +759,7 @@ impl minidumper::ServerHandler for Reporter {
             self.launch,
             uuid::Uuid::new_v4()
         ));
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)?;
+        let file = private_file().create_new(true).open(&path)?;
         *self
             .capture_lock
             .lock()
@@ -797,7 +805,7 @@ impl minidumper::ServerHandler for Reporter {
         if let Ok(mut capture) = self.capture_lock.lock() {
             if let Some((lock, path)) = capture.take() {
                 let _ = fs::remove_file(path);
-                let _ = File::open(self.spool.root.join("raw")).and_then(|dir| dir.sync_all());
+                let _ = sync_directory(&self.spool.root.join("raw"));
                 if result.is_err() {
                     let mut health = self.spool.health();
                     health.persistence_failed += 1;
@@ -834,6 +842,7 @@ pub fn init(root: PathBuf) -> io::Result<Initialized> {
             .ok()
             .and_then(|s| uuid::Uuid::parse_str(&s).ok())
             .ok_or_else(|| io::Error::other("missing crash launch identity"))?;
+        #[cfg(unix)]
         unsafe {
             libc::umask(0o077);
         }

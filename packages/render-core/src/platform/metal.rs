@@ -81,32 +81,7 @@ pub fn make_context() -> Option<MetalContext> {
     })
 }
 
-/// Build an offscreen render-target `Surface` on an existing context:
-/// RGBA8888 / Premul / TopLeft, `Budgeted::Yes`. Replaces the
-/// `ImageInfo`+`render_target` tail duplicated across `bench.rs:214-230` and the
-/// golden creation sites.
-pub fn offscreen_surface(
-    skia: &mut gpu::DirectContext,
-    width: i32,
-    height: i32,
-) -> Option<Surface> {
-    let image_info = ImageInfo::new(
-        (width, height),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    gpu::surfaces::render_target(
-        skia,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )
-}
+pub use crate::native_api::offscreen_surface;
 
 /// Run the idle pipeline warm-up (`render::pipeline_warmup`) on a context of
 /// its own over the system-default device, the device every host here uses,
@@ -760,9 +735,9 @@ impl LayerTarget {
 
 impl crate::native_api::FrameTarget for LayerTarget {
     #[cfg(target_os = "macos")]
-    fn prepare_idle_zoom_overview(&mut self, state: &mut crate::render::RenderState) {
+    fn prepare_idle_zoom_overview(&mut self, state: &mut crate::render::RenderState) -> bool {
         let (Some(camera), Some(pose)) = (&self.camera, state.idle_zoom_overview_pose()) else {
-            return;
+            return false;
         };
         // Native wheel events can precede their queued editor messages.
         if camera
@@ -770,9 +745,20 @@ impl crate::native_api::FrameTarget for LayerTarget {
             .latest()
             .is_some_and(|(_, _, latest, order, _)| order.native_tail || latest != pose)
         {
-            return;
+            return false;
         }
-        autoreleasepool(|_| state.prepare_idle_zoom_overview(&self.queue.device()));
+        autoreleasepool(|_| {
+            let previous = state.zoom_overview();
+            let more = state.prepare_idle_zoom_overview(&self.queue.device());
+            if let Some(overview) = state.zoom_overview().filter(|next| {
+                previous
+                    .as_ref()
+                    .is_none_or(|old| !std::sync::Arc::ptr_eq(old, next))
+            }) {
+                camera.publish_idle_overview(&self.queue, state, pose, overview);
+            }
+            more
+        })
     }
 
     #[cfg(target_os = "macos")]

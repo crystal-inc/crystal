@@ -18,6 +18,10 @@ import {
 } from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { SystemLayer } from '../systems/SystemLayer';
+import {
+  publishPendingMove,
+  type PendingMovePreviewPort,
+} from '../interactions/PendingMovePreview';
 import { InteractionLayer } from '../interactions/InteractionLayer';
 import type { ContainerLabelHitProvider } from '../interactions/helpers/chromeHitTest';
 import type {
@@ -1655,6 +1659,33 @@ export class RenderCoreCanvasEngine {
         autoLayoutCanvasPreviewStore(this.context).clearPreview();
     },
   };
+
+  public readonly pendingMovePreview: PendingMovePreviewPort = {
+    show: async (move) => {
+      // A hidden page is never painted, so there is no frame to wait for.
+      if (!this.context || document.visibilityState !== 'visible') return null;
+      const release = publishPendingMove(this.context, move);
+      if (!release) return null;
+      try {
+        await this.showFrameNow();
+        return release;
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
+  };
+
+  /** Draw the current state, and resolve once it shows without this thread. */
+  private async showFrameNow(): Promise<void> {
+    this.frameDriver.renderImmediately();
+    if (this.core?.awaitSubmittedFrame) await this.core.awaitSubmittedFrame();
+    // Painted here: the browser composites it at the end of its next frame.
+    else
+      await new Promise<void>((shown) =>
+        requestAnimationFrame(() => setTimeout(shown)),
+      );
+  }
 
   destroy(): void {
     this.autoLayoutPreview.clearPreview();

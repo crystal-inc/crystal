@@ -6,9 +6,7 @@
 use crate::render::strokes::stroke_outline;
 use crate::scene::paint_data::PointsData;
 
-use skia_safe::{
-    image_filters, BlurStyle, Canvas, MaskFilter, Paint, PaintStyle, Path, PathOp, RRect, Rect,
-};
+use skia_safe::{image_filters, Canvas, Paint, PaintStyle, Path, PathOp, RRect, Rect};
 
 use crate::render::geometry::{
     body_is_stroke_only, budgeted_corner_radii, ellipse_path, rounded_rect_path, silhouette,
@@ -19,7 +17,9 @@ use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{EffectKind, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
 
+use super::blur::{apply_mask_blur, gaussian_image_filter, mask_holds_sigma};
 use super::shadow_sigma;
+use super::wide_shadow::draw_wide_shadow;
 
 /// The geometry a drop shadow is cast from, with the D3 spread route decided
 /// per kind family.
@@ -189,18 +189,24 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
             // offscreen mask when eligible (and falls back internally when
             // not). `respect_ctm` default keeps σ in LOCAL units like the
             // image-filter route, so the two paths stay visually equivalent.
+            // Past the mask's device limit the same Gaussian is evaluated
+            // directly (`wide_shadow`), so a shadow scales with its shape.
             ShadowGeometry::MaskRRect(rrect) => {
                 let mut paint = Paint::new(unpack_color4f(effect.rgba), None);
                 paint.set_anti_alias(true);
                 apply_user_blend(&mut paint, effect.blend_mode);
                 paint.set_alpha_f(paint.alpha_f() * world_opacity);
-                if effect.radius > 0.0 {
-                    let sigma = shadow_sigma(effect.radius);
-                    paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sigma, None));
-                }
+                let sigma = shadow_sigma(effect.radius);
                 canvas.save();
                 canvas.translate(effect.offset);
-                canvas.draw_rrect(rrect, &paint);
+                if mask_holds_sigma(canvas, sigma)
+                    || !draw_wide_shadow(canvas, rrect, sigma, &paint)
+                {
+                    if sigma > 0.0 {
+                        apply_mask_blur(canvas, &mut paint, sigma);
+                    }
+                    canvas.draw_rrect(rrect, &paint);
+                }
                 canvas.restore();
                 crate::metrics::with_paint(|p| p.drop_shadows = p.drop_shadows.saturating_add(1));
                 crate::metrics::bump_effect_rebakes(1);
@@ -227,7 +233,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         // CSS order (spread expands the silhouette the blur sees).
         let filter = if effect.radius > 0.0 {
             let sigma = shadow_sigma(effect.radius);
-            image_filters::blur((sigma, sigma), None, morphology, None)
+            gaussian_image_filter(canvas, [sigma; 2], morphology)
         } else {
             morphology
         };

@@ -134,7 +134,14 @@ export const POPULAR_CLIENTS: readonly McpSetupClient[] = [
   'copilot',
 ];
 
-/** The agent apps found on this Mac; one query for every surface that lists them. */
+export const agentSearch = {
+  label: 'Agent apps on this computer',
+  loading: 'Looking for agent apps…',
+  failed: 'Couldn’t look for agent apps on this computer.',
+  empty: 'No agent apps on this computer yet.',
+} as const;
+
+/** Every surface shares one query for installed agent apps. */
 export function agentAppsQuery(setup: McpClientSetupHost | null) {
   return {
     queryKey: ['device-agent-setup', 'clients'] as const,

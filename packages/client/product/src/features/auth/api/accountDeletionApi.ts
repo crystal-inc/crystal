@@ -1,3 +1,4 @@
+import { fetchHostAuth } from '../sessionCarrier';
 import {
   accountDeletionReviewSchema,
   type AccountDeletionRequest,
@@ -48,7 +49,7 @@ export async function requestAccountRecovery(
   action: 'restore_account' | 'delete_now',
 ) {
   await readResponse(
-    await fetch(new URL('/auth/account/recovery', env.VITE_API_URL), {
+    await fetchHostAuth(new URL('/auth/account/recovery', env.VITE_API_URL), {
       method: 'POST',
       credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },

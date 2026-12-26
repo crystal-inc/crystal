@@ -152,7 +152,8 @@ export function createLocalAgentDocuments(
             );
           const { generation, serverSequence, stateHash, connectivity } =
             workspaceHeadRegistry.storeFor(entry.doc.id).getSnapshot();
-          const pending = entry.doc.compactDocument?.pendingBatches.length;
+          // A draft is visible to the agent before it becomes eligible for sync.
+          const pending = entry.doc.compactDocument?.effectiveBatches.length;
           const head =
             connectivity === 'online' &&
             !pending &&

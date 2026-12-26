@@ -74,15 +74,28 @@ export function createDocumentImageStores(input: {
     const known = stores.get(workspaceId);
     if (known) return known;
     const id = (key: string) => `${workspaceId}\u0000${key}`;
+    // Import waits for local persistence and outbox reservation, never the network.
+    const writes = new Set<Promise<void>>();
     const store: WorkspaceImageStore = {
       peek: (key) => recall(id(key)),
       put(key, bytes) {
         if (scope.disposed || !isStoredImageKey(key)) return;
         remember(id(key), bytes);
-        void input.cache.write(workspaceId, key, bytes);
-        input.enqueue(workspaceId, key, bytes).catch((error: unknown) => {
-          input.onEnqueueError?.(error);
-        });
+        const write = Promise.all([
+          input.cache.write(workspaceId, key, bytes),
+          input.enqueue(workspaceId, key, bytes),
+        ]).then(() => undefined);
+        writes.add(write);
+        void write.then(
+          () => writes.delete(write),
+          (error: unknown) => {
+            writes.delete(write);
+            input.onEnqueueError?.(error);
+          },
+        );
+      },
+      async flush() {
+        await Promise.all(writes);
       },
       load(key) {
         const known = recall(id(key));

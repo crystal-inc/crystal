@@ -29,7 +29,7 @@ import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
 import {
   recordInstanceTreeReads,
-  type InstanceTreeMemo,
+  type InstanceTreeMemoPass,
 } from './instanceTreeMemo';
 import {
   materializeInstancePropertyOverrideList,
@@ -77,10 +77,11 @@ export interface ResolveInstanceTreeInput {
   /** Optional caller-owned aggregate budget shared across many resolutions. */
   readonly workBudget?: InstanceTreeWorkBudget;
   /**
-   * Resolutions shared with the caller's other readers. A remembered tree is
-   * reused only where this input reads exactly what its walk read.
+   * Resolutions shared with the caller's other readers, through the pass of
+   * the operation this read belongs to. A remembered tree is reused only where
+   * this input reads exactly what its walk read.
    */
-  readonly memo?: InstanceTreeMemo<ResolveInstanceTreeResult>;
+  readonly memo?: InstanceTreeMemoPass<ResolveInstanceTreeResult>;
   /**
    * Optional pure intrinsic-geometry projection for effective occurrence
    * layers. The engine owns Flex, but it deliberately does not own text/font
@@ -1680,6 +1681,7 @@ export function resolveInstanceTreeResult(
     }
     return entry.result;
   }
+  if (!memo.remembers) return resolveWalk(read);
   const recorded = recordInstanceTreeReads(read);
   const meter = { charged: 0, peak: 0 };
   const result = resolveWalk(recorded.input, meter, {

@@ -193,6 +193,33 @@ describe('CompactDocument: host integration', () => {
     expect(doc.get('page', 'p', 'sys:name')).toBe('B');
   });
 
+  it('does not persist or replay an unfinished action when a prior acknowledgement arrives', () => {
+    const { doc, sent } = client();
+    const writes: string[][] = [];
+    doc.subscribeLedger((event) => {
+      if (event.kind === 'pending')
+        writes.push(event.batches.map((batch) => batch.opId));
+    });
+    rename(doc, 'Earlier');
+    const before = sent[0]!;
+    const release = doc.holdOutbound((origin) =>
+      origin === 'o' ? 'action' : 'independent',
+    );
+    rename(doc, 'Cancel me');
+    expect(doc.get('page', 'p', 'sys:name')).toBe('Cancel me');
+    expect(doc.pendingBatches).toEqual([before]);
+    doc.acknowledge(before.opId, 2);
+    doc.resendPending();
+    expect(sent).toEqual([before]);
+    expect(doc.pendingBatches).toEqual([]);
+    expect(writes).toEqual([[before.opId], []]);
+    release('rollback');
+    expect(doc.get('page', 'p', 'sys:name')).toBe('Earlier');
+    expect(doc.effectiveBatches).toEqual([]);
+    expect(sent).toEqual([before]);
+    doc.destroy();
+  });
+
   it('reports the pending list and every sequenced batch to the ledger', () => {
     const { doc, sent } = client();
     const events: CompactLedgerEvent['kind'][] = [];

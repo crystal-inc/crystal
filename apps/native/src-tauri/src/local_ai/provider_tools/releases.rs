@@ -15,7 +15,7 @@ fn unavailable() -> String {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install();
     reqwest::Client::builder()
         .user_agent("Crystal-provider-release-resolver")
         .https_only(true)
@@ -43,6 +43,9 @@ pub(crate) fn production_source() -> Result<impl MetadataSource, String> {
 }
 
 pub(super) async fn latest(current: &Artifact) -> Result<Option<Artifact>, String> {
+    if !crate::local_ai::target::matches_mac_catalog(&current.architecture) {
+        return Err(invalid());
+    }
     let client = client()?;
     latest_from(current, |url, limit| {
         let client = client.clone();
@@ -87,9 +90,7 @@ pub(crate) fn eligible(current: &Artifact, version: &str) -> Result<bool, String
         && candidate.build.is_empty()
         && candidate > previous)
 }
-pub(crate) fn valid_hash(hash: &str) -> bool {
-    hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
+pub(crate) use crate::local_ai::target::valid_hash;
 pub(crate) fn valid_size(size: u64) -> bool {
     size > 0 && size <= MAX_RELEASE_BYTES
 }
@@ -345,7 +346,7 @@ mod tests {
 
     #[test]
     fn metadata_bounds_both_declared_and_streamed_response_bodies() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::tls_provider::install();
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(2))
@@ -364,7 +365,7 @@ mod tests {
 
     #[test]
     fn metadata_timeout_cancels_an_incomplete_response() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::tls_provider::install();
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_millis(100))

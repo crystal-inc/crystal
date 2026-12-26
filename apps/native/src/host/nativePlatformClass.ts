@@ -1,40 +1,48 @@
+import { isDesktopPlatform } from '@repo/api-contracts';
 import { invoke } from '@tauri-apps/api/core';
-import { trackWindowControlsVisibility } from './windowControlsVisibility';
+import {
+  releaseWindowControlsReserve,
+  trackWindowControlsVisibility,
+} from './windowControlsVisibility';
 
-/** Root classes the native shell can stamp, one per `host_platform` value. */
-const PLATFORM_CLASS: Record<string, string | undefined> = {
-  macos: 'native-macos',
-};
+export function readNativePlatform(): Promise<string> {
+  return invoke<string>('host_platform');
+}
 
-/** Platforms whose window draws its own controls into the titlebar. */
-const HAS_WINDOW_CONTROLS: Record<string, boolean | undefined> = {
-  macos: true,
-};
+export { isDesktopPlatform };
 
 /**
- * Stamps the OS-specific root class the native chrome styles hang off (today:
- * `.native-macos`, which turns on the titlebar inset + window drag strip), and
- * on a platform with window controls follows whether they are on screen.
+ * Stamps the desktop OS class on the document root, and keeps the titlebar's
+ * reserve for the window's controls only where they stand in it: on macOS, while
+ * they are on screen.
  *
  * The OS comes from the Rust `host_platform` command: compile-time `cfg`, the
  * only authority. The frontend must not sniff `navigator.platform` / the user
  * agent: iPadOS reports itself as a Mac in desktop mode, which would give an
  * iPad macOS titlebar chrome it has no traffic lights for.
  */
-export function applyNativePlatformClass(document: Document): () => void {
+export function applyNativePlatformClass(
+  document: Document,
+  knownPlatform?: string,
+): () => void {
   let applied: string | undefined;
-  let stopTracking: (() => void) | undefined;
+  let releaseControls: (() => void) | undefined;
   let disposed = false;
 
-  void invoke<string>('host_platform')
+  const platformResult =
+    knownPlatform === undefined
+      ? readNativePlatform()
+      : Promise.resolve(knownPlatform);
+  void platformResult
     .then((platform) => {
       if (disposed) return;
-      if (HAS_WINDOW_CONTROLS[platform])
-        stopTracking = trackWindowControlsVisibility(document);
-      const className = PLATFORM_CLASS[platform];
-      if (!className) return;
-      applied = className;
-      document.documentElement.classList.add(className);
+      if (!isDesktopPlatform(platform)) return;
+      releaseControls =
+        platform === 'macos'
+          ? trackWindowControlsVisibility(document)
+          : releaseWindowControlsReserve(document);
+      applied = `native-${platform}`;
+      document.documentElement.classList.add(applied);
     })
     .catch(() => {
       // No shell to ask (browser dev server / command unavailable): stay on
@@ -43,7 +51,7 @@ export function applyNativePlatformClass(document: Document): () => void {
 
   return () => {
     disposed = true;
-    stopTracking?.();
+    releaseControls?.();
     if (applied) document.documentElement.classList.remove(applied);
   };
 }

@@ -1,9 +1,7 @@
-use super::file_picker::{grant_selected_entries, SelectedEntry};
 use objc2::ClassType;
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardURLReadingFileURLsOnlyKey};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSURL};
 use std::path::PathBuf;
-use tauri::Manager;
 
 fn clipboard_file_paths(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
     // Finder writes typed file URLs. Text containing a path or a file:// URL
@@ -35,23 +33,8 @@ fn clipboard_file_paths(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
         .collect()
 }
 
-#[tauri::command]
-pub async fn read_clipboard_file_entries(
-    window: tauri::Window,
-) -> Result<Vec<SelectedEntry>, String> {
-    let app = window.app_handle().clone();
-    let (sender, result) = tokio::sync::oneshot::channel();
-    window
-        .run_on_main_thread(move || {
-            let paths = clipboard_file_paths(&NSPasteboard::generalPasteboard());
-            let _ = sender.send(paths);
-        })
-        .map_err(|error| error.to_string())?;
-    let paths = result.await.map_err(|error| error.to_string())?;
-    if paths.is_empty() {
-        return Ok(Vec::new());
-    }
-    grant_selected_entries(app, paths).await
+pub(crate) fn request_paths(complete: impl FnOnce(Vec<PathBuf>)) {
+    complete(clipboard_file_paths(&NSPasteboard::generalPasteboard()));
 }
 
 #[cfg(test)]

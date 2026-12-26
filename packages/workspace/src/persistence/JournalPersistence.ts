@@ -5,6 +5,10 @@ import {
   LocalMutationDeniedError,
 } from '@repo/engine/scene';
 import { WorkspaceWriteQueue } from './WorkspaceWriteQueue';
+import {
+  replayJournalPrefix,
+  type ReplayedJournalPrefix,
+} from './replayJournalPrefix';
 import type {
   WorkspaceJournal,
   WorkspaceCommitPreparation,
@@ -14,6 +18,20 @@ import type {
 } from './types';
 
 const MAX_PENDING_BYTES = 64 * 1024 * 1024;
+// An import is published in a single append. Keep headroom under the native
+// transfer ceiling for encoding and rollback. Ordinary edits keep their cap.
+const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+class PendingWriteLimitError extends LocalMutationDeniedError {
+  readonly userMessage: string;
+  constructor(limit: number) {
+    super('This operation exceeds the local pending-data limit');
+    const size = limit / 1024 / 1024;
+    this.userMessage =
+      limit === MAX_IMPORT_BYTES
+        ? `This import exceeds the ${size} MiB local write limit. Try importing fewer pages.`
+        : `This edit exceeds the ${size} MiB local write limit.`;
+  }
+}
 /** One collector for every update on this exact Y.Doc, including inverse Yjs clocks. */
 export class JournalPersistence implements WorkspacePersistenceProvider {
   readonly durability = 'disk' as const;
@@ -24,6 +42,7 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
     updates: Uint8Array[];
     bytes: number;
     enqueuedBytes: number;
+    importing?: boolean;
   } | null = null;
   private direct: Uint8Array[] = [];
   private directBytes = 0;
@@ -52,26 +71,27 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
     this.hydrated = this.hydrate();
   }
   private async hydrate(): Promise<void> {
-    const loaded = await this.journal.load(this.streamId);
-    if (this.destroyed) return;
-    if (loaded.checkpoint) Y.applyUpdate(this.doc, loaded.checkpoint, this);
-    for (const update of loaded.updates) Y.applyUpdate(this.doc, update, this);
-    await upgradeJournalWorkspace(
-      this.journal,
-      this.streamId,
-      loaded.sequence,
-      this.doc,
-    );
-    if (this.destroyed) return;
+    const replayed = await this.replay();
+    if (!replayed) return;
+    try {
+      await upgradeJournalWorkspace(
+        this.journal,
+        this.streamId,
+        replayed.sequence,
+        this.doc,
+      );
+      if (this.destroyed) return;
+      this.offerCheckpoint(replayed);
+    } finally {
+      replayed.release();
+    }
     this.releaseGuard = installLocalMutationGuard(
       this.doc,
       () => {
         const state = this.getSnapshot();
-        if (
-          this.destroyed ||
-          state.phase === 'blocked' ||
-          state.pendingBytes >= MAX_PENDING_BYTES
-        )
+        if (!state.error && state.pendingBytes >= this.pendingLimit)
+          throw new PendingWriteLimitError(this.pendingLimit);
+        if (this.destroyed || state.phase === 'blocked')
           throw new LocalMutationDeniedError(
             'Local storage is waiting for a durable decision',
           );
@@ -79,6 +99,31 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
       'persistence',
     );
     this.doc.on('update', this.capture);
+  }
+  /** Its own frame, so the loaded buffers are free before a checkpoint is encoded. */
+  private async replay() {
+    const loaded = await this.journal.load(this.streamId);
+    if (this.destroyed) return null;
+    return {
+      sequence: loaded.sequence,
+      ...replayJournalPrefix(this.doc, loaded, this),
+    };
+  }
+  private offerCheckpoint({
+    sequence,
+    size,
+    encode,
+  }: ReplayedJournalPrefix & { readonly sequence: string }): void {
+    try {
+      this.journal.offerCheckpoint?.({
+        streamId: this.streamId,
+        throughSequence: sequence,
+        size,
+        encode,
+      });
+    } catch {
+      // A checkpoint is optional: the journal that was just read stays complete.
+    }
   }
   private capture = (update: Uint8Array): void => {
     if (this.destroyed) return;
@@ -169,7 +214,7 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
       (this.atomic ? this.atomic.bytes - this.atomic.enqueuedBytes : 0);
     const error = this.preparationError ?? queued.error;
     const phase =
-      error || pendingBytes >= MAX_PENDING_BYTES
+      error || pendingBytes >= this.pendingLimit
         ? 'blocked'
         : pendingBytes || this.preparing
           ? 'writing'
@@ -208,15 +253,20 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
       throw this.preparationError;
     }
   }
+  beginImportResources(): void {
+    if (!this.atomic) throw new Error('An import requires an active atomic');
+    this.atomic.importing = true;
+  }
+  private get pendingLimit(): number {
+    return this.atomic?.importing ? MAX_IMPORT_BYTES : MAX_PENDING_BYTES;
+  }
   assertCanCaptureBytes(bytes: number): void {
     if (
       !Number.isSafeInteger(bytes) ||
       bytes < 0 ||
-      this.getSnapshot().pendingBytes + bytes > MAX_PENDING_BYTES
+      this.getSnapshot().pendingBytes + bytes > this.pendingLimit
     )
-      throw new LocalMutationDeniedError(
-        'This operation exceeds the local pending-data limit',
-      );
+      throw new PendingWriteLimitError(this.pendingLimit);
   }
   beginAtomic(operationId: string): void {
     if (this.atomic) throw new Error('Persistence atomic is already active');

@@ -385,6 +385,11 @@ export type {
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
 
+export type {
+  PendingMove,
+  PendingMovePreviewPort,
+} from './interactions/PendingMovePreview';
+
 export { createAuthoredLocalScenePublisher } from './core/AuthoredLocalScenePublisher';
 
 export { createAuthoredDocumentPublisher } from './core/AuthoredDocumentPublisher';

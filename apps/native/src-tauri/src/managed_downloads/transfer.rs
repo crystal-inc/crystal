@@ -1,6 +1,6 @@
 use super::{
     admission::Reservation,
-    disk::{file_digest, io_error, require_space},
+    disk::{file_digest, io_error, open_file, read_file, require_space},
     Progress, Source,
 };
 use futures_util::{
@@ -8,12 +8,12 @@ use futures_util::{
     StreamExt,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(any(target_os = "macos", test))]
 use sha2::{Digest, Sha256};
-use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs,
     future::Future,
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::Path,
     time::{Duration, Instant},
 };
@@ -92,21 +92,35 @@ fn strong_etag(response: &reqwest::Response) -> Option<String> {
         .filter(|s| s.starts_with('"') && s.ends_with('"'))
         .map(str::to_owned)
 }
+/// Open without following links and validate the handle before truncation.
+/// Windows append-only handles cannot truncate an uncommitted crash tail.
+fn open_partial(path: &Path, committed: u64) -> Result<fs::File, String> {
+    let mut file = open_file(
+        path,
+        fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false),
+    )
+    .map_err(io_error)?;
+    if file.metadata().map_err(io_error)?.len() < committed {
+        return Err("PROVIDER_STORAGE_FAILED".into());
+    }
+    file.set_len(committed).map_err(io_error)?;
+    file.seek(SeekFrom::Start(committed)).map_err(io_error)?;
+    Ok(file)
+}
+
 fn checkpoint(source: &Source<'_>, destination: &Path) -> Option<Partial> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(destination.with_extension("json"))
-        .ok()?;
-    if !file.metadata().ok()?.is_file() || file.metadata().ok()?.len() > 16 * 1024 {
+    let file = read_file(&destination.with_extension("json")).ok()?;
+    if file.metadata().ok()?.len() > 16 * 1024 {
         return None;
     }
     let mut bytes = Vec::new();
     file.take(16 * 1024).read_to_end(&mut bytes).ok()?;
     let partial: Partial = serde_json::from_slice(&bytes).ok()?;
-    let metadata = fs::symlink_metadata(destination).ok()?;
-    (metadata.is_file()
-        && metadata.len() >= partial.received_bytes
+    let metadata = read_file(destination).ok()?.metadata().ok()?;
+    (metadata.len() >= partial.received_bytes
         && metadata.len() <= source.bytes
         && partial.received_bytes <= source.bytes
         && partial.matches(source))
@@ -156,7 +170,7 @@ fn http_client() -> Result<reqwest::Client, String> {
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls_provider::install();
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         // A stalled connection (the network dropped mid-transfer) fails after this much silence
@@ -167,12 +181,14 @@ fn client_builder() -> reqwest::ClientBuilder {
 
 /// Whether a redirect hop may be followed: a secure page never hands the download to a
 /// plaintext address. Plain http to http stays allowed (loopback test servers).
+#[cfg(any(target_os = "macos", test))]
 fn redirect_allowed(previous: &reqwest::Url, next: &reqwest::Url) -> bool {
     previous.scheme() != "https" || next.scheme() == "https"
 }
 
 /// The client for registry downloads, whose URLs come from a remote index and are followed
 /// across redirects: it refuses an https -> http downgrade and follows at most nine redirects.
+#[cfg(any(target_os = "macos", test))]
 fn unpinned_client() -> Result<reqwest::Client, String> {
     client_builder()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -330,22 +346,7 @@ async fn transfer(
             .bytes
             .saturating_sub(partial.received_bytes)
             .saturating_add(source.installation_budget),
-        || {
-            let file = fs::OpenOptions::new()
-                .custom_flags(libc::O_NOFOLLOW)
-                .mode(0o600)
-                .create(true)
-                .write(true)
-                .truncate(!resume)
-                .append(resume)
-                .open(destination)
-                .map_err(io_error)?;
-            if resume {
-                // Discard a crash's uncommitted tail before appending a range.
-                file.set_len(partial.received_bytes).map_err(io_error)?;
-            }
-            Ok(file)
-        },
+        || open_partial(destination, partial.received_bytes),
     )?;
     partial.save(&file, &metadata_path)?;
     notify(Progress::Downloading {
@@ -415,6 +416,7 @@ async fn digest(path: &Path) -> Result<String, String> {
 
 /// An archive whose size and digest are not known in advance (the ACP registry publishes
 /// neither reliably). `max_bytes` is a hard cap on what is accepted.
+#[cfg(any(target_os = "macos", test))]
 pub struct UnpinnedSource<'a> {
     pub url: &'a str,
     pub max_bytes: u64,
@@ -422,6 +424,7 @@ pub struct UnpinnedSource<'a> {
 
 /// Unpacked archives and the download itself need room: five times the download, or this
 /// much when the server states no length.
+#[cfg(any(target_os = "macos", test))]
 const UNKNOWN_LENGTH_RESERVATION: u64 = 512 * 1024 * 1024;
 
 /// Streams `source` into `destination` (replacing it) and returns the SHA-256 of the bytes.
@@ -429,6 +432,7 @@ const UNKNOWN_LENGTH_RESERVATION: u64 = 512 * 1024 * 1024;
 ///
 /// A body without a `Content-Length` (close-delimited) cannot be told from a truncated one;
 /// where the source publishes a digest, that digest is what vouches for integrity.
+#[cfg(any(target_os = "macos", test))]
 pub async fn download_unpinned(
     source: &UnpinnedSource<'_>,
     destination: &Path,
@@ -457,6 +461,7 @@ pub async fn download_unpinned(
     .await
 }
 
+#[cfg(any(target_os = "macos", test))]
 async fn transfer_unpinned(
     client: &reqwest::Client,
     source: &UnpinnedSource<'_>,
@@ -501,16 +506,7 @@ async fn transfer_unpinned(
     let total = length.filter(|bytes| *bytes > 0);
     let mut file = reservation.reset(
         length.map_or(UNKNOWN_LENGTH_RESERVATION, |n| n.saturating_mul(5)),
-        || {
-            fs::OpenOptions::new()
-                .custom_flags(libc::O_NOFOLLOW)
-                .mode(0o600)
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(destination)
-                .map_err(io_error)
-        },
+        || open_partial(destination, 0),
     )?;
     let report_bytes = |received_bytes| {
         if let Some(total_bytes) = total {
@@ -559,7 +555,7 @@ async fn transfer_unpinned(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_ai::downloads::admission::Admission;
+    use crate::managed_downloads::admission::Admission;
     use sha2::{Digest, Sha256};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -663,8 +659,10 @@ mod tests {
         server.join().unwrap();
         assert_eq!(digest, hex::encode(Sha256::digest(&body)));
         assert_eq!(fs::read(directory.path().join("archive")).unwrap(), body);
-        let events = events.lock().unwrap();
-        assert!(matches!(events.as_slice(), [Progress::Installing]));
+        assert!(matches!(
+            events.lock().unwrap().as_slice(),
+            [Progress::Installing]
+        ));
 
         let (url, server) = serve(body.clone(), Some(body.len()));
         let events = Mutex::new(Vec::new());

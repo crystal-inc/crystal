@@ -258,24 +258,24 @@ describe('native lifecycle', () => {
           '--config',
           JSON.stringify({
             identifier: 'com.crystal.design.dev.s1',
-            mainBinaryName: 'Crystal 3111',
-            build: {
-              devUrl: null,
-              frontendDist: '/tmp/crystal-dev-app-bundles/s1/frontend',
-            },
             app: {
               windows: [
                 { ...mainWindow, title: 'Crystal 3111 · feature/ports' },
                 otherWindow,
               ],
             },
+            plugins: {
+              'deep-link': { desktop: { schemes: ['crystal-auth-dev-s1'] } },
+            },
+            mainBinaryName: 'Crystal 3111',
+            build: {
+              devUrl: null,
+              frontendDist: '/tmp/crystal-dev-app-bundles/s1/frontend',
+            },
             bundle: {
               macOS: {
                 infoPlist: '/tmp/crystal-dev-app-bundles/s1/Info.plist',
               },
-            },
-            plugins: {
-              'deep-link': { desktop: { schemes: ['crystal-auth-dev-s1'] } },
             },
           }),
         ],

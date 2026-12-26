@@ -5,6 +5,7 @@ import {
   type SendRequest,
 } from '@/features/auth/authorizedFetch';
 import { env } from '@/env';
+import { fetchHostAuth } from '@/features/auth/sessionCarrier';
 export interface ProductAccessApi {
   read(signal: AbortSignal): Promise<ProductAccess>;
 }
@@ -27,7 +28,7 @@ export function createProductAccessApi(
           throw new Error('Product account changed');
       };
       const response = await createAuthorizedFetch(session, {
-        fetch: options.fetch,
+        fetch: options.fetch ?? fetchHostAuth,
         beforeSend: assertCurrent,
       })(new URL('/auth/product-access', options.baseUrl ?? env.VITE_API_URL), {
         cache: 'no-store',

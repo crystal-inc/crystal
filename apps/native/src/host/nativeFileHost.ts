@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { message, open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { imageMimeFromFileName } from '@repo/shared';
 import type {
@@ -93,12 +93,26 @@ export async function readNativeClipboardFiles(): Promise<
   return pickedNativeEntries(entries);
 }
 
+// The standard desktop dialog has separate file and directory modes.
+// Give both a route without treating arbitrary text as filesystem input.
+async function chooseAttachmentKind(): Promise<
+  'file' | 'directory' | undefined
+> {
+  const buttons = { yes: 'Files', no: 'Folders', cancel: 'Cancel' };
+  const choice = await message('What would you like to attach?', { buttons });
+  if (choice === buttons.yes || choice === 'Yes') return 'file';
+  if (choice === buttons.no || choice === 'No') return 'directory';
+  return undefined;
+}
+
+export type AttachmentPicker = 'combined' | 'separate' | 'files';
+
 async function pickFiles(
   request: PickFilesRequest,
-  enableMixedFilePicker: boolean,
+  mixedPicker: AttachmentPicker,
 ): Promise<PickFilesResult> {
   try {
-    if (request.kind === 'file-or-directory' && enableMixedFilePicker) {
+    if (request.kind === 'file-or-directory' && mixedPicker === 'combined') {
       const entries = await invoke<NativeFileEntry[] | null>(
         'pick_file_entries',
         {
@@ -109,10 +123,15 @@ async function pickFiles(
       if (!first) return { status: 'cancelled' };
       return { status: 'selected', files: [first, ...rest] };
     }
+    let kind = request.kind;
+    if (kind === 'file-or-directory' && mixedPicker === 'separate') {
+      kind = await chooseAttachmentKind();
+      if (!kind) return { status: 'cancelled' };
+    }
     const selected = await open({
       multiple: request.selection === 'multiple',
-      directory: request.kind === 'directory',
-      ...(request.kind !== 'directory' && request.filters?.length
+      directory: kind === 'directory',
+      ...(kind !== 'directory' && request.filters?.length
         ? {
             filters: request.filters.map((filter) => ({
               name: filter.label,
@@ -127,7 +146,7 @@ async function pickFiles(
     const [first, ...rest] = paths;
     if (!first) return { status: 'cancelled' };
     const picked =
-      request.kind === 'directory' ? nativePickedDirectory : nativePickedFile;
+      kind === 'directory' ? nativePickedDirectory : nativePickedFile;
     return {
       status: 'selected',
       files: [picked(first), ...rest.map(picked)],
@@ -139,10 +158,10 @@ async function pickFiles(
 }
 
 export function createNativeFileHost(
-  enableMixedFilePicker = false,
+  mixedPicker: AttachmentPicker = 'files',
 ): Pick<ClientHost['files'], 'pickFiles' | 'save'> {
   return {
-    pickFiles: (request) => pickFiles(request, enableMixedFilePicker),
+    pickFiles: (request) => pickFiles(request, mixedPicker),
     async save(data, filename) {
       try {
         const path = await save({ defaultPath: filename });

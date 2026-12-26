@@ -21,7 +21,9 @@ export interface PluginWorker {
   terminate(): void;
 }
 
-export type PluginWorkerFactory = () => PluginWorker;
+export type PluginWorkerFactory = (
+  signal: AbortSignal,
+) => PluginWorker | Promise<PluginWorker>;
 
 interface QuickJsWorkerVmOptions {
   readonly createWorker?: PluginWorkerFactory;
@@ -85,7 +87,11 @@ export class QuickJsWorkerVm implements PluginVm {
       this.#loadWasm(),
     ]);
     input.signal.throwIfAborted();
-    const worker = this.#createWorker();
+    const worker = await this.#createWorker(input.signal);
+    if (input.signal.aborted) {
+      worker.terminate();
+      input.signal.throwIfAborted();
+    }
     let terminal = false;
     let resolveClosed!: (exit: PluginVmExit) => void;
     const closed = new Promise<PluginVmExit>((resolve) => {
@@ -101,6 +107,7 @@ export class QuickJsWorkerVm implements PluginVm {
     const finish = (exit: PluginVmExit): void => {
       if (terminal) return;
       terminal = true;
+      input.signal.removeEventListener('abort', abort);
       worker.onmessage = null;
       worker.onerror = null;
       worker.terminate();
@@ -111,8 +118,10 @@ export class QuickJsWorkerVm implements PluginVm {
       rejectReady(error);
       finish({ kind: 'crashed', error: { kind: 'RuntimeFailure', message } });
     };
-    const abort = (): void =>
+    const abort = (): void => {
+      rejectReady(input.signal.reason);
       finish({ kind: 'stopped', reason: 'session-closed' });
+    };
 
     worker.onerror = (event) => crash(event.message || 'plugin Worker crashed');
     worker.onmessage = (event) => {
@@ -144,11 +153,11 @@ export class QuickJsWorkerVm implements PluginVm {
       program: freezeProgram(program),
       limits: this.#limits,
     };
-    worker.postMessage(startMessage, [startMessage.wasmBytes.buffer]);
     try {
+      worker.postMessage(startMessage, [startMessage.wasmBytes.buffer]);
       await ready;
     } catch (error) {
-      input.signal.removeEventListener('abort', abort);
+      finish({ kind: 'stopped', reason: 'session-closed' });
       throw error;
     }
 
@@ -172,20 +181,57 @@ export class QuickJsWorkerVm implements PluginVm {
           kind: 'stop',
           sessionId: input.sessionId,
         };
-        worker.postMessage(message);
-        input.signal.removeEventListener('abort', abort);
-        finish({ kind: 'stopped', reason });
+        try {
+          worker.postMessage(message);
+        } finally {
+          finish({ kind: 'stopped', reason });
+        }
       },
     };
   }
 }
 
-function defaultWorkerFactory(): PluginWorker {
+function defaultWorkerFactory(signal: AbortSignal): Promise<PluginWorker> {
   if (typeof Worker === 'undefined')
     throw new Error('module Workers are unavailable');
-  return new Worker(new URL('./pluginWorker.ts', import.meta.url), {
+  const worker = new Worker(new URL('./pluginWorker.ts', import.meta.url), {
     type: 'module',
     name: 'crystal-plugin-quickjs',
+  });
+  return waitForPluginWorker(worker, signal);
+}
+
+/** Do not transfer a plugin or its WASM until the dedicated module is listening. */
+export function waitForPluginWorker(
+  worker: Worker,
+  signal: AbortSignal,
+): Promise<Worker> {
+  return new Promise((resolve, reject) => {
+    function cleanup(): void {
+      signal.removeEventListener('abort', abort);
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+    }
+    function fail(error: unknown): void {
+      cleanup();
+      worker.terminate();
+      reject(error);
+    }
+    const abort = (): void => fail(signal.reason);
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    worker.onerror = worker.onmessageerror = () =>
+      fail(new Error('plugin Worker could not start'));
+    worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        !('kind' in data) ||
+        data.kind !== 'started'
+      )
+        return fail(new Error('plugin Worker startup protocol violation'));
+      cleanup();
+      resolve(worker);
+    };
   });
 }
 

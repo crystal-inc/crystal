@@ -13,22 +13,7 @@ thread_local! {
 
 /// A full HTTP(S) address with a host, no credentials and no denied origin.
 pub(super) fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
-    let full_scheme = value
-        .get(..7)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
-        || value
-            .get(..8)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"));
-    if !full_scheme {
-        return false;
-    }
-    url::Url::parse(value).is_ok_and(|url| {
-        matches!(url.scheme(), "http" | "https")
-            && url.host().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && !denied.contains(&url.origin())
-    })
+    super::types::web_address(value).is_some_and(|url| !denied.contains(&url.origin()))
 }
 fn profile(identifier: &str) -> Retained<WKWebsiteDataStore> {
     PROFILE.with(|profile| {

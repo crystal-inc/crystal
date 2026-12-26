@@ -30,18 +30,39 @@ export function isForeignLibraryFailure(error: unknown): boolean {
   );
 }
 
-/** Whether a failure, however it was wrapped on the way up, comes from another account's library. */
-export function isForeignLibraryError(error: unknown): boolean {
+function hasCause(
+  error: unknown,
+  matches: (cause: unknown) => boolean,
+): boolean {
   for (let current = error, depth = 0; current && depth < 8; depth++) {
-    if (
-      current instanceof ForeignLocalLibraryError ||
-      isForeignLibraryFailure(current)
-    )
-      return true;
+    if (matches(current)) return true;
     current =
       typeof current === 'object'
         ? (current as { cause?: unknown }).cause
         : undefined;
   }
   return false;
+}
+
+/** Whether a failure, however it was wrapped on the way up, comes from another account's library. */
+export function isForeignLibraryError(error: unknown): boolean {
+  return hasCause(
+    error,
+    (cause) =>
+      cause instanceof ForeignLocalLibraryError ||
+      isForeignLibraryFailure(cause),
+  );
+}
+
+/** The native journal can discover library corruption after the handle has opened. */
+export function isCorruptLibraryError(error: unknown): boolean {
+  return hasCause(
+    error,
+    (cause) =>
+      (cause instanceof Error && cause.message === 'LIBRARY_CORRUPT') ||
+      (typeof cause === 'object' &&
+        cause !== null &&
+        'code' in cause &&
+        cause.code === 'LIBRARY_CORRUPT'),
+  );
 }

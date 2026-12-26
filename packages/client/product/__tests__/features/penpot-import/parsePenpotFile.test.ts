@@ -152,6 +152,14 @@ async function truncateAdvertisedCompressedSize(
 }
 
 describe('parsePenpotFile', () => {
+  it('accepts empty ancillary files in an otherwise valid ZIP', async () => {
+    const empty = await archive((zip) => {
+      zip.file('optional.txt', '');
+    });
+    expect(await parsePenpotFile(empty)).toEqual(
+      await parsePenpotFile(await archive()),
+    );
+  });
   it('reads the current v3 ZIP+JSON format in manifest/page/shape order', async () => {
     const parsed: ParsedPenpotFile = await parsePenpotFile(await archive());
 

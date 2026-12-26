@@ -335,6 +335,11 @@ Agent writes update the shared document as they arrive. They preserve the user's
 redo branch and stay outside canvas history throughout live delivery and replay,
 including when a large edit arrives in parts. The same rule applies on device and
 on the server. Canonical commits retain their author for activity and animation.
+Every canvas undo and redo runs through `runCanvasHistory`: pending edits and
+gestures settle, input freezes, history writes. Undoing or redoing a move of
+`HISTORY_PREVIEW_MIN_MOVED` or more elements shows them in place first
+(`pendingMovePreview` in `@repo/renderer`), because writing that many blocks the
+canvas for longer than a frame.
 
 The agent writes the document live through canonical server commands. Each tool
 call has a card in the chat and each write appears on the canvas through realtime.
@@ -651,12 +656,11 @@ scenes and their identities (a prefix plus the account id, shared with the
 server through the manifest) and builds each scene's document template;
 `scripts/build-bench-workspaces.ts` writes the templates for the dev launchers,
 cached by a digest of the scene sources. The local server stores them as each
-account's documents (see the server README). `modern-100k` (~136 MiB) is over
-the production document limit of 128 MiB, so the dev stack starts its server
-with `DOCUMENT_MAX_MIB=256`. The client's inbound document bounds are a ceiling
-above any limit a server can be configured with; the server's configured limit,
-which the client reads from `/rpc/uploads/capabilities` before uploading, is the
-one enforced.
+account's documents (see the server README). The largest, `modern-100k`
+(~136 MiB), fits the server's default document limit of 255 MiB, which the dev
+stack keeps. The client's inbound document bounds are a ceiling above any limit
+a server can be configured with; the server's configured limit, which the client
+reads from `/rpc/uploads/capabilities` before uploading, is the one enforced.
 
 ## Where a canvas opens
 
@@ -874,15 +878,16 @@ instead of the loading surface. For a file (the Import menu, or a `.crystal`
 dropped on a file list) a file over the format's size limit is refused
 before anything exists; otherwise the new file is created empty and opened at
 once (`useNewFileImport`: after the pick the menu shows nothing more, and a
-failure before the file opens is the same `Import failed` toast), and a job (`importJobs`) reads the input in the background and writes it
-in. The file's route shows its ordinary loading surface (`ImportJobGate`)
+failure before the file opens is the same toast), and a job (`importJobs`)
+reads the input in the background and writes it in. The file's route shows its ordinary loading surface (`ImportJobGate`)
 from the start until the content is in; the gate sits inside the document
 runtime, so the editor's own open and connection states replace it, and a
 failed open releases it. There is no canvas placeholder and
 no warnings step: warnings are counted (`import.warning`), never shown. A
-failure keeps the file, opens it, and shows only the `Import failed` toast with
-its retry (`ImportJobNotice`), which runs the import again with the same input
-held in memory; the reason goes to `import.failed` as a closed code with the
+failure keeps the file, opens it, and shows only a toast with its retry
+(`ImportJobNotice`), which runs the import again with the same input held in
+memory. The toast says why where the error carries copy for the user
+(`describeFailure`), and `Import failed` otherwise; the reason goes to `import.failed` as a closed code with the
 format as its source. A refused design (unreadable, no pages) is such a
 failure: like a page the capture could not load, it is known only once the
 input is read, after the file exists. The job ends with the account, the

@@ -1664,3 +1664,78 @@ fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
         );
     }
 }
+
+/// The port's image-filter workaround changes the edges of a fused solid fill.
+/// Compare both consumers with the original analytic mask on this very device.
+#[test]
+fn rounded_solid_blur_preserves_metal_mask_on_canvas_and_export() {
+    use render_core::native_api::{HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost};
+    use skia_safe::{BlurStyle, Color, MaskFilter, Paint, RRect, Rect};
+
+    // The 3σ border puts the outward-rounded export at the viewport origin.
+    let (w, h) = (232, 187);
+    let Some((_ctx, mut reference)) = offscreen_pair(w, h) else {
+        eprintln!("no system-default Metal device, skipping");
+        return;
+    };
+    let rect = Rect::from_xywh(30.25, 30.5, 171., 126.);
+    let mut paint = Paint::default();
+    paint.set_color(Color::WHITE).set_anti_alias(true);
+    paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, 10., None));
+    reference.canvas().clear(Color::TRANSPARENT);
+    reference
+        .canvas()
+        .draw_rrect(RRect::new_rect_xy(rect, 13., 13.), &paint);
+    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
+    let mut expected = vec![0; (w * h * 4) as usize];
+    assert!(reference.read_pixels(&info, &mut expected, w as usize * 4, (0, 0)));
+
+    let host = RenderHost::spawn(
+        move || OffscreenTarget::build_metal(w, h),
+        HostConfig {
+            viewport: Viewport {
+                scale: 1.,
+                dpr: 1.,
+                surface_w: w as f32,
+                surface_h: h as f32,
+                ..Viewport::default()
+            },
+            budget: None,
+            frame_budget_ms: 16.,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    )
+    .unwrap();
+    host.set_background(0, 0, 1).unwrap();
+    let mut core = CoreSpec::boxed(
+        1,
+        0,
+        KIND_RECT,
+        rect.left,
+        rect.top,
+        rect.width(),
+        rect.height(),
+        SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+    );
+    core.corner_radius = [13.; 4];
+    let mut sections = solid_fills(0xffffffff);
+    sections.extend(effects_section_kind(EFFECT_BLUR, 0, (0., 0.), 20., 0.));
+    let mut scene = bulk_header(1);
+    write_upsert(&mut scene, &core, &sections);
+    assert_eq!(host.apply_deltas(scene).unwrap(), 0);
+    let canvas = host.sample_pixels(0, 0, w, h).unwrap();
+    let export = host.export_node(1, 1., 2, 100, false).unwrap();
+    host.shutdown();
+
+    // White over black exposes coverage in red. The raw export carries it in alpha.
+    for (name, pixels, channel) in [("canvas", canvas, 0), ("export", export, 3)] {
+        assert_eq!(pixels.len(), expected.len(), "{name}");
+        let max = pixels
+            .chunks_exact(4)
+            .zip(expected.chunks_exact(4))
+            .map(|(pixel, mask)| pixel[channel].abs_diff(mask[3]))
+            .max()
+            .unwrap();
+        assert!(max <= 1, "{name} deviates from the Metal mask by {max}/255");
+    }
+}

@@ -27,6 +27,7 @@ import type {
   WorkspacePreviewSource,
 } from './types';
 import { debugWorkspacePreview } from '../debug';
+import { canReplicateForPreview } from '../automaticPreviewBudget';
 import { workspacePreviewCheckpoint } from './workspacePreviewCheckpoint';
 
 export interface DefaultWorkspacePreviewGeneratorOptions {
@@ -166,16 +167,18 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
 
   repair(workspaceId: WorkspaceId): Promise<void> {
     return this.repairs.run(async () => {
+      const ref = this.options.reference(workspaceId);
+      const { source } = this.options;
+      if (source.canRepair && !(await source.canRepair(ref))) return;
+      this.controller.signal.throwIfAborted();
       debugWorkspacePreview('repair.open', { workspaceId });
-      const opened = await this.options.source.open(
-        this.options.reference(workspaceId),
-        this.controller.signal,
-      );
+      const opened = await source.open(ref, this.controller.signal);
       const document = opened.doc;
       try {
         // Nothing to render until the server's state arrives; the editor's
         // hydrated document schedules its own preview afterwards.
-        if (document.isAwaitingAuthority()) return;
+        if (document.isAwaitingAuthority() || !canReplicateForPreview(document))
+          return;
         const checkpoint = workspacePreviewCheckpoint(document);
         debugWorkspacePreview('repair.checkpoint', {
           workspaceId,

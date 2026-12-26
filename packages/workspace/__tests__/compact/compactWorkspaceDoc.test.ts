@@ -1,7 +1,17 @@
+import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
+import {
+  createNode,
+  readPlainText,
+  setPlainTextOnYFragment,
+} from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import { decodeSnapshot, encodeSnapshot } from '@repo/document-ops';
-import { CompactLoopbackServer, WorkspaceDoc } from '../../src';
+import {
+  AGENT_WRITE_ORIGIN,
+  CompactLoopbackServer,
+  WorkspaceDoc,
+} from '../../src';
 import { WorkspaceTesting } from '../../src/testing';
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -452,7 +462,7 @@ describe('WorkspaceDoc on the compact store', () => {
     await source.destroy();
   });
 
-  it('a rolled-back action reaches peers as one batch whose net effect is nothing', async () => {
+  async function openPair() {
     const seed = await WorkspaceTesting.openCompact({ workspaceId: 'c10' });
     await seed.atomic('Add', () =>
       seed.getPages()[0]!.sceneGraph.addNode(rect('a', 1)),
@@ -471,25 +481,361 @@ describe('WorkspaceDoc on the compact store', () => {
       workspaceId: 'c10',
       compact: { transport: server, snapshot: bytes },
     });
-    const head = server.headSeq;
-    await expect(
-      a.atomic('Fails', async () => {
-        a.getPage(pageId)!.sceneGraph.updateComponent('a', 'transform', {
-          x: 50,
+    await seed.destroy();
+    return {
+      a,
+      b,
+      server,
+      pageId,
+      left: a.getPage(pageId)!.sceneGraph,
+      right: b.getPage(pageId)!.sceneGraph,
+    };
+  }
+
+  it.each([
+    'exception',
+    'revocation',
+    'second write',
+    'delayed peer',
+    'deletion',
+  ])(
+    'does not publish a stale rollback over a concurrent edit (%s)',
+    async (scenario) => {
+      const { a, b, server, pageId, left, right } = await openPair();
+      let allowed = true;
+      const release = a.installLocalMutationGuard(() => {
+        if (!allowed) throw new Error('revoked');
+      });
+      try {
+        const head = server.headSeq;
+        const remote = () => {
+          if (scenario === 'deletion') right.removeNode('a');
+          else right.updateComponent('a', 'transform', { x: 72 });
+          server.flush();
+        };
+        await expect(
+          a.atomic('Interrupted', async () => {
+            left.updateComponent('a', 'transform', { x: 31 });
+            await Promise.resolve();
+            if (scenario !== 'delayed peer') remote();
+            if (scenario === 'second write')
+              left.updateComponent('a', 'transform', { x: 49 });
+            if (scenario === 'revocation') allowed = false;
+            else throw new Error('cancel');
+          }),
+        ).rejects.toThrow(/cancel|revoked/);
+        if (scenario === 'delayed peer') remote();
+        server.flush();
+        expect(server.rejections).toEqual([]);
+        const reopened = await WorkspaceTesting.openCompact({
+          workspaceId: 'c10',
+          compact: {
+            snapshot: encodeSnapshot(server.state!, { clocks: true }),
+          },
         });
-        await Promise.resolve();
-        throw new Error('boom');
-      }),
-    ).rejects.toThrow();
-    await flush();
-    expect(
-      a.getPage(pageId)!.sceneGraph.getNode('a')?.components.transform.x,
-    ).toBe(1);
-    expect(
-      b.getPage(pageId)!.sceneGraph.getNode('a')?.components.transform.x,
-    ).toBe(1);
-    // The action and its compensation left as ONE batch.
-    expect(server.headSeq).toBe(head + 1);
-    await Promise.all([a.destroy(), b.destroy(), seed.destroy()]);
+        try {
+          for (const graph of [
+            left,
+            right,
+            reopened.getPage(pageId)!.sceneGraph,
+          ])
+            expect(graph.getNode('a')?.components.transform.x).toBe(
+              scenario === 'deletion' ? undefined : 72,
+            );
+          expect(server.headSeq).toBe(head + 1);
+          expect(a.compactDocument!.pendingBatches).toHaveLength(0);
+        } finally {
+          await reopened.destroy();
+        }
+      } finally {
+        release();
+        await Promise.all([a.destroy(), b.destroy()]);
+      }
+    },
+  );
+
+  it('preserves independent edits and an outer hold when an action is cancelled', async () => {
+    const { a, b, server, left, right } = await openPair();
+    const outside = { kind: 'typing' };
+    a.undo.addTrackedOrigin(outside);
+    const release = a.compactDocument!.holdOutbound();
+    try {
+      left.addNode(rect('earlier'));
+      await expect(
+        a.atomic('Interrupted', () => {
+          left.updateNode('a', { name: 'cancelled' });
+          a.compactDocument!.transact(outside, () =>
+            left.addNode(rect('other')),
+          );
+          right.updateNode('a', { name: 'remote' });
+          server.flush();
+          throw new Error('cancel');
+        }),
+      ).rejects.toThrow('cancel');
+      a.compactDocument!.resendPending();
+      server.flush();
+      expect(right.getNode('earlier')).toBeUndefined();
+      release();
+      server.flush();
+      for (const graph of [left, right]) {
+        expect(graph.getNode('a')?.name).toBe('remote');
+        expect(graph.getNode('earlier')).toBeDefined();
+        expect(graph.getNode('other')).toBeDefined();
+      }
+      expect(server.rejections).toEqual([]);
+      await a.undo.undoAsync();
+      server.flush();
+      expect(right.getNode('other')).toBeUndefined();
+      expect(right.getNode('earlier')).toBeDefined();
+    } finally {
+      release();
+      a.undo.removeTrackedOrigin(outside);
+      await Promise.all([a.destroy(), b.destroy()]);
+    }
+  });
+
+  it.each(['peer', 'independent typing', 'agent'])(
+    'keeps %s in the same text body when cancelling an edit',
+    async (writer) => {
+      const { a, b, left, right, server } = await openPair();
+      const text = createNode('text');
+      try {
+        await a.atomic('Text', () => {
+          left.addNode(text);
+          left.editTextBody(text.id, (body) => body.setPlainText('initial'));
+        });
+        server.flush();
+        await expect(
+          a.atomic('Interrupted', async () => {
+            left.editTextBody(text.id, (body) => body.setPlainText('cancel'));
+            await Promise.resolve();
+            const graph = writer === 'peer' ? right : left;
+            const type = () =>
+              graph.editTextBody(text.id, (body) =>
+                body.setPlainText('Łódź 👩‍💻'),
+              );
+            if (writer === 'peer') type();
+            else
+              a.compactDocument!.transact(
+                writer === 'agent' ? AGENT_WRITE_ORIGIN : { kind: 'typing' },
+                type,
+              );
+            server.flush();
+            throw new Error('cancel');
+          }),
+        ).rejects.toThrow('cancel');
+        server.flush();
+        const check = (value: string) => {
+          for (const graph of [left, right])
+            expect(readPlainText(graph.textBodyFragment(text.id)!)).toBe(value);
+          expect(server.rejections).toEqual([]);
+        };
+        check('Łódź 👩‍💻');
+        await a.atomic('Continue typing', () =>
+          left.editTextBody(text.id, (body) => body.setPlainText('next')),
+        );
+        server.flush();
+        check('next');
+        await a.undo.undoAsync();
+        server.flush();
+        check('Łódź 👩‍💻');
+      } finally {
+        await Promise.all([a.destroy(), b.destroy()]);
+      }
+    },
+  );
+
+  it.each([
+    'append',
+    'replace',
+    'component override',
+    'component doc',
+    'rich text',
+    'replace then another cancelled write',
+  ])(
+    'preserves independent typing after an interrupted edit (%s)',
+    async (scenario) => {
+      const replace = scenario !== 'append';
+      const { a, b, left, right, server } = await openPair();
+      const text = createNode('text');
+      const typing = { kind: 'typing' };
+      a.undo.addTrackedOrigin(typing);
+      try {
+        await a.atomic('Text', () => {
+          left.addNode(text);
+          left.editTextBody(text.id, (body) => body.setPlainText('initial'));
+        });
+        server.flush();
+        await expect(
+          a.atomic('Interrupted', () => {
+            left.editTextBody(text.id, (body) => body.setPlainText('cancel'));
+            if (replace)
+              a.compactDocument!.transact(typing, () => {
+                if (scenario === 'component doc') {
+                  const doc = new Y.Doc();
+                  try {
+                    const fragment = doc.getXmlFragment('body');
+                    setPlainTextOnYFragment(fragment, 'Łódź');
+                    left.updateComponent(text.id, 'text', { doc: fragment });
+                  } finally {
+                    doc.destroy();
+                  }
+                } else
+                  left.editTextBody(text.id, (body) => {
+                    if (scenario === 'component override')
+                      body.materializeTextOverride('Łódź');
+                    else if (scenario === 'rich text')
+                      body.replaceContent({
+                        type: 'doc',
+                        content: [
+                          {
+                            type: 'paragraph',
+                            content: [{ type: 'text', text: 'Łódź' }],
+                          },
+                        ],
+                      });
+                    else body.setPlainText('Łódź');
+                  });
+              });
+            if (scenario === 'replace then another cancelled write')
+              left.editTextBody(text.id, (body) =>
+                body.setPlainText('cancel again'),
+              );
+            a.compactDocument!.transact(typing, () =>
+              left.editTextBody(text.id, ({ fragment }) => {
+                const paragraph = fragment.get(0);
+                const run =
+                  paragraph instanceof Y.XmlElement
+                    ? paragraph.get(0)
+                    : undefined;
+                if (!(run instanceof Y.XmlText)) throw new Error('Missing run');
+                run.insert(run.length, '!');
+              }),
+            );
+            throw new Error('cancel');
+          }),
+        ).rejects.toThrow('cancel');
+        server.flush();
+        for (const graph of [left, right])
+          expect(readPlainText(graph.textBodyFragment(text.id)!)).toBe(
+            replace ? 'Łódź!' : 'initial!',
+          );
+        await a.undo.undoAsync();
+        server.flush();
+        for (const graph of [left, right])
+          expect(readPlainText(graph.textBodyFragment(text.id)!)).toBe(
+            'initial',
+          );
+        await a.undo.redoAsync();
+        server.flush();
+        for (const graph of [left, right])
+          expect(readPlainText(graph.textBodyFragment(text.id)!)).toBe(
+            replace ? 'Łódź!' : 'initial!',
+          );
+        expect(server.rejections).toEqual([]);
+      } finally {
+        a.undo.removeTrackedOrigin(typing);
+        await Promise.all([a.destroy(), b.destroy()]);
+      }
+    },
+  );
+
+  it('does not keep a cancelled page alive just because its first node dismissed the intro', async () => {
+    const { a, b, server } = await openPair();
+    try {
+      const head = server.headSeq;
+      await expect(
+        a.atomic('Cancelled page', () => {
+          const id = a.addPage('Temporary');
+          a.getPage(id)!.sceneGraph.addNode(rect('temporary'));
+          expect(a.getPage(id)!.emptyCanvasIntroPending).toBe(false);
+          throw new Error('cancel');
+        }),
+      ).rejects.toThrow('cancel');
+      server.flush();
+      expect(server.rejections).toEqual([]);
+      for (const doc of [a, b]) expect(doc.getPages()).toHaveLength(1);
+      expect(server.headSeq).toBe(head);
+    } finally {
+      await Promise.all([a.destroy(), b.destroy()]);
+    }
+  });
+
+  it.each(['add', 'move'])(
+    'keeps the minimum new page and frame hierarchy needed by a separate %s',
+    async (operation) => {
+      const { a, b, left, server } = await openPair();
+      let pageId = '';
+      const typing = { kind: 'typing' };
+      a.undo.addTrackedOrigin(typing);
+      try {
+        await expect(
+          a.atomic('Cancelled import', () => {
+            pageId = a.addPage('New');
+            const target = a.getPage(pageId)!.sceneGraph;
+            target.addNode(node('frame', 'parent'));
+            target.addNode(node('frame', 'nested'), 'parent');
+            target.addNode(rect('temporary'), 'nested');
+            a.compactDocument!.transact(typing, () => {
+              if (operation === 'add') target.addNode(rect('kept'), 'nested');
+              else target.transferSubtreeFrom(left, 'a', 'nested', 0);
+            });
+            throw new Error('cancel');
+          }),
+        ).rejects.toThrow('cancel');
+        server.flush();
+        expect(server.rejections).toEqual([]);
+        for (const doc of [a, b]) {
+          const target = doc.getPage(pageId)!.sceneGraph;
+          expect(doc.getPage(pageId)!.emptyCanvasIntroPending).toBe(false);
+          expect(target.getChildIds('parent')).toEqual(['nested']);
+          expect(target.getChildIds('nested')).toEqual([
+            operation === 'add' ? 'kept' : 'a',
+          ]);
+          expect(target.getNode('temporary')).toBeUndefined();
+        }
+      } finally {
+        a.undo.removeTrackedOrigin(typing);
+        await Promise.all([a.destroy(), b.destroy()]);
+      }
+    },
+  );
+
+  it('keeps an earlier offline edit across a rejected import and a reload', async () => {
+    const workspaceId = crypto.randomUUID();
+    const transport = new CompactLoopbackServer({ autoFlush: false });
+    const doc = await WorkspaceDoc.open({
+      workspaceId,
+      backend: 'compact',
+      compact: { transport },
+    });
+    try {
+      const graph = doc.getPages()[0]!.sceneGraph;
+      await doc.atomic('Keep', () => graph.addNode(rect('kept', 14)));
+      const pending = [...doc.compactDocument!.pendingBatches];
+      await expect(
+        doc.atomic('Cancel', async () => {
+          graph.updateComponent('kept', 'transform', { x: 51 });
+          graph.addNode(rect('cancelled'));
+          await doc.flushPersistence();
+          throw new Error('cancel');
+        }),
+      ).rejects.toThrow('cancel');
+      expect(doc.compactDocument!.pendingBatches).toEqual(pending);
+      await doc.flushPersistence();
+    } finally {
+      await doc.destroy();
+    }
+    const reopened = await WorkspaceDoc.open({
+      workspaceId,
+      backend: 'compact',
+    });
+    try {
+      const graph = reopened.getPages()[0]!.sceneGraph;
+      expect(graph.getNode('kept')?.components.transform.x).toBe(14);
+      expect(graph.getNode('cancelled')).toBeUndefined();
+    } finally {
+      await reopened.destroy();
+    }
   });
 });

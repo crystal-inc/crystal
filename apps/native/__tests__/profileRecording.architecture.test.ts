@@ -11,8 +11,12 @@ const rustCommands = readFileSync(
   join(nativeRoot, 'src-tauri/src/commands.rs'),
   'utf8',
 );
-const appleHost = readFileSync(
-  join(nativeRoot, 'src-tauri/src/platform/apple/host.rs'),
+const platformHost = readFileSync(
+  join(nativeRoot, 'src-tauri/src/platform/host.rs'),
+  'utf8',
+);
+const canvasOutputs = readFileSync(
+  join(nativeRoot, 'src-tauri/src/canvas_outputs.rs'),
   'utf8',
 );
 const nativeTraceAdapter = readFileSync(
@@ -29,9 +33,9 @@ const invokeHandler = rustCompositionRoot.match(
 if (invokeHandler == null) {
   throw new Error('native invoke handler composition not found');
 }
-const productAppleHost = appleHost.slice(
-  appleHost.indexOf('pub fn spawn_render_host('),
-  appleHost.indexOf('/// Spawn a detached'),
+const productHost = platformHost.slice(
+  platformHost.indexOf('pub fn spawn_render_host('),
+  platformHost.indexOf('/// Spawn a detached'),
 );
 const cargoManifest = readFileSync(
   join(nativeRoot, 'src-tauri/Cargo.toml'),
@@ -151,13 +155,13 @@ describe('native debug profile recording boundary', () => {
     expect(rustCompositionRoot).toMatch(
       /#\[cfg\(debug_assertions\)\]\s*pub\(crate\) native_trace_lifecycle: Arc<Mutex<\(\)>>/,
     );
-    expect(rustCompositionRoot).toContain(
-      'tauri_plugin_crystal_dev_profile::coordinator(app.handle())',
+    expect(canvasOutputs).toContain(
+      'tauri_plugin_crystal_dev_profile::coordinator(app)',
     );
-    expect(rustCompositionRoot).toContain('NativeProfileTraceAdapter::new');
-    expect(rustCompositionRoot).toContain('NativeTraceRuntime::new');
-    expect(rustCompositionRoot).toContain('runtime.control()');
-    expect(rustCompositionRoot).toContain('NativeTraceWatchdog::spawn');
+    expect(canvasOutputs).toContain('NativeProfileTraceAdapter::new');
+    expect(canvasOutputs).toContain('NativeTraceRuntime::new');
+    expect(canvasOutputs).toContain('runtime.control()');
+    expect(canvasOutputs).toContain('NativeTraceWatchdog::spawn');
     expect(rustCompositionRoot).toContain('watchdog.shutdown()');
     expect(renderTraceSink).toContain('crystal-profile-watchdog');
 
@@ -194,21 +198,21 @@ describe('native debug profile recording boundary', () => {
       rustCommands.match(/let _lifecycle = lifecycle\s*\.lock\(\)/g),
     ).toHaveLength(3);
 
-    expect(appleHost).toMatch(
+    expect(platformHost).toMatch(
       /#\[cfg\(debug_assertions\)\]\s*trace: Option<NativeTraceRuntime>/,
     );
-    expect(
-      productAppleHost.match(/RenderHost::spawn_with_trace\(/g),
-    ).toHaveLength(1);
-    expect(productAppleHost.match(/RenderHost::spawn\(/g)).toHaveLength(2);
-    expect(productAppleHost).toMatch(
+    expect(productHost.match(/RenderHost::spawn_with_trace\(/g)).toHaveLength(
+      1,
+    );
+    expect(productHost.match(/RenderHost::spawn\(/g)).toHaveLength(2);
+    expect(productHost).toMatch(
       /Some\(trace\) => RenderHost::spawn_with_trace\(build, config, trace\),\s*None => RenderHost::spawn\(build, config\)/,
     );
-    expect(rustCompositionRoot).toMatch(
-      /#\[cfg\(debug_assertions\)\]\s*Some\(runtime\)/,
+    expect(canvasOutputs).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*let \(trace, runtime\) = if main/,
     );
-    expect(productAppleHost).toMatch(
-      /#\[cfg\(not\(debug_assertions\)\)\]\s*\{\s*RenderHost::spawn\(build, config\)\s*\}/,
+    expect(productHost).toMatch(
+      /#\[cfg\(not\(debug_assertions\)\)\]\s*let spawned = RenderHost::spawn\(build, config\);/,
     );
     expect(nativeTraceAdapter).toContain('mpsc::sync_channel');
     expect(nativeTraceAdapter).toContain('compare_exchange_weak');

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -109,9 +109,14 @@ pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
     let relative = RelativeCmd::new(&receipt.executable).ok()?;
     let executable = tree.join(relative.as_path());
     let real = fs::canonicalize(&executable).ok()?;
-    let metadata = fs::metadata(&real).ok()?;
-    let runnable = receipt.runtime == Runtime::Node || metadata.permissions().mode() & 0o111 != 0;
-    if !real.starts_with(fs::canonicalize(tree).ok()?) || !metadata.is_file() || !runnable {
+    if !real.starts_with(fs::canonicalize(tree).ok()?) {
+        return None;
+    }
+    let runnable = match receipt.runtime {
+        Runtime::Node => real.is_file(),
+        Runtime::Native => super::executable::runnable(&real),
+    };
+    if !runnable {
         return None;
     }
     Some(Binding {

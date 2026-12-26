@@ -43,6 +43,7 @@ import type {
 import { z } from 'zod';
 
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { createLocalVideoPosters } from './localVideoPoster';
 import { isProviderAuthUrl } from './connectors/browser/isProviderAuthUrl';
 
 /** The native setup state (`local_ai::setup::SetupState`). */
@@ -168,10 +169,14 @@ export function createNativeLocalAiHost(
   subscribeSetupIssues?: (
     listener: (issues: unknown) => void,
   ) => Promise<() => void>,
+  capabilities = { videoPosters: true },
 ): LocalAiHost {
   let disposed = false;
   let principal: string | null = null;
   let identityLifetime = new AbortController();
+  const webviewPosters = capabilities.videoPosters
+    ? undefined
+    : createLocalVideoPosters();
   const browsers = new Map<
     string,
     {
@@ -322,21 +327,29 @@ export function createNativeLocalAiHost(
         }),
       );
       identitySignal.throwIfAborted();
-      if (!preview) return null;
+      if (!preview) {
+        webviewPosters?.revoke(input.path);
+        return null;
+      }
       if (preview.file.mediaType === 'inode/directory') return preview.file;
       if (!preview.token) throw nativeError('INVALID_FILE');
-      return preview
-        ? {
-            ...preview.file,
-            canOpenExternally: preview.canOpenExternally,
-            previewUrl: `${convertFileSrc(preview.token, 'crystal-file')}?mtime=${preview.file.modifiedAt}`,
-            ...(preview.file.mediaType.startsWith('video/')
-              ? {
-                  posterUrl: `${convertFileSrc(preview.token, 'crystal-file')}/poster?mtime=${preview.file.modifiedAt}`,
-                }
-              : {}),
-          }
-        : null;
+      const source = convertFileSrc(preview.token, 'crystal-file');
+      const version = `?mtime=${preview.file.modifiedAt}`;
+      const previewUrl = source + version;
+      let posterUrl: string | undefined;
+      if (preview.file.mediaType.startsWith('video/')) {
+        if (capabilities.videoPosters) posterUrl = `${source}/poster${version}`;
+        // Picking and externally opening a file never wait for a decoder.
+        else if (input.action === 'resolve')
+          posterUrl = await webviewPosters?.get(input.path, previewUrl);
+      }
+      identitySignal.throwIfAborted();
+      return {
+        ...preview.file,
+        canOpenExternally: preview.canOpenExternally,
+        previewUrl,
+        ...(posterUrl ? { posterUrl } : {}),
+      };
     },
     registerCodeProjectWorkspace(workspaceId, principalId, open) {
       available();
@@ -622,6 +635,7 @@ export function createNativeLocalAiHost(
       available();
       if (principalId !== principal) {
         identityLifetime.abort();
+        webviewPosters?.clear();
         identityLifetime = new AbortController();
         // Retain only explicitly same-owner registrations across reconnects.
         // A detached connection cannot execute any browser request (checked below).
@@ -898,6 +912,7 @@ export function createNativeLocalAiHost(
       if (disposed) return;
       disposed = true;
       identityLifetime.abort();
+      webviewPosters?.dispose();
       for (const entry of browsers.values()) entry.lifetime.abort();
       browsers.clear();
       for (const entry of projectWorkspaces.values()) entry.lifetime.abort();

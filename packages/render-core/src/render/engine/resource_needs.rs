@@ -278,6 +278,33 @@ pub(super) struct ResourceNeeds {
 }
 
 impl ResourceNeeds {
+    /// Only image and instance roots depend on zoom-specific textures. Reuse
+    /// the discovery pass's conservative bleed, including neighbouring inputs
+    /// to spatial filters. An incomplete or expensive proof is a cache miss.
+    #[cfg(desktop_zoom_preview)]
+    pub(super) fn independent_of_raster_resources(
+        &self,
+        grid: &TileGrid,
+        tile: crate::tiles::grid::Tile,
+        factor: f32,
+        root_limit: usize,
+    ) -> bool {
+        let (Some(key), Some(query)) = (&self.key, &self.query) else {
+            return false;
+        };
+        if !self.complete
+            || self.failed
+            || key.grid != grid.membership_revision()
+            || key.factor != factor
+            || !key.interest.contains(tile)
+            || self.roots.len() > root_limit
+        {
+            return false;
+        }
+        let range = within_range(query, tile_baked_world_rect(tile, factor));
+        !self.roots.iter().any(|&id| within(grid, range, id))
+    }
+
     /// Record a scene edit that took the pool from revision `from` to its
     /// current one. Consecutive edits accumulate. Nothing is recorded when no
     /// catch-up could use it (no query at `from`, a query with a bleed

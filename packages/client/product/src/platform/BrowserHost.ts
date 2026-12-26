@@ -154,6 +154,10 @@ export interface BrowserHost {
   readonly externalBrowsers?: ExternalBrowserHost;
   /** Opens a full HTTP(S) address with the system browser; errors reject. */
   openExternal(url: string): Promise<void>;
+  /** Local privacy check before sending an address to the capture service. */
+  checkServerCaptureOrigin?(
+    origin: string,
+  ): Promise<'public' | 'private' | 'unknown'>;
   /** Opens a live page inside the app. Present when the host can embed one. */
   createSession?(options: BrowserSessionOptions): BrowserSession;
   /**

@@ -14,7 +14,15 @@ it('keeps the workspace Browser executor registered while the editor is mounted'
   const client = getClientHost();
   const previousLocalAi = client.localAi;
   const previousBrowser = client.browser;
-  client.browser = { openExternal: async () => {} };
+  // The executor needs a host that can photograph a page.
+  const capture = async () => {
+    throw new Error('Unexpected capture');
+  };
+  client.browser = {
+    openExternal: async () => {},
+    capturePage: capture,
+    captureScreenshot: capture,
+  };
   const localAi = createNativeLocalAiHost(
     async (command) => {
       if (command === 'local_ai_bind_principal') return null;

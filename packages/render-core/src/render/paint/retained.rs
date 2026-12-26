@@ -1027,6 +1027,7 @@ mod tests {
             modifiers,
             tile_world: skia_safe::Rect::from_xywh(0.0, 0.0, 192.0, 192.0),
             factor: 1.0,
+            isolate_wide_blurs: false,
             blur_sigma_cap: f32::INFINITY,
             show_shadows: true,
             screen_scale: 1.0,

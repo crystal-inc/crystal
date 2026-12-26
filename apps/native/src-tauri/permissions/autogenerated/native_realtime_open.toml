@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-native-realtime-open"
+description = "Enables the native_realtime_open command without any pre-configured scope."
+commands.allow = ["native_realtime_open"]
+
+[[permission]]
+identifier = "deny-native-realtime-open"
+description = "Denies the native_realtime_open command without any pre-configured scope."
+commands.deny = ["native_realtime_open"]

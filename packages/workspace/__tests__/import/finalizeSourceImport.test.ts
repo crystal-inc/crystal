@@ -46,6 +46,45 @@ function validIR(
 }
 
 describe('finalizeSourceImport', () => {
+  it('rolls back earlier image batches on cancellation and allows a retry', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'cancel-images' });
+    const ir = validIR();
+    const assets = new Map(ir.assets);
+    for (let i = 0; i < 64; i++)
+      assets.set(i.toString(16).padStart(16, '0'), BYTES);
+    const plan = { ...ir, assets };
+    let staged = 0;
+    try {
+      await expect(
+        finalizeSourceImport(doc, plan, {
+          label: 'Import',
+          slices: {
+            budgetMs: 8,
+            yield: async () => {
+              staged = [...assets.keys()].filter((key) =>
+                doc.hasImage(key),
+              ).length;
+              if (staged) throw new DOMException('Cancelled', 'AbortError');
+            },
+          },
+        }),
+      ).rejects.toMatchObject({
+        rolledBack: true,
+        cause: { name: 'AbortError' },
+      });
+      expect(staged).toBeGreaterThan(0);
+      expect(staged).toBeLessThan(assets.size);
+      expect([...assets.keys()].some((key) => doc.hasImage(key))).toBe(false);
+      expect(doc.getPages()[0]!.sceneGraph.getNode('img-1')).toBeUndefined();
+      await finalizeSourceImport(doc, plan, { label: 'Retry' });
+      expect([...assets.keys()].every((key) => doc.hasImage(key))).toBe(true);
+      doc.undo.undo();
+      expect(doc.getPages()[0]!.sceneGraph.getNode('img-1')).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('stages one shared image asset and undoes both referencing nodes together', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'finalize-shared-asset',

@@ -1,29 +1,38 @@
+#[cfg(not(target_os = "macos"))]
+mod bundled;
+mod provider;
+#[cfg(not(target_os = "macos"))]
+pub(crate) use bundled::{node_runtime, provider_tools};
 pub mod acp_agents;
+#[cfg(target_os = "macos")]
 pub mod downloads;
 mod editor_diagnostics;
 mod file_opening;
 pub mod file_previews;
+#[cfg(target_os = "macos")]
 pub mod node_runtime;
 mod process;
 mod protocol;
+#[cfg(target_os = "macos")]
 pub mod provider_tools;
+#[cfg(target_os = "macos")]
 pub mod setup;
+mod target;
+#[cfg(target_os = "macos")]
 mod video_poster;
 
 pub use process::LocalAiProcessState;
-pub(crate) use process::{stop_child, verify_manifest};
 
 use serde_json::{json, Value};
 use tauri::{ipc::Channel, State};
 
-/// Whether this build carries the Local AI helper. A checkout without the private server
-/// source builds the app without it, and then nothing that runs on it is offered: no
-/// on-device AI, no MCP, and no Node runtime or provider CLIs are downloaded.
+/// Only builds carrying the private executor offer on-device AI. Windows and Linux
+/// can still run the public MCP relay independently.
 pub struct LocalAiBundle(pub bool);
 
 impl LocalAiBundle {
     pub fn of(root: &std::path::Path) -> Self {
-        Self(root.join("manifest.json").is_file())
+        Self(crate::node_helper::Bundle::Agent.compatible(root))
     }
 }
 
@@ -55,13 +64,24 @@ pub async fn local_ai_bind_principal(
             return Err("LOCAL_AI_INVALID_PRINCIPAL".into());
         }
     }
-    files.bind(principal_id.as_deref());
-    expect_kind(
+    let (_binding, changing) = state.begin_binding(principal_id.as_deref()).await;
+    if changing {
+        files.bind(None);
+    }
+    if let Err(error) = expect_kind(
         &state,
         json!({"kind":"bind-principal","principalId":principal_id}),
         "ok",
     )
-    .await?;
+    .await
+    {
+        files.bind(None);
+        state.note_principal(None);
+        // An unacknowledged bind leaves the helper's account ambiguous.
+        state.shutdown_async().await?;
+        return Err(error);
+    }
+    files.bind(principal_id.as_deref());
     state.note_principal(principal_id);
     Ok(())
 }
@@ -125,11 +145,13 @@ pub async fn local_ai_agent_catalog(
 }
 
 async fn agent_catalog(state: &LocalAiProcessState) -> Result<Value, String> {
-    Ok(
-        expect_kind(state, json!({"kind":"agent-catalog"}), "agent-catalog-result").await?
-            ["catalog"]
-            .clone(),
+    Ok(expect_kind(
+        state,
+        json!({"kind":"agent-catalog"}),
+        "agent-catalog-result",
     )
+    .await?["catalog"]
+        .clone())
 }
 
 fn validate_user_mcp_server_id(server_id: &str) -> Result<(), String> {
@@ -206,8 +228,7 @@ pub async fn local_ai_user_mcp_preferences(
     if let Some(change) = change {
         payload["change"] = change;
     }
-    Ok(expect_kind(&state, payload, "user-mcp-preferences-result").await?["preferences"]
-        .clone())
+    Ok(expect_kind(&state, payload, "user-mcp-preferences-result").await?["preferences"].clone())
 }
 
 #[tauri::command]
@@ -612,6 +633,7 @@ pub async fn local_ai_file(
     .await?;
     let file = &result["file"];
     if file.is_null() {
+        files.revoke(epoch, std::path::Path::new(path));
         return Ok(Value::Null);
     }
     let validated = file["path"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
@@ -629,6 +651,9 @@ pub async fn local_ai_file(
     if action == "open" {
         if !can_open_externally {
             return Err("LOCAL_AI_FILE_NO_APPLICATION".into());
+        }
+        if files.epoch() != Some(epoch) {
+            return Err("LOCAL_AI_FILE_SCOPE".into());
         }
         app.opener()
             .open_path(validated, None::<&str>)

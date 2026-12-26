@@ -524,6 +524,30 @@ fn enter_node<'a>(
         return Ok(None);
     }
 
+    // A picture with its own 3σ input can render a single wide Gaussian
+    // without borrowing the tile margin. This also handles a rejected native
+    // batch and a blur inside an unsplit container. Backdrop replay and
+    // effective instance roots have their own source/visibility semantics.
+    if pass.isolate_wide_blurs
+        && !s.effects.is_empty()
+        && node_scope.fused_blur.is_none()
+        && matches!(node.scope, RootPaintScope::Complete)
+        && pass.overrides.is_none()
+        && pass.backdrop_capture.is_none()
+        && pass.guide_backdrop.is_none()
+        && super::filtered::paint_wide_blur(
+            canvas,
+            pass,
+            id,
+            &node.parent_matrix,
+            node.opacity,
+            depth,
+            active,
+        )?
+    {
+        return Ok(None);
+    }
+
     // Fade the complete output, including a procedural effect's replacement
     // draw. A bake of this node is the input to that draw, before its opacity.
     let restore_count = canvas.save_count();

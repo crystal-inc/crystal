@@ -3,6 +3,7 @@
 mod auxiliary;
 mod checkpoint;
 mod error;
+mod filesystem;
 mod recovery;
 mod schema;
 mod schema_migrations;
@@ -11,15 +12,17 @@ mod types;
 mod writer;
 pub use error::LocalLibraryError;
 pub use store::LibraryStore;
-pub use types::{CompareExchangeResult, RecoveryCopy, StoredValue, WorkspaceReservation};
+pub use types::{
+    CompareExchangeResult, JournalSize, RecoveryCopy, StoredValue, WorkspaceReservation,
+};
 pub use types::{LibraryDiagnostics, LibraryIdentity, LoadedStream, WorkspaceWriteReceipt};
 pub use writer::LibraryWriter;
 
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 pub mod commands;
-#[cfg(all(target_os = "macos", feature = "dev-account"))]
+#[cfg(all(desktop, feature = "dev-account"))]
 mod dev_account;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod registry;
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 mod wire;

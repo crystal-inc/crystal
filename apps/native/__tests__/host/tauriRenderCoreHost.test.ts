@@ -221,6 +221,25 @@ describe('createTauriRenderCoreHost: void fire-and-forget + dead latch', () => {
     expect(Array.from(secondFrame[0]!.body)).toEqual([9, 8]);
   });
 
+  it('reports a submitted frame held only once the native side answers it', async () => {
+    let answer!: (status: number) => void;
+    const invoke = vi.fn((command: string) =>
+      command === 'frame_commit'
+        ? new Promise<number>((resolve) => (answer = resolve))
+        : Promise.resolve(null),
+    );
+    const host = make(invoke as TauriInvoke);
+    host.setModifier(1, 100, 0);
+    host.render(0, 0);
+    let held = false;
+    const holding = host.awaitSubmittedFrame!().then(() => (held = true));
+    await flush();
+    expect(held).toBe(false);
+    answer(0);
+    await holding;
+    host.teardown();
+  });
+
   it('latches a state-only commit failure once and settles later unshipped deltas', async () => {
     const onHostDead = vi.fn();
     const invoke = vi

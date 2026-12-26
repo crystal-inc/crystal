@@ -30,8 +30,8 @@ pub(super) static PROVIDERS: &[Policy] = &[
     Policy {
         provider: Provider::Codex,
         minimum_version: CODEX_MINIMUM_VERSION,
-        id: "codex",
-        binary_environment: "CODEX_BINARY",
+        id: Provider::Codex.id(),
+        binary_environment: Provider::Codex.binary_environment(),
         team: codex::policy::TEAM,
         version_output: codex::policy::version_output,
         official_url: codex::policy::official_url,
@@ -41,8 +41,8 @@ pub(super) static PROVIDERS: &[Policy] = &[
     Policy {
         provider: Provider::Claude,
         minimum_version: CLAUDE_MINIMUM_VERSION,
-        id: "claude",
-        binary_environment: "CLAUDE_BINARY",
+        id: Provider::Claude.id(),
+        binary_environment: Provider::Claude.binary_environment(),
         team: claude::policy::TEAM,
         version_output: claude::policy::version_output,
         official_url: claude::policy::official_url,

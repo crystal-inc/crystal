@@ -1,0 +1,41 @@
+{
+  "id": "opencode",
+  "name": "OpenCode",
+  "version": "2.6.6",
+  "distribution": {
+    "binary": {
+      "windows-x86_64": {
+        "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-windows-x64.zip",
+        "cmd": "./opencode.exe",
+        "args": ["acp"],
+        "sha256": "27c459b7507a9d1c9177130113ddfc030dd2002a6377492a619eb0d8719bed02",
+        "bytes": 131844363,
+        "executableSha256": "0288c42bedd7c7694e382157f9cbb1b1ea98881b90247ba6c993eed02539cb9b"
+      },
+      "windows-aarch64": {
+        "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-windows-arm64.zip",
+        "cmd": "./opencode.exe",
+        "args": ["acp"],
+        "sha256": "e8bab42cbbb97230f08eb6cb62929037c15d41286f12b82a0b2efae314f61bbf",
+        "bytes": 124509692,
+        "executableSha256": "d35f83fd5341b728e37bf1d95187f2a339886a436f4240d41ee18314e6a6b7a2"
+      },
+      "linux-x86_64": {
+        "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-linux-x64.tar.gz",
+        "cmd": "./opencode",
+        "args": ["acp"],
+        "sha256": "66c939505a2f03124afbe472501be419ab12c41458563ae09932c8bc6aa5072e",
+        "bytes": 130344867,
+        "executableSha256": "5328c4344c275168580a3c44657079ecfa4edd5d63602cf98acd3aec76463134"
+      },
+      "linux-aarch64": {
+        "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-linux-arm64.tar.gz",
+        "cmd": "./opencode",
+        "args": ["acp"],
+        "sha256": "503b9673ef2d38ff0ac9253388b9eb51a239d7d11af2fc8388d9872e0a67bba2",
+        "bytes": 128178443,
+        "executableSha256": "d5eb9afd279ce040003a899e31dbd872a8cd8c48af4310d259f771623f461712"
+      }
+    }
+  }
+}

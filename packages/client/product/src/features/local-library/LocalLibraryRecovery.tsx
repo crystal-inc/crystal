@@ -13,7 +13,6 @@ import { StatusScreenFrame } from '@/shared/app-shell/layouts/StatusScreenFrame'
 
 const TITLE = "This local library couldn't be opened";
 
-/** The product's status screen; nowhere to go back to, since the library is what failed to open. */
 function RecoveryScreen({ children }: { children: ReactNode }) {
   return (
     <StatusScreenFrame>
@@ -25,34 +24,79 @@ function RecoveryScreen({ children }: { children: ReactNode }) {
 }
 export function LocalLibraryRecovery({
   origin,
+  scope = 'library',
   retry,
 }: {
   origin: Extract<WorkspaceOrigin, { kind: 'local' }>;
+  scope?: 'library' | 'file';
   retry: () => void;
 }) {
-  const recovery = getClientHost().localLibrary?.recovery;
+  const recovery =
+    scope === 'library' ? getClientHost().localLibrary?.recovery : undefined;
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [attempts] = useState(() => new Map<string, string>());
   const transitions = useOptionalAuthTransitions();
   const navigation = useOptionalNavigation();
-  if (!recovery)
+  if (!recovery || !showRecovery) {
+    const canGoBack =
+      navigation &&
+      (navigation.route.screen !== 'dashboard' ||
+        navigation.route.libraryId !== undefined);
+    const openOptions = () => setShowRecovery(true);
     return (
       <RecoveryScreen>
         <StatusMessage
-          title={TITLE}
-          description='Your original files have been kept as they were.'
+          title={scope === 'file' ? "This file couldn't be opened" : TITLE}
+          description={
+            scope === 'file'
+              ? 'Try opening the file again.'
+              : 'Your original files have been kept as they were.'
+          }
+          detail={
+            canGoBack && recovery ? (
+              <button
+                type='button'
+                className='cursor-pointer underline underline-offset-2 hover:text-foreground'
+                onClick={openOptions}
+              >
+                Recovery options
+              </button>
+            ) : undefined
+          }
           actions={
-            <Button variant='primary' onClick={retry}>
-              Try again
-            </Button>
+            <>
+              {canGoBack ? (
+                <Button
+                  onClick={() =>
+                    navigation.navigate(
+                      scope === 'file'
+                        ? { screen: 'dashboard', libraryId: origin.libraryId }
+                        : { screen: 'dashboard' },
+                    )
+                  }
+                >
+                  Go back
+                </Button>
+              ) : recovery ? (
+                <Button onClick={openOptions}>Recovery options</Button>
+              ) : null}
+              <Button variant='primary' onClick={retry}>
+                Try again
+              </Button>
+            </>
           }
         />
       </RecoveryScreen>
     );
+  }
   return (
     <LocalLibraryRecoveryView
       origin={origin}
       recovery={recovery}
-      retry={retry}
-      restore={async (copyId, attemptId) => {
+      onBack={() => setShowRecovery(false)}
+      restore={async (copyId) => {
+        const attemptId = attempts.get(copyId) ?? crypto.randomUUID();
+        attempts.set(copyId, attemptId);
         if (transitions) flushSync(() => transitions.beginLocalChange());
         try {
           await transitions?.drain();
@@ -78,38 +122,37 @@ export function LocalLibraryRecovery({
 export function LocalLibraryRecoveryView({
   origin,
   recovery,
-  retry,
+  onBack,
   restore,
 }: {
   origin: Extract<WorkspaceOrigin, { kind: 'local' }>;
   recovery: NonNullable<LocalLibraryHost['recovery']>;
-  retry: () => void;
-  restore: (copyId: string, attemptId: string) => Promise<void>;
+  onBack: () => void;
+  restore: (copyId: string) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<string>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
-  const [attempts] = useState(() => new Map<string, string>());
   const copies = useLocalRecoveryCopies(origin, recovery);
   const available = copies.data ?? [];
   const openSelected = () => {
     if (!selected || busy) return;
-    const attempt = attempts.get(selected) ?? crypto.randomUUID();
-    attempts.set(selected, attempt);
     setBusy(true);
     setError(false);
-    void restore(selected, attempt)
+    void restore(selected)
       .catch(() => setError(true))
       .finally(() => setBusy(false));
   };
   return (
     <RecoveryScreen>
       <StatusMessage
-        title={TITLE}
+        title='Recovery options'
         description={
           available.length > 0
-            ? 'Your original files have been kept as they were. Try again, or open a verified recovery copy as a separate library.'
-            : 'Your original files have been kept as they were. Try again, and if this keeps happening, restart Crystal.'
+            ? 'Your original files have been kept as they were. Open a verified recovery copy as a separate library.'
+            : copies.isPending || copies.isError
+              ? 'Your original files have been kept as they were.'
+              : 'Your original files have been kept as they were. No verified recovery copies are available.'
         }
         detail={
           copies.isError
@@ -120,11 +163,15 @@ export function LocalLibraryRecoveryView({
         }
         actions={
           <>
-            <Button variant='primary' disabled={busy} onClick={retry}>
-              Try again
+            <Button disabled={busy} onClick={onBack}>
+              Go back
             </Button>
             {available.length > 0 ? (
-              <Button disabled={busy || !selected} onClick={openSelected}>
+              <Button
+                variant='primary'
+                disabled={busy || !selected}
+                onClick={openSelected}
+              >
                 Open selected recovery copy
               </Button>
             ) : null}

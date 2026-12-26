@@ -14,7 +14,10 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom, Write},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 use tauri_plugin_crystal_credentials::{LocalLibraryIdentity, LocalLibraryIdentityStore};
 use uuid::Uuid;
@@ -70,8 +73,8 @@ struct RunHandle {
     cleaned: bool,
 }
 pub struct LibraryCommandState {
-    registry: Registry,
-    identity: Mutex<Option<Arc<dyn LocalLibraryIdentityStore>>>,
+    registry: Arc<Registry>,
+    main_page: AtomicU64,
     backend: url::Url,
     transfers: Mutex<HashMap<String, Transfer>>,
     loads: Mutex<HashMap<String, Load>>,
@@ -160,8 +163,8 @@ impl LibraryCommandState {
             return Err(LocalLibraryError::InvalidIdentity);
         }
         Ok(Self {
-            registry: Registry::new(profile),
-            identity: Mutex::new(None),
+            registry: Arc::new(Registry::new(profile)),
+            main_page: AtomicU64::new(0),
             backend,
             transfers: Mutex::new(HashMap::new()),
             loads: Mutex::new(HashMap::new()),
@@ -171,56 +174,23 @@ impl LibraryCommandState {
         })
     }
     pub fn with_identity_store(self, store: Arc<dyn LocalLibraryIdentityStore>) -> Self {
-        *self.identity.lock().expect("new identity store") = Some(store);
+        self.registry.identity().expect("new identity store").store = Some(store);
         self
     }
     pub fn read_identity(
         &self,
         epoch: &str,
     ) -> Result<Option<LocalLibraryIdentity>, LocalLibraryError> {
-        super::types::validate_id(epoch)?;
-        let current = self.registry.current_binding()?;
-        let ticket = if current.is_none() {
-            Some(self.registry.begin(epoch)?)
-        } else {
-            None
-        };
-        let storage = self.identity.lock().map_err(|_| LocalLibraryError::Io)?;
-        let Some(store) = storage.as_ref() else {
-            return Ok(None);
-        };
-        let identity = store
-            .load()
-            .map_err(|_| LocalLibraryError::IdentityUnavailable)?;
-        if let Some(identity) = &identity {
-            identity
-                .validate()
-                .map_err(|_| LocalLibraryError::InvalidIdentity)?;
-            if let Some(ticket) = ticket {
-                self.registry.resume(ticket, identity)?;
-            } else {
-                let now = self.registry.require_account(&identity.account_id)?;
-                if current
-                    .as_ref()
-                    .is_none_or(|previous| previous.authority != now.authority)
-                    || now
-                        .local_library
-                        .as_ref()
-                        .is_some_and(|library| library != &identity.library_id)
-                {
-                    return Err(LocalLibraryError::VerificationRetired);
-                }
-            }
-        }
-        Ok(identity)
+        self.registry.read_identity(epoch)
     }
     pub fn remember_identity(
         &self,
         view: &str,
         handle: &str,
     ) -> Result<LocalLibraryIdentity, LocalLibraryError> {
-        let storage = self.identity.lock().map_err(|_| LocalLibraryError::Io)?;
+        let storage = self.registry.identity()?;
         let store = storage
+            .store
             .as_ref()
             .ok_or(LocalLibraryError::IdentityUnavailable)?;
         let lease = self.registry.lease(view, handle)?;
@@ -250,13 +220,7 @@ impl LibraryCommandState {
         Ok(identity)
     }
     pub fn forget_identity(&self) -> Result<(), LocalLibraryError> {
-        let storage = self.identity.lock().map_err(|_| LocalLibraryError::Io)?;
-        if let Some(store) = storage.as_ref() {
-            store
-                .clear()
-                .map_err(|_| LocalLibraryError::IdentityUnavailable)?;
-        }
-        self.registry.revoke()
+        self.registry.forget_identity()
     }
     pub async fn verify_account(
         &self,
@@ -264,7 +228,11 @@ impl LibraryCommandState {
         authorization: BTreeMap<String, String>,
         epoch: String,
     ) -> Result<(), LocalLibraryError> {
-        let ticket = self.registry.begin(&epoch)?;
+        let registry = self.registry.clone();
+        let ticket =
+            tauri::async_runtime::spawn_blocking(move || registry.identity()?.begin(&epoch))
+                .await
+                .map_err(|_| LocalLibraryError::Io)??;
         if authorization.len() != 1 {
             return Err(LocalLibraryError::UnverifiedAccount);
         }
@@ -272,55 +240,52 @@ impl LibraryCommandState {
             .iter()
             .next()
             .ok_or(LocalLibraryError::UnverifiedAccount)?;
-        if !name.eq_ignore_ascii_case("authorization")
-            || !value.starts_with("Bearer ")
-            || value.len() < 16
-            || value.len() > 8192
-            || value[7..].chars().any(char::is_whitespace)
+        if !name.eq_ignore_ascii_case("authorization") || !crate::desktop_auth::valid_bearer(value)
         {
             return Err(LocalLibraryError::UnverifiedAccount);
         }
         #[cfg(feature = "dev-account")]
         if super::dev_account::vouches_for(&account, value) {
-            return self.registry.finish(ticket, &account);
-        }
-        let mut bearer = reqwest::header::HeaderValue::from_str(value)
-            .map_err(|_| LocalLibraryError::UnverifiedAccount)?;
-        bearer.set_sensitive(true);
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .map_err(|_| LocalLibraryError::UnverifiedAccount)?;
-        let mut endpoint = self.backend.clone();
-        endpoint.set_path(&format!(
-            "{}/auth/session",
-            self.backend.path().trim_end_matches('/')
-        ));
-        let response = client
-            .get(endpoint)
-            .header(reqwest::header::AUTHORIZATION, bearer)
-            .header(reqwest::header::ORIGIN, "tauri://localhost")
-            .send()
+            let registry = self.registry.clone();
+            return tauri::async_runtime::spawn_blocking(move || {
+                registry.finish(ticket, &account, |_| Ok(()))
+            })
             .await
-            .map_err(|_| LocalLibraryError::VerificationUnavailable)?;
+            .map_err(|_| LocalLibraryError::Io)?;
+        }
+        self.verify_session(ticket, account, value).await
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    pub(crate) fn auth_backend(&self) -> &url::Url {
+        &self.backend
+    }
+
+    async fn verify_session(
+        &self,
+        ticket: u64,
+        account: String,
+        value: &str,
+    ) -> Result<(), LocalLibraryError> {
+        let response = crate::desktop_auth::request(
+            &self.backend,
+            reqwest::Method::GET,
+            "/auth/session",
+            Some(value),
+        )
+        .map_err(|_| LocalLibraryError::UnverifiedAccount)?
+        .send()
+        .await
+        .map_err(|_| LocalLibraryError::VerificationUnavailable)?;
         if response.status().is_server_error() || response.status().as_u16() == 429 {
             return Err(LocalLibraryError::VerificationUnavailable);
         }
         if !response.status().is_success() {
             return Err(LocalLibraryError::UnverifiedAccount);
         }
-        use futures_util::StreamExt;
-        let mut stream = response.bytes_stream();
-        let mut bytes = Vec::new();
-        while let Some(part) = stream.next().await {
-            let part = part.map_err(|_| LocalLibraryError::UnverifiedAccount)?;
-            if bytes.len() + part.len() > 64 * 1024 {
-                return Err(LocalLibraryError::UnverifiedAccount);
-            }
-            bytes.extend_from_slice(&part);
-        }
+        let bytes = crate::desktop_auth::read_body(response)
+            .await
+            .map_err(|_| LocalLibraryError::UnverifiedAccount)?;
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Principal {
@@ -341,20 +306,10 @@ impl LibraryCommandState {
         {
             return Err(LocalLibraryError::UnverifiedAccount);
         }
-        let storage = self.identity.lock().map_err(|_| LocalLibraryError::Io)?;
-        // A new online proof cannot retain another account's offline binding.
-        if let Some(store) = storage.as_ref() {
-            if store
-                .load()
-                .map_err(|_| LocalLibraryError::IdentityUnavailable)?
-                .is_some_and(|old| old.account_id != account)
-            {
-                store
-                    .clear()
-                    .map_err(|_| LocalLibraryError::IdentityUnavailable)?;
-            }
-        }
-        self.registry.finish(ticket, &account)
+        let registry = self.registry.clone();
+        tauri::async_runtime::spawn_blocking(move || registry.finish_session(ticket, &account))
+            .await
+            .map_err(|_| LocalLibraryError::Io)?
     }
     pub fn recovery_copies(
         &self,
@@ -371,7 +326,7 @@ impl LibraryCommandState {
         copy: &str,
         attempt: &str,
     ) -> Result<OpenedLibrary, LocalLibraryError> {
-        let storage = self.identity.lock().map_err(|_| LocalLibraryError::Io)?;
+        let mut storage = self.registry.identity()?;
         let binding = self.registry.require_account(account)?;
         if let Some(prior) = self
             .registry
@@ -381,7 +336,7 @@ impl LibraryCommandState {
                 return self.open(view, account, Some(&prior));
             }
         }
-        let previous = if let Some(store) = storage.as_ref() {
+        let previous = if let Some(store) = &storage.store {
             store
                 .load()
                 .map_err(|_| LocalLibraryError::IdentityUnavailable)?
@@ -398,7 +353,7 @@ impl LibraryCommandState {
         let target = self
             .registry
             .restore_copy(account, library, copy, attempt)?;
-        if let Some(store) = storage.as_ref() {
+        if let Some(store) = &storage.store {
             let verified_at = if binding.local_library.is_some() {
                 previous
                     .ok_or(LocalLibraryError::UnverifiedAccount)?
@@ -420,8 +375,13 @@ impl LibraryCommandState {
                 })
                 .map_err(|_| LocalLibraryError::IdentityUnavailable)?;
         }
-        self.registry
-            .rebind_recovery(account, library, &target, binding.authority)?;
+        self.registry.rebind_recovery(
+            &mut storage,
+            account,
+            library,
+            &target,
+            binding.authority,
+        )?;
         self.open(view, account, Some(&target))
     }
     pub fn open(
@@ -504,26 +464,76 @@ impl LibraryCommandState {
         }
         Ok(())
     }
-    pub fn close(&self, view: &str, handle: &str) -> Result<(), LocalLibraryError> {
-        // Closing a retired handle can release only that view's already-owned lease.
-        self.registry.close(view, handle)?;
-        let transfers = {
-            let mut all = self.transfers.lock().map_err(|_| LocalLibraryError::Io)?;
-            let ids: Vec<_> = all
-                .iter()
-                .filter(|(_, value)| value.handle == handle)
-                .map(|(id, _)| id.clone())
-                .collect();
-            ids.into_iter()
-                .filter_map(|id| all.remove(&id))
-                .collect::<Vec<_>>()
+    // A replacement page has the same Tauri label. Detach exactly the old
+    // leases before reloading, then flush writers off the UI thread.
+    pub fn retire_main_page(self: &Arc<Self>) -> impl FnOnce() + Send + 'static {
+        let retired: Vec<_> = {
+            let mut leases = self
+                .registry
+                .leases
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            self.main_page.fetch_add(1, Ordering::AcqRel);
+            leases
+                .extract_if(|_, lease| lease.view == "main")
+                .map(|(_, lease)| lease)
+                .collect()
         };
+        let state = self.clone();
+        move || {
+            for lease in retired {
+                let _ = state.release_lease(lease);
+            }
+        }
+    }
+
+    fn finish_open(
+        &self,
+        view: &str,
+        page: u64,
+        opened: OpenedLibrary,
+    ) -> Result<OpenedLibrary, LocalLibraryError> {
+        if view == "main" && self.main_page.load(Ordering::Acquire) != page {
+            self.close(view, &opened.handle_id)?;
+            return Err(LocalLibraryError::HandleRetired);
+        }
+        Ok(opened)
+    }
+
+    pub fn close(&self, view: &str, handle: &str) -> Result<(), LocalLibraryError> {
+        if let Some(lease) = self.registry.take_lease(view, handle)? {
+            self.release_lease(lease)?;
+        }
+        Ok(())
+    }
+    fn release_lease(&self, lease: Lease) -> Result<(), LocalLibraryError> {
+        let transfers: Vec<_> = self
+            .transfers
+            .lock()
+            .map_err(|_| LocalLibraryError::Io)?
+            .extract_if(|_, value| value.handle == lease.handle)
+            .collect();
         drop(transfers);
         self.loads
             .lock()
             .map_err(|_| LocalLibraryError::Io)?
-            .retain(|_, value| value.handle != handle);
-        Ok(())
+            .retain(|_, value| value.handle != lease.handle);
+        lease.writer.flush(&lease.identity)
+    }
+    // Check under the destination lock. A load or transfer that started
+    // before close must not publish a new resource after cleanup.
+    fn require_handle(&self, handle: &str) -> Result<(), LocalLibraryError> {
+        if self
+            .registry
+            .leases
+            .lock()
+            .map_err(|_| LocalLibraryError::Io)?
+            .contains_key(handle)
+        {
+            Ok(())
+        } else {
+            Err(LocalLibraryError::HandleRetired)
+        }
     }
     pub fn path_for_reveal(&self, view: &str, handle: &str) -> Result<PathBuf, LocalLibraryError> {
         Ok(self.registry.lease(view, handle)?.path)
@@ -538,12 +548,14 @@ impl LibraryCommandState {
         if expected == 0 {
             return Err(LocalLibraryError::FrameInvalid);
         }
-        let directory = lease
+        let transfers = lease
             .path
             .parent()
             .ok_or(LocalLibraryError::InvalidIdentity)?
-            .join("pending-transfers")
-            .join(&self.run_id);
+            .join("pending-transfers");
+        super::filesystem::reject_link(&transfers)?;
+        let directory = transfers.join(&self.run_id);
+        super::filesystem::reject_link(&directory)?;
         fs::create_dir_all(&directory)?;
         #[cfg(unix)]
         {
@@ -569,6 +581,7 @@ impl LibraryCommandState {
             path,
         };
         let mut transfers = self.transfers.lock().map_err(|_| LocalLibraryError::Io)?;
+        self.require_handle(&lease.handle)?;
         if transfers.len() >= 4 {
             return Err(LocalLibraryError::ResourceLimit);
         }
@@ -582,6 +595,7 @@ impl LibraryCommandState {
             .ok_or(LocalLibraryError::ResourceLimit)?;
         let id = Uuid::new_v4().to_string();
         let mut loads = self.loads.lock().map_err(|_| LocalLibraryError::Io)?;
+        self.require_handle(handle)?;
         let existing: usize = loads.values().map(|value| value.bytes).sum();
         if loads.len() >= 4
             || bytes > MAX_LOAD_BYTES
@@ -907,11 +921,25 @@ impl LibraryCommandState {
                 &[],
             ),
             "document_admission" => {
-                lease.writer.assert_document_published(
-                    &lease.identity,
-                    wire::text(&header, "streamId", 128)?,
-                )?;
-                encode_frame(&json!({"kind":"ok"}), &[])
+                let bytes = lease
+                    .writer
+                    .admit_document(&lease.identity, wire::text(&header, "streamId", 128)?)?;
+                encode_frame(&json!({"kind":"ok","documentBytes":bytes.to_string()}), &[])
+            }
+            "journal_size" => {
+                let size = lease
+                    .writer
+                    .journal_size(&lease.identity, wire::text(&header, "streamId", 128)?)?;
+                encode_frame(
+                    &json!({
+                        "kind":"ok",
+                        "checkpointBytes":size.checkpoint_bytes.to_string(),
+                        "updateCount":size.update_count.to_string(),
+                        "updateBytes":size.update_bytes.to_string(),
+                        "largestUpdateBytes":size.largest_update_bytes.to_string(),
+                    }),
+                    &[],
+                )
             }
             "flush" => {
                 lease.writer.flush(&lease.identity)?;
@@ -984,12 +1012,12 @@ impl LibraryCommandState {
     }
     #[cfg(debug_assertions)]
     pub fn test_verify(&self, account: &str, epoch: &str) -> Result<(), LocalLibraryError> {
-        let ticket = self.registry.begin(epoch)?;
-        self.registry.finish(ticket, account)
+        let ticket = self.registry.identity()?.begin(epoch)?;
+        self.registry.finish(ticket, account, |_| Ok(()))
     }
     #[cfg(debug_assertions)]
     pub fn test_begin_verification(&self, epoch: &str) -> Result<u64, LocalLibraryError> {
-        self.registry.begin(epoch)
+        self.registry.identity()?.begin(epoch)
     }
     #[cfg(debug_assertions)]
     pub fn test_finish_verification(
@@ -997,7 +1025,7 @@ impl LibraryCommandState {
         ticket: u64,
         account: &str,
     ) -> Result<(), LocalLibraryError> {
-        self.registry.finish(ticket, account)
+        self.registry.finish(ticket, account, |_| Ok(()))
     }
     #[cfg(debug_assertions)]
     pub fn test_reserve(&self, handle: &str, stream: &str) -> Result<(), LocalLibraryError> {
@@ -1005,6 +1033,22 @@ impl LibraryCommandState {
         lease.writer.reserve_document(&lease.identity, stream)
     }
 }
+fn reveal_item(path: PathBuf) -> Result<(), LocalLibraryError> {
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(path)
+            .status()?;
+        if !status.success() {
+            return Err(LocalLibraryError::Io);
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|_| LocalLibraryError::Io)
+}
+
 #[tauri::command]
 pub async fn local_library_recovery_copies(
     state: tauri::State<'_, Arc<LibraryCommandState>>,
@@ -1027,8 +1071,11 @@ pub async fn local_library_restore_copy(
 ) -> Result<OpenedLibrary, LocalLibraryError> {
     let state = state.inner().clone();
     let view = webview.label().to_owned();
+    let page = state.main_page.load(Ordering::Acquire);
     tauri::async_runtime::spawn_blocking(move || {
-        state.restore_recovery(&view, &account_id, &library_id, &copy_id, &attempt_id)
+        let opened =
+            state.restore_recovery(&view, &account_id, &library_id, &copy_id, &attempt_id)?;
+        state.finish_open(&view, page, opened)
     })
     .await
     .map_err(|_| LocalLibraryError::Io)?
@@ -1042,14 +1089,7 @@ pub async fn local_library_recovery_reveal(
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let path = state.registry.recovery_path(&account_id, &library_id)?;
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg("-R")
-            .arg(path)
-            .status()?;
-        if !status.success() {
-            return Err(LocalLibraryError::Io);
-        }
-        Ok(())
+        reveal_item(path)
     })
     .await
     .map_err(|_| LocalLibraryError::Io)?
@@ -1103,8 +1143,10 @@ pub async fn local_library_open(
 ) -> Result<OpenedLibrary, LocalLibraryError> {
     let state = state.inner().clone();
     let view = webview.label().to_owned();
+    let page = state.main_page.load(Ordering::Acquire);
     tauri::async_runtime::spawn_blocking(move || {
-        state.open(&view, &account_id, library_id.as_deref())
+        let opened = state.open(&view, &account_id, library_id.as_deref())?;
+        state.finish_open(&view, page, opened)
     })
     .await
     .map_err(|_| LocalLibraryError::WriterClosed)?
@@ -1149,14 +1191,7 @@ pub async fn local_library_reveal(
     let view = webview.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         let path = state.path_for_reveal(&view, &handle_id)?;
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg("-R")
-            .arg(path)
-            .status()?;
-        if !status.success() {
-            return Err(LocalLibraryError::Io);
-        }
-        Ok(())
+        reveal_item(path)
     })
     .await
     .map_err(|_| LocalLibraryError::WriterClosed)?

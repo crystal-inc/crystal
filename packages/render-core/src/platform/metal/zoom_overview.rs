@@ -24,11 +24,7 @@ impl ZoomOverview {
     /// Maps destination pixels back into the original wide viewport. Both
     /// compositors use this transform, including the same resize/DPR guard.
     pub(crate) fn projection(&self, destination: CameraPose) -> Option<[f32; 3]> {
-        if destination == self.pose {
-            Some([1., 0., 0.])
-        } else {
-            destination.projection_from(self.pose)
-        }
+        self.pose.projection(destination)
     }
 }
 

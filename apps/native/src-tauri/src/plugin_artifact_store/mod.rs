@@ -18,8 +18,10 @@ pub(crate) const ARTIFACTS_DIRECTORY: &str = "artifacts";
 // helper macros are both reachable at `plugin_artifact_store::<name>` (a plain
 // `use` of the fn name alone would not carry the macro), keeping `lib.rs` edit-free.
 pub(crate) use commands::*;
+#[cfg(target_vendor = "apple")]
 pub(crate) use manifest::read_installed_manifest;
 pub(crate) use store::{FileSystemPluginArtifactStore, PluginArtifactStoreState};
+#[cfg(target_vendor = "apple")]
 pub(crate) use validation::is_valid_network_origin;
 
 // The remaining facade names are referenced only by the test module (via

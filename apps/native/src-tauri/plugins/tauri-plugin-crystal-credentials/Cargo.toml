@@ -13,12 +13,18 @@ e2e-memory-store = []
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 tauri = { version = "~2.13.0", features = ["dynamic-acl"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
 # Only the protected backend is linked; legacy file-based Keychain is never queried.
 keyring = { package = "keyring-core", version = "1.0.1" }
 apple-native-keyring-store = { version = "1.0.2", features = ["protected"] }
 security-framework = "3"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "5.2", features = ["rt-async-io-crypto-rust"] }
 
 [build-dependencies]
 tauri-plugin = { version = "2", features = ["build"] }

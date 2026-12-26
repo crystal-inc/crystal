@@ -112,6 +112,7 @@ describe('test-only embedded WebDriver', () => {
         security: {
           capabilities: [
             'local-library',
+            'windows-auth',
             'native-product',
             {
               identifier: 'e2e-main',

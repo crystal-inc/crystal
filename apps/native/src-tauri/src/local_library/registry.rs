@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
 };
+use tauri_plugin_crystal_credentials::{LocalLibraryIdentity, LocalLibraryIdentityStore};
 use uuid::Uuid;
 #[derive(Clone)]
 pub struct LibraryProfile {
@@ -62,6 +63,8 @@ impl LibraryProfile {
         {
             return Err(LocalLibraryError::InvalidIdentity);
         }
+        #[cfg(not(target_os = "macos"))]
+        super::filesystem::reject_link(&self.root)?;
         fs::create_dir_all(&self.root)?;
         #[cfg(unix)]
         fs::set_permissions(&self.root, fs::Permissions::from_mode(0o700))?;
@@ -84,9 +87,7 @@ pub(super) struct Lease {
     pub path: PathBuf,
 }
 #[derive(Default)]
-pub(super) struct Authority {
-    pub verification: u64,
-    pub epoch: String,
+struct Authority {
     pub active: Option<Binding>,
     pub generation: u64,
 }
@@ -95,9 +96,45 @@ struct Pool {
     index: Option<Connection>,
     writers: HashMap<String, Weak<LibraryWriter>>,
 }
+/// One lock serializes ticket changes with protected identity I/O. Take it
+/// before authority, never across HTTP. Ordinary lease checks only need authority.
+#[derive(Default)]
+pub(super) struct IdentityState {
+    pub store: Option<Arc<dyn LocalLibraryIdentityStore>>,
+    verification: u64,
+    clear_pending: bool,
+}
+impl IdentityState {
+    fn retire(&mut self) -> Result<u64, LocalLibraryError> {
+        self.verification = self
+            .verification
+            .checked_add(1)
+            .ok_or(LocalLibraryError::ResourceLimit)?;
+        Ok(self.verification)
+    }
+
+    pub fn begin(&mut self, epoch: &str) -> Result<u64, LocalLibraryError> {
+        validate_id(epoch)?;
+        self.retire()
+    }
+
+    fn clear(&mut self) -> Result<(), LocalLibraryError> {
+        if let Some(store) = &self.store {
+            // A failed logout must not let a later read reauthorize the same process.
+            self.clear_pending = true;
+            store
+                .clear()
+                .map_err(|_| LocalLibraryError::IdentityUnavailable)?;
+            self.clear_pending = false;
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct Registry {
     pub profile: LibraryProfile,
-    pub authority: Mutex<Authority>,
+    authority: Mutex<Authority>,
+    identity: Mutex<IdentityState>,
     pub leases: Mutex<HashMap<String, Lease>>,
     pool: Mutex<Pool>,
 }
@@ -113,11 +150,12 @@ impl Registry {
         Self {
             profile,
             authority: Mutex::new(Authority::default()),
+            identity: Mutex::new(IdentityState::default()),
             leases: Mutex::new(HashMap::new()),
             pool: Mutex::new(Pool::default()),
         }
     }
-    pub fn current_binding(&self) -> Result<Option<Binding>, LocalLibraryError> {
+    fn current_binding(&self) -> Result<Option<Binding>, LocalLibraryError> {
         Ok(self
             .authority
             .lock()
@@ -125,22 +163,36 @@ impl Registry {
             .active
             .clone())
     }
-    pub fn begin(&self, epoch: &str) -> Result<u64, LocalLibraryError> {
-        validate_id(epoch)?;
-        let mut authority = self.authority.lock().map_err(|_| LocalLibraryError::Io)?;
-        authority.verification = authority
-            .verification
-            .checked_add(1)
-            .ok_or(LocalLibraryError::ResourceLimit)?;
-        authority.epoch = epoch.into();
-        Ok(authority.verification)
+    pub fn identity(&self) -> Result<std::sync::MutexGuard<'_, IdentityState>, LocalLibraryError> {
+        self.identity.lock().map_err(|_| LocalLibraryError::Io)
     }
-    pub fn finish(&self, ticket: u64, account: &str) -> Result<(), LocalLibraryError> {
+
+    pub fn finish_session(&self, ticket: u64, account: &str) -> Result<(), LocalLibraryError> {
+        self.finish(ticket, account, |identity| {
+            if identity.clear_pending {
+                identity.clear()?;
+            } else if let Some(store) = &identity.store {
+                store
+                    .clear_other_account(account)
+                    .map_err(|_| LocalLibraryError::IdentityUnavailable)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn finish(
+        &self,
+        ticket: u64,
+        account: &str,
+        reconcile: impl FnOnce(&mut IdentityState) -> Result<(), LocalLibraryError>,
+    ) -> Result<(), LocalLibraryError> {
         LibraryIdentity::new("verification", account)?;
-        let mut authority = self.authority.lock().map_err(|_| LocalLibraryError::Io)?;
-        if authority.verification != ticket {
+        let mut identity = self.identity()?;
+        if identity.verification != ticket {
             return Err(LocalLibraryError::VerificationRetired);
         }
+        reconcile(&mut identity)?;
+        let mut authority = self.authority.lock().map_err(|_| LocalLibraryError::Io)?;
         if authority
             .active
             .as_ref()
@@ -162,15 +214,34 @@ impl Registry {
         });
         Ok(())
     }
-    pub fn resume(
+    pub fn read_identity(
         &self,
-        ticket: u64,
-        identity: &tauri_plugin_crystal_credentials::LocalLibraryIdentity,
-    ) -> Result<(), LocalLibraryError> {
-        let mut authority = self.authority.lock().map_err(|_| LocalLibraryError::Io)?;
-        if authority.verification != ticket {
-            return Err(LocalLibraryError::VerificationRetired);
+        epoch: &str,
+    ) -> Result<Option<LocalLibraryIdentity>, LocalLibraryError> {
+        validate_id(epoch)?;
+        let mut storage = self.identity()?;
+        if storage.clear_pending {
+            return Err(LocalLibraryError::IdentityUnavailable);
         }
+        if self.current_binding()?.is_none() {
+            storage.retire()?;
+        }
+        let Some(store) = &storage.store else {
+            return Ok(None);
+        };
+        let identity = store
+            .load()
+            .map_err(|_| LocalLibraryError::IdentityUnavailable)?;
+        if let Some(identity) = &identity {
+            identity
+                .validate()
+                .map_err(|_| LocalLibraryError::InvalidIdentity)?;
+            self.resume(identity)?;
+        }
+        Ok(identity)
+    }
+    fn resume(&self, identity: &LocalLibraryIdentity) -> Result<(), LocalLibraryError> {
+        let mut authority = self.authority.lock().map_err(|_| LocalLibraryError::Io)?;
         if let Some(binding) = &authority.active {
             if binding.account != identity.account_id {
                 return Err(LocalLibraryError::UnverifiedAccount);
@@ -180,7 +251,7 @@ impl Registry {
                 .as_ref()
                 .is_some_and(|id| id != &identity.library_id)
             {
-                return Err(LocalLibraryError::ForeignLibrary);
+                return Err(LocalLibraryError::VerificationRetired);
             }
             return Ok(());
         }
@@ -195,18 +266,17 @@ impl Registry {
         });
         Ok(())
     }
-    pub fn revoke(&self) -> Result<(), LocalLibraryError> {
+    pub fn forget_identity(&self) -> Result<(), LocalLibraryError> {
+        let mut identity = self.identity()?;
+        identity.retire()?;
         let mut authority = self.authority.lock().map_err(|_| LocalLibraryError::Io)?;
-        authority.verification = authority
-            .verification
-            .checked_add(1)
-            .ok_or(LocalLibraryError::ResourceLimit)?;
         authority.generation = authority
             .generation
             .checked_add(1)
             .ok_or(LocalLibraryError::ResourceLimit)?;
         authority.active = None;
-        Ok(())
+        drop(authority);
+        identity.clear()
     }
     pub fn require_account(&self, account: &str) -> Result<Binding, LocalLibraryError> {
         let authority = self.authority.lock().map_err(|_| LocalLibraryError::Io)?;
@@ -318,6 +388,7 @@ impl Registry {
     }
     pub fn rebind_recovery(
         &self,
+        identity: &mut IdentityState,
         account: &str,
         source: &str,
         target: &str,
@@ -339,10 +410,7 @@ impl Registry {
         {
             return Err(LocalLibraryError::ForeignLibrary);
         }
-        authority.verification = authority
-            .verification
-            .checked_add(1)
-            .ok_or(LocalLibraryError::ResourceLimit)?;
+        identity.retire()?;
         authority.generation = authority
             .generation
             .checked_add(1)
@@ -505,9 +573,7 @@ impl Registry {
         pool.index.take();
         pool.writers.clear();
         let root = self.profile.storage_root();
-        if fs::symlink_metadata(root)?.file_type().is_symlink() {
-            return Err(LocalLibraryError::InvalidIdentity);
-        }
+        super::filesystem::reject_link(root)?;
         fs::remove_dir_all(root)?;
         Ok(())
     }
@@ -552,15 +618,13 @@ impl Registry {
             .join("local-libraries")
             .join(library);
         if directory.exists() {
-            if fs::symlink_metadata(&directory)?.file_type().is_symlink() {
-                return Err(LocalLibraryError::InvalidIdentity);
-            }
+            super::filesystem::reject_link(&directory)?;
             fs::remove_dir_all(directory)?;
         }
         pool.writers.remove(library);
         Ok(())
     }
-    pub fn close(&self, view: &str, handle: &str) -> Result<(), LocalLibraryError> {
+    pub fn take_lease(&self, view: &str, handle: &str) -> Result<Option<Lease>, LocalLibraryError> {
         validate_id(handle)?;
         let removed = {
             let mut leases = self.leases.lock().map_err(|_| LocalLibraryError::Io)?;
@@ -569,18 +633,13 @@ impl Registry {
             }
             leases.remove(handle)
         };
-        if let Some(lease) = removed {
-            lease.writer.flush(&lease.identity)?;
-        }
-        Ok(())
+        Ok(removed)
     }
 }
 fn open_index(root: &Path) -> Result<Connection, LocalLibraryError> {
     let path = root.join("library-index.sqlite3");
     let existed = path.exists();
-    if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err(LocalLibraryError::InvalidIdentity);
-    }
+    super::filesystem::reject_link(&path)?;
     if !existed {
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -601,6 +660,7 @@ fn open_index(root: &Path) -> Result<Connection, LocalLibraryError> {
         return Err(LocalLibraryError::UnsupportedSchema(version));
     }
     tx.commit()?;
+    #[cfg(unix)]
     fs::File::open(root)?.sync_all()?;
     Ok(connection)
 }
@@ -609,15 +669,15 @@ fn discover(root: &Path, account: &str) -> Result<Vec<String>, LocalLibraryError
     if !directory.exists() {
         return Ok(Vec::new());
     }
-    if fs::symlink_metadata(&directory)?.file_type().is_symlink() {
-        return Err(LocalLibraryError::InvalidIdentity);
-    }
+    super::filesystem::reject_link(&directory)?;
     let mut found = Vec::new();
     for item in fs::read_dir(directory)? {
         let item = item?;
         if !item.file_type()?.is_dir() {
             return Err(LocalLibraryError::Corrupt);
         }
+        #[cfg(windows)]
+        super::filesystem::reject_link(&item.path())?;
         let name = item
             .file_name()
             .into_string()
@@ -632,9 +692,7 @@ fn discover(root: &Path, account: &str) -> Result<Vec<String>, LocalLibraryError
             }
             return Err(LocalLibraryError::Corrupt);
         }
-        if fs::symlink_metadata(&database)?.file_type().is_symlink() {
-            return Err(LocalLibraryError::InvalidIdentity);
-        }
+        super::filesystem::reject_link(&database)?;
         let connection = Connection::open_with_flags(
             database,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -655,4 +713,80 @@ fn discover(root: &Path, account: &str) -> Result<Vec<String>, LocalLibraryError
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tauri_plugin_crystal_credentials::CredentialError;
+
+    #[derive(Default)]
+    struct Protected {
+        value: Mutex<Option<LocalLibraryIdentity>>,
+        deny_clear: AtomicBool,
+    }
+    impl LocalLibraryIdentityStore for Protected {
+        fn load(&self) -> Result<Option<LocalLibraryIdentity>, CredentialError> {
+            Ok(self.value.lock().unwrap().clone())
+        }
+        fn save(&self, value: &LocalLibraryIdentity) -> Result<(), CredentialError> {
+            *self.value.lock().unwrap() = Some(value.clone());
+            Ok(())
+        }
+        fn clear(&self) -> Result<(), CredentialError> {
+            if self.deny_clear.load(Ordering::Relaxed) {
+                return Err(CredentialError::StoreUnavailable);
+            }
+            *self.value.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn retired_responses_cannot_clear_a_newer_identity_and_failed_logout_retires_access() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = LibraryProfile::new(
+            root.path().join("app"),
+            root.path().join("production"),
+            None,
+        )
+        .unwrap();
+        let registry = Registry::new(profile);
+        let protected = Arc::new(Protected::default());
+        registry.identity().unwrap().store = Some(protected.clone());
+        let old = registry.identity().unwrap().begin("old").unwrap();
+        let current = registry.identity().unwrap().begin("current").unwrap();
+        registry.finish_session(current, "account-b").unwrap();
+        let saved = LocalLibraryIdentity {
+            version: 1,
+            account_id: "account-b".into(),
+            library_id: "library-b".into(),
+            verified_at: 123,
+        };
+        protected.save(&saved).unwrap();
+        assert_eq!(
+            registry.finish_session(old, "account-a"),
+            Err(LocalLibraryError::VerificationRetired)
+        );
+        assert_eq!(protected.load().unwrap(), Some(saved));
+        let inflight = registry.identity().unwrap().begin("inflight").unwrap();
+        protected.deny_clear.store(true, Ordering::Relaxed);
+        assert_eq!(
+            registry.forget_identity(),
+            Err(LocalLibraryError::IdentityUnavailable)
+        );
+        assert!(registry.require_account("account-b").is_err());
+        assert_eq!(
+            registry.read_identity("offline"),
+            Err(LocalLibraryError::IdentityUnavailable)
+        );
+        assert_eq!(
+            registry.finish_session(inflight, "account-b"),
+            Err(LocalLibraryError::VerificationRetired)
+        );
+        protected.deny_clear.store(false, Ordering::Relaxed);
+        registry.forget_identity().unwrap();
+        assert_eq!(registry.read_identity("retry"), Ok(None));
+    }
 }

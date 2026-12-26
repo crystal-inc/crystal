@@ -21,6 +21,7 @@ import { closeServer, portOf } from './_http';
 
 export const hostOrigin = 'tauri://localhost';
 const executable = fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url));
+const macPlatform = new URL('_macPlatform.mjs', import.meta.url).href;
 // Match the native shell's startup and control-pipe deadline in local_mcp.rs.
 const NATIVE_REPLY_TIMEOUT_MS = 15_000;
 export const fixtureImage =
@@ -124,16 +125,23 @@ export class NativeFixture {
       defaultPort?: number;
       /** Keep this installation's entries in the agent apps under `home` working. */
       clientName?: string;
+      /** Run as on a Mac, whatever hosts the test. */
+      mac?: boolean;
     } = {},
   ) {
     this.replies = [];
     this.stderr = '';
     // The app starts its helper with a cleared environment: no PATH (`local_mcp.rs`).
     const { PATH: _path, ...env } = this.env;
-    const child = spawn(process.execPath, [executable, '--native'], {
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const child = spawn(
+      process.execPath,
+      [
+        ...(options.mac ? ['--import', macPlatform] : []),
+        executable,
+        '--native',
+      ],
+      { env, stdio: ['pipe', 'pipe', 'pipe'] },
+    );
     this.child = child;
     child.stderr.on('data', (chunk) => {
       this.stderr += chunk;
