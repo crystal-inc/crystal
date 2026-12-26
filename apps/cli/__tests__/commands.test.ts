@@ -1,4 +1,12 @@
-import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTRACT_VERSION } from '@repo/code-link/contract';
@@ -11,7 +19,7 @@ import {
   followProject,
   init,
 } from '../src/commands';
-import { replaceFiles } from '../src/project';
+import { replaceFiles, writeState } from '../src/project';
 import { APP, pricingHost, pricingProject, VIEWPORT } from './_pricing';
 
 const dirs: string[] = [];
@@ -133,6 +141,7 @@ it.each([
       expect.stringContaining(
         '1 change of the code has no place in the design',
       ),
+      expect.stringContaining('then run `crystal connect`'),
     ]);
     // and it waits there for the card, or for a new link
     const { exitCode, lines: left } = await checkProject(dir, pricingHost(dir));
@@ -152,6 +161,7 @@ it('follow calls no layer deleted for a size inside a card', async () => {
     expect.stringContaining(
       '2 changes of the code are values the design does not set',
     ),
+    expect.stringContaining('in the component), then run `crystal connect`'),
   ]);
   // the design still says 200, so nothing passes for agreement
   const { exitCode, lines: left } = await checkProject(dir, pricingHost(dir));
@@ -159,7 +169,7 @@ it('follow calls no layer deleted for a size inside a card', async () => {
   expect(left.join('\n')).toContain('CODE AHEAD — the design follows (2)');
 });
 
-describe('a change of the design that nothing compares', () => {
+describe('a change of the design that is not carried to the code', () => {
   async function hiddenCard() {
     const project = await linkedProject();
     const { design, replaceIn } = project;
@@ -196,7 +206,7 @@ describe('a change of the design that nothing compares', () => {
     const agreed = await checkProject(dir, pricingHost(dir));
     expect(agreed.exitCode).toBe(0);
     expect(agreed.lines.at(-1)).toBe(
-      'The linked layers have the same text, colors, corner radius, sizes and spacing in the design and the code.',
+      'The linked values are the same in the design and the code. What was added only in the code is not looked for.',
     );
     await replaceIn(design, '#5b3df5', '#e8590c');
     const applied = await applyProject(dir, pricingHost(dir));
@@ -334,6 +344,40 @@ it('refuses to follow the code over a design saved while the project was compare
     ),
   ).rejects.toThrow('.crystal/design.crystal changed while this ran');
   expect(await readFile(design, 'utf8')).toBe(saved);
+});
+
+it.each(['contract.json', 'design.crystal', 'crystal.json'])(
+  'refuses a .crystal/%s that is a link to a source, before it writes anything',
+  async (name) => {
+    const dir = await pricingProject(APP);
+    dirs.push(dir);
+    const code = join(dir, 'src/app.js');
+    const before = await readFile(code, 'utf8');
+    await mkdir(join(dir, '.crystal'), { recursive: true });
+    await rm(join(dir, '.crystal', name), { force: true });
+    await symlink(code, join(dir, '.crystal', name));
+    const state = await readdir(join(dir, '.crystal'));
+    await expect(init(dir, pricingHost(dir), VIEWPORT)).rejects.toThrow(
+      `.crystal/${name} is a link`,
+    );
+    await expect(writeState(dir, `.crystal/${name}`, '{}')).rejects.toThrow(
+      'is a link',
+    );
+    expect(await readFile(code, 'utf8')).toBe(before);
+    expect(await readdir(join(dir, '.crystal'))).toEqual(state);
+  },
+);
+
+it('refuses a .crystal that is a link to a folder of the project', async () => {
+  const dir = await pricingProject(APP);
+  dirs.push(dir);
+  await rm(join(dir, '.crystal'), { recursive: true, force: true });
+  await symlink(join(dir, 'src'), join(dir, '.crystal'));
+  const before = await readdir(join(dir, 'src'));
+  await expect(init(dir, pricingHost(dir), VIEWPORT)).rejects.toThrow(
+    '.crystal is a link',
+  );
+  expect(await readdir(join(dir, 'src'))).toEqual(before);
 });
 
 it('never replaces a design that is already in the project', async () => {

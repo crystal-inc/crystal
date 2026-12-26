@@ -1,7 +1,14 @@
 // A project on disk: its sources (by the shared rule), its Crystal state in
 // `.crystal/`, and how it runs (`.crystal/crystal.json`).
 
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   isSourceFile,
@@ -12,6 +19,25 @@ export const STATE_DIR = '.crystal';
 export const CONFIG_PATH = `${STATE_DIR}/crystal.json`;
 export const DESIGN_PATH = `${STATE_DIR}/design.crystal`;
 export const CONTRACT_PATH = `${STATE_DIR}/contract.json`;
+
+/**
+ * Refuses a `.crystal/` that is a link, or has one for a file of its own:
+ * writing through it would replace another file, such as a source.
+ */
+async function assertStateNotLinked(dir: string): Promise<void> {
+  for (const path of [STATE_DIR, CONFIG_PATH, DESIGN_PATH, CONTRACT_PATH]) {
+    const found = await lstat(join(dir, path)).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+        throw error;
+      },
+    );
+    if (found?.isSymbolicLink())
+      throw new Error(
+        `${path} is a link. Replace it with a real ${path === STATE_DIR ? 'folder' : 'file'}: writing through it would change another one.`,
+      );
+  }
+}
 
 /** Bounds a read, so a mistaken directory fails instead of filling memory. */
 const MAX_FILES = 2000;
@@ -69,6 +95,7 @@ export async function readSources(dir: string): Promise<Map<string, string>> {
 }
 
 export async function readConfig(dir: string): Promise<ProjectConfig | null> {
+  await assertStateNotLinked(dir);
   try {
     const config = JSON.parse(
       await readFile(join(dir, CONFIG_PATH), 'utf8'),
@@ -89,6 +116,7 @@ export async function writeState(
   path: string,
   text: string,
 ): Promise<void> {
+  await assertStateNotLinked(dir);
   await mkdir(dirname(join(dir, path)), { recursive: true });
   await writeFile(join(dir, path), text);
 }
@@ -97,6 +125,7 @@ export async function readState(
   dir: string,
   path: string,
 ): Promise<string | null> {
+  await assertStateNotLinked(dir);
   try {
     return await readText(dir, path);
   } catch (error) {

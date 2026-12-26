@@ -155,8 +155,9 @@ function codeWork({ contract, report, sources }: Compared): string[] {
 
 /**
  * The three-way check: who is ahead, attribute by attribute, with the deciding
- * line and, where the design is ahead, what to change there. What nothing compares is listed and never fails the check by itself: no
- * line of code settles it, so CI would not pass again.
+ * line and, where the design is ahead, what to change there. A change that is not
+ * carried is listed and never fails the check by itself: a page cannot show all of
+ * them, so CI might not pass again whatever the code does.
  */
 export async function checkProject(
   dir: string,
@@ -168,11 +169,11 @@ export async function checkProject(
   const lines = [formatReport(report), ...codeWork(compared)];
   if (!apart && !report.notCarried.length)
     lines.push(
-      'The linked layers have the same text, colors, corner radius, sizes and spacing in the design and the code.',
+      'The linked values are the same in the design and the code. What was added only in the code is not looked for.',
     );
   if (report.notCarried.length)
     lines.push(
-      'Changes that are not carried do not fail the check: nothing compares them, so change the code yourself where it should show them.',
+      'Changes that are not carried do not fail the check. Change the code yourself where it should show them. A change leaves the list once the page shows it; for the ones a page cannot show, run `crystal connect` again.',
     );
   return { exitCode: apart ? 1 : 0, lines };
 }
@@ -294,6 +295,10 @@ export async function followProject(
   if (unstated)
     lines.push(
       `${unstated} change${unstated === 1 ? ' of the code is a value' : 's of the code are values'} the design does not set, such as the size of a layer inside a component.`,
+    );
+  if (unplaced.length)
+    lines.push(
+      'Change the design where it should show them (a size inside a component: in the component), then run `crystal connect`.',
     );
   return { exitCode: 0, lines };
 }

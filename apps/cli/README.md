@@ -35,9 +35,8 @@ What lives in `.crystal/`:
 | `design.crystal` | the design, in canonical `.crystal` text — the same file the app opens and saves  |
 | `contract.json`  | the last state design and code agreed on, every binding and the live-channel tier |
 
-`check` exits `0` when the linked layers have the same text, colors, corner
-radius, sizes and spacing in the design and the code, `1` with a report when
-either side moved, `2` on a usage or run error. Each difference names the deciding
+`check` exits `0` when the linked values are the same in the design and the code, `1`
+with a report when either side moved, `2` on a usage or run error. Each difference names the deciding
 line. For each change of the design it says which constant to change, to what, in
 which file and line, and where else that constant is used that the page does not
 show; for a value no single constant expresses it says why. Change the code, or
@@ -45,13 +44,16 @@ pipe the output into a coding agent, and run `check` again. Once both show the
 same, `follow` records it as agreed, so the next change of one side is not read
 as a conflict.
 
-A layer added only in the code is not reported, and neither `connect` nor `follow`
-adds it to the design.
+What was added only in the code is not looked for: a layer, or a fill, border,
+radius or opacity of a layer that had none. Neither `connect` nor `follow` adds
+such a layer to the design.
 
-A change of the design that nothing compares (a hidden, deleted or added layer, a
-border, a shadow, a layer styled inside one instance) is listed as not carried
-to the code. It never changes the exit code: no line of code settles it,
-so CI would not pass again.
+Some changes of the design are listed as not carried to the code: a hidden,
+deleted or added layer, a border, a shadow, a layer styled inside one instance.
+Change the code yourself where it should show them. A change leaves the list once
+the page shows it; for the ones a page cannot show (marked `*`), run `connect`
+again. They never change the exit code, because CI might not pass again whatever
+the code does.
 
 A contract this version cannot read (made by another version, or damaged) is
 refused before the project runs (exit `2`); `connect` makes a new one from the
@@ -59,14 +61,16 @@ design.
 
 `follow` writes nothing for a layer the design no longer shows (its card was
 deleted, detached or swapped) or a value it does not set (the size of a layer
-inside a component). It says how many changes of the code that were, and `check`
+inside a component: resize it in the component, then run `connect`). It says how many changes of the code that were, and `check`
 keeps listing them.
 
 A command only replaces the text it worked from. When a source or the design is
 saved while the project is being compared, `follow` writes nothing and names
 the file (exit `2`). `init` never replaces a design that is already
 there: `connect` starts from it. Sources and the design must be UTF-8: a file
-in another encoding is named and refused (exit `2`), never converted.
+in another encoding is named and refused (exit `2`), never converted. So is a
+`.crystal/` that is a link or holds one for its own files: writing through it would
+change another file.
 
 ## Ownership
 
