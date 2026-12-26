@@ -102,7 +102,7 @@ pub(crate) fn draw(
     if let Some(image) = filter(canvas, plan, picture) {
         plan.draw_output(canvas, &image, [0, 0], origin, &composition);
     } else {
-        let Some(filter) = super::blur::gaussian_image_filter(canvas, plan.sigma) else {
+        let Some(filter) = super::blur::gaussian_image_filter(canvas, plan.sigma, None) else {
             return false;
         };
         composition.set_image_filter(filter);

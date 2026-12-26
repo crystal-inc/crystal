@@ -28,14 +28,19 @@ fn transformed_sigma(canvas: &Canvas, [sx, sy]: [f32; 2]) -> f32 {
         .max(matrix.map_vector((0.0, sy)).length())
 }
 
-pub(super) fn gaussian_image_filter(canvas: &Canvas, sigma: [f32; 2]) -> Option<ImageFilter> {
+/// A Gaussian of `input` (the drawn source when `None`) at any device sigma.
+pub(super) fn gaussian_image_filter(
+    canvas: &Canvas,
+    sigma: [f32; 2],
+    input: impl Into<Option<ImageFilter>>,
+) -> Option<ImageFilter> {
     let device_sigma = transformed_sigma(canvas, sigma);
     let [sx, sy] = sigma;
     if !device_sigma.is_finite() || sigma.iter().any(|s| !s.is_finite() || *s <= 0.0) {
         return None;
     }
     if device_sigma <= IMAGE_MAX_DEVICE_SIGMA {
-        return image_filters::blur((sx, sy), None, None, None);
+        return image_filters::blur((sx, sy), None, input, None);
     }
     // The two matrix filters cancel in document space. Between them Skia
     // filters fewer pixels with sigma/downscale; the reconstructed Gaussian
@@ -45,7 +50,7 @@ pub(super) fn gaussian_image_filter(canvas: &Canvas, sigma: [f32; 2]) -> Option<
     let reduced = image_filters::matrix_transform(
         &Matrix::scale((1.0 / downscale, 1.0 / downscale)),
         FilterMode::Linear,
-        None,
+        input,
     )?;
     let blurred = image_filters::blur((sx / downscale, sy / downscale), None, reduced, None)?;
     image_filters::matrix_transform(
@@ -55,13 +60,28 @@ pub(super) fn gaussian_image_filter(canvas: &Canvas, sigma: [f32; 2]) -> Option<
     )
 }
 
-/// Keep the analytic mask wherever the backend and device sigma allow it.
-pub(crate) fn apply_solid_blur(canvas: &Canvas, path: &Path, paint: &mut Paint, sigma: f32) {
-    let filter_fill = crate::platform::RRECT_BLUR_NEEDS_IMAGE_FILTER && path.is_rrect().is_some();
-    if !filter_fill && transformed_sigma(canvas, [sigma; 2]) <= MASK_MAX_DEVICE_SIGMA {
+/// Whether a mask blur keeps its authored width here. Skia clamps a wider one
+/// silently, so it would shrink in the document as tiles re-bake at a higher zoom.
+pub(super) fn mask_holds_sigma(canvas: &Canvas, sigma: f32) -> bool {
+    transformed_sigma(canvas, [sigma; 2]) <= MASK_MAX_DEVICE_SIGMA
+}
+
+/// Blur a solid drawing with the analytic mask, or past its limit with the
+/// image filter.
+pub(super) fn apply_mask_blur(canvas: &Canvas, paint: &mut Paint, sigma: f32) {
+    if mask_holds_sigma(canvas, sigma) {
         paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sigma, None));
     } else {
-        paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2]));
+        paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2], None));
+    }
+}
+
+/// Keep the analytic mask wherever the backend and device sigma allow it.
+pub(crate) fn apply_solid_blur(canvas: &Canvas, path: &Path, paint: &mut Paint, sigma: f32) {
+    if crate::platform::RRECT_BLUR_NEEDS_IMAGE_FILTER && path.is_rrect().is_some() {
+        paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2], None));
+    } else {
+        apply_mask_blur(canvas, paint, sigma);
     }
 }
 
@@ -166,7 +186,7 @@ pub fn push_layer_blurs(
         }
         let sigma = shadow_sigma(effect.radius).min(sigma_cap);
         let mut paint = Paint::default();
-        paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2]));
+        paint.set_image_filter(gaussian_image_filter(canvas, [sigma; 2], None));
         let mut rec = SaveLayerRec::default().paint(&paint);
         if let Some(ref b) = bounds {
             rec = rec.bounds(b);

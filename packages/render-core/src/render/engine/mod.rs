@@ -98,6 +98,7 @@ mod text_overrides;
 mod text_read_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod tile_delta_projection_tests_metal;
+mod tile_layers;
 mod tile_space;
 mod tiles;
 mod translation_membership;

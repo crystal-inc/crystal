@@ -149,11 +149,13 @@ pub fn warm_families(canvas: &skia_safe::Canvas, fonts: &FontStore) -> u32 {
         warmed += 1;
     }
 
-    // 5. Analytic rectangle and rounded-rectangle inner-shadow shaders.
-    // Runtime effects compile their GPU pipeline lazily at flush; exercising
-    // both here prevents the first
-    // inner-shadow drag from paying that compilation cost.
-    if crate::render::effects::warm_inner_shadow_shaders(canvas) {
+    // 5. Analytic shadow shaders: rectangle and rounded-rectangle inner shadows,
+    //    and the wide drop shadow of a deep zoom. Runtime effects compile their
+    //    GPU pipeline lazily at flush; exercising them here prevents the first
+    //    inner-shadow drag or deep zoom from paying that compilation cost.
+    if crate::render::effects::warm_inner_shadow_shaders(canvas)
+        & crate::render::effects::warm_wide_shadow(canvas)
+    {
         warmed += 1;
     }
 
