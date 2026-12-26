@@ -1,20 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse, print } from '@repo/crystal-format';
-import { check, codeValue, differs } from '@repo/code-link/check';
-import { buildContract } from '@repo/code-link/contract';
-import { derive } from '@repo/code-link/derive';
-import { designState } from '@repo/code-link/design';
-import { emitCrystal } from '@repo/code-link/emit';
+import { codeValue, differs } from '@repo/code-link/check';
 import { designFollowsCode } from '@repo/code-link/follow';
 import type { Frame } from '@repo/code-link/frame';
-import { captureFrameInPage, webFrame } from '@repo/code-link/web';
-import { resolveSourceUtilities } from '@/features/code-link/application/sourceUtilities';
+import { capture, closePages, linked } from './_tailwindPage';
 
-/**
- * A page of a project with the stock Tailwind v4 theme, whose colours are
- * `oklch()`, as the engine that renders the project answers for them.
- */
-const viewport = { w: 960, h: 600 };
+afterEach(closePages);
+
 const card = (name: string, surface: string) =>
   `<article class="w-60 rounded-xl ${surface} p-6"><h3 class="text-lg text-gray-900">${name}</h3></article>`;
 const page = ({
@@ -23,74 +15,9 @@ const page = ({
 } = {}) =>
   `<main class="w-[720px] bg-gray-50 p-8"><p class="${lead}">Plans for every team</p><section class="flex gap-4">${card('Starter', surfaces[0]!)}${card('Studio', surfaces[1]!)}</section></main>`;
 
-const opened: HTMLIFrameElement[] = [];
-afterEach(() => opened.splice(0).forEach((frame) => frame.remove()));
-
-/** The page in a document of its own, with what Tailwind makes of its classes. */
-async function open(body: string): Promise<Window> {
-  const issues: string[] = [];
-  const classes = [...body.matchAll(/class="([^"]*)"/g)].map((m) => m[1]);
-  const { styles } = await resolveSourceUtilities(
-    {
-      file: 'index.html',
-      title: 'Plans',
-      styles: ['@import "tailwindcss";'],
-      nodes: [
-        {
-          tag: 'body',
-          source: { file: 'index.html', start: 0, end: 0 },
-          attrs: { class: classes.join(' ') },
-        },
-      ],
-    },
-    (issue) => issues.push(issue),
-  );
-  expect(issues).toEqual([]);
-  const frame = document.createElement('iframe');
-  opened.push(frame);
-  frame.width = String(viewport.w);
-  frame.height = String(viewport.h);
-  const loaded = new Promise((done) => {
-    frame.onload = done;
-  });
-  frame.srcdoc = `<!doctype html><style>${styles.join('\n')}</style><body>${body}</body>`;
-  document.body.append(frame);
-  await loaded;
-  return frame.contentWindow!;
-}
-
-async function capture(body: string): Promise<Frame> {
-  const view = await open(body);
-  // the project's page runs the text of this function, not the function
-  const run = (view as unknown as { eval: typeof eval }).eval(
-    `(${captureFrameInPage.toString()})`,
-  ) as typeof captureFrameInPage;
-  const { nodes } = await run({ attempts: 20, still: 1 });
-  return webFrame(nodes, viewport);
-}
-
-async function linked() {
-  const baseline = await capture(page());
-  // a class is no constant of a colour: nothing of this page is bound
-  const map = {
-    baseline,
-    literals: [],
-    roles: new Map(),
-    unstable: new Set<string>(),
-    runs: 0,
-    ms: 0,
-  };
-  const derived = derive(map, new Map());
-  const contract = buildContract(derived, 'web', viewport);
-  const design = emitCrystal(derived, { title: 'Plans', viewport });
-  const compare = (text: string, code: Frame) =>
-    check(contract, designState(text, contract), code, new Map());
-  return { baseline, contract, design, compare };
-}
-
 describe('a project with the stock Tailwind colours', () => {
   it('links them, and says nothing while nobody changed one', async () => {
-    const { baseline, design, compare } = await linked();
+    const { baseline, design, compare } = await linked(page());
     expect(design).toContain('#6a7282');
     expect(design).toContain('#f9fafb');
     const report = compare(design, baseline);
@@ -99,7 +26,7 @@ describe('a project with the stock Tailwind colours', () => {
   });
 
   it('says that a colour changed when its class did', async () => {
-    const { design, compare } = await linked();
+    const { design, compare } = await linked(page());
     const code = await capture(page({ lead: 'text-gray-700' }));
     expect(compare(design, code).violations).toMatchObject([
       {
@@ -112,7 +39,7 @@ describe('a project with the stock Tailwind colours', () => {
   });
 
   it('follows the surface of every card into their component', async () => {
-    const { contract, design, compare } = await linked();
+    const { contract, design, compare } = await linked(page());
     const code = await capture(
       page({ surfaces: ['bg-stone-100', 'bg-stone-100'] }),
     );

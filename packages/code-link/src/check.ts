@@ -20,7 +20,9 @@ import type { Binding } from './derive';
 import { cssHex } from './color';
 import { constantAsToken } from './designTokens';
 import { isLayoutAttr, layoutValue, measureLayout } from './layout';
+import { elementsOf, relocated } from './elements';
 import { notCarried, type NotCarried } from './look';
+import { meeting, type Met } from './met';
 import { radiusOf } from './radius';
 
 export type { NotCarried };
@@ -74,6 +76,13 @@ export interface Report {
    * comes of it. Design and code agree only when this is empty as well.
    */
   notCarried: NotCarried[];
+  /**
+   * What else the design changed and the page shows as well by now; each is an
+   * `agreed` item too. `reagree` takes it over.
+   */
+  met: Met;
+  /** where `frame` shows the layers of the contract: not where it did when some were taken out on both sides */
+  nodes: Contract['nodes'];
   frame: Frame;
 }
 
@@ -89,7 +98,8 @@ export function codeValue(
       return typeof v === 'string' ? (cssHex(v) ?? v) : undefined;
     }
     case 'radius':
-      return radiusOf(n.paint.radius);
+      // a page says nothing of corners that are square
+      return n.paint.radius === undefined ? 0 : radiusOf(n.paint.radius);
     case 'text':
       return n.text;
     case 'fontSize':
@@ -170,6 +180,22 @@ function verdict(base: unknown, design: unknown, code: unknown): Verdict {
   return same(d, c) ? 'agreed' : 'conflict';
 }
 
+/** Whether the design keeps a layer from being seen: itself, or by one it is in. */
+function hiddenIn(
+  contract: Contract,
+  { layers = {} }: DesignState,
+): (node: string) => boolean {
+  const isHidden = (layer: string): boolean => {
+    for (let at: string | undefined = layer; at; at = layers[at]?.in)
+      if (layers[at]?.hidden) return true;
+    return false;
+  };
+  return (node) => {
+    const { master = node, instance } = contract.nodes[node] ?? {};
+    return [master, ...(instance?.split('/') ?? [])].some(isHidden);
+  };
+}
+
 /**
  * The three-way verdicts. `contract` is what was agreed, `design` what the
  * design claims now, `frame` what the code shows now, and `sources` the code
@@ -183,7 +209,14 @@ export function check(
 ): Report {
   requireFormat(contract);
   const index = new LiteralIndex(sources, contract);
-  const shown = shownIn(contract, frame);
+  const nodes = relocated(contract, design, frame);
+  const shown = shownIn({ nodes }, frame);
+  const page = meeting(contract, nodes, design, frame, (node, attr) =>
+    same(design.values.get(node)?.[attr], shown(node, attr)),
+  );
+  const changes = notCarried(contract, design, page);
+  const elementOf = elementsOf(nodes, frame);
+  const hidden = hiddenIn(contract, design);
   const boundTo = new Map<string, Binding[]>();
   for (const b of contract.bindings) {
     const at = `${b.node}|${b.attr}`;
@@ -191,11 +224,14 @@ export function check(
   }
   const items: Item[] = [];
   for (const [node, asserted] of Object.entries(contract.assertions)) {
-    const info = contract.nodes[node];
+    const info = nodes[node];
+    // neither of them shows the layer
+    if (!elementOf(node) && (!design.values.has(node) || hidden(node)))
+      continue;
     for (const [attr, base] of Object.entries(asserted)) {
       // geometry of layers is the layout's business unless the design changed it
       const d = design.values.get(node)?.[attr];
-      if (!info) continue;
+      if (!info || attr in (page.met.values[node] ?? {})) continue;
       const c = shown(node, attr);
       const v = verdict(base, d, c);
       const bound = boundTo.get(`${node}|${attr}`) ?? [];
@@ -237,6 +273,16 @@ export function check(
       });
     }
   }
+  for (const { node, attr, base, now } of page.met.changes)
+    items.push({
+      verdict: 'agreed',
+      node,
+      attr,
+      base,
+      design: now,
+      code: now,
+      literals: [],
+    });
   const tokens: TokenItem[] = [];
   for (const t of contract.tokens) {
     const now = index.relocate(t.literal);
@@ -255,7 +301,9 @@ export function check(
     items,
     tokens,
     violations: items.filter(differs),
-    notCarried: notCarried(contract, design),
+    notCarried: changes,
+    met: page.met,
+    nodes,
     frame,
   };
 }
@@ -273,7 +321,7 @@ export function formatReport(r: Report): string {
     conflict: 'CONFLICT — design and code both changed, differently',
     'design-ahead': 'DESIGN AHEAD — the code has to follow',
     'code-ahead': 'CODE AHEAD — the design follows',
-    missing: 'MISSING — the layer is no longer rendered',
+    missing: 'MISSING — the code no longer shows it',
     agreed: 'AGREED — both moved the same way',
     ok: 'ok',
   };
@@ -304,9 +352,16 @@ export function formatReport(r: Report): string {
   }
   if (r.notCarried.length) {
     out.push(
-      `NOT CARRIED — the design changed, and nothing compares it (${r.notCarried.length})`,
+      `NOT CARRIED — the design changed, and it is yours to bring into the code (${r.notCarried.length})`,
     );
-    for (const n of r.notCarried) out.push(`  ${n.name}: ${n.what}`);
+    for (const { name, what, unseen } of r.notCarried)
+      out.push(`  ${unseen ? '*' : ' '} ${name}: ${what}`);
+    if (r.notCarried.some((n) => !n.unseen))
+      out.push('  Each is gone from this list once the code shows the same.');
+    if (r.notCarried.some((n) => n.unseen))
+      out.push(
+        '  * The page does not show whether the code has it. Once it has, link the design and the code again.',
+      );
   }
   const okCount = r.items.filter((i) => i.verdict === 'ok').length;
   out.push(`${okCount}/${r.items.length} attributes in agreement`);

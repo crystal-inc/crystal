@@ -168,6 +168,16 @@ export async function captureFrameInPage(
         paint.strokeWidth = bw;
         paint.stroke = cs.borderTopColor;
       }
+      const [top, ...sides] = (['Top', 'Right', 'Bottom', 'Left'] as const).map(
+        (side) =>
+          parseFloat(cs[`border${side}Width`]) > 0 &&
+          cs[`border${side}Style`] !== 'none'
+            ? `${cs[`border${side}Width`]} ${cs[`border${side}Style`]} ${cs[`border${side}Color`]}`
+            : '',
+      );
+      const uneven =
+        sides.some((side) => side !== top) ||
+        (top !== '' && cs.borderTopStyle !== 'solid');
       if (cs.opacity !== '1') paint.opacity = Number(cs.opacity);
       let text = '';
       for (const c of Array.from(el.childNodes))
@@ -203,6 +213,7 @@ export async function captureFrameInPage(
         paint,
         ...(text ? { text } : {}),
         ...(Object.keys(stated).length > 0 ? { stated } : {}),
+        ...(uneven ? { border: 'uneven' as const } : {}),
         ...(classes.length > 0 ? { classes } : {}),
       });
       let i = 0;

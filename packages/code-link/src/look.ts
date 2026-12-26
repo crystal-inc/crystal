@@ -15,7 +15,9 @@ import {
 } from '@repo/crystal-format';
 import type { Contract } from './contract';
 import type { DesignState } from './design';
-import { fillKind, textOf } from './designLayer';
+import { drawnItems, fillKind, fillOf, textOf } from './designLayer';
+import { tokenValues } from './designTokens';
+import { borderText, type Meeting } from './met';
 import {
   detailsOf,
   differing,
@@ -58,6 +60,8 @@ export interface LayerLook {
   /** how a change of these is said */
   layout?: 'row' | 'column';
   fill?: string;
+  /** its width and colour, when it is one plain line all round */
+  border?: string;
   opacity?: number;
   rotation?: number;
   hidden?: true;
@@ -82,6 +86,11 @@ export interface NotCarried {
   name: string;
   /** what changed, in plain words */
   what: string;
+  /**
+   * The page does not show whether the code has it too, so only linking again
+   * agrees on it. The others are gone from the list once the page shows them.
+   */
+  unseen?: true;
 }
 
 const layoutOf = ({ layout }: Attrs) =>
@@ -113,6 +122,42 @@ function flowsIn(doc: CrystalDocument, node: CrystalNode, parent: CrystalNode) {
   const [wantX, wantY] =
     layout === 'row' ? [along ?? left, top] : [left, along ?? top];
   return Math.abs(Number(x) - wantX!) < 1 && Math.abs(Number(y) - wantY!) < 1;
+}
+
+const PIXELS = /^(-?[\d.]+)px$/;
+/** The width and colour of a border that is one plain line all round, also when tokens give them. */
+function plainBorder(
+  a: Attrs,
+  tokens: ReturnType<typeof tokenValues>,
+): string | undefined {
+  const [only, ...more] =
+    typeof a.stroke === 'string'
+      ? [{ paint: { type: 'solid' }, referenceId: 'stroke' }]
+      : (drawnItems(a.stroke) as Attrs[]);
+  if (!only || more.length > 0) return undefined;
+  const { weight, dashPattern, blendMode, referenceId } = only as Attrs;
+  if (dashPattern !== undefined || (blendMode ?? 'normal') !== 'normal')
+    return undefined;
+  const bound = Object.entries((a.bind ?? {}) as Attrs).filter(([key]) =>
+    /^(?:stroke|borderSide):/.test(key),
+  );
+  const given = new Map<string, string>();
+  for (const [key, source] of bound) {
+    const field = key.replace(`stroke:${String(referenceId)}:`, '');
+    const { source: from, modifier } = source as Attrs;
+    const token = tokens.get(
+      /^\{(.+)\}$/.exec(String(from))?.[1]?.trim() ?? '',
+    );
+    if (!['paint', 'width'].includes(field) || modifier || !token?.plain)
+      return undefined;
+    given.set(field, token.value);
+  }
+  const even = weight as { kind?: string; value?: unknown } | undefined;
+  if (even?.kind !== undefined && even.kind !== 'uniform') return undefined;
+  const width = given.has('width')
+    ? PIXELS.exec(given.get('width')!)?.[1]
+    : (even?.value ?? a.strokeWidth ?? 1);
+  return borderText(width, fillOf(a.stroke, given.get('paint')));
 }
 
 const isSet = (node: CrystalNode | undefined) => node?.attrs.axes !== undefined;
@@ -274,6 +319,7 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
       ]),
     );
   };
+  const tokens = tokenValues(doc);
   const out: Record<string, LayerLook> = {};
   for (const [id, node] of doc.nodes) {
     const a = storedAttrs(node);
@@ -302,6 +348,7 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
     const fill = fillKind(a.fill);
     const text = node.text ? textOf(node.text) : undefined;
     const bind = (a.bind ?? {}) as Attrs;
+    const border = plainBorder(a, tokens);
     const stated = (attr: string, key: string, computed = false) =>
       bind[`transform:${key}`]
         ? '-'
@@ -340,6 +387,7 @@ export function looksOf(doc: CrystalDocument): Record<string, LayerLook> {
       details,
       ...(layout ? { layout } : {}),
       ...(fill !== 'nothing' ? { fill } : {}),
+      ...(border ? { border } : {}),
       ...(typeof a.opacity === 'number' && !bind['appearance:opacity']
         ? { opacity: a.opacity }
         : {}),
@@ -444,22 +492,27 @@ const listed = (of: string, nouns: readonly string[]) => {
     : all[0]!;
 };
 
+/** What changed on a layer in words, with the attribute where it is one of the layer's own. */
+type Change = [what: string, key?: string];
+
 /** What changed on one layer, without what is `compared` with the code. */
 function changesOf(
   was: LayerLook,
   is: LayerLook,
   compared: (key: string) => boolean,
-): string[] {
+): Change[] {
   // all else about it comes from the component, or did
   if (was.of !== is.of)
     return [
-      !was.of
-        ? 'it shows a component now'
-        : is.of
-          ? 'it shows another component now'
-          : 'it is no instance of its component any more',
+      [
+        !was.of
+          ? 'it shows a component now'
+          : is.of
+            ? 'it shows another component now'
+            : 'it is no instance of its component any more',
+      ],
     ];
-  const out: string[] = [];
+  const out: Change[] = [];
   // a size that is set where the content decided it is one change, not two
   const sized = new Set<string>();
   const [size, sizeNow] = [was.size?.split(' '), is.size?.split(' ')];
@@ -467,20 +520,21 @@ function changesOf(
     // one that is computed now changed because something else did
     const [a, b] = [Number(size?.[i]?.replace('~', '')), Number(sizeNow?.[i])];
     if (Math.abs(a - b) < 0.5 || Number.isNaN(a - b) || compared(attr)) return;
-    out.push(`the ${nounOf(attr)} changed from ${a} to ${b}`);
+    out.push([`the ${nounOf(attr)} changed from ${a} to ${b}`]);
     sized.add(`${attr}Sizing`).add(`size${attr.toUpperCase()}`);
   });
   // where a page or a component stands on the canvas is nobody's business here
-  if (was.in && was.in !== is.in) out.push('it was moved into another layer');
+  if (was.in && was.in !== is.in) out.push(['it was moved into another layer']);
   else if (was.at && is.at && !is.flows) {
     const [a, b] = [was.at, is.at].map((at) => at.split(' ').map(Number));
     if (a!.some((v, i) => Math.abs(v - b![i]!) >= 0.5))
-      out.push(
+      out.push([
         `its position changed from ${a!.join(', ')} to ${b!.join(', ')}`,
-      );
+        'at',
+      ]);
   }
   const mixed = was.mixed !== is.mixed && is.mixed;
-  if (mixed) out.push(`parts of the text have a ${is.mixed} of their own`);
+  if (mixed) out.push([`parts of the text have a ${is.mixed} of their own`]);
   // a text the code gave has the marks of its first words only
   const rewritten = (key: string) =>
     was.details.text !== is.details.text &&
@@ -491,9 +545,10 @@ function changesOf(
     // the parts of a row or column that is gone or new go with it
     if (isLayoutPart(key) && (!was.layout || !is.layout)) continue;
     if (mixed && MIXED_IN.has(key)) continue;
-    out.push(
+    out.push([
       SENTENCES[key]?.(was, is) ?? `${listed('its', [nounOf(key)])} changed`,
-    );
+      key,
+    ]);
   }
   const layers = new Set([
     ...Object.keys(was.overrides ?? {}),
@@ -505,17 +560,17 @@ function changesOf(
       nounOf,
     );
     if (nouns.length > 0)
-      out.push(
+      out.push([
         of === ''
           ? `${listed('its', nouns)} changed`
           : `in this instance, ${(now ?? before)!.name}: ${listed('the', nouns)} changed`,
-      );
+      ]);
   }
   const both = (a: LayerLook, b: LayerLook) =>
     (a.holds ?? []).filter((id) => b.holds?.includes(id));
   // the variants of a component stand on the canvas in no order
   if (!was.set && String(both(was, is)) !== String(both(is, was)))
-    out.push('its layers are in another order');
+    out.push(['its layers are in another order']);
   return out;
 }
 
@@ -563,21 +618,31 @@ function comparedIn(
   };
 }
 
-/** What the design says otherwise than when it was agreed on, and `check` does not speak of. */
+/**
+ * What the design says otherwise than when it was agreed on, and `check` does
+ * not speak of. What the `page` of the code shows as well is left out.
+ */
 export function notCarried(
   contract: Pick<
     Contract,
     'nodes' | 'assertions' | 'layers' | 'tokens' | 'tokenSets'
   >,
   design: DesignState,
+  page?: Meeting,
 ): NotCarried[] {
   const { layers: agreed } = contract;
   const now = design.layers;
-  const token = (path: string, what: string) => ({
+  const token = (path: string, what: string): NotCarried => ({
     token: path,
     name: path,
     what: `the token was ${what}`,
+    unseen: true,
   });
+  /** Nothing when the page shows it too, and whether it could. */
+  const unless = (met: boolean | undefined, change: NotCarried) =>
+    met
+      ? []
+      : [met === undefined ? { ...change, unseen: true as const } : change];
   const compared = new Set(contract.tokens.map((t) => t.path));
   const tokens = Object.entries(contract.tokenSets).flatMap(([id, was]) => {
     // a set that was not there belongs to another page of the file, until a
@@ -604,23 +669,29 @@ export function notCarried(
     const is = now[node];
     const { name } = was;
     if (is)
-      return changesOf(was, is, isCompared(node)).map((what) => ({
-        node,
-        name,
-        what,
-      }));
+      return changesOf(was, is, isCompared(node)).flatMap(([what, key]) =>
+        unless(key ? page?.changed(node, key, was, is) : undefined, {
+          node,
+          name,
+          what,
+        }),
+      );
     // what is gone took everything in it along; a component is said by its variants
     return was.set || (was.in && !now[was.in])
       ? []
-      : [{ node, name, what: 'the layer was deleted' }];
+      : unless(page?.deleted(node), {
+          node,
+          name,
+          what: 'the layer was deleted',
+        });
   });
   // of what is new, the outermost layers of the page and of its components; what
   // an instance leaves when it is detached is no addition
-  const added = Object.entries(now).flatMap(([node, is]) => {
+  const added = Object.entries(now).flatMap(([node, is]): NotCarried[] => {
     const parent = is.in ? agreed[is.in] : undefined;
     return agreed[node] || (parent ? parent.of : !is.onPage)
       ? []
-      : [{ node, name: is.name, what: 'the layer was added' }];
+      : [{ node, name: is.name, what: 'the layer was added', unseen: true }];
   });
   return [...changed, ...added, ...tokens, ...gone];
 }

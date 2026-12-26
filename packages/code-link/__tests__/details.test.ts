@@ -350,7 +350,12 @@ describe('a change of how a text is set', () => {
       new Map(),
     );
     expect(report.notCarried).toEqual([
-      { node: 'words', name: 'Words', what: 'its glow changed' },
+      {
+        node: 'words',
+        name: 'Words',
+        what: 'its glow changed',
+        unseen: true,
+      },
     ]);
   });
 });

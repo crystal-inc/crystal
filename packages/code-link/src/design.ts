@@ -37,7 +37,8 @@ export function designState(text: string, contract: Contract): DesignState {
     if (typeof attrs.h === 'number') a.h = attrs.h;
     const fill = fillOf(attrs.fill);
     if (fill) a.fill = fill;
-    const radius = radiusOf(attrs.radius);
+    // no radius is a square corner, and nothing else can be meant by it
+    const radius = attrs.radius === undefined ? 0 : radiusOf(attrs.radius);
     if (radius !== undefined) a.radius = radius;
     Object.assign(a, statedLayout(attrs, known));
     if (n.text) {

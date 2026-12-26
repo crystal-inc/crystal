@@ -183,12 +183,6 @@ describe('changes of a design that nothing carries into the code', () => {
       /^the rounded corners were added$/,
     ],
     [
-      'corners made square',
-      attrs(button, { radius: undefined, bind: undefined }),
-      button,
-      /^the rounded corners were removed$/,
-    ],
-    [
       'a border',
       attrs(row, { stroke: '#ff0000', strokeWidth: 2 }),
       row,
@@ -247,6 +241,21 @@ describe('changes of a design that nothing carries into the code', () => {
       });
   });
 
+  it('leaves corners made square to the comparison', () => {
+    const report = reportOf(
+      attrs(button, { radius: undefined, bind: undefined }),
+    );
+    expect(report.notCarried).toEqual([]);
+    // of the button in every card
+    expect(report.violations).toMatchObject(
+      ['first', 'second'].map(() => ({
+        attr: 'radius',
+        verdict: 'design-ahead',
+        design: 0,
+      })),
+    );
+  });
+
   it('names the outermost of the layers that were added', () => {
     const added = (into: string) =>
       `${into}<Frame id="note" name="Note" x={0} y={0} w={90} h={40}><Text id="words" name="Words" x={0} y={0} w={80} h={20}><span>New</span></Text></Frame>`;
@@ -260,7 +269,12 @@ describe('changes of a design that nothing carries into the code', () => {
         SOURCES,
       );
     };
-    const note = { node: 'note', name: 'Note', what: 'the layer was added' };
+    const note = {
+      node: 'note',
+      name: 'Note',
+      what: 'the layer was added',
+      unseen: true,
+    };
     expect(report(` id="${id.row}"`).notCarried).toEqual([note]);
     expect(report(` id="${id.variant}"`).notCarried).toEqual([note]);
     expect(report('<Page ').notCarried).toEqual([note]);
@@ -344,7 +358,12 @@ describe('changes of a design that nothing carries into the code', () => {
       SOURCES,
     );
     expect(report.notCarried).toEqual([
-      { node: id.heading, name: 'Pricing', what: 'the layer was deleted' },
+      {
+        node: id.heading,
+        name: 'Pricing',
+        what: 'the layer was deleted',
+        unseen: true,
+      },
     ]);
   });
 });

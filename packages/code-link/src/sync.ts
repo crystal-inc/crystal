@@ -14,6 +14,8 @@ import type { Binding, Relation } from './derive';
 import { isLayoutAttr } from './layout';
 import { isBareZero, rewrite, scanLiterals, type Literal } from './literals';
 import { differs, same, shownIn, type Item, type Report } from './check';
+import type { LayerLook } from './look';
+import { nodesOf } from './met';
 import { SiteIndex } from './sites';
 import { explains, literalValue, spell } from './spell';
 import { unseenUses } from './usedBy';
@@ -93,7 +95,7 @@ export function planDesignToCode(
 ): SyncPlan {
   const index = new LiteralIndex(sources, contract);
   const sites = new SiteIndex(sources);
-  const shown = shownIn(contract, report.frame);
+  const shown = shownIn(report, report.frame);
   const unseenBy = unseenUses(sources, report.frame);
   const edits = new Map<string, LiteralEdit>();
   const agent: AgentTask[] = [];
@@ -390,10 +392,10 @@ export function applyEdits(
 
 /**
  * The contract after design and code met again: every attribute and token
- * both now show the same way (`agreed`, or `ok`) becomes the agreed state,
- * and every binding follows its literal to where it is in `sources` now. What
- * still differs, or the design does not state now, keeps its old agreed value,
- * so it is still reported.
+ * both now show the same way (`agreed`, or `ok`) becomes the agreed state, and
+ * so does what else both changed (`Report.met`). Every binding follows its
+ * literal to where it is in `sources` now. What still differs, or the design
+ * does not state now, keeps its old agreed value, so it is still reported.
  */
 export function reagree(
   contract: Contract,
@@ -401,8 +403,23 @@ export function reagree(
   sources: ReadonlyMap<string, string>,
 ): Contract {
   const index = new LiteralIndex(sources, contract);
+  const { layers: met, values } = report.met;
+  // what is gone on both sides leaves the contract
+  const gone = new Set(Object.keys(met).filter((id) => met[id] === null));
+  const dead = new Set(nodesOf(report.nodes, gone));
+  const kept = <T>(of: Readonly<Record<string, T>>) =>
+    Object.entries(of).filter(([node]) => !dead.has(node));
+  const lost = new Set([...dead].map((node) => report.nodes[node]!.frameKey));
+  const nodes = Object.fromEntries(
+    kept(report.nodes).map(([node, info]) => [
+      node,
+      info.children?.some((key) => lost.has(key))
+        ? { ...info, children: info.children.filter((key) => !lost.has(key)) }
+        : info,
+    ]),
+  );
   const assertions: Contract['assertions'] = {};
-  for (const [node, attrs] of Object.entries(contract.assertions))
+  for (const [node, attrs] of kept(contract.assertions))
     assertions[node] = { ...attrs };
   for (const item of report.items) {
     // a size that only results from a layout is agreed by the code alone. Nothing
@@ -412,8 +429,14 @@ export function reagree(
     if ((item.verdict !== 'agreed' && !byCode) || item.code === undefined)
       continue;
     const attrs = assertions[item.node];
-    if (attrs) attrs[item.attr] = item.code;
+    // what else both changed (`met`) is no value to compare
+    if (attrs && item.attr in attrs) attrs[item.attr] = item.code;
   }
+  for (const [node, now] of Object.entries(values))
+    for (const [attr, value] of Object.entries(now)) {
+      if (value === undefined) delete assertions[node]?.[attr];
+      else if (assertions[node]) assertions[node][attr] = value;
+    }
   const follow = (
     ref: Contract['bindings'][number]['literal'],
   ): Contract['bindings'][number]['literal'] => {
@@ -437,10 +460,14 @@ export function reagree(
       .filter((t) => t.verdict === 'agreed' && t.code !== undefined)
       .map((t) => [t.path, t.code!]),
   );
-  const bindings = contract.bindings.map((b) => ({
-    ...b,
-    literal: follow(b.literal),
-  }));
+  const bindings = contract.bindings
+    .filter(({ node, attr }) => {
+      const now = values[node];
+      return (
+        !dead.has(node) && !(now && attr in now && now[attr] === undefined)
+      );
+    })
+    .map((b) => ({ ...b, literal: follow(b.literal) }));
   const tokens = contract.tokens.map((t) => ({
     ...t,
     value: agreedTokens.get(t.path) ?? t.value,
@@ -448,7 +475,17 @@ export function reagree(
   }));
   return {
     ...contract,
+    nodes,
+    components: contract.components.map((c) => ({
+      ...c,
+      instances: c.instances.filter((id) => !gone.has(id)),
+    })),
     assertions,
+    layers: Object.fromEntries(
+      Object.entries({ ...contract.layers, ...met }).filter(
+        (entry): entry is [string, LayerLook] => entry[1] !== null,
+      ),
+    ),
     bindings,
     tokens,
     lines: linesFor(

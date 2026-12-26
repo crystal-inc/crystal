@@ -31,6 +31,11 @@ export interface FrameNode {
    * (`css.height`) and the names other things know it by (`@href`).
    */
   stated?: Record<string, PaintValue>;
+  /**
+   * It has a border that is not one solid line all round: `paint.stroke` tells
+   * of the top of it only. No observable, as the sides are none.
+   */
+  border?: 'uneven';
   /** Names of its style classes, for finding the rules that are for it. No observable: a name alone shows nothing. */
   classes?: string[];
 }

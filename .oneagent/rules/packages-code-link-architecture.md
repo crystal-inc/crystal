@@ -97,7 +97,9 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   somebody has to act on). Each comes with the literal that decides it, relocated
   in today's sources. A gap or padding no constant decides is what the content
   leaves free: it is reported only when the design moved it. Design and code
-  agree only when `notCarried` is empty too.
+  agree only when `notCarried` is empty too. Only the layers of the contract are
+  looked at: an element that exists in the code alone is not mentioned, and one
+  that the code alone took out of a row makes the next ones pass for it.
 - **Not carried** (`look.ts`, `details.ts`): what the design changed and nothing
   compares, in words, by layer or token. No list says what to look at: every
   attribute the format has is noticed, by its own name where it has no nicer one,
@@ -111,6 +113,15 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   the ids a value names are translated for a copy. An attribute that is new in the
   format needs a value in `__tests__/details.test.ts`, which fails until it has
   one.
+- **Met** (`met.ts`, `elements.ts`): a change of the design that nothing compares
+  is agreed on once the page shows it as well, as an `agreed` item: a layer that
+  is hidden or gone, an opacity, a border that is one plain line all round (its
+  width and colour, not how it lies on the edge), a font, a place, a first fill.
+  Every card of a component has to show it. Layers taken out on both sides move
+  the ones after them to other places (`Report.nodes`), which is believed only
+  when each shows what it is known by there. What the page tells nothing of (an
+  alignment, an order, a value of one instance, a layer that was added) is
+  `unseen`: only linking again agrees on it.
 - **Instances** (`instance.ts`): a layer inside an instance has the component's
   values only while the design still shows it there. Once the instance is
   deleted, detached or shows another component it claims nothing: no value of it

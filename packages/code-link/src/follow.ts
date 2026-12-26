@@ -128,7 +128,7 @@ export function designFollowsCode(
   }));
 
   /** By layer of the design and attribute: what the code shows wherever it speaks. */
-  const shown = shownIn(contract, report.frame);
+  const shown = shownIn(report, report.frame);
   const said = new Map<string, Array<string | number>>();
   const at = ({ id }: Owner, attr: string) => `${id}|${attr}`;
   for (const item of report.items) {
