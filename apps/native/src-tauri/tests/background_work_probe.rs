@@ -1,21 +1,33 @@
-#![cfg(target_os = "macos")]
 //! A hold keeps a page's process in the foreground through an empty page in the
 //! same process, and gives it back only once WebKit let go of that page. Both
 //! are WebKit's to show, on the main thread, hence `harness = false`.
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("background_work_probe requires macOS");
+}
+
 // `harness = false` compiles out the unit tests, leaving their import unused.
+#[cfg(target_os = "macos")]
 #[allow(dead_code, unused_imports)]
 #[path = "../src/platform/macos/background_work.rs"]
 mod background_work;
 
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
 use objc2::rc::{autoreleasepool, Weak};
+#[cfg(target_os = "macos")]
 use objc2::{msg_send, MainThreadMarker};
+#[cfg(target_os = "macos")]
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
+#[cfg(target_os = "macos")]
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRect, NSString};
+#[cfg(target_os = "macos")]
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 
 /// Runs the main run loop until `done`, for at most `limit`.
+#[cfg(target_os = "macos")]
 fn pump(application: &NSApplication, limit: Duration, done: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
@@ -43,11 +55,13 @@ fn pump(application: &NSApplication, limit: Duration, done: impl Fn() -> bool) -
     false
 }
 
+#[cfg(target_os = "macos")]
 fn process_id(view: &WKWebView) -> i32 {
     // SAFETY: a live view on the main thread; answers a pid.
     unsafe { msg_send![view, _webProcessIdentifier] }
 }
 
+#[cfg(target_os = "macos")]
 fn main() {
     let mtm = MainThreadMarker::new().unwrap();
     let application = NSApplication::sharedApplication(mtm);
