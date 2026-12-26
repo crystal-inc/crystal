@@ -1,7 +1,7 @@
 /**
- * A card over the canvas (Layers, Tokens, the agents at work, the selection's
- * properties): the row that heads it, and 8px under its last one. A closed card
- * is that first row alone. The space between its rows divides them; no lines do.
+ * A card over the canvas (Layers, Tokens, the selection's properties): the row
+ * that heads it, and 8px under its last one. A closed card is that first row
+ * alone. The space between its rows divides them; no lines do.
  */
 export const PANEL_CARD_CLASS = 'flex flex-col has-[>:nth-child(2)]:pb-2';
 
