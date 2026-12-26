@@ -27,8 +27,8 @@ use objc2_foundation::{
     NSUUID,
 };
 use objc2_web_kit::{
-    WKAudiovisualMediaTypes, WKContentWorld, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
-    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKAudiovisualMediaTypes, WKContentWorld, WKFrameInfo, WKMediaCaptureType, WKNavigation,
+    WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
     WKNavigationResponsePolicy, WKOpenPanelParameters, WKPermissionDecision, WKSecurityOrigin,
     WKSnapshotConfiguration, WKUIDelegate, WKUserScript, WKUserScriptInjectionTime, WKWebView,
     WKWebViewConfiguration, WKWindowFeatures,
@@ -465,7 +465,11 @@ pub(super) fn open(
         return Err("invalid-url".into());
     }
     validate_viewport(request.width, request.height, request.pixel_ratio)?;
-    if request.page_script.as_ref().is_some_and(|source| source.len() > MAX_PAGE_SCRIPT_BYTES) {
+    if request
+        .page_script
+        .as_ref()
+        .is_some_and(|source| source.len() > MAX_PAGE_SCRIPT_BYTES)
+    {
         return Err("invalid-page-script".into());
     }
     if CAPTURE_SESSIONS.with(|sessions| sessions.borrow().len()) >= MAX_SESSIONS {
