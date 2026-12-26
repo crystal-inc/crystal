@@ -142,8 +142,12 @@ sources (path → text) ── probe ──▶ ProvenanceMap ── derive ─�
   rejects (`CaptureBusyError`, `CaptureCancelledError`).
 - **Spelling** (`spell.ts`): the source text that makes a literal hold a value,
   escaped for its place and read back through the grammar. A value the place
-  cannot surely hold (a token reference, a colour in another space, a line break
+  cannot surely hold (a token reference, a colour still to be mixed, a line break
   in JSX text) has no spelling and becomes an agent task, never a write.
+- **Colour** (`color.ts`): both sides are compared as sRGB hex, whatever colour
+  space they are spelled in: the stock Tailwind v4 palette is `oklch()`, and a
+  browser answers with it. What sRGB cannot show is cut off channel by channel,
+  as the browser paints it.
 - **Channel** (`channel.ts`): rewrites literals once into lookups with their
   value as fallback (a JS table, CSS `var()`), so a running program takes new
   values with no rebuild. `channelSafe` marks literals (CSS declaration

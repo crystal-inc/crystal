@@ -15,6 +15,7 @@ const doc = {
         token('accent', 'color', { source: '{blue}' }),
         token('link', 'color', { source: ' {accent} ' }),
         token('wide', 'color', { source: 'oklch(0.7 0.1 200)' }),
+        token('mixed', 'color', { source: 'color-mix(in oklab, red, blue)' }),
         token('dim', 'color', {
           source: '#112233',
           modifier: { type: 'alpha', value: '0.5' },
@@ -39,6 +40,7 @@ describe('tokenValues', () => {
     ['blue', '#11223388'],
     ['accent', '#11223388'],
     ['link', '#11223388'],
+    ['wide', '#40b1b7'],
     ['base', '8px'],
     ['gap', '8px'],
   ])('reads %s as %s, following references', (path, value) => {
@@ -46,7 +48,7 @@ describe('tokenValues', () => {
   });
 
   // a constant cannot hold these, so they never pass for a value
-  it.each(['wide', 'dim', 'faded', 'double', 'rem', 'missing', 'a'])(
+  it.each(['mixed', 'dim', 'faded', 'double', 'rem', 'missing', 'a'])(
     'does not answer a value for %s',
     (path) => {
       expect(values.get(path)?.plain).toBe(false);

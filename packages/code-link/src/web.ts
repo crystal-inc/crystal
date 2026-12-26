@@ -152,8 +152,9 @@ export async function captureFrameInPage(
           stated[`@${name}`] = value;
       return stated;
     };
+    // nothing of the colour is left, whatever its colour space
     const transparent = (c: string) =>
-      c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
+      c === 'transparent' || /^rgba\(.*, 0\)$|\/ 0\)$/.test(c);
     const walk = (el: Element, parentKey: string | null, key: string) => {
       const cs = getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden') return;

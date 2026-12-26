@@ -1419,6 +1419,9 @@ importers:
       '@repo/crystal-format':
         specifier: workspace:*
         version: link:../crystal-format
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../paint
       '@vue/compiler-dom':
         specifier: 3.5.45
         version: 3.5.45

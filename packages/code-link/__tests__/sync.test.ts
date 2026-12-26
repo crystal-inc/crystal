@@ -116,6 +116,14 @@ describe('planDesignToCode: values a literal can hold', () => {
     ['a.css', 'a{color:#112233}', '#112233', '#44556640', 'a{color:#44556640}'],
     ['a.css', 'a{color:#1238}', '#11223388', '#445566cc', 'a{color:#445566cc}'],
     ['a.ts', `const a = '#fff';`, '#ffffff', '#e8590c', `const a = '#e8590c';`],
+    // the design has it in another space
+    [
+      'a.ts',
+      `const a = '#112233';`,
+      '#112233',
+      'oklch(0.7 0.1 20)',
+      `const a = '#d68585';`,
+    ],
     // Kotlin and Dart put the alpha first
     ['a.kt', 'Color(0xFF112233)', '#112233', '#e8590c', 'Color(0xFFE8590C)'],
   ])('writes a colour into %s %s', (file, source, from, to, expected) => {
@@ -124,7 +132,11 @@ describe('planDesignToCode: values a literal can hold', () => {
 
   it.each([
     ['a token reference', `const a = '#112233';`, '{color.accent}'],
-    ['a colour in another space', `const a = '#112233';`, 'oklch(0.7 0.1 20)'],
+    [
+      'a colour no one has worked out',
+      `const a = '#112233';`,
+      'color-mix(in oklab, red, blue)',
+    ],
     ['alpha in a number without one', 'const a = 0x112233;', '#44556680'],
   ])('hands %s to an agent', (_, source, to) => {
     const { plan } = recolour('a.ts', source, '#112233', to);
