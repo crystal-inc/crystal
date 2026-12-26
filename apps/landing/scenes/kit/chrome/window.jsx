@@ -97,7 +97,7 @@ function ProjectsSidebar({ open, chats, chatOpen }) {
           <SidebarRow icon={Search} label='Search' />
         </>
       }
-      account={
+      foot={
         // As AccountMenu.tsx draws a sidebar's foot.
         <span className={`${SIDEBAR_ROW_CLASS_NAME} gap-1.5 pl-1.5`}>
           <Avatar profile={ACCOUNT} size={20} quiet />
