@@ -4,6 +4,7 @@ import type { Contract } from '@repo/code-link/contract';
 import type { AgentTask } from '@repo/code-link/sync';
 import type { Instrumented } from '@repo/code-link/channel';
 import type { Match } from '@repo/code-link/connect';
+import type { Instruction } from '../application/codeInstructions';
 import type { Decision } from '../application/decisions';
 import type { SourceDesign } from '../application/openInDesign';
 import type { ProjectChanges } from '../application/compareProject';
@@ -28,6 +29,8 @@ export interface CodeLinkState {
   readonly contract: Contract | null;
   /** the last comparison of the canvas with the code */
   readonly changes: ProjectChanges | null;
+  /** what to change in the code for each value the design changed in `changes` (`keyOf`) */
+  readonly instructions: ReadonlyMap<string, Instruction>;
   /** design changes no constant expresses in `changes`: work for an agent */
   readonly agentTasks: readonly AgentTask[];
   /** design changes nothing compares: neither written nor work for an agent */
@@ -60,6 +63,7 @@ export const IDLE_LINK: CodeLinkState = {
   design: null,
   contract: null,
   changes: null,
+  instructions: new Map(),
   agentTasks: [],
   notCarried: [],
   decisions: [],

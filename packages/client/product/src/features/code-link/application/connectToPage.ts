@@ -44,9 +44,9 @@ export interface ConnectInput {
   confirmReplace(): Promise<boolean>;
 }
 
-/** The brief an agent of this file gets to make the project show the page. */
+/** The brief for whoever makes the project show the page. */
 function projectBrief(projectName: string, design: string): string {
-  return `Work in the code project "${projectName}" of this file (through the code project tool): change its code, nothing in the design.\n\n${design}`;
+  return `Work in the code project "${projectName}": change its code, nothing in the design.\n\n${design}`;
 }
 
 export async function connectToPage(

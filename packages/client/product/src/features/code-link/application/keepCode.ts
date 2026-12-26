@@ -1,13 +1,14 @@
 import { fromWorkspace, type CrystalDocument } from '@repo/crystal-format';
 import type { Contract } from '@repo/code-link/contract';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { Agreed } from './agree';
 import { compareProject } from './compareProject';
 import { standing, type Conflict, type Decision } from './decisions';
 import { followDecisions } from './followDecisions';
 import type { ProjectLink } from './projectLink';
-import { writeCode, type FollowedCode } from './writeCode';
+import { writeCode } from './writeCode';
 
-export interface KeptCode extends FollowedCode {
+export interface KeptCode extends Agreed {
   /** the decisions that still applied; the others no longer do */
   readonly settled: readonly Decision[];
   /** those of them that wait: carried out, they would move layers nobody kept the code for */

@@ -1049,7 +1049,7 @@ motion driven by pointer or state is absent from the video.
 ## Code link
 
 `features/code-link` opens web project sources as editable pages and can also
-connect a design to a running project.
+compare a design with a running project.
 
 - **Open in design** reads an attached project's sources. **Import folder**
   reads files selected on the device. The editor lays out the supported static
@@ -1066,66 +1066,91 @@ connect a design to a running project.
   page is its own: analyzing refuses before it runs anything. So is one whose
   contract this version cannot read (`readContract` of the package says why);
   connecting the project to a page makes a new one.
+- **Crystal does not change the source code of a project.** It reads it, compares
+  and says what to change; what it writes there is `.crystal/`. Writing the
+  sources is unfinished and exists in development builds only:
+  `application/codeWriting` (`WRITES_CODE`) is the one switch. Without it
+  `projectLink` refuses to write anything but the link's own files,
+  `useProjectChanges` has no `writer`, and a production bundle does not contain
+  the write (`test:production-bundles`). **Development builds** (below) lists what
+  depends on it.
 - **Connect to this page** (design first): the active page is the spec and is
   never rewritten. While the running project misses part of it, the Code view
-  lists what is missing and **Ask an agent to build it** hands the brief to
-  an agent of the file; once it shows the page, the page — its own layer ids
-  and token names — is bound to the literals that decide it. Connecting asks
-  before the page replaces a design the project already keeps.
+  lists what is missing, and **Copy the brief for an agent** copies it for
+  whoever writes the code; once the project shows the page, the page — its own
+  layer ids and token names — is bound to the literals that decide it. Connecting
+  asks before the page replaces a design the project already keeps. **Connect the
+  page again** does the same for a linked page: it is the way on for a layer the
+  code no longer renders, once that layer is back in the code or deleted on the
+  canvas, and it clears the changes that are not carried.
 - **The Code view** (the file's Code panel, right of the canvas): compares the live canvas with a fresh copy
   of the code — Design ahead, Code ahead, Conflicts, No longer in the app —
-  each row with its deciding line. **Apply to code** writes the constants;
-  every change is first tried on a private copy (`verifyPlan`, through
-  `writePlan`, the only way a plan reaches the project's files): one that does
-  something else as well is not written and becomes work for an agent, with what
-  the copy showed, and nothing is written when the copy could not be looked at,
-  when the canvas no longer asks for those values, or when a developer saved one
-  of the files meanwhile. A run that ends after it wrote the code drops the
-  comparison and names the files;
-  **Follow code** updates the canvas as one undo step (`Follow code changes`).
-  Both compare again first, so an edit made after the list was read is never
-  overwritten. Follow code writes nothing for a layer the canvas no longer shows
+  each row with its deciding line. Where the design is ahead, the row says which
+  constant to change, to what, and in which file and line
+  (`application/codeInstructions`), with the places that use it and the page does
+  not show (`alsoUsedBy`). A change no constant expresses is listed with the
+  reason. **Copy changes for the code** copies both as one brief, for a person or
+  a coding agent; the list comes from the comparison on screen, the brief from
+  the canvas as it is then, and conflicts are not in it.
+  **Follow code** updates the canvas as one undo step (`Follow code changes`). It
+  compares again first, so an edit made after the list was read is never
+  overwritten. It writes nothing for a layer the canvas no longer shows
   (its card was deleted, detached or swapped) or a value it does not set (the size
   of a layer inside a component); it says how many changes that were, and they stay
-  listed. Changes no constant expresses become one agent brief; the list
-  comes from the comparison on screen, the brief from the canvas as it is when
-  the agent is asked. A constant that was written and that style rules use where
-  the page does not show it is named with those places (`alsoUsedBy`).
+  listed. What both sides changed to the same value is recorded as agreed by the
+  comparison itself (`application/agree`), so the next change of either is not
+  read as a conflict.
 - **Not carried**: a change of the design that nothing compares (`notCarried`: a
   hidden, deleted or added layer, a border, a shadow, a layer styled inside one
   instance) has a list of its own, by layer, with nothing to settle. With that
-  list, the differences and the work for an agent all empty the view says that at the last comparison the linked layers
+  list, the differences and the work on the code all empty the view says that at the last comparison the linked layers
   had the same text, colors, corner radius, sizes and spacing, and never more than
-  that. A layer added only in the code is found when the project is linked again.
+  that. A layer added only in the code is not reported, and connecting again does
+  not add it to the page.
   Once the file changes (`ProjectChanges.revision`) the view says that the
   comparison is out of date.
 - **Conflicts** are settled per row, on a layer or on a token (which settles it
-  for every layer that shows it), and hold back only their own value: Apply to
-  code writes the rest and says how many are left. Neither **Keep design** nor
-  **Keep code** ever changes a layer nobody decided on. A value several layers
-  share (a constant in the code, a token or a component on the canvas) changes
-  once all of them are settled the same way; until then the decision is kept
-  (`application/decisions`) and its row says that it waits. A layer that shows a
-  token follows through the token and stays bound to it; one given a value of
-  its own is work for an agent and never changes the token. **Make this page
-  live** writes nothing at all while there is a conflict.
+  for every layer that shows it). **Keep code** takes the value of the code; to
+  keep the design, the row says what to change in the code. Neither ever changes a
+  layer nobody decided on: a value several layers share on the canvas (a token or a
+  component) changes once all of them are settled the same way; until then the
+  decision is kept (`application/decisions`) and its row says that it waits. A
+  layer that shows a token follows through the token and stays bound to it; one
+  given a value of its own never changes the token.
 - **A project linked to a page of another file** is refused with an error
   (`LinkedDesignMissingError`); the project can then be connected to a page here.
-- **Variants and Make live**: a duplicate of the linked page is a variant
-  (most of its layers pair with the linked page's, `application/variantIds`). A
-  pair writes one layer's values into the other's constants, so layers pair by
-  name and type; several of one name by what they say, and the ones left over by
-  their order only while as many are left on both sides; a renamed one by its
-  place only while nothing was added or removed beside it. A layer without a pair
-  is never written and is listed as not matched, not as deleted. **Make this page live** writes the variant's
-  changes into the constants that decide them, then the linked page follows the
-  code as one undo step — the file keeps both pages, the contract stays on the
-  linked page, and design, variant and code agree. Changes no constant expresses
-  become agent work, as in Apply to code. The variant's own contract is never
-  saved: stopped halfway, the project is still linked to its page, and the code
-  reads as ahead of it.
 - **Show live app**: opens the project's private copy in the system browser.
-  Nothing is written to the project until Apply to code.
+  Nothing is written to the project.
+- **Development builds** (`WRITES_CODE`) also have `core/codeWriter`:
+  - **Apply to code** writes the constants. Every change is first tried on a
+    private copy (`verifyPlan`, through `writePlan`, the only way a plan reaches
+    the project's files): one that does something else as well is not written and
+    becomes work for an agent, with what the copy showed, and nothing is written
+    when the copy could not be looked at, when the canvas no longer asks for those
+    values, or when a developer saved one of the files meanwhile. It leaves
+    conflicts and says how many. A run that ends after it wrote the code drops the
+    comparison and names the files.
+  - **Keep design** settles a conflict for the design. A constant several layers
+    share changes once all of them are settled the same way.
+  - **Ask an agent** and **Ask an agent to build it** start an agent of the file
+    with the brief.
+  - **Make this page live**, on a variant: a duplicate of the linked page
+    (most of its layers pair with the linked page's, `application/variantIds`). A
+    pair writes one layer's values into the other's constants, so layers pair by
+    name and type; several of one name by what they say, and the ones left over by
+    their order only while as many are left on both sides; a renamed one by its
+    place only while nothing was added or removed beside it. A layer without a pair
+    is never written and is listed as not matched, not as deleted. The variant's
+    changes go into the constants that decide them, then the linked page follows the
+    code as one undo step: the file keeps both pages, the contract stays on the
+    linked page, and design, variant and code agree. Nothing at all is written while
+    there is a conflict. Changes no constant expresses become agent work. The
+    variant's own contract is never saved: stopped halfway, the project is still
+    linked to its page, and the code reads as ahead of it.
+- **Camera**: an imported screen opens at its top, at a readable width, and a
+  camera that shows nothing of its page is replaced. The code link only says which
+  camera it wants (`application/sourcePageCamera`, a `PageFraming`); the editor's
+  one rule for showing a page (`showPageCamera`) sets it.
 - **Provenance**: the properties panel's **Code** section shows, for a
   selected linked layer, each attribute's deciding line and reach — Constant,
   Token, Shared or Layout.

@@ -5,24 +5,13 @@ import {
   type CrystalDocument,
 } from '@repo/crystal-format';
 import type { Contract } from '@repo/code-link/contract';
-import { reagree } from '@repo/code-link/sync';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import {
-  checkedAgain,
-  compareProject,
-  type ProjectChanges,
-} from './compareProject';
+import { agree, type Agreed } from './agree';
+import { compareProject, type ProjectChanges } from './compareProject';
 import type { ProjectLink } from './projectLink';
-import { saveContract } from './savedLink';
 
 const FOLLOW_CODE_LABEL = 'Follow code changes';
-
-export interface FollowedCode {
-  readonly contract: Contract;
-  /** what still differs, held to `contract` */
-  readonly changes: ProjectChanges;
-}
 
 /** Carries what `follow` takes from the code onto the canvas, as one undo step. */
 export async function writeCode(
@@ -31,7 +20,7 @@ export async function writeCode(
   contract: Contract,
   changes: ProjectChanges,
   follow: (design: CrystalDocument) => CrystalDocument,
-): Promise<FollowedCode> {
+): Promise<Agreed> {
   await runWorkspaceAction(doc, FOLLOW_CODE_LABEL, async () => {
     const current = fromWorkspace(doc);
     const patch = diff(current, follow(current));
@@ -46,7 +35,5 @@ export async function writeCode(
       );
   });
   const after = await compareProject(doc, link, contract);
-  const next = reagree(contract, after.report, after.sources);
-  await saveContract(link, next, changes.sources);
-  return { contract: next, changes: checkedAgain(doc, next, after) };
+  return agree(doc, link, contract, after, changes.sources);
 }

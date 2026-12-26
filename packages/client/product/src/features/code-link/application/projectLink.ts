@@ -13,7 +13,9 @@ import type { Frame } from '@repo/code-link/frame';
 import type { LinkHost } from '@repo/code-link/link';
 import { CaptureBusyError, CaptureCancelledError } from '@repo/code-link/probe';
 import { captureFrameInPage, webFrame } from '@repo/code-link/web';
+import { WRITES_CODE } from './codeWriting';
 import { previewCommandOf } from './previewCommand';
+import { isOfLink } from './savedLink';
 import type {
   BrowserCaptureFailure,
   BrowserHost,
@@ -39,7 +41,10 @@ export class CodeLinkUnavailableError extends Error {}
 
 export interface ProjectLink extends LinkHost {
   readSources(): Promise<{ sources: Map<string, string>; truncated: boolean }>;
-  /** Writes edits planned against `expected` texts; answers the files written and those changed meanwhile. */
+  /**
+   * Writes edits planned against `expected` texts; answers the files written and those changed
+   * meanwhile. Rejects a file of the program where Crystal may not change it (`WRITES_CODE`).
+   */
   writeSources(
     edits: ReadonlyArray<{
       path: string;
@@ -176,6 +181,8 @@ export function createProjectLink(
     concurrency: Math.max(1, (browser.maxCaptureSessions ?? 1) - 1),
     readSources: () => readProjectSources(ref, execute, signal),
     async writeSources(edits) {
+      if (!WRITES_CODE && !edits.every(({ path }) => isOfLink(path)))
+        throw new Error('Crystal does not change the code of a project.');
       if (signal?.aborted) throw cancelled();
       // once begun it is not called off: the run has to know what was written
       const result = await execute(

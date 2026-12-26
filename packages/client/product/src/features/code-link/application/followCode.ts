@@ -2,13 +2,14 @@ import { fromWorkspace } from '@repo/crystal-format';
 import type { Contract } from '@repo/code-link/contract';
 import { designFollowsCode } from '@repo/code-link/follow';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { Agreed } from './agree';
 import { compareProject } from './compareProject';
 import { keyOf, rowsOf } from './decisions';
 import { designClaims } from './designClaims';
 import type { ProjectLink } from './projectLink';
-import { writeCode, type FollowedCode } from './writeCode';
+import { writeCode } from './writeCode';
 
-export interface FollowedChanges extends FollowedCode {
+export interface FollowedChanges extends Agreed {
   /** How many changes of the code the canvas did not take. They stay listed. */
   readonly unplaced: {
     /** their layer was deleted, detached or shows another component */

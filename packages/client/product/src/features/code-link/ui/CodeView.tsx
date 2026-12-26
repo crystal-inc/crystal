@@ -4,7 +4,8 @@
  * canvas and the code compare — what the design changed that the code does
  * not show yet, what the code changed that the design does not, and where
  * both changed the same thing differently. Every difference names the line of
- * code that decides it, and each group settles in one action.
+ * code that decides it and what to change there. What changes the code itself
+ * (`writer`) is there only where Crystal may do it.
  */
 
 import { differs, type Item, type NotCarried } from '@repo/code-link/check';
@@ -27,7 +28,8 @@ import { useFileProjects } from '../core/useFileProjects';
 import { useChangedSince } from '../core/useChangedSince';
 import { useProjectChanges } from '../core/useProjectChanges';
 import type { ProjectChanges } from '../application/compareProject';
-import { taskKey, type Conflict } from '../application/decisions';
+import { editText, type Instruction } from '../application/codeInstructions';
+import { keyOf, taskKey, type Conflict } from '../application/decisions';
 import { attributeName, valueText } from './attributeText';
 
 export function CodeView() {
@@ -123,6 +125,7 @@ function ProjectRow({
   const link = useCodeLink(target);
   const actions = useEditorTabActions();
   const changes = useProjectChanges(target);
+  const { writer } = changes;
   const { activePageId: pageId } = usePages();
   const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   const opening = link.phase === 'running';
@@ -195,11 +198,11 @@ function ProjectRow({
               : 'Connect to this page'}
           </Button>
         ) : null}
-        {canRun && changes.contract && pageId && changes.isVariant(pageId) ? (
+        {writer && canRun && pageId && changes.isVariant(pageId) ? (
           <Button
             variant='primary'
             disabled={!canEdit || opening || changes.work !== null}
-            onClick={() => void changes.makeLive(pageId)}
+            onClick={() => void writer.makeLive(pageId)}
           >
             {changes.work === 'making-live'
               ? 'Writing the code…'
@@ -248,10 +251,10 @@ function ProjectRow({
       {changes.error ? (
         <p className='text-label text-destructive'>{changes.error}</p>
       ) : null}
-      {changes.missing && !changes.contract ? (
-        <Missing target={target} />
+      {changes.missing ? <Missing target={target} /> : null}
+      {changes.changes ? (
+        <Differences target={target} confirmReplace={confirmReplace} />
       ) : null}
-      {changes.changes ? <Differences target={target} /> : null}
     </section>
   );
 }
@@ -260,6 +263,7 @@ function ProjectRow({
 function Missing({ target }: { target: CodeProjectTarget }) {
   const changes = useProjectChanges(target);
   const canEdit = useWorkspaceEditable(useWorkspaceDoc());
+  const { writer } = changes;
   const { match } = changes.missing!;
   return (
     <Group
@@ -276,15 +280,25 @@ function Missing({ target }: { target: CodeProjectTarget }) {
           verdict='design-ahead'
         />
       ))}
-      <Button
-        variant='primary'
-        disabled={!canEdit || changes.work !== null}
-        onClick={() => void changes.askAgentToBuild()}
-      >
-        {changes.work === 'asking'
-          ? 'Starting an agent…'
-          : 'Ask an agent to build it'}
-      </Button>
+      <div className='flex flex-wrap gap-2'>
+        {writer ? (
+          <Button
+            variant='primary'
+            disabled={!canEdit || changes.work !== null}
+            onClick={() => void writer.askAgentToBuild()}
+          >
+            {changes.work === 'asking'
+              ? 'Starting an agent…'
+              : 'Ask an agent to build it'}
+          </Button>
+        ) : null}
+        <Button
+          variant={writer ? 'ghost' : 'primary'}
+          onClick={() => void changes.copyMissing()}
+        >
+          Copy the brief for an agent
+        </Button>
+      </div>
     </Group>
   );
 }
@@ -308,12 +322,19 @@ const GROUPS = [
   {
     verdict: 'missing',
     title: 'No longer in the app',
-    hint: 'The code no longer renders these layers.',
+    hint: 'The code no longer renders these layers. Put them back in the code, or delete them here and connect the page again.',
   },
 ] as const;
 
-function Differences({ target }: { target: CodeProjectTarget }) {
+function Differences({
+  target,
+  confirmReplace,
+}: {
+  target: CodeProjectTarget;
+  confirmReplace: () => Promise<boolean>;
+}) {
   const changes = useProjectChanges(target);
+  const { writer } = changes;
   const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   const report = changes.changes!.report;
   const tokenMoves = report.tokens.filter(differs);
@@ -323,6 +344,14 @@ function Differences({ target }: { target: CodeProjectTarget }) {
     changes.notCarried.length +
     changes.agentTasks.length;
   if (total === 0) return <NothingDiffers changes={changes.changes!} />;
+  const rows = [...report.violations, ...report.tokens];
+  const codeBehind =
+    changes.agentTasks.length > 0 ||
+    rows.some((row) => row.verdict === 'design-ahead');
+  const linkedPage = changes.contract?.link?.pageId;
+  const connectingClears =
+    changes.notCarried.length > 0 ||
+    rows.some((row) => row.verdict === 'missing');
   return (
     <div className='flex flex-col gap-3'>
       {tokenMoves.length ? (
@@ -336,6 +365,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
               where={t.where}
               verdict={t.verdict}
             >
+              <InTheCode row={t} how={changes.instructions.get(keyOf(t))} />
               <Settle target={target} on={t} />
             </Row>
           ))}
@@ -359,6 +389,7 @@ function Differences({ target }: { target: CodeProjectTarget }) {
                 where={where(r)}
                 verdict={r.verdict}
               >
+                <InTheCode row={r} how={changes.instructions.get(keyOf(r))} />
                 <Settle target={target} on={r} />
               </Row>
             ))}
@@ -366,20 +397,26 @@ function Differences({ target }: { target: CodeProjectTarget }) {
         );
       })}
       <div className='flex flex-wrap gap-2'>
-        {report.violations.some((v) => v.verdict === 'design-ahead') ||
-        report.tokens.some((t) => t.verdict === 'design-ahead') ? (
+        {writer && rows.some((row) => row.verdict === 'design-ahead') ? (
           <Button
             variant='primary'
             disabled={changes.work !== null}
-            onClick={() => void changes.applyToCode()}
+            onClick={() => void writer.applyToCode()}
           >
             {changes.work === 'applying'
               ? 'Writing the code…'
               : 'Apply to code'}
           </Button>
         ) : null}
-        {report.violations.some((v) => v.verdict === 'code-ahead') ||
-        report.tokens.some((t) => t.verdict === 'code-ahead') ? (
+        {codeBehind ? (
+          <Button
+            variant={writer ? 'ghost' : 'primary'}
+            onClick={() => void changes.copyWork()}
+          >
+            Copy changes for the code
+          </Button>
+        ) : null}
+        {rows.some((row) => row.verdict === 'code-ahead') ? (
           <Button
             variant='ghost'
             disabled={!canEdit || changes.work !== null}
@@ -390,7 +427,24 @@ function Differences({ target }: { target: CodeProjectTarget }) {
               : 'Follow code'}
           </Button>
         ) : null}
+        {connectingClears && linkedPage ? (
+          <Button
+            variant='ghost'
+            disabled={changes.work !== null}
+            onClick={() => void changes.connect(linkedPage, confirmReplace)}
+          >
+            {changes.work === 'connecting'
+              ? 'Connecting…'
+              : 'Connect the page again'}
+          </Button>
+        ) : null}
       </div>
+      {codeBehind && !writer ? (
+        <p className='text-label text-foreground-muted'>
+          Change the code as the rows say, or paste the copied changes to your
+          coding agent. Then compare again.
+        </p>
+      ) : null}
       {changes.notCarried.length ? (
         <NotCarriedChanges changes={changes.notCarried} />
       ) : null}
@@ -410,13 +464,17 @@ function Differences({ target }: { target: CodeProjectTarget }) {
               {t.why}
             </p>
           ))}
-          <Button
-            variant='primary'
-            disabled={!canEdit || changes.work !== null}
-            onClick={() => void changes.askAgent()}
-          >
-            {changes.work === 'asking' ? 'Starting an agent…' : 'Ask an agent'}
-          </Button>
+          {writer ? (
+            <Button
+              variant='primary'
+              disabled={!canEdit || changes.work !== null}
+              onClick={() => void writer.askAgent()}
+            >
+              {changes.work === 'asking'
+                ? 'Starting an agent…'
+                : 'Ask an agent'}
+            </Button>
+          ) : null}
         </Group>
       ) : null}
     </div>
@@ -443,7 +501,7 @@ function NotCarriedChanges({ changes }: { changes: readonly NotCarried[] }) {
   return (
     <Group
       title={`Changed in the design, not carried to the code (${changes.length})`}
-      hint='Crystal does not compare these with the code. Change the code yourself where it should show them.'
+      hint='Crystal does not compare these with the code. Change the code yourself where it should show them. Connecting the page again clears the list.'
     >
       {rows.slice(0, LAYERS_SHOWN)}
       {rows.length > LAYERS_SHOWN ? (
@@ -476,11 +534,37 @@ function NothingDiffers({
   );
 }
 
-/** The two ways to settle a conflict, and the one chosen while it waits for others. */
+/** What makes the code show the design's value of a row. */
+function InTheCode({
+  row,
+  how,
+}: {
+  row: Conflict;
+  how: Instruction | undefined;
+}) {
+  const conflict = row.verdict === 'conflict';
+  if (!how || !(conflict || row.verdict === 'design-ahead')) return null;
+  // a change no constant makes is listed below with its reason, unless a
+  // person has yet to decide on it
+  if ('why' in how && !conflict) return null;
+  return (
+    <span className='text-label text-foreground-secondary'>
+      {'why' in how
+        ? `No single constant keeps the design: ${how.why}.`
+        : editText(
+            how.edit,
+            conflict ? 'To keep the design, change' : 'Change',
+          )}
+    </span>
+  );
+}
+
+/** The ways to settle a conflict, and the one chosen while it waits for others. */
 function Settle({ target, on }: { target: CodeProjectTarget; on: Conflict }) {
   const changes = useProjectChanges(target);
   const canEdit = useWorkspaceEditable(useWorkspaceDoc());
   if (on.verdict !== 'conflict') return null;
+  const { writer } = changes;
   const kept = changes.keptOn(on);
   return (
     <>
@@ -492,20 +576,22 @@ function Settle({ target, on }: { target: CodeProjectTarget; on: Conflict }) {
         </span>
       ) : null}
       <span className='flex gap-1'>
-        {(['design', 'code'] as const).map((side) => (
+        {writer ? (
           <Button
-            key={side}
             variant='ghost'
-            disabled={
-              changes.work !== null ||
-              kept === side ||
-              (side === 'code' && !canEdit)
-            }
-            onClick={() => void changes.resolve(on, side)}
+            disabled={changes.work !== null || kept === 'design'}
+            onClick={() => void writer.keepDesign(on)}
           >
-            {side === 'design' ? 'Keep design' : 'Keep code'}
+            Keep design
           </Button>
-        ))}
+        ) : null}
+        <Button
+          variant='ghost'
+          disabled={changes.work !== null || kept === 'code' || !canEdit}
+          onClick={() => void changes.keepCode(on)}
+        >
+          Keep code
+        </Button>
       </span>
     </>
   );

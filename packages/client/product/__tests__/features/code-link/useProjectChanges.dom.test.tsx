@@ -1,6 +1,5 @@
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CodeProjectLocalInput } from '@repo/api-contracts';
 import * as sync from '@repo/code-link/sync';
 import {
   applyPatch,
@@ -12,101 +11,22 @@ import {
   withoutNode,
 } from '@repo/crystal-format';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { WorkspaceTesting } from '@repo/workspace/testing';
 import * as notices from '@repo/ui-kit/feedback/notify';
-import * as platform from '@/platform';
 import * as agentTask from '@/features/agent/application/agentTask';
 import * as agentSessions from '@/features/agent/context/AgentSessionContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { useProjectChanges } from '@/features/code-link/core/useProjectChanges';
+import type {
+  Conflict,
+  Side,
+} from '@/features/code-link/application/decisions';
 import { fakeProject, THEME } from './_fakeProject';
+import { installDevice, openFile, projectOf, setToken } from './_linkedFile';
 
 afterEach(() => {
   cleanup();
   setCurrentDoc(null);
   vi.restoreAllMocks();
 });
-
-/** A device whose helper and hidden pages run `project`. */
-function installDevice(project: ReturnType<typeof fakeProject>) {
-  const host = platform.getClientHost();
-  vi.spyOn(platform, 'getClientHost').mockReturnValue({
-    ...host,
-    localAi: {
-      async codeProject(_workspaceId: string, input: CodeProjectLocalInput) {
-        switch (input.action) {
-          case 'read_sources': {
-            const { sources, truncated } = await project.readSources();
-            return {
-              sources: [...sources].map(([path, text]) => ({ path, text })),
-              truncated,
-            };
-          }
-          case 'write_sources':
-            return project.writeSources(input.files);
-          case 'start_link_preview': {
-            const files = new Map(input.files?.map((f) => [f.path, f.text]));
-            return {
-              link: { phase: 'ready', url: await project.start(files) },
-            };
-          }
-          default:
-            return {};
-        }
-      },
-    } as never,
-    browser: {
-      ...host.browser,
-      maxCaptureSessions: 2,
-      openFrameSession: async (request: {
-        url: string;
-        pageScript?: string;
-      }) => ({
-        ok: true,
-        session: {
-          evaluate: () =>
-            project.capture(request.url, request.pageScript ?? ''),
-          close: async () => {},
-        },
-      }),
-    } as never,
-  });
-}
-
-async function openFile(): Promise<WorkspaceDoc> {
-  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
-  setCurrentDoc(doc);
-  return doc;
-}
-
-const projectOf = (doc: WorkspaceDoc) =>
-  renderHook(() =>
-    useProjectChanges({
-      workspaceId: doc.id,
-      projectId: 'p1',
-      name: 'Pricing',
-    }),
-  ).result;
-
-/** What a designer does on the canvas: gives a token another value. */
-async function setToken(doc: WorkspaceDoc, path: string, source: string) {
-  const before = fromWorkspace(doc);
-  const after = {
-    ...before,
-    tokenSets: before.tokenSets.map((set) => ({
-      ...set,
-      tokens: set.tokens.map((t) =>
-        t.path === path
-          ? { ...t, value: { ...t.value, source } as typeof t.value }
-          : t,
-      ),
-    })),
-  };
-  await applyPatch(doc, diff(before, after), {
-    label: 'Edit token',
-    authority: { kind: 'user' },
-  });
-}
 
 /** The designer and a developer give the accent, which paints two buttons, different colours. */
 async function accentConflict() {
@@ -123,6 +43,15 @@ async function accentConflict() {
   expect(conflicts.map((c) => c.verdict)).toEqual(['conflict', 'conflict']);
   return { hook, conflicts, code, project, doc };
 }
+
+const settleOn = (
+  hook: ReturnType<typeof projectOf>,
+  on: Conflict,
+  side: Side,
+): Promise<void> =>
+  side === 'design'
+    ? hook.current.writer!.keepDesign(on)
+    : hook.current.keepCode(on);
 
 const accentOnCanvas = (doc: WorkspaceDoc) =>
   (
@@ -177,7 +106,7 @@ describe('settling a conflict on a constant two layers share', () => {
   it('waits for the second layer and says so, then writes the constant', async () => {
     const { hook, conflicts, code } = await accentConflict();
     const notify = vi.spyOn(notices, 'notify');
-    await act(() => hook.current.resolve(conflicts[0]!, 'design'));
+    await act(() => hook.current.writer!.keepDesign(conflicts[0]!));
     expect(code()).toContain('#1c7ed6');
     expect(hook.current.keptOn(conflicts[0]!)).toBe('design');
     expect(notify.mock.calls.map(([text]) => text)).toEqual([
@@ -186,7 +115,7 @@ describe('settling a conflict on a constant two layers share', () => {
     // the constant is the token's: no agent changes it for one layer alone
     expect(hook.current.agentTasks).toEqual([]);
 
-    await act(() => hook.current.resolve(conflicts[1]!, 'design'));
+    await act(() => hook.current.writer!.keepDesign(conflicts[1]!));
     expect(code()).toContain('#e8590c');
     expect(hook.current.agentTasks).toEqual([]);
     expect(hook.current.changes!.report.violations).toEqual([]);
@@ -194,8 +123,8 @@ describe('settling a conflict on a constant two layers share', () => {
 
   it('forgets a decision for the design when the person then keeps the code', async () => {
     const { hook, conflicts, code } = await accentConflict();
-    await act(() => hook.current.resolve(conflicts[0]!, 'design'));
-    await act(() => hook.current.resolve(conflicts[0]!, 'code'));
+    await act(() => hook.current.writer!.keepDesign(conflicts[0]!));
+    await act(() => hook.current.keepCode(conflicts[0]!));
     expect(code()).toContain('#1c7ed6');
     expect(hook.current.agentTasks).toEqual([]);
     expect(hook.current.decisions.map((d) => d.keep)).toEqual(['code']);
@@ -210,11 +139,11 @@ describe('settling a conflict on a constant two layers share', () => {
     const bound = boundToAccent();
     expect(bound).toBeGreaterThan(0);
 
-    await act(() => hook.current.resolve(conflicts[0]!, 'code'));
+    await act(() => hook.current.keepCode(conflicts[0]!));
     expect(accentOnCanvas(doc)).toBe('#e8590c');
     expect(hook.current.keptOn(conflicts[0]!)).toBe('code');
 
-    await act(() => hook.current.resolve(conflicts[1]!, 'code'));
+    await act(() => hook.current.keepCode(conflicts[1]!));
     expect(accentOnCanvas(doc)).toBe('#1c7ed6');
     expect(boundToAccent()).toBe(bound);
     const { report } = hook.current.changes!;
@@ -232,7 +161,7 @@ describe('settling a conflict on a constant two layers share', () => {
       const token = hook.current.changes!.report.tokens.find(
         (t) => t.verdict === 'conflict',
       )!;
-      await act(() => hook.current.resolve(token, side));
+      await act(() => settleOn(hook, token, side));
       expect(code()).toContain(`accent: '${accent}'`);
       expect(accentOnCanvas(doc)).toBe(accent);
       const { report } = hook.current.changes!;
@@ -298,7 +227,7 @@ describe('settling a token next to a layer that has a value of its own by now', 
     ]);
     expect(fills()).toEqual(['#e8590c', GREEN]);
     const settle = (key: string, side: 'design' | 'code') =>
-      act(() => hook.current.resolve(row(key), side));
+      act(() => settleOn(hook, row(key), side));
     return { hook, doc, code, row, own, fills, settle };
   }
 
@@ -349,8 +278,8 @@ describe('settling a token next to a layer that has a value of its own by now', 
 describe('settling a conflict on a value one component holds for two layers', () => {
   it('never moves the layer kept for the design along with the one kept for the code', async () => {
     const { hook, conflicts, code, designSizes } = await titleConflict();
-    await act(() => hook.current.resolve(conflicts[0]!, 'design'));
-    await act(() => hook.current.resolve(conflicts[1]!, 'code'));
+    await act(() => hook.current.writer!.keepDesign(conflicts[0]!));
+    await act(() => hook.current.keepCode(conflicts[1]!));
     expect(designSizes()).toEqual([24, 24]);
     expect(code()).toContain('fontSize: 20');
     // both decisions wait, and the agent's task still says what the canvas shows
@@ -362,7 +291,7 @@ describe('settling a conflict on a value one component holds for two layers', ()
       [conflicts[0]!.node, 24],
     ]);
 
-    await act(() => hook.current.resolve(conflicts[0]!, 'code'));
+    await act(() => hook.current.keepCode(conflicts[0]!));
     expect(designSizes()).toEqual([20, 20]);
     expect(hook.current.decisions).toEqual([]);
     expect(hook.current.agentTasks).toEqual([]);
@@ -372,8 +301,8 @@ describe('settling a conflict on a value one component holds for two layers', ()
 describe('work for an agent', () => {
   it('stays listed when the rest is applied, and goes with the value it was about', async () => {
     const { hook, conflicts, doc } = await titleConflict();
-    await act(() => hook.current.resolve(conflicts[0]!, 'design'));
-    await act(() => hook.current.applyToCode());
+    await act(() => hook.current.writer!.keepDesign(conflicts[0]!));
+    await act(() => hook.current.writer!.applyToCode());
     expect(hook.current.agentTasks.map((t) => t.to)).toEqual([24]);
     await setTitleSize(doc, 30);
     await act(() => hook.current.check());
@@ -415,7 +344,7 @@ describe('work for an agent', () => {
       const code = project.files.get('src/app.js');
 
       await act(() => hook.current.check());
-      await act(() => hook.current.applyToCode());
+      await act(() => hook.current.writer!.applyToCode());
       expect(project.files.get('src/app.js')).toBe(code);
       expect(hook.current.agentTasks.map((t) => t.token)).toEqual([path]);
       expect(hook.current.agentTasks[0]!.why).toContain('also removed');
@@ -462,7 +391,7 @@ describe('work for an agent', () => {
     await act(() => hook.current.check());
     expect(hook.current.agentTasks.map((t) => t.to)).toEqual([1111]);
     await setWidth(1222);
-    await act(() => hook.current.askAgent());
+    await act(() => hook.current.writer!.askAgent());
     const brief = started.mock.calls[0]![1].text;
     expect(brief).toContain('1222');
     expect(brief).not.toContain('1111');
@@ -504,12 +433,12 @@ describe('a run that ends after it wrote the code', () => {
   ][] = [
     [
       'Make live is cancelled',
-      ({ hook, variant }: Changed) => hook.current.makeLive(variant),
+      ({ hook, variant }: Changed) => hook.current.writer!.makeLive(variant),
       ({ hook }: Changed) => hook.current.cancel(),
     ],
     [
       'Make live fails',
-      ({ hook, variant }: Changed) => hook.current.makeLive(variant),
+      ({ hook, variant }: Changed) => hook.current.writer!.makeLive(variant),
       ({ project }: Changed) =>
         void vi
           .spyOn(project, 'start')
@@ -517,12 +446,12 @@ describe('a run that ends after it wrote the code', () => {
     ],
     [
       'Apply is cancelled',
-      ({ hook }: Changed) => hook.current.applyToCode(),
+      ({ hook }: Changed) => hook.current.writer!.applyToCode(),
       ({ hook }: Changed) => hook.current.cancel(),
     ],
     [
       'Apply fails',
-      ({ hook }: Changed) => hook.current.applyToCode(),
+      ({ hook }: Changed) => hook.current.writer!.applyToCode(),
       ({ project }: Changed) =>
         void vi
           .spyOn(project, 'writeSources')
@@ -559,7 +488,7 @@ function loseStudio(project: ReturnType<typeof fakeProject>) {
 describe('what Make live says it wrote', () => {
   it('is the values it wrote', async () => {
     const { hook, variant, told } = await accentChanged();
-    await act(() => hook.current.makeLive(variant));
+    await act(() => hook.current.writer!.makeLive(variant));
     expect(hook.current.notCarried).toEqual([]);
     expect(told()).toContain('The code now shows this page: 1 value written.');
   });
@@ -586,7 +515,7 @@ describe('what Make live says it wrote', () => {
     const changed = await accentChanged();
     const { hook, variant, told, code } = changed;
     meanwhile(changed);
-    await act(() => hook.current.makeLive(variant));
+    await act(() => hook.current.writer!.makeLive(variant));
     expect(code()).toContain("accent: '#5b3df5'");
     expect(told()).not.toContain('now shows this page');
     expect(told()).not.toMatch(/\d+ values? (of this page )?written/);
@@ -601,7 +530,7 @@ it('hands a refused token of a variant without the layers that show it to an age
   expect(buttons).toHaveLength(1);
   await editLayers(doc, [buttons[0]!.id], 'delete');
   loseStudio(project);
-  await act(() => hook.current.makeLive(variant));
+  await act(() => hook.current.writer!.makeLive(variant));
   expect(code()).toContain("accent: '#5b3df5'");
   expect(hook.current.agentTasks.map((t) => [t.token, t.from, t.to])).toEqual([
     ['color.accent', '#5b3df5', '#e8590c'],
@@ -656,7 +585,7 @@ describe('a change of the design that nothing compares', () => {
     expect(hook.current.notCarried).toEqual(hidden);
     expect(hook.current.agentTasks).toEqual([]);
 
-    await act(() => hook.current.applyToCode());
+    await act(() => hook.current.writer!.applyToCode());
     expect(code()).toContain("accent: '#e8590c'");
     expect(hook.current.notCarried).toEqual(hidden);
   });
@@ -672,7 +601,7 @@ describe('a change of the design that nothing compares', () => {
     const { hook, doc, variant, told, code } = await accentChanged();
     const [card] = cardsOf(doc, variant);
     await editLayers(doc, [card!], 'delete');
-    await act(() => hook.current.makeLive(variant));
+    await act(() => hook.current.writer!.makeLive(variant));
     expect(code()).toContain("accent: '#e8590c'");
     expect(code()).toContain("[{ name: 'Starter' }, { name: 'Studio' }]");
     expect(told()).not.toContain('now shows this page');
@@ -698,9 +627,9 @@ it.each<
   ]
 >([
   ['Compare', (hook) => hook.current.check()],
-  ['Apply to code', (hook) => hook.current.applyToCode()],
+  ['Apply to code', (hook) => hook.current.writer!.applyToCode()],
   ['Follow code', (hook) => hook.current.followCode()],
-  ['Make live', (hook, variant) => hook.current.makeLive(variant)],
+  ['Make live', (hook, variant) => hook.current.writer!.makeLive(variant)],
 ])(
   'the comparison after %s is about the file as it is then, not as it is edited later',
   async (_, run) => {
@@ -785,7 +714,7 @@ describe('a change of the code for a card the canvas no longer has', () => {
     await editLayers(doc, [cards[1]!], 'delete');
     const before = fromWorkspace(doc);
     const notify = vi.spyOn(notices, 'notify');
-    await act(() => hook.current.resolve(ofCard, 'code'));
+    await act(() => hook.current.keepCode(ofCard));
     expect(fromWorkspace(doc)).toEqual(before);
     expect(notify.mock.calls.map(([text]) => text)).toEqual([
       expect.stringContaining('so nothing was written'),
@@ -806,7 +735,7 @@ describe('a written constant that is used elsewhere too', () => {
       'Apply to code',
       async () => {
         const { hook, told } = await accentChanged();
-        return { told, write: () => hook.current.applyToCode() };
+        return { told, write: () => hook.current.writer!.applyToCode() };
       },
     ],
     [
@@ -819,7 +748,7 @@ describe('a written constant that is used elsewhere too', () => {
         )!;
         return {
           told: () => notify.mock.calls.map(([text]) => text).join('\n'),
-          write: () => hook.current.resolve(token, 'design'),
+          write: () => hook.current.writer!.keepDesign(token),
         };
       },
     ],
@@ -827,7 +756,7 @@ describe('a written constant that is used elsewhere too', () => {
       'Make live',
       async () => {
         const { hook, told, variant } = await accentChanged();
-        return { told, write: () => hook.current.makeLive(variant) };
+        return { told, write: () => hook.current.writer!.makeLive(variant) };
       },
     ],
   ];
@@ -850,7 +779,7 @@ describe('a written constant that is used elsewhere too', () => {
 
   it('is not spoken of when it is used nowhere else', async () => {
     const { hook, told } = await accentChanged();
-    await act(() => hook.current.applyToCode());
+    await act(() => hook.current.writer!.applyToCode());
     expect(told()).toBe('');
   });
 });

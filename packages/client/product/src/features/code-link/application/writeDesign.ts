@@ -1,14 +1,13 @@
 import type { Contract } from '@repo/code-link/contract';
-import { reagree, type SyncPlan } from '@repo/code-link/sync';
+import type { SyncPlan } from '@repo/code-link/sync';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { checkedAgain, type ProjectChanges } from './compareProject';
+import { agree, type Agreed } from './agree';
+import type { ProjectChanges } from './compareProject';
 import type { ProjectLink } from './projectLink';
-import { saveContract } from './savedLink';
-import type { FollowedCode } from './writeCode';
 import { writePlan, type WrittenPlan } from './writePlan';
 
 export interface DesignToCodeOutcome
-  extends FollowedCode, Omit<WrittenPlan, 'after'> {}
+  extends Agreed, Omit<WrittenPlan, 'after'> {}
 
 /** Writes what `report` asks of the code, and agrees on everything both now show. */
 export async function writeDesign(
@@ -25,11 +24,8 @@ export async function writeDesign(
     changes,
     planned,
   );
-  const next = reagree(contract, after.report, after.sources);
-  await saveContract(link, next, changes.sources);
   return {
     ...written,
-    contract: next,
-    changes: checkedAgain(doc, next, after),
+    ...(await agree(doc, link, contract, after, changes.sources)),
   };
 }
