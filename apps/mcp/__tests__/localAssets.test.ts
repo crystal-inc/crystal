@@ -270,6 +270,41 @@ describe('readLocalAssets', () => {
     });
   });
 
+  it.each([
+    ['before it answers', false, false],
+    ['before it answers, skipping unread ops', false, true],
+    ['during the body', true, false],
+    ['during the body, skipping unread ops', true, true],
+  ])(
+    'ends a download with the abort when the call is aborted %s',
+    async (_, answers, unreadOps) => {
+      const call = new AbortController();
+      const reason = new Error('the call was stopped');
+      const hangs: typeof fetch = async (_url, init) => {
+        const aborted = new Promise<never>((_resolve, reject) =>
+          init!.signal!.addEventListener('abort', () => reject(reason)),
+        );
+        setTimeout(() => call.abort(reason), 0);
+        if (!answers) return aborted;
+        return new Response(
+          new ReadableStream({
+            start: (controller) => controller.enqueue(PNG.subarray(0, 8)),
+            pull: () => aborted,
+          }),
+        );
+      };
+      await expect(
+        readLocalAssets(
+          'edit',
+          edit({ op: 'asset', url: 'https://example.com/logo.png' }),
+          { ...policy(), fetch: hangs },
+          call.signal,
+          { unreadOps },
+        ),
+      ).rejects.toBe(reason);
+    },
+  );
+
   it('names a download by its url as written when a % in it encodes nothing', async () => {
     const args = await readLocalAssets(
       'edit',

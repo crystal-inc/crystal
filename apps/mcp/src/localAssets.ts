@@ -319,6 +319,8 @@ async function readUrl(
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
     throw new McpToolError('url must be http or https.');
   const failed = (): never => {
+    // The caller's own abort is not a failed download; the time limit below is.
+    signal.throwIfAborted();
     throw new McpToolError(`Could not download ${url}.`);
   };
   const response = await (policy.fetch ?? fetch)(parsed, {
