@@ -106,6 +106,7 @@ export function lowerInlineReferences(
   const bindings: Record<string, CrystalAttrValue> = object(attrs.bind)
     ? { ...attrs.bind }
     : {};
+  const lastBindings = object(fallbackAttrs.bind) ? fallbackAttrs.bind : {};
   const errors: InlineReferenceError[] = [];
   const add = (attr: string, key: string, source: string): void => {
     if (
@@ -171,7 +172,12 @@ export function lowerInlineReferences(
     if (attr === 'fill' || attr === 'stroke') continue;
     const scalar = Object.hasOwn(SCALARS, attr) ? SCALARS[attr] : undefined;
     if (scalar) {
-      result[attr] = fallbackAttrs[attr] ?? scalar.fallback;
+      const last = fallbackAttrs[attr];
+      if (last !== undefined) result[attr] = last;
+      // Bound to this same Token already, at a value the source leaves out: still left out.
+      else if (sameCanonical(lastBindings[scalar.key], { source }))
+        delete result[attr];
+      else result[attr] = scalar.fallback;
       add(attr, scalar.key, source);
       continue;
     }

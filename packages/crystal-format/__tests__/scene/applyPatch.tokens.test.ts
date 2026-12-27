@@ -6,6 +6,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalPatchOp } from '../../src/diff/patch';
 import { diff } from '../../src/diff/diff';
 import { parse } from '../../src/text/parse';
+import { printSubtree } from '../../src/text/print';
 import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 
@@ -73,6 +74,45 @@ it('updates dependent expressions together with their token, including undo and 
   ).toEqual({ type: 'spacing', source: '8' });
   doc.undo.redo();
   expect(gap('card')).toBe(32);
+});
+
+it("keeps a bound height through an agent's echo, and resolves one on a new element", async () => {
+  await seed(
+    '<Tokens id="base" name="Base">size.row: sizing = "56"</Tokens>',
+    `<Frame id="card" x={0} y={0} w={200} h={100}><Rect id="bar" x={0} y={0} w={10} h={56} bind={{"transform:height":{"source":"{size.row}"}}} /></Frame>`,
+  );
+  const before = fromWorkspace(doc);
+  const shown = printSubtree(before, 'card', '', {
+    agentSyntax: 'css',
+    inlineReferences: true,
+  });
+  expect(shown).toContain("h='{size.row}'");
+  const read = parse(
+    `<Crystal version="1"><Page id="p" name="Page">${shown.replace('</Frame>', '')}<Rect id="new" x={20} y={0} w={10} h="{size.row}" /></Frame></Page></Crystal>`,
+    { mode: 'strict', dialect: 'agent', sourceDocuments: [before] },
+  );
+  expect(read.diagnostics).toEqual([]);
+  const patch = diff(before, {
+    ...before,
+    nodes: read.doc.nodes,
+    childOrder: read.doc.childOrder,
+  });
+  // The echo of `card` and `bar` is no change: only the new element is written.
+  expect(patch.map((op) => op.op)).toEqual(['add']);
+  expect(
+    (
+      await applyPatch(doc, patch, {
+        label: 'Echo',
+        authority: { kind: 'agent' },
+      })
+    ).rejected,
+  ).toEqual([]);
+  const after = fromWorkspace(doc);
+  for (const id of ['bar', 'new'])
+    expect(after.nodes.get(id)?.attrs).toMatchObject({
+      h: 56,
+      bind: { 'transform:height': { source: '{size.row}' } },
+    });
 });
 
 it('resolves the fallback set after a status change or set removal', async () => {
@@ -186,7 +226,7 @@ it.each([
   ['compact', false],
   ['compact', true],
 ] as const)(
-  "writes a binding declared on a locked layer: a lock protects the canvas, not the document (%s, sliced %s)",
+  'writes a binding declared on a locked layer: a lock protects the canvas, not the document (%s, sliced %s)',
   async (backend, sliced) => {
     await seed(
       '<Tokens id="base" name="Base">space.base: spacing = "8"\nspace.wide: spacing = "24"</Tokens>',

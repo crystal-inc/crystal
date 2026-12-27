@@ -312,6 +312,43 @@ describe('agent dialect: sizes', () => {
       'layout:paddingTop': { source: '{space.md}' },
     });
   });
+
+  it('takes a Token reference on w and h, beside the size keywords', () => {
+    const result = read(`<Rect id="r" w="fill" h="{size.row}" />`, {
+      sources: [card()],
+      parentId: 'inner',
+    });
+    expect(result.diagnostics).toEqual([]);
+    expect(result.doc.nodes.get('r')?.attrs).toMatchObject({
+      sizeW: 'fill',
+      bind: { 'transform:height': { source: '{size.row}' } },
+    });
+    // Not a reference: still refused, with what w and h take.
+    expect(
+      read(`<Rect id="r" x={0} y={0} w={1} h="{size.row" />`, {
+        mode: 'lenient',
+      }).diagnostics,
+    ).toEqual([expect.objectContaining({ attr: 'h', got: '{size.row' })]);
+  });
+
+  it('reads a bound size and position back with the binding and the value it had', () => {
+    const doc = v1(`<Crystal version="1" baseFontSize={16}>
+  <Page id="p" name="Page">
+    <Frame id="row" name="Row" x={0} y={0} w={300} h={100} layout="row" gap={8} padding={8}>
+      <Rect id="bar" name="Bar" x={8} y={12} w={40} h={56} bind={{"transform:height":{"source":"{size.row}"},"transform:y":{"source":"{space.top}"}}} />
+    </Frame>
+  </Page>
+</Crystal>`);
+    const shown = print(doc, { agentSyntax: 'css', inlineReferences: true });
+    const line = /<Rect [^\n]*/.exec(shown)![0];
+    // The layout decides x; y is the Token's, and left out it would lose its binding.
+    expect(line).toBe(
+      "<Rect id='bar' name='Bar' y='{space.top}' w={40} h='{size.row}' />",
+    );
+    const back = read(line, { sources: [doc], parentId: 'row' });
+    expect(back.diagnostics).toEqual([]);
+    expect(back.doc.nodes.get('bar')).toEqual(doc.nodes.get('bar'));
+  });
 });
 
 describe('agent dialect: components', () => {

@@ -64,6 +64,24 @@ describe('inline property references', () => {
     });
   });
 
+  it('leaves out a value the same binding already had left out', () => {
+    // `opacity` 1 and no `maxW` are what a node without them has: an echo states neither.
+    const source = {
+      w: 40,
+      bind: {
+        'appearance:opacity': { source: '{opacity.full}' },
+        'transform:maxWidth': { source: '{size.max}' },
+      },
+    };
+    expect(
+      lowerInlineReferences(compactInlineReferences(source), source),
+    ).toEqual({ attrs: source, errors: [] });
+    // Another Token is a new binding, and starts from the attribute's own fallback.
+    expect(
+      lowerInlineReferences({ opacity: '{opacity.dim}' }, source).attrs,
+    ).toMatchObject({ opacity: 1 });
+  });
+
   it('preserves collection identity and last paint while changing its source', () => {
     const result = lowerInlineReferences(
       {
