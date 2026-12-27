@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
+import { constants } from 'node:fs';
 import {
   chmod,
   mkdir,
   mkdtemp,
+  open,
   realpath,
   rm,
   symlink,
@@ -13,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
@@ -38,6 +40,11 @@ import {
   createMcpServer,
   type DesignMcpRuntime,
 } from '../src/registerServer.js';
+
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return { ...real, open: vi.fn(real.open) };
+});
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9a0AAAAASUVORK5CYII=',
@@ -302,6 +309,28 @@ describe('readLocalAssets', () => {
           { unreadOps },
         ),
       ).rejects.toBe(reason);
+    },
+  );
+
+  it.runIf(process.platform !== 'win32')(
+    'waits for a file whose open would block, as a plain open does',
+    async () => {
+      const path = join(project, 'brand', 'logo.svg');
+      const leased = Object.assign(new Error('would block'), {
+        code: 'EAGAIN',
+      });
+      vi.mocked(open).mockClear().mockRejectedValueOnce(leased);
+      const args = await readLocalAssets(
+        'edit',
+        edit({ op: 'asset', path }),
+        policy(),
+        signal,
+      );
+      expect(filesOf(args)[0]!.name).toBe('logo.svg');
+      expect(vi.mocked(open).mock.calls).toEqual([
+        [path, constants.O_RDONLY | constants.O_NONBLOCK],
+        [path, constants.O_RDONLY],
+      ]);
     },
   );
 

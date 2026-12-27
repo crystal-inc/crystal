@@ -1,5 +1,11 @@
 import { constants } from 'node:fs';
-import { open, readdir, realpath, stat } from 'node:fs/promises';
+import {
+  open,
+  readdir,
+  realpath,
+  stat,
+  type FileHandle,
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative } from 'node:path';
 import {
@@ -150,15 +156,29 @@ async function realRoots(
 }
 
 /**
- * Reads at most `limit` bytes of a regular file; refuses one that grew past it
- * meanwhile. What it is, is asked of the opened file, so it cannot be swapped
- * in between, and it opens without blocking: a plain open of a named pipe
- * waits for a writer, which no abort ends.
+ * Opens without blocking: a plain open of a named pipe waits for a writer,
+ * which no abort ends. A pipe never answers that the open would block. A
+ * regular file does while another process holds a lease on it, and a plain
+ * open waits for the system to take the lease back.
  */
-async function readBounded(path: string, limit: number): Promise<Uint8Array> {
+function openToRead(path: string): Promise<FileHandle> {
   // Windows has no such flag, and no named pipe in its file system.
   const nonBlocking = constants.O_NONBLOCK ?? 0;
-  const file = await open(path, constants.O_RDONLY | nonBlocking);
+  return open(path, constants.O_RDONLY | nonBlocking).catch(
+    (error: unknown) => {
+      if (systemCode(error) !== 'EAGAIN') throw error;
+      return open(path, constants.O_RDONLY);
+    },
+  );
+}
+
+/**
+ * Reads at most `limit` bytes of a regular file; refuses one that grew past it
+ * meanwhile. What it is, is asked of the opened file, so it cannot be swapped
+ * in between.
+ */
+async function readBounded(path: string, limit: number): Promise<Uint8Array> {
+  const file = await openToRead(path);
   try {
     const info = await file.stat();
     if (!info.isFile())
