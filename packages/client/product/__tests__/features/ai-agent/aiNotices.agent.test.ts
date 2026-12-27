@@ -35,6 +35,7 @@ describe('agent copy', () => {
       ['native:codex:web_search', 'Searching web'],
       ['native:codex:web.run', 'Searching web'],
       ['grep', 'Searching canvas'],
+      ['check', 'Checking design'],
       ['look', 'Viewed an image'],
       ['native:codex:view_image', 'Viewed an image'],
       ['native:other:unrecognized_private_tool', 'Using tool'],

@@ -641,6 +641,8 @@ function agentToolRunningLabel({
       return 'Searching canvas';
     case 'inspect':
       return 'Inspecting canvas';
+    case 'check':
+      return 'Checking design';
     case 'edit':
       return 'Editing';
     case 'guide':
