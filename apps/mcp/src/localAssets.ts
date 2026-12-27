@@ -92,6 +92,43 @@ const outsideRoots = (path: string, roots: readonly string[]) =>
     ? `${path} is outside the folders this agent may read (${roots.join(', ')}). Write or copy the file into one of them and give that path, or give a url.`
     : `${path} cannot be read: this agent's app shares no folder with Crystal. Give a url instead.`;
 
+const systemCode = (error: unknown): string | undefined => {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
+};
+/** Permissions, or a privacy setting that keeps this app out of a folder. */
+const accessRefused = (error: unknown) =>
+  systemCode(error) === 'EACCES' || systemCode(error) === 'EPERM';
+
+/**
+ * A `catch` for a step that opens or reads `path`: the system's refusal as a
+ * reason the agent can act on, by the file's name alone (the system's own
+ * message holds its full path). Anything else is a fault here and stays one.
+ */
+const unreadable =
+  (path: string) =>
+  (error: unknown): never => {
+    const code = systemCode(error);
+    if (error instanceof McpToolError || code === undefined) throw error;
+    const name = basename(path);
+    if (accessRefused(error))
+      throw new McpToolError(
+        `${name} cannot be read: the system refused access to it. Copy it to a folder Crystal may read and give that path.`,
+      );
+    throw new McpToolError(
+      code === 'ENOENT'
+        ? `${name} was moved or deleted before it could be read.`
+        : `${name} could not be read (${code}).`,
+    );
+  };
+
+/** `path` after following its links; what is not there is refused as `missing`. */
+const resolved = (path: string, what: string): Promise<string> =>
+  realpath(path).catch((error: unknown) => {
+    if (accessRefused(error)) return unreadable(path)(error);
+    throw new McpToolError(missing(path, what));
+  });
+
 /** Whether `path` lies in `root` (both real paths). */
 const inside = (root: string, path: string) => {
   const rel = relative(root, path);
@@ -116,7 +153,8 @@ async function readBounded(path: string, limit: number): Promise<Uint8Array> {
   const file = await open(path, 'r');
   try {
     const info = await file.stat();
-    if (!info.isFile()) throw new McpToolError(`${path} is not a file.`);
+    if (!info.isFile())
+      throw new McpToolError(`${basename(path)} is not a file.`);
     if (info.size > limit)
       throw new McpToolError(
         `${basename(path)} is ${info.size} bytes, over the ${limit} one asset may be.`,
@@ -180,8 +218,7 @@ async function readNamedFile(
   roots: readonly string[],
   budget: Budget,
 ): Promise<LocalAssetFile> {
-  const real = await realpath(path).catch(() => null);
-  if (!real) throw new McpToolError(missing(path, 'file'));
+  const real = await resolved(path, 'file');
   if (!roots.some((root) => inside(root, real)))
     throw new McpToolError(outsideRoots(path, roots));
   const declared = LOCAL_ASSET_EXTENSIONS[extname(real).toLowerCase()];
@@ -189,7 +226,9 @@ async function readNamedFile(
     throw new McpToolError(
       `${basename(path)} is not an image, SVG or font file (png, jpg, gif, webp, avif, svg, ttf, otf, woff, woff2).`,
     );
-  const bytes = await readBounded(real, LOCAL_ASSET_LIMITS.maxFileBytes);
+  const bytes = await readBounded(real, LOCAL_ASSET_LIMITS.maxFileBytes).catch(
+    unreadable(path),
+  );
   const actual = sniffAssetType(bytes);
   if (!actual || family(actual) !== family(declared))
     throw new McpToolError(
@@ -207,7 +246,10 @@ async function readFolder(
   roots: readonly string[],
   budget: Budget,
 ): Promise<LocalAssetFile[]> {
-  const entries = (await readdir(path, { withFileTypes: true }))
+  const listed = await readdir(path, { withFileTypes: true }).catch(
+    unreadable(path),
+  );
+  const entries = listed
     .filter(
       (entry) =>
         (entry.isFile() || entry.isSymbolicLink()) &&
@@ -236,12 +278,22 @@ async function readPath(
     throw new McpToolError(`path must be absolute; got ${path}.`);
   const roots = await realRoots(policy, signal);
   signal.throwIfAborted();
-  const real = await realpath(path).catch(() => null);
-  if (!real) throw new McpToolError(missing(path, 'file or folder'));
+  const real = await resolved(path, 'file or folder');
   if (!roots.some((root) => inside(root, real)))
     throw new McpToolError(outsideRoots(path, roots));
-  if ((await stat(real)).isDirectory()) return readFolder(real, roots, budget);
+  const info = await stat(real).catch(unreadable(path));
+  if (info.isDirectory()) return readFolder(real, roots, budget);
   return [await readNamedFile(path, roots, budget)];
+}
+
+/** The file name a url ends in, decoded; as written when a `%` in it encodes nothing. */
+function urlFileName(url: URL): string {
+  const segment = url.pathname.split('/').filter(Boolean).pop() ?? '';
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 async function readUrl(
@@ -258,12 +310,13 @@ async function readUrl(
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
     throw new McpToolError('url must be http or https.');
+  const failed = (): never => {
+    throw new McpToolError(`Could not download ${url}.`);
+  };
   const response = await (policy.fetch ?? fetch)(parsed, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
     redirect: 'follow',
-  }).catch(() => {
-    throw new McpToolError(`Could not download ${url}.`);
-  });
+  }).catch(failed);
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => undefined);
     throw new McpToolError(`${url} answered ${response.status}.`);
@@ -272,7 +325,7 @@ async function readUrl(
   let size = 0;
   const reader = response.body.getReader();
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(failed);
     if (done) break;
     size += value.byteLength;
     if (size > LOCAL_ASSET_LIMITS.maxFileBytes) {
@@ -287,9 +340,7 @@ async function readUrl(
   const type = sniffAssetType(bytes);
   if (!type)
     throw new McpToolError(`${url} is not an image, SVG or font file.`);
-  const name = decodeURIComponent(
-    parsed.pathname.split('/').filter(Boolean).pop() ?? '',
-  );
+  const name = urlFileName(parsed);
   return [
     charge(
       budget,
@@ -304,8 +355,9 @@ async function readUrl(
  * rather than a location they cannot reach. Any other call, and an op that
  * already carries files, passes through as it is.
  *
- * An op that cannot be read (no such file, outside the roots, not an asset, a
- * failed download, past the call's budget) refuses the whole call, unless
+ * An op that cannot be read (no such file, one the system refuses to open,
+ * outside the roots, not an asset, a failed download, past the call's budget)
+ * refuses the whole call, unless
  * `unreadOps` says the tools take {@link LOCAL_ASSET_UNREAD_FIELD}: the op then
  * carries why instead of `files`, and the tools skip that op alone.
  */

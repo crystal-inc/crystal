@@ -1,4 +1,5 @@
 import {
+  chmod,
   mkdir,
   mkdtemp,
   realpath,
@@ -18,7 +19,10 @@ import {
   ListRootsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { JsonObject } from '@repo/api-contracts/mcp-host/relay';
+import {
+  McpToolError,
+  type JsonObject,
+} from '@repo/api-contracts/mcp-host/relay';
 import {
   LOCAL_ASSET_LIMITS,
   LocalAssetFilesSchema,
@@ -168,6 +172,105 @@ describe('readLocalAssets', () => {
     expect(ops[1]!.unread).toMatch(/No file .*Check the path/);
     expect(filesOf(args, 2)[0]!.name).toBe('logo.svg');
     expect(ops[3]).toEqual({ op: 'set', id: 'a', text: '<Frame id="a" />' });
+  });
+
+  describe('something it cannot open or read', () => {
+    /** The reason the op carries, with the edit's other op beside it untouched. */
+    const reasonFor = async (
+      op: JsonObject,
+      fetchImpl?: typeof fetch,
+    ): Promise<string> => {
+      const set = { op: 'set', id: 'a', text: '<Frame id="a" />' };
+      const source: LocalAssetPolicy = {
+        ...policy(),
+        ...(fetchImpl ? { fetch: fetchImpl } : {}),
+      };
+      const args = await readLocalAssets(
+        'edit',
+        edit({ op: 'asset', ...op }, set),
+        source,
+        signal,
+        { unreadOps: true },
+      );
+      const [asset, other] = args.ops as JsonObject[];
+      expect(asset).not.toHaveProperty('files');
+      expect(other).toEqual(set);
+      // Tools from before `unread` refuse the whole call, for the same reason.
+      const refusal = await readLocalAssets(
+        'edit',
+        edit({ op: 'asset', ...op }, set),
+        source,
+        signal,
+      ).catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(McpToolError);
+      expect((refusal as Error).message).toBe(asset!.unread);
+      return asset!.unread as string;
+    };
+    // Permission bits do not bind root, and Windows has none.
+    const posixUser = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+    it.runIf(posixUser)(
+      'skips a file the system refuses to open, without saying where it lies',
+      async () => {
+        const path = join(project, 'locked.png');
+        await writeFile(path, PNG);
+        await chmod(path, 0o000);
+        const reason = await reasonFor({ path });
+        expect(reason).toMatch(/^locked\.png cannot be read: .*refused access/);
+        expect(reason).not.toContain(project);
+      },
+    );
+
+    it.runIf(posixUser)(
+      'skips a folder the system refuses to list, and a file inside it',
+      async () => {
+        const folder = join(project, 'locked');
+        await mkdir(folder);
+        await writeFile(join(folder, 'a.png'), PNG);
+        await chmod(folder, 0o000);
+        try {
+          for (const [path, name] of [
+            [folder, 'locked'],
+            [join(folder, 'a.png'), 'a.png'],
+          ] as const) {
+            const reason = await reasonFor({ path });
+            expect(reason).toMatch(/cannot be read: .*refused access/);
+            expect(reason.startsWith(`${name} `)).toBe(true);
+            expect(reason).not.toContain(project);
+          }
+        } finally {
+          await chmod(folder, 0o700);
+        }
+      },
+    );
+
+    it('skips a download that breaks off part-way', async () => {
+      const url = 'https://example.com/logo.png';
+      const broken = async () =>
+        new Response(
+          new ReadableStream({
+            start: (controller) => controller.enqueue(PNG.subarray(0, 8)),
+            pull: (controller) => controller.error(new TypeError('terminated')),
+          }),
+        );
+      expect(await reasonFor({ url }, broken)).toBe(
+        `Could not download ${url}.`,
+      );
+    });
+  });
+
+  it('names a download by its url as written when a % in it encodes nothing', async () => {
+    const args = await readLocalAssets(
+      'edit',
+      edit(
+        { op: 'asset', url: 'https://example.com/100%ZZ.png' },
+        { op: 'asset', url: 'https://example.com/a%20b.png' },
+      ),
+      { roots: async () => [], fetch: async () => new Response(PNG) },
+      signal,
+    );
+    expect(filesOf(args, 0)[0]!.name).toBe('100%ZZ.png');
+    expect(filesOf(args, 1)[0]!.name).toBe('a b.png');
   });
 
   it('refuses a link inside the roots that leads outside them', async () => {
