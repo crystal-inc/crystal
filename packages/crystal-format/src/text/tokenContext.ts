@@ -2,15 +2,58 @@ import * as Y from 'yjs';
 import {
   TokenStore,
   applyPreparedTokenStoreImport,
+  findReferences,
   prepareTokenStoreImport,
   type PropertySourceTokenSnapshot,
   type SerializedTokenStoreV1,
   type TokenResolutionSnapshot,
 } from '@repo/engine/tokens';
 import { toPropertySourceTokenSnapshot } from '@repo/workspace';
-import type { CrystalDocument, CrystalNode } from '../model/types';
+import type {
+  CrystalDocument,
+  CrystalNode,
+  CrystalToken,
+  CrystalTokenSet,
+} from '../model/types';
 
-/** Reuse the engine's theme/status/alias context for the few authoring forms that need expansion. */
+/** Every Token path a value names, in its source, its parts or its modifier. */
+function referencedPaths(value: unknown): string[] {
+  if (typeof value === 'string') return findReferences(value);
+  return value !== null && typeof value === 'object'
+    ? Object.values(value).flatMap(referencedPaths)
+    : [];
+}
+
+/**
+ * `sets` with only the Tokens `source` reaches, through aliases too. A path keeps its Token in
+ * every set that has one: which set gives the value depends on the themes at the node.
+ */
+function reachedTokens(
+  sets: readonly CrystalTokenSet[],
+  source: string,
+): CrystalTokenSet[] {
+  const byPath = new Map<string, CrystalToken[]>();
+  for (const token of sets.flatMap((set) => set.tokens)) {
+    const same = byPath.get(token.path);
+    if (same) same.push(token);
+    else byPath.set(token.path, [token]);
+  }
+  const reached = new Set(findReferences(source));
+  // A path added on the way is visited too.
+  for (const path of reached)
+    for (const token of byPath.get(path) ?? [])
+      for (const next of referencedPaths(token.value)) reached.add(next);
+  return sets.map((set) => ({
+    ...set,
+    tokens: set.tokens.filter((token) => reached.has(token.path)),
+  }));
+}
+
+/**
+ * Reuse the engine's theme/status/alias context for the few authoring forms that need expansion.
+ * With `source`, it holds only the Tokens that source reaches: a store of all of them costs
+ * tens of milliseconds in a large design system.
+ */
 export function createTextTokenContext(
   doc: Pick<
     CrystalDocument,
@@ -18,6 +61,7 @@ export function createTextTokenContext(
   >,
   sources: readonly CrystalDocument[] = [],
   inheritTokens = false,
+  source?: string,
 ): {
   forNode(node: CrystalNode): PropertySourceTokenSnapshot;
   resolutionForNode(node: CrystalNode): {
@@ -27,7 +71,11 @@ export function createTextTokenContext(
   dispose(): void;
 } {
   const definitions = inheritTokens ? (sources[0] ?? doc) : doc;
-  const sets = new Map(definitions.tokenSets.map((set) => [set.id, set]));
+  const tokenSets =
+    source === undefined
+      ? definitions.tokenSets
+      : reachedTokens(definitions.tokenSets, source);
+  const sets = new Map(tokenSets.map((set) => [set.id, set]));
   const groups = new Map(
     definitions.themeGroups.map((group) => [group.id, group]),
   );
@@ -92,7 +140,28 @@ export function createTextTokenContext(
     ydoc.getMap('tokenSetStatuses'),
     'crystal-text',
   );
-  const prepared = prepareTokenStoreImport(store, state, 'replace');
+  // An import takes every Token or none. A document may hold one it refuses (a `sizing` of
+  // "12pt"), which its own store keeps and cannot resolve: import the others, then write that
+  // one as the document's store holds it, so only what follows it stays unresolved.
+  let prepared = prepareTokenStoreImport(store, state, 'replace');
+  const refused = new Set(
+    prepared.ok
+      ? []
+      : prepared.diagnostics.flatMap(({ path }) =>
+          path[0] === 'tokens' ? [String(path[1])] : [],
+        ),
+  );
+  if (refused.size > 0)
+    prepared = prepareTokenStoreImport(
+      store,
+      {
+        ...state,
+        tokens: Object.fromEntries(
+          Object.entries(state.tokens).filter(([id]) => !refused.has(id)),
+        ),
+      },
+      'replace',
+    );
   if (!prepared.ok) {
     store.destroy();
     ydoc.destroy();
@@ -105,6 +174,12 @@ export function createTextTokenContext(
     store.destroy();
     ydoc.destroy();
     throw new Error('Token context could not be prepared');
+  }
+  for (const id of refused) {
+    const { tokenSetId, path, type, value } = state.tokens[id]!;
+    const [tokenId] = store.allocateTokenIdentities(1);
+    const name = path.slice(path.lastIndexOf('.') + 1);
+    store.setToken(tokenSetId, tokenId!, { path, name, type, value });
   }
   function themeOverrides(node: CrystalNode): Record<string, string> {
     const themes: Record<string, string> = {};

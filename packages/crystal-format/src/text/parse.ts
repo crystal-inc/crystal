@@ -35,7 +35,10 @@ import type { TextDialect } from './values';
 import { isAgentOnlyAttr, readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
-import { resolveSizeReferences } from './agentDialect/sizeReferences';
+import {
+  resolveSizeReferences,
+  type SizeTokens,
+} from './agentDialect/sizeReferences';
 import {
   splitTextTypography,
   textLiteralsWithoutRuns,
@@ -289,10 +292,13 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   let produced = 0;
   const inFragment = options.fragment !== undefined;
   /**
-   * The Tokens for sizes resolved while the text is read, made on first use. A whole
+   * The Tokens each size reference reaches, by reference, made as the text is read. A whole
    * document's `<Tokens>` and `<Themes>` come before its pages, as `print` writes them.
    */
-  let sizeTokens: ReturnType<typeof createTextTokenContext> | undefined;
+  const sizeTokens = new Map<
+    string,
+    ReturnType<typeof createTextTokenContext>
+  >();
   // A fragment's anchor occupies stack[0] but was never opened by any text in `text`: no
   // closing tag may pop it, and nothing above it may be treated as "still open" at EOF.
   const floor = inFragment ? 1 : 0;
@@ -475,23 +481,29 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         attrs,
         text: null,
       };
-      const sizes = resolveSizeReferences(attrs, fallback?.attrs, () => {
-        try {
-          sizeTokens ??= createTextTokenContext(
-            { baseFontSize, nodes, tokenSets, themeGroups },
-            options.sourceDocuments,
-            inFragment,
-          );
-        } catch (error) {
-          return {
-            problem: error instanceof Error ? error.message : String(error),
-          };
+      const tokensFor = (reference: string): SizeTokens => {
+        let context = sizeTokens.get(reference);
+        if (!context) {
+          try {
+            context = createTextTokenContext(
+              { baseFontSize, nodes, tokenSets, themeGroups },
+              options.sourceDocuments,
+              inFragment,
+              reference,
+            );
+          } catch (error) {
+            return {
+              problem: error instanceof Error ? error.message : String(error),
+            };
+          }
+          sizeTokens.set(reference, context);
         }
         return {
-          snapshot: sizeTokens.forNode(written),
+          snapshot: context.forNode(written),
           baseFontSize: tokenBaseFontSize(),
         };
-      });
+      };
+      const sizes = resolveSizeReferences(attrs, fallback?.attrs, tokensFor);
       resolvedSizes = sizes.resolved;
       agentRead = readAgentAttrs(type, sizes.attrs, {
         id,
@@ -1355,7 +1367,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       context?.dispose();
     }
   }
-  sizeTokens?.dispose();
+  for (const context of sizeTokens.values()) context.dispose();
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
   return {
     doc,

@@ -14,7 +14,7 @@ const SIZES = {
   h: { key: 'transform:height', property: 'geometry.height' },
 } as const;
 
-/** The Tokens in force on a node, or why the document's cannot be read. */
+/** The Tokens in force on a node that a reference reaches, or why they cannot be read. */
 export type SizeTokens =
   | {
       readonly snapshot: PropertySourceTokenSnapshot;
@@ -49,7 +49,11 @@ function resolveSize(
   });
   return result.ok
     ? canonicalNumber(result.value.resolvedValue as number)
-    : refuse(result.error.message);
+    : refuse(
+        result.error.code === 'missing-reference'
+          ? `${result.error.message}: define it before ${axis} uses it`
+          : result.error.message,
+      );
 }
 
 /**
@@ -63,7 +67,7 @@ function resolveSize(
 export function resolveSizeReferences(
   attrs: CrystalAttrs,
   source: CrystalAttrs | undefined,
-  tokens: () => SizeTokens,
+  tokens: (reference: string) => SizeTokens,
 ): SizeReferencesRead {
   const out: Record<string, CrystalAttrValue> = { ...attrs };
   const references: Partial<Record<SizeAxis, string>> = {};
@@ -84,7 +88,7 @@ export function resolveSizeReferences(
       if (source[axis] !== undefined) out[axis] = source[axis];
       continue;
     }
-    const size = resolveSize(axis, reference, tokens());
+    const size = resolveSize(axis, reference, tokens(reference));
     if (typeof size !== 'number') {
       errors.push(size);
       continue;

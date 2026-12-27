@@ -135,6 +135,58 @@ describe('agent dialect: w and h as a Token reference', () => {
     expect(read(text, document('')).ok).toBe(false);
   });
 
+  it('says a missing Token has to be defined first', () => {
+    const result = read(
+      `<Rect id="r" x={0} y={0} w="{size.later}" h={1} />`,
+      document(''),
+      { mode: 'lenient' },
+    );
+    expect(result.diagnostics.map((d) => d.message)).toEqual([
+      `w: expected a Token that gives a size in px; got "{size.later}" (Token 'size.later' does not exist: define it before w uses it)`,
+    ]);
+  });
+
+  describe.each(['12pt', '', 'abc', 'calc(1px + 2px)'])(
+    'beside a Token holding %j, which its type cannot read',
+    (value) => {
+      const tokens = `<Tokens id="base" name="Base">size.a: sizing = "56"
+size.b: sizing = "{size.a} / 2"
+size.odd: sizing = ${JSON.stringify(value)}
+size.on: sizing = "{size.odd} * 2"</Tokens>
+  <Tokens id="big" name="Big">size.b: sizing = ${JSON.stringify(value)}</Tokens>`;
+      const source = document('', tokens);
+      const width = (reference: string) =>
+        read(`<Rect id="r" x={0} y={0} w="${reference}" h={1} />`, source, {
+          mode: 'lenient',
+        });
+
+      it('resolves every other Token', () => {
+        const result = width('{size.a}');
+        expect(result.diagnostics).toEqual([]);
+        expect(result.doc.nodes.get('r')!.attrs.w).toBe(56);
+      });
+
+      it('refuses that Token, and one that follows it, by the name written', () => {
+        for (const reference of ['{size.odd}', '{size.on}'])
+          expect(width(reference).diagnostics).toEqual([
+            expect.objectContaining({
+              attr: 'w',
+              got: reference,
+              message: expect.stringContaining(
+                `(Cannot resolve '${reference}' for 'geometry.width': `,
+              ),
+            }),
+          ]);
+      });
+
+      it('does not fall back to the value an earlier set gives the same Token', () => {
+        expect(width('{size.b}').diagnostics).toEqual([
+          expect.objectContaining({ attr: 'w', got: '{size.b}' }),
+        ]);
+      });
+    },
+  );
+
   it('keeps the drawing when the Token gives no size', () => {
     const result = read(
       `<Path id="m" x={0} y={0} w="{size.none}" h="{size.none}" viewBox="0 0 24 24" d="M0 0L24 24" />`,

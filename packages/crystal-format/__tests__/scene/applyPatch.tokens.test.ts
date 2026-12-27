@@ -190,6 +190,16 @@ describe('an agent binds w and h to a Token', () => {
     ]);
   });
 
+  it('binds beside a Token whose value its type cannot read', async () => {
+    await seed(
+      '<Tokens id="base" name="Base">size.a: sizing = "56"\nsize.odd: sizing = "12pt"</Tokens>',
+      line('glyph', plain(14)),
+    );
+    await write(shown('glyph').replace(plain(14), bound));
+    expect(attrs('glyph')).toMatchObject({ w: 56, h: 56 });
+    expect(shown('glyph')).toContain(bound);
+  });
+
   it('scales what a Group holds with its box', async () => {
     await seed(
       '<Tokens id="base" name="Base">size.a: sizing = "56"</Tokens>',
