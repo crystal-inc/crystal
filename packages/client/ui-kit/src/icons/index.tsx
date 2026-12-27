@@ -188,8 +188,8 @@ function createIcon(
 export type IconComponent = ReturnType<typeof createIcon>;
 
 /** A glyph of our own, on Iconoir's 24 grid with its round caps and joins, where Iconoir has none
- *  that suits the set. */
-function drawIcon(displayName: string, glyph: ReactNode): IconComponent {
+ *  that suits the set. `glyph` is drawn on render, so loading this module needs no JSX runtime. */
+function drawIcon(displayName: string, glyph: () => ReactNode): IconComponent {
   const Icon = ({
     size,
     width,
@@ -208,7 +208,7 @@ function drawIcon(displayName: string, glyph: ReactNode): IconComponent {
       strokeLinejoin='round'
       {...props}
     >
-      {glyph}
+      {glyph()}
     </svg>
   );
 
@@ -298,13 +298,12 @@ export const Square3dFromCenter = createIcon(
   'Square3dFromCenter',
 );
 /** A view stack: distinct from the overlapping sheets used for Copy. */
-export const Layers = drawIcon(
-  'Layers',
+export const Layers = drawIcon('Layers', () => (
   <>
     <path d='m12 3 9 5-9 5-9-5 9-5Z' />
     <path d='m3 12 9 5 9-5M3 16l9 5 9-5' />
-  </>,
-);
+  </>
+));
 
 export const Cursor = createIcon(IconoirCursorPointer, 'Cursor');
 export const Cloud = createIcon(IconoirCloud, 'Cloud');
@@ -315,20 +314,18 @@ export const Download = createIcon(IconoirDownload, 'Download');
 export const Eye = createIcon(IconoirEye, 'Eye');
 export const EyeOff = createIcon(IconoirEyeClosed, 'EyeOff');
 /** A sheet with soft corners, one of them cut, and two lines of writing. */
-export const File = drawIcon(
-  'File',
+export const File = drawIcon('File', () => (
   <>
     <path d='M12.26 2.5H7.5a3 3 0 0 0-3 3v13a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3V9.74a3 3 0 0 0-.88-2.12l-4.24-4.24a3 3 0 0 0-2.12-.88Z' />
     <path d='M8.75 13h6.5M8.75 17h3.5' />
-  </>,
-);
+  </>
+));
 export const FileBlank = createIcon(IconoirEmptyPage, 'FileBlank');
 export const FileUp = createIcon(IconoirSubmitDocument, 'FileUp');
 /** A closed folder with soft corners and nothing drawn across it. */
-export const Folder = drawIcon(
-  'Folder',
-  <path d='M2.5 7a3 3 0 0 1 3-3h2.9a3 3 0 0 1 2.4 1.2l.45.6A3 3 0 0 0 13.65 7h4.85a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V7Z' />,
-);
+export const Folder = drawIcon('Folder', () => (
+  <path d='M2.5 7a3 3 0 0 1 3-3h2.9a3 3 0 0 1 2.4 1.2l.45.6A3 3 0 0 0 13.65 7h4.85a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V7Z' />
+));
 export const FlipHorizontal2 = createIcon(IconoirFlip, 'FlipHorizontal2');
 export const FlipVertical2 = createIcon(IconoirFlip, 'FlipVertical2', {
   transform: 'rotate(90deg)',
@@ -445,26 +442,23 @@ export const Scissors = createIcon(IconoirScissor, 'Scissors');
 export const Search = createIcon(IconoirSearch, 'Search');
 export const SelectPoint3d = createIcon(IconoirSelectPoint3d, 'SelectPoint3d');
 /** A gear of six soft lobes, so it stays clear at icon sizes. */
-export const Settings2 = drawIcon(
-  'Settings2',
+export const Settings2 = drawIcon('Settings2', () => (
   <>
     <path d='M12 2.45C14 2.45 14.44 4.57 15.82 5.37C17.21 6.17 19.27 5.49 20.27 7.22C21.27 8.96 19.65 10.4 19.65 12C19.65 13.6 21.27 15.04 20.27 16.77C19.27 18.51 17.21 17.83 15.83 18.63C14.44 19.43 14 21.55 12 21.55C10 21.55 9.56 19.43 8.18 18.63C6.79 17.83 4.73 18.51 3.73 16.78C2.73 15.04 4.35 13.6 4.35 12C4.35 10.4 2.73 8.96 3.73 7.23C4.73 5.49 6.79 6.17 8.18 5.37C9.56 4.57 10 2.45 12 2.45Z' />
     <circle cx='12' cy='12' r='3' />
-  </>,
-);
+  </>
+));
 export const LogOut = createIcon(IconoirLogOut, 'LogOut');
-export const Shield = drawIcon(
-  'Shield',
-  <path d='M12 3 4 6v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3Z' />,
-);
+export const Shield = drawIcon('Shield', () => (
+  <path d='M12 3 4 6v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3Z' />
+));
 /** A window with a side panel at its left. */
-export const SidebarLeft = drawIcon(
-  'SidebarLeft',
+export const SidebarLeft = drawIcon('SidebarLeft', () => (
   <>
     <rect x='3' y='4' width='18' height='16' rx='4' />
     <path d='M9.5 4v16' />
-  </>,
-);
+  </>
+));
 export const ShieldAlert = createIcon(IconoirShieldAlert, 'ShieldAlert');
 export const ShieldCheck = createIcon(IconoirShieldCheck, 'ShieldCheck');
 export const ShieldOff = createIcon(IconoirShieldXmark, 'ShieldOff');
