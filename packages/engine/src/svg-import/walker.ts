@@ -29,7 +29,7 @@ export interface WalkContext {
   defs: Map<string, INode>;
   /** Skip report builder. */
   report: SkipReportBuilder;
-  /** Counts every node emitted, and stops the walk past the caller's limit. */
+  /** Counts every element visited and node emitted, and stops the walk past the caller's limit. */
   budget: LayerBudget;
   /** Inherited style from the parent chain. */
   inheritedStyle: InheritedStyle;
@@ -64,6 +64,7 @@ function layer(node: BaseNode, ctx: WalkContext): BaseNode[] {
 }
 
 function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
+  ctx.budget.visit();
   const elTransform = node.attributes.transform ?? '';
   const transform = composeTransform(ctx.transform, elTransform);
   const matched =
@@ -146,13 +147,11 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const newResolving = new Set(ctx.resolvingRefs);
       newResolving.add(id);
       // Re-walk the target with the use's combined transform.
-      const inlined = walkOne(target, {
+      return walkOne(target, {
         ...ctx,
         transform: useTransform,
         resolvingRefs: newResolving,
       });
-      if (!inlined?.length) ctx.budget.emptyUse();
-      return inlined;
     }
     case 'image': {
       const img = convertImageElement(node);

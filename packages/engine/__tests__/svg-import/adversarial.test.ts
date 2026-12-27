@@ -143,6 +143,14 @@ describe('parseSvg: adversarial inputs', () => {
       );
     });
 
+    it('are refused when copies of what draws nothing multiply beside a few layers', async () => {
+      // 36 million elements from 96 kB, in 3001 layers.
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><g id="a">${'<a/>'.repeat(12_000)}</g></defs>${'<use href="#a"/>'.repeat(3000)}</svg>`;
+      await expect(parseSvg(svg, { maxLayers: 4095 })).rejects.toThrow(
+        'the SVG has more than 104095 elements, <use> copies included',
+      );
+    });
+
     it('pass at exactly the layers they draw, with the same result as no limit', async () => {
       const svg = nested(2, 'g', '<rect id="l0" width="1" height="1"/>');
       const free = await parseSvg(svg);
@@ -158,6 +166,13 @@ describe('parseSvg: adversarial inputs', () => {
 
     it('do not count a <use> that draws nothing as a layer', async () => {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><title id="t">nothing</title></defs><rect width="1" height="1"/><use href="#t"/><use href="#t"/></svg>`;
+      const { tree } = await parseSvg(svg, { maxLayers: 2 });
+      expect(countNodes(tree)).toBe(2);
+    });
+
+    it('leave room for what a file holds beside its layers', async () => {
+      const notes = '<title>a</title>\n<desc>b</desc>\n'.repeat(10_000);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">${notes}<rect width="1" height="1"/></svg>`;
       const { tree } = await parseSvg(svg, { maxLayers: 2 });
       expect(countNodes(tree)).toBe(2);
     });

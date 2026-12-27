@@ -119,10 +119,7 @@ export async function svgAssetNodes(
       ...(maxLayers === undefined ? {} : { maxLayers }),
     }).catch((cause: unknown) => {
       if (cause instanceof SvgLayerLimitError)
-        throw new SvgAssetError(
-          'too-large',
-          `the SVG has more than ${maxLayers} layers`,
-        );
+        throw new SvgAssetError('too-large', cause.message);
       throw new SvgAssetError(
         'invalid-svg',
         cause instanceof Error ? cause.message : 'could not parse the SVG',
