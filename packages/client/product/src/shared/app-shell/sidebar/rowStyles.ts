@@ -3,7 +3,7 @@ const TEXT_CLASS_NAME = 'text-[13px] leading-5';
 
 /**
  * The shape of a row that is picked from, whatever its colours: an icon and a text. Its measures
- * are the window's (`--sidebar-row-*`): 30px in the editor, 32px on the dashboard.
+ * (`--sidebar-row-*`) are the same in every window, so going from one to another moves no row.
  */
 export const SIDEBAR_ROW_SHAPE_CLASS_NAME = `flex h-[var(--sidebar-row-height)] w-full min-w-0 shrink-0 items-center gap-[var(--sidebar-row-gap)] rounded-[10px] px-[var(--sidebar-row-inset)] text-left ${TEXT_CLASS_NAME}`;
 
@@ -28,10 +28,6 @@ export const SIDEBAR_QUIET_TEXT_CLASS_NAME = `${TEXT_CLASS_NAME} text-[var(--edi
  */
 export const SIDEBAR_SEARCH_ROW_CLASS_NAME =
   'rounded-[8px] [transition:background-color_150ms,box-shadow_150ms] hover:bg-[var(--app-field-bg)] hover:[box-shadow:var(--app-control-shadow)]';
-
-/** A row that opens a search of its own, over the row's style: that field, with its quiet text. */
-export const SIDEBAR_FIELD_CLASS_NAME =
-  'rounded-[8px] text-[var(--editor-list-label)] bg-[var(--app-field-bg)] [box-shadow:var(--app-control-shadow)] hover:bg-[var(--app-field-bg)]';
 
 /** What a row says at its end: a shortcut, a count. */
 export const SIDEBAR_TRAILING_TEXT_CLASS_NAME =

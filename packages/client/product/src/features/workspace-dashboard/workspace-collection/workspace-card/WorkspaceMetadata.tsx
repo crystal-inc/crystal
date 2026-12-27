@@ -3,16 +3,20 @@ import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { workspaceShortDateLabel } from './labels';
 
-/** A card's strip, one line as tall as the prompt's: the file's name, and when it was last open. */
+/**
+ * A card's strip, one low line so the preview keeps the room: the file's name, and when it was
+ * last open. The tray's edge takes the strip's last pixel, so the line stands one pixel higher to
+ * have the same room above and below.
+ */
 export function WorkspaceMetadata({
   workspace,
 }: {
   workspace: WorkspaceSummary;
 }) {
   return (
-    <div className='flex h-9 min-w-0 items-center gap-2 px-3'>
+    <div className='flex h-7 min-w-0 items-baseline gap-2 px-3 pt-[3px]'>
       <OverflowFadeText
-        className='min-w-0 flex-1 text-[13px] leading-5 text-[var(--editor-list-text)] transition-colors group-hover:text-foreground'
+        className='min-w-0 flex-1 text-[11px] leading-5 text-[var(--editor-list-text)] transition-colors group-hover:text-foreground'
         title={workspace.name}
         {...REPLAY_PRIVATE}
       >

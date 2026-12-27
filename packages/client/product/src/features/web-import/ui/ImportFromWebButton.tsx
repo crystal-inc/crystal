@@ -12,23 +12,17 @@ import {
  */
 import { useState, type ComponentType, type Ref } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { Globe, Loader2 } from '@repo/ui-kit/icons';
+import { Loader2 } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
-import {
-  DASHBOARD_PRIMARY_BUTTON_CLASS,
-  DashboardDialog,
-} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { DASHBOARD_BUTTON_SHAPE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { DashboardFormDialog } from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
 import type { WorkspaceLocation } from '@repo/workspace';
 import {
   useImportWebPageMutation,
   useWebImportAvailable,
 } from '../mutations/useImportWebPageMutation';
-import {
-  FORM_FIELD_CLASS,
-  FORM_LABEL_CLASS,
-} from '@/shared/components/form/fields';
+import { DIALOG_FIELD_CLASS } from '@/shared/components/form/fields';
 
 interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
@@ -101,103 +95,80 @@ function AvailableImportFromWebButton({
       />
 
       {open ? (
-        <DashboardDialog
+        <DashboardFormDialog
           title='Import from website'
-          description={
+          hint={
             publicSitesOnly
               ? 'Crystal sends the URL to its servers. Use a public link without private information.'
               : 'Turn any live page into an editable design.'
           }
           onClose={handleClose}
-        >
-          <form
-            className='flex flex-col gap-4'
-            onSubmit={(event) => event.preventDefault()}
-          >
-            {!pending ? (
-              <label className='flex flex-col gap-2'>
-                <span className={FORM_LABEL_CLASS}>Website</span>
-                <span className='relative flex'>
-                  <Globe
-                    aria-hidden='true'
-                    size={16}
-                    strokeWidth={1.5}
-                    className='pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dashboard-text-tertiary)]'
-                  />
-                  <input
-                    type='url'
-                    autoFocus
-                    value={url}
-                    disabled={importing}
-                    onChange={(event) => setUrl(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') void handleImport();
-                    }}
-                    placeholder='stripe.com'
-                    aria-label='Website URL'
-                    className={`${FORM_FIELD_CLASS} pl-9`}
-                  />
-                </span>
-              </label>
-            ) : null}
-
-            {incomplete ? (
-              <CommittedWorkspaceRecovery
-                error={incomplete}
-                anotherLabel='Import another file'
-                onAnother={another}
-              />
-            ) : null}
-            {error && !incomplete ? (
-              <InlineNotice appearance='surface' severity='error'>
-                {error}
-              </InlineNotice>
-            ) : null}
-
-            <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
-              <button
-                type='button'
-                onClick={handleClose}
-                className={SURFACE_BUTTON_CLASS}
+          submit={
+            pending ? (
+              <Button
+                variant='primary'
+                className={DASHBOARD_BUTTON_SHAPE_CLASS}
+                disabled={disabled}
+                onClick={openPendingImport}
               >
-                Cancel
-              </button>
-              {pending ? (
-                <Button
-                  variant='primary'
-                  className={DASHBOARD_PRIMARY_BUTTON_CLASS}
-                  disabled={disabled}
-                  onClick={openPendingImport}
-                >
-                  Open file
-                </Button>
-              ) : (
-                <Button
-                  variant='primary'
-                  className={DASHBOARD_PRIMARY_BUTTON_CLASS}
-                  onClick={() => void handleImport()}
-                  icon={
-                    importing ? (
-                      <Loader2
-                        aria-hidden='true'
-                        size={12}
-                        className='animate-spin'
-                      />
-                    ) : undefined
-                  }
-                  disabled={
-                    disabled ||
-                    importing ||
-                    !!incomplete ||
-                    url.trim().length === 0
-                  }
-                >
-                  {importing ? 'Importing…' : 'Import'}
-                </Button>
-              )}
-            </div>
-          </form>
-        </DashboardDialog>
+                Open file
+              </Button>
+            ) : (
+              <Button
+                variant='primary'
+                className={DASHBOARD_BUTTON_SHAPE_CLASS}
+                onClick={() => void handleImport()}
+                aria-busy={importing}
+                icon={
+                  importing ? (
+                    <Loader2
+                      aria-hidden='true'
+                      size={12}
+                      className='animate-spin'
+                    />
+                  ) : undefined
+                }
+                disabled={
+                  disabled ||
+                  importing ||
+                  !!incomplete ||
+                  url.trim().length === 0
+                }
+              >
+                {importing ? 'Importing…' : 'Import'}
+              </Button>
+            )
+          }
+        >
+          {!pending ? (
+            <input
+              type='url'
+              autoFocus
+              value={url}
+              disabled={importing}
+              onChange={(event) => setUrl(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void handleImport();
+              }}
+              placeholder='stripe.com'
+              aria-label='Website URL'
+              className={DIALOG_FIELD_CLASS}
+            />
+          ) : null}
+
+          {incomplete ? (
+            <CommittedWorkspaceRecovery
+              error={incomplete}
+              anotherLabel='Import another file'
+              onAnother={another}
+            />
+          ) : null}
+          {error && !incomplete ? (
+            <InlineNotice appearance='surface' severity='error'>
+              {error}
+            </InlineNotice>
+          ) : null}
+        </DashboardFormDialog>
       ) : null}
     </>
   );

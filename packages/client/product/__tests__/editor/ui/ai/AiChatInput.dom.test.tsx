@@ -1,4 +1,7 @@
-import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
+import {
+  ACTIVE_ACTION_IDLE_CLASS,
+  ACTIVE_SURFACE_CLASS,
+} from '@repo/ui-kit/buttons/activeSurface';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -179,11 +182,8 @@ describe('AiChatInput', () => {
 
     expect(send.disabled).toBe(true);
     expect(send.classList.contains('disabled:opacity-50')).toBe(false);
-    expect(
-      send.classList.contains('disabled:[background:var(--app-field-bg)]'),
-    ).toBe(true);
-    expect(send.classList.contains('disabled:text-app-label-faint')).toBe(true);
-    expect(send.classList.contains('disabled:opacity-100')).toBe(true);
+    for (const name of ACTIVE_ACTION_IDLE_CLASS.split(' '))
+      expect(send.classList.contains(name)).toBe(true);
     const icon = send.querySelector('svg');
     expect(icon?.getAttribute('width')).toBe('16');
     expect(icon?.getAttribute('stroke-width')).toBe('1.5');

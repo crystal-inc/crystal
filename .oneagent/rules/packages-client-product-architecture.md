@@ -808,12 +808,18 @@ closes them.
 
 Home, the file lists and Settings use the editor's shell, sidebar and container
 (`features/workspace-dashboard/shell`), so nothing moves between Home and a file.
-The sidebar's head is the account, then Search, New file, Home, Recents, Drafts and
-the projects, with Settings at its foot; it does not fold. The titlebar holds the page's actions (`WindowBar`),
-ending on **New file**, and a file list or a project names itself there as a tab.
-Settings opens from the account's menu too. A file's card has the prompt's shape
+The sidebar is the editor's Projects sidebar with the dashboard's rows in it
+(`shared/app-shell/sidebar`): Home, Recents and Drafts, then Search and New file, then the
+projects, and the account at its foot, whose menu opens Settings; it does not fold. The
+titlebar holds the page's actions (`WindowBar`), ending on **New file**, and a file list or a
+project names itself there as a tab. A file's card has the prompt's shape
 (`shared/app-shell/workSurfaceCard`): its preview is the white card, and the tray's
 strip carries its name and when it was last open.
+
+A dialog that asks for something and does it (a name, a place, an address) is a
+`DashboardFormDialog` (`shared/app-shell/dashboard-dialog`), in the same shape: what is asked on
+the white card, Cancel and the confirming action on the tray. One that only shows something is a
+`DashboardDialog`, closed by its cross. Their titles read as the sidebar's rows do.
 
 ### Page previews of a local file
 

@@ -1,4 +1,4 @@
-import { DASHBOARD_PRIMARY_BUTTON_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { DASHBOARD_BUTTON_SHAPE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import {
   CommittedWorkspaceError,
   CommittedWorkspaceRecovery,
@@ -26,13 +26,16 @@ import { ActionRow } from '../shared/ActionRow';
 export type NewFileAppearance = 'button' | 'bar' | 'sidebar' | 'action';
 
 export function NewFileButton({
-  disabled,
+  disabled = false,
+  busy = false,
   onClick,
   label = 'New file',
   appearance = 'button',
   submit = false,
 }: {
   disabled?: boolean;
+  /** The file is being made. */
+  busy?: boolean;
   onClick?: () => void;
   label?: string;
   appearance?: NewFileAppearance;
@@ -41,10 +44,16 @@ export function NewFileButton({
 }) {
   if (appearance === 'sidebar')
     return (
-      <SidebarNewFile disabled={disabled} onClick={onClick} label={label} />
+      <SidebarNewFile
+        disabled={disabled || busy}
+        onClick={onClick}
+        label={label}
+      />
     );
   if (appearance === 'action')
-    return <ActionRow label={label} disabled={disabled} onClick={onClick} />;
+    return (
+      <ActionRow label={label} disabled={disabled || busy} onClick={onClick} />
+    );
   return (
     <Button
       variant='primary'
@@ -52,14 +61,15 @@ export function NewFileButton({
       className={
         appearance === 'bar'
           ? 'h-[26px] gap-1.5 rounded-[8px] pr-2.5 pl-2 leading-[1.25]'
-          : DASHBOARD_PRIMARY_BUTTON_CLASS
+          : DASHBOARD_BUTTON_SHAPE_CLASS
       }
       icon={
         submit ? undefined : (
           <Plus aria-hidden='true' size={appearance === 'bar' ? 14 : 16} />
         )
       }
-      disabled={disabled}
+      disabled={disabled || busy}
+      aria-busy={busy}
       onClick={onClick}
     >
       {label}
@@ -236,7 +246,8 @@ function CreateFileInProject({
         label={label}
         submit={submit}
         appearance={appearance}
-        disabled={disabled || create.isPending || !!incomplete}
+        busy={create.isPending}
+        disabled={disabled || !!incomplete}
         onClick={() => {
           const navigate = captureNavigation();
           onBusyChange?.(true);
@@ -293,7 +304,8 @@ export function PersonalFileButton({
         appearance={appearance}
         label={label}
         submit={submit}
-        disabled={disabled || create.isPending || !!incomplete}
+        busy={create.isPending}
+        disabled={disabled || !!incomplete}
         onClick={() => {
           const navigate = captureNavigation();
           onBusyChange?.(true);

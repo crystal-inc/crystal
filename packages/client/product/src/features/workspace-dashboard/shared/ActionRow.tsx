@@ -21,7 +21,7 @@ export function ActionRow({
     <button
       type='button'
       {...button}
-      className={cn(SIDEBAR_ROW_CLASS_NAME, 'cursor-pointer', className)}
+      className={cn(SIDEBAR_ROW_CLASS_NAME, 'cursor-pointer px-3', className)}
     >
       <span className='flex shrink-0'>
         {icon ?? <Plus aria-hidden='true' size={16} strokeWidth={1.5} />}

@@ -670,7 +670,7 @@ describe('workspace collection actions', () => {
     expect(
       (
         within(dialog).getByRole('button', {
-          name: 'Close',
+          name: 'Cancel',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -778,7 +778,7 @@ describe('workspace collection actions', () => {
       expect(
         (
           within(dialog).getByRole('button', {
-            name: 'Close',
+            name: 'Cancel',
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(true);

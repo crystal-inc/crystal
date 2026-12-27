@@ -1,4 +1,5 @@
 import type { ComponentPropsWithoutRef } from 'react';
+import { COLLECTION_GRID_CLASS } from './collectionGrid';
 import { CollectionLayoutContext } from './view-mode/CollectionLayoutContext';
 import { useCollectionViewMode } from './view-mode/useCollectionViewMode';
 
@@ -9,9 +10,7 @@ export function WorkspaceGrid({
 }: ComponentPropsWithoutRef<'ul'>) {
   const { mode } = useCollectionViewMode();
   const layoutClass =
-    mode === 'list'
-      ? 'flex flex-col gap-0.5'
-      : 'grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-5';
+    mode === 'list' ? 'flex flex-col gap-0.5' : COLLECTION_GRID_CLASS;
   return (
     <CollectionLayoutContext value={mode}>
       <ul className={`list-none p-0 ${layoutClass} ${className}`} {...props} />

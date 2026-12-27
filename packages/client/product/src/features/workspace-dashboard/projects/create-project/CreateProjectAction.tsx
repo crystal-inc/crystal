@@ -55,7 +55,8 @@ export function CreateProjectAction({
       {intent ? (
         <CreateProjectDialog
           teamId={teamId}
-          teamName={teamName}
+          // The local library is one place, with nothing to tell it from.
+          teamName={local ? undefined : teamName}
           onClose={() => setIntent(null)}
           onCreated={(projectId) => {
             setIntent(null);

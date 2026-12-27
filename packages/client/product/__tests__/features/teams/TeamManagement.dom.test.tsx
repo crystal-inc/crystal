@@ -1478,7 +1478,7 @@ it('team UX: empty team offers a project in its route team even from personal sp
     await screen.findByRole('button', { name: 'New project' }),
   );
   const dialog = within(
-    await screen.findByRole('dialog', { name: 'Create project' }),
+    await screen.findByRole('dialog', { name: 'New project' }),
   );
   await app.user.type(
     dialog.getByRole('textbox', { name: 'Project name' }),

@@ -18,22 +18,17 @@ import type { SidebarPanel } from './useSidebarPanel';
 const COLUMN_INSET =
   'pr-[calc(6px*var(--panel-reveal))] pl-[calc(6px+6px*var(--panel-reveal))]';
 
-/** A sidebar's `head`, down to its line: its 40px control with 12px over and under it. */
-const HEAD_HEIGHT = 64;
-
 /**
  * The navigation of a window, on the shell left of its container and as tall as
- * the window: its `head` over a line as wide as the rows, the `lead` rows, a
- * list that scrolls (`children`), and its `foot` row, with what folds the
- * sidebar, where it folds, at the end of it. Folded, it is the same
- * column down to its icons, without the list.
+ * the window: the `lead` rows, a list that scrolls (`children`), and its `foot`
+ * row, with what folds the sidebar, where it folds, at the end of it. Folded, it
+ * is the same column down to its icons, without the list.
  */
 export function Sidebar({
   id,
   label,
   resizeLabel,
   sidebar: { open, setOpen, panel, reveal },
-  head,
   lead,
   foot,
   children,
@@ -42,10 +37,8 @@ export function Sidebar({
   label: string;
   resizeLabel: string;
   sidebar: SidebarPanel;
-  /** Whose window it is, where the account heads the sidebar. */
-  head?: ReactNode;
   lead: ReactNode;
-  /** The row that stays at the bottom: the account, or Settings where the account is the `head`. */
+  /** The row that stays at the bottom: the account. */
   foot?: ReactNode;
   children?: ReactNode;
 }) {
@@ -74,7 +67,8 @@ export function Sidebar({
           </Panel.Provider>
         </div>
       }
-      className='pointer-events-auto'
+      // In its own grey on the dashboard too, whose page has a darker one for labels.
+      className='pointer-events-auto [--editor-list-label:var(--sidebar-label)]'
     >
       <SidebarContext value={context}>
         <div className='flex min-h-0 flex-1 flex-col bg-app-shell'>
@@ -84,22 +78,10 @@ export function Sidebar({
             style={{ height: APP_SHELL_BAR_HEIGHT }}
             data-tauri-drag-region
           />
-          {head ? (
-            <div className={cn('shrink-0', COLUMN_INSET)}>
-              <div
-                className='flex items-center border-b-[0.5px] border-foreground/10'
-                style={{ height: HEAD_HEIGHT }}
-              >
-                {head}
-              </div>
-            </div>
-          ) : null}
           <div
             className={cn(
-              // The first row is level with the title rows of the container beside it, or 12px
-              // under the head's line.
-              'shrink-0',
-              head ? 'pt-3' : 'pt-[5px]',
+              // The first row is level with the title rows of the container beside it.
+              'shrink-0 pt-[5px]',
               SIDEBAR_LIST_CLASS_NAME,
               COLUMN_INSET,
             )}

@@ -6,7 +6,7 @@ import {
 } from 'react';
 import { FIELD_SURFACE_CLASS } from '../inputs/fieldSurface';
 import { cn } from '../utils/cn';
-import { ACTIVE_SURFACE_CLASS } from './activeSurface';
+import { ACTIVE_ACTION_CLASS, ACTIVE_ACTION_IDLE_CLASS } from './activeSurface';
 
 type ButtonVariant = 'default' | 'primary' | 'destructive' | 'ghost';
 
@@ -27,11 +27,12 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   // Black, not brand blue: the call to action is the raised black surface of
   // what is in effect (the tool in hand). `--primary` stays blue, so
   // ColorSwatch, focus rings and selection are untouched.
-  primary: `${ACTIVE_SURFACE_CLASS} hover:opacity-90`,
+  primary: `${ACTIVE_ACTION_CLASS} ${ACTIVE_ACTION_IDLE_CLASS}`,
   // Same weight, different promise: reserved for actions that destroy.
-  destructive: 'bg-red-500 text-white hover:bg-red-600',
-  ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
-  default: `text-foreground hover:bg-surface-hover ${FIELD_SURFACE_CLASS}`,
+  destructive: 'bg-red-500 text-white hover:bg-red-600 disabled:opacity-40',
+  ghost:
+    'text-foreground-muted hover:bg-surface-hover hover:text-foreground disabled:opacity-40',
+  default: `text-foreground hover:bg-surface-hover disabled:opacity-40 ${FIELD_SURFACE_CLASS}`,
 };
 
 /**
@@ -58,7 +59,7 @@ export function Button({
         // leaves 6px above and below, which is the inset every other control in
         // that row already sits on; at 28 the same row left 7.
         'inline-flex h-[30px] items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
-        'disabled:cursor-not-allowed disabled:opacity-40',
+        'disabled:cursor-not-allowed',
         VARIANT_CLASSES[variant],
         className,
       )}

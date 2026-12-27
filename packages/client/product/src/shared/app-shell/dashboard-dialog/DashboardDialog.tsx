@@ -5,22 +5,47 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { WORK_SURFACE_CORNER_RADIUS } from '../metrics';
 
 /**
- * The dashboard's small dialogs (New file, Import from website): the dialog renders in a portal,
- * outside the dashboard's token scope, so it carries that scope itself, with the surface and shadow
- * of every floating card.
+ * The surface of the dashboard's small dialogs. A dialog renders in a portal, outside the
+ * dashboard's token scope, so it carries that scope itself (`dashboard-surface`), with the surface
+ * and shadow of every floating card.
  */
-const DASHBOARD_DIALOG_STYLE: CSSProperties = {
+export const DASHBOARD_DIALOG_SURFACE: CSSProperties = {
   background: 'var(--dashboard-raised)',
   borderRadius: WORK_SURFACE_CORNER_RADIUS,
   boxShadow: 'var(--floating-shadow)',
 };
 
-/** The dialog's confirming action, as the dashboard's New file button: the shared primary
- *  `Button` in the shape of the buttons beside it (`SURFACE_BUTTON_CLASS`). */
-export const DASHBOARD_PRIMARY_BUTTON_CLASS =
+/** A `Button` in the shape of the dashboard's others (`SURFACE_BUTTON_CLASS`). */
+export const DASHBOARD_BUTTON_SHAPE_CLASS =
   'gap-2 rounded-[8px] px-3 text-[13px] leading-5';
 
-/** The dialog's own frame, with its title row and close button; `children` is its body. */
+/** A dialog's title reads as a row of the sidebar does: the same size, weight and grey. */
+export const DIALOG_TITLE_CLASS =
+  'text-[13px] font-normal leading-5 text-[var(--editor-list-text)]';
+
+function DashboardDialogTitle({
+  title,
+  description,
+}: {
+  title: string;
+  description?: string;
+}) {
+  return (
+    <div className='flex min-w-0 flex-col gap-0.5'>
+      <h2 className={DIALOG_TITLE_CLASS}>{title}</h2>
+      {description ? (
+        <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+          {description}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A dialog that shows something and is closed: its title row with a cross, over `children`. One
+ * that asks for something and does it is a `DashboardFormDialog`.
+ */
 export function DashboardDialog({
   title,
   description,
@@ -58,18 +83,11 @@ export function DashboardDialog({
         'dashboard-surface flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-4 p-5',
         className,
       )}
-      style={DASHBOARD_DIALOG_STYLE}
+      style={DASHBOARD_DIALOG_SURFACE}
     >
       <div className='flex items-start gap-2'>
-        <div className='flex min-w-0 flex-1 flex-col gap-0.5 pt-1'>
-          <h2 className='text-[14px] font-semibold leading-5 text-[var(--dashboard-text)]'>
-            {title}
-          </h2>
-          {description ? (
-            <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-              {description}
-            </p>
-          ) : null}
+        <div className='min-w-0 flex-1 pt-1'>
+          <DashboardDialogTitle title={title} description={description} />
         </div>
         <button
           type='button'

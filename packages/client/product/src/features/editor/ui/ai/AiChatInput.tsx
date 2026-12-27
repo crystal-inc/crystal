@@ -22,7 +22,10 @@ import {
   type AiPromptEditorHandle,
 } from './composer/AiPromptEditor';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
+import {
+  ACTIVE_ACTION_CLASS,
+  ACTIVE_ACTION_IDLE_CLASS,
+} from '@repo/ui-kit/buttons/activeSurface';
 import { FIELD_SURFACE_CLASS } from '@repo/ui-kit/inputs/fieldSurface';
 import { ChevronRight, PlaySolid, Plus } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -343,9 +346,9 @@ export function AiChatInput({
           className={cn(
             'flex size-[30px] shrink-0 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed',
             inChat ? 'rounded-[8px]' : 'rounded-[6px]',
-            ACTIVE_SURFACE_CLASS,
+            ACTIVE_ACTION_CLASS,
             primaryAction === 'send'
-              ? 'disabled:[background:var(--app-field-bg)] disabled:text-app-label-faint disabled:opacity-100 disabled:[box-shadow:var(--app-control-shadow)]'
+              ? ACTIVE_ACTION_IDLE_CLASS
               : 'disabled:opacity-50',
           )}
         >

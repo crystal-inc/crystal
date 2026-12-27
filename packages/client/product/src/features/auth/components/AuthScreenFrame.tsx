@@ -1,5 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
+import { ACTIVE_ACTION_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { FormEvent, ReactNode, Ref } from 'react';
 import { CrystalMark } from '@/shared/components/CrystalMark';
@@ -177,8 +177,8 @@ export function AuthPrimaryButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'inline-flex h-10 w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[13px] leading-5 font-medium transition-opacity hover:opacity-90 disabled:opacity-50',
-        ACTIVE_SURFACE_CLASS,
+        'inline-flex h-10 w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[13px] leading-5 font-medium transition-opacity disabled:opacity-50',
+        ACTIVE_ACTION_CLASS,
         FOCUS_RING,
       )}
     >

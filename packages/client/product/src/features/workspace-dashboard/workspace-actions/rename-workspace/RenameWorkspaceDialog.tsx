@@ -1,11 +1,13 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { useCallback, useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { useCallback, useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceSummary } from '@repo/workspace';
 import { useRenameWorkspaceMutation } from '@/features/workspace-catalog';
-import { FormDialog } from '../../shared/form-dialog';
-import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
+import {
+  DashboardFormDialog,
+  DashboardSubmitButton,
+} from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
+import { DIALOG_FIELD_CLASS } from '@/shared/components/form/fields';
 
 interface RenameWorkspaceDialogProps {
   workspace: WorkspaceSummary;
@@ -22,11 +24,7 @@ export function RenameWorkspaceDialog({
   const selectName = useCallback((input: HTMLInputElement | null) => {
     input?.select();
   }, []);
-  const handleClose = () => {
-    if (!renameMutation.isPending) onClose();
-  };
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleSubmit = () => {
     if (renameMutation.isPending) return;
     const trimmedName = name.trim();
     if (trimmedName.length === 0) {
@@ -51,59 +49,38 @@ export function RenameWorkspaceDialog({
   const errorId = `rename-workspace-${workspace.id}-error`;
 
   return (
-    <FormDialog.Root
-      onClose={handleClose}
-      ariaLabel='Rename file'
-      closeOnOutsideClick={!renameMutation.isPending}
+    <DashboardFormDialog
+      title='Rename file'
+      busy={renameMutation.isPending}
+      onClose={onClose}
       onSubmit={handleSubmit}
-    >
-      <FormDialog.Header
-        title='Rename file'
-        closeDisabled={renameMutation.isPending}
-        onClose={handleClose}
-      />
-
-      <FormDialog.Body>
-        <FormField label='File name'>
-          <input
-            ref={selectName}
-            autoFocus
-            value={name}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
-            onChange={(event) => {
-              setName(event.target.value);
-              setValidationError(null);
-              if (renameMutation.isError) renameMutation.reset();
-            }}
-            disabled={renameMutation.isPending}
-            className={FORM_FIELD_CLASS}
-          />
-        </FormField>
-        {error ? (
-          <InlineNotice appearance='surface' severity='error' id={errorId}>
-            {error}
-          </InlineNotice>
-        ) : null}
-      </FormDialog.Body>
-
-      <FormDialog.Footer>
-        <Button
-          type='button'
-          variant='ghost'
-          onClick={handleClose}
-          disabled={renameMutation.isPending}
-        >
-          Cancel
-        </Button>
-        <Button
-          type='submit'
-          variant='primary'
-          disabled={renameMutation.isPending}
-        >
+      submit={
+        <DashboardSubmitButton busy={renameMutation.isPending}>
           {renameMutation.isPending ? 'Renaming…' : 'Rename'}
-        </Button>
-      </FormDialog.Footer>
-    </FormDialog.Root>
+        </DashboardSubmitButton>
+      }
+    >
+      <input
+        aria-label='File name'
+        placeholder='File name'
+        ref={selectName}
+        autoFocus
+        value={name}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        onChange={(event) => {
+          setName(event.target.value);
+          setValidationError(null);
+          if (renameMutation.isError) renameMutation.reset();
+        }}
+        disabled={renameMutation.isPending}
+        className={DIALOG_FIELD_CLASS}
+      />
+      {error ? (
+        <InlineNotice appearance='surface' severity='error' id={errorId}>
+          {error}
+        </InlineNotice>
+      ) : null}
+    </DashboardFormDialog>
   );
 }

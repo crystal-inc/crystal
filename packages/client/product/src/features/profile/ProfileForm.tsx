@@ -11,7 +11,7 @@ import {
   SettingsSection,
 } from '@/features/settings/components/SettingsGroup';
 import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
-import { DASHBOARD_PRIMARY_BUTTON_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { DASHBOARD_BUTTON_SHAPE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { profileSaveErrorMessage } from './core/profileErrors';
@@ -84,7 +84,8 @@ export function ProfileForm({
               type='submit'
               variant='primary'
               disabled={isSaving || !dirty}
-              className={DASHBOARD_PRIMARY_BUTTON_CLASS}
+              aria-busy={isSaving}
+              className={DASHBOARD_BUTTON_SHAPE_CLASS}
             >
               {isSaving ? 'Saving…' : 'Save changes'}
             </Button>

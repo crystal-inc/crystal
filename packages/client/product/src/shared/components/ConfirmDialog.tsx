@@ -2,6 +2,7 @@ import { use, useCallback, useRef, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { DIALOG_TITLE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import {
   DismissHoldContext,
   type DismissHold,
@@ -89,11 +90,9 @@ export function useConfirmDialog({ hold }: UseConfirmDialogOptions = {}) {
     >
       <div className='flex flex-col gap-3 p-4'>
         {pending.options.title && (
-          <span className='text-title font-semibold text-[var(--foreground)]'>
-            {pending.options.title}
-          </span>
+          <span className={DIALOG_TITLE_CLASS}>{pending.options.title}</span>
         )}
-        <div className='text-section-label text-[var(--foreground)]'>
+        <div className='text-section-label text-app-label-muted'>
           {pending.options.message}
         </div>
         <div className='flex justify-end gap-2 pt-1'>

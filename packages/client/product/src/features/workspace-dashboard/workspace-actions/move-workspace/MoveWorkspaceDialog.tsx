@@ -1,14 +1,16 @@
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { TransferResourceDialog } from '../../resource-transfer/TransferResourceDialog';
-import { useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceSummary } from '@repo/workspace';
 import {
   useMoveWorkspaceMutation,
   useProjects,
 } from '@/features/workspace-catalog';
-import { FormDialog } from '../../shared/form-dialog';
+import {
+  DashboardFormDialog,
+  DashboardSubmitButton,
+} from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
 import { DestinationList } from './DestinationList';
 import { createMoveWorkspaceDestinations } from './destinations';
 
@@ -45,11 +47,7 @@ function LocalMoveWorkspaceDialog({
     (destination) => destination.key === selectedKey,
   );
   const moveMutation = useMoveWorkspaceMutation();
-  const handleClose = () => {
-    if (!moveMutation.isPending) onClose();
-  };
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleSubmit = () => {
     if (!selected || moveMutation.isPending) return;
 
     void moveMutation
@@ -64,18 +62,20 @@ function LocalMoveWorkspaceDialog({
   };
 
   return (
-    <FormDialog.Root
-      onClose={handleClose}
-      ariaLabel='Move file'
-      closeOnOutsideClick={!moveMutation.isPending}
+    <DashboardFormDialog
+      title='Move file'
+      busy={moveMutation.isPending}
+      onClose={onClose}
       onSubmit={handleSubmit}
+      submit={
+        <DashboardSubmitButton
+          busy={moveMutation.isPending}
+          disabled={!selected || projects.isPending || projects.isError}
+        >
+          {moveMutation.isPending ? 'Moving…' : 'Move'}
+        </DashboardSubmitButton>
+      }
     >
-      <FormDialog.Header
-        title='Move file'
-        closeDisabled={moveMutation.isPending}
-        onClose={handleClose}
-      />
-
       <DestinationList
         destinations={destinations}
         disabled={moveMutation.isPending}
@@ -89,29 +89,6 @@ function LocalMoveWorkspaceDialog({
           if (moveMutation.isError) moveMutation.reset();
         }}
       />
-
-      <FormDialog.Footer>
-        <Button
-          type='button'
-          variant='ghost'
-          onClick={handleClose}
-          disabled={moveMutation.isPending}
-        >
-          Cancel
-        </Button>
-        <Button
-          type='submit'
-          variant='primary'
-          disabled={
-            !selected ||
-            moveMutation.isPending ||
-            projects.isPending ||
-            projects.isError
-          }
-        >
-          {moveMutation.isPending ? 'Moving…' : 'Move'}
-        </Button>
-      </FormDialog.Footer>
-    </FormDialog.Root>
+    </DashboardFormDialog>
   );
 }

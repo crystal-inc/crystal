@@ -4,7 +4,7 @@ import type {
   McpSetupClient,
 } from '@repo/api-contracts/mcp-host/client-setup';
 import { Check, ChevronLeft, Copy, X } from '@repo/ui-kit/icons';
-import { ACTIVE_SURFACE_CLASS } from '@repo/ui-kit/buttons/activeSurface';
+import { ACTIVE_ACTION_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { IconRail, IconRailItem } from '@/shared/components/IconRail';
@@ -237,7 +237,7 @@ function ManualInstructionPanel({
       <button
         type='button'
         onClick={copy}
-        className={`mt-auto flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium hover:opacity-90 ${ACTIVE_SURFACE_CLASS} ${focusStyle}`}
+        className={`mt-auto flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium ${ACTIVE_ACTION_CLASS} ${focusStyle}`}
       >
         <Icon aria-hidden='true' size={14} />
         {copied ? 'Copied' : label}

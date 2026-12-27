@@ -6,13 +6,19 @@ import { cn } from '@repo/ui-kit/utils/cn';
 /** The shape a form's field and its select share. */
 const FIELD_SHAPE_CLASS = cn(
   FIELD_SURFACE_CLASS,
-  'w-full min-w-0 rounded-[8px] px-3 text-body font-normal text-foreground outline-none transition-shadow placeholder:text-app-label-muted focus-visible:ring-2 focus-visible:ring-foreground/20 aria-invalid:ring-1 aria-invalid:ring-danger',
+  'w-full min-w-0 rounded-[8px] px-3 text-body font-normal text-foreground outline-none placeholder:text-app-label-muted aria-invalid:ring-1 aria-invalid:ring-danger',
 );
 
-/** A one-line text field, raised like every other field and button. */
+/** A one-line text field, raised like every other field and button. The caret is its focus. */
 export const FORM_FIELD_CLASS = cn(
   FIELD_SHAPE_CLASS,
   'h-[30px] disabled:opacity-50',
+);
+
+/** What a dialog asks for: the inspector's field, taller, since here it is the one thing to fill in. */
+export const DIALOG_FIELD_CLASS = cn(
+  FIELD_SHAPE_CLASS,
+  'h-9 px-2.5 disabled:opacity-50',
 );
 
 /** A field that takes several lines. */
@@ -94,7 +100,7 @@ export function FormSelect<Value extends string>({
       chevronSize={12}
       className={cn(
         FIELD_SHAPE_CLASS,
-        'h-[30px] pr-8 aria-disabled:opacity-50',
+        'h-[30px] pr-8 focus-visible:ring-2 focus-visible:ring-foreground/30 aria-disabled:opacity-50',
         className,
       )}
     />

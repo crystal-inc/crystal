@@ -559,16 +559,14 @@
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   /* What is in effect (the tool in hand, a switch that is on), drawn as a raised black button: a face that falls
      off quickly from the top, a 1px edge darker than the face, and a 1px highlight just inside that edge. */
-  --app-active-bg: linear-gradient(
-    180deg,
-    #3f3f42 0%,
-    #29292c 33%,
-    #1a1a1d 100%
-  );
+  /* One even fall of light, an edge a step darker than the fill, and inside that edge one pixel
+     of light that follows its corners. */
+  --app-active-bg: linear-gradient(180deg, #38383b, #1c1c1f);
+  --app-active-hover-bg: linear-gradient(180deg, #4a4a4d, #232326);
   --app-active-fg: #ffffff;
   --app-active-shadow:
-    inset 0 0 0 1px #000000, inset 0 2px 0 0 rgb(255 255 255 / 0.24),
-    0 1px 2px rgb(0 0 0 / 0.1);
+    inset 0 0 0 1px #131315, inset 0 1px 0 1px rgb(255 255 255 / 0.15),
+    0 1px 2px rgb(0 0 0 / 0.08);
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,
@@ -640,7 +638,8 @@
      stressed ones. */
   --chat-text: #3d3d3d;
   /* A section's label between the rows. */
-  --editor-list-label: #a6a6a6;
+  --sidebar-label: #a6a6a6;
+  --editor-list-label: var(--sidebar-label);
   --editor-list-control: #efefef;
   --editor-list-hover: #f4f4f4;
   /* A sidebar's row: its height, what it keeps to its ends and between its icon
@@ -842,15 +841,12 @@
     0 0 0 3.5px
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   /* Inverted: black on a dark bar would not read as selected. */
-  --app-active-bg: linear-gradient(
-    180deg,
-    #fafafa 0%,
-    #f0f0f0 33%,
-    #e4e4e4 100%
-  );
+  --app-active-bg: linear-gradient(180deg, #f6f6f6, #e2e2e2);
+  --app-active-hover-bg: linear-gradient(180deg, #ffffff, #ececec);
   --app-active-fg: #111111;
   --app-active-shadow:
-    inset 0 0 0 1px #b4b4b4, inset 0 2px 0 0 #ffffff, 0 1px 2px rgb(0 0 0 / 0.4);
+    inset 0 0 0 1px #cbcbcb, inset 0 1px 0 1px #ffffff,
+    0 1px 2px rgb(0 0 0 / 0.4);
   --app-switch-track-off: #747474;
   --app-switch-thumb-off: #f4f4f4;
   --app-switch-thumb-on: #252525;
@@ -902,7 +898,8 @@
   --app-row-hover-bg: #242424;
   --editor-list-text: #c2c2c2;
   --editor-list-emphasis: var(--app-ink);
-  --editor-list-label: #6f6f6f;
+  --sidebar-label: #6f6f6f;
+  --editor-list-label: var(--sidebar-label);
   --chat-text: #d0d0d0;
   --editor-list-control: var(--app-control-bg);
   --editor-list-hover: rgb(255 255 255 / 0.06);
@@ -1086,20 +1083,12 @@
   --dashboard-text-tertiary: var(--app-label-muted);
   /* The prompt is a white card like the others, over a tray a step darker. */
   --app-prompt-tray-bg: var(--dashboard-well);
-  /* The sidebar's labels and counts name places here, so they have to read. */
+  /* On the page labels and dates name things, so they have to read. The sidebar keeps its own. */
   --editor-list-label: var(--app-label-muted);
   /* Notices take the well, so an error reads as part of the page. */
   --notice-surface: var(--dashboard-well);
   --notice-surface-hover: var(--dashboard-control);
   --app-surface-bg: var(--dashboard-raised);
-}
-
-/* The dashboard's window: its rows, in the sidebar as on the page, are a step roomier than the
-   editor's. */
-.dashboard-window {
-  --sidebar-row-height: 32px;
-  --sidebar-row-inset: 12px;
-  --sidebar-row-gap: 10px;
 }
 
 .dark .dashboard-surface {

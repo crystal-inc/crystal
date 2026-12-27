@@ -16,7 +16,6 @@ import {
   Group,
   Home,
   Search,
-  Settings2,
 } from '@repo/ui-kit/icons';
 import { type TeamId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
@@ -28,7 +27,6 @@ import {
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
-import { useOpenSettings } from '@/features/settings/useOpenSettings';
 import {
   CreateProjectAction,
   type ProjectCreationTeam,
@@ -36,9 +34,10 @@ import {
 import { useTeams } from '@/features/teams/queries/useTeams';
 import { teamDisplayName } from '@/features/teams/ui/teamLabels';
 import {
+  SIDEBAR_LIST_CLASS_NAME,
   SIDEBAR_QUIET_TEXT_CLASS_NAME,
-  SIDEBAR_FIELD_CLASS_NAME,
   SIDEBAR_ROW_CLASS_NAME,
+  SIDEBAR_SEARCH_ROW_CLASS_NAME,
   SIDEBAR_TRAILING_TEXT_CLASS_NAME,
 } from '@/shared/app-shell/sidebar/rowStyles';
 import { Sidebar } from '@/shared/app-shell/sidebar/Sidebar';
@@ -53,10 +52,14 @@ import { DashboardSearch } from './DashboardSearch';
 import { NewWorkspaceButton } from './NewWorkspaceButton';
 import { useProjectRoute } from '../projects/queries/useProjectRoute';
 
+/** The next run of rows, as far from the one before it as the Projects heading is from its own. */
+const NEXT_ROWS_CLASS_NAME = cn(SIDEBAR_LIST_CLASS_NAME, 'mt-[15px]');
+
 /**
- * Where the dashboard can go, on every one of its pages: Search and New file, then the places,
- * then the projects, with Settings at the bottom. It is the editor's sidebar, except that it does
- * not fold.
+ * Where the dashboard can go, on every one of its pages: its places, then Search and New file,
+ * then the projects, and at the foot the account, whose menu leads to Settings. It is the editor's
+ * sidebar, with the same rows, and Home and the account in the same spots, except that it does not
+ * fold.
  */
 export function DashboardSidebar({
   route,
@@ -65,7 +68,7 @@ export function DashboardSidebar({
   route: DashboardRoute;
   /**
    * Whether `route` is the screen on show. Settings keeps this sidebar beside a page of its own,
-   * so its row is the open one there.
+   * so no row is the open one there.
    */
   current?: boolean;
 }) {
@@ -84,54 +87,58 @@ export function DashboardSidebar({
       label='Dashboard navigation'
       resizeLabel='Resize sidebar'
       sidebar={sidebar}
-      head={<AccountMenu appearance='head' />}
       lead={
-        <div className='flex min-w-0 flex-col gap-1'>
-          <SearchRow />
-          <NewWorkspaceButton route={route} appearance='sidebar' />
-        </div>
+        <>
+          <SidebarRow
+            icon={Home}
+            label='Home'
+            active={current && route.screen === 'dashboard'}
+            onClick={() => navigate({ screen: 'dashboard' })}
+          />
+          <SidebarRow
+            icon={Clock}
+            label='Recents'
+            active={current && route.screen === 'recents'}
+            onClick={() => navigate({ screen: 'recents' })}
+          />
+          <SidebarRow
+            icon={File}
+            label='Drafts'
+            trailing={<DraftsCount />}
+            active={current && route.screen === 'drafts'}
+            onClick={selection.selectPersonalSpace}
+          />
+          {cloud ? (
+            <SidebarRow
+              icon={Group}
+              label='Shared with me'
+              active={current && route.screen === 'shared-with-me'}
+              onClick={() => navigate({ screen: 'shared-with-me' })}
+            />
+          ) : null}
+          {cloud ? (
+            <LocalLibraryEntry />
+          ) : full ? (
+            <SidebarRow
+              icon={Cloud}
+              label='Cloud projects'
+              onClick={() => rootNavigation.navigate({ screen: 'dashboard' })}
+            />
+          ) : null}
+          <div className={NEXT_ROWS_CLASS_NAME}>
+            <SearchRow />
+            <NewWorkspaceButton route={route} appearance='sidebar' />
+          </div>
+          {/* Last, over the projects it chooses between. */}
+          {cloud ? (
+            <div className={NEXT_ROWS_CLASS_NAME}>
+              <RouteTeamSwitcher route={route} />
+            </div>
+          ) : null}
+        </>
       }
-      foot={<SettingsRow active={!current} />}
+      foot={<AccountMenu appearance='sidebar' />}
     >
-      <SidebarGroup>
-        {cloud ? <RouteTeamSwitcher route={route} /> : null}
-        <SidebarRow
-          icon={Home}
-          label='Home'
-          active={current && route.screen === 'dashboard'}
-          onClick={() => navigate({ screen: 'dashboard' })}
-        />
-        <SidebarRow
-          icon={Clock}
-          label='Recents'
-          active={current && route.screen === 'recents'}
-          onClick={() => navigate({ screen: 'recents' })}
-        />
-        <SidebarRow
-          icon={File}
-          label='Drafts'
-          trailing={<DraftsCount />}
-          active={current && route.screen === 'drafts'}
-          onClick={selection.selectPersonalSpace}
-        />
-        {cloud ? (
-          <SidebarRow
-            icon={Group}
-            label='Shared with me'
-            active={current && route.screen === 'shared-with-me'}
-            onClick={() => navigate({ screen: 'shared-with-me' })}
-          />
-        ) : null}
-        {cloud ? (
-          <LocalLibraryEntry />
-        ) : full ? (
-          <SidebarRow
-            icon={Cloud}
-            label='Cloud projects'
-            onClick={() => rootNavigation.navigate({ screen: 'dashboard' })}
-          />
-        ) : null}
-      </SidebarGroup>
       {cloud ? (
         <RouteTeamProjects route={route} />
       ) : (
@@ -141,22 +148,10 @@ export function DashboardSidebar({
   );
 }
 
-function SettingsRow({ active }: { active: boolean }) {
-  const openSettings = useOpenSettings();
-  const apple = isApplePlatform;
-  return (
-    <SidebarRow
-      icon={Settings2}
-      label='Settings'
-      shortcut={apple ? '⌘,' : 'Ctrl ,'}
-      aria-keyshortcuts={apple ? 'Meta+,' : 'Control+,'}
-      active={active}
-      onClick={openSettings}
-    />
-  );
-}
-
-/** Finds any file or project, from here or with ⌘K / Ctrl+K anywhere on the dashboard. */
+/**
+ * Finds any file or project, from here or with ⌘K / Ctrl+K anywhere on the dashboard. It looks as
+ * the editor's search does: one more row at rest, a field while it is pointed at.
+ */
 function SearchRow() {
   const [searching, setSearching] = useState(false);
   const apple = isApplePlatform;
@@ -170,12 +165,8 @@ function SearchRow() {
       <SidebarRow
         icon={Search}
         label='Search'
-        trailing={
-          <kbd className={SIDEBAR_TRAILING_TEXT_CLASS_NAME}>
-            {apple ? '⌘K' : 'Ctrl K'}
-          </kbd>
-        }
-        className={SIDEBAR_FIELD_CLASS_NAME}
+        shortcut={apple ? '⌘K' : 'Ctrl K'}
+        className={SIDEBAR_SEARCH_ROW_CLASS_NAME}
         aria-label='Search files and projects'
         aria-keyshortcuts={apple ? 'Meta+K' : 'Control+K'}
         onClick={() => setSearching(true)}
@@ -346,7 +337,7 @@ function ProjectRows({
       ) : visible.length === 0 ? (
         <p
           className={cn(
-            'px-[var(--sidebar-row-inset)] py-1.5',
+            'px-[var(--sidebar-row-inset)] py-[5px]',
             SIDEBAR_QUIET_TEXT_CLASS_NAME,
           )}
         >

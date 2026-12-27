@@ -1,6 +1,7 @@
 import { workspacePreviewBackgroundColor } from '@/features/workspace-preview/workspacePreviewBackground';
 import { WORK_SURFACE_TRAY_CLASS } from '@/shared/app-shell/workSurfaceCard';
 import { useAppThemeStore } from '@/shared/stores/theme';
+import { COLLECTION_GRID_CLASS } from './collectionGrid';
 
 interface CollectionLoadingProps {
   name: string;
@@ -15,10 +16,7 @@ export function CollectionLoading({
   return (
     <div role='status' aria-label={label}>
       <span className='sr-only'>{`${label}…`}</span>
-      <div
-        aria-hidden='true'
-        className='grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-4'
-      >
+      <div aria-hidden='true' className={COLLECTION_GRID_CLASS}>
         {[0, 1, 2, 3].map((item) => (
           <div
             key={item}
@@ -30,7 +28,7 @@ export function CollectionLoading({
                 backgroundColor: workspacePreviewBackgroundColor(theme),
               }}
             />
-            <div className='h-9' />
+            <div className='h-7' />
           </div>
         ))}
       </div>

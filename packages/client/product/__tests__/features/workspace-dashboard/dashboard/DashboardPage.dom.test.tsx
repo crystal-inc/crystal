@@ -142,15 +142,15 @@ describe('Dashboard page', () => {
     ).toBeNull();
 
     for (const name of ['Home', 'Recents', /^Drafts/, 'Launch']) {
-      await user.click(await row(/^Settings/));
-      await current(/^Settings/);
+      await openSettings();
+      // Settings is a page of its own: no row of the sidebar is the open one.
+      expect(sidebar.queryByRole('button', { current: 'page' })).toBeNull();
       await user.click(await row(name));
       await current(name);
-      expect((await row(/^Settings/)).getAttribute('aria-current')).toBeNull();
     }
   });
 
-  it('keeps its sidebar open, with the places and the projects as groups of their own', async () => {
+  it('has its places first, then Search and New file, then the projects', async () => {
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [
       project(fakeProjectId, 'Launch'),
@@ -167,7 +167,19 @@ describe('Dashboard page', () => {
       await projects.findByRole('button', { name: 'Launch' }),
     ).toBeTruthy();
     expect(projects.queryByRole('button', { name: 'Home' })).toBeNull();
-    expect(sidebar.getByRole('button', { name: 'Home' })).toBeTruthy();
+    expect(
+      sidebar
+        .getAllByRole('button')
+        .slice(0, 6)
+        .map((row) => row.querySelector('span')?.textContent),
+    ).toEqual([
+      'Home',
+      'Recents',
+      'Drafts',
+      'Shared with me',
+      'Search',
+      'New file',
+    ]);
     expect(
       sidebar.queryByRole('button', { name: /(collapse|expand) sidebar/i }),
     ).toBeNull();
@@ -207,14 +219,18 @@ describe('Dashboard page', () => {
     const launch = within(sidebar).getByRole('button', { name: 'Launch' });
     expect(launch.getAttribute('aria-current')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Projects' })).toBeNull();
-    // Identity heads the sidebar: the signed-in account, and its menu.
+    // The account stands at the sidebar's foot; Settings are in its menu, not a row of their own.
     const account = within(sidebar).getByRole('button', {
       name: 'Account menu',
     });
     expect(within(account).getByText('test@crystal.local')).toBeTruthy();
     expect(
-      within(sidebar).getByRole('button', { name: /^Settings/ }),
+      launch.compareDocumentPosition(account) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      within(sidebar).queryByRole('button', { name: /^Settings/ }),
+    ).toBeNull();
     // No route title in the bar: the prompt's question titles the page, and
     // the dashboard's bands are sections under it.
     expect(

@@ -317,7 +317,7 @@ it.each(['sidebar', 'team page'] as const)(
       );
     }
     const dialog = within(
-      await screen.findByRole('dialog', { name: 'Create project' }),
+      await screen.findByRole('dialog', { name: 'New project' }),
     );
     await app.user.type(
       dialog.getByRole('textbox', { name: 'Project name' }),
@@ -376,7 +376,7 @@ it('hierarchy: an accepted project creation cannot change local selection or ope
       ),
     );
     const dialog = within(
-      await screen.findByRole('dialog', { name: 'Create project' }),
+      await screen.findByRole('dialog', { name: 'New project' }),
     );
     await app.user.type(
       dialog.getByRole('textbox', { name: 'Project name' }),

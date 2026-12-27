@@ -62,7 +62,13 @@ export function DashboardPrompt({
 }) {
   const cloud = useProductCapability('cloud-account');
   const agentAvailable = useDeviceAgentAvailable();
-  if (variant === 'compact') return agentAvailable ? <PromptInput /> : null;
+  if (variant === 'compact') {
+    return agentAvailable ? (
+      <div className='mx-auto w-full max-w-[840px]'>
+        <PromptInput />
+      </div>
+    ) : null;
+  }
   return (
     <div className='flex flex-col items-center'>
       <PressedCrystalMark className='size-[72px]' />
@@ -204,7 +210,7 @@ function PromptInput() {
     );
 
   return (
-    <div className='mx-auto flex w-full max-w-[840px] flex-col gap-2'>
+    <div className='flex w-full flex-col gap-2'>
       <AiNotices
         scope='dashboard-ai-prompt-notice'
         notices={notices}

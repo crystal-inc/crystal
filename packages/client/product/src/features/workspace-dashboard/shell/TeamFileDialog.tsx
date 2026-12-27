@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import type { Project, ProjectId, TeamId } from '@repo/workspace';
 import { Folder } from '@repo/ui-kit/icons';
+import { Select } from '@repo/ui-kit/inputs/Select';
 import {
   useCatalogNavigation,
   useProjects,
@@ -12,13 +13,8 @@ import {
   PersonalFileButton,
   ProjectFileButton,
 } from '../projects/CreateFileButton';
-import {
-  FORM_FIELD_CLASS,
-  FormField,
-  SelectField,
-} from '@/shared/components/form/fields';
-import { SURFACE_BUTTON_CLASS } from '@/shared/app-shell/controls/surfaceButton';
-import { DashboardDialog } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { DIALOG_FIELD_CLASS } from '@/shared/components/form/fields';
+import { DashboardFormDialog } from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
 
 /** The file a new file is named until its author says otherwise. */
 const DEFAULT_FILE_NAME = 'Untitled';
@@ -70,122 +66,106 @@ export function TeamFileDialog({
       defaultProjectId(choices));
   const ready =
     !projects.isPending && !projects.isFetching && !projects.isError;
-  const close = () => {
-    if (!busy) onClose();
-  };
   return (
-    <DashboardDialog title='New file' busy={busy} onClose={onClose}>
-      <form
-        className='flex flex-col gap-4'
-        onSubmit={(event: FormEvent) => event.preventDefault()}
-      >
-        <FormField label='Name'>
-          <input
-            autoFocus
-            value={name}
-            disabled={busy}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setName(event.target.value)}
-            className={FORM_FIELD_CLASS}
+    <DashboardFormDialog
+      title='New file'
+      busy={busy}
+      onClose={onClose}
+      aside={
+        <Select
+          appearance='plain'
+          aria-label='Project'
+          chevronSize={12}
+          className='max-w-full text-[12px]'
+          leadingIcon={
+            <Folder aria-hidden='true' size={14} strokeWidth={1.5} />
+          }
+          options={[
+            { value: DRAFTS, label: 'Drafts' },
+            ...(choices.length > 0 ? [{ type: 'separator' as const }] : []),
+            ...choices.map((value) => ({
+              value: value.id,
+              label: value.name,
+            })),
+          ]}
+          value={drafts ? DRAFTS : (projectId ?? '')}
+          placeholder={
+            projects.isPending ? 'Loading projects…' : 'No projects yet'
+          }
+          disabled={!ready || busy}
+          onChange={(value) =>
+            setChosen(value === DRAFTS ? DRAFTS : (value as ProjectId))
+          }
+        />
+      }
+      submit={
+        drafts ? (
+          <PersonalFileButton
+            userId={identity.userId}
+            disabled={!ready}
+            label={busy ? 'Creating…' : 'Create file'}
+            onBusyChange={setBusy}
+            name={name}
+            submit
           />
-        </FormField>
-
-        <div className='flex flex-col gap-2'>
-          <SelectField
-            label='Project'
-            leadingIcon={
-              <Folder
-                aria-hidden='true'
-                size={16}
-                strokeWidth={1.5}
-                className='text-app-label-muted'
-              />
-            }
-            options={[
-              { value: DRAFTS, label: 'Drafts' },
-              ...(choices.length > 0 ? [{ type: 'separator' as const }] : []),
-              ...choices.map((value) => ({
-                value: value.id,
-                label: value.name,
-              })),
-            ]}
-            value={drafts ? DRAFTS : (projectId ?? '')}
-            placeholder={
-              projects.isPending ? 'Loading projects…' : 'No projects yet'
-            }
-            disabled={!ready || busy}
-            onChange={(value) =>
-              setChosen(value === DRAFTS ? DRAFTS : (value as ProjectId))
-            }
+        ) : projectId ? (
+          <ProjectFileButton
+            key={projectId}
+            projectId={projectId}
+            localTeamId={teamId}
+            expectedTeamId={teamId}
+            disabled={!ready}
+            label={busy ? 'Creating…' : 'Create file'}
+            onBusyChange={setBusy}
+            name={name}
+            submit
           />
-          {projects.isError ? (
-            <p
-              role='alert'
-              className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
-            >
-              Projects could not load.{' '}
-              <button
-                type='button'
-                className='underline'
-                onClick={() => void projects.refetch()}
-              >
-                Retry
-              </button>
-            </p>
-          ) : ready && choices.length === 0 && !drafts ? (
-            <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-              {canCreateProject
-                ? 'Create a project first, then add files inside it. '
-                : 'Ask a team admin to create a project or give you edit access. '}
-              <button
-                type='button'
-                className='underline'
-                onClick={() => {
-                  onClose();
-                  navigate({ screen: 'team', teamId });
-                }}
-              >
-                Go to team projects
-              </button>
-            </p>
-          ) : null}
-        </div>
-
-        <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
+        ) : (
+          <NewFileButton disabled label='Create file' submit />
+        )
+      }
+    >
+      <input
+        autoFocus
+        aria-label='Name'
+        placeholder='File name'
+        value={name}
+        disabled={busy}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setName(event.target.value)}
+        className={DIALOG_FIELD_CLASS}
+      />
+      {projects.isError ? (
+        <p
+          role='alert'
+          className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
+        >
+          Projects could not load.{' '}
           <button
             type='button'
-            disabled={busy}
-            onClick={close}
-            className={SURFACE_BUTTON_CLASS}
+            className='underline'
+            onClick={() => void projects.refetch()}
           >
-            Cancel
+            Retry
           </button>
-          {drafts ? (
-            <PersonalFileButton
-              userId={identity.userId}
-              disabled={!ready}
-              label={busy ? 'Creating…' : 'Create file'}
-              onBusyChange={setBusy}
-              name={name}
-              submit
-            />
-          ) : projectId ? (
-            <ProjectFileButton
-              key={projectId}
-              projectId={projectId}
-              localTeamId={teamId}
-              expectedTeamId={teamId}
-              disabled={!ready}
-              label={busy ? 'Creating…' : 'Create file'}
-              onBusyChange={setBusy}
-              name={name}
-              submit
-            />
-          ) : (
-            <NewFileButton disabled label='Create file' submit />
-          )}
-        </div>
-      </form>
-    </DashboardDialog>
+        </p>
+      ) : ready && choices.length === 0 && !drafts ? (
+        <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+          {canCreateProject
+            ? 'Create a project first, then add files inside it. '
+            : 'Ask a team admin to create a project or give you edit access. '}
+          <button
+            type='button'
+            className='underline'
+            onClick={() => {
+              onClose();
+              navigate({ screen: 'team', teamId });
+            }}
+          >
+            Go to team projects
+          </button>
+        </p>
+      ) : null}
+    </DashboardFormDialog>
   );
 }

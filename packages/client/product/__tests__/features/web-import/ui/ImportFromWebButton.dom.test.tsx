@@ -178,7 +178,6 @@ describe('ImportFromWebButton', () => {
       dialog.closest('.dashboard-surface') ??
       dialog.querySelector('.dashboard-surface');
     expect(surface?.classList.contains('max-w-[calc(100vw-32px)]')).toBe(true);
-    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(importButton.disabled).toBe(true);
     await user.type(
