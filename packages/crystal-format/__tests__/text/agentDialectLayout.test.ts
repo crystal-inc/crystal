@@ -314,13 +314,17 @@ describe('agent dialect: sizes', () => {
   });
 
   it('takes a Token reference on w and h, beside the size keywords', () => {
+    const { tokenSets } = v1(
+      `<Crystal version="1"><Tokens id="base" name="Base">size.row: sizing = "56"</Tokens></Crystal>`,
+    );
     const result = read(`<Rect id="r" w="fill" h="{size.row}" />`, {
-      sources: [card()],
+      sources: [{ ...card(), tokenSets }],
       parentId: 'inner',
     });
     expect(result.diagnostics).toEqual([]);
     expect(result.doc.nodes.get('r')?.attrs).toMatchObject({
       sizeW: 'fill',
+      h: 56,
       bind: { 'transform:height': { source: '{size.row}' } },
     });
     // Not a reference: still refused, with what w and h take.

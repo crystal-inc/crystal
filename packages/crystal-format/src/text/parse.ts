@@ -35,6 +35,7 @@ import type { TextDialect } from './values';
 import { isAgentOnlyAttr, readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
+import { resolveSizeReferences } from './agentDialect/sizeReferences';
 import {
   splitTextTypography,
   textLiteralsWithoutRuns,
@@ -251,6 +252,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const nodes = new Map<string, CrystalNode>();
   const childOrder = new Map<string, string[]>();
   let baseFontSize = 16;
+  /** The base font size Tokens resolve with: a fragment's is its first source document's. */
+  const tokenBaseFontSize = (): number =>
+    options.fragment
+      ? (options.sourceDocuments?.[0]?.baseFontSize ?? baseFontSize)
+      : baseFontSize;
   const tokenSets: CrystalTokenSet[] = [];
   const themeGroups: CrystalThemeGroup[] = [];
   const programs: ProgramDefinition[] = [];
@@ -282,6 +288,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   }[] = [];
   let produced = 0;
   const inFragment = options.fragment !== undefined;
+  /**
+   * The Tokens for sizes resolved while the text is read, made on first use. A whole
+   * document's `<Tokens>` and `<Themes>` come before its pages, as `print` writes them.
+   */
+  let sizeTokens: ReturnType<typeof createTextTokenContext> | undefined;
   // A fragment's anchor occupies stack[0] but was never opened by any text in `text`: no
   // closing tag may pop it, and nothing above it may be treated as "still open" at EOF.
   const floor = inFragment ? 1 : 0;
@@ -453,17 +464,44 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
     const fallback = sourceNode(id);
     let agentRead: ReturnType<typeof readAgentAttrs> | undefined;
+    let resolvedSizes: CrystalAttrs = {};
     if (dialect === 'agent') {
       const parentCrossAxis = wrappedCrossAxis(parent?.attrs);
-      agentRead = readAgentAttrs(type, attrs, {
+      const written: CrystalNode = {
+        id,
+        type,
+        pageId: at.pageId,
+        parentId: at.parentId,
+        attrs,
+        text: null,
+      };
+      const sizes = resolveSizeReferences(attrs, fallback?.attrs, () => {
+        try {
+          sizeTokens ??= createTextTokenContext(
+            { baseFontSize, nodes, tokenSets, themeGroups },
+            options.sourceDocuments,
+            inFragment,
+          );
+        } catch (error) {
+          return {
+            problem: error instanceof Error ? error.message : String(error),
+          };
+        }
+        return {
+          snapshot: sizeTokens.forNode(written),
+          baseFontSize: tokenBaseFontSize(),
+        };
+      });
+      resolvedSizes = sizes.resolved;
+      agentRead = readAgentAttrs(type, sizes.attrs, {
         id,
         ...(fallback ? { source: fallback.attrs } : {}),
         tag: tag.name,
         parentLayout,
         ...(parentCrossAxis ? { parentCrossAxis } : {}),
       });
-      attrs = { ...agentRead.attrs };
-      for (const error of agentRead.diagnostics)
+      attrs = { ...agentRead.attrs, ...sizes.references };
+      for (const error of [...sizes.errors, ...agentRead.diagnostics])
         reportAgentError(error, tag.start);
       for (const note of agentRead.notes)
         ignored.push({
@@ -523,7 +561,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         ...(afterLowering && 'stroke' in deferred ? { afterLowering } : {}),
         ...(agentRead ? { spelled: agentRead.spelled } : {}),
       });
-    const lowered = lowerInlineReferences(attrs, fallback?.attrs);
+    const lowered = lowerInlineReferences(attrs, {
+      ...fallback?.attrs,
+      ...resolvedSizes,
+    });
     for (const error of lowered.errors)
       report('syntax', error.message, tag.start, {
         nodeId: id,
@@ -1230,9 +1271,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           node: { ...current, attrs: { ...current.attrs, ...deferred.attrs } },
           fallback,
           tokenSnapshot: context.forNode(current),
-          baseFontSize: options.fragment
-            ? (options.sourceDocuments?.[0]?.baseFontSize ?? baseFontSize)
-            : baseFontSize,
+          baseFontSize: tokenBaseFontSize(),
         });
         const lowered = lowerInlineReferences(
           composite.node.attrs,
@@ -1316,6 +1355,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       context?.dispose();
     }
   }
+  sizeTokens?.dispose();
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
   return {
     doc,

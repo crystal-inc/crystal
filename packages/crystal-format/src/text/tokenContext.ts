@@ -12,7 +12,10 @@ import type { CrystalDocument, CrystalNode } from '../model/types';
 
 /** Reuse the engine's theme/status/alias context for the few authoring forms that need expansion. */
 export function createTextTokenContext(
-  doc: CrystalDocument,
+  doc: Pick<
+    CrystalDocument,
+    'baseFontSize' | 'nodes' | 'tokenSets' | 'themeGroups'
+  >,
   sources: readonly CrystalDocument[] = [],
   inheritTokens = false,
 ): {

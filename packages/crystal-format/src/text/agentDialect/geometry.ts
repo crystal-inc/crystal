@@ -163,7 +163,8 @@ export function lowerSizeKeywords(
   const textHugs: Partial<Record<SizeAxis, boolean>> = {};
   for (const axis of ['w', 'h'] as const) {
     const value = attrs[axis];
-    // A Token reference (`h="{size.row}"`) is v1's, lowered with the other references.
+    // No keyword: parse resolves a Token reference first (`resolveSizeReferences`), and the
+    // print side reads one here when it checks a path's spelling.
     if (typeof value !== 'string' || inlineReference(value) !== null) continue;
     out ??= { ...attrs };
     delete out[axis];

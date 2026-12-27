@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { resolvePinnedTextRange } from '@repo/engine/nodes';
 import { parseBindingTargetKey } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -88,8 +88,13 @@ it("keeps a bound height through an agent's echo, and resolves one on a new elem
   });
   expect(shown).toContain("h='{size.row}'");
   const read = parse(
-    `<Crystal version="1"><Page id="p" name="Page">${shown.replace('</Frame>', '')}<Rect id="new" x={20} y={0} w={10} h="{size.row}" /></Frame></Page></Crystal>`,
-    { mode: 'strict', dialect: 'agent', sourceDocuments: [before] },
+    `${shown.replace('</Frame>', '')}<Rect id="new" x={20} y={0} w={10} h="{size.row}" /></Frame>`,
+    {
+      mode: 'strict',
+      dialect: 'agent',
+      fragment: { pageId: 'p', parentId: null },
+      sourceDocuments: [before],
+    },
   );
   expect(read.diagnostics).toEqual([]);
   const patch = diff(before, {
@@ -113,6 +118,94 @@ it("keeps a bound height through an agent's echo, and resolves one on a new elem
       h: 56,
       bind: { 'transform:height': { source: '{size.row}' } },
     });
+});
+
+describe('an agent binds w and h to a Token', () => {
+  const at = (x: number, y: number) =>
+    `{"x":${x},"y":${y},"handleIn":null,"handleOut":null,"vertexType":"straight"}`;
+  const line = (id: string, size: string) =>
+    `<Path id="${id}" x={0} y={0} ${size} subPaths={[{"closed":false,"vertices":[${at(2, 2)},${at(12, 12)}]}]} />`;
+  const plain = (size: number) => `w={${size}} h={${size}}`;
+  const bound = `w='{size.a}' h='{size.a}'`;
+
+  /** What an agent's write of these elements' own attributes makes of the document. */
+  async function write(text: string) {
+    const before = fromWorkspace(doc);
+    const read = parse(text, {
+      mode: 'strict',
+      dialect: 'agent',
+      fragment: { pageId: 'p', parentId: null },
+      sourceDocuments: [before],
+    });
+    expect(read.diagnostics).toEqual([]);
+    const patch = diff(before, {
+      ...before,
+      nodes: new Map([...before.nodes, ...read.doc.nodes]),
+    });
+    const result = await applyPatch(doc, patch, {
+      label: 'Agent',
+      authority: { kind: 'agent' },
+    });
+    expect(result.rejected).toEqual([]);
+    return patch;
+  }
+  const shown = (id: string) =>
+    printSubtree(fromWorkspace(doc), id, '', {
+      agentSyntax: 'css',
+      inlineReferences: true,
+    });
+  const attrs = (id: string) => fromWorkspace(doc).nodes.get(id)!.attrs;
+  const ends = (id: string) =>
+    (
+      attrs(id).subPaths as unknown as {
+        vertices: { x: number; y: number }[];
+      }[]
+    )[0]!.vertices.map(({ x, y }) => [x, y]);
+
+  it('scales a Path with its box, and back when a number replaces the Token', async () => {
+    await seed(
+      '<Tokens id="base" name="Base">size.a: sizing = "56"</Tokens>',
+      line('glyph', plain(14)),
+    );
+    await write(shown('glyph').replace(plain(14), bound));
+    expect(attrs('glyph')).toMatchObject({
+      w: 56,
+      h: 56,
+      bind: {
+        'transform:width': { source: '{size.a}' },
+        'transform:height': { source: '{size.a}' },
+      },
+    });
+    expect(ends('glyph')).toEqual([
+      [8, 8],
+      [48, 48],
+    ]);
+    expect(shown('glyph')).toContain(bound);
+    expect(await write(shown('glyph'))).toEqual([]);
+    await write(shown('glyph').replace(bound, plain(28)));
+    expect(attrs('glyph')).not.toHaveProperty('bind');
+    expect(ends('glyph')).toEqual([
+      [4, 4],
+      [24, 24],
+    ]);
+  });
+
+  it('scales what a Group holds with its box', async () => {
+    await seed(
+      '<Tokens id="base" name="Base">size.a: sizing = "56"</Tokens>',
+      `<Group id="icon" x={5} y={5} ${plain(14)}>${line('stroke', plain(14))}<Rect id="dot" x={7} y={0} w={7} h={7} /></Group>`,
+    );
+    const icon = `<Group id="icon" x={5} y={5} ${bound} />`;
+    await write(icon);
+    expect(attrs('icon')).toMatchObject({ x: 5, y: 5, w: 56, h: 56 });
+    expect(attrs('stroke')).toMatchObject({ x: 0, y: 0, w: 56, h: 56 });
+    expect(ends('stroke')).toEqual([
+      [8, 8],
+      [48, 48],
+    ]);
+    expect(attrs('dot')).toMatchObject({ x: 28, y: 0, w: 28, h: 28 });
+    expect(await write(shown('icon'))).toEqual([]);
+  });
 });
 
 it('resolves the fallback set after a status change or set removal', async () => {
