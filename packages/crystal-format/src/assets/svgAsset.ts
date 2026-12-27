@@ -1,5 +1,9 @@
 import type { BaseNode } from '@repo/engine/nodes';
-import { parseSvg, type SkippedEntry } from '@repo/engine/svg-import';
+import {
+  parseSvg,
+  SvgLayerLimitError,
+  type SkippedEntry,
+} from '@repo/engine/svg-import';
 import { rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
 import type { CrystalNode } from '../model/types';
 import { crystalNodeFromBaseNode } from '../scene/nodeConversion';
@@ -107,11 +111,18 @@ export async function svgAssetNodes(
   svg: string,
   options: SvgAssetOptions,
 ): Promise<SvgAsset> {
+  const { maxLayers } = options;
   const parse = (size?: AssetSize, crop?: SvgAsset['contentBounds']) =>
     parseSvg(svg, {
       ...(size ? { size: { ...size } } : {}),
       ...(crop ? { crop: { ...crop } } : {}),
+      ...(maxLayers === undefined ? {} : { maxLayers }),
     }).catch((cause: unknown) => {
+      if (cause instanceof SvgLayerLimitError)
+        throw new SvgAssetError(
+          'too-large',
+          `the SVG has more than ${maxLayers} layers`,
+        );
       throw new SvgAssetError(
         'invalid-svg',
         cause instanceof Error ? cause.message : 'could not parse the SVG',
@@ -133,13 +144,7 @@ export async function svgAssetNodes(
   const nodes: CrystalNode[] = [];
   const colors = new Set<string>();
   let embeddedImages = 0;
-  const maxLayers = options.maxLayers ?? Number.POSITIVE_INFINITY;
   const visit = (base: BaseNode, parentId: string | null): void => {
-    if (nodes.length >= maxLayers)
-      throw new SvgAssetError(
-        'too-large',
-        `the SVG has more than ${maxLayers} layers`,
-      );
     const id = options.idFor(nodes.length);
     const name =
       nodes.length === 0 && options.name !== undefined

@@ -240,6 +240,48 @@ describe('svgAssetNodes', () => {
       maxLayers: 2,
     }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SvgAssetError);
-    expect(error).toMatchObject({ code: 'too-large' });
+    expect(error).toMatchObject({
+      code: 'too-large',
+      message: 'the SVG has more than 2 layers',
+    });
+  });
+
+  it('refuses a small SVG whose nested <use>s would draw a billion layers, before drawing them', async () => {
+    const levels = Array.from(
+      { length: 9 },
+      (_, i) => `<g id="l${i + 1}">${`<use href="#l${i}"/>`.repeat(10)}</g>`,
+    ).join('');
+    await expect(
+      svgAssetNodes(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><rect id="l0" width="1" height="1"/>${levels}</defs><use href="#l9"/></svg>`,
+        { pageId: 'p', parentId: null, idFor: ids('x'), maxLayers: 4095 },
+      ),
+    ).rejects.toMatchObject({
+      code: 'too-large',
+      message: 'the SVG has more than 4095 layers',
+    });
+  });
+
+  it('takes an SVG at exactly the limit', async () => {
+    const free = await svgAssetNodes(LOGO, {
+      pageId: 'p',
+      parentId: null,
+      idFor: ids('x'),
+    });
+    const limited = await svgAssetNodes(LOGO, {
+      pageId: 'p',
+      parentId: null,
+      idFor: ids('x'),
+      maxLayers: free.nodes.length,
+    });
+    expect(limited).toEqual(free);
+    await expect(
+      svgAssetNodes(LOGO, {
+        pageId: 'p',
+        parentId: null,
+        idFor: ids('x'),
+        maxLayers: free.nodes.length - 1,
+      }),
+    ).rejects.toMatchObject({ code: 'too-large' });
   });
 });

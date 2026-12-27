@@ -1,4 +1,5 @@
 export { parseSvg } from './parseSvg';
+export { SvgLayerLimitError } from './layerBudget';
 export { attachTransientChildren } from './attachTransientChildren';
 /** The `d`-attribute → `PathComponent` converter, on its own: a consumer that
  *  already has path data (rather than a whole SVG document) needs this without

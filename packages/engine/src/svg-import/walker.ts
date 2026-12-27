@@ -11,6 +11,7 @@ import { convertPathD } from './convertPath';
 import svgpath from 'svgpath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
+import type { LayerBudget } from './layerBudget';
 import { convertImageElement } from './convertImage';
 import { convertTextElement } from './convertText';
 import { type Effect, type Fill, type Stroke } from '@repo/paint';
@@ -28,6 +29,8 @@ export interface WalkContext {
   defs: Map<string, INode>;
   /** Skip report builder. */
   report: SkipReportBuilder;
+  /** Counts every node emitted, and stops the walk past the caller's limit. */
+  budget: LayerBudget;
   /** Inherited style from the parent chain. */
   inheritedStyle: InheritedStyle;
   /** Set of ids currently being resolved via <use>: guards against circular references. */
@@ -54,6 +57,12 @@ export function walk(node: INode, ctx: WalkContext): BaseNode[] {
   return out;
 }
 
+/** One node emitted, counted against the caller's limit. */
+function layer(node: BaseNode, ctx: WalkContext): BaseNode[] {
+  ctx.budget.layer();
+  return [node];
+}
+
 function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
   const elTransform = node.attributes.transform ?? '';
   const transform = composeTransform(ctx.transform, elTransform);
@@ -72,7 +81,10 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const d = node.attributes.d;
       if (!d) return null;
       const effects = resolveElementFilter(node, ctx);
-      return [pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx)];
+      return layer(
+        pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx),
+        ctx,
+      );
     }
     case 'rect':
     case 'circle':
@@ -83,7 +95,10 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const d = shapeToD(node.name, node.attributes);
       if (!d) return null;
       const effects = resolveElementFilter(node, ctx);
-      return [pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx)];
+      return layer(
+        pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx),
+        ctx,
+      );
     }
     case 'g': {
       const groupChildren = walk(node, {
@@ -107,7 +122,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
       });
       (group as { _children?: BaseNode[] })._children = groupChildren;
-      return [group];
+      return layer(group, ctx);
     }
     case 'use': {
       const hrefRaw =
@@ -136,11 +151,12 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         transform: useTransform,
         resolvingRefs: newResolving,
       });
+      if (!inlined?.length) ctx.budget.emptyUse();
       return inlined;
     }
     case 'image': {
       const img = convertImageElement(node);
-      return img ? [img] : null;
+      return img ? layer(img, ctx) : null;
     }
     // Consumed earlier: collectDefs / collectStylesheet read these before walking.
     case 'defs':
@@ -172,7 +188,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         ctx.report,
         ctx.defs,
       );
-      return textNode ? [textNode] : null;
+      return textNode ? layer(textNode, ctx) : null;
     }
     default:
       if (node.children && node.children.length > 0) {

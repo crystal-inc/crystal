@@ -9,6 +9,7 @@ import {
 } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
+import { createLayerBudget } from './layerBudget';
 import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
 import { getParentingConfig } from '../nodes/typeConfig/accessors';
@@ -93,6 +94,8 @@ export async function parseSvg(
       ? { width: crop.width, height: crop.height }
       : intrinsic;
   const root = buildRootFrame(size);
+  const budget = createLayerBudget(options.maxLayers);
+  budget.layer(); // the root frame
 
   // Map viewBox coordinates → frame coordinates. When `width`/`height` differ
   // from `viewBox`, all descendant path geometry is scaled by this transform
@@ -134,6 +137,7 @@ export async function parseSvg(
     transform: initialTransform,
     defs: collectDefs(ast),
     report,
+    budget,
     inheritedStyle: toInheritedStyle(rootStyle),
     resolvingRefs: new Set(),
     stylesheet,

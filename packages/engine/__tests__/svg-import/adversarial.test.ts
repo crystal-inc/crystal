@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SvgLayerLimitError } from '../../src/svg-import';
 import { parseSvg, MAX_SVG_NESTING_DEPTH } from '../../src/svg-import/parseSvg';
 import type { BaseNode } from '../../src/nodes/types';
 
@@ -113,5 +114,52 @@ describe('parseSvg: adversarial inputs', () => {
     expect(skipReport.skipped.some((e) => e.kind === 'use-broken-ref')).toBe(
       true,
     );
+  });
+
+  describe('with a layer limit, nested <use>s that multiply', () => {
+    /** Ten `<use>`s of the level below in each of `levels` containers: 10^levels copies of `leaf`. */
+    const nested = (levels: number, container: string, leaf: string) => {
+      const defs = Array.from(
+        { length: levels },
+        (_, i) =>
+          `<${container} id="l${i + 1}">${`<use href="#l${i}"/>`.repeat(10)}</${container}>`,
+      ).join('');
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs>${leaf}${defs}</defs><use href="#l${levels}"/></svg>`;
+    };
+
+    it('are refused as they are expanded, not after', async () => {
+      // A billion rects from under 3 kB: only a walk that stops early answers.
+      const svg = nested(9, 'g', '<rect id="l0" width="1" height="1"/>');
+      expect(svg.length).toBeLessThan(3000);
+      await expect(parseSvg(svg, { maxLayers: 4095 })).rejects.toThrow(
+        SvgLayerLimitError,
+      );
+    });
+
+    it('are refused when they draw nothing, too', async () => {
+      const svg = nested(7, 'symbol', '<title id="l0">nothing</title>');
+      await expect(parseSvg(svg, { maxLayers: 4095 })).rejects.toThrow(
+        SvgLayerLimitError,
+      );
+    });
+
+    it('pass at exactly the layers they draw, with the same result as no limit', async () => {
+      const svg = nested(2, 'g', '<rect id="l0" width="1" height="1"/>');
+      const free = await parseSvg(svg);
+      const layers = countNodes(free.tree);
+      expect(layers).toBe(1 + 1 + 10 + 100); // root, #l2, each #l1, each rect
+      const limited = await parseSvg(svg, { maxLayers: layers });
+      expect(countNodes(limited.tree)).toBe(layers);
+      expect(limited.contentBounds).toEqual(free.contentBounds);
+      await expect(parseSvg(svg, { maxLayers: layers - 1 })).rejects.toThrow(
+        SvgLayerLimitError,
+      );
+    });
+
+    it('do not count a <use> that draws nothing as a layer', async () => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><title id="t">nothing</title></defs><rect width="1" height="1"/><use href="#t"/><use href="#t"/></svg>`;
+      const { tree } = await parseSvg(svg, { maxLayers: 2 });
+      expect(countNodes(tree)).toBe(2);
+    });
   });
 });
