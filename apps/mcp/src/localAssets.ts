@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { open, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative } from 'node:path';
@@ -148,9 +149,16 @@ async function realRoots(
   return roots;
 }
 
-/** Reads at most `limit` bytes of a regular file; refuses one that grew past it meanwhile. */
+/**
+ * Reads at most `limit` bytes of a regular file; refuses one that grew past it
+ * meanwhile. What it is, is asked of the opened file, so it cannot be swapped
+ * in between, and it opens without blocking: a plain open of a named pipe
+ * waits for a writer, which no abort ends.
+ */
 async function readBounded(path: string, limit: number): Promise<Uint8Array> {
-  const file = await open(path, 'r');
+  // Windows has no such flag, and no named pipe in its file system.
+  const nonBlocking = constants.O_NONBLOCK ?? 0;
+  const file = await open(path, constants.O_RDONLY | nonBlocking);
   try {
     const info = await file.stat();
     if (!info.isFile())

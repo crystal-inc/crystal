@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import {
   chmod,
   mkdir,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -206,7 +208,7 @@ describe('readLocalAssets', () => {
       expect((refusal as Error).message).toBe(asset!.unread);
       return asset!.unread as string;
     };
-    // Permission bits do not bind root, and Windows has none.
+    // Permission bits do not bind root, and Windows has neither them nor FIFOs.
     const posixUser = process.platform !== 'win32' && process.getuid?.() !== 0;
 
     it.runIf(posixUser)(
@@ -241,6 +243,15 @@ describe('readLocalAssets', () => {
         } finally {
           await chmod(folder, 0o700);
         }
+      },
+    );
+
+    it.runIf(process.platform !== 'win32')(
+      'refuses a named pipe at once instead of waiting for a writer',
+      async () => {
+        const path = join(project, 'pipe.png');
+        await promisify(execFile)('mkfifo', [path]);
+        expect(await reasonFor({ path })).toBe('pipe.png is not a file.');
       },
     );
 

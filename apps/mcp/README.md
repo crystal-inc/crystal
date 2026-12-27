@@ -252,7 +252,9 @@ What may be read:
   directory, so its roots say nothing.
 - A file is read only when its extension is an image, SVG or font
   (png, jpg, gif, webp, avif, svg, ttf, otf, woff, woff2) and its bytes are
-  that kind too, so a renamed secrets file is refused and never sent.
+  that kind too, so a renamed secrets file is refused and never sent. It must
+  be a regular file, which is asked of the opened file: a named pipe is refused
+  at once rather than waited on.
 - A folder brings the matching files directly in it, never hidden or
   secret-looking names (`.env`, `*.pem`, `id_rsa`, `credentials`, …), and is
   refused whole when one of them links outside the roots.
