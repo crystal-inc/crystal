@@ -61,7 +61,8 @@ export function useWorkspaceName(workspaceId: string | null): {
     location?.kind === 'project'
       ? projects.data?.find((entry) => entry.id === location.projectId)?.name
       : undefined;
-  const { mutate: renameWorkspace } = useRenameWorkspaceMutation();
+  const renaming = useRenameWorkspaceMutation();
+  const { mutate: renameWorkspace } = renaming;
   const rename = useCallback(
     (next: string) => {
       if (id) renameWorkspace({ id, name: next });
@@ -72,8 +73,16 @@ export function useWorkspaceName(workspaceId: string | null): {
   const pending =
     (id !== null && workspace.isPending) ||
     (location?.kind === 'project' && projects.isPending);
+  // A new name stands from the moment it is given: the record answers only after the catalog
+  // has written it and been read again, and the old name would show in between.
+  const given =
+    renaming.variables?.id === id &&
+    (renaming.isPending ||
+      (renaming.isSuccess && workspace.dataUpdatedAt <= renaming.submittedAt))
+      ? renaming.variables?.name
+      : undefined;
   return {
-    name: workspace.data?.name || 'Untitled',
+    name: given ?? (workspace.data?.name || 'Untitled'),
     pending,
     rename,
     project:

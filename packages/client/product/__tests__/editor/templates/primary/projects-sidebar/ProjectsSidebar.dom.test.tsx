@@ -133,7 +133,7 @@ describe('ProjectsSidebar', () => {
     const file = button('Orbit')!;
     expect(file.getAttribute('aria-expanded')).toBe('true');
     await user.click(file);
-    expect(button('Chat 0')).toBeNull();
+    await waitFor(() => expect(button('Chat 0')).toBeNull());
     expect(button('File 3')).toBeTruthy();
   });
 
@@ -212,6 +212,35 @@ describe('ProjectsSidebar', () => {
     expect(button('Orbit')).toBeTruthy();
   });
 
+  it('renames the open file from a double-click on its name, with its chats left in sight', async () => {
+    const { user } = await renderSidebar();
+    const folded = vi.fn();
+    const watch = new MutationObserver(() => {
+      if (!button('Chat 0')) folded();
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await user.dblClick(button('Orbit')!);
+    const field = screen.getByRole('textbox', { name: 'File name' });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    // Past the time a click waits for a second one.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    watch.disconnect();
+    expect(folded).not.toHaveBeenCalled();
+    await user.keyboard('Comet{Enter}');
+    expect(catalog.rename).toHaveBeenCalledExactlyOnceWith('Comet');
+    expect(button('Orbit')?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('folds the open file’s chats from one click on its name, and from the keyboard', async () => {
+    const { user } = await renderSidebar();
+    await user.click(button('Orbit')!);
+    await waitFor(() => expect(button('Chat 0')).toBeNull());
+    expect(screen.queryByRole('textbox', { name: 'File name' })).toBeNull();
+    button('Orbit')!.focus();
+    await user.keyboard('{Enter}');
+    expect(button('Chat 0')).toBeTruthy();
+  });
+
   it('exports the open file under its name', async () => {
     const { user } = await renderSidebar();
     await user.click(button('File options')!);
@@ -250,7 +279,7 @@ describe('ProjectsSidebar', () => {
     expect(current()).toEqual(['Chat 0']);
     // Folded away, the chat leaves the mark to its file.
     await user.click(button('Orbit')!);
-    expect(current()).toEqual(['Orbit']);
+    await waitFor(() => expect(current()).toEqual(['Orbit']));
   });
 
   it('lists one unsent chat, and only while it is shown', async () => {

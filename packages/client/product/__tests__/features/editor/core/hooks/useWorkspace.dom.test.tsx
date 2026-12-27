@@ -143,6 +143,47 @@ describe('useWorkspaceName', () => {
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
     expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(workspaceId);
   });
+
+  it('shows a new name from the moment it is given, and the old one again if it fails', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const id = 'workspace-1' as WorkspaceId;
+    vi.mocked(fake.catalog.getWorkspace).mockResolvedValue({
+      id,
+      name: 'Orbit',
+      location: { kind: 'draft', userId: fakeUserId },
+      sortKey: 'a',
+      thumbnail: null,
+      createdBy: fakeUserId,
+      updatedBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+      lastOpenedAt: 2,
+    });
+    let written!: () => void;
+    vi.mocked(fake.catalog.renameWorkspace).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          written = () => resolve(undefined as never);
+        }),
+    );
+    const { result } = renderHook(() => useWorkspaceName(id), {
+      wrapper: wrapperFor(fake.catalog),
+    });
+    await waitFor(() => expect(result.current.name).toBe('Orbit'));
+
+    act(() => result.current.rename('Comet'));
+    await waitFor(() => expect(result.current.name).toBe('Comet'));
+    // Written, but the record has not been read again yet.
+    await act(async () => written());
+    expect(result.current.name).toBe('Comet');
+
+    vi.mocked(fake.catalog.renameWorkspace).mockRejectedValueOnce(
+      new Error('disk'),
+    );
+    act(() => result.current.rename('Nova'));
+    await waitFor(() => expect(result.current.name).toBe('Orbit'));
+  });
 });
 
 describe('useWorkspaceNameAvailability', () => {
