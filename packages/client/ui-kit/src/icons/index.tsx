@@ -569,6 +569,32 @@ export function Compose({
   );
 }
 
+/** A speech bubble as wide as the sheet of `Compose` beside it, with the corners of `Home`. */
+export function Chat({
+  size,
+  width,
+  height,
+  strokeWidth = 1.5,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={width ?? size ?? '1.5em'}
+      height={height ?? size ?? '1.5em'}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={strokeWidth}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      {...props}
+    >
+      <path d='M8 4h8a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4h-3l-3.5 2.9c-.5.4-1.25.05-1.25-.6V17H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Z' />
+    </svg>
+  );
+}
+Chat.displayName = 'Chat';
+
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 
 const CORNER_PATHS: Record<Corner, string> = {

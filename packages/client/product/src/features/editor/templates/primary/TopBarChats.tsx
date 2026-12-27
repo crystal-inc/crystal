@@ -6,7 +6,7 @@ import {
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { PanelRevealMotion } from '@/shared/panel';
-import { Comment } from '@repo/ui-kit/icons';
+import { Chat } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { copyChatTitle } from './copyChatTitle';
 import { PageTab } from '@/shared/app-shell/tabs/PageTab';
@@ -47,7 +47,7 @@ function ChatTabs() {
   return (
     <TabStrip
       label='Open chats'
-      icon={Comment}
+      icon={Chat}
       add={{
         label: 'New chat',
         disabled: !canCreateChat,

@@ -24,7 +24,7 @@ export function AgentChatAttachmentMenu({
             icon={<Folder strokeWidth={1.5} />}
             onSelect={onProject}
           >
-            Connect project
+            Connect folder
           </ContextMenu.Item>
         ) : null}
         {onFiles ? (
