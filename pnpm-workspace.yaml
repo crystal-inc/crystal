@@ -76,8 +76,8 @@ catalogs:
     # vitest, its coverage and its browser provider are pinned to one exact version.
     "@vitest/coverage-v8": 5.1.2
     "@vitest/browser-playwright": 5.1.2
-    "@stryker-mutator/core": ^10.1.1
-    "@stryker-mutator/vitest-runner": ^10.1.1
+    "@stryker-mutator/core": ^10.2.0
+    "@stryker-mutator/vitest-runner": ^10.2.0
     # e2e and the server start the same containers: one version for all four.
     testcontainers: 12.2.3
     "@testcontainers/minio": 12.2.3
