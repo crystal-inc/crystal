@@ -3,12 +3,7 @@ import { TaskAgentWorkIndicator } from '@/features/agent/ui/TaskAgentWorkIndicat
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
-import {
-  Comment,
-  Copy,
-  MessageCircle,
-  MoreHorizontal,
-} from '@repo/ui-kit/icons';
+import { Chat, Copy, MoreHorizontal } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { copyChatTitle } from '../copyChatTitle';
@@ -82,12 +77,7 @@ export function SidebarChats() {
 /** Says the rows under a project are chats, before any of them is read. */
 function ChatIcon() {
   return (
-    <Comment
-      aria-hidden='true'
-      size={16}
-      strokeWidth={1.5}
-      className='shrink-0'
-    />
+    <Chat aria-hidden='true' size={16} strokeWidth={1.5} className='shrink-0' />
   );
 }
 
@@ -144,10 +134,7 @@ function ChatRow({
           <MoreHorizontal aria-hidden='true' size={16} strokeWidth={1.5} />
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
-          <ContextMenu.Item
-            icon={<MessageCircle strokeWidth={1.5} />}
-            onSelect={onOpen}
-          >
+          <ContextMenu.Item icon={<Chat strokeWidth={1.5} />} onSelect={onOpen}>
             Open chat
           </ContextMenu.Item>
           <ContextMenu.Item

@@ -4,14 +4,14 @@ import { AgentMark } from '@/features/ai-agent/ui/AgentMark';
 
 afterEach(cleanup);
 
-const ANTHROPIC_PATH_START = 'M17.3041 3.541h-3.6718';
+const CLAUDE_PATH_START = 'M4.709 15.955l4.72-2.647';
 
-it('draws Claude with the shared Anthropic mark', () => {
+it('draws Claude with the shared Claude mark', () => {
   const { container } = render(
     <AgentMark agentId='claude' displayName='Claude Code' />,
   );
   expect(container.querySelector('path')?.getAttribute('d')).toContain(
-    ANTHROPIC_PATH_START,
+    CLAUDE_PATH_START,
   );
 });
 

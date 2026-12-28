@@ -75,7 +75,6 @@ import {
   NumberedListLeft as IconoirNumberedListLeft,
   OpenNewWindow as IconoirOpenNewWindow,
   PageEdit as IconoirPageEdit,
-  EmptyPage as IconoirEmptyPage,
   Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
   Pin as IconoirPin,
@@ -320,7 +319,13 @@ export const File = drawIcon('File', () => (
     <path d='M8.75 13h6.5M8.75 17h3.5' />
   </>
 ));
-export const FileBlank = createIcon(IconoirEmptyPage, 'FileBlank');
+/** An empty sheet with soft corners, one of them folded. */
+export const FileBlank = drawIcon('FileBlank', () => (
+  <>
+    <path d='M13.26 2.5H7.5a3 3 0 0 0-3 3v13a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3V8.74a3 3 0 0 0-.88-2.12l-3.24-3.24a3 3 0 0 0-2.12-.88Z' />
+    <path d='M14 2.6v3.9A1.5 1.5 0 0 0 15.5 8h3.9' />
+  </>
+));
 export const FileUp = createIcon(IconoirSubmitDocument, 'FileUp');
 /** A closed folder with soft corners and nothing drawn across it. */
 export const Folder = drawIcon('Folder', () => (
@@ -530,6 +535,11 @@ export function Compose({
     </svg>
   );
 }
+
+/** A speech bubble with soft corners, as large as `Home` and `Search` beside it. */
+export const Chat = drawIcon('Chat', () => (
+  <path d='M7.5 3h9A4.5 4.5 0 0 1 21 7.5v5.6a4.5 4.5 0 0 1-4.5 4.5h-3.4l-3.92 3.26c-.56.45-1.4.06-1.4-.67V17.6H7.5A4.5 4.5 0 0 1 3 13.1V7.5A4.5 4.5 0 0 1 7.5 3Z' />
+));
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 

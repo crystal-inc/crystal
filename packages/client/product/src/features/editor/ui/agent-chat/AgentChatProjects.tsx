@@ -23,7 +23,7 @@ export function AgentChatProjects({
         <div className='flex min-w-0 shrink-0 items-center px-2 pb-2 text-label text-app-label-muted'>
           <ContextMenu>
             <ContextMenu.ButtonTrigger
-              label='Connected projects'
+              label='Connected folders'
               disabled={pending}
               className='flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-app-control-hover'
             >
@@ -40,7 +40,7 @@ export function AgentChatProjects({
                   icon={<X strokeWidth={1.5} />}
                   onSelect={() => onDetach(project.id)}
                 >
-                  Remove project
+                  Remove folder
                 </ContextMenu.Item>
               ))}
               <ContextMenu.Separator />
@@ -48,7 +48,7 @@ export function AgentChatProjects({
                 icon={<Folder strokeWidth={1.5} />}
                 onSelect={onConnect}
               >
-                Change project
+                Change folder
               </ContextMenu.Item>
             </ContextMenu.Content>
           </ContextMenu>

@@ -15,11 +15,11 @@ it('offers files on all hosts and a project action only on supported hosts', asy
   expect(files).not.toHaveBeenCalled();
   expect(
     screen
-      .getByRole('menuitem', { name: 'Connect project' })
+      .getByRole('menuitem', { name: 'Connect folder' })
       .querySelector('svg'),
   ).not.toBeNull();
   expect(screen.getAllByRole('menuitem')).toHaveLength(2);
-  await user.click(screen.getByRole('menuitem', { name: 'Connect project' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Connect folder' }));
   expect(project).toHaveBeenCalledOnce();
   await user.click(screen.getByRole('button', { name: 'Add' }));
   await user.click(screen.getByRole('menuitem', { name: 'Add files' }));
