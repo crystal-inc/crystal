@@ -154,7 +154,7 @@ name = "vulkan_window"
 required-features = ["vulkan"]
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi"] }
 
 [[example]]
 name = "metal_offscreen_probe"
