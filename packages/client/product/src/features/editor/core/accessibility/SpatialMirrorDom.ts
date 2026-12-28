@@ -160,7 +160,10 @@ export class SpatialMirrorDom {
     else this.root.removeAttribute('aria-busy');
   }
 
-  /** Show a node, writing only what changed since its last upsert. */
+  /**
+   * Show a node, writing only what changed since its last upsert. Its parent must be shown, and
+   * outside the node's own branch (see `holds`).
+   */
   upsert(node: AccessibleSceneNode): void {
     if (this.destroyed) return;
     if (node.hidden) {
@@ -187,11 +190,28 @@ export class SpatialMirrorDom {
     const next = nodePresentation(node);
     applyPresentation(element, next, this.presented.get(element));
     this.presented.set(element, next);
+    this.attach(element, node.parentId);
+  }
 
+  /** Move a shown node under `parentId` (null: the scene), leaving what it shows as it is. */
+  reparent(id: string, parentId: string | null): void {
+    const element = this.elements.get(id);
+    if (this.destroyed || !element) return;
+    this.attach(element, parentId);
+  }
+
+  /** True while `id` is shown somewhere inside `ancestorId`, or is `ancestorId` itself. */
+  holds(ancestorId: string, id: string): boolean {
+    const element = this.elements.get(id);
+    return (
+      element !== undefined &&
+      this.elements.get(ancestorId)?.contains(element) === true
+    );
+  }
+
+  private attach(element: HTMLElement, parentId: string | null): void {
     const container =
-      node.parentId === null
-        ? this.scene
-        : this.ensureChildGroup(node.parentId);
+      parentId === null ? this.scene : this.ensureChildGroup(parentId);
     if (element.parentElement === container) return;
     const previousContainer = element.parentElement;
     this.childOrders.delete(container);

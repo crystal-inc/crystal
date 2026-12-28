@@ -1516,7 +1516,7 @@ describe('CanvasAccessibilityController', () => {
     controller.destroy();
   });
 
-  it('keeps the mirror busy when the initial build completes before queued dirty publication', () => {
+  it('publishes a queued edit before the initial build completes and the mirror settles', () => {
     installSteppingClock();
     const graph = createStandaloneSceneGraph();
     for (let index = 0; index < 3; index++)
@@ -1531,14 +1531,16 @@ describe('CanvasAccessibilityController', () => {
     frameCallbacks.clear();
     graph.updateComponent('n0', 'transform', { x: 42 });
 
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 0, 0)');
+
     completeInitialBuild(16);
 
     expect(materializedNodeIds(host).size).toBe(3);
-    expect(root.getAttribute('aria-busy')).toBe('true');
-    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 0, 0)');
-    flushFrame();
     expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 42, 0)');
     expect(root.hasAttribute('aria-busy')).toBe(false);
+    // The frame the edit was queued for has nothing left to do.
+    expect(frameCallbacks.size).toBe(0);
     controller.destroy();
   });
 

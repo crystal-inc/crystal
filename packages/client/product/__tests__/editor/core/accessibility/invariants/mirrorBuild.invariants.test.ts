@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeEach, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -223,6 +223,48 @@ const initial = fc.array(
   },
 );
 
+type Spec = typeof initial extends fc.Arbitrary<(infer T)[]> ? T : never;
+
+/** Mount over `specs`, apply `operations` as the build runs, and compare with a fresh mount. */
+function expectSettlesAsFresh(
+  specs: readonly Spec[],
+  operations: readonly Operation[],
+  selectedAt: number | undefined,
+): void {
+  const graph = createStandaloneSceneGraph();
+  specs.forEach((spec, i) => {
+    const frames = [...graph.getAllNodes().values()].filter(
+      (n) => n.type === 'frame',
+    );
+    const parent =
+      frames.length && spec.parent % (frames.length + 1) < frames.length
+        ? frames[spec.parent % (frames.length + 1)]!.id
+        : undefined;
+    graph.addNode(
+      node(`n${i}`, spec.frame ? 'frame' : 'rect', spec.visible),
+      parent,
+    );
+  });
+  const selected =
+    selectedAt === undefined ? [] : [`n${selectedAt % specs.length}`];
+  const live = mount(graph, selected);
+  for (const op of operations) apply(graph, op);
+  flushAll();
+  const fresh = mount(
+    graph,
+    selected.filter((id) => graph.getNode(id)),
+  );
+  flushAll();
+  expect(
+    live.host
+      .querySelector('[data-canvas-accessibility-root]')!
+      .hasAttribute('aria-busy'),
+  ).toBe(false);
+  expect(scene(live.host)).toEqual(scene(fresh.host));
+  live.controller.destroy();
+  fresh.controller.destroy();
+}
+
 it.prop(
   [
     initial,
@@ -232,40 +274,48 @@ it.prop(
   { numRuns: 150 },
 )(
   'any edits during and after a chunked build settle to exactly what a fresh build shows',
-  (specs, operations, selectedAt) => {
-    const graph = createStandaloneSceneGraph();
-    specs.forEach((spec, i) => {
-      const frames = [...graph.getAllNodes().values()].filter(
-        (n) => n.type === 'frame',
-      );
-      const parent =
-        frames.length && spec.parent % (frames.length + 1) < frames.length
-          ? frames[spec.parent % (frames.length + 1)]!.id
-          : undefined;
-      graph.addNode(
-        node(`n${i}`, spec.frame ? 'frame' : 'rect', spec.visible),
-        parent,
-      );
-    });
-    const selected =
-      selectedAt === undefined ? [] : [`n${selectedAt % specs.length}`];
-    const live = mount(graph, selected);
-    for (const op of operations) apply(graph, op);
-    flushAll();
-    const fresh = mount(
-      graph,
-      selected.filter((id) => graph.getNode(id)),
-    );
-    flushAll();
-    expect(
-      live.host
-        .querySelector('[data-canvas-accessibility-root]')!
-        .hasAttribute('aria-busy'),
-    ).toBe(false);
-    expect(scene(live.host)).toEqual(scene(fresh.host));
-    live.controller.destroy();
-    fresh.controller.destroy();
+  expectSettlesAsFresh,
+);
+
+// A few frames that keep moving into one another: the moves the property above rarely meets.
+const nesting = fc.oneof(
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      kind: fc.constant('move' as const),
+      at: fc.nat(),
+      to: fc.nat(),
+      index: fc.nat({ max: 4 }),
+    }),
   },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant('rename' as const),
+      at: fc.nat(),
+    }),
+  },
+  { weight: 2, arbitrary: fc.constant({ kind: 'frame' as const }) },
+  { weight: 1, arbitrary: operation },
+);
+
+it.prop(
+  [
+    fc.array(
+      fc.record({
+        parent: fc.nat(),
+        frame: fc.constant(true),
+        visible: fc.constantFrom(true, true, true, true, true, false),
+      }),
+      { minLength: 3, maxLength: 10 },
+    ),
+    fc.array(nesting, { maxLength: 30 }),
+    fc.option(fc.nat(), { nil: undefined }),
+  ],
+  { numRuns: 150 },
+)(
+  'frames moved into one another settle to exactly what a fresh build shows',
+  expectSettlesAsFresh,
 );
 
 it('rebuilds the branch of a node moved under a parent a non-reset build already expanded', () => {
@@ -290,6 +340,95 @@ it('rebuilds the branch of a node moved under a parent a non-reset build already
   expect(scene(live.host)).toEqual(scene(fresh.host));
   live.controller.destroy();
   fresh.controller.destroy();
+});
+
+describe('a frame moved into what it used to hold, before the mirror caught up', () => {
+  const expectFresh = (
+    live: ReturnType<typeof mount>,
+    graph: SceneGraph,
+    selected: readonly string[] = [],
+  ) => {
+    flushAll();
+    const fresh = mount(graph, selected);
+    flushAll();
+    expect(scene(live.host)).toEqual(scene(fresh.host));
+    live.controller.destroy();
+    fresh.controller.destroy();
+  };
+
+  it('swaps the two when the outer one is reconciled first', () => {
+    // Seed -1576171801 of the property above, shrunk.
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('outer', 'frame', true));
+    graph.addNode(node('inner', 'frame', true), 'outer');
+    const live = mount(graph);
+    flushAll();
+    graph.updateNode('outer', { name: 'renamed' });
+    graph.moveNode('inner', null, 0);
+    graph.moveNode('outer', 'inner', 0);
+    expectFresh(live, graph);
+  });
+
+  it('shows a new frame between the two', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('outer', 'frame', true));
+    graph.addNode(node('inner', 'frame', true), 'outer');
+    const live = mount(graph);
+    flushAll();
+    graph.updateNode('outer', { name: 'renamed' });
+    graph.moveNode('inner', null, 0);
+    graph.addNode(node('between', 'frame', true), 'inner');
+    graph.moveNode('outer', 'between', 0);
+    expectFresh(live, graph);
+  });
+
+  it('keeps the new order of layers whose frame moves into a new one', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('kept', 'frame', true));
+    graph.addNode(node('a', 'rect', true), 'kept');
+    graph.addNode(node('b', 'rect', true), 'kept');
+    const live = mount(graph);
+    flushAll();
+    graph.moveNode('b', 'kept', 0);
+    graph.addNode(node('around', 'frame', true));
+    graph.moveNode('kept', 'around', 0);
+    expectFresh(live, graph);
+  });
+
+  it('shows the branch of a frame that moves as the last chunk of a build runs', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('first', 'frame', true));
+    for (let i = 0; i < 4; i++)
+      graph.addNode(node(`filler-${i}`, 'rect', true), 'first');
+    graph.addNode(node('moved', 'frame', true));
+    graph.addNode(node('inside', 'rect', true), 'moved');
+    const live = mount(graph);
+    flushFrame(); // `moved` is shown, `inside` is not yet
+    expect(live.host.querySelector('[data-node-id="moved"]')).not.toBeNull();
+    expect(live.host.querySelector('[data-node-id="inside"]')).toBeNull();
+    rebind();
+    graph.moveNode('moved', 'first', 0);
+    expectFresh(live, graph);
+  });
+
+  it('lets a running build reach the outer one before the moves are reconciled', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('first', 'frame', true));
+    for (let i = 0; i < 5; i++)
+      graph.addNode(node(`filler-${i}`, 'rect', true), 'first');
+    graph.addNode(node('last', 'frame', true), 'first');
+    graph.addNode(node('outer', 'frame', true));
+    const live = mount(graph, ['first']);
+    flushAll();
+    // The build visits `first`, then puts it under `outer`, which it has yet to visit.
+    rebind();
+    graph.moveNode('first', 'outer', 0);
+    flushFrame();
+    // `last` is still to be visited, and the build finds `outer` in it.
+    graph.moveNode('first', null, 0);
+    graph.moveNode('outer', 'last', 0);
+    expectFresh(live, graph, ['first']);
+  });
 });
 
 it('writes nothing to the scene for an edit the mirror does not describe', async () => {

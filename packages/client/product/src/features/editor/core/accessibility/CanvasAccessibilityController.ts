@@ -325,6 +325,10 @@ export class CanvasAccessibilityController {
       },
       priorityIds,
       beforeChunk: () => {
+        // The walk reads the graph live, so edits queued since the last chunk go in first: the
+        // mirror it walks has every node where the graph has it, and a node that moved is handed
+        // back to this build before the build can end without it.
+        this.publishDirty();
         runtime = this.readRuntimeState();
         describe = this.describer(runtime);
       },
@@ -379,6 +383,28 @@ export class CanvasAccessibilityController {
       : this.graph.getChildIds(parentId);
   }
 
+  /**
+   * Show a node under its graph parent, which must be shown. When both moved since the mirror last
+   * caught up, that parent can still be shown inside the node itself, and an element cannot enter
+   * its own branch: everything above the node then goes where the graph has it first.
+   */
+  private show(descriptor: AccessibleSceneNode): void {
+    if (!this.graph || !this.mirror) return;
+    const { id, parentId } = descriptor;
+    if (parentId !== null && this.mirror.holds(id, parentId)) {
+      const above: BaseNode[] = [];
+      let node = this.graph.getNode(parentId);
+      while (node) {
+        above.push(node);
+        node = node.parentId ? this.graph.getNode(node.parentId) : undefined;
+      }
+      // Topmost first, so each one enters a branch that already stands where it should.
+      for (const ancestor of above.reverse())
+        this.mirror.reparent(ancestor.id, ancestor.parentId);
+    }
+    this.mirror.upsert(descriptor);
+  }
+
   private removeBranch(id: string): void {
     if (!this.mirror) return;
     this.buildScheduler.forget(this.mirror.remove(id));
@@ -404,11 +430,15 @@ export class CanvasAccessibilityController {
       scheduled.graph !== graph
     )
       return;
-    this.scheduledFrame = null;
-    if (!this.started || this.destroyed || this.graph !== graph || !this.mirror)
-      return;
+    this.publishDirty();
+  }
+
+  /** Bring the mirror up to every edit queued so far, instead of at the frame they wait for. */
+  private publishDirty(): void {
+    if (!this.started || this.destroyed || !this.graph || !this.mirror) return;
     const dirtyIds = this.pendingDirtyIds;
-    this.pendingDirtyIds = new Set();
+    this.cancelPendingFrame();
+    if (dirtyIds.size === 0) return;
 
     // While a chunked build runs, edits inside its expanded part apply here; a
     // node under a parent the build has not expanded is left to the build, which
@@ -428,7 +458,7 @@ export class CanvasAccessibilityController {
       );
       if (!missing) {
         const node = ancestry[ancestry.length - 1]!;
-        this.mirror.upsert(describe(node));
+        this.show(describe(node));
         touched.add(node.parentId);
         // An element kept from before a non-reset build, now under a parent the
         // build already expanded: the build skips the node's old listing, so
@@ -528,11 +558,13 @@ export class CanvasAccessibilityController {
     if (!node) return;
     const descriptor = describe(node);
     if (descriptor.hidden) return;
-    this.mirror.upsert(descriptor);
+    this.show(descriptor);
     if (building) this.buildScheduler.markVisited(id);
-    // A fresh child group receives its children in graph order.
-    for (const childId of this.graph.getChildIds(id))
+    const childIds = this.graph.getChildIds(id);
+    for (const childId of childIds)
       this.materializeBranch(childId, describe, building);
+    // A child shown before this branch came here is still in its old place among the others.
+    this.mirror.orderChildren(id, childIds);
   }
 
   private describe(node: BaseNode, runtime: RuntimeState) {
@@ -614,6 +646,6 @@ export class CanvasAccessibilityController {
   private cancelPendingFrame(): void {
     if (this.scheduledFrame) cancelAnimationFrame(this.scheduledFrame.id);
     this.scheduledFrame = null;
-    this.pendingDirtyIds.clear();
+    this.pendingDirtyIds = new Set();
   }
 }
