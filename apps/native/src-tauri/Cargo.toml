@@ -11,6 +11,8 @@ publish = false
 
 # Standalone: this app lives OUTSIDE the pnpm and cargo workspaces so its
 # Metal/skia toolchain pins never leak into (or inherit from) the monorepo root.
+# No [workspace.dependencies]: with that table here, Dependabot updates only the
+# table and skips every other dependency in this file.
 [workspace]
 members = [
     "plugins/tauri-plugin-crystal-credentials",
@@ -22,11 +24,6 @@ members = [
 # leaves a patched fork's alone.
 exclude = ["vendor/rfd", "vendor/wry"]
 resolver = "2"
-
-[workspace.dependencies]
-uuid = { version = "1", features = ["v4"] }
-rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
-rusqlite_migration = "=2.6.0"
 
 [lib]
 name = "crystal_native_lib"
@@ -86,9 +83,9 @@ raw-window-handle = "0.6"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 futures-util = { version = "0.3", features = ["sink"] }
-uuid = { workspace = true }
-rusqlite = { workspace = true }
-rusqlite_migration = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
+rusqlite_migration = "=2.6.0"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "process", "io-util", "net"] }
