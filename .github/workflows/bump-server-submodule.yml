@@ -75,7 +75,7 @@ jobs:
 
       - name: Generate App token (for crystal-server access)
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
@@ -173,7 +173,7 @@ jobs:
       # it opens triggers workflows normally.
       - name: Generate App token (for opening the PR in crystal)
         id: pr-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
