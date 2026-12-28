@@ -1,25 +1,17 @@
 <p align="center">
   <a href="https://crystal.design">
-    <img src="apps/native/src-tauri/icons/icon.png" width="112" alt="Crystal" />
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/crystal-banner-dark.webp" />
+      <img src=".github/assets/crystal-banner.webp" alt="Crystal: an open source agentic design editor" />
+    </picture>
   </a>
 </p>
-
-<h3 align="center">Crystal</h3>
 
 <p align="center">
   <a href="https://crystal.design/download?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=readme_hero"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/download-dark.svg" /><img src=".github/assets/buttons/download-light.svg" height="40" alt="Download for Mac" /></picture></a>
   <a href="https://github.com/crystal-inc/crystal"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/star-dark.svg" /><img src=".github/assets/buttons/star-light.svg" height="40" alt="Star on GitHub" /></picture></a>
   <a href="https://crystal.design"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/website-dark.svg" /><img src=".github/assets/buttons/website-light.svg" height="40" alt="Website" /></picture></a>
   <a href="https://x.com/crystal_dsgn"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/buttons/x-dark.svg" /><img src=".github/assets/buttons/x-light.svg" height="40" alt="Follow us on X" /></picture></a>
-</p>
-
-<p align="center">
-  <a href="https://crystal.design">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/crystal-banner-dark.webp" />
-      <img src=".github/assets/crystal-banner.webp" alt="Crystal: an open source agentic design editor" />
-    </picture>
-  </a>
 </p>
 
 ## Meet Crystal
@@ -121,7 +113,10 @@ keep designing alongside it.
 
 </details>
 
-[![Lumen’s pricing page in Crystal, with the prompt and the agent’s reply in the chat beside the canvas](.github/assets/crystal-lumen.webp)](.github/assets/crystal-lumen.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/crystal-lumen-dark.webp" />
+  <img src=".github/assets/crystal-lumen.webp" alt="Lumen’s pricing page in Crystal, with the prompt and the agent’s reply in the chat beside the canvas" />
+</picture>
 
 ### Bring your own agent with MCP
 
@@ -135,6 +130,21 @@ and watch the design take shape on the canvas.
   <img src=".github/assets/crystal-local.webp" alt="Claude Code reading, editing and checking a pricing page in Crystal over MCP" />
 </picture>
 
+### Designs that read like code
+
+Every design is also text, in the [`.crystal` format](https://crystal.design/docs/agents/crystal-format).
+It looks like JSX, which agents know as well as HTML, if not better.
+
+That makes it easier to turn a design into code. Your agent reads the exact
+layout, spacing and components instead of guessing them from a screenshot. And
+you are not limited to what HTML can do: variants, vector paths and GPU programs
+are built in.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/crystal-format-dark.webp" />
+  <img src=".github/assets/crystal-format.webp" alt="A short .crystal file open in an editor: a card with a photo, a title and a button" />
+</picture>
+
 ### Custom GPU programs
 
 Describe a visual effect and your agent writes a [GPU program](https://crystal.design/docs/editor/programs)
@@ -142,18 +152,16 @@ that runs live in Crystal’s native renderer. It can draw a custom fill, transf
 an image or make a layer respond to the pointer.
 
 Your agent can add controls to the properties panel so you can fine-tune the
-effect by hand. Reuse the program across layers or [export an animation as MP4](https://crystal.design/docs/files/export).
+effect by hand. Reuse the program across layers or export an animation as MP4.
 
-[![Three cobalt image effects: a tulip in halftone dots, a horse drawn in lines and a shell seen through a lens](.github/assets/crystal-effects.webp)](https://crystal.design/#effects)
-
-[Try it live on crystal.design →](https://crystal.design/#effects)
+[![Three cobalt image effects: a tulip in halftone dots, a horse drawn in lines and an octopus in bitmap dots](.github/assets/crystal-effects.webp)](https://crystal.design/#effects)
 
 ### Performance on large canvases
 
 Keep entire flows, mobile layouts and dozens of variations on one canvas.
 Crystal’s native renderer is built to keep panning, zooming and editing
-responsive as your file grows. One of our [performance tests](testing/perf/scripts/drag-all.json)
-selects and drags **10,005 objects at once**.
+responsive as your file grows. One of our performance tests selects and drags
+**10,005 objects at once**.
 
 ![More than a hundred blue artworks on one canvas, a tulip and the tiles around it selected](.github/assets/crystal-canvas.webp)
 
