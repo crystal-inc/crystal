@@ -42,11 +42,11 @@
     "react-server-dom-webpack": "catalog:landing-react-19",
     "remark-gfm": "^4.0.1",
     "tailwindcss": "catalog:tailwind-4",
-    "vinext": "1.4.8",
+    "vinext": "1.4.9",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "2.0.3",
+    "@cloudflare/vite-plugin": "2.2.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
     "@testing-library/react": "catalog:testing",
@@ -57,7 +57,7 @@
     "@types/react-dom": "catalog:react-19",
     "@vitejs/plugin-react": "catalog:vite-8",
     "@vitejs/plugin-rsc": "0.5.41",
-    "cf": "1.1.0",
+    "cf": "1.2.0",
     "eslint": "catalog:eslint-9",
     "globals": "^17.15.0",
     "jsdom": "catalog:testing",
