@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useNavigation as useRootNavigation } from '@/navigation/RouterProvider';
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { LocalLibraryEntry } from '@/features/product-access/LocalLibraryEntry';
@@ -31,6 +32,7 @@ import {
   CreateProjectAction,
   type ProjectCreationTeam,
 } from '../projects/create-project/CreateProjectAction';
+import { useDefaultTeam } from '@/features/teams/queries/useDefaultTeam';
 import { useTeams } from '@/features/teams/queries/useTeams';
 import { teamDisplayName } from '@/features/teams/ui/teamLabels';
 import {
@@ -154,6 +156,7 @@ export function DashboardSidebar({
  */
 function SearchRow() {
   const [searching, setSearching] = useState(false);
+  const selection = useTeamSelection();
   const apple = isApplePlatform;
   useKeyDown((event) => {
     if (!matchesShortcut(event, { key: 'k', modifiers: ['ctrl'] })) return;
@@ -172,7 +175,12 @@ function SearchRow() {
         onClick={() => setSearching(true)}
       />
       {searching ? (
-        <DashboardSearch onClose={() => setSearching(false)} />
+        <DashboardSearch
+          onClose={() => setSearching(false)}
+          onOpenLocalProject={(teamId, projectId) =>
+            selection.selectProject(teamId, projectId)
+          }
+        />
       ) : null}
     </>
   );
@@ -193,9 +201,7 @@ function DraftsCount() {
 }
 
 function LocalProjects({ route }: { route: DashboardRoute }) {
-  const current = useCurrentTeam();
-  const teams = useTeams();
-  const team = current.data ?? teams.data?.[0];
+  const { team } = useDefaultTeam();
   if (!team) return null;
   return (
     <SidebarGroup
@@ -322,7 +328,7 @@ function ProjectRows({
   return (
     <>
       {projects.isPending ? (
-        <SidebarNotice role='status'>Loading projects…</SidebarNotice>
+        <LoadingStatus label='Loading projects' />
       ) : projects.isError ? (
         <SidebarNotice role='alert'>
           Projects could not load.{' '}

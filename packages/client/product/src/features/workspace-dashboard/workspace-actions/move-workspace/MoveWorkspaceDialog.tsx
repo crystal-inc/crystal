@@ -1,4 +1,5 @@
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useDefaultTeam } from '@/features/teams/queries/useDefaultTeam';
 import { TransferResourceDialog } from '../../resource-transfer/TransferResourceDialog';
 import { useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -36,11 +37,17 @@ function LocalMoveWorkspaceDialog({
   onClose,
 }: MoveWorkspaceDialogProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const projects = useProjects(
-    workspace.location.kind === 'project' ? workspace.location.teamId : null,
-  );
+  const defaultTeam = useDefaultTeam();
+  const teamId =
+    workspace.location.kind === 'project'
+      ? workspace.location.teamId
+      : (defaultTeam.team?.id ?? null);
+  const projects = useProjects(teamId);
+  // Without a team there are no projects to wait for, only the team itself.
+  const { isPending, isError, refetch } = teamId ? projects : defaultTeam;
   const destinations = createMoveWorkspaceDestinations({
     projects: projects.data ?? [],
+    teamId,
     workspace,
   });
   const selected = destinations.find(
@@ -70,7 +77,7 @@ function LocalMoveWorkspaceDialog({
       submit={
         <DashboardSubmitButton
           busy={moveMutation.isPending}
-          disabled={!selected || projects.isPending || projects.isError}
+          disabled={!selected || isPending || isError}
         >
           {moveMutation.isPending ? 'Moving…' : 'Move'}
         </DashboardSubmitButton>
@@ -79,11 +86,11 @@ function LocalMoveWorkspaceDialog({
       <DestinationList
         destinations={destinations}
         disabled={moveMutation.isPending}
-        loadError={projects.isError}
-        loading={projects.isPending}
+        loadError={isError}
+        loading={isPending}
         moveError={moveMutation.isError}
         selectedKey={selectedKey}
-        onRetry={() => void projects.refetch()}
+        onRetry={() => void refetch()}
         onSelect={(key) => {
           setSelectedKey(key);
           if (moveMutation.isError) moveMutation.reset();

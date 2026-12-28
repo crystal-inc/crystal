@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNotifications } from '../queries/useNotifications';
 const labels = {
@@ -15,7 +16,7 @@ export function NotificationCenter() {
       {!query.active ? (
         <p role='status'>Notifications are unavailable for this session.</p>
       ) : query.isPending ? (
-        <p role='status'>Loading notifications…</p>
+        <LoadingStatus label='Loading notifications' />
       ) : query.isError ? (
         <p role='alert'>
           Notifications could not load.{' '}

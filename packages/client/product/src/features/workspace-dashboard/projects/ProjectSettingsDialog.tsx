@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useProjectSettings } from './queries/useProjectSettings';
 import { useProjectSettingsMutation } from './mutations/useProjectSettingsMutation';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
@@ -53,7 +54,7 @@ export function ProjectSettingsDialog({
       {!active ? (
         <p>Project settings are unavailable for this session.</p>
       ) : query.isPending ? (
-        <p role='status'>Loading project…</p>
+        <LoadingStatus label='Loading project' />
       ) : query.isError ? (
         <p role='alert'>
           Project unavailable.{' '}

@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { TEAM_MEMBER_SEARCH_MAX_LENGTH } from '@repo/api-contracts';
 import { useState } from 'react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -54,7 +55,7 @@ export function TransferTeamOwnershipDialog({
           />
         </FormField>
         {members.isPending ? (
-          <p role='status'>Loading eligible members…</p>
+          <LoadingStatus label='Loading eligible members' />
         ) : members.isError ? (
           <p role='alert'>
             Members could not load.{' '}

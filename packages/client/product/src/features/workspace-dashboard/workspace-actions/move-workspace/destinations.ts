@@ -1,5 +1,6 @@
 import {
   type Project,
+  type TeamId,
   type WorkspaceLocation,
   type WorkspaceSummary,
 } from '@repo/workspace';
@@ -28,16 +29,16 @@ function locationsEqual(
 
 export function createMoveWorkspaceDestinations({
   projects,
+  teamId,
   workspace,
 }: {
   projects: readonly Project[];
+  /** The file's own team, or for a draft the one whose projects it can join. */
+  teamId: TeamId | null;
   workspace: WorkspaceSummary;
 }): MoveWorkspaceDestination[] {
   const availableProjects = projects.filter(
-    (project) =>
-      workspace.location.kind === 'project' &&
-      project.teamId === workspace.location.teamId &&
-      project.trashedAt === null,
+    (project) => project.teamId === teamId && project.trashedAt === null,
   );
   const projectNameCounts = availableProjects.reduce<Map<string, number>>(
     (counts, project) => {
@@ -47,8 +48,8 @@ export function createMoveWorkspaceDestinations({
     new Map(),
   );
 
-  // Every destination is a project, so the workspace's own is the only one
-  // filtered out: a move is always from one project to another.
+  // Every destination is a project, so the one the workspace is in already is
+  // the only one filtered out.
   return availableProjects
     .map((project): MoveWorkspaceDestination => ({
       key: `project:${project.id}`,

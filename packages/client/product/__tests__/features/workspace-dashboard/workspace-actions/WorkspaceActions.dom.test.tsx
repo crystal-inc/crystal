@@ -137,6 +137,8 @@ function createStatefulCatalog(options: {
   const matching = (query: WorkspaceQuery) =>
     workspaces
       .filter((item) => {
+        if (query.kind === 'drafts')
+          return item.trashedAt === null && item.location.kind === 'draft';
         if (
           item.trashedAt !== null ||
           item.location.kind !== 'project' ||
@@ -244,7 +246,7 @@ function createStatefulCatalog(options: {
 const agentDisposals: (() => void)[] = [];
 
 function renderRoute(
-  path: '/' | '/projects/launch-project',
+  path: '/' | '/drafts' | '/projects/launch-project',
   catalog: WorkspaceCatalog,
 ) {
   window.history.replaceState(null, '', path);
@@ -808,6 +810,94 @@ describe('workspace collection actions', () => {
         name: 'Open Ambiguous workspace, Project file',
       }),
     ).toBeNull();
+  });
+
+  it('leads to projects and opens them with no team current, as Drafts leaves it', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('launch-file', 'Launch file', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    vi.mocked(state.catalog.getCurrentTeam).mockResolvedValue(null);
+    renderRoute('/', state.catalog);
+
+    await openOverflow('Launch file');
+    await user.click(screen.getByRole('menuitem', { name: 'Show in project' }));
+    expect(window.location.pathname).toBe(`/projects/${launchId}`);
+    const collection = await screen.findByRole('region', {
+      name: 'Launch file collection',
+    });
+    expect(
+      await within(collection).findByRole('link', {
+        name: 'Open Launch file, Project file',
+      }),
+    ).toBeTruthy();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Search files and projects' }),
+    );
+    await user.click(await screen.findByRole('option', { name: /Archive/ }));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/projects/${archiveId}`),
+    );
+  });
+
+  it('moves a draft to one of the projects the sidebar lists, with a turning icon until they load', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('loose-draft', 'Loose draft', {
+          kind: 'draft',
+          userId: fakeUserId,
+        }),
+      ],
+    });
+    vi.mocked(state.catalog.getCurrentTeam).mockResolvedValue(null);
+    const list = vi.mocked(state.catalog.listProjects);
+    const read = list.getMockImplementation()!;
+    const loaded = deferred<void>();
+    list.mockImplementation(async (teamId) => {
+      await loaded.promise;
+      return read(teamId);
+    });
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('Loose draft');
+    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Move file' });
+    const loading = within(dialog).getByRole('status', {
+      name: 'Loading destinations',
+    });
+    expect(loading.textContent).toBe('');
+    loaded.resolve();
+
+    await user.click(
+      await within(dialog).findByRole('radio', { name: 'Archive, Project' }),
+    );
+    expect(within(dialog).getAllByRole('radio')).toHaveLength(2);
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() =>
+      expect(state.catalog.moveWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'loose-draft',
+          location: {
+            kind: 'project',
+            teamId: fakeTeamId,
+            projectId: archiveId,
+          },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Actions for Loose draft' }),
+      ).toBeNull(),
+    );
   });
 
   it('keeps a moved workspace in Recents and opens its updated Project location', async () => {

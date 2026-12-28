@@ -1,10 +1,8 @@
 import { ProjectEmptyState } from './ProjectHeader';
 import { useCrystalDropZone } from '@/features/crystal-file';
 import { useTrashProject } from './mutations/useTrashProject';
-import {
-  useCurrentTeam,
-  useWorkspaceCatalog,
-} from '@/features/workspace-catalog';
+import { useDefaultTeam } from '@/features/teams/queries/useDefaultTeam';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useState } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 
@@ -119,9 +117,9 @@ function HostedProjectPage({
   );
 }
 function LocalProjectPage({ projectId }: { projectId: ProjectId }) {
-  const currentTeam = useCurrentTeam();
+  const { team, isPending, refetch } = useDefaultTeam();
 
-  if (currentTeam.isPending) {
+  if (isPending) {
     return (
       <CollectionPage.Frame aria-label='Project file collection'>
         <CollectionPage.Toolbar aria-label='Project actions' />
@@ -132,23 +130,18 @@ function LocalProjectPage({ projectId }: { projectId: ProjectId }) {
     );
   }
 
-  if (currentTeam.isError || !currentTeam.data) {
+  if (!team) {
     return (
       <CollectionPage.Frame aria-label='Project file collection'>
         <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
-          <CollectionError
-            title='Project'
-            onRetry={() => void currentTeam.refetch()}
-          />
+          <CollectionError title='Project' onRetry={() => void refetch()} />
         </CollectionPage.Content>
       </CollectionPage.Frame>
     );
   }
 
-  return (
-    <CurrentTeamProject projectId={projectId} teamId={currentTeam.data.id} />
-  );
+  return <CurrentTeamProject projectId={projectId} teamId={team.id} />;
 }
 
 /** The project's own options; New file and Import are the bar's. */

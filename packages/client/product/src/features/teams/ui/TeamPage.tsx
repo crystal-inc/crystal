@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useTrashTeam } from '../mutations/useTrashTeam';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useState } from 'react';
@@ -54,12 +55,7 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
   const create = () => setCreating({ navigate: captureNavigation() });
   const invite = () =>
     navigate({ screen: 'team-settings', teamId, section: 'invitations' });
-  if (team.isPending)
-    return (
-      <p role='status' className='p-6'>
-        Loading team…
-      </p>
-    );
+  if (team.isPending) return <LoadingStatus label='Loading team' />;
   if (team.isError)
     return (
       <div role='alert' className='p-6'>
@@ -134,7 +130,7 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
         </p>
       ) : null}
       {projects.isPending ? (
-        <p role='status'>Loading projects…</p>
+        <LoadingStatus label='Loading projects' />
       ) : projects.isError ? (
         <p role='alert'>
           Projects could not load.{' '}

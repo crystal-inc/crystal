@@ -1,3 +1,5 @@
+import { useDefaultTeam } from '@/features/teams/queries/useDefaultTeam';
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useId, useState, type CSSProperties } from 'react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -5,11 +7,9 @@ import { File, Folder, Search } from '@repo/ui-kit/icons';
 import type { ProjectId, TeamId } from '@repo/workspace';
 import {
   useCatalogNavigation,
-  useCurrentTeam,
   useProjects,
   useTabWorkspaceOptions,
 } from '@/features/workspace-catalog';
-import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 
 /** The floating chrome's own surface, so search reads as the editor's tab palette does. */
@@ -32,6 +32,15 @@ type SearchResult =
       readonly local: boolean;
     };
 
+interface DashboardSearchProps {
+  onClose(): void;
+  /**
+   * Selects the team, then opens the project. It belongs to whoever outlives this dialog: the
+   * dialog closes on the pick, and a selection whose owner is gone does not navigate.
+   */
+  onOpenLocalProject(teamId: TeamId, projectId: ProjectId): void;
+}
+
 /** Case- and accent-insensitive: "cafe" finds "Café". */
 function normalize(text: string): string {
   return text
@@ -43,9 +52,12 @@ function normalize(text: string): string {
 /**
  * Finds a file or a project by name. It reads catalog metadata only, the same index the editor's
  * tab palette uses, so searching never opens a document. Files come from every place the account
- * can reach (Drafts, shared, recents, every project); projects from the current team.
+ * can reach (Drafts, shared, recents, every project); projects from the team the sidebar lists.
  */
-export function DashboardSearch({ onClose }: { onClose(): void }) {
+export function DashboardSearch({
+  onClose,
+  onOpenLocalProject,
+}: DashboardSearchProps) {
   return (
     <Dialog
       open
@@ -57,18 +69,16 @@ export function DashboardSearch({ onClose }: { onClose(): void }) {
       className='w-[min(520px,calc(100vw-32px))] overflow-hidden'
       backdropClassName='items-start pt-[14vh]'
     >
-      <SearchBody onClose={onClose} />
+      <SearchBody onClose={onClose} onOpenLocalProject={onOpenLocalProject} />
     </Dialog>
   );
 }
 
-function SearchBody({ onClose }: { onClose(): void }) {
+function SearchBody({ onClose, onOpenLocalProject }: DashboardSearchProps) {
   const id = useId();
   const { navigate } = useCatalogNavigation();
-  const selection = useTeamSelection();
   const files = useTabWorkspaceOptions();
-  const current = useCurrentTeam();
-  const team = current.data ?? null;
+  const { team } = useDefaultTeam();
   const projects = useProjects(team?.id ?? null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -101,7 +111,7 @@ function SearchBody({ onClose }: { onClose(): void }) {
     onClose();
     if (item.kind === 'file')
       navigate({ screen: 'editor', workspaceId: item.id });
-    else if (item.local) selection.selectProject(item.teamId, item.id);
+    else if (item.local) onOpenLocalProject(item.teamId, item.id);
     else navigate({ screen: 'project', projectId: item.id });
   };
 
@@ -198,12 +208,7 @@ function SearchBody({ onClose }: { onClose(): void }) {
           );
         })}
         {files.isPending ? (
-          <p
-            role='status'
-            className='px-2.5 py-2 text-label text-app-label-faint'
-          >
-            Loading files…
-          </p>
+          <LoadingStatus label='Loading files' />
         ) : files.isError ? (
           <p
             role='alert'

@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useRef, useState, type MutableRefObject } from 'react';
 import type {
   AccessLevel,
@@ -78,7 +79,7 @@ function ResourceShareDialog({
           Sharing is unavailable for this session. Sign in again to continue.
         </p>
       ) : query.isPending ? (
-        <p role='status'>Loading access…</p>
+        <LoadingStatus label='Loading access' />
       ) : query.isError ? (
         <div className='flex flex-col gap-3'>
           <p role='alert'>
@@ -234,7 +235,7 @@ function SharingControls({
       <section aria-label='Access requests' className='flex flex-col gap-2'>
         <h3 className='text-label font-semibold'>Access requests</h3>
         {query.requests.isPending ? (
-          <p role='status'>Loading requests…</p>
+          <LoadingStatus label='Loading requests' />
         ) : query.requests.isError ? (
           <>
             <p role='alert'>Access requests could not load.</p>

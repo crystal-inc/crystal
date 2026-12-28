@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useTeamActivity } from '../queries/useTeamActivity';
 
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -10,7 +11,7 @@ export function TeamActivity({ teamId }: { teamId: string }) {
       {!active ? (
         <p>Team activity is unavailable for this session.</p>
       ) : query.isPending ? (
-        <p role='status'>Loading activity…</p>
+        <LoadingStatus label='Loading activity' />
       ) : query.isError ? (
         <p role='alert'>
           Team activity is available to team administrators.{' '}

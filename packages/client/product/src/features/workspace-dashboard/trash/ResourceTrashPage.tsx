@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { LocalTrashPage } from './LocalTrashPage';
@@ -19,7 +20,7 @@ function HostedResourceTrashPage({ scope }: { scope: { teamId: string } }) {
       {!active ? (
         <p>Trash is unavailable for this session.</p>
       ) : query.isPending ? (
-        <p role='status'>Loading trash…</p>
+        <LoadingStatus label='Loading trash' />
       ) : query.isError ? (
         <p role='alert'>
           Trash could not load.{' '}

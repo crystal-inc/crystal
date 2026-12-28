@@ -29,6 +29,7 @@ import {
   SelectField,
 } from '@/shared/components/form/fields';
 
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
 
 export function TransferResourceDialog(props: {
@@ -167,7 +168,7 @@ function TransferDialog({
       {!active ? (
         <p role='alert'>Transfers are unavailable for this session.</p>
       ) : source.isPending ? (
-        <p role='status'>Loading resource…</p>
+        <LoadingStatus label='Loading resource' />
       ) : source.isError ? (
         <p role='alert'>
           Resource unavailable.{' '}
@@ -180,7 +181,7 @@ function TransferDialog({
       ) : (
         <>
           {destinations.isPending ? (
-            <p role='status'>Loading destinations…</p>
+            <LoadingStatus label='Loading destinations' />
           ) : destinations.isError ? (
             <p role='alert'>
               Destinations could not load.{' '}

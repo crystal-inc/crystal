@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import type { AccessLevel, TeamSummary } from '@repo/api-contracts';
@@ -124,7 +125,7 @@ export function TeamInvitations({
         Resending replaces the previous invitation link and expiry.
       </p>
       {query.isPending ? (
-        <p role='status'>Loading invitations…</p>
+        <LoadingStatus label='Loading invitations' />
       ) : query.isError ? (
         <p role='alert'>
           Invitations could not load.{' '}

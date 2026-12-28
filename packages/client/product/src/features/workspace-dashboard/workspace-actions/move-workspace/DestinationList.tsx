@@ -1,4 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import type { MoveWorkspaceDestination } from './destinations';
 
 interface DestinationListProps {
@@ -29,9 +30,7 @@ export function DestinationList({
     >
       <legend className='sr-only'>Destination</legend>
       {loading ? (
-        <InlineNotice appearance='plain' severity='info'>
-          Loading destinations…
-        </InlineNotice>
+        <LoadingStatus label='Loading destinations' />
       ) : loadError ? (
         <InlineNotice
           appearance='surface'

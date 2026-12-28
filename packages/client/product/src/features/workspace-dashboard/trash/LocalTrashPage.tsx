@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useLocalTrash } from './queries/useLocalTrash';
 export function LocalTrashPage() {
@@ -9,7 +10,7 @@ export function LocalTrashPage() {
         Files stay here until you restore them.
       </p>
       {query.isPending ? (
-        <p role='status'>Loading trash…</p>
+        <LoadingStatus label='Loading trash' />
       ) : query.isError ? (
         <p role='alert'>
           Local trash could not load.{' '}

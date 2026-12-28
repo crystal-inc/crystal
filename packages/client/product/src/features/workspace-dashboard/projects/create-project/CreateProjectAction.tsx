@@ -1,11 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import type { TeamId } from '@repo/workspace';
-import {
-  useCatalogNavigation,
-  useCurrentTeam,
-} from '@/features/workspace-catalog';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
-import { useTeams } from '@/features/teams/queries/useTeams';
+import { useDefaultTeam } from '@/features/teams/queries/useDefaultTeam';
 import { teamDisplayName } from '@/features/teams/ui/teamLabels';
 import { CreateProjectDialog } from './CreateProjectDialog';
 
@@ -21,9 +18,7 @@ export interface ProjectCreationTeam {
  * first. `null` while teams load, or when the account may not create projects there.
  */
 export function useProjectCreationTeam(): ProjectCreationTeam | null {
-  const current = useCurrentTeam();
-  const teams = useTeams();
-  const team = current.data ?? teams.data?.[0];
+  const { team } = useDefaultTeam();
   if (!team) return null;
   const hosted = 'authority' in team && team.authority === 'hosted';
   if (hosted && !team.capabilities.canCreateChild) return null;

@@ -2,10 +2,10 @@ import { useState } from 'react';
 import type { ProjectId, TeamId, WorkspaceLocation } from '@repo/workspace';
 import {
   type ResourceOrigin,
-  useCurrentTeam,
   useProjects,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
+import { useDefaultTeam } from '@/features/teams/queries/useDefaultTeam';
 import { useProjectRoute } from './useProjectRoute';
 
 /** What the dashboard's bar needs of the open project, from a local or a hosted catalog alike. */
@@ -65,8 +65,8 @@ function useCurrentProjectSummary(
   const { hosted } = useWorkspaceCatalog();
   const isHosted = hosted?.version === 2;
   const route = useProjectRoute(projectId, linkId);
-  const currentTeam = useCurrentTeam({ enabled: !isHosted });
-  const localTeamId = isHosted ? null : (currentTeam.data?.id ?? null);
+  const { team } = useDefaultTeam();
+  const localTeamId = isHosted ? null : (team?.id ?? null);
   const projects = useProjects(localTeamId);
 
   if (isHosted) {

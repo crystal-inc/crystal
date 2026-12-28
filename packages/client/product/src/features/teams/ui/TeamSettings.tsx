@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { useTeamAvatar } from '../queries/useTeamAvatar';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useState } from 'react';
@@ -51,12 +52,7 @@ export function TeamSettings({
 function LocalTeamSettings({ teamId }: { teamId: TeamId }) {
   const teams = useTeams();
   const team = teams.data?.find((candidate) => candidate.id === teamId);
-  if (teams.isPending)
-    return (
-      <p role='status' className='p-6'>
-        Loading team…
-      </p>
-    );
+  if (teams.isPending) return <LoadingStatus label='Loading team' />;
   if (teams.isError)
     return (
       <p role='alert' className='p-6'>
@@ -96,12 +92,7 @@ function HostedTeamSettings({
   const actions = useTeamActions(teamId);
   const [transferOpen, setTransferOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
-  if (details.isPending)
-    return (
-      <p role='status' className='p-6'>
-        Loading team…
-      </p>
-    );
+  if (details.isPending) return <LoadingStatus label='Loading team' />;
   if (details.isError)
     return (
       <div role='alert' className='p-6'>

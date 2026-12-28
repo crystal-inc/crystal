@@ -1,3 +1,4 @@
+import { LoadingStatus } from '@/shared/components/LoadingStatus';
 import { TEAM_MEMBER_SEARCH_MAX_LENGTH } from '@repo/api-contracts';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -47,7 +48,7 @@ export function TeamMembers({
         editing. Personal Drafts stay private.
       </p>
       {query.isPending ? (
-        <p role='status'>Loading members…</p>
+        <LoadingStatus label='Loading members' />
       ) : query.isError ? (
         <p role='alert'>
           Members could not load.{' '}
