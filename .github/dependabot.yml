@@ -1,7 +1,10 @@
 # Grouped dependency updates. npm and cargo are checked daily, with at most 2
 # open npm pull requests: a grouped update keeps growing within its open pull
 # request as more releases become eligible. GitHub Actions is checked monthly.
-# Packages that only work at matching versions move together.
+# Packages that only work at matching versions move together. A group limited to
+# majors leaves minor and patch updates to the catch-all group, so it takes one
+# of the 2 pull requests only for a breaking release. In cargo, a 0.x minor such
+# as 0.61 to 0.101 counts as a major; in npm it is a minor.
 #
 # The cooldown, not the schedule, is what keeps new releases out: a release is
 # proposed only once it has been public for 7 days (30 for majors), which keeps
@@ -72,7 +75,21 @@ updates:
       # The landing's Cloudflare deploy toolchain, pinned to exact versions that
       # apps/landing/scripts/verify-cloudflare-config.js asserts.
       cloudflare:
-        patterns: ["cf", "@cloudflare/*", "@vitejs/plugin-rsc"]
+        patterns: ["cf", "@cloudflare/*", "@vitejs/plugin-rsc", "vinext", "@vinext/*"]
+      playwright:
+        patterns: ["playwright", "@playwright/test"]
+        update-types: [major]
+      testing-library:
+        patterns: ["@testing-library/dom", "@testing-library/react"]
+        update-types: [major]
+      # MDX runs remark-gfm in its own unified pipeline.
+      mdx:
+        patterns: ["@mdx-js/*", "remark-gfm"]
+        update-types: [major]
+      # The chat runs Streamdown's plugins in its own unified pipeline.
+      markdown:
+        patterns: ["unified", "remark-parse", "remark-rehype", "streamdown", "@streamdown/*"]
+        update-types: [major]
       # The catch-all group names "*" so the groups above win: Dependabot gives a
       # package to its most specific matching group, and a group without
       # patterns would outrank "@tauri-apps/*".
@@ -83,6 +100,8 @@ updates:
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-server-dom-webpack"
         update-types: ["version-update:semver-major"]
       # React Compiler lacks Babel 8: https://github.com/facebook/react/issues/36956
       - dependency-name: "@babel/core"
@@ -133,8 +152,27 @@ updates:
         patterns: ["objc2*", "block2", "dispatch2"]
       rusqlite:
         patterns: ["rusqlite*"]
+      # The app calls Tauri's WebView2 controller through webview2-com's types.
       tauri:
-        patterns: ["tauri*"]
+        patterns: ["tauri*", "webview2-com"]
+      # A single crate, grouped so its directories share one pull request.
+      windows-sys:
+        patterns: ["windows-sys"]
+        update-types: [major]
+      rquickjs:
+        patterns: ["rquickjs*"]
+        update-types: [major]
+      vulkan:
+        patterns: ["ash", "ash-window", "raw-window-handle"]
+        update-types: [major]
+      wayland:
+        patterns: ["wayland-*"]
+        update-types: [major]
+      # The keyring store's errors are downcast to security-framework's type, which
+      # silently stops matching when the versions differ.
+      keyring:
+        patterns: ["keyring-core", "apple-native-keyring-store", "security-framework"]
+        update-types: [major]
       cargo-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
