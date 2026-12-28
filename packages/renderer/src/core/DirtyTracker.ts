@@ -384,7 +384,6 @@ export class DirtyTracker {
       nodes,
       nodeTouches,
       transformPositionOnly,
-      resizedInPlaceNodes: new Set(),
       viewport: this._viewport,
       selection: this._selection,
       background: this._background,

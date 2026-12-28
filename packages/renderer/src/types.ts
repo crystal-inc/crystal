@@ -390,13 +390,6 @@ export interface DirtyFlags {
    * position witness when it adds size/basis fields later in the systems pass.
    */
   readonly transformPositionOnly?: Map<string, boolean>;
-  /**
-   * Dirty ids whose placement changed this flush only by the size geometry derived
-   * for them, in place: their own box changed, and the local affine their
-   * descendants are placed through did not (a column that grew at its end). A
-   * descendant that did move is a dirty id of its own.
-   */
-  readonly resizedInPlaceNodes?: Set<string>;
   /** Full placement updates caused solely by reordering existing siblings. */
   readonly siblingOrderOnlyNodes?: Set<string>;
   /**
