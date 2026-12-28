@@ -108,8 +108,6 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
   let wireVersion = 0;
   let deltas: Uint8Array[] = [];
   let deltaBytes = 0;
-  // A rejected delta leaves the host's mirror unknown until the next bulk.
-  let valid = false;
   const fonts = new Map<string, SceneMirrorFont>();
   const assets = new Map<number, SceneMirrorAsset>();
   let background: [number, number, number] | null = null;
@@ -126,23 +124,31 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
 
   // Each bulk starts a new mirror; a failure only invalidates the mirror it hit.
   let epoch = 0;
-  const record = (bytes: Uint8Array, status: number | Promise<number>) => {
-    const header = deltaHeader(bytes.buffer as ArrayBuffer);
-    if (header === null) return;
-    if (header.bulk) {
-      epoch += 1;
+  const discardScene = () => {
+    bulk = null;
+    deltas = [];
+    deltaBytes = 0;
+  };
+  const record = (
+    header: NonNullable<ReturnType<typeof deltaHeader>>,
+    bytes: Uint8Array | null,
+    status: number | Promise<number>,
+  ) => {
+    if (header.bulk) epoch += 1;
+    if (!bytes) {
+      if (bulk) discardScene();
+    } else if (header.bulk) {
       bulk = bytes;
       wireVersion = header.wireVersion;
       deltas = [];
       deltaBytes = 0;
-      valid = true;
-    } else if (valid) {
+    } else {
       deltas.push(bytes);
       deltaBytes += bytes.byteLength;
     }
     const recordedIn = epoch;
     const settle = (code: number) => {
-      if (code !== 0 && recordedIn === epoch) valid = false;
+      if (code !== 0 && recordedIn === epoch) discardScene();
       changed();
     };
     if (typeof status === 'number') settle(status);
@@ -151,10 +157,18 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
 
   const overrides: Partial<RenderCoreHost> = {
     applyDeltas(buffer) {
-      // Copied before the call: an IPC host may transfer the buffer it is handed.
-      const copy = new Uint8Array(buffer.slice(0));
+      const header = deltaHeader(buffer);
+      if (!header) return host.applyDeltas(buffer);
+      // The delta chain can only grow until the next bulk. Resource bytes
+      // can shrink on replacement, so they count only at snapshot time.
+      const fits = header.bulk
+        ? buffer.byteLength <= options.maxBytes
+        : bulk !== null &&
+          bulk.byteLength + deltaBytes + buffer.byteLength <= options.maxBytes;
+      // An IPC host may transfer the buffer it is handed.
+      const copy = fits ? new Uint8Array(buffer.slice(0)) : null;
       const status = host.applyDeltas(buffer);
-      record(copy, status);
+      record(header, copy, status);
       return status;
     },
     registerFont(familyId, faceId, bytes, opts) {
@@ -206,7 +220,7 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
   return {
     host: wrapped,
     snapshot() {
-      if (bulk === null || !valid) return null;
+      if (bulk === null) return null;
       const total = byteLength();
       if (total > options.maxBytes) return null;
       return {

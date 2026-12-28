@@ -145,6 +145,8 @@ interface Landing {
   /** `cancel()` asked; whatever exists shows next frame. */
   cancelRequested: boolean;
   outcome: LandingOutcome;
+  /** Whether it ever held a node off the canvas. */
+  admitted: boolean;
   admittedFrame: number;
   /** The frame its geometry was ready (prepared or handed to the systems). */
   geometryFrame: number | null;
@@ -1089,6 +1091,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     admitted.sort(
       (a, b) => (a.sets.length > 0 ? 1 : 0) - (b.sets.length > 0 ? 1 : 0),
     );
+    landing.admitted = true;
     landing.admittedFrame = this.frame;
     landing.changedFrame = this.frame;
     for (const { root, members } of admitted) {
@@ -1264,7 +1267,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (this.memberOf.get(id) === landing) this.memberOf.delete(id);
     const index = this.landings.indexOf(landing);
     if (index >= 0) this.landings.splice(index, 1);
-    this.stagingChanged(true, landing.roots);
+    // A scope whose nodes all took the ordinary path kept nothing off the canvas.
+    if (landing.admitted) this.stagingChanged(true, landing.roots);
   }
 
   private drop(landing: Landing, outcome: LandingOutcome): void {
@@ -1330,6 +1334,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       closing: false,
       cancelRequested: false,
       outcome: 'revealed',
+      admitted: false,
       admittedFrame: this.frame,
       geometryFrame: null,
       injected: false,

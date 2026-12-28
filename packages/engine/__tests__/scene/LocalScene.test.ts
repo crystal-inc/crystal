@@ -653,3 +653,24 @@ it('reindexes an updated ghost when its producer reuses the authored node', () =
   expect(local.getEffectiveNode(child.id)).toBeUndefined();
   graph.destroy();
 });
+
+it('says that its revision has not counted what an open batch wrote', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('rect');
+  graph.addNode(node);
+  const local = new LocalScene(graph);
+  const owner = local.forOwner('preview');
+  const x = () => local.getEffectiveNode(node.id)?.components.transform.x;
+  const before = { revision: local.getRevision(), x: x() };
+  expect(local.readsMatchRevision()).toBe(true);
+  owner.batch(() => {
+    owner.overrideNode(node.id, { transform: { x: 72 } });
+    // The write is read, though no revision tells it apart yet.
+    expect(x()).not.toBe(before.x);
+    expect(local.getRevision()).toBe(before.revision);
+    expect(local.readsMatchRevision()).toBe(false);
+  });
+  expect(local.readsMatchRevision()).toBe(true);
+  expect(local.getRevision()).not.toBe(before.revision);
+  graph.destroy();
+});

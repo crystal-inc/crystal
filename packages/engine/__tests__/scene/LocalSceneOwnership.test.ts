@@ -4,6 +4,18 @@ import { createNode } from '../../src/nodes/factory';
 import { LocalScene } from '../../src/scene/LocalScene';
 
 describe('LocalScene ownership', () => {
+  it('retains no released owners when tracing is off', () => {
+    const graph = createStandaloneSceneGraph();
+    const scene = new LocalScene(graph);
+    const released = Array.from({ length: 64 }, () => Symbol('gesture'));
+    for (const owner of released) scene.forOwner(owner).clear();
+    const retained = Object.values(scene).filter(
+      (value) => value instanceof Map && released.some((id) => value.has(id)),
+    );
+    expect(retained).toHaveLength(0);
+    graph.destroy();
+  });
+
   it('can exclude its own derived preview without ignoring another owner', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect');

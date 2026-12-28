@@ -196,4 +196,84 @@ describe('LocalScene invariants (property-based)', () => {
     local.forOwner('test').clear();
     if (!local.isEmpty()) throw new Error('LocalScene not empty after clear()');
   });
+
+  it.prop([
+    fc.array(
+      fc.record({
+        kind: fc.constantFrom(
+          'ghost',
+          'remove',
+          'hide',
+          'unhide',
+          'override',
+          'replace',
+          'releaseOverride',
+          'reparent',
+          'releaseReparent',
+          'clear',
+          'edit',
+          'delete',
+        ),
+        owner: fc.constantFrom('layout', 'preview', 'remote'),
+        node: fc.integer({ min: 0, max: 7 }),
+        parent: fc.integer({ min: 0, max: 7 }),
+        width: fc.integer({ min: 1, max: 9 }),
+        batched: fc.boolean(),
+      }),
+      { maxLength: 40 },
+    ),
+  ])(
+    'a remembered read is the read made afresh, after any change by any owner',
+    (ops) => {
+      const graph = createStandaloneSceneGraph();
+      // The last two never enter the graph: they exist only as ghosts.
+      const nodes = Array.from({ length: 8 }, () => createNode('frame'));
+      for (const node of nodes.slice(0, 6)) graph.addNode(node);
+      const local = new LocalScene(graph);
+      const fresh = Symbol('no owner: this read merges every time');
+      const check = (when: string) => {
+        for (const { id } of nodes) {
+          const seen = [
+            local.getEffectiveNode(id),
+            local.getEffectiveParent(id),
+          ];
+          const wanted = [
+            local.getEffectiveNodeExcluding(id, fresh),
+            local.getEffectiveParentExcluding(id, fresh),
+          ];
+          if (JSON.stringify(seen) !== JSON.stringify(wanted))
+            throw new Error(`stale read of ${id} after ${when}`);
+        }
+      };
+      for (const { kind, owner, batched, width, ...at } of ops) {
+        const { id } = nodes[at.node]!;
+        const parentId = nodes[at.parent]!.id;
+        const view = local.forOwner(
+          owner,
+          owner === 'layout' ? { role: 'derived-background' } : undefined,
+        );
+        const run = () => {
+          const patch = { transform: { width } };
+          if (kind === 'ghost') view.addGhost(nodes[at.node]!, parentId);
+          else if (kind === 'remove') view.remove(id);
+          else if (kind === 'hide') view.setHidden(id, true);
+          else if (kind === 'unhide') view.setHidden(id, false);
+          else if (kind === 'override') view.overrideNode(id, patch);
+          else if (kind === 'replace') view.replaceOverride(id, patch);
+          else if (kind === 'releaseOverride') view.releaseOverride(id);
+          else if (kind === 'reparent' && local.getEffectiveNode(parentId))
+            view.reparent(id, parentId);
+          else if (kind === 'releaseReparent') view.releaseReparent(id);
+          else if (kind === 'edit' && graph.getNode(id))
+            graph.updateComponent(id, 'transform', { height: width });
+          else if (kind === 'delete' && graph.getNode(id)) graph.removeNode(id);
+          check(kind);
+        };
+        if (kind === 'clear') view.clear();
+        else if (batched) view.batch(run);
+        else run();
+        check(kind);
+      }
+    },
+  );
 });

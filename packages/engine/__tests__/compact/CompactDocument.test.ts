@@ -84,6 +84,23 @@ describe('CompactDocument: transactions and the outbox', () => {
     expect(original.has(frame.id)).toBe(false);
     expect(inserted.get(frame.id)).toEqual([child.id]);
   });
+  it('says that its version has not counted what an open Compact write changed', () => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    const version = graph.getVersion();
+    graph.batchUpdate(() => {
+      graph.updateComponent(node.id, 'transform', { x: 72 });
+      expect(graph.getNode(node.id)?.components.transform.x).toBe(72);
+      expect(graph.getVersion()).toBe(version);
+      expect(graph.readsMatchVersion()).toBe(false);
+    });
+    expect(graph.readsMatchVersion()).toBe(true);
+    expect(graph.getVersion()).not.toBe(version);
+    graph.destroy();
+    doc.destroy();
+  });
   it.each([10, 100, 1000])(
     'removes a canonical leaf without scanning %s unrelated roots',
     (count) => {

@@ -1123,6 +1123,15 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     return this.versionCounter;
   }
 
+  /** False while a transaction is open (see `readState`), and after a failed
+   * observer, which may have changed the shadow without counting a version. */
+  readsMatchVersion(): boolean {
+    return (
+      this.shadowProjectionComplete &&
+      (this.isNotifying || activeTransaction(this.ydoc) === null)
+    );
+  }
+
   getNonPositionVersion(): number {
     return this.nonPositionCounter;
   }

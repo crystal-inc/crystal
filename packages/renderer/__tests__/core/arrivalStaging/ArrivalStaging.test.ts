@@ -257,6 +257,37 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('reports a membership change for a scope that held something back, and only then', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const root = addSite(graph, 3);
+    harness.frame();
+    let changes = 0;
+    harness.staging.port.subscribeStaging(() => (changes += 1));
+
+    // An edit of nodes already shown: the scope ends with nothing admitted.
+    const edit = harness.staging.beginLanding({ pageId: 'page' });
+    graph.updateComponent(root, 'appearance', { opacity: 0.5 });
+    edit.end();
+    harness.settle();
+    expect(await edit.settled).toBe('revealed');
+    expect(changes).toBe(0);
+
+    // Admitted, then removed whole before it was shown: readers saw it arrive.
+    const removed = harness.staging.beginLanding({ pageId: 'page' });
+    const arrival = addSite(graph, 3);
+    removed.claim([arrival]);
+    harness.frame();
+    expect(harness.staging.isStaged(arrival)).toBe(true);
+    expect(changes).toBe(1);
+    graph.removeNode(arrival);
+    removed.end();
+    harness.settle();
+    await removed.settled;
+    expect(changes).toBe(2);
+    harness.dispose();
+  });
+
   it('stages what was written just before end(), seen on the next frame', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });

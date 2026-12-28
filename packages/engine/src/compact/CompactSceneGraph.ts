@@ -512,6 +512,13 @@ export class CompactSceneGraph
     return this.versionCounter;
   }
 
+  readsMatchVersion(): boolean {
+    return (
+      this.shadowProjectionComplete &&
+      (this.isNotifying || !this.store.inTransaction)
+    );
+  }
+
   getNonPositionVersion(): number {
     return this.nonPositionCounter;
   }

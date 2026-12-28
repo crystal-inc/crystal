@@ -41,16 +41,12 @@ export function persistSceneMirror(input: {
     timer = null;
     const pageId = input.pageId();
     const opening = input.openingPage();
-    const recording = input.recorder.snapshot();
-    const frame = input.frame();
-    if (
-      pageId === null ||
-      opening === undefined ||
-      pageId !== opening.id ||
-      recording === null ||
-      frame === null
-    )
+    if (pageId === null || opening === undefined || pageId !== opening.id)
       return;
+    const recording = input.recorder.snapshot();
+    if (recording === null) return;
+    const frame = input.frame();
+    if (frame === null) return;
     void input.store.write({
       workspaceId: key,
       pageId,

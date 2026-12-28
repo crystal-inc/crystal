@@ -135,6 +135,10 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   /** Live names only, without materializing node components during a write. */
   getNodeNames?(): Iterable<string>;
   getVersion(): number;
+  /** Whether reads answer exactly what `getVersion` has counted. False while a
+   * write is open: reads already see it, and it is counted when it closes.
+   * Reuse across reads by version needs `true`, so an absent method means no reuse. */
+  readsMatchVersion?(): boolean;
   /** Changes when node membership, parentage, or sibling ordering changes. */
   getStructuralVersion?(): number;
   /** Atomically drain membership, touched prefixes and transform precision

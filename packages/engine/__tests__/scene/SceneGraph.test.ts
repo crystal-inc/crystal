@@ -158,6 +158,28 @@ describe('SceneGraph MVP', () => {
     });
   });
 
+  it('says that its version has not counted what an open write changed', () => {
+    const { graph, ydoc } = freshGraph();
+    graph.addNode(makeRect('rect'));
+    const x = () => graph.getNode('rect')?.components.transform.x;
+    const before = { version: graph.getVersion(), x: x() };
+    const announced: boolean[] = [];
+    graph.subscribeAll(() => announced.push(graph.readsMatchVersion()));
+    expect(graph.readsMatchVersion()).toBe(true);
+    graph.batchUpdate(() => {
+      graph.updateComponent('rect', 'transform', { x: 72 });
+      // The write is read, though no version tells it apart yet.
+      expect(x()).not.toBe(before.x);
+      expect(graph.getVersion()).toBe(before.version);
+      expect(graph.readsMatchVersion()).toBe(false);
+    });
+    expect(announced).toEqual([true]);
+    expect(graph.readsMatchVersion()).toBe(true);
+    expect(graph.getVersion()).not.toBe(before.version);
+    graph.destroy();
+    ydoc.destroy();
+  });
+
   it('retains old sibling order while publishing only the changed hierarchy', () => {
     const { graph, ydoc } = freshGraph();
     graph.addNode(makeFrame('frame'));
@@ -351,6 +373,28 @@ describe('SceneGraph MVP', () => {
         );
       });
     });
+  });
+
+  it('shares stable empty child reads across missing nodes and deleted subtrees', () => {
+    const { graph } = freshGraph();
+    const ids = graph.getChildIds('absent');
+    const entries = graph.getChildEntries('absent');
+    for (let i = 0; i < 10; i++) {
+      const parent = `frame-${i}`;
+      const leaf = `rect-${i}`;
+      graph.addNode(makeFrame(parent));
+      expect(graph.getChildIds(parent)).toBe(ids);
+      graph.addNode(makeRect(leaf), parent);
+      expect(graph.getChildIds(parent)).toEqual([leaf]);
+      expect(graph.getChildEntries(parent)[0]?.id).toBe(leaf);
+      expect(graph.getChildIds(leaf)).toBe(ids);
+      expect(graph.getChildEntries(leaf)).toBe(entries);
+      graph.removeNode(parent);
+      expect(graph.getChildIds(parent)).toBe(ids);
+      expect(graph.getChildEntries(parent)).toBe(entries);
+      expect(graph.getChildIds(leaf)).toBe(ids);
+    }
+    expect(graph.getChildIds(null)).toEqual([]);
   });
 
   describe('removeNode', () => {

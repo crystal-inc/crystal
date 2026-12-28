@@ -1,5 +1,6 @@
 import {
   resolveSceneTarget,
+  type ComponentIndexReader,
   type LocalScene,
   type ResolveSceneTargetInput,
   type SceneGraphLike,
@@ -11,6 +12,7 @@ import { effectiveSceneGraph } from '@repo/renderer/rendering/helpers/effectiveS
 import { resolvedTargetWorldCorners } from '@repo/renderer/selection/resolvedSelectionGeometry';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
+import type { WorkspacePage } from '@repo/workspace';
 import type { EffectiveSceneChangeListener } from '@/features/editor/core/engine/currentLocalScene';
 
 export type CanvasQuad = CanvasActivityQuad;
@@ -157,12 +159,66 @@ export function createAgentCanvasGeometrySource(session: CanvasSession) {
     local: LocalScene;
     effective: SceneGraphLike;
   } | null>(null);
+  // Each target's corners while the shown page, its graph, this view's LocalScene and
+  // the component index stand still: one tool call publishes its activity many times
+  // over one scene, and unhinted work places every board of the page on each publish.
+  // One entry per target asked about since any of them last moved; neither read nor
+  // filled while a write is open.
+  const corners = lifetime.map<string, CanvasQuad | null>();
+  const cornersAt = lifetime.slot<{
+    page: WorkspacePage | undefined;
+    graph: SceneGraphLike;
+    graphVersion: number;
+    local: LocalScene | null;
+    localRevision: number | undefined;
+    components: ComponentIndexReader;
+    componentRevision: number;
+  } | null>(null);
   let needsAllChanges = false;
   let invalidationPending = false;
   const beginRead = () => {
+    corners.clear();
     dependencies.clear();
     needsAllChanges = false;
     invalidationPending = false;
+  };
+  /** Corners still true of the scene as it stands, or `null` when nothing can say
+   * that it stands still: a write is open, a source counts no changes, or the
+   * LocalScene has yet to follow the canvas to this graph. */
+  const standingCorners = (graph: SceneGraphLike, local: LocalScene | null) => {
+    const components = session.state.getComponentIndex();
+    const componentRevision = components.getRevision?.();
+    if (
+      componentRevision === undefined ||
+      graph.readsMatchVersion?.() !== true ||
+      (local && !(local.isBasedOn(graph) && local.readsMatchRevision()))
+    )
+      return null;
+    const page = attachedCanvasScene(session)?.page;
+    const graphVersion = graph.getVersion();
+    const localRevision = local?.getRevision();
+    const at = cornersAt.current;
+    if (
+      at?.page !== page ||
+      at?.graph !== graph ||
+      at.graphVersion !== graphVersion ||
+      at.local !== local ||
+      at.localRevision !== localRevision ||
+      at.components !== components ||
+      at.componentRevision !== componentRevision
+    ) {
+      corners.clear();
+      cornersAt.current = {
+        page,
+        graph,
+        graphVersion,
+        local,
+        localRevision,
+        components,
+        componentRevision,
+      };
+    }
+    return corners;
   };
   const observe = (graph: SceneGraphLike, target: string) => {
     if (lifetime.disposed) return;
@@ -208,6 +264,9 @@ export function createAgentCanvasGeometrySource(session: CanvasSession) {
       const graph = session.binding.state.scene.getState().graph;
       if (!graph || session.signal.aborted) return null;
       const local = session.getLocalScene();
+      const standing = standingCorners(graph, local);
+      const known = standing?.get(id);
+      if (known !== undefined) return known;
       let effective: SceneGraphLike = graph;
       if (local) {
         const previous = projection.current;
@@ -219,7 +278,9 @@ export function createAgentCanvasGeometrySource(session: CanvasSession) {
         }
       }
       observe(effective, id);
-      return readLiveTargetCorners(session, effective, id);
+      const quad = readLiveTargetCorners(session, effective, id);
+      standing?.set(id, quad);
+      return quad;
     },
     subscribe(refresh: () => void) {
       return subscribeInvalidation((_origin, beginRead) => {

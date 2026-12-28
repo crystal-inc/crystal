@@ -106,21 +106,22 @@ export class LocalScene implements LocalSceneView {
   private revision = 0;
   /**
    * Merged effective nodes for the unfiltered read. Owner: this projection.
-   * Valid while no overlay state changed (every mutation clears it through
-   * `record` / `emit`) and while the canonical node it was merged from is
-   * still the graph's node. Capacity: one entry per node an owner touches and
-   * something read since the last overlay change; an untouched node's read is
-   * the committed node and is not cached. A permanent derived-background layer made every read of
-   * a derived node re-merge its patch, and chrome and geometry read the whole
-   * page that way on every edit.
+   * A node's entry depends only on what the owners hold for that id, so a
+   * mutation drops the ids it reports (`record` / `emit`) and leaves the rest
+   * standing; the canonical node it was merged from must also still be the
+   * graph's node. Capacity: one entry per node an owner touches and something
+   * read; an untouched node's read is the committed node and is not cached.
+   * A permanent derived-background layer holds an override for every node the
+   * canvas lays out, and chrome, geometry and an agent edit's snapshot of the
+   * old scene read the whole page through it on every edit: dropping them all
+   * for one changed node re-merged every one of those patches.
    */
   private readonly readScope = createCacheScope();
   private readonly effectiveReads = this.readScope.map<
     NodeId,
     { readonly real: BaseNode | undefined; readonly node: BaseNode | undefined }
   >();
-  /** Effective parents, on the same terms: valid while the overlay and the
-   * canonical node they were read under are unchanged. */
+  /** Effective parents, on the same terms. */
   private readonly effectiveParents = this.readScope.map<
     NodeId,
     {
@@ -168,7 +169,6 @@ export class LocalScene implements LocalSceneView {
       );
     if (existingRole === undefined)
       this.ownerRoles.set(owner, options?.role ?? 'normal');
-    const ownerId = this.ownerDebugId(owner);
     let token = this.activeTokens.get(owner);
     if (!token) {
       token = {};
@@ -237,7 +237,7 @@ export class LocalScene implements LocalSceneView {
     };
     devTrace('local-scene.owner-acquired', () => ({
       localSceneId: this.debugId,
-      ownerId,
+      ownerId: this.ownerDebugId(owner),
       capability: devTraceObjectId(capability as object, 'overlay'),
       reusedToken: this.activeTokens.get(owner) === token,
     }));
@@ -287,8 +287,9 @@ export class LocalScene implements LocalSceneView {
       pending.depth -= 1;
       if (pending.depth === 0) {
         this.batches.delete(owner);
+        // Each write forgot its own reads as it landed.
         if (pending.affectedIds.size > 0)
-          this.emit(owner, 'batch', [...pending.affectedIds]);
+          this.announce(owner, 'batch', [...pending.affectedIds]);
       }
     }
   }
@@ -298,13 +299,19 @@ export class LocalScene implements LocalSceneView {
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
-    this.readScope.clear();
     const pending = this.batches.get(owner);
     if (pending) {
+      this.forgetReads(affectedIds);
       for (const id of affectedIds) pending.affectedIds.add(id);
       return;
     }
     this.emit(owner, kind, affectedIds);
+  }
+
+  /** Whether reads answer exactly what `getRevision` has counted. False while
+   * an owner's batch is open, whose writes are already read. */
+  readsMatchRevision(): boolean {
+    return this.batches.size === 0;
   }
 
   /**
@@ -316,12 +323,35 @@ export class LocalScene implements LocalSceneView {
     return this.revision;
   }
 
+  private forgetReads(affectedIds: readonly NodeId[]): void {
+    // Finding a wide change's reads one by one (a released drag of a large
+    // selection) pays only when far more reads are left standing.
+    const held = Math.max(this.effectiveReads.size, this.effectiveParents.size);
+    if (held === 0) return;
+    if (affectedIds.length > 1 && affectedIds.length * 4 >= held) {
+      this.readScope.clear();
+      return;
+    }
+    for (const id of affectedIds) {
+      this.effectiveReads.delete(id);
+      this.effectiveParents.delete(id);
+    }
+  }
+
   private emit(
     owner: OverlayOwner | null,
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
-    this.readScope.clear();
+    this.forgetReads(affectedIds);
+    this.announce(owner, kind, affectedIds);
+  }
+
+  private announce(
+    owner: OverlayOwner | null,
+    kind: LocalSceneChangeKind,
+    affectedIds: readonly NodeId[],
+  ): void {
     const change: LocalSceneChange = Object.freeze({
       revision: ++this.revision,
       owner,
@@ -1006,6 +1036,7 @@ export class LocalScene implements LocalSceneView {
       sizeBefore: this.size(),
     }));
     this.mainScene = mainScene;
+    this.readScope.clear();
     this.owners.clear();
     this.batches.clear();
     this.activeTokens.clear();

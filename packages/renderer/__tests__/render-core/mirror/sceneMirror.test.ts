@@ -194,6 +194,48 @@ describe('scene mirror', () => {
     expect(recorder.snapshot()).toBeNull();
   });
 
+  it('stops copying a delta chain over budget and resumes on a fresh bulk', async () => {
+    const source = fakeHost();
+    const limit = 2 * (HEADER_SIZE + 1);
+    const recorder = recordSceneMirror(source.host, { maxBytes: limit });
+    const first = recorder.host;
+    first.applyDeltas(delta(true, [1]));
+    first.applyDeltas(delta(false, [2]));
+    const saved = recorder.snapshot()!;
+    expect(saved.byteLength).toBe(limit);
+    first.applyDeltas(delta(false, [3]));
+    const extra = delta(false, [4]);
+    const copy = vi.spyOn(extra, 'slice');
+    first.applyDeltas(extra);
+    expect(source.calls).toEqual(['delta:1', 'delta:2', 'delta:3', 'delta:4']);
+    expect(copy).not.toHaveBeenCalled();
+    expect(recorder.snapshot()).toBeNull();
+    const prior = fakeHost();
+    await replaySceneMirror(prior.host, saved);
+    expect(prior.calls).toEqual(['delta:1', 'delta:2']);
+    first.registerAsset(7, new Uint8Array([1]));
+    first.applyDeltas(delta(true, [5]));
+    const target = fakeHost();
+    await replaySceneMirror(target.host, recorder.snapshot()!);
+    expect(target.calls).toEqual(['asset:7', 'delta:5']);
+  });
+
+  it('keeps the chain when replacing a large asset could restore the budget', () => {
+    const source = fakeHost();
+    const recorder = recordSceneMirror(source.host, {
+      maxBytes: HEADER_SIZE + 2,
+    });
+    recorder.host.registerAsset(1, new Uint8Array(2));
+    recorder.host.applyDeltas(delta(true, [1]));
+    expect(recorder.snapshot()).toBeNull();
+    recorder.host.registerAsset(1, new Uint8Array(1));
+    expect(recorder.snapshot()?.byteLength).toBe(HEADER_SIZE + 2);
+    recorder.host.applyDeltas(delta(true, [2, 3, 4]));
+    expect(recorder.snapshot()).toBeNull();
+    recorder.host.applyDeltas(delta(true, [5]));
+    expect(recorder.snapshot()?.bulk.at(-1)).toBe(5);
+  });
+
   it('stops replaying at the first delta the target rejects', async () => {
     const source = fakeHost();
     const recorder = recordSceneMirror(source.host, { maxBytes: 1 << 20 });

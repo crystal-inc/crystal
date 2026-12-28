@@ -1038,7 +1038,8 @@ export class GeometryDependencyForest {
    * Re-index one root that stays a page root by re-writing only the records
    * `changedIds` can reach: a node's edges are read from its own signature,
    * its parent's and its children's, so the changed nodes, their parents
-   * (before and after) and their children are all that can differ. Order and
+   * (before and after) and, where a node's signature changed, its children are
+   * all that can differ. Order and
    * depth are re-walked for the whole subtree (map writes, no edges). Only
    * for a root {@link canUpdateRoot} admits: indexed already, still a page
    * root, not prepared ahead.
@@ -1096,7 +1097,14 @@ export class GeometryDependencyForest {
         touch(id);
         touch(parentId);
         if (indexed) touch(this.parentByNodeId.get(id));
-        for (const childId of read.getChildIds(id)) touch(childId);
+        // A child's edges read its container's signature, never its siblings:
+        // one that gained or lost a child leaves the others' edges exact.
+        const node = read.getNode(id)!;
+        if (
+          !indexed ||
+          this.edgeSignatureByNodeId.get(id) !== geometryEdgeSignature(node)
+        )
+          for (const childId of read.getChildIds(id)) touch(childId);
       }
     }
     for (const id of rewrite) this.outgoing.deleteNode(id);

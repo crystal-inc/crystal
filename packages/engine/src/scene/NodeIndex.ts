@@ -41,6 +41,7 @@ export interface NodeIndexBatch {
 const MIN_LAYERED_CHANGES = 1024;
 const LAYERED_CHANGES_DIVISOR = 16;
 const EMPTY_CHILDREN: readonly string[] = [];
+const EMPTY_ENTRIES: readonly ChildIndexEntry[] = [];
 
 export class NodeIndex {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
@@ -180,6 +181,7 @@ export class NodeIndex {
 
   sortedChildIdsOf(parentId: string | null): readonly string[] {
     const entries = this.sortedChildEntriesOf(parentId);
+    if (entries.length === 0) return EMPTY_CHILDREN;
     const cached = this.sortedChildrenCache.get(parentId);
     if (cached) return cached;
     const sorted = entries.map(({ id }) => id);
@@ -194,17 +196,18 @@ export class NodeIndex {
    * change only the changed children are read and placed.
    */
   sortedChildEntriesOf(parentId: string | null): readonly ChildIndexEntry[] {
+    // A traversal asks even leaves for children. There is no parent set to
+    // invalidate for these reads when the leaf is later removed.
+    const members = this.byParent.get(parentId);
+    if (!members) return EMPTY_ENTRIES;
     const cached = this.sortedEntriesCache.get(parentId);
     if (cached) {
       const changed = this.changedChildren.get(parentId);
       if (!changed) return cached;
       this.changedChildren.delete(parentId);
-      const members = this.byParent.get(parentId);
       const additions: ChildIndexEntry[] = [];
-      if (members) {
-        for (const id of changed) {
-          if (members.has(id)) additions.push(this.entryOf(id));
-        }
+      for (const id of changed) {
+        if (members.has(id)) additions.push(this.entryOf(id));
       }
       const next = mergeChildEntries(cached, changed, additions);
       if (next !== cached) {
@@ -213,9 +216,8 @@ export class NodeIndex {
       }
       return next;
     }
-    const set = this.byParent.get(parentId);
     const entries: ChildIndexEntry[] = [];
-    if (set) for (const id of set) entries.push(this.entryOf(id));
+    for (const id of members) entries.push(this.entryOf(id));
     const sorted = sortChildEntries(entries);
     this.sortedEntriesCache.set(parentId, sorted);
     this.sortedChildrenCache.delete(parentId);
@@ -227,8 +229,19 @@ export class NodeIndex {
   }
 
   private markChildChanged(nodeId: string, parentId: string | null): void {
-    if (this.sortedEntriesCache.has(parentId))
-      getOrCreateSet(this.changedChildren, parentId).add(nodeId);
+    const base = this.sortedEntriesCache.get(parentId);
+    if (!base) return;
+    const changed = getOrCreateSet(this.changedChildren, parentId);
+    changed.add(nodeId);
+    const live = this.byParent.get(parentId);
+    if (!live || changed.size <= 2 * (base.length + live.size)) return;
+    // A cached parent can go unread across many insert/remove pairs. Only
+    // removals from the base and edits to live children can affect the merge.
+    // Wait for twice that bound so the scan is amortized across changes.
+    const pending = new Set<string>();
+    for (const { id } of base) if (changed.has(id)) pending.add(id);
+    for (const id of live) if (changed.has(id)) pending.add(id);
+    this.changedChildren.set(parentId, pending);
   }
 
   /** How many indexed nodes hang from the root set. Equals the node count

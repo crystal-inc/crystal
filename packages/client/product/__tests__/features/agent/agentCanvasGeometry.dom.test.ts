@@ -619,3 +619,192 @@ it('reads nothing, without throwing, while the canvas shows no page', async () =
     await doc.destroy();
   }
 });
+
+it('answers a standing scene once and follows the page, its layout and a component on another page', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'corner-reuse' });
+  const page = doc.getPages()[0]!;
+  const sources = doc.getPage(doc.addPage('Sources'))!;
+  sources.sceneGraph.addNode({
+    ...createNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    id: 'set',
+  });
+  sources.sceneGraph.addNode(
+    {
+      ...createNode('frame', {
+        transform: { width: 240, height: 90 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'variant',
+    },
+    'set',
+  );
+  page.sceneGraph.addNode({
+    ...createNode('frame', {
+      instance: { componentSetId: 'set', variantId: 'variant' },
+      instanceOverrides: { properties: [] },
+    }),
+    id: 'instance',
+  });
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'reuse',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'reuse' },
+    },
+    () => true,
+  );
+  const local = new LocalScene(page.sceneGraph);
+  const detach = view.session.attachRenderer(
+    {
+      id: 'reuse',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+    },
+    local,
+  );
+  const geometry = createAgentCanvasGeometrySource(view.session);
+  const moves = [
+    () => page.sceneGraph.updateComponent('instance', 'transform', { x: 40 }),
+    () =>
+      local
+        .forOwner(Symbol('layout'))
+        .overrideNode('instance', { transform: { y: 70 } }),
+    () =>
+      sources.sceneGraph.updateComponent('variant', 'transform', {
+        width: 400,
+      }),
+    () => detach(),
+  ];
+  for (const move of moves) {
+    const before = geometry.read('instance');
+    expect(geometry.read('instance')).toBe(before);
+    move();
+    expect(geometry.read('instance')).not.toEqual(before);
+    expect(geometry.read('instance')).toEqual(
+      readAgentCanvasGeometry(view.session, 'instance'),
+    );
+  }
+  view.close();
+  await doc.destroy();
+});
+
+it.each([
+  'a layer moved by a preview',
+  'its parent moved by a preview',
+  'a layer a preview adds',
+  'a layer moved in the document',
+  'a write opened while another is announced',
+  'the page removed',
+] as const)(
+  'answers what the scene shows before, inside and after a write: %s',
+  async (write) => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'open-write' });
+    const page = doc.getPages()[0]!;
+    doc.addPage('Other');
+    const graph = page.sceneGraph;
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 1, y: 2, width: 100, height: 100 },
+      }),
+      id: 'parent',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 3, y: 4, width: 10, height: 10 },
+        }),
+        id: 'child',
+      },
+      'parent',
+    );
+    const view = createPageCanvasSession(
+      doc,
+      page,
+      {
+        viewId: 'open-write',
+        paneId: 'main',
+        resource: { kind: 'canvas', key: 'open-write' },
+      },
+      () => true,
+    );
+    const local = new LocalScene(graph);
+    const detach = view.session.attachRenderer(
+      {
+        id: 'open-write',
+        beginReset: async () => {},
+        endReset: () => {},
+        resync: () => {},
+        settleApplied: async () => true,
+      },
+      local,
+    );
+    const geometry = createAgentCanvasGeometrySource(view.session);
+    const unsubscribe = geometry.subscribeInvalidation(() => {});
+    const preview = local.forOwner(Symbol('preview'));
+    const other = local.forOwner(Symbol('other'));
+    const id = write === 'a layer a preview adds' ? 'added' : 'child';
+    const answers: { source: unknown; scene: unknown }[] = [];
+    const answer = () =>
+      answers.push({
+        source: geometry.read(id),
+        scene: readAgentCanvasGeometry(view.session, id),
+      });
+    answer();
+    switch (write) {
+      case 'a layer moved by a preview':
+        preview.batch(() => {
+          preview.overrideNode('child', { transform: { x: 72 } });
+          answer();
+        });
+        break;
+      case 'its parent moved by a preview':
+        preview.batch(() => {
+          preview.overrideNode('parent', { transform: { x: 72 } });
+          answer();
+        });
+        break;
+      case 'a layer a preview adds':
+        preview.batch(() => {
+          preview.addGhost({ ...createNode('rect'), id }, null);
+          answer();
+        });
+        break;
+      case 'a layer moved in the document':
+        graph.batchUpdate(() => {
+          graph.updateComponent('child', 'transform', { x: 72 });
+          answer();
+        });
+        break;
+      case 'a write opened while another is announced': {
+        const stop = local.subscribe(() => {
+          stop();
+          answer();
+          preview.batch(() => {
+            preview.overrideNode('child', { transform: { x: 93 } });
+            answer();
+          });
+        });
+        other.overrideNode('parent', { transform: { y: 8 } });
+        break;
+      }
+      case 'the page removed':
+        doc.removePage(page.id);
+        break;
+    }
+    answer();
+    expect(answers.map(({ source }) => source)).toEqual(
+      answers.map(({ scene }) => scene),
+    );
+    expect(answers.at(-1)!.scene).not.toEqual(answers[0]!.scene);
+    unsubscribe();
+    detach();
+    view.close();
+    await doc.destroy();
+  },
+);

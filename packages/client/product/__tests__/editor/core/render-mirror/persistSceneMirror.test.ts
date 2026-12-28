@@ -193,12 +193,14 @@ describe('persistSceneMirror', () => {
 
   it('keeps only a picture of the page the file opens on', () => {
     const { recorder, store, written, change } = fixture();
+    const snapshot = vi.spyOn(recorder, 'snapshot');
+    const frame = vi.fn(() => ({ x: 0, y: 0, width: 800, height: 600 }));
     let shown = 'p2';
     const stop = persistSceneMirror({
       recorder,
       store,
       workspaceId: 'w1',
-      frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+      frame,
       pageId: () => shown,
       openingPage: () => ({ id: 'p1', first: true }),
       isSettled: () => true,
@@ -208,6 +210,8 @@ describe('persistSceneMirror', () => {
     change(recording(6));
     vi.advanceTimersByTime(1000);
     expect(written).toEqual([]);
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(frame).not.toHaveBeenCalled();
     shown = 'p1';
     change(recording(7));
     stop();

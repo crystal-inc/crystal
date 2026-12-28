@@ -96,6 +96,7 @@ export function reconcileSpatialIndex(
   nodeTouches?: NodeTouches,
   /** Bounds inside an off-canvas subtree do not need to be updated. */
   isStaged?: (id: string) => boolean,
+  resizedInPlace?: ReadonlySet<string>,
 ): void {
   if (dirtyIds.has(ALL_SENTINEL)) {
     const allNodes = graph.getAllNodes();
@@ -111,7 +112,13 @@ export function reconcileSpatialIndex(
   // Cascade: a parent move shifts descendants' world AABBs with no per-child
   // dirty signal, so each descendant's bounds are re-derived from the current
   // graph. Once, however many of its ancestors are dirty with it.
-  for (const id of staleSubtrees(graph, dirtyIds, nodeTouches, isStaged)) {
+  for (const id of staleSubtrees(
+    graph,
+    dirtyIds,
+    nodeTouches,
+    isStaged,
+    resizedInPlace,
+  )) {
     if (!graph.getNode(id)) index.remove(id);
     else if (shouldIndex(id)) index.update(id, nodeBounds(id));
     else index.remove(id);
@@ -142,6 +149,7 @@ function staleSubtrees(
   dirtyIds: Iterable<string>,
   nodeTouches?: NodeTouches,
   isStaged?: (id: string) => boolean,
+  resizedInPlace?: ReadonlySet<string>,
 ): ReadonlySet<string> {
   const stale = new Set<string>();
   const cascaded = new Set<string>();
@@ -150,6 +158,8 @@ function staleSubtrees(
     // Reached as a descendant of an earlier cascade: so is its subtree.
     if (cascaded.has(id) || !graph.getNode(id)) continue;
     if (nodeTouches && !movesDescendants(nodeTouches.get(id))) continue;
+    // Its box grew where it stands; every descendant that moved is dirty itself.
+    if (resizedInPlace?.has(id)) continue;
     if (isStaged?.(id)) continue;
     cascaded.add(id);
     if (isStaged) {
@@ -237,6 +247,7 @@ export function reconcileInsertionIndex(
   nodeTouches?: NodeTouches,
   shouldIndex: (id: string) => boolean = () => true,
   isStaged?: (id: string) => boolean,
+  resizedInPlace?: ReadonlySet<string>,
 ): void {
   reconcileSpatialIndex(
     graph,
@@ -246,6 +257,7 @@ export function reconcileInsertionIndex(
     (id) => shouldIndex(id) && canBeInsertionTarget(graph, id),
     nodeTouches,
     isStaged,
+    resizedInPlace,
   );
 }
 
@@ -672,6 +684,7 @@ export class SpatialIndexSystem implements EngineSystem {
           notStaged,
           dirty.nodeTouches,
           staged,
+          dirty.resizedInPlaceNodes,
         );
         reconcileInsertionIndex(
           settled,
@@ -680,6 +693,7 @@ export class SpatialIndexSystem implements EngineSystem {
           dirty.nodeTouches,
           notStaged,
           staged,
+          dirty.resizedInPlaceNodes,
         );
         if (resync && isComponentIndexChangeSource(components))
           this.recordFullBuild(graph, pageId, components, this.overlayIds());

@@ -21,6 +21,7 @@ import {
   isAutoFittingContainer,
   type NodeComponents,
 } from '@repo/engine/nodes';
+import { transformAffine } from '@repo/engine/geometry';
 import { constraintFrameOf, isCurrentFlexFlowChild } from '@repo/engine/layout';
 import {
   EditIntentRejectedError,
@@ -2996,6 +2997,20 @@ export class SceneGeometrySystem implements EngineSystem {
         );
       } else next.delete(id);
     }
+    // Read before the publication below moves the committed values.
+    const resizedInPlace = new Set<string>();
+    if (dirty && !dirty.nodes.has(ALL_SENTINEL))
+      for (const id of new Set([...publish.keys(), ...examined])) {
+        const node = graph.getNode(id);
+        if (
+          node &&
+          keepsDescendantsPlaced(node, previous.get(id), [
+            publish.get(id),
+            next.get(id),
+          ])
+        )
+          resizedInPlace.add(id);
+      }
     if (publish.size) {
       this.publishing = true;
       try {
@@ -3005,7 +3020,7 @@ export class SceneGeometrySystem implements EngineSystem {
       } finally {
         this.publishing = false;
       }
-      this.refeed(dirty, publish);
+      this.refeed(dirty, publish, resizedInPlace);
     }
     const changed = new Map<string, LocalSceneComponentPatch>();
     this.background ??=
@@ -3041,7 +3056,7 @@ export class SceneGeometrySystem implements EngineSystem {
       ...this.frameStats,
       patches: new Set([...publish.keys(), ...changed.keys()]).size,
     };
-    this.refeed(dirty, changed);
+    this.refeed(dirty, changed, resizedInPlace);
     outputs.settle((key) => {
       const [id, field] = key.split('\0') as [string, GeometryTransformField];
       return next.get(id)?.transform?.[field] !== undefined;
@@ -3925,6 +3940,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private refeed(
     dirty: DirtyFlags | undefined,
     patches: ReadonlyMap<string, LocalSceneComponentPatch>,
+    resizedInPlace?: ReadonlySet<string>,
   ): void {
     if (!dirty) return;
     for (const [id, patch] of patches) {
@@ -3933,6 +3949,13 @@ export class SceneGeometrySystem implements EngineSystem {
       if (dirty.nodes.has(ALL_SENTINEL)) continue;
       // A full update stays full: touches would narrow it to the patch's keys.
       const full = dirty.nodes.has(id) && !dirty.nodeTouches.has(id);
+      // An authored move or reparent in the same frame still moves the subtree.
+      const authoredMove =
+        full || dirty.nodeTouches.get(id)?.has('transform') === true;
+      if (dirty.resizedInPlaceNodes?.has(id) || !authoredMove) {
+        if (resizedInPlace?.has(id)) dirty.resizedInPlaceNodes?.add(id);
+        else dirty.resizedInPlaceNodes?.delete(id);
+      }
       dirty.nodes.add(id);
       if (!full) {
         let touched = dirty.nodeTouches.get(id);
@@ -3954,6 +3977,30 @@ export class SceneGeometrySystem implements EngineSystem {
       }
     }
   }
+}
+
+/**
+ * Whether the geometry derived this frame leaves `node`'s descendants where they
+ * are: only its size changed, and not through a basis that turns about its centre.
+ * Descendants the resize itself moves (constraints, reflow) are outputs of their own.
+ */
+function keepsDescendantsPlaced(
+  node: BaseNode,
+  previous: LocalSceneComponentPatch | undefined,
+  now: readonly (LocalSceneComponentPatch | undefined)[],
+): boolean {
+  const { transform } = node.components;
+  const before = { ...transform, ...previous?.transform };
+  const after = now.reduce(
+    (placed, patch) => ({ ...placed, ...patch?.transform }),
+    transform,
+  );
+  if (before.x !== after.x || before.y !== after.y) return false;
+  const from = transformAffine(before);
+  const to = transformAffine(after);
+  return (Object.keys(from) as (keyof typeof from)[]).every(
+    (key) => from[key] === to[key],
+  );
 }
 
 interface LayoutEditRead {

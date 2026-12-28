@@ -5,6 +5,8 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import { LocalScene } from '../../src/scene/LocalScene';
+import { NodeIndex } from '../../src/scene/NodeIndex';
+import { SceneShadow } from '../../src/scene/SceneShadow';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -24,6 +26,36 @@ function parentWithChildren(count: number) {
 }
 
 describe('sorted child entries', () => {
+  it('bounds pending changes while a cached parent goes unread', () => {
+    const doc = new Y.Doc();
+    const index = new NodeIndex(
+      doc.getMap<Y.Map<unknown>>(),
+      new SceneShadow(),
+    );
+    try {
+      index.indexAdd('kept', 'frame');
+      index.indexAdd('removed', 'frame');
+      const before = index.sortedChildEntriesOf('frame');
+      index.indexRemove('removed', 'frame');
+      index.indexAdd('new', 'frame');
+      for (let i = 0; i < 100; i++) {
+        index.indexAdd(String(i), 'frame');
+        index.indexRemove(String(i), 'frame');
+      }
+      expect(index['changedChildren'].get('frame')?.size).toBeLessThanOrEqual(
+        8,
+      );
+      const reads = vi.spyOn(Y.Map.prototype, 'get');
+      const after = index.sortedChildEntriesOf('frame');
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(after.map(({ id }) => id)).toEqual(['kept', 'new']);
+      expect(after[0]).toBe(before[0]);
+    } finally {
+      index.dispose();
+      doc.destroy();
+    }
+  });
+
   it('answers a repeated read from the sorted index without reading Y.Maps', () => {
     const { graph, parentId, childIds } = parentWithChildren(50);
     const first = graph.getChildEntries(parentId);

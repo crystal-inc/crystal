@@ -24,6 +24,17 @@ describe('LocalScene effective reads', () => {
     expect(scene.getEffectiveNode(node.id)).toBe(first);
   });
 
+  it('keeps the other merged nodes when the overlay changes one', () => {
+    const { graph, node, scene, background } = setup();
+    const other = createTestNode('rect');
+    graph.addNode(other);
+    background.replaceOverride(other.id, { transform: { width: 500 } });
+    const kept = scene.getEffectiveNode(node.id);
+    background.replaceOverride(other.id, { transform: { width: 510 } });
+    scene.forOwner('preview').setHidden(other.id, true);
+    expect(scene.getEffectiveNode(node.id)).toBe(kept);
+  });
+
   it('reads an overlay change at once, including inside an owner batch', () => {
     const { node, scene, background } = setup();
     scene.getEffectiveNode(node.id);
