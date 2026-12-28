@@ -3,11 +3,17 @@ import type { AgentArtifactResolver } from '@/features/agent/domain/agentArtifac
 import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 import type { MarkdownReveal } from '@/shared/markdown/messageReveal';
 
+// The Markdown pipeline skips raw HTML. Both inline and reference-style
+// images require a literal '!'. Keep the same image-aware Markdown pipeline
+// for restored prose. Live replies keep their reveal animation on every update.
+const noImage = () => null;
+
 /** Artifact presentation is selected here; Markdown never loads native paths or remote URLs. */
 export function AgentChatMessage({
   content,
   streaming,
   reveal,
+  restored,
   resolveArtifact,
   artifactSeq = 0,
   renderImage,
@@ -17,6 +23,7 @@ export function AgentChatMessage({
   content: string;
   streaming: boolean;
   reveal?: MarkdownReveal;
+  restored?: boolean;
   resolveArtifact: AgentArtifactResolver;
   artifactSeq?: number;
   fileDeviceId?: string;
@@ -49,7 +56,11 @@ export function AgentChatMessage({
       content={content}
       streaming={streaming}
       reveal={reveal}
-      renderArtifact={renderArtifact}
+      renderArtifact={
+        restored && !streaming && !content.includes('!')
+          ? noImage
+          : renderArtifact
+      }
     />
   );
 }

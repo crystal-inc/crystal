@@ -4,6 +4,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentArtifact } from '@repo/api-contracts';
 import { AgentChatMessage } from '@/features/editor/ui/agent-chat/AgentChatArtifacts';
 
+const parsed = vi.hoisted(() => vi.fn());
+vi.mock('@/shared/markdown/markdownSyntax', async (load) => {
+  const syntax =
+    await load<typeof import('@/shared/markdown/markdownSyntax')>();
+  return {
+    ...syntax,
+    MARKDOWN_REMARK_PLUGINS: [
+      ...syntax.MARKDOWN_REMARK_PLUGINS,
+      () => () => {
+        parsed();
+      },
+    ],
+  };
+});
+
 afterEach(cleanup);
 const artifacts: readonly Extract<AgentArtifact, { kind: 'image' }>[] =
   Array.from({ length: 20 }, (_, index) => ({
@@ -18,6 +33,49 @@ const resolveArtifact = createAgentArtifactResolver(
 );
 
 describe('agent result presentation', () => {
+  it('does not reparse restored prose for a later look and still updates inline images', () => {
+    const renderImage = (assetRef: string, alt?: string) => (
+      <img alt={alt} src={assetRef} />
+    );
+    const message = (content: string, seq: number, restored = true) => (
+      <AgentChatMessage
+        content={content}
+        restored={restored}
+        streaming={false}
+        resolveArtifact={createAgentArtifactResolver(
+          artifacts.slice(0, seq).map((artifact, i) => ({
+            artifact,
+            seq: i + 1,
+          })),
+        )}
+        artifactSeq={seq}
+        renderImage={renderImage}
+      />
+    );
+    const text = 'Finished **reply** with a [link](https://example.com).';
+    const view = render(message(text, 1));
+    expect(parsed).toHaveBeenCalled();
+    parsed.mockClear();
+    view.rerender(message(text, 2));
+    expect(parsed).not.toHaveBeenCalled();
+    expect(screen.getByRole('link').textContent).toBe('link');
+
+    view.rerender(message(text, 1, false));
+    parsed.mockClear();
+    view.rerender(message(text, 2, false));
+    expect(parsed).toHaveBeenCalled();
+
+    const image = '![Result][card]\n\n[card]: /tmp/preview-1.png';
+    view.rerender(message(image, 1));
+    expect(screen.queryByRole('img')).toBeNull();
+    view.rerender(message(image, 2));
+    expect(screen.getByRole('img').getAttribute('src')).toBe(
+      artifacts[1]!.assetRef,
+    );
+    view.rerender(message(image, 1));
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
   it('renders only selected or resolvable images out of twenty observed results', () => {
     const renderImage = vi.fn((assetRef: string, alt?: string) => (
       <img src={`data:image/png;base64,${assetRef}`} alt={alt} />

@@ -14,6 +14,7 @@ import {
 } from '@/features/agent/domain/agentArtifacts';
 import {
   createContext,
+  memo,
   use,
   useMemo,
   useRef,
@@ -195,21 +196,24 @@ function Timeline() {
   );
 }
 
-const MessageReveals = createContext<Map<string, MarkdownReveal> | null>(null);
+type MessageReveal = { reveal: MarkdownReveal; restored: boolean };
+const MessageReveals = createContext<Map<string, MessageReveal> | null>(null);
 
 function messageReveals(
   items: readonly AgentChatItemView[],
   initialSnapshot: boolean,
-  previous = new Map<string, MarkdownReveal>(),
+  previous = new Map<string, MessageReveal>(),
 ) {
-  const reveals = new Map<string, MarkdownReveal>();
+  const reveals = new Map<string, MessageReveal>();
   const collect = (items: readonly AgentChatItemView[]) => {
     for (const item of items) {
-      if (item.kind === 'text')
-        reveals.set(
-          item.key,
-          previous.get(item.key) ?? createMarkdownReveal(initialSnapshot),
-        );
+      if (item.kind === 'text') {
+        const prior = previous.get(item.key);
+        reveals.set(item.key, {
+          reveal: prior?.reveal ?? createMarkdownReveal(initialSnapshot),
+          restored: !item.streaming && (prior?.restored ?? initialSnapshot),
+        });
+      }
       if (item.kind === 'child') collect(item.items);
       if (item.kind === 'tool') collect(item.subagents);
     }
@@ -218,14 +222,23 @@ function messageReveals(
   return reveals;
 }
 
-function Turn({
-  turn,
-  initialSnapshot = true,
-}: {
+type TurnProps = {
   turn: AgentChatTurnView;
   initialSnapshot?: boolean;
-}) {
+};
+
+function Turn(props: TurnProps) {
   const { state } = useAgentChatContext();
+  return <TurnContent {...props} connectionLost={state.connectionLost} />;
+}
+
+// The timeline preserves unchanged turn views. Keep action and image consumers
+// subscribed to the live context below this boundary.
+const TurnContent = memo(function TurnContent({
+  turn,
+  initialSnapshot = true,
+  connectionLost,
+}: TurnProps & { connectionLost?: boolean }) {
   const [messages, setMessages] = useState(() => ({
     items: turn.items,
     reveals: messageReveals(turn.items, initialSnapshot),
@@ -238,7 +251,7 @@ function Turn({
   const reveals = messages.reveals;
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
-  const showRunning = running && !state.connectionLost;
+  const showRunning = running && !connectionLost;
   const blocks = useMemo(
     () => groupConsecutiveAgentTools(activity.work),
     [activity.work],
@@ -283,7 +296,7 @@ function Turn({
             phase={turn.phase}
             timing={turn.timing}
             recovering={turn.recovering}
-            connectionLost={state.connectionLost}
+            connectionLost={connectionLost}
           >
             {blocks.map((block) =>
               block.kind === 'request' ? (
@@ -361,7 +374,7 @@ function Turn({
       </article>
     </MessageReveals>
   );
-}
+});
 
 /** Messages the running turn has not taken in yet; Send now asks it to take them at once. */
 function QueuedMessages({ items }: { items: readonly AgentChatItemView[] }) {
@@ -686,13 +699,14 @@ function Item({
         />
       );
     case 'text': {
-      const reveal = reveals?.get(item.key);
+      const message = reveals?.get(item.key);
       return (
         <div className='agent-chat-message min-w-0'>
           <AgentChatMessage
             content={item.text}
             streaming={item.streaming}
-            reveal={reveal}
+            reveal={message?.reveal}
+            restored={message?.restored}
             artifactSeq={item.artifactSeq}
             fileDeviceId={item.fileDeviceId}
             resolveArtifact={resolveArtifact}

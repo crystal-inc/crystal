@@ -689,6 +689,73 @@ describe('AgentChat compounds', () => {
     expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
   });
 
+  it('leaves settled turn content alone as a later turn streams and keeps its actions live', () => {
+    const base = value();
+    const read = vi.fn(() => 'Earlier question');
+    const earlier = {
+      turnId: 'earlier',
+      get userText() {
+        return read();
+      },
+      attachmentCount: 0,
+      pending: false,
+      phase: 'completed' as const,
+      timing: null,
+      outcome: null,
+      changedIds: ['rect'],
+      items: [
+        {
+          kind: 'text' as const,
+          key: 'reply',
+          text: 'Previous reply',
+          streaming: false,
+        },
+      ],
+    };
+    const latest = vi.fn();
+    const content = (text: string, lost = false) => (
+      <AgentChat.Provider
+        value={{
+          ...base,
+          actions: {
+            ...base.actions,
+            selectLayers: text ? latest : actions.selectLayers,
+          },
+          state: {
+            ...base.state,
+            connectionLost: lost,
+            turns: [
+              earlier,
+              {
+                attachmentCount: 0,
+                pending: false,
+                timing: null,
+                outcome: null,
+                turnId: 'live',
+                userText: 'Current question',
+                phase: 'running',
+                changedIds: [],
+                items: [{ kind: 'text', key: 'tail', text, streaming: true }],
+              },
+            ],
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>
+    );
+    const view = render(content(''));
+    expect(screen.getByText('Earlier question')).toBeTruthy();
+    read.mockClear();
+    view.rerender(content('Answer'));
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(latest).toHaveBeenCalledWith(['rect']);
+    view.rerender(content('Answer', true));
+    expect(screen.getByText('Connection lost')).toBeTruthy();
+    expect(screen.getByText('Previous reply')).toBeTruthy();
+  });
+
   it('keeps restored active text quiet and reveals subsequent live additions', () => {
     const base = value();
     const turn = {
