@@ -2,8 +2,8 @@ import { createSameOriginModuleWorker } from '@/platform/createSameOriginModuleW
 // The background task worker in the app. It must never cross origins (in
 // `native:dev` the document is `tauri://localhost` while modules come from
 // Vite over `http://localhost`, and WebKit refuses a module worker script from
-// another origin), so it is a Blob, as the page preview worker is: a build
-// inlines the worker bundle, the dev server's Blob imports the served module.
+// another origin), so it uses a Blob. A build inlines the worker bundle.
+// In development the Blob imports the served module.
 import InlineBackgroundWorker from './backgroundTask.worker.ts?worker&inline';
 import type { BackgroundWorkerLike } from './backgroundProtocol';
 

@@ -94,15 +94,11 @@ export interface PreviewFontResource {
 
 export interface PreviewResources {
   images: readonly PreviewImageResource[];
-  /** Images the page draws that could not be read (only when reporting them). */
-  missingImages?: readonly string[];
   fonts: readonly PreviewFontResource[];
 }
 
-/** A rendered preview, and (when its images were reported) whether one was missing. */
 export interface PreviewRenderResult<
   MimeType extends 'image/jpeg' | 'image/png' = 'image/jpeg',
 > extends Omit<WorkspacePreviewAsset, 'mimeType'> {
   readonly mimeType: MimeType;
-  readonly incomplete?: boolean;
 }

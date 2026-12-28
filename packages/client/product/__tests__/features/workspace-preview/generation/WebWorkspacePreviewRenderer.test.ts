@@ -302,9 +302,9 @@ describe('WebWorkspacePreviewRenderer', () => {
     }
   });
 
-  it('uses registered host fonts to prepare each bake without changing the worker replica', async () => {
+  it('uses registered host fonts to prepare each bake without changing the document', async () => {
     const document = await WorkspaceDoc.createEphemeral({
-      workspaceId: 'preview-replica',
+      workspaceId: 'preview-fonts',
     });
     const page = document.getPages()[0]!;
     const graph = page.sceneGraph;

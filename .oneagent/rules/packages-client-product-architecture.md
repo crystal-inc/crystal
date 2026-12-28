@@ -746,6 +746,10 @@ read through `compatibility/editor-tabs` and `compatibility/editor-space`: their
 pages and Main's views are kept, the rest is dropped, and what this client writes
 stays readable by 1.0.0.
 
+Page pictures an earlier release stored for a local file are removed when the
+file opens (`workspace-catalog/compatibility/page-previews`), so none outlives
+its page.
+
 **The titlebar** stands on the shell, above the container. The chats the reader
 has opened are tabs over the chat (`TopBarChats`), the pages tabs over the canvas
 (`TopBarPages`), each strip starting where its column does; **Components** and
@@ -823,51 +827,6 @@ A dialog that asks for something and does it (a name, a place, an address) is a
 `DashboardFormDialog` (`shared/app-shell/dashboard-dialog`), in the same shape: what is asked on
 the white card, Cancel and the confirming action on the tray. One that only shows something is a
 `DashboardDialog`, closed by its cross. Their titles read as the sidebar's rows do.
-
-### Page previews of a local file
-
-A local file's page previews are rendered on this device
-(`core/page-previews`, mounted for an open document whose `WorkspaceRef` is
-`local`); a hosted file's come from the server. The editor's thread does no
-rendering: once it is idle (`requestIdleCallback`, 2 s at most) it hands one
-snapshot of the document to a module worker, then forwards its Yjs updates,
-coalesced per frame. The worker holds a replica of the document, fingerprints
-the pages it is asked about (`workspacePageFingerprints`) and renders those
-whose stored fingerprint differs on an `OffscreenCanvas` through render-core's
-wasm: 720 × 450, framed on the page's primary content (`fillRatio` 0.92, at
-most 2×), on the page's own background. Every page is asked about on start
-and again once the document has been quiet for 2.5 s after an edit: every
-page, since a page that instances a component set on another page changes with
-it, and the fingerprints say which pages did. Pictures are committed one at a
-time in arrival order against the fingerprint the store held, so a late one
-never replaces a newer one (a commit another writer beat is written once more
-over it), and a deleted page loses its record. An empty page is never
-rendered: the worker answers it as empty and its stored picture, if any, is
-removed, so the picker shows "Empty page". A picture with something missing
-is rendered again at most 8 times per fingerprint in a session. The worker
-asks the editor for what only it has: the wasm bytes, the bundled faces, the
-faces a page's text needs (the editor's own font residency) and the document's
-images; an image it cannot read is left out and the picture marked
-`incomplete`, which is rendered again on the next start. The worker's imports
-are held to the engine, workspace, format and renderer packages
-(`localPagePreviewBaker.test.ts`).
-
-In the app the worker is a Blob (inlined in a build, a Blob importing the
-served module in dev; `startPagePreviewWorker.tauri.ts`), and WebKit drops what
-is posted to a module worker before its module has run, so the editor waits for
-its `started` before sending anything. A host whose workers cannot render (no
-WebGL2 `OffscreenCanvas`) stops forwarding updates and bakes the same pages
-on the editor's thread instead, only while the editor is hidden (the rule the
-file card follows): rebuilding one copy of a 12k-node document blocks the thread
-for about a second, which no idle slice bounds. A pass renders every queued
-page from one copy and ends when the editor is shown again or the document
-moves; pages queued while it is on screen wait. A compact-backed document bakes
-that way from the start: its changes are batches a worker replica of Yjs
-updates could not follow. In the browser the worker is the module
-the build emits beside the app. `apps/native/__tests__/host/pagePreviewWorker.webkit.test.ts`
-runs the app's worker in WebKit, built and served, from a page on another
-origin, and `apps/web/__tests__/host/pagePreviewWorker.chromium.test.ts` the
-web build's in Chromium.
 
 ## File exchange
 
@@ -967,9 +926,9 @@ emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
   at once when its last pending run is cancelled, or when it crashes (every
   pending run then rejects with `BackgroundWorkerCrashed`). Without `Worker`
   (tests), or when the caller is itself on a worker (the macOS detached render
-  worker), the task runs on the calling thread. The worker starts like the page
-  preview worker: a module URL on web, a Blob in the app. It sets its own id
-  generator, so ids it mints never repeat the editor's.
+  worker), the task runs on the calling thread. The worker loads from a module URL
+  on web and a Blob in the app. It sets its own id generator, so ids it mints
+  never repeat the editor's.
 - An RPC call can take its answer undecoded (`callForRawResponseBody`, wired
   into every RPC link): auth, headers and typed errors are unchanged, and the
   bytes are decoded in the background (`decodeRpcResponseBody`).

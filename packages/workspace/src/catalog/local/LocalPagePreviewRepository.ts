@@ -32,11 +32,7 @@ export interface LocalPagePreviewRepositoryOptions {
   assertActive: () => void;
 }
 
-/**
- * Page previews of a local library, stored beside its file previews. The
- * catalog is the sole construction boundary; the Free worker writes through
- * `commit` / `retain` and the page picker reads through `list` / `readAsset`.
- */
+/** Stores page previews beside the local library's file previews. */
 export class LocalPagePreviewRepository
   implements PagePreviewReader, PagePreviewWriter
 {

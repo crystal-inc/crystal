@@ -143,8 +143,8 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
-  // Module workers. The capture font and page preview workers are inlined as single Blob
-  // bundles, which cannot load a chunk relative to a `blob:` URL, so worker bundles do not split:
+  // Module workers. The capture font worker is inlined as a single Blob. It cannot
+  // load a chunk relative to a `blob:` URL, so worker bundles do not split:
   // a dependency's dynamic import (a Node-only branch, an on-demand module) is inlined. The
   // spreadsheet worker starts from a file URL and splits (`documentPreviewSplitWorkers`).
   worker: {

@@ -26,11 +26,11 @@ import type {
 } from './types';
 import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
-export type PreviewClone = Pick<
+type PreviewClone = Pick<
   WorkspaceDoc,
   'getPages' | 'getUserPages' | 'destroy' | 'componentIndex'
 >;
-export type PreviewSerializer = Pick<
+type PreviewSerializer = Pick<
   DeltaSerializerV2,
   | 'dispose'
   | 'resolveAssetId'
@@ -146,21 +146,13 @@ export async function renderWorkspacePreviewJob({
   }
 }
 
-export interface RenderPreviewPageOptions {
-  /** The open document the page belongs to: a clone, or a worker's replica. */
+interface RenderPreviewPageOptions {
   document: WorkspaceDoc;
   page: WorkspacePage;
   framing: WorkspacePreviewFraming;
   background: string;
   format?: PreviewRenderInput['format'];
-  dependencies: Pick<
-    RenderWorkspacePreviewJobDependencies,
-    | 'createLocalScene'
-    | 'createSerializer'
-    | 'prepareGeometry'
-    | 'collectResources'
-    | 'resolveViewport'
-  >;
+  dependencies: RenderWorkspacePreviewJobDependencies;
   hostLease: PreviewHostLease;
   signal: AbortSignal;
 }
@@ -170,12 +162,6 @@ export interface RenderPreviewPageOptions {
  * push its resources, frame it and export the region. The document
  * is the caller's and outlives the call.
  */
-export function renderPreviewPage(
-  options: RenderPreviewPageOptions & { format?: 'jpg' },
-): Promise<PreviewRenderResult>;
-export function renderPreviewPage(
-  options: RenderPreviewPageOptions,
-): Promise<PreviewRenderResult<'image/jpeg' | 'image/png'>>;
 export async function renderPreviewPage({
   document,
   page,
@@ -262,19 +248,7 @@ export async function renderPreviewPage({
       },
       signal,
     });
-    // An image the renderer could not prepare within its budget is drawn as a
-    // placeholder and reported, exactly as an unreadable one is.
-    const drawnShort = result.diagnostics.length > 0;
-    return {
-      bytes: result.bytes,
-      mimeType: result.mimeType,
-      ...(resources.missingImages || drawnShort
-        ? {
-            incomplete:
-              (resources.missingImages?.length ?? 0) > 0 || drawnShort,
-          }
-        : {}),
-    };
+    return { bytes: result.bytes, mimeType: result.mimeType };
   } catch (error) {
     hasPrimaryError = true;
     throw error;

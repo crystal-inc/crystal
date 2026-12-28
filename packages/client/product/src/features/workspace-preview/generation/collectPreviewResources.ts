@@ -34,43 +34,26 @@ interface PreviewResourcePage {
   readonly sceneGraph: Pick<SceneGraphLike, 'getAllNodes'>;
 }
 
-export interface CollectPreviewResourcesOptions {
-  /**
-   * What a missing image does. A file card refuses to render (`'throw'`); a
-   * page preview renders without it and names it in `missingImages`
-   * (`'report'`), so the picture is kept and marked incomplete.
-   */
-  readonly missingImages?: 'throw' | 'report';
-}
-
 /**
  * Read one page's resources from a document.
  *
- * Images are REQUIRED by default: a file card that silently substitutes a
+ * Images are required: a file card that silently substitutes a
  * missing bitmap misrepresents the document. Fonts are optional: render-core
  * falls back to a bundled face, which is a degraded but honest rendering.
  *
  * The document's own fonts win over anything resident: a document carries the
  * exact bytes its text was laid out with, and a same-tuple face registered by
  * the open editor is not guaranteed to be the same binary. The other faces come
- * from `fonts`: the editor's registry on the main thread, the faces the
- * editor answered with in a worker.
+ * from the supplied font source.
  */
 export async function collectPreviewResources(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'> & Partial<Pick<WorkspacePage, 'id'>>,
   fonts: PreviewFontSource,
-  options: CollectPreviewResourcesOptions = {},
 ): Promise<PreviewResources> {
   const resourcePage = occurrenceResourcePage(document, page);
-  const { images, missingImages } = await collectImages(
-    document,
-    resourcePage,
-    options.missingImages ?? 'throw',
-  );
   return {
-    images,
-    ...(options.missingImages === 'report' ? { missingImages } : {}),
+    images: await collectImages(document, resourcePage),
     fonts: await collectFonts(document, resourcePage, fonts),
   };
 }
@@ -120,11 +103,7 @@ function occurrenceResourcePage(
 async function collectImages(
   document: PreviewResourceDocument,
   page: PreviewResourcePage,
-  missing: 'throw' | 'report',
-): Promise<{
-  images: readonly PreviewImageResource[];
-  missingImages: readonly string[];
-}> {
+): Promise<readonly PreviewImageResource[]> {
   const sources = new Set<string>();
   for (const node of page.sceneGraph.getAllNodes().values()) {
     for (const src of nodeImageSources(node, { overrides: false }))
@@ -132,36 +111,13 @@ async function collectImages(
   }
 
   // An image may live outside the document and have to be fetched.
-  const read = await Promise.all(
+  return Promise.all(
     [...sources].map(async (src) => {
-      const bytes = await readImage(document, src, missing);
-      if (!bytes && missing === 'throw')
-        throw new Error(`Workspace preview missing image "${src}".`);
+      const bytes = inlineImageBytes(src) ?? (await document.loadImage(src));
+      if (!bytes) throw new Error(`Workspace preview missing image "${src}".`);
       return { src, bytes };
     }),
   );
-  const images: PreviewImageResource[] = [];
-  const missingImages: string[] = [];
-  for (const { src, bytes } of read) {
-    if (bytes) images.push({ src, bytes });
-    else missingImages.push(src);
-  }
-  return { images, missingImages };
-}
-
-async function readImage(
-  document: PreviewResourceDocument,
-  src: string,
-  missing: 'throw' | 'report',
-): Promise<Uint8Array | null> {
-  if (missing === 'throw')
-    return inlineImageBytes(src) ?? (await document.loadImage(src));
-  try {
-    return inlineImageBytes(src) ?? (await document.loadImage(src));
-  } catch {
-    // A page preview renders without an image it cannot read.
-    return null;
-  }
 }
 
 /**

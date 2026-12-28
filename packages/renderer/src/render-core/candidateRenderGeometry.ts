@@ -93,7 +93,7 @@ export type PreparedCandidateRenderReadResultV1 =
   | { readonly ok: true; readonly graph: SceneGraphLike }
   | Extract<CandidateRenderGeometryResultV1, { readonly ok: false }>;
 
-/** Settle one call-owned projection without changing the document or worker replica. */
+/** Settle one call-owned projection without changing the source graph. */
 export function prepareCandidateRenderGeometryReadWithMetrics(
   graph: SceneGraph,
   localScene: LocalScene,

@@ -25,7 +25,7 @@ import type { PagePreviewRepository } from '../preview/pagePreviewTypes';
  */
 export interface WorkspaceCatalog {
   readonly previews: WorkspacePreviewRepository;
-  /** Per-page pictures for the page picker; a catalog that renders its pages also writes them. */
+  /** Per-page pictures. The local catalog also supports writes. */
   readonly pagePreviews: PagePreviewRepository;
   getLocalIdentity(): Promise<LocalIdentity>;
   listTeams(): Promise<readonly TeamSummary[]>;

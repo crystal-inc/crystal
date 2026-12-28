@@ -160,9 +160,9 @@ intents) instead of deciding.
 
 `WorkspaceCatalog.pagePreviews` holds one picture per page of a file (preset
 `page-card-v1`, 720 × 450 JPEG, at most 1 MiB), next to the file's own preview.
-Every catalog reads them (`PagePreviewReader`: `list(workspaceId)`, `readAsset`,
-`subscribe` reporting the file whose records changed); a catalog that renders
-its own pages also writes them (`PagePreviewWriter`). A record carries the
+Every catalog supports `PagePreviewReader` with `list(workspaceId)`, `readAsset`
+and `subscribe` reporting the file whose records changed. The local adapter
+also implements `PagePreviewWriter`. A record carries the
 fingerprint it was rendered from and whether something was missing
 (`incomplete`). `commit` replaces a page's record only while its stored
 fingerprint still equals `expected` (`null` = none), so a late render never
@@ -172,16 +172,16 @@ pictures of every other page, and `remove(workspaceId, pageId)` those of one.
 The local adapter keeps a file's records under one key,
 `page-preview-index:<workspaceId>`, so listing is one read and a commit one
 compare-and-swap, and each picture under
-`page-preview-asset:<workspaceId>:<pageId>:<fingerprint>`; a replaced or
-retained-away picture is deleted. It invalidates through the catalog's
+`page-preview-asset:<workspaceId>:<pageId>:<fingerprint>:<token>`. Each commit
+uses a fresh token and deletes any replaced picture. `retain` deletes pictures
+for pages outside its set. It invalidates through the catalog's
 `previews` map under `page:<workspaceId>`, which catalog and file-preview
 listeners ignore, since no listing changes with a page picture. The hosted
 catalog only reads them, through `HostedPagePreviewRepository` over
 `catalog.pagePreviews`: a response that is not a valid record list for the
-requested file reads as none and an invalid asset as absent, so the picker
-shows placeholders rather than failing. The server renders and commits them;
-its commit reaches clients as the workspace's catalog `changed` event, which
-the host routes to `notify(workspaceId)`.
+requested file reads as none and an invalid asset as absent. The server
+renders and commits the pictures. Its commit reaches clients as the workspace's
+catalog `changed` event, which the host routes to `notify(workspaceId)`.
 
 ## Testing subpath
 

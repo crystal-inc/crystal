@@ -39,13 +39,13 @@ import {
 import { useCatalogNavigation } from '@/features/workspace-catalog';
 import {
   RequireWorkspaceCatalog,
+  StoredPagePreviewRemoval,
   WorkspaceVisitRecorder,
 } from '@/features/workspace-catalog';
 import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
-import { LocalPagePreviewBaking } from '@/features/editor/core/page-previews/LocalPagePreviewBaking';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { PendingPromptBridge } from './PendingPromptBridge';
@@ -153,7 +153,7 @@ export function PrimaryLayout({
       */}
       <RequireWorkspaceCatalog>
         <WorkspaceVisitRecorder workspaceId={workspaceId} />
-        <LocalPagePreviewBaking doc={boot.doc} />
+        <StoredPagePreviewRemoval doc={boot.doc} />
       </RequireWorkspaceCatalog>
       <RequireWorkspacePreviewRuntime>
         <WorkspacePreviewLifecycle workspace={boot.doc} />

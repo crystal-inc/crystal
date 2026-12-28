@@ -144,7 +144,7 @@ export const catalogPreviewsContract = {
     .output(workspacePreviewManifestSchema.nullable()),
 };
 
-/** The per-page picture a file's page picker shows; rendered by the server, never written by a client. */
+/** The server renders each page picture. Clients only read it. */
 export const pagePreviewPresetSchema = z.literal('page-card-v1');
 export const PAGE_PREVIEW_RECORDS_MAX = 500;
 const pagePreviewPageIdSchema = z.string().min(1).max(256);

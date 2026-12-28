@@ -1,5 +1,3 @@
-// The channel's own module, not the renderer's barrel: the page preview worker
-// imports this lease and must not pull the editor's renderer in with it.
 import {
   createRenderCoreExportChannel,
   type ExportChannel,
@@ -9,7 +7,6 @@ import {
   WORKSPACE_PREVIEW_HOST_IDLE_MS,
   WORKSPACE_PREVIEW_WIDTH,
 } from '../config';
-import type { PreviewCanvas } from '@/features/editor/core/render-core/previewRenderCoreHost';
 import type { PreviewHost } from './renderWorkspacePreviewJob';
 
 export interface PreviewHostLease {
@@ -18,11 +15,9 @@ export interface PreviewHostLease {
   destroy(): void;
 }
 
-export interface PreviewHostLeaseDependencies<
-  Canvas extends PreviewCanvas = HTMLCanvasElement,
-> {
-  createCanvas(): Canvas;
-  loadRenderCore(canvas: Canvas): Promise<PreviewHost>;
+export interface PreviewHostLeaseDependencies {
+  createCanvas(): HTMLCanvasElement;
+  loadRenderCore(canvas: HTMLCanvasElement): Promise<PreviewHost>;
 }
 
 /** The size of the canvas a lease renders on; a file card's by default. */
@@ -31,14 +26,14 @@ export interface PreviewHostLeaseSize {
   readonly height: number;
 }
 
-export function createPreviewHostLease<Canvas extends PreviewCanvas>(
-  dependencies: PreviewHostLeaseDependencies<Canvas>,
+export function createPreviewHostLease(
+  dependencies: PreviewHostLeaseDependencies,
   size: PreviewHostLeaseSize = {
     width: WORKSPACE_PREVIEW_WIDTH,
     height: WORKSPACE_PREVIEW_HEIGHT,
   },
 ): PreviewHostLease {
-  let canvas: Canvas | null = null;
+  let canvas: HTMLCanvasElement | null = null;
   let host: PreviewHost | null = null;
   let channel: ExportChannel | null = null;
   let loading: Promise<{ host: PreviewHost; channel: ExportChannel }> | null =

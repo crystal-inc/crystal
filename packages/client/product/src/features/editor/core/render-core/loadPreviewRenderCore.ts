@@ -1,8 +1,5 @@
 import type { PreviewHost } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
-import {
-  createPreviewRenderCoreHost,
-  type PreviewCanvas,
-} from './previewRenderCoreHost';
+import { createPreviewRenderCoreHost } from './previewRenderCoreHost';
 
 /** render-core's generated module, loaded on demand (the module cache keeps one copy). */
 function importRenderCoreModule() {
@@ -17,7 +14,7 @@ function importRenderCoreModule() {
  * for a WASM implementation. render-core's module is loaded on demand.
  */
 export async function loadPreviewRenderCore(
-  canvas: PreviewCanvas,
+  canvas: HTMLCanvasElement,
 ): Promise<PreviewHost> {
   const createModule = (await importRenderCoreModule()).default;
   return createPreviewRenderCoreHost(canvas, createModule);

@@ -11,6 +11,7 @@ export {
 } from './context/WorkspaceCatalogContext';
 export { WorkspaceCatalogProvider } from './context/WorkspaceCatalogProvider';
 export { WorkspaceVisitRecorder } from './lifecycle/WorkspaceVisitRecorder';
+export { StoredPagePreviewRemoval } from './lifecycle/StoredPagePreviewRemoval';
 export { createHostedCatalogTransport } from './hostedCatalogTransport';
 export { useCurrentTeam } from './queries/useCurrentTeam';
 export { useProjects } from './queries/useProjects';

@@ -1,11 +1,7 @@
 import type { ThumbnailReference, WorkspaceId } from '../catalog/types';
 import type { WorkspacePreviewAsset } from './types';
 
-/**
- * Page previews are the per-page pictures a file's page picker shows. They are
- * stored beside the file's own preview but are a separate record per page: one
- * page's edit replaces one picture, never the whole file's.
- */
+/** Each page has a separate record stored beside the file's own preview. */
 export type PagePreviewPreset = 'page-card-v1';
 
 export const PAGE_PREVIEW_PRESET: PagePreviewPreset = 'page-card-v1';

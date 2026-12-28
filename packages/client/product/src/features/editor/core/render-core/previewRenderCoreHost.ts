@@ -37,51 +37,14 @@ export const WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES: WebGLContextAttributes = {
   preserveDrawingBuffer: false,
 };
 
-/** A preview bakes on a canvas of its own: a DOM one, or one a worker holds. */
-export type PreviewCanvas = HTMLCanvasElement | OffscreenCanvas;
-
-export interface PreviewRenderCoreOptions {
-  /**
-   * render-core's wasm, already fetched. A worker started from a Blob cannot
-   * resolve the module's own URL against its location, so it is handed the
-   * bytes instead of fetching them.
-   */
-  readonly wasmBinary?: ArrayBuffer;
-}
-
-/** `render_core.js`'s default export: instantiates one render-core module. */
-export type PreviewRenderCoreFactory = (
-  moduleArg?: Record<string, unknown>,
-) => Promise<unknown>;
-
-/**
- * Create the isolated WebGL/WASM host used only to bake previews, from
- * render-core's module factory. `loadPreviewRenderCore` loads that factory on
- * demand for the editor; a worker inlined as one Blob cannot load a split
- * chunk, so it imports the factory with itself and calls this directly.
- */
+/** Create the isolated WebGL/WASM host for workspace previews. */
 export async function createPreviewRenderCoreHost(
-  canvas: PreviewCanvas,
-  factory: PreviewRenderCoreFactory,
-  options: PreviewRenderCoreOptions = {},
+  canvas: HTMLCanvasElement,
+  factory: () => Promise<unknown>,
 ): Promise<PreviewHost> {
-  const createModule = factory as unknown as (
-    moduleArg?: Record<string, unknown>,
-  ) => Promise<PreviewRenderCoreModule>;
-  const module = await createModule(
-    options.wasmBinary
-      ? {
-          wasmBinary: options.wasmBinary,
-          // Never resolve the wasm's URL: the bytes are already here.
-          locateFile: (path: string) => path,
-        }
-      : undefined,
-  );
-  const getContext = (): WebGL2RenderingContext | null =>
-    canvas.getContext(
-      'webgl2',
-      WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES,
-    ) as WebGL2RenderingContext | null;
+  const module = (await factory()) as PreviewRenderCoreModule;
+  const getContext = () =>
+    canvas.getContext('webgl2', WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES);
   const initialContext = getContext();
   if (!initialContext) {
     throw new Error(

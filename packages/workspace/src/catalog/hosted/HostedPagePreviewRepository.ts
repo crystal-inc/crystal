@@ -21,8 +21,7 @@ export interface HostedPagePreviewClient {
 /**
  * Reads the page previews the server renders. A hosted client never writes
  * them. A response that is not a valid record list for the requested file
- * reads as no previews, so the page picker falls back to its placeholders
- * rather than failing; an asset that is not valid JPEG bytes reads as absent.
+ * reads as no previews. An asset without valid JPEG bytes reads as absent.
  */
 export class HostedPagePreviewRepository implements PagePreviewReader {
   private readonly listeners = new Set<(workspaceId: WorkspaceId) => void>();
