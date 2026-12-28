@@ -26,9 +26,9 @@ type StableRelease = {
 
 // Pin both chips to one published release so API failures still allow installs.
 export const FALLBACK_RELEASE: StableRelease = {
-  version: '1.0.8',
-  appleSilicon: `https://github.com/${REPOSITORY}/releases/download/stable-50522932068/Crystal_1.0.8_darwin-aarch64.dmg`,
-  intel: `https://github.com/${REPOSITORY}/releases/download/stable-50522932068/Crystal_1.0.8_darwin-x86_64.dmg`,
+  version: '1.0.13',
+  appleSilicon: `https://github.com/${REPOSITORY}/releases/download/stable-52083696265/Crystal_1.0.13_darwin-aarch64.dmg`,
+  intel: `https://github.com/${REPOSITORY}/releases/download/stable-52083696265/Crystal_1.0.13_darwin-x86_64.dmg`,
 };
 
 function getInstallers(value: unknown): StableRelease | null {
