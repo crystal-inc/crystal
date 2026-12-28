@@ -1,17 +1,21 @@
 import { useRef } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { cn } from '@repo/ui-kit/utils/cn';
 
-/** The file's name as a draft, focused with the whole name selected: the rename itself. */
-export function WorkspaceNameField({
+/** A row's name as a draft where the name stands, focused with all of it selected: the rename itself. */
+export function SidebarNameField({
+  label,
   name,
   onRename,
   onEditingComplete,
   className,
 }: {
+  label: string;
   name: string;
   onRename: (next: string) => void;
   onEditingComplete: () => void;
-  className?: string;
+  /** Where the row's own text starts, and its weight. */
+  className: string;
 }) {
   const selected = useRef(false);
   const { bindings } = useDraftEditor<string>({
@@ -36,13 +40,16 @@ export function WorkspaceNameField({
         });
       }}
       type='text'
-      aria-label='File name'
+      aria-label={label}
       {...bindings}
       onBlur={() => {
         bindings.onBlur();
         onEditingComplete();
       }}
-      className={className}
+      className={cn(
+        'block h-[30px] w-full min-w-0 rounded-[10px] bg-[var(--app-field-bg)] pr-2 text-[13px] leading-5 text-foreground [box-shadow:var(--app-control-shadow)] focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
+        className,
+      )}
     />
   );
 }

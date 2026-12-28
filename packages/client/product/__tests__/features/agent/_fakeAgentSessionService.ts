@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
+import { createAgentChatNames } from '@/features/agent/application/agentChatNames';
 import { createAgentComposerDrafts } from '@/features/agent/application/agentComposerDrafts';
 import type {
   AgentSessionEvent,
@@ -81,6 +82,7 @@ export function createFakeAgentSessionService(
   const service: AgentSessionService = {
     queries,
     drafts,
+    chatNames: createAgentChatNames(),
     captureLaunch: () => ({
       createSession: (input) => service.createSession(input),
       sendMessage: (input) => service.sendMessage(input),

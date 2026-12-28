@@ -98,6 +98,8 @@ export interface WorkSpaceValue {
   toggleChat(): void;
   newChat(modelId?: string | null): void;
   selectSession(sessionId: string | null): void;
+  /** Name a chat; until then it is called by its first message. */
+  renameSession(sessionId: string, name: string): void;
   /** Close a chat's tab, keeping the chat; the one beside it takes its place on screen. */
   closeChat(id: string | null): void;
   linkDraftSession(sessionId: string): void;
@@ -149,6 +151,10 @@ export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 const DRAFT_TITLE = 'New chat';
 /** Until the session list names it. */
 const SHOWN_CHAT_TITLE = 'Chat';
+
+const NO_CHAT_NAMES: Readonly<Record<string, string>> = {};
+const noChatNames = () => NO_CHAT_NAMES;
+const subscribeToNothing = () => () => {};
 
 const NEW_CHAT: WorkSpaceView = { kind: 'new-chat', modelId: null };
 
@@ -206,6 +212,10 @@ export function useWorkSpaceValue({
     presentationOwner.subscribe,
     presentationOwner.getOpenChats,
   );
+  const chatNames = useSyncExternalStore(
+    service?.chatNames.subscribe ?? subscribeToNothing,
+    service?.chatNames.getSnapshot ?? noChatNames,
+  );
   const setPresentation = presentationOwner.set;
   const updateOpenChats = presentationOwner.updateOpenChats;
   const view = presentation.view;
@@ -257,9 +267,10 @@ export function useWorkSpaceValue({
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       createdAt: session.createdAt,
-      title: session.title
-        ? agentSessionDisplayTitle(session.title) || AGENT_SESSION_UNTITLED
-        : AGENT_SESSION_UNTITLED,
+      title:
+        chatNames[session.sessionId] ||
+        agentSessionDisplayTitle(session.title ?? '') ||
+        AGENT_SESSION_UNTITLED,
       running:
         session.lastTurn !== null &&
         ACTIVE_STATUSES.has(session.lastTurn.status),
@@ -318,6 +329,9 @@ export function useWorkSpaceValue({
         }
         if (!sessions.some((session) => session.id === sessionId)) return;
         setView({ kind: 'chat', sessionId });
+      },
+      renameSession(sessionId, name) {
+        service?.chatNames.rename(sessionId, name);
       },
       closeChat(id) {
         const index = openChats.findIndex((chat) => chat.id === id);
@@ -461,6 +475,7 @@ export function useWorkSpaceValue({
       },
     };
   }, [
+    chatNames,
     documentKey,
     open,
     toggle,

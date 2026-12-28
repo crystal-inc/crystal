@@ -777,8 +777,10 @@ over files and chats, then the open file with its chats (or the agent at work in
 one), the other files opened lately, and the account at its foot with the button
 that folds the sidebar to a column of icons. Its parts are the dashboard's too
 (`shared/app-shell/sidebar`). **File options** at the end of the open file's row
-hold its pages, its name and its export. A double-click on that file's name edits
-it in its row. A file that is still opening shows the
+hold its pages, its name and its export. A double-click on a file's or a chat's
+name edits it in its row, and on a chat's tab in the tab. A chat is called by its
+first message until it is given a name, which is kept on the device
+(`features/agent/application/agentChatNames.ts`). A file that is still opening shows the
 same sidebar without the open file's contents. Rows under "Projects" are files:
 a chat belongs to a file, not to a catalog project.
 

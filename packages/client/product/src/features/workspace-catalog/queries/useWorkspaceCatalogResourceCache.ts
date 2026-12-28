@@ -1,7 +1,7 @@
 import { useOptionalWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { type UserId } from '@repo/workspace';
+import type { UserId, WorkspaceId, WorkspaceSummary } from '@repo/workspace';
 import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 import { workspaceCatalogQueryKeys } from './queryKeys';
 
@@ -37,6 +37,27 @@ export function useWorkspaceCatalogResourceCache() {
             workspaceCatalogQueryKeys.isRecentCollection(queryKey),
           type: 'all',
         }),
+      /** Show a file under `name` wherever it is listed, until the catalog is read again. */
+      showName: (id: WorkspaceId, name: string) => {
+        const named = (workspace: WorkspaceSummary) =>
+          workspace.id === id ? { ...workspace, name } : workspace;
+        const summaries = workspaceCatalogQueryKeys.workspaceSummaries();
+        const collections = workspaceCatalogQueryKeys.collections();
+        // A read under way would answer with the old name. A first read is left to finish.
+        for (const queryKey of [summaries, collections])
+          void client.cancelQueries({
+            queryKey,
+            predicate: ({ state }) => state.data !== undefined,
+          });
+        client.setQueriesData<WorkspaceSummary | null>(
+          { queryKey: summaries },
+          (workspace) => workspace && named(workspace),
+        );
+        client.setQueriesData<readonly WorkspaceSummary[]>(
+          { queryKey: collections },
+          (workspaces) => workspaces?.map(named),
+        );
+      },
       invalidateCurrentTeam: (userId: UserId, scope?: string) =>
         invalidateQueriesIncludingInFlight(
           client,

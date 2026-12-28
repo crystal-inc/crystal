@@ -155,3 +155,18 @@ it('goes back to the empty chat the column opened on', async () => {
     ['First', 'false'],
   ]);
 });
+
+it('renames a chat from a double-click on its tab, but not an unsent one', async () => {
+  const { user } = await renderStrip();
+  await user.click(await screen.findByRole('button', { name: 'Open s2' }));
+  await user.dblClick(screen.getByRole('tab', { name: 'Second' }));
+  const field = screen.getByRole('textbox', { name: 'Chat name' });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  await user.clear(field);
+  await user.type(field, 'Pricing page{Enter}');
+  expect(tabs()).toEqual([['Pricing page', 'true']]);
+
+  await user.click(within(strip()!).getByRole('button', { name: 'New chat' }));
+  await user.dblClick(screen.getByRole('tab', { name: 'New chat' }));
+  expect(screen.queryByRole('textbox', { name: 'Chat name' })).toBeNull();
+});

@@ -30,6 +30,7 @@ const catalog = vi.hoisted(() => ({
   availability: 'ready' as 'ready' | 'unavailable',
   navigate: vi.fn(),
   rename: vi.fn(),
+  renameOther: vi.fn(),
 }));
 
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
@@ -46,6 +47,7 @@ vi.mock('@/features/editor/core/hooks/useWorkspace', () => ({
 vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/workspace-catalog')>()),
   useCatalogNavigation: () => ({ navigate: catalog.navigate }),
+  useRenameWorkspaceInPlace: () => catalog.renameOther,
 }));
 vi.mock('@/features/workspace-dashboard/shared/useAllRecentWorkspaces', () => ({
   useAllRecentWorkspaces: () => ({
@@ -107,6 +109,7 @@ beforeEach(() => {
   catalog.availability = 'ready';
   catalog.navigate.mockClear();
   catalog.rename.mockClear();
+  catalog.renameOther.mockClear();
   save.mockClear();
   goHome.mockClear();
   useEditorChromeStore.getState().update({ sidebarOpen: true });
@@ -125,10 +128,12 @@ describe('ProjectsSidebar', () => {
     expect(button('File 8')).toBeNull();
 
     await user.click(button('File 3')!);
-    expect(catalog.navigate).toHaveBeenCalledExactlyOnceWith({
-      screen: 'editor',
-      workspaceId: 'file-3',
-    });
+    await waitFor(() =>
+      expect(catalog.navigate).toHaveBeenCalledExactlyOnceWith({
+        screen: 'editor',
+        workspaceId: 'file-3',
+      }),
+    );
 
     const file = button('Orbit')!;
     expect(file.getAttribute('aria-expanded')).toBe('true');
@@ -239,6 +244,55 @@ describe('ProjectsSidebar', () => {
     button('Orbit')!.focus();
     await user.keyboard('{Enter}');
     expect(button('Chat 0')).toBeTruthy();
+  });
+
+  it('renames another file from a double-click on its name, without opening it', async () => {
+    const { user } = await renderSidebar();
+    await user.dblClick(button('File 3')!);
+    const field = screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'File name',
+    });
+    expect(field.value).toBe('File 3');
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    // Past the time a click waits for a second one.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await user.keyboard('Comet{Enter}');
+    expect(catalog.renameOther).toHaveBeenCalledExactlyOnceWith(
+      'file-3',
+      'Comet',
+    );
+    expect(button('File 3')).toBeTruthy();
+    expect(catalog.navigate).not.toHaveBeenCalled();
+  });
+
+  it('renames a chat from a double-click on its name, and finds it by the new one', async () => {
+    const { user } = await renderSidebar();
+    await user.dblClick(button('Chat 2')!);
+    const field = screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'Chat name',
+    });
+    expect(field.value).toBe('Chat 2');
+    expect(view()).toBe('chat:chat-2');
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    await user.keyboard('Pricing page{Enter}');
+    expect(button('Chat 2')).toBeNull();
+    expect(button('Pricing page')!.getAttribute('aria-current')).toBe('page');
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search projects and chats' }),
+      'pricing',
+    );
+    expect(button('Pricing page')).toBeTruthy();
+    expect(button('Chat 0')).toBeNull();
+  });
+
+  it('leaves an unsent chat without a name to edit', async () => {
+    const { user } = await renderSidebar();
+    await waitFor(() =>
+      expect((button('New chat') as HTMLButtonElement).disabled).toBe(false),
+    );
+    await user.click(button('New chat')!);
+    await user.dblClick(button('Untitled')!);
+    expect(screen.queryByRole('textbox', { name: 'Chat name' })).toBeNull();
   });
 
   it('exports the open file under its name', async () => {

@@ -24,6 +24,7 @@ export { useTabWorkspaceOptions } from './queries/useTabWorkspaceOptions';
 export { useCreateProjectMutation } from './mutations/useCreateProjectMutation';
 export { useCreateWorkspaceMutation } from './mutations/useCreateWorkspaceMutation';
 export { useMoveWorkspaceMutation } from './mutations/useMoveWorkspaceMutation';
+export { useRenameWorkspaceInPlace } from './mutations/useRenameWorkspaceInPlace';
 export { useRenameWorkspaceMutation } from './mutations/useRenameWorkspaceMutation';
 export { useTrashWorkspaceMutation } from './mutations/useTrashWorkspaceMutation';
 export { useHostedCatalogCommands } from './mutations/useHostedCatalogCommands';

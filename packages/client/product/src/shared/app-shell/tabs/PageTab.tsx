@@ -48,6 +48,8 @@ interface PageTabProps {
    */
   menu?: readonly PageTabMenuItem[];
   onActivate?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** What the field of a rename is called. */
+  renameLabel?: string;
   /** Present where the tab can be renamed in place. */
   onStartRename?: () => void;
   onRename?: (next: string) => void;
@@ -66,6 +68,7 @@ export function PageTab({
   onClose,
   menu,
   onActivate,
+  renameLabel = 'Page name',
   onStartRename,
   onRename,
   onEditComplete,
@@ -93,6 +96,7 @@ export function PageTab({
 
   const nameInput = editing ? (
     <PageTabNameInput
+      label={renameLabel}
       name={name}
       onRename={onRename}
       onFinish={onEditComplete}
@@ -260,10 +264,12 @@ function PageTabMenu({
 }
 
 function PageTabNameInput({
+  label,
   name,
   onRename,
   onFinish,
 }: {
+  label: string;
   name: string;
   onRename?: (next: string) => void;
   onFinish?: () => void;
@@ -287,7 +293,7 @@ function PageTabNameInput({
         ref={focusRef}
         type='text'
         name='page-name'
-        aria-label='Page name'
+        aria-label={label}
         autoComplete='off'
         spellCheck={false}
         {...bindings}

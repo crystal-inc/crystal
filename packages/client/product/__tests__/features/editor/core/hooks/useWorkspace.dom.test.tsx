@@ -167,13 +167,16 @@ describe('useWorkspaceName', () => {
           written = () => resolve(undefined as never);
         }),
     );
-    const { result } = renderHook(() => useWorkspaceName(id), {
+    const { result, rerender } = renderHook(() => useWorkspaceName(id), {
       wrapper: wrapperFor(fake.catalog),
     });
     await waitFor(() => expect(result.current.name).toBe('Orbit'));
 
     act(() => result.current.rename('Comet'));
-    await waitFor(() => expect(result.current.name).toBe('Comet'));
+    // The render that closes the field has the new name already.
+    rerender();
+    expect(result.current.name).toBe('Comet');
+    await waitFor(() => expect(written).toBeDefined());
     // Written, but the record has not been read again yet.
     await act(async () => written());
     expect(result.current.name).toBe('Comet');

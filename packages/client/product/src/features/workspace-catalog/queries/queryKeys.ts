@@ -27,6 +27,8 @@ export const workspaceCatalogQueryKeys = {
       teamId,
       ...(scope ? [scope] : []),
     ] as const,
+  workspaceSummaries: () =>
+    [...workspaceCatalogQueryKeys.all, 'workspace-summary'] as const,
   workspaceSummary: (
     _teamId: TeamId | null,
     userId: UserId,
@@ -34,8 +36,7 @@ export const workspaceCatalogQueryKeys = {
     scope?: string,
   ) =>
     [
-      ...workspaceCatalogQueryKeys.all,
-      'workspace-summary',
+      ...workspaceCatalogQueryKeys.workspaceSummaries(),
       userId,
       workspaceId,
       ...(scope ? [scope] : []),

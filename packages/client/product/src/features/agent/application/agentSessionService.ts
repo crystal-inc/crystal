@@ -9,6 +9,7 @@ import {
 } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { deviceAgentOf } from '@/features/ai-agent/domain/deviceOfferingId';
 import { assertDeviceModelEnabled } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
+import { createAgentChatNames, type AgentChatNames } from './agentChatNames';
 import {
   createAgentComposerDrafts,
   type AgentComposerDrafts,
@@ -194,6 +195,7 @@ export interface AgentSessionService {
     input: Readonly<{ sessionId: string; assetRef: string }>,
   ): Promise<AgentLookImage>;
   readonly drafts: AgentComposerDrafts;
+  readonly chatNames: AgentChatNames;
   readonly userRequests?: Readonly<
     Pick<ReturnType<typeof createAgentUserRequestsRegistry>, 'getSnapshot'> & {
       subscribe(sessionId: string, listener: () => void): () => void;
@@ -281,6 +283,7 @@ export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
   const drafts = createAgentComposerDrafts(deps.draftAccountId);
+  const chatNames = createAgentChatNames(deps.draftAccountId);
   const userRequests = createAgentUserRequestsRegistry();
   const queries = createAgentMetadataQueries(
     deps.queryClient ?? createQueryClient(),
@@ -1800,6 +1803,7 @@ export function createAgentSessionService(
       return image;
     },
     drafts,
+    chatNames,
     userRequests: {
       getSnapshot: userRequests.getSnapshot,
       async answer(sessionId, requestId, answer, attachments) {

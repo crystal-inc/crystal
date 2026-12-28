@@ -6,11 +6,11 @@ import { useClickOrDoubleClick } from '@/shared/dom/useClickOrDoubleClick';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { WorkspaceNameField } from '../shell/WorkspaceNameField';
 import { WorkspaceNamePlaceholder } from '../shell/WorkspaceNamePlaceholder';
 import { WorkSpaceContext } from '../WorkSpaceContext';
 import { FileOptions } from './FileOptions';
 import { NewChatButton } from './NewChatButton';
+import { SidebarNameField } from './SidebarNameField';
 import { ProjectMark } from '@/shared/app-shell/sidebar/ProjectMark';
 import {
   SIDEBAR_LIST_CLASS_NAME,
@@ -89,11 +89,12 @@ function OpenFileRow({
   return (
     <div className='group/row relative'>
       {renaming ? (
-        <WorkspaceNameField
+        <SidebarNameField
+          label='File name'
           name={name}
           onRename={rename}
           onEditingComplete={() => setRenaming(false)}
-          className='h-[30px] w-full min-w-0 rounded-[10px] bg-[var(--app-field-bg)] pr-2 pl-8 text-[13px] leading-5 font-medium text-foreground [box-shadow:var(--app-control-shadow)] focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+          className='pl-8 font-medium'
         />
       ) : (
         <button

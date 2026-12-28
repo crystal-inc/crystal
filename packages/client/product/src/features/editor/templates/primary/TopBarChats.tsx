@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { motion, useTransform } from 'framer-motion';
 import {
   useAgentCanvasRuns,
@@ -40,8 +41,16 @@ export function TopBarChats({ reveal }: { reveal: PanelRevealMotion }) {
 }
 
 function ChatTabs() {
-  const { view, openChats, canCreateChat, newChat, selectSession, closeChat } =
-    useWorkSpace();
+  const {
+    view,
+    openChats,
+    canCreateChat,
+    newChat,
+    selectSession,
+    renameSession,
+    closeChat,
+  } = useWorkSpace();
+  const [editing, setEditing] = useState<string | null>(null);
   const activeId = view.kind === 'chat' ? view.sessionId : null;
   const runs = useAgentCanvasRuns(useWorkspaceDoc());
   return (
@@ -71,6 +80,15 @@ function ChatTabs() {
                 }
                 onClose={() => closeChat(id)}
                 onActivate={() => selectSession(id)}
+                {...(id === null
+                  ? {}
+                  : {
+                      editing: editing === id,
+                      renameLabel: 'Chat name',
+                      onStartRename: () => setEditing(id),
+                      onRename: (name: string) => renameSession(id, name),
+                      onEditComplete: () => setEditing(null),
+                    })}
               />
             </ContextMenu.Trigger>
             <ContextMenu.Content>

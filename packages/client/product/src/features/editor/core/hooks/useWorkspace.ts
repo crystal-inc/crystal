@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { ProjectId, TeamId, WorkspaceId } from '@repo/workspace';
 import {
   useProjects,
-  useRenameWorkspaceMutation,
+  useRenameWorkspaceInPlace,
   useWorkspaceCatalogState,
   useWorkspaceSummary,
 } from '@/features/workspace-catalog';
@@ -61,11 +61,10 @@ export function useWorkspaceName(workspaceId: string | null): {
     location?.kind === 'project'
       ? projects.data?.find((entry) => entry.id === location.projectId)?.name
       : undefined;
-  const renaming = useRenameWorkspaceMutation();
-  const { mutate: renameWorkspace } = renaming;
+  const renameWorkspace = useRenameWorkspaceInPlace();
   const rename = useCallback(
     (next: string) => {
-      if (id) renameWorkspace({ id, name: next });
+      if (id) renameWorkspace(id, next);
     },
     [id, renameWorkspace],
   );
@@ -73,16 +72,8 @@ export function useWorkspaceName(workspaceId: string | null): {
   const pending =
     (id !== null && workspace.isPending) ||
     (location?.kind === 'project' && projects.isPending);
-  // A new name stands from the moment it is given: the record answers only after the catalog
-  // has written it and been read again, and the old name would show in between.
-  const given =
-    renaming.variables?.id === id &&
-    (renaming.isPending ||
-      (renaming.isSuccess && workspace.dataUpdatedAt <= renaming.submittedAt))
-      ? renaming.variables?.name
-      : undefined;
   return {
-    name: given ?? (workspace.data?.name || 'Untitled'),
+    name: workspace.data?.name || 'Untitled',
     pending,
     rename,
     project:
