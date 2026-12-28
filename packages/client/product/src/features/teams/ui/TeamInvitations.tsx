@@ -113,7 +113,8 @@ export function TeamInvitations({
         <Button
           type='submit'
           variant='primary'
-          disabled={actions.isPending || !email.trim()}
+          disabled={!email.trim()}
+          busy={actions.isPending}
         >
           {actions.isPending ? 'Updating…' : 'Send invitation'}
         </Button>

@@ -40,4 +40,28 @@ describe('<Button>', () => {
     await user.click(defaultAction);
     expect(onClick).toHaveBeenCalledOnce();
   });
+
+  it('says it is at work and takes no second press, unlike a button with nothing to do', async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const { rerender } = render(
+      <Button variant='primary' busy onClick={onClick}>
+        Saving…
+      </Button>,
+    );
+    const saving = screen.getByRole('button', { name: 'Saving…' });
+    expect(saving).toHaveProperty('disabled', true);
+    expect(saving.getAttribute('aria-busy')).toBe('true');
+    await user.click(saving);
+    expect(onClick).not.toHaveBeenCalled();
+
+    rerender(
+      <Button variant='primary' disabled onClick={onClick}>
+        Save
+      </Button>,
+    );
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toHaveProperty('disabled', true);
+    expect(save.hasAttribute('aria-busy')).toBe(false);
+  });
 });

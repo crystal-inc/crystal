@@ -68,8 +68,8 @@ export function NewFileButton({
           <Plus aria-hidden='true' size={appearance === 'bar' ? 14 : 16} />
         )
       }
-      disabled={disabled || busy}
-      aria-busy={busy}
+      disabled={disabled}
+      busy={busy}
       onClick={onClick}
     >
       {label}

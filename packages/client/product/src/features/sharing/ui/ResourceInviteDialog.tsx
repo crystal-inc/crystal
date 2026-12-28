@@ -91,7 +91,8 @@ export function ResourceInviteDialog({
             // Refreshing authority blocks submission without retiring focus.
             aria-disabled={!canInvite || undefined}
             className='aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
-            disabled={actions.isPending || !email.trim()}
+            disabled={!email.trim()}
+            busy={actions.isPending}
           >
             {actions.isPending ? 'Inviting…' : 'Send invitation'}
           </Button>

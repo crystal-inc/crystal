@@ -118,7 +118,7 @@ function AvailableImportFromWebButton({
                 variant='primary'
                 className={DASHBOARD_BUTTON_SHAPE_CLASS}
                 onClick={() => void handleImport()}
-                aria-busy={importing}
+                busy={importing}
                 icon={
                   importing ? (
                     <Loader2
@@ -128,12 +128,7 @@ function AvailableImportFromWebButton({
                     />
                   ) : undefined
                 }
-                disabled={
-                  disabled ||
-                  importing ||
-                  !!incomplete ||
-                  url.trim().length === 0
-                }
+                disabled={disabled || !!incomplete || url.trim().length === 0}
               >
                 {importing ? 'Importing…' : 'Import'}
               </Button>

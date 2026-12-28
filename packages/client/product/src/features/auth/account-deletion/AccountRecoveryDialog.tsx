@@ -79,7 +79,7 @@ export function AccountRecoveryDialog({ onClose }: { onClose: () => void }) {
             <Button
               type='submit'
               variant={deleteNow ? 'destructive' : 'primary'}
-              disabled={request.isPending}
+              busy={request.isPending}
             >
               {request.isPending
                 ? 'Sending…'

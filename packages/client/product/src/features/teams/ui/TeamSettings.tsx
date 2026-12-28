@@ -322,8 +322,8 @@ function GeneralSettings({
           type='submit'
           variant='primary'
           className='self-start'
+          busy={actions.isPending}
           disabled={
-            actions.isPending ||
             !name.trim() ||
             (name === team.name && description === (team.description ?? ''))
           }

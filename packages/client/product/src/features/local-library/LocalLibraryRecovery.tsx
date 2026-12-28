@@ -169,7 +169,8 @@ export function LocalLibraryRecoveryView({
             {available.length > 0 ? (
               <Button
                 variant='primary'
-                disabled={busy || !selected}
+                disabled={!selected}
+                busy={busy}
                 onClick={openSelected}
               >
                 Open selected recovery copy

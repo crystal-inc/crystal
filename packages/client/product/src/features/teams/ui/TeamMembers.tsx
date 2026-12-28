@@ -194,7 +194,7 @@ export function TeamMembers({
               variant={
                 confirmation.kind === 'unblock' ? 'primary' : 'destructive'
               }
-              disabled={actions.isPending}
+              busy={actions.isPending}
               onClick={() =>
                 void actions[confirmation.kind](confirmation.id).then(
                   (result) => {

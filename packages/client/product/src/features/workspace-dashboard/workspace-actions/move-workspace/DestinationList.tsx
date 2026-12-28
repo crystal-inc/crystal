@@ -48,7 +48,7 @@ export function DestinationList({
         destinations.map((destination) => (
           <label
             key={destination.key}
-            className='flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-[13px] leading-5 text-[var(--dashboard-text)] transition-colors hover:bg-[var(--dashboard-hover)] has-focus-visible:bg-[var(--dashboard-hover)] has-checked:bg-[var(--dashboard-control)]'
+            className='flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-[13px] leading-5 text-[var(--dashboard-text)] transition-colors hover:bg-[var(--dashboard-hover)] has-focus-visible:ring-2 has-focus-visible:ring-foreground/30 has-focus-visible:ring-inset has-checked:bg-[var(--dashboard-control)]'
           >
             <input
               type='radio'

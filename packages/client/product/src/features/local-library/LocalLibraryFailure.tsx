@@ -80,7 +80,7 @@ export function LocalLibraryFailureView({
         <div className='mt-3 flex flex-wrap gap-2'>
           <Button
             variant='primary'
-            disabled={busy}
+            busy={busy}
             onClick={() => void action(retry)}
           >
             Retry storage

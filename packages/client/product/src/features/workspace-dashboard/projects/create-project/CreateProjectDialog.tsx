@@ -31,7 +31,9 @@ export function CreateProjectDialog({
   return (
     <DashboardFormDialog
       title='New project'
-      aside={teamName ? `In ${teamName}` : undefined}
+      aside={
+        teamName ? <span className='truncate'>In {teamName}</span> : undefined
+      }
       busy={creating}
       onClose={onClose}
       onSubmit={() => {

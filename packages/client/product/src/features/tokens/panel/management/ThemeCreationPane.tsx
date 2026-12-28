@@ -207,6 +207,7 @@ export function ThemeCreationPane({
           type='button'
           className={WORK_SURFACE_PRIMARY_ACTION_CLASS}
           disabled={saving}
+          aria-busy={saving || undefined}
           onClick={() => void save()}
         >
           Create theme

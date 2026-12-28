@@ -557,10 +557,9 @@
       color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
     0 0 0 3.5px
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
-  /* What is in effect (the tool in hand, a switch that is on), drawn as a raised black button: a face that falls
-     off quickly from the top, a 1px edge darker than the face, and a 1px highlight just inside that edge. */
-  /* One even fall of light, an edge a step darker than the fill, and inside that edge one pixel
-     of light that follows its corners. */
+  /* What is in effect (the tool in hand, a switch that is on), drawn as a raised black button: one
+     even fall of light, an edge a step darker than the fill, and inside that edge one pixel of
+     light that follows its corners. */
   --app-active-bg: linear-gradient(180deg, #38383b, #1c1c1f);
   --app-active-hover-bg: linear-gradient(180deg, #4a4a4d, #232326);
   --app-active-fg: #ffffff;

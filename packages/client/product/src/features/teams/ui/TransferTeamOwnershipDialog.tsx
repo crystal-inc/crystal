@@ -121,12 +121,8 @@ export function TransferTeamOwnershipDialog({
           <Button
             type='submit'
             variant='primary'
-            disabled={
-              !successor ||
-              actions.isPending ||
-              members.isError ||
-              members.isPending
-            }
+            disabled={!successor || members.isError || members.isPending}
+            busy={actions.isPending}
           >
             {actions.isPending ? 'Transferring…' : 'Confirm transfer'}
           </Button>

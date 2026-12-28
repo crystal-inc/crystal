@@ -83,8 +83,8 @@ export function ProfileForm({
             <Button
               type='submit'
               variant='primary'
-              disabled={isSaving || !dirty}
-              aria-busy={isSaving}
+              disabled={!dirty}
+              busy={isSaving}
               className={DASHBOARD_BUTTON_SHAPE_CLASS}
             >
               {isSaving ? 'Saving…' : 'Save changes'}

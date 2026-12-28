@@ -58,7 +58,8 @@ export function InvitationScreen({
             inspection.data.status === 'accepted' ? (
               <Button
                 variant='primary'
-                disabled={acceptance.isPending || inspection.isFetching}
+                disabled={inspection.isFetching}
+                busy={acceptance.isPending}
                 onClick={accept}
               >
                 {acceptance.isPending

@@ -73,7 +73,8 @@ export function DashboardFormDialog({
         </div>
         <div className='flex flex-wrap items-center justify-end gap-1 px-3 py-2'>
           {aside ? (
-            <div className='flex min-w-0 flex-1 items-center truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+            // Keeps its room: a notice that comes with the action goes on a row of its own.
+            <div className='flex min-w-0 flex-[1_1_160px] items-center text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
               {aside}
             </div>
           ) : null}
@@ -111,8 +112,8 @@ export function DashboardSubmitButton({
     <Button
       type='submit'
       variant='primary'
-      disabled={disabled || busy}
-      aria-busy={busy}
+      disabled={disabled}
+      busy={busy}
       className={DASHBOARD_BUTTON_SHAPE_CLASS}
     >
       {children}

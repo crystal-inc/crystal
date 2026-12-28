@@ -147,7 +147,8 @@ export function ProviderConnector<
             ) : null}
             <Button
               variant='primary'
-              disabled={pending || !canConnect}
+              disabled={!canConnect}
+              busy={pending}
               onClick={() => void connectNow()}
             >
               {methods.find((option) => option.id === method)?.connectLabel}

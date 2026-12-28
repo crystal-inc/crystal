@@ -97,7 +97,8 @@ export function ChangeEmailDialog({
             <Button
               type='submit'
               variant='primary'
-              disabled={request.isPending || !password || !newEmail}
+              disabled={!password || !newEmail}
+              busy={request.isPending}
             >
               {request.isPending ? 'Sending…' : 'Send confirmation email'}
             </Button>

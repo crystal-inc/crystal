@@ -76,7 +76,7 @@ export function TeamFileDialog({
           appearance='plain'
           aria-label='Project'
           chevronSize={12}
-          className='max-w-full text-[12px]'
+          className='max-w-full rounded-[4px] text-[12px] focus-visible:outline-foreground/30'
           leadingIcon={
             <Folder aria-hidden='true' size={14} strokeWidth={1.5} />
           }

@@ -114,7 +114,8 @@ function RequestAccess({ resource }: { resource: ContentResourceRef }) {
           <Button
             type='submit'
             variant='primary'
-            disabled={actions.isPending || query.isFetching}
+            disabled={query.isFetching}
+            busy={actions.isPending}
           >
             {actions.isPending ? 'Requesting…' : 'Request access'}
           </Button>

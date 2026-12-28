@@ -51,7 +51,8 @@ export function ImagePaintEditor({
         variant='primary'
         className='relative z-10'
         icon={<Upload aria-hidden size={16} />}
-        disabled={uploading || onPick === undefined}
+        busy={uploading}
+        disabled={onPick === undefined}
         onClick={() => void handlePick()}
       >
         {uploading ? 'Uploading…' : hasImage ? 'Replace' : 'Upload'}

@@ -6,7 +6,11 @@ import { useAllRecentWorkspaces } from '../../shared/useAllRecentWorkspaces';
 import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { WorkspaceCard } from '../../workspace-collection/WorkspaceCard';
-import { DashboardRow, DASHBOARD_ROW_SIZE } from './DashboardRow';
+import {
+  DashboardRow,
+  DASHBOARD_ROW_GRID_CLASS,
+  DASHBOARD_ROW_SIZE,
+} from './DashboardRow';
 import { DashboardSection } from './DashboardSection';
 import { SectionEmpty } from './SectionEmpty';
 
@@ -20,7 +24,7 @@ export function RecentSection() {
   if (recent.isPending) {
     return (
       <DashboardSection title={TITLE}>
-        <CollectionLoading name={TITLE} />
+        <CollectionLoading name={TITLE} gridClass={DASHBOARD_ROW_GRID_CLASS} />
       </DashboardSection>
     );
   }

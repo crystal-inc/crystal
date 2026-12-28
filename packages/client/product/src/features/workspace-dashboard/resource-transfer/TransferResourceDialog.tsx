@@ -282,7 +282,8 @@ function TransferDialog({
             <Button onClick={onClose}>Cancel</Button>
             <Button
               variant='primary'
-              disabled={!ready || transfer.isPending}
+              disabled={!ready}
+              busy={transfer.isPending}
               onClick={() => void transfer.mutateAsync().catch(() => undefined)}
             >
               {transfer.isPending ? 'Transferring…' : 'Confirm transfer'}

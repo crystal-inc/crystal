@@ -18,6 +18,9 @@ interface ButtonProps extends Omit<
   /** Visual treatment. `primary` = filled accent, `ghost` = text-only with a
    *  hover surface, `default` = subtle filled panel button. */
   variant?: ButtonVariant;
+  /** The action is being done: it cannot be pressed again, and a `primary` button stays black
+   *  instead of taking the plain look it has while there is nothing to do. */
+  busy?: boolean;
   /** Optional leading icon (an SVG element). */
   icon?: ReactNode;
   children?: ReactNode;
@@ -49,11 +52,15 @@ export function Button({
   children,
   className,
   type = 'button',
+  disabled = false,
+  busy = false,
   ...rest
 }: ButtonProps): JSX.Element {
   return (
     <button
       type={type}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
       className={cn(
         // 30px is the shell's control height. Centred in a 42px bar row it
         // leaves 6px above and below, which is the inset every other control in

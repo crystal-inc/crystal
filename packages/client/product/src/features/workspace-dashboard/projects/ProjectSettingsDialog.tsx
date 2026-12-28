@@ -182,8 +182,8 @@ function SettingsForm({
       <Button
         variant='primary'
         type='submit'
+        busy={pending}
         disabled={
-          pending ||
           !name.trim() ||
           (!canEdit && (!canPolicy || policy === project.teamAccess))
         }

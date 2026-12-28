@@ -110,7 +110,8 @@ export function ImageCropDialog({
         <Button
           type='button'
           variant='primary'
-          disabled={isSaving || !ready || imageFailed || !canRetry}
+          disabled={!ready || imageFailed || !canRetry}
+          busy={isSaving}
           onClick={() => {
             if (currentCrop.current) onConfirm(currentCrop.current);
           }}
