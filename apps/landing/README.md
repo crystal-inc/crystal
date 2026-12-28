@@ -187,6 +187,12 @@ the installers of the current stable release. It recommends the installer for th
 visitor's chip and keeps the other under **Other version**. The Dock's icons
 in `public/download/dock/` are each app's own icon as macOS renders it.
 
+`currentStableRelease` (`src/server/downloads/current-stable-release.ts`) reads
+that release from the update manifest Crystal's API serves to the desktop app,
+then from `channels/stable.json` in `crystal-releases`, and offers the pinned
+`FALLBACK_RELEASE` when neither answers. A good answer is cached for two
+minutes, so a promoted release appears here without a deployment.
+
 ## Toolkit
 
 The toolkit section (`src/components/toolkit-tiles.tsx`) shows what Crystal

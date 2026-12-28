@@ -26,18 +26,16 @@ async function open(userAgent: string, view?: string) {
 }
 const title = () => screen.getByRole('heading', { level: 1 }).textContent;
 
-const base =
-  'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
-const blob = (arch: string) => ({
-  name: `Crystal_1.0.1_darwin-${arch}.dmg`,
-  state: 'uploaded',
-  browser_download_url: `${base}/Crystal_1.0.1_darwin-${arch}.dmg`,
-});
+const build = (arch: string) =>
+  `https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888/Crystal_1.0.1_darwin-${arch}`;
 const stable = {
-  tag_name: 'stable-42543014888',
-  draft: false,
-  prerelease: false,
-  assets: [blob('aarch64'), blob('x86_64')],
+  version: '1.0.1',
+  channel: 'stable',
+  releaseTag: 'stable-42543014888',
+  platforms: {
+    'darwin-aarch64': { url: `${build('aarch64')}.app.tar.gz` },
+    'darwin-x86_64': { url: `${build('x86_64')}.app.tar.gz` },
+  },
 };
 
 beforeEach(() => {
@@ -70,12 +68,12 @@ describe('DownloadPage', () => {
     await open(MAC);
     expect(
       screen.getByRole('link', { name: /Apple Silicon/ }).getAttribute('href'),
-    ).toBe(blob('aarch64').browser_download_url);
+    ).toBe(`${build('aarch64')}.dmg`);
     expect(
       screen.getByRole('link', { name: /Intel/ }).getAttribute('href'),
-    ).toBe(blob('x86_64').browser_download_url);
+    ).toBe(`${build('x86_64')}.dmg`);
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.github.com/repos/crystal-inc/crystal-releases/releases/latest',
+      'https://api.crystal.design/app-updates/manifest',
       expect.objectContaining({
         cf: expect.objectContaining({ cacheEverything: true }),
       }),
@@ -83,10 +81,10 @@ describe('DownloadPage', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it('keeps both fallback installers available when GitHub rate limits the Worker', async () => {
+  it('keeps both fallback installers available when no release can be read', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(Response.json({}, { status: 403 })),
+      vi.fn(async () => Response.json({}, { status: 503 })),
     );
     await open(MAC);
     expectFallbackLinks();
