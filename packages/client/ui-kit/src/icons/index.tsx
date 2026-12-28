@@ -124,6 +124,7 @@ import {
   Xmark as IconoirXmark,
   X as IconoirXLogo,
   Rocket as IconoirRocket,
+  GraphUp as IconoirGraphUp,
   Youtube as IconoirYoutube,
   Mail as IconoirMail,
   AppWindow as IconoirAppWindow,
@@ -494,6 +495,7 @@ export const X = createIcon(IconoirXmark, 'X');
 /** The X (formerly Twitter) brand mark, not a close icon; that is `X`. */
 export const XLogo = createIcon(IconoirXLogo, 'XLogo');
 export const Rocket = createIcon(IconoirRocket, 'Rocket');
+export const GraphUp = createIcon(IconoirGraphUp, 'GraphUp');
 export const Youtube = createIcon(IconoirYoutube, 'Youtube');
 export const Mail = createIcon(IconoirMail, 'Mail');
 export const AppWindow = createIcon(IconoirAppWindow, 'AppWindow');

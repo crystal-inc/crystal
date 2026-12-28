@@ -2,6 +2,7 @@ import {
   getOnboardingSteps,
   type OnboardingAnswers,
 } from '@repo/api-contracts';
+import { Link, Sparks, GraphUp, type IconComponent } from '@repo/ui-kit/icons';
 import type { PendingOnboarding } from './onboardingDraftStore';
 import {
   onboardingAnswerOf,
@@ -108,4 +109,12 @@ export function onboardingStepLabel(step: OnboardingFlowStep): string {
   if (step === 'mcp') return 'Connect MCP';
   if (step === 'share_usage') return 'Usage data';
   return onboardingQuestions[step].taskLabel;
+}
+
+/** A step's glyph in the Tasks card, where a layer shows its type. */
+export function onboardingStepIcon(step: OnboardingFlowStep): IconComponent {
+  if (step === 'connect_ai') return Sparks;
+  if (step === 'mcp') return Link;
+  if (step === 'share_usage') return GraphUp;
+  return onboardingQuestions[step].taskIcon;
 }

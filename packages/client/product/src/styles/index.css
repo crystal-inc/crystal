@@ -950,6 +950,7 @@
    token is for on its screens, and `.dark` restates only what differs in kind, not in value. */
 .auth-screen {
   --auth-bg: var(--app-shell-bg);
+  --auth-page: var(--editor-preview-bg);
   --auth-surface: var(--app-prompt-card-bg);
   --auth-text: var(--app-ink);
   --auth-text-tertiary: var(--app-label-muted);

@@ -1,3 +1,4 @@
+import { PANEL_CARD_ROW_CLASS } from '@/shared/app-shell';
 import { LoadingSpinner } from '@/shared/components/LoadingSpinner';
 import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
@@ -289,7 +290,7 @@ const LayersRowContent = memo(function LayersRowContent({
           selectRow(e);
         }
       }}
-      className={`group/layer-row flex items-center justify-between w-full text-left h-7 pr-2 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`group/layer-row ${PANEL_CARD_ROW_CLASS} justify-between cursor-pointer ${
         isDropTarget
           ? 'ring-1 ring-inset ring-foreground bg-primary/8 text-primary'
           : isSelected

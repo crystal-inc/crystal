@@ -28,6 +28,46 @@ export function CrystalMark(props: Omit<SVGProps<SVGSVGElement>, 'fill'>) {
 }
 
 /**
+ * The mark in the brand's shade, as it stands on crystal.design: one gradient from the top of the
+ * mark to its foot, across both shapes. On a dark page it runs from white down to grey.
+ */
+export function ShadedCrystalMark(
+  props: Omit<SVGProps<SVGSVGElement>, 'fill'>,
+) {
+  const id = useId();
+  return (
+    <svg
+      {...props}
+      viewBox='-6.75 -6.75 94.5 94.5'
+      fill={`url(#${id})`}
+      aria-hidden='true'
+      focusable='false'
+    >
+      <linearGradient
+        id={id}
+        gradientUnits='userSpaceOnUse'
+        x1='0'
+        x2='0'
+        y1='0'
+        y2={CRYSTAL_MARK_SIZE.height}
+      >
+        <stop
+          offset='0'
+          className='[stop-color:#424245] dark:[stop-color:#ffffff]'
+        />
+        <stop
+          offset='1'
+          className='[stop-color:#0a0a0d] dark:[stop-color:#a8a8ad]'
+        />
+      </linearGradient>
+      {CRYSTAL_MARK_PATHS.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}
+
+/**
  * The mark pressed into the surface behind it rather than printed on it: a
  * near-background fill lit by a highlight and a soft shadow.
  */

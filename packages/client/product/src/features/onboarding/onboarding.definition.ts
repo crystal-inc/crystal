@@ -11,6 +11,7 @@ import {
   Rocket,
   Search,
   Share,
+  User,
   BrainElectricity,
   XLogo,
   type IconComponent,
@@ -26,6 +27,7 @@ export interface OnboardingChoice {
 export interface OnboardingQuestion {
   /** The step's name where steps are listed (the Tasks card). */
   readonly taskLabel: string;
+  readonly taskIcon: IconComponent;
   readonly title: string;
   readonly description: string;
   readonly valueField: 'role' | 'discoverySource';
@@ -40,6 +42,7 @@ export const onboardingQuestions: Readonly<
 > = {
   role: {
     taskLabel: 'Your role',
+    taskIcon: User,
     title: 'What do you design most days?',
     description: 'We’ll set up your first file around it.',
     valueField: 'role',
@@ -85,6 +88,7 @@ export const onboardingQuestions: Readonly<
   },
   discovery_source: {
     taskLabel: 'How you found us',
+    taskIcon: Search,
     title: 'How did you find Crystal?',
     description: 'One tap. It helps a small team a lot.',
     valueField: 'discoverySource',

@@ -17,7 +17,7 @@ import {
 import { ConnectAiProviders } from './ConnectAiStep';
 import { McpSetupStep } from './McpSetupStep';
 import { ShareUsageStep } from './ShareUsageStep';
-import { OnboardingStepHeader as StepHeader } from './OnboardingStepHeader';
+import { StartScreenHeader as StepHeader } from '@/shared/components/StartScreenHeader';
 import {
   useCanvasPanZoom,
   type PanZoomLimits,
@@ -136,7 +136,7 @@ export function OnboardingCanvas() {
       </AppShell.RightPanel.Controls>
       <section
         aria-label='Get started with Crystal'
-        className='flex w-[360px] max-w-[calc(100%-32px)] flex-col items-center gap-8'
+        className='flex w-[360px] max-w-[calc(100%-32px)] flex-col items-center gap-9'
         style={contentStyle}
       >
         {isQuestionStep(session.current) ? (

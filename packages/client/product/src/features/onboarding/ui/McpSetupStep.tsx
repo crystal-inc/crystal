@@ -32,7 +32,7 @@ import {
   OnboardingPrimaryButton,
   OnboardingQuietAction,
 } from './OnboardingActions';
-import { OnboardingStepHeader } from './OnboardingStepHeader';
+import { StartScreenHeader } from '@/shared/components/StartScreenHeader';
 
 /** How many rows the search shows while it looks: about the list's visible height. */
 const SEARCHED_ROWS = 8;
@@ -110,10 +110,10 @@ export function McpSetupStep({
       <div
         className={cn(
           MANUAL_SETUP_WIDTH,
-          'flex flex-col items-center gap-8 [--agent-setup-clearance:320px]',
+          'flex flex-col items-center gap-9 [--agent-setup-clearance:320px]',
         )}
       >
-        <OnboardingStepHeader
+        <StartScreenHeader
           title='Add Crystal yourself'
           description='One line in Terminal, or the config entry for any other app.'
         />
@@ -138,7 +138,7 @@ export function McpSetupStep({
 
   return (
     <>
-      <OnboardingStepHeader
+      <StartScreenHeader
         title='Connect MCP'
         description='Let your other apps control Crystal over MCP.'
       />

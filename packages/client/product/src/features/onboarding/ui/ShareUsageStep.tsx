@@ -4,7 +4,7 @@ import {
   OnboardingPrimaryButton,
   OnboardingQuietAction,
 } from './OnboardingActions';
-import { OnboardingStepHeader } from './OnboardingStepHeader';
+import { StartScreenHeader } from '@/shared/components/StartScreenHeader';
 
 /** A new account's last step: share usage data or not, each answer one click. */
 export function ShareUsageStep({
@@ -14,7 +14,7 @@ export function ShareUsageStep({
 }) {
   return (
     <>
-      <OnboardingStepHeader
+      <StartScreenHeader
         title='Build Crystal with us'
         description='Thanks for using Crystal. Can we collect usage data and crash reports to keep improving it? You can change this anytime in Settings.'
       />

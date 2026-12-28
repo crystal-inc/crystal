@@ -65,5 +65,9 @@ export {
   CONTROL_TILE_ACTIVE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from './controlTile';
-export { PANEL_CARD_CLASS, PANEL_CARD_HEADER_CLASS } from './panelCard';
+export {
+  PANEL_CARD_CLASS,
+  PANEL_CARD_HEADER_CLASS,
+  PANEL_CARD_ROW_CLASS,
+} from './panelCard';
 export { APP_CORNER_CLASS, APP_CORNER_RADIUS } from './corners';

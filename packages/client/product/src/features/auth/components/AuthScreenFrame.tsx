@@ -2,17 +2,22 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { ACTIVE_ACTION_CLASS } from '@repo/ui-kit/buttons/activeSurface';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { FormEvent, ReactNode, Ref } from 'react';
-import { CrystalMark } from '@/shared/components/CrystalMark';
+import {
+  APP_SHELL_BAR_HEIGHT,
+  WORK_SURFACE_CORNER_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '@/shared/app-shell/metrics';
 import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
+import { StartScreenHeader } from '@/shared/components/StartScreenHeader';
 import { ThemeSwitch } from '@/shared/components/ThemeSwitch';
 import { FORM_FIELD_CLASS, FormField } from '@/shared/components/form/fields';
 
 /**
- * The one frame every auth screen sits in (the "Welcome" screens of the design): a centred
- * 310px stack of mark, title group, form and closing links, with only the terms line and the
- * appearance switch pinned to the bottom of the window. It holds no behaviour, so each screen
- * stays a form plus its own wiring and they cannot drift apart in how they look. Colours come
- * from the `.auth-screen` scope in `styles/index.css`, which names the editor's own tokens.
+ * The one frame every auth screen sits in: the dashboard's container on the shell, and in its
+ * middle a 310px stack of mark, title group, form and closing link, with only the terms line and
+ * the appearance switch at its foot. It holds no behaviour, so each screen stays a form plus its
+ * own wiring and they cannot drift apart in how they look. Colours come from the `.auth-screen`
+ * scope in `styles/index.css`, which names the editor's own tokens.
  */
 export function AuthScreenFrame({
   title,
@@ -26,35 +31,40 @@ export function AuthScreenFrame({
   return (
     <main
       aria-label={title}
-      className='auth-screen relative flex min-h-dvh flex-col items-center justify-center bg-[var(--auth-bg)] px-6 pt-12 pb-20 font-sans text-[var(--auth-text)]'
+      className='auth-screen relative flex min-h-dvh flex-col bg-[var(--auth-bg)] font-sans text-[var(--auth-text)]'
+      style={{
+        padding: WORK_SURFACE_GUTTER,
+        paddingTop: APP_SHELL_BAR_HEIGHT,
+      }}
     >
-      <section className='flex w-full max-w-[310px] flex-col items-center gap-6'>
-        <header className='mb-2 flex w-full flex-col items-center gap-6 text-center'>
-          <CrystalMark className='size-12 text-[var(--auth-text)]' />
-          <div className='flex w-full flex-col items-center gap-2'>
-            <h1 className='text-[24px] leading-8 font-semibold tracking-[-0.4px]'>
-              {title}
-            </h1>
-            {description ? (
-              <p className='text-[13px] leading-5 text-[var(--auth-text-tertiary)]'>
-                {description}
-              </p>
-            ) : null}
+      <div
+        aria-hidden='true'
+        className='macos-titlebar-drag-region'
+        data-tauri-drag-region
+        style={{ height: APP_SHELL_BAR_HEIGHT }}
+      />
+      <div
+        className='relative flex flex-1 flex-col items-center justify-center bg-[var(--auth-page)] px-6 pt-12 pb-20 [box-shadow:var(--app-card-shadow)]'
+        style={{ borderRadius: WORK_SURFACE_CORNER_RADIUS }}
+      >
+        <section className='flex w-full max-w-[310px] flex-col items-center gap-9'>
+          <StartScreenHeader title={title} description={description} />
+          <div className='flex w-full flex-col items-center gap-6'>
+            {children}
           </div>
-        </header>
-        {children}
-      </section>
-      <footer className='absolute inset-x-0 bottom-8 px-6 text-center'>
-        <p className='text-[13px] leading-5 text-[var(--auth-text-tertiary)]'>
-          By continuing you agree to the{' '}
-          <LegalLink href='https://crystal.design/terms'>Terms</LegalLink> and{' '}
-          <LegalLink href='https://crystal.design/privacy'>
-            Privacy Policy
-          </LegalLink>
-          .
-        </p>
-      </footer>
-      <ThemeSwitch className='absolute right-6 bottom-6' />
+        </section>
+        <footer className='absolute inset-x-0 bottom-7 px-6 text-center'>
+          <p className='text-[13px] leading-5 text-[var(--auth-text-tertiary)]'>
+            By continuing you agree to the{' '}
+            <LegalLink href='https://crystal.design/terms'>Terms</LegalLink> and{' '}
+            <LegalLink href='https://crystal.design/privacy'>
+              Privacy Policy
+            </LegalLink>
+            .
+          </p>
+        </footer>
+        <ThemeSwitch className='absolute right-6 bottom-6' />
+      </div>
     </main>
   );
 }
@@ -106,7 +116,8 @@ const SURFACE_CONTROL =
 
 /**
  * A large text field: the design shows its placeholder and no visible label, so the label is
- * kept for assistive technology only, wrapping the input in it still names the input.
+ * kept for assistive technology only, wrapping the input in it still names the input. The caret is
+ * its focus, as in every other field.
  */
 export function AuthField({
   ref,
@@ -149,7 +160,7 @@ export function AuthField({
         disabled={disabled}
         className={cn(
           SURFACE_CONTROL,
-          'w-full px-3 outline-none transition-shadow placeholder:text-[var(--auth-placeholder)] focus:ring-2 focus:ring-[var(--auth-text)]/20 disabled:opacity-50',
+          'w-full px-3 outline-none placeholder:text-[var(--auth-placeholder)] disabled:opacity-50',
         )}
       />
     </label>

@@ -63,7 +63,7 @@ export function SignUpScreen({
   return (
     <AuthScreenFrame
       title='Create your account'
-      description='Free for individuals. No card needed.'
+      description="It's free. No card needed."
     >
       <div className='flex w-full flex-col gap-3'>
         {providers.length > 0 ? (
