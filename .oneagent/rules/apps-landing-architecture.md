@@ -289,7 +289,10 @@ Every scene stands in the same window, `renderWindow` in
 page tabs rendered with made-up files, and the white canvas card 6px off the
 window's right and bottom edges. When the app shell changes, change it there
 and rebuild every scene. Layers fading with `opacity` are promoted from the
-start (`will-change: opacity`), or they raster differently after the fade.
+start (`will-change: opacity`), or Chromium rasters them differently after the
+fade. In WebKit the kit turns every promotion off (`chrome/window.css`): Safari
+draws a layer at the scene's full size times the pinch zoom, however small the
+page shows it, and iOS closes a page whose layers outgrow its memory.
 The window is 16:10 at every size, and the sky behind it (`hero-stage.tsx`) is
 measured from the window's foot in window heights, so the two scale as one.
 Phones get the same window, scaled down whole.

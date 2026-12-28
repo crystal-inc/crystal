@@ -2164,6 +2164,20 @@ img {
   display: none !important;
 }
 
+/* No layer of its own for anything in WebKit. Safari draws a promoted layer
+   at the scene's full size times the pinch zoom, however small the page
+   shows the scene: at a phone's size the promoted layers took about 0.9 GB
+   before any zoom, and iOS closed the page on zooming in. They are only for
+   Chromium, which would otherwise raster a faded layer differently.
+   `-apple-system-body` is a font only WebKit knows. */
+@supports (font: -apple-system-body) {
+  *,
+  ::before,
+  ::after {
+    will-change: auto !important;
+  }
+}
+
 .window {
   /* Where the canvas's cards stand (RIGHT_PANEL_OFFSET). */
   --card-inset: 6px;
