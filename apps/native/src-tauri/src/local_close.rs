@@ -204,10 +204,10 @@ pub fn local_close_disarm(
     owner: String,
 ) -> Result<(), String> {
     main_view(&view)?;
-    let _cancelled = gate.disarm(&owner)?;
-    #[cfg(target_os = "macos")]
-    if _cancelled == Some(CloseKind::AppKitQuit) {
-        crate::platform::macos::app_quit::reply(false);
+    // The page disarms only after a successful drain. A replacement page
+    // owns a different token, so a stale disarm cannot complete its ticket.
+    if let Some(kind) = gate.disarm(&owner)? {
+        finish_close(view.app_handle(), kind)?;
     }
     Ok(())
 }
@@ -237,7 +237,7 @@ pub fn local_close_cancel(
     Ok(())
 }
 #[tauri::command]
-pub fn local_close_complete(
+pub async fn local_close_complete(
     view: tauri::Webview,
     gate: tauri::State<'_, CloseGate>,
     owner: String,
@@ -245,9 +245,14 @@ pub fn local_close_complete(
 ) -> Result<(), String> {
     main_view(&view)?;
     let app = view.app_handle();
-    app.state::<std::sync::Arc<crate::local_library::commands::LibraryCommandState>>()
-        .assert_closed()
-        .map_err(|_| "Local files are still open")?;
+    let libraries = app
+        .state::<std::sync::Arc<crate::local_library::commands::LibraryCommandState>>()
+        .inner()
+        .clone();
+    tauri::async_runtime::spawn_blocking(move || libraries.flush_open_writers())
+        .await
+        .map_err(|_| "Could not finish saving local files")?
+        .map_err(|_| "Could not finish saving local files")?;
     finish_close(app, gate.complete(&owner, &ticket)?)
 }
 
@@ -350,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn disarm_refuses_only_the_current_appkit_quit() {
+    fn a_drained_page_finishes_only_its_own_pending_quit() {
         let now = Instant::now();
         let (gate, first) = armed(CloseKind::AppKitQuit, now);
         assert_eq!(
