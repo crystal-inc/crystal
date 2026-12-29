@@ -101,11 +101,20 @@ Brazilian Portuguese (`src/i18n/locales.ts`). Every page lives under
 has its own (`/ja/pricing`).
 
 `src/proxy.ts` picks the language of an unprefixed address: the one the reader
-chose in the footer (the `crystal-locale` cookie), else the one read in the
-country Cloudflare places them in (`cf-ipcountry`, `COUNTRY_LOCALES`), else
-English. Another language redirects (307, never cached); English is served
-from `/en` by a rewrite, and `/en/…` redirects to the unprefixed address. The
-browser's language is not read.
+chose in the footer (the `crystal-locale` cookie), else the first of ours their
+browser asks for (`Accept-Language`, `localeForLanguages`), else English.
+Another language redirects (307, never cached); English is served from `/en` by
+a rewrite, and `/en/…` redirects to the unprefixed address. The reader's
+country does not count. Traditional Chinese is not ours, so a browser set to it
+gets the next language it lists.
+
+The redirect to the browser's language also sets the `crystal-auto-locale`
+cookie for the visit, and the page offers the way back to English in a card in
+the bottom right corner (`language-prompt.tsx`), its words English in every
+language and so not in the dictionaries. **Switch to English** is a choice, as
+in the footer; closing the card only keeps it closed for that language
+(`crystal-language-prompt-closed`). A visit that no redirect has moved shows no
+card, nor does an invitation, which another language would load anew and lose.
 
 The words are dictionaries in `src/content/i18n/<locale>.ts`, each the full
 shape of `landingCopy` (`src/content/landing-copy.ts`, English, the source).

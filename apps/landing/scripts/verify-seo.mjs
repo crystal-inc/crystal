@@ -165,16 +165,16 @@ await check('languages', async () => {
   ].map((x) => x.getAttribute('hreflang'));
   for (const tag of ['en', 'zh-Hans', 'hi', 'ja', 'es', 'pt-BR', 'x-default'])
     assert(languages.includes(tag), `Missing hreflang ${tag}`);
-  // A reader in Japan is sent to Japanese, unless they chose otherwise.
-  const geo = await fetch(base + '/pricing', {
-    headers: { 'cf-ipcountry': 'JP' },
+  // A Japanese browser is sent to Japanese, unless its reader chose otherwise.
+  const matched = await fetch(base + '/pricing', {
+    headers: { 'accept-language': 'ja' },
     redirect: 'manual',
   });
-  assert.equal(geo.status, 307);
-  assert(geo.headers.get('location').endsWith('/ja/pricing'));
-  assert.match(geo.headers.get('cache-control') ?? '', /no-store/);
+  assert.equal(matched.status, 307);
+  assert(matched.headers.get('location').endsWith('/ja/pricing'));
+  assert.match(matched.headers.get('cache-control') ?? '', /no-store/);
   const chosen = await fetch(base + '/pricing', {
-    headers: { 'cf-ipcountry': 'JP', cookie: 'crystal-locale=en' },
+    headers: { 'accept-language': 'ja', cookie: 'crystal-locale=en' },
     redirect: 'manual',
   });
   assert.equal(chosen.status, 200);
