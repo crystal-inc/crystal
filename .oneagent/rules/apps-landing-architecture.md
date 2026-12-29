@@ -256,6 +256,9 @@ time comes only from the clock, which is what makes seeking, capture and
 reduced motion exact. Canvas content is per-layer images exported from Crystal
 at 2×.
 
+**Fonts** are the product's own files, copied to `public/fonts/`: the kit points
+a scene's font faces there, for Latin text only (`serveFonts`).
+
 **Editor panels** are the editor's own, never rebuilt: `kit.renderInEditor`
 runs a scene's `*.capture.tsx` inside the product's `dom` test project, which
 opens the scene's `.crystal` design in a real in-memory document, renders the
