@@ -45,21 +45,25 @@ El archivo nuevo toma el nombre del archivo `.fig` y se abre al momento.
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | Páginas                                                | Páginas, con los mismos nombres, como pestañas                                                                |
 | Frames, grupos y secciones                             | Frames, grupos y secciones                                                                                    |
-| Auto layout, restricciones y cuadrículas de diseño     | Los mismos ajustes en los mismos frames; consulta [Frames y auto layout](/docs/editor/frames-and-auto-layout) |
-| Componentes, conjuntos de componentes e instancias     | Componentes, conjuntos de componentes e instancias; consulta [Componentes](/docs/editor/components)           |
+| Auto layout, restricciones y cuadrículas de diseño     | Solo auto layout horizontal y vertical. Consulta [Frames y auto layout](/docs/editor/frames-and-auto-layout) |
+| Componentes y conjuntos de componentes                 | Componentes y conjuntos de componentes; consulta [Componentes](/docs/editor/components)                       |
 | Componentes de biblioteca que usa el archivo           | Se guardan con el archivo, para que puedas insertarlos desde el panel de componentes                          |
 | Rectángulos, elipses, líneas y flechas                 | Las mismas formas                                                                                             |
 | Estrellas y polígonos                                  | Estrellas y polígonos editables, si su número de puntas está dentro del rango de Crystal                      |
 | Vectores                                               | Trazados editables; consulta [Vectores](/docs/editor/vectors)                                                 |
 | Texto, incluidos estilos mezclados en una misma capa   | Texto con los mismos tramos de estilo                                                                         |
-| Rellenos sólidos, de degradado y de imagen, y trazos   | Los mismos rellenos y trazos                                                                                  |
+| Rellenos sólidos y de degradado, y trazos              | Los mismos rellenos y trazos                                                                                  |
 | Drop shadow, inner shadow, layer blur, background blur | Los mismos efectos                                                                                            |
-| Ajustes de exportación                                 | Ajustes de exportación en la sección **Export**; consulta [Exportar](/docs/files/export)                      |
+| Ajustes de exportación por escala                      | Ajustes de exportación en la sección **Export**; consulta [Exportar](/docs/files/export)                      |
 
 ### Qué cambia o se pierde en una importación de Figma
 
 | En Figma                                                            | Qué ocurre                                                                               |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Auto layout en cuadrícula                                           | Se convierte en un frame normal. Las capas conservan su posición, pero dejan de seguir la cuadrícula al cambiar el tamaño del frame. |
+| Instancias de componentes                                           | Pueden convertirse en capas editables. Revisa el texto o los componentes que cambiaste en la instancia. |
+| Imágenes de fondo en frames y secciones                             | Crystal descarta la imagen y conserva el contenedor y sus capas.                         |
+| Exportaciones con ancho o alto fijo                                 | Pasan a una escala de 1×. Comprueba las dimensiones en píxeles antes de exportar.        |
 | Grupos booleanos (union, subtract, intersect, exclude)              | Se convierten en un único trazado con la forma combinada. Los operandos no se conservan. |
 | Arcos y anillos dibujados con una elipse                            | Se convierten en trazados.                                                               |
 | Estrellas y polígonos con un número de puntas poco habitual         | Se convierten en trazados.                                                               |
