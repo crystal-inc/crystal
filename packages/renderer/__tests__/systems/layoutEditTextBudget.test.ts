@@ -208,4 +208,23 @@ describe('a layout edit that reaches more text than one pass measures', () => {
       f.destroy();
     }
   });
+
+  it('leaves nothing behind when cancelled while text is still owed', () => {
+    const f = textColumn(MANY_TEXTS);
+    try {
+      const boxes = () => [f.columnId, ...f.textIds].map((id) => f.box(id));
+      const before = boxes();
+      const session = new LayoutLiveEditSession(f);
+      session.begin();
+      session.preview([f.setPadding(100)]);
+      expect(boxes()).not.toEqual(before);
+
+      session.cancel();
+      f.settle();
+      expect(f.padding()).toBe(0);
+      expect(boxes()).toEqual(before);
+    } finally {
+      f.destroy();
+    }
+  });
 });
