@@ -106,13 +106,25 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
     }
   });
 
+  const forwardOnly = new Set<number>();
+  for (const [vertex, { edges }] of adjacent) {
+    if (edges.length !== 2) forwardOnly.add(vertex);
+  }
+  for (const vertex of forwardOnly) {
+    for (const index of adjacent.get(vertex)!.edges) {
+      const { start, end } = validSegments[index];
+      forwardOnly.add(start);
+      forwardOnly.add(end);
+    }
+  }
+
   function nextSegment(vertex: number): number | undefined {
     const entry = adjacent.get(vertex)!;
     const { edges } = entry;
     while (entry.cursor < edges.length) {
       const index = edges[entry.cursor++];
       if (used.has(index)) continue;
-      if (edges.length === 2 || validSegments[index].start === vertex)
+      if (!forwardOnly.has(vertex) || validSegments[index].start === vertex)
         return index;
     }
   }

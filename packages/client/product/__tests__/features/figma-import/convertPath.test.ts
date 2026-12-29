@@ -140,6 +140,31 @@ describe('convertPath', () => {
     expect(subPaths.map((path) => path.vertices.length)).toEqual([2, 2, 2]);
   });
 
+  it('keeps a reversed spur from consuming the loop at a branch', () => {
+    const vertices = [
+      { x: 0, y: 20 },
+      { x: 10, y: 50 },
+      { x: 100, y: 50 },
+      { x: 120, y: 0 },
+      { x: 120, y: 100 },
+    ];
+    const { subPaths } = convertPath({
+      vertices,
+      segments: [
+        { start: 0, end: 1 },
+        { start: 2, end: 1 },
+        { start: 2, end: 3 },
+        { start: 3, end: 4 },
+        { start: 4, end: 2 },
+      ],
+    });
+    expect(subPaths).toMatchObject([
+      { closed: false, vertices: [vertices[0], vertices[1]] },
+      { closed: false, vertices: [vertices[2], vertices[1]] },
+      { closed: true, vertices: vertices.slice(2) },
+    ]);
+  });
+
   it('maps EVENODD windingRule to evenodd fillRule', () => {
     const vd: FigmaVectorData = {
       vertices: [{ x: 0, y: 0 }],
