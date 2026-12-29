@@ -88,10 +88,11 @@ function thrownDetail(value: unknown): ThrownDetail | undefined {
 
 /** Names a window error the browser reports with a message but no error object. */
 export function windowErrorDetail(event: ErrorEvent): ThrownDetail | undefined {
-  if (event.error) return;
-  if (event.message.startsWith('ResizeObserver loop'))
-    return 'resize-observer-loop';
-  if (event.message.startsWith('Script error')) return 'cross-origin-script';
+  // A plain `Event('error')` sent to the window has neither field.
+  const message: unknown = event.message;
+  if (event.error || typeof message !== 'string') return;
+  if (message.startsWith('ResizeObserver loop')) return 'resize-observer-loop';
+  if (message.startsWith('Script error')) return 'cross-origin-script';
   return;
 }
 

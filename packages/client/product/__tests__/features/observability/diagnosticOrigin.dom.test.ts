@@ -40,3 +40,7 @@ it('names a shell command rejection by its shape, never by what it holds', () =>
   expect(origin.thrown_detail).toBe('kind-command');
   expect(JSON.stringify(origin)).not.toContain('private');
 });
+
+it('accepts a window error event that carries no message', () => {
+  expect(windowErrorDetail(new Event('error') as ErrorEvent)).toBeUndefined();
+});
