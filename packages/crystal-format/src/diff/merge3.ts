@@ -168,7 +168,16 @@ export function merge3(
   policy: MergePolicy,
 ): MergeResult {
   const oursOps = diff(base, ours);
-  const theirsOps = diff(base, theirs);
+  // Additions consult live parent and id membership directly below. A field
+  // edit against the same immutable node cannot conflict with a changed field.
+  // Moves, retypes, deletions and any changed target retain the full merge.
+  const needsIndex = oursOps.some((op) =>
+    op.op === 'add'
+      ? base.nodes.has(op.node.id)
+      : (op.op !== 'set' && op.op !== 'text') ||
+        base.nodes.get(op.id) !== theirs.nodes.get(op.id),
+  );
+  const theirsOps = needsIndex ? diff(base, theirs) : [];
   const t = indexTheirs(base, theirs, theirsOps);
   const conflicts: MergeConflict[] = [];
   const patch: CrystalPatchOp[] = [];

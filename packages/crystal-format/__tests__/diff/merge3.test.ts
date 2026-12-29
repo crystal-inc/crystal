@@ -995,3 +995,28 @@ describe('merge3 cyclic moves', () => {
     expect(documentEquals(applyPatchToModel(theirs, patch), theirs)).toBe(true);
   });
 });
+
+it('merges new subtrees without walking unrelated live nodes, retaining collision and missing-parent conflicts', () => {
+  const b = base();
+  const ours = withNode(
+    withNode(b, node('fresh', 'f1')),
+    node('child', 'fresh'),
+  );
+  const check = (live: CrystalDocument) => {
+    live = withNode(live, node('unrelated', null));
+    const nodes = new Map(live.nodes);
+    nodes.get = (id) => {
+      if (id === 'unrelated') throw new Error('scanned unrelated live nodes');
+      return live.nodes.get(id);
+    };
+    nodes.values = () => {
+      throw new Error('scanned unrelated live nodes');
+    };
+    return merge3(b, ours, { ...live, nodes }, { sameAttr: 'theirs' });
+  };
+  expect(check(b).patch).toHaveLength(2);
+  expect(check(withoutNode(b, 'f1')).conflicts[0]?.kind).toBe('removed');
+  expect(check(withNode(b, node('fresh', null))).conflicts[0]?.kind).toBe(
+    'id-collision',
+  );
+});
