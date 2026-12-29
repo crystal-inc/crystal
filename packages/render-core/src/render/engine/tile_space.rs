@@ -75,6 +75,16 @@ pub(super) fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
     target > 0.0 && bake_scale > 0.0 && target != bake_scale
 }
 
+/// How far a scale that is still changing may leave the tiles' own behind.
+const MOVING_RETILE_SCALE_EPS: f32 = 0.01;
+
+/// The same while the scale is still changing, too slowly for the zoom settle to see it.
+/// The exact rule would paint the whole view again at every step of such a zoom.
+pub(super) fn retile_due_in_motion(scale: f32, dpr: f32, bake_scale: f32) -> bool {
+    retile_needed(scale, dpr, bake_scale)
+        && (clamped_bake_scale(scale, dpr) / bake_scale).ln().abs() > MOVING_RETILE_SCALE_EPS
+}
+
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
 /// crossing between `set_viewport` calls.
 ///
@@ -482,8 +492,8 @@ mod culling_tests {
     //! factor); here we prove that AT ANY ONE factor the two agree by construction.
 
     use super::{
-        bake_space_viewport, clamped_bake_scale, retile_needed, viewport_center_tile,
-        visible_interest_rects, Viewport,
+        bake_space_viewport, clamped_bake_scale, retile_due_in_motion, retile_needed,
+        viewport_center_tile, visible_interest_rects, Viewport,
     };
 
     /// A dirty scene at 8000% schedules only the window it is seen through.
@@ -564,6 +574,10 @@ mod culling_tests {
         // Clamped far zoom-out, already baked AT the floor → no finer tile possible.
         let floor = clamped_bake_scale(0.001, dpr);
         assert!(!retile_needed(0.001, dpr, floor));
+        assert!(!retile_due_in_motion(0.001, dpr, floor));
+        // A zoom under way leaves small steps to the stretch.
+        assert!(!retile_due_in_motion(1.005, dpr, 1.0));
+        assert!(retile_due_in_motion(1.02, dpr, 1.0) && retile_due_in_motion(0.98, dpr, 1.0));
     }
 
     fn vp(scale: f32, tx: f32, ty: f32) -> Viewport {

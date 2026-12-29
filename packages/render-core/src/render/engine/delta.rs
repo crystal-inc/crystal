@@ -345,6 +345,9 @@ impl RenderState {
             self.last_render_scale = None;
             self.zoom_motion.end();
             self.zoom_settled = true;
+            self.drawn_scale = None;
+            self.scale_motion.end();
+            self.scale_rests = true;
             // The usage index and the stamped bleeds first: the grid indexes
             // each node by a reach that includes its program effects' bleed.
             self.program_users.rebuild(&self.pool);

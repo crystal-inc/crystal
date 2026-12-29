@@ -13,8 +13,8 @@ use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
-    retile_needed, screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile,
-    visible_interest_rects,
+    retile_due_in_motion, retile_needed, screen_world_rect, tile_at_world, tile_on_screen,
+    viewport_center_tile, visible_interest_rects,
 };
 use super::tiles::{drop_tile, projected_paint_bounds, start_settle_retile};
 use super::{
@@ -768,6 +768,14 @@ impl RenderState {
         state.zoom_settled = !state
             .zoom_motion
             .active(settle_clock, SETTLE_FRAMES, now_ms);
+        let scale_changed = state
+            .drawn_scale
+            .replace(state.viewport.scale)
+            .is_some_and(|previous| previous != state.viewport.scale);
+        state.scale_motion.observe(scale_changed, now_ms);
+        state.scale_rests = !state
+            .scale_motion
+            .active(settle_clock, SETTLE_FRAMES, now_ms);
 
         // EAGER ZOOM RE-TILING. During a continuous sweep the scale
         // moves every frame so `zoom_motion` never rests → blit-only (~9 ms/
@@ -802,14 +810,19 @@ impl RenderState {
             && (state.viewport.scale / state.bake_scale)
                 .max(state.bake_scale / state.viewport.scale)
                 > MAX_BLIT_STRETCH;
+        let stale = if state.scale_rests {
+            retile_needed
+        } else {
+            retile_due_in_motion
+        };
         if (state.zoom_settled || stretch_over)
-            && retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale)
+            && stale(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
             start_settle_retile(state);
         }
         // Before anything of this frame is placed on screen, and after the bake scale it
         // is compared with is final.
-        if !interacting {
+        if !interacting && state.scale_rests {
             state.rest_camera();
         }
 
@@ -1752,8 +1765,10 @@ impl RenderState {
         // Under a quiet-time clock rest is reached by time, not by rendering: the
         // host waits for `settle_due_ms` instead of presenting frames to count.
         let camera_settle_owed = match settle_clock {
-            super::settle::SettleClock::Ticks => retile_owed || fidelity_restore_owed,
-            super::settle::SettleClock::Quiet(_) => retile_owed && state.zoom_settled,
+            super::settle::SettleClock::Ticks => {
+                retile_owed || fidelity_restore_owed || !state.scale_rests
+            }
+            super::settle::SettleClock::Quiet(_) => retile_owed && state.scale_rests,
         };
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
         let scene_work_owed = handoff_bake_owed

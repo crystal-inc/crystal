@@ -194,3 +194,26 @@ fn a_tick_clock_host_keeps_partial_frames_and_never_sets_a_due_time() {
     assert_eq!(drain(&mut state, &clock), FrameType::Full);
     assert!(!state.fast_mode_active_for_test());
 }
+
+#[test]
+fn tiny_continuous_steps_only_retile_once_after_rest() {
+    for quiet_ms in [0., 100.] {
+        let Some(mut state) = make_state() else {
+            return;
+        };
+        let clock = ManualClock(Cell::new(0.));
+        state.set_settle_quiet_ms(quiet_ms);
+        assert_eq!(hold(&mut state, &clock, 1., 8), 1000);
+        for i in 1..=60 {
+            clock.0.set(i as f64 * 16.);
+            let scale = 1. + i as f32 * 0.00005;
+            assert_eq!(hold(&mut state, &clock, scale, 1), 1000);
+        }
+        clock.0.set(1100.);
+        let scale = 1. + 60. * 0.00005;
+        assert_eq!(hold(&mut state, &clock, scale, 12), 1003);
+        assert_eq!(state.settle_due_ms(), None);
+        assert_eq!(drain(&mut state, &clock), FrameType::Full);
+        assert_eq!(frame_metrics().tiles_painted, 0);
+    }
+}

@@ -103,8 +103,9 @@ fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
 
 impl RenderState {
     /// Nothing moves: hold the camera on device pixels, where tiles at their own scale
-    /// are copied. In motion it stays as it was pushed; a gesture that starts at rest
-    /// (a drag) keeps the camera the view rested at.
+    /// are copied. In motion it stays as it was pushed, however slow the zoom: rounded at
+    /// every step, the view would tremble around the pointer. A gesture that starts at
+    /// rest (a drag) keeps the camera the view rested at.
     pub(super) fn rest_camera(&mut self) {
         let rest = super::tile_space::on_device_pixels(self.viewport, self.bake_scale);
         if (rest.tx, rest.ty) != (self.viewport.tx, self.viewport.ty) {
@@ -313,5 +314,116 @@ pub(super) fn projected_paint_bounds(
         y: aabb.y - y,
         w: aabb.w + 2.0 * x,
         h: aabb.h + 2.0 * y,
+    }
+}
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod camera_rest_tests {
+    use crate::render::{Clock, FrameType, Viewport};
+    use std::cell::Cell;
+
+    struct ManualClock(Cell<f64>);
+    impl Clock for ManualClock {
+        fn now_ms(&self) -> f64 {
+            self.0.get()
+        }
+    }
+
+    /// Three percent a second: the zoom settle takes it for a view at rest.
+    fn slow_pinch(quiet_ms: f64) {
+        let target =
+            crate::native_api::OffscreenTarget::build_metal(512, 512).expect("Metal target");
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: 512.0,
+            surface_h: 512.0,
+            ..Default::default()
+        };
+        let mut state = super::RenderState::new(target.ctx, target.screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+        assert_eq!(
+            state.apply_deltas(&crate::testing::grid_scene_delta_v2(4, 4)),
+            0
+        );
+        state.set_settle_quiet_ms(quiet_ms);
+        let clock = ManualClock(Cell::new(1000.0));
+        // The first frame of a scene only places it.
+        state.render(1000.0, &clock);
+        let (mut scale, mut retiles) = (1.0_f32, 0);
+        let mut frame = FrameType::Full;
+        for step in 0..120 {
+            scale *= 1.0005;
+            // The point under the pointer, 100.3 pixels from the corner, stays there.
+            let pan = 100.3 / scale - 100.3;
+            clock.0.set(clock.0.get() + 16.0);
+            state.set_viewport(pan, pan, scale, 512.0, 512.0, 1.0);
+            let baked = state.bake_scale;
+            frame = state.render(1000.0, &clock);
+            retiles += usize::from(state.bake_scale != baked);
+            assert_eq!(state.viewport.tx, pan, "step {step} follows the pointer");
+        }
+        assert!((1..=6).contains(&retiles), "{retiles} retiles over 6 %");
+
+        // The host comes back for the rest, awake or by the clock.
+        if quiet_ms > 0.0 {
+            let due = state.settle_due_ms().expect("the zoom has not rested");
+            assert!(due <= clock.0.get() + quiet_ms);
+        } else {
+            assert_eq!(frame, FrameType::Partial);
+        }
+        clock.0.set(clock.0.get() + quiet_ms);
+        for _ in 0..3 {
+            state.render(1000.0, &clock);
+        }
+        assert_eq!(state.bake_scale, scale);
+        let pan = state.viewport.tx * scale;
+        assert!((pan - pan.round()).abs() < 1e-3, "rests {pan} pixels in");
+        assert_eq!(state.settle_due_ms(), None);
+    }
+
+    #[test]
+    fn placement_after_bulk_is_the_first_scale_sample() {
+        let target =
+            crate::native_api::OffscreenTarget::build_metal(256, 256).expect("Metal target");
+        let viewport = Viewport {
+            scale: 1.,
+            dpr: 1.,
+            surface_w: 256.,
+            surface_h: 256.,
+            ..Default::default()
+        };
+        let mut state = super::RenderState::new(target.ctx, target.screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+        state.set_settle_quiet_ms(100.);
+        let clock = ManualClock(Cell::new(0.));
+        state.render(1000., &clock);
+        assert_eq!(
+            state.apply_deltas(&crate::testing::delta::bulk_header(0)),
+            0
+        );
+        state.set_viewport(0., 0., 0.83, 256., 256., 1.);
+        clock.0.set(10.);
+        state.render(1000., &clock);
+        assert!(state.scale_rests);
+        assert_eq!(state.scale_motion.quiet_until(state.settle_clock), None);
+        state.set_viewport(0., 0., 0.8301, 256., 256., 1.);
+        clock.0.set(20.);
+        state.render(1000., &clock);
+        assert!(!state.scale_rests);
+        assert_eq!(
+            state.scale_motion.quiet_until(state.settle_clock),
+            Some(120.)
+        );
+    }
+
+    #[test]
+    fn a_slow_pinch_follows_the_pointer_when_the_host_renders_per_input() {
+        slow_pinch(0.0);
+    }
+
+    #[test]
+    fn a_slow_pinch_follows_the_pointer_when_the_host_rests_by_time() {
+        slow_pinch(100.0);
     }
 }

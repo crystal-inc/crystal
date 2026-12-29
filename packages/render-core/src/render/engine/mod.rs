@@ -304,6 +304,14 @@ pub struct RenderState {
     /// Live-scale motion sampled once per `render()` vs `last_render_scale`: the
     /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
     zoom_motion: settle::MotionSettle,
+    /// The live scale of the previous `render()` frame, and its motion: ANY change counts.
+    /// `zoom_motion` tolerates a slow drift, and a slow pinch is no more than that. A new
+    /// scene starts without a sample, as `last_render_scale` does.
+    drawn_scale: Option<f32>,
+    scale_motion: settle::MotionSettle,
+    /// Whether the scale has held still, computed with `zoom_settled`. Only then is the
+    /// camera held on device pixels and the last fraction of a percent baked again.
+    scale_rests: bool,
     /// How every motion channel measures rest: render ticks (the default, a host
     /// rendering in step with its input) or a quiet time (`set_settle_quiet_ms`,
     /// a host whose loop renders on its own thread and wakes at `settle_due_ms`).
@@ -774,6 +782,9 @@ impl RenderState {
             // the first render. A replacement BULK discards this baseline.
             last_render_scale: Some(viewport.scale),
             zoom_motion: settle::MotionSettle::at_rest(),
+            drawn_scale: Some(viewport.scale),
+            scale_motion: settle::MotionSettle::at_rest(),
+            scale_rests: true,
             settle_clock: settle::SettleClock::Ticks,
             zoom_settled: true,
             baked_step: zoom_step(viewport.scale),

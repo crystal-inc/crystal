@@ -958,7 +958,14 @@ impl RenderState {
         let zoom = (!self.zoom_settled)
             .then(|| self.zoom_motion.quiet_until(clock))
             .flatten();
-        fast_mode.into_iter().chain(zoom).reduce(f64::min)
+        let scale = (!self.scale_rests)
+            .then(|| self.scale_motion.quiet_until(clock))
+            .flatten();
+        fast_mode
+            .into_iter()
+            .chain(zoom)
+            .chain(scale)
+            .reduce(f64::min)
     }
 
     /// DEV-TOOLS: toggle the phantom-pixel correctness probe (see the `phantom_check`
