@@ -212,12 +212,6 @@ it.each(['storage', 'native close'] as const)(
     await act(async () => {
       requestClose();
     });
-    expect(await screen.findByRole('alert')).toBeTruthy();
-    if (failure === 'storage') {
-      expect(screen.getByText('Your disk is full.')).toBeTruthy();
-      expect(complete).not.toHaveBeenCalled();
-    }
-    expect(screen.queryByText('Finishing local changes…')).toBeNull();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
         'local_close_cancel',
@@ -225,6 +219,20 @@ it.each(['storage', 'native close'] as const)(
       ),
     );
     append.mockRestore();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Keep open' }),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith(
+      'local_close_abandon',
+      expect.anything(),
+    );
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByText('Finishing local changes…')).toBeNull();
+    if (failure === 'storage') {
+      expect(screen.getByText('Your disk is full.')).toBeTruthy();
+      expect(complete).not.toHaveBeenCalled();
+    }
     await userEvent.click(
       screen.getByRole('button', { name: 'Retry storage' }),
     );
@@ -234,3 +242,63 @@ it.each(['storage', 'native close'] as const)(
     expect(screen.queryByRole('alert')).toBeNull();
   },
 );
+
+it('lets a person quit without saving once a refused quit has said why', async () => {
+  const { library, complete, invoke, requestClose } = await openLocalFile();
+  vi.spyOn(library.journal, 'append').mockRejectedValue(new Error('DISK_FULL'));
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Edit local file' }),
+  );
+  // Nobody asked to leave yet, so a failed save alone asks nothing.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  const refusals = () =>
+    invoke.mock.calls.filter(([command]) => command === 'local_close_cancel')
+      .length;
+  await act(async () => requestClose());
+  expect(
+    await screen.findByRole('dialog', { name: 'Quit without saving?' }),
+  ).toBeTruthy();
+  await waitFor(() => expect(refusals()).toBe(1));
+  // Asking to quit again tries to save again and never stacks a second question.
+  await act(async () => requestClose());
+  await waitFor(() => expect(refusals()).toBe(2));
+  expect(
+    screen.getAllByRole('dialog', { name: 'Quit without saving?' }),
+  ).toHaveLength(1);
+  expect(invoke).not.toHaveBeenCalledWith(
+    'local_close_abandon',
+    expect.anything(),
+  );
+
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Quit without saving' }),
+  );
+  await waitFor(() =>
+    expect(
+      invoke.mock.calls.filter(
+        ([command]) => command === 'local_close_abandon',
+      ),
+    ).toHaveLength(1),
+  );
+  expect(complete).not.toHaveBeenCalled();
+});
+
+it('asks nothing when a repeated quit can save after all', async () => {
+  const { library, complete, requestClose } = await openLocalFile();
+  const append = vi
+    .spyOn(library.journal, 'append')
+    .mockRejectedValue(new Error('DISK_FULL'));
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Edit local file' }),
+  );
+  await act(async () => requestClose());
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Keep open' }),
+  );
+  append.mockRestore();
+  await act(async () => requestClose());
+  await waitFor(() => expect(complete).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

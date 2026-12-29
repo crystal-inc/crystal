@@ -825,6 +825,8 @@ pub fn run() {
             local_close::local_close_cancel,
             #[cfg(desktop)]
             local_close::local_close_complete,
+            #[cfg(desktop)]
+            local_close::local_close_abandon,
             browser::external_apps::browser_list_external_apps,
             browser::external_apps::browser_open_external_app,
             browser::browser_create,

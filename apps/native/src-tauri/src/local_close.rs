@@ -182,6 +182,21 @@ impl CloseGate {
         Self::check(&state, owner, ticket)?;
         Ok(state.pending.take().unwrap().kind)
     }
+    /// The person leaves although a save failed. Give up the page's claim, so
+    /// that nothing waits for its writers any more. The refused request was
+    /// answered already, only a new one can still be waiting for AppKit.
+    pub fn abandon(&self, owner: &str) -> Result<CloseKind, String> {
+        let mut state = self.0.lock().map_err(|_| "Close owner unavailable")?;
+        if state.owner.as_deref() != Some(owner) {
+            return Err("Close owner retired".into());
+        }
+        state.owner = None;
+        Ok(match state.pending.take() {
+            #[cfg(target_os = "macos")]
+            Some(pending) if pending.kind == CloseKind::AppKitQuit => CloseKind::AppKitQuit,
+            _ => CloseKind::Quit,
+        })
+    }
 }
 fn main_view(view: &tauri::Webview) -> Result<(), String> {
     if view.label() != "main" {
@@ -255,6 +270,15 @@ pub async fn local_close_complete(
         .map_err(|_| "Could not finish saving local files")?;
     finish_close(app, gate.complete(&owner, &ticket)?)
 }
+#[tauri::command]
+pub fn local_close_abandon(
+    view: tauri::Webview,
+    gate: tauri::State<'_, CloseGate>,
+    owner: String,
+) -> Result<(), String> {
+    main_view(&view)?;
+    finish_close(view.app_handle(), gate.abandon(&owner)?)
+}
 
 fn finish_close(app: &tauri::AppHandle, kind: CloseKind) -> Result<(), String> {
     match kind {
@@ -317,6 +341,26 @@ mod tests {
         let decision = gate.request_at(kind, now).unwrap();
         assert!(decision.watch);
         (gate, decision.request.unwrap())
+    }
+
+    #[test]
+    fn leaving_without_saving_needs_the_page_and_then_waits_for_nobody() {
+        let now = Instant::now();
+        let (gate, refused) = armed(CloseKind::AppKitQuit, now);
+        gate.cancel(&refused.owner, &refused.ticket).unwrap();
+        assert!(gate.abandon("another page").is_err());
+        // AppKit was told no already. The app has to quit on its own now.
+        assert_eq!(gate.abandon(&refused.owner).unwrap(), CloseKind::Quit);
+        assert!(!gate.request(CloseKind::Quit).unwrap().intercept);
+        assert!(gate.abandon(&refused.owner).is_err());
+
+        // A second Cmd+Q is still being saved when the person decides.
+        let (gate, again) = armed(CloseKind::AppKitQuit, now);
+        assert_eq!(gate.abandon(&again.owner).unwrap(), CloseKind::AppKitQuit);
+        assert!(matches!(
+            gate.poll(&again.ticket, now + ACK_LIMIT),
+            Wait::Done
+        ));
     }
 
     #[test]

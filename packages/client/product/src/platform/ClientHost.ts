@@ -669,7 +669,11 @@ export interface LocalAgentHost {
 export interface CloseBarrierHandlers {
   beforeClose(): void;
   drain(): Promise<void>;
-  failed?(error: unknown): void;
+  /**
+   * The close was refused because of `error`, and the window stays. Calling
+   * `quitAnyway` leaves without the changes that could not be saved.
+   */
+  failed?(error: unknown, quitAnyway: () => Promise<void>): void;
 }
 
 /**

@@ -88,7 +88,11 @@ export async function registerLocalCloseBarrier(
           .catch(() => {});
         if (!disposed) {
           try {
-            failed?.(error);
+            failed?.(error, async () => {
+              await ports.invoke('local_close_abandon', {
+                owner: intent.owner,
+              });
+            });
           } catch (cause) {
             globalThis.reportError?.(cause);
           }
