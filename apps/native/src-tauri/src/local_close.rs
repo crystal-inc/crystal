@@ -29,7 +29,7 @@ pub struct Armed {
 pub struct Decision {
     pub intercept: bool,
     pub request: Option<CloseRequest>,
-    watch: bool,
+    watch: Option<String>,
 }
 #[derive(Default)]
 struct State {
@@ -91,9 +91,12 @@ impl CloseGate {
     }
     fn request_at(&self, kind: CloseKind, now: Instant) -> Result<Decision, String> {
         let mut state = self.0.lock().map_err(|_| "Close owner unavailable")?;
-        let Some(owner) = state.owner.clone() else {
+        // WebKit recovery retires the page but preserves its pending close.
+        // A second quit still joins that ticket, including its original timer.
+        let owner = state.owner.clone();
+        if owner.is_none() && state.pending.is_none() {
             return Ok(Decision {
-                watch: false,
+                watch: None,
                 intercept: false,
                 request: None,
             });
@@ -125,9 +128,9 @@ impl CloseGate {
             );
         }
         Ok(Decision {
-            watch,
+            watch: watch.then(|| pending.ticket.clone()),
             intercept: true,
-            request: Some(CloseRequest {
+            request: owner.map(|owner| CloseRequest {
                 owner,
                 ticket: pending.ticket.clone(),
             }),
@@ -307,27 +310,26 @@ pub(crate) fn try_emit(app: &tauri::AppHandle, kind: CloseKind) -> Result<bool, 
             // Delivery failure is silence, not a reported storage failure.
             eprintln!("[crystal-native] could not deliver close request: {error}");
         }
-        if decision.watch {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                loop {
-                    match app
-                        .state::<CloseGate>()
-                        .poll(&request.ticket, Instant::now())
-                    {
-                        Wait::Done => return,
-                        Wait::Until(deadline) => tokio::time::sleep_until(deadline.into()).await,
-                        Wait::Expired(kind) => {
-                            eprintln!("[crystal-native] close stopped making progress, finishing {kind:?}");
-                            if let Err(error) = finish_close(&app, kind) {
-                                eprintln!("[crystal-native] could not finish close: {error}");
-                            }
-                            return;
+    }
+    if let Some(ticket) = decision.watch {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                match app.state::<CloseGate>().poll(&ticket, Instant::now()) {
+                    Wait::Done => return,
+                    Wait::Until(deadline) => tokio::time::sleep_until(deadline.into()).await,
+                    Wait::Expired(kind) => {
+                        eprintln!(
+                            "[crystal-native] close stopped making progress, finishing {kind:?}"
+                        );
+                        if let Err(error) = finish_close(&app, kind) {
+                            eprintln!("[crystal-native] could not finish close: {error}");
                         }
+                        return;
                     }
                 }
-            });
-        }
+            }
+        });
     }
     Ok(decision.intercept)
 }
@@ -339,7 +341,7 @@ mod tests {
         let gate = CloseGate::default();
         gate.arm().unwrap();
         let decision = gate.request_at(kind, now).unwrap();
-        assert!(decision.watch);
+        assert!(decision.watch.is_some());
         (gate, decision.request.unwrap())
     }
 
@@ -367,12 +369,11 @@ mod tests {
     fn unanswered_quit_expires_once_even_after_another_cmd_q() {
         let now = Instant::now();
         let (gate, request) = armed(CloseKind::AppKitQuit, now);
-        assert!(
-            !gate
-                .request_at(CloseKind::AppKitQuit, now + ACK_LIMIT / 2)
-                .unwrap()
-                .watch
-        );
+        assert!(gate
+            .request_at(CloseKind::AppKitQuit, now + ACK_LIMIT / 2)
+            .unwrap()
+            .watch
+            .is_none());
         assert!(matches!(
             gate.poll(&request.ticket, now + ACK_LIMIT),
             Wait::Expired(CloseKind::AppKitQuit)
@@ -473,6 +474,49 @@ mod tests {
         assert!(matches!(
             gate.poll(&request.ticket, now + ACK_LIMIT),
             Wait::Expired(CloseKind::Update)
+        ));
+        assert!(!gate.request(CloseKind::Quit).unwrap().intercept);
+    }
+
+    #[test]
+    fn quit_during_recovery_still_waits_for_the_replacement_page() {
+        let gate = CloseGate::default();
+        gate.arm().unwrap();
+        let first = gate.request(CloseKind::Window).unwrap().request.unwrap();
+        gate.retire_page();
+        let now = Instant::now();
+        let joining = gate.request_at(CloseKind::AppKitQuit, now).unwrap();
+        assert!(joining.intercept);
+        assert!(joining.request.is_none());
+        assert_eq!(joining.watch.as_deref(), Some(first.ticket.as_str()));
+        let repeated = gate.request_at(CloseKind::AppKitQuit, now).unwrap();
+        assert!(repeated.intercept);
+        assert!(repeated.watch.is_none());
+        let next = gate.arm().unwrap().pending.unwrap();
+        assert_eq!(next.ticket, first.ticket);
+        assert_eq!(
+            gate.complete(&next.owner, &next.ticket).unwrap(),
+            CloseKind::AppKitQuit
+        );
+        assert!(matches!(
+            gate.poll(&first.ticket, now + ACK_LIMIT),
+            Wait::Done
+        ));
+    }
+
+    #[test]
+    fn an_absent_replacement_cannot_hold_appkit_forever() {
+        let now = Instant::now();
+        let (gate, first) = armed(CloseKind::AppKitQuit, now);
+        gate.retire_page();
+        let again = gate
+            .request_at(CloseKind::Quit, now + ACK_LIMIT / 2)
+            .unwrap();
+        assert!(again.intercept);
+        assert!(again.watch.is_none());
+        assert!(matches!(
+            gate.poll(&first.ticket, now + ACK_LIMIT),
+            Wait::Expired(CloseKind::AppKitQuit)
         ));
         assert!(!gate.request(CloseKind::Quit).unwrap().intercept);
     }
