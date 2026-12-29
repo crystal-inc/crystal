@@ -396,7 +396,8 @@ pub fn run() {
             __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
             __CRYSTAL_FRAME_GROWTH__: { value: true },
             __CRYSTAL_ANIMATION_FOLLOW__: { value: true },
-            __CRYSTAL_ORDERED_CAMERA__: { value: true }
+            __CRYSTAL_ORDERED_CAMERA__: { value: true },
+            __CRYSTAL_RESOURCE_BATCHES__: { value: true }
         });",
     );
     #[cfg(desktop)]
@@ -934,6 +935,7 @@ pub fn run() {
             commands::register_asset,
             commands::register_animation_clip,
             commands::register_asset_rgba,
+            commands::register_resources,
             commands::register_program,
             commands::unregister_program,
             commands::text_layout_snapshot,

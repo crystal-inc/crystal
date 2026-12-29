@@ -129,6 +129,9 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *   registerAsset       | register_asset      | body: [u32 id] LE ++ encoded bytes
  *   registerAssetRgba   | register_asset_rgba | body: [u32 id, u32 w, u32 h] LE ++ rgba
  *                       |                     |   w,h = pixels; rgba = w·h·4 unpremult bytes
+ *   (several of these)  | register_resources  | body: ([u32 kind, u32 length] LE ++ one of
+ *                       |                     |   the bodies above)…, in order: what waited
+ *                       |                     |   in the queue side by side
  *   layoutSnapshot      | text_layout_snapshot| { id } → ArrayBuffer
  *   readFrameMetrics    | read_frame_metrics  | (none) → fixed-layout metrics buffer
  *                       |                     |   ++ the appended native present block
@@ -158,6 +161,11 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  */
 import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
+import {
+  NativeResourceBatch,
+  createResourceBatchKeys,
+  type ResourceCommand,
+} from './render-core/nativeResourceBatch';
 import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
 import { notifyTextLayoutSnapshotGeneration } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
@@ -529,6 +537,10 @@ export function createTauriRenderCoreHost(
       if (command === 'set_canvas_active') {
         return dispatchCanvasActivity(args as CanvasActivityRequest);
       }
+      if (args instanceof NativeResourceBatch) {
+        const request = args.request();
+        return invoke(request.command, request.body);
+      }
       if (command === 'frame_commit' && !(args instanceof Uint8Array)) {
         const frame = args as SceneReplacementFrame;
         return invoke(command, frame.bytes, {
@@ -588,7 +600,10 @@ export function createTauriRenderCoreHost(
             queuedArgs as Uint8Array,
             incomingArgs as Uint8Array,
           )
-        : incomingArgs,
+        : queuedArgs instanceof NativeResourceBatch &&
+            incomingArgs instanceof NativeResourceBatch
+          ? queuedArgs.followedBy(incomingArgs)
+          : incomingArgs,
     // Only geometry and pure camera pushes commute within this output. Mixed
     // chrome/modifier/reset frames and all content/I/O/lifecycle commands stay
     // barriers; no in-flight work is cancelled.
@@ -647,11 +662,26 @@ export function createTauriRenderCoreHost(
   }
 
   /** Issue a fire-and-forget void command; the first rejection latches dead. */
-  function fireVoid(cmd: string, args?: unknown): void {
+  function fireVoid(cmd: string, args?: unknown, key?: string): void {
     if (dead) return;
-    void orderedInvoke(cmd, args).catch((err) =>
+    void orderedInvoke(cmd, args, key).catch((err) =>
       latchDead(`${cmd}: ${errMessage(err)}`),
     );
+  }
+
+  const resourceBatchKey =
+    Reflect.get(globalThis, '__CRYSTAL_RESOURCE_BATCHES__') === true
+      ? createResourceBatchKeys()
+      : null;
+  /** Ordered like every command; those waiting side by side cross together. */
+  function registerResource(command: ResourceCommand, body: Uint8Array): void {
+    if (resourceBatchKey === null) fireVoid(command, body);
+    else
+      fireVoid(
+        command,
+        new NativeResourceBatch([{ command, body }]),
+        resourceBatchKey(body.byteLength),
+      );
   }
 
   // ── frame buffer ──────────────────────────────────────────────────────────
@@ -1155,7 +1185,7 @@ export function createTauriRenderCoreHost(
       else textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
       const flags =
         encodeTextFallbackFontFlag(fontOpts) | (fontOpts.isEmoji ? 0b10 : 0);
-      fireVoid(
+      registerResource(
         'register_font',
         withHeader(
           [familyId, faceId, fontOpts.weight, fontOpts.italic ? 1 : 0, flags],
@@ -1183,13 +1213,13 @@ export function createTauriRenderCoreHost(
       Reflect.get(globalThis, '__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__') ===
       true,
     registerAnimationClip(clipId, bytes): void {
-      fireVoid('register_animation_clip', withHeader([clipId], bytes));
+      registerResource('register_animation_clip', withHeader([clipId], bytes));
     },
     registerAsset(assetId, bytes): void {
-      fireVoid('register_asset', withHeader([assetId], bytes));
+      registerResource('register_asset', withHeader([assetId], bytes));
     },
     registerAssetRgba(assetId, rgba, width, height): void {
-      fireVoid(
+      registerResource(
         'register_asset_rgba',
         withHeader([assetId, width, height], rgba),
       );

@@ -133,6 +133,19 @@ fn parse_rgba_header(buf: &[u8]) -> Option<(u32, u32, u32, &[u8])> {
     Some((id, width, height, &buf[12..]))
 }
 
+/// Split a `register_resources` body: `[kind, length]` LE `u32`s ++ that many bytes,
+/// repeated. `None` unless the parts are exactly the buffer.
+fn parse_resource_batch(mut buf: &[u8]) -> Option<Vec<(u32, &[u8])>> {
+    let mut parts = Vec::new();
+    while !buf.is_empty() {
+        let (header, rest) = buf.split_at_checked(8)?;
+        let (part, rest) = rest.split_at_checked(read_u32_le(header, 4) as usize)?;
+        parts.push((read_u32_le(header, 0), part));
+        buf = rest;
+    }
+    Some(parts)
+}
+
 // ── shared forwarding helpers ────────────────────────────────────────────────
 
 /// Extract the raw invoke BODY (the binary transport). A body that is present but
@@ -764,6 +777,45 @@ pub async fn register_asset_rgba(
         host.register_asset_rgba(id, bytes, w, h)
     })
     .await
+}
+
+/// `register_resources`: registrations that waited side by side, applied in their order.
+#[tauri::command]
+pub async fn register_resources(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    log_first_command("register_resources");
+    let body = raw_body(&request)?;
+    if parse_resource_batch(&body).is_none() {
+        return Err("malformed resource batch".into());
+    }
+    with_blocking_output(state.inner(), &request, move |host| {
+        for (kind, part) in parse_resource_batch(&body).unwrap_or_default() {
+            register_resource(host, kind, part)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// One part of a batch, as its own command registers it: a short one is ignored.
+fn register_resource(host: &RenderHost, kind: u32, part: &[u8]) -> Result<(), HostDead> {
+    let registered = match kind {
+        0 => parse_font_header(part).map(|(family, face, weight, style, flags, bytes)| {
+            host.register_font(family, face, bytes.to_vec(), weight, style, flags)
+        }),
+        1 => parse_asset_header(part).map(|(id, bytes)| host.register_asset(id, bytes.to_vec())),
+        2 => parse_asset_header(part)
+            .map(|(id, bytes)| host.register_animation_clip(id, bytes.to_vec())),
+        3 => parse_rgba_header(part)
+            .map(|(id, w, h, bytes)| host.register_asset_rgba(id, bytes.to_vec(), w, h)),
+        _ => None,
+    };
+    registered.unwrap_or_else(|| {
+        eprintln!("[crystal-native] register_resources: unreadable part of kind {kind}; ignored");
+        Ok(())
+    })
 }
 
 // ── value read-backs ─────────────────────────────────────────────────────────
@@ -1973,6 +2025,29 @@ mod tests {
         assert_eq!(style, 1);
         assert_eq!(flags, 0b11);
         assert_eq!(rest, &[0xAA, 0xBB]);
+    }
+
+    #[test]
+    fn a_resource_batch_is_read_in_order_and_only_whole() {
+        let part = |kind: u32, bytes: &[u8]| {
+            let mut part = kind.to_le_bytes().to_vec();
+            part.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            part.extend_from_slice(bytes);
+            part
+        };
+        let batch = [part(1, &[7, 0, 0, 0, 9]), part(0, &[]), part(3, &[1; 12])].concat();
+        assert_eq!(
+            parse_resource_batch(&batch),
+            Some(vec![
+                (1, &[7, 0, 0, 0, 9][..]),
+                (0, &[][..]),
+                (3, &[1; 12][..])
+            ])
+        );
+        assert_eq!(parse_resource_batch(&[]), Some(vec![]));
+        for cut in [1, 7, batch.len() - 1] {
+            assert_eq!(parse_resource_batch(&batch[..cut]), None, "{cut}");
+        }
     }
 
     #[test]
