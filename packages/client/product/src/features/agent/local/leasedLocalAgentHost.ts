@@ -3,7 +3,7 @@ import type {
   LocalAgentEditorResult,
   LocalAgentImageSearchResult,
 } from '@repo/api-contracts/local-ai/helper';
-import type { LocalAgentHost, LocalAgentReplica } from '@/platform';
+import type { LocalAgentHost } from '@/platform';
 import type { HelperPrincipalLease } from './helperPrincipalLease';
 import { localAgentProcedure } from './localAgentClient';
 
@@ -57,7 +57,6 @@ export function createLeasedLocalAgentHost(input: {
   ): Promise<LocalAgentEditorResult>;
 }): { host: LocalAgentHost; release(): Promise<void> } {
   const { host, lease, principalId } = input;
-  let used = false;
   let releasePrincipal: (() => Promise<void>) | undefined;
   const bind = async () => {
     input.assertActive();
@@ -69,67 +68,17 @@ export function createLeasedLocalAgentHost(input: {
   const run = async <T>(
     operation: () => Promise<T>,
     replayable: boolean,
-    preparation?: AbortSignal,
   ): Promise<T> => {
-    if (!preparation) used = true;
-    preparation?.throwIfAborted();
-    // A replay closure can hold a whole snapshot. Drop it on retirement
-    // while leaving the already sent operation ahead of its ordered close.
-    const discard = () => {
-      operation = () => Promise.reject(preparation!.reason);
-    };
-    preparation?.addEventListener('abort', discard, { once: true });
+    await bind();
     try {
+      return await operation();
+    } catch (error) {
+      if (!refusedUnserved(error)) throw error;
+      lease.invalidateAgent(principalId);
       await bind();
-      preparation?.throwIfAborted();
-      try {
-        return await operation();
-      } catch (error) {
-        preparation?.throwIfAborted();
-        if (!refusedUnserved(error)) throw error;
-        lease.invalidateAgent(principalId);
-        await bind();
-        preparation?.throwIfAborted();
-        if (!replayable) throw error;
-        return operation();
-      }
-    } finally {
-      preparation?.removeEventListener('abort', discard);
+      if (!replayable) throw error;
+      return operation();
     }
-  };
-  // A rebind is safe only while this editor still wants its replica.
-  const replica = (preparation?: AbortSignal): LocalAgentReplica => {
-    const transport =
-      preparation && host.prepareReplica
-        ? host.prepareReplica(preparation)
-        : host;
-    return {
-      openDocument: (id, snapshot, library, options) =>
-        run(
-          () =>
-            options
-              ? transport.openDocument(id, snapshot, library, options)
-              : transport.openDocument(id, snapshot, library),
-          true,
-          preparation,
-        ),
-      pushEditorUpdate: (id, update, library) =>
-        run(
-          () => transport.pushEditorUpdate(id, update, library),
-          true,
-          preparation,
-        ),
-      syncDocument: (id, vector, library) =>
-        run(
-          () => transport.syncDocument(id, vector, library),
-          true,
-          preparation,
-        ),
-      closeDocument: (id, library) => {
-        if (!preparation?.aborted) used = true;
-        return transport.closeDocument(id, library);
-      },
-    };
   };
   return {
     host: {
@@ -147,10 +96,21 @@ export function createLeasedLocalAgentHost(input: {
           return host.fetch(next);
         }, replayable);
       },
-      ...replica(),
-      prepareReplica: replica,
-      subscribeAgentUpdates: (listener, onFirstPart) =>
-        host.subscribeAgentUpdates(listener, onFirstPart),
+      // Replica operations are idempotent (Yjs updates and state vectors), so all replay.
+      openDocument: (documentId, snapshot, libraryId, options) =>
+        run(
+          () =>
+            options
+              ? host.openDocument(documentId, snapshot, libraryId, options)
+              : host.openDocument(documentId, snapshot, libraryId),
+          true,
+        ),
+      pushEditorUpdate: (documentId, update, libraryId) =>
+        run(() => host.pushEditorUpdate(documentId, update, libraryId), true),
+      syncDocument: (...input) => run(() => host.syncDocument(...input), true),
+      closeDocument: (documentId, libraryId) =>
+        host.closeDocument(documentId, libraryId),
+      subscribeAgentUpdates: (listener) => host.subscribeAgentUpdates(listener),
       handleEditorRequests: (handler) =>
         host.handleEditorRequests(async (request, signal, observe) => {
           input.assertActive();
@@ -169,10 +129,9 @@ export function createLeasedLocalAgentHost(input: {
     async release() {
       const release = releasePrincipal;
       releasePrincipal = undefined;
-      // Release immediately. The principal lease still orders unbind before
-      // any new account binds, even if a speculative bind has not answered.
-      const retired = release?.().catch(() => undefined);
-      if (used) await retired;
+      // Not awaited: the helper ends a session only after its document work, a copy
+      // nobody asked for included. The lease keeps this ahead of the next account.
+      void release?.().catch(() => undefined);
     },
   };
 }

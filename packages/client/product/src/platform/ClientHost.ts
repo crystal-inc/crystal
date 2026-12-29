@@ -605,11 +605,6 @@ export type LocalAgentUpdate =
     }
   | { kind: 'resync'; documentId: string; libraryId?: string };
 
-export type LocalAgentReplica = Pick<
-  LocalAgentHost,
-  'openDocument' | 'pushEditorUpdate' | 'syncDocument' | 'closeDocument'
->;
-
 /**
  * The on-device design agent behind the local helper: its RPC contract and the editor's
  * document replicas it writes into. Bind a principal before first use. Binding the principal
@@ -625,8 +620,6 @@ export type LocalAgentReplica = Pick<
  * `UNAVAILABLE`, …).
  */
 export interface LocalAgentHost {
-  /** Scope speculative calls to one editor lifetime. Never replay after it retires. */
-  prepareReplica?(signal: AbortSignal): LocalAgentReplica;
   /** `null` unbinds: the helper ends the session, and every document is resynced on the next bind. */
   bindPrincipal(principalId: string | null): Promise<void>;
   /** Serves an agent RPC request (`…/rpc/<procedure>`); aborting its signal cancels it. */
@@ -635,7 +628,8 @@ export interface LocalAgentHost {
     documentId: string,
     snapshot: Uint8Array,
     libraryId?: string,
-    options?: { hosted?: true },
+    /** `unused`: nobody asked for this copy, so no unfinished run may continue in it. */
+    options?: { hosted?: true; unused?: true },
   ): Promise<void>;
   /** Any size up to the document bound: the host parts what one frame cannot carry. */
   pushEditorUpdate(
@@ -652,12 +646,11 @@ export interface LocalAgentHost {
     documentId: string,
     stateVector: Uint8Array,
     libraryId?: string,
+    options?: { unused?: true },
   ): Promise<Uint8Array>;
   closeDocument(documentId: string, libraryId?: string): Promise<void>;
   subscribeAgentUpdates(
     listener: (update: LocalAgentUpdate) => void,
-    /** Called when the first part of a multipart write is accepted. */
-    onFirstPart?: (documentId: string, libraryId?: string) => void,
   ): () => void;
   /**
    * Answers what the agent asks of the editor (a design's geometry, a rendered look) on the

@@ -393,14 +393,9 @@ export function createLocalAgentDocuments(
   const detach = (entry: Registered): Promise<void> => {
     const release = entry.detach;
     entry.detach = undefined;
-    if (release) {
-      // A quick return to the same registration can drop an unused
-      // preparation while the previous view still has a real write in flight.
-      const current = release();
-      entry.closing = entry.closing
-        ? Promise.all([entry.closing, current]).then(() => undefined)
-        : current;
-    }
+    // An unused copy is dropped at once, but the view before it can still have a write to land.
+    if (release)
+      entry.closing = Promise.all([entry.closing, release()]).then(() => {});
     return entry.closing ?? Promise.resolve();
   };
   const reconcile = (entry: Registered) => {

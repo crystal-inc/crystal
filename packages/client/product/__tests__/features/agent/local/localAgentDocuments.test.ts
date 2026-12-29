@@ -1076,7 +1076,7 @@ it('retires unanswered preparation and fences the next editor behind the old clo
   await replacement.destroy();
 });
 
-it.each(['request', 'panel', 'write', 'first part'] as const)(
+it.each(['request', 'panel', 'write'] as const)(
   'drains a prepared file after its first %s, even if the last view leaves during sync',
   async (use) => {
     const documents = createLocalAgentDocuments();
@@ -1096,7 +1096,7 @@ it.each(['request', 'panel', 'write', 'first part'] as const)(
     );
     const leave = retain(documents, doc);
     await flush();
-    const [notify, part] = host.subscribeAgentUpdates.mock.calls[0]!;
+    const [notify] = host.subscribeAgentUpdates.mock.calls[0]!;
     const agent = new Y.Doc();
     agent.getMap('agent').set('accepted', true);
     const deliver = () =>
@@ -1112,7 +1112,6 @@ it.each(['request', 'panel', 'write', 'first part'] as const)(
         : undefined;
     if (use === 'panel') documents.hold(doc.id)();
     if (use === 'write') deliver();
-    if (use === 'first part') part!(doc.id, 'library');
     leave();
     const closed = vi.fn();
     const closing = release().then(closed);

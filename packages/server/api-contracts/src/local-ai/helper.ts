@@ -105,6 +105,8 @@ const UpdatePartSchema = z
   })
   .strict()
   .refine((part) => part.index < part.count, 'Part index out of range');
+/** The editor only keeps this copy ready. Absent: somebody uses it, as in every released frame. */
+const UnusedCopySchema = z.literal(true).optional();
 // Present on the last frame of a live commit, absent for catch-up deltas.
 export const LocalAgentDocumentCommitSchema =
   AgentCanvasCommitReceiptSchema.extend({
@@ -978,6 +980,7 @@ const ProviderControlEnvelopeSchema = z
           libraryId: LocalAiIdSchema.optional(),
           snapshot: base64(LOCAL_AGENT_LIMITS.frameBytes),
           hosted: z.literal(true).optional(),
+          unused: UnusedCopySchema,
         })
         .strict(),
       z
@@ -1004,6 +1007,7 @@ const ProviderControlEnvelopeSchema = z
             (value) => value.length > 0,
             'State vector is empty',
           ),
+          unused: UnusedCopySchema,
         })
         .strict(),
       z

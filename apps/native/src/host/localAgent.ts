@@ -1,3 +1,4 @@
+import { sendDocumentFrame } from './compatibility/local-agent-frames/index';
 import { beginLookDelivery } from './detached-render-worker/lookResponseWire';
 import {
   LOCAL_AGENT_LIMITS,
@@ -17,7 +18,6 @@ import { base64ToBytes, bytesToBase64, devTrace } from '@repo/shared';
 import {
   LocalAgentEditorRequestError,
   type LocalAgentHost,
-  type LocalAgentReplica,
   type LocalAgentUpdate,
 } from '@repo/product/platform';
 
@@ -196,18 +196,12 @@ export function createNativeLocalAgentHost(
   const documentKey = (documentId: string, libraryId?: string) =>
     JSON.stringify([libraryId ?? null, documentId]);
   const listeners = new Set<(update: LocalAgentUpdate) => void>();
-  const firstParts = new Set<
-    (documentId: string, libraryId?: string) => void
-  >();
   /** The live subscription's token; a frame of any other is from one that was replaced. */
   let subscription: object | null = null;
   /** Documents open here or written by the agent; resynced when a gap's losses are unknown. */
   const seen = new Set<string>();
   /** Open/sync ownership tokens fence an earlier close from a replacement document. */
-  const documentOwners = new Map<
-    string,
-    { principal: object; preparation?: AbortSignal }
-  >();
+  const documentOwners = new Map<string, object>();
   /** Identity token also fences a principal changed away and then back to the same id. */
   let principalGeneration = {};
   /** Documents whose agent writes were dropped for want of a listener. */
@@ -218,31 +212,6 @@ export function createNativeLocalAgentHost(
   let boundPrincipal: string | null = null;
   /** Agent updates arriving in parts, per document, until their last part. */
   const agentParts = createLocalAgentUpdateAssembler();
-  // A refused close is still owed. Only transport identity survives, never
-  // a document or a listener. The next contact retries each outstanding close.
-  const abandoned = new Map<string, () => Promise<void>>();
-  const retryAbandoned = (key?: string) => {
-    let own: Promise<void> | undefined;
-    for (const [id, close] of abandoned) {
-      const closing = close();
-      if (id === key) own = closing;
-    }
-    return own;
-  };
-  const retired = (key: string) =>
-    documentOwners.get(key)?.preparation?.aborted === true;
-  const forgetDocument = (key: string) => {
-    documentOwners.delete(key);
-    seen.delete(key);
-    owed.delete(key);
-    agentParts.forget(key);
-    abandoned.delete(key);
-  };
-  const replacePrincipal = () => {
-    principalGeneration = {};
-    for (const key of documentOwners.keys())
-      if (retired(key)) forgetDocument(key);
-  };
   /** The one handler answering the helper's editor requests, or none. */
   let editorHandler: EditorRequestHandler | null = null;
   // The WebView can hot-reload against a dev binary that still uses named args.
@@ -366,9 +335,7 @@ export function createNativeLocalAgentHost(
       return answerEditorRequest(requestToken, libraryId, null, {
         error: { code: 'failed', detail: 'invalid editor request' },
       });
-    const handler = retired(documentKey(parsed.data.documentId, libraryId))
-      ? null
-      : editorHandler;
+    const handler = editorHandler;
     const op = parsed.data.op;
     const routing = {
       ...(ownerId === undefined ? {} : { ownerId }),
@@ -653,14 +620,11 @@ export function createNativeLocalAgentHost(
               ? payload.libraryId
               : undefined;
           const key = documentKey(documentId, libraryId);
-          expected++;
-          if (retired(key)) return;
           const bytes = base64ToBytes(stringField(payload, 'update'));
+          expected++;
           seen.add(key);
           const part = payload.part as LocalAgentUpdatePart | undefined;
           const update = part ? agentParts.accept(key, part, bytes) : bytes;
-          if (part?.index === 0 && !update)
-            for (const onPart of firstParts) onPart(documentId, libraryId);
           if (payload.commit !== undefined && !update)
             throw new Error('LOCAL_AGENT_UPDATE_COMMIT_BEFORE_LAST_PART');
           if (update) {
@@ -683,7 +647,6 @@ export function createNativeLocalAgentHost(
               : undefined;
           const key = documentKey(documentId, libraryId);
           expected++;
-          if (retired(key)) return;
           seen.add(key);
           deliver({
             kind: 'resync',
@@ -731,8 +694,12 @@ export function createNativeLocalAgentHost(
     frame: Record<string, unknown>,
     answer = 'ok',
   ): Promise<Payload> {
-    const reply = (await invoke('local_agent_document', { frame })) as
-      Payload | undefined;
+    const reply = await sendDocumentFrame(
+      async (frame) =>
+        (await invoke('local_agent_document', { frame })) as
+          Payload | undefined,
+      frame,
+    );
     if (reply?.kind === answer) return reply;
     throw agentError(
       reply?.kind === 'error' && typeof reply.code === 'string'
@@ -741,11 +708,11 @@ export function createNativeLocalAgentHost(
     );
   }
 
-  const session: Pick<LocalAgentHost, 'bindPrincipal' | 'fetch'> = {
+  return {
     async bindPrincipal(principalId) {
       await invoke('local_ai_bind_principal', { principalId });
       if (principalId === null) {
-        replacePrincipal();
+        principalGeneration = {};
         // Unbound: the helper ended the session, its replicas and the subscription. Every
         // document is owed a resync once a principal is bound again.
         boundPrincipal = null;
@@ -755,12 +722,11 @@ export function createNativeLocalAgentHost(
         return;
       }
       if (principalId === boundPrincipal) {
-        retryAbandoned();
         // The helper kept the session; only a subscription that ended needs opening.
         if (listeners.size > 0 && subscription === null) subscribe();
         return;
       }
-      replacePrincipal();
+      principalGeneration = {};
       boundPrincipal = principalId;
       // A new principal's session holds no replicas and ended the old subscription.
       if (listeners.size > 0) {
@@ -772,7 +738,6 @@ export function createNativeLocalAgentHost(
     async fetch(request) {
       const { signal } = request;
       signal.throwIfAborted();
-      retryAbandoned();
       const method = request.method.toUpperCase();
       if (!RPC_METHODS.has(method))
         throw new TypeError(`Unsupported method ${request.method}`);
@@ -900,18 +865,11 @@ export function createNativeLocalAgentHost(
         written.catch(fail);
       });
     },
-  };
 
-  const replica = (preparation?: AbortSignal): LocalAgentReplica => ({
     async openDocument(documentId, snapshot, libraryId, options) {
       const key = documentKey(documentId, libraryId);
-      const principal = principalGeneration;
-      const closing = retryAbandoned(key);
-      if (closing) await closing;
-      if (principal !== principalGeneration) throw agentError('UNAUTHORIZED');
-      preparation?.throwIfAborted();
       cancelEditorDocument(key);
-      documentOwners.set(key, { principal, preparation });
+      documentOwners.set(key, {});
       seen.add(key);
       owed.delete(key);
       const reply = await documentFrame({
@@ -920,8 +878,8 @@ export function createNativeLocalAgentHost(
         ...(libraryId ? { libraryId } : {}),
         snapshot: encodePayload(snapshot, LOCAL_AGENT_LIMITS.documentBytes),
         ...(options?.hosted ? { hosted: true } : {}),
+        ...(options?.unused ? { unused: true } : {}),
       });
-      preparation?.throwIfAborted();
       if (reply.legacyHistoryRetained)
         deliver({
           kind: 'legacy-history-retained',
@@ -933,12 +891,10 @@ export function createNativeLocalAgentHost(
     async pushEditorUpdate(documentId, update, libraryId) {
       if (update.byteLength > LOCAL_AGENT_LIMITS.documentBytes)
         throw agentError('TOO_LARGE');
-      retryAbandoned();
       const parts = localAgentUpdateParts(update);
       const id = parts.length > 1 ? crypto.randomUUID() : undefined;
       // In order, one at a time: the helper reassembles parts of one id in sequence.
-      for (const [index, part] of parts.entries()) {
-        preparation?.throwIfAborted();
+      for (const [index, part] of parts.entries())
         await documentFrame({
           kind: 'document-update',
           documentId,
@@ -946,17 +902,11 @@ export function createNativeLocalAgentHost(
           update: bytesToBase64(part),
           ...(id ? { part: { id, index, count: parts.length } } : {}),
         });
-      }
     },
 
-    async syncDocument(documentId, stateVector, libraryId) {
+    async syncDocument(documentId, stateVector, libraryId, options) {
       const key = documentKey(documentId, libraryId);
-      const principal = principalGeneration;
-      const closing = retryAbandoned(key);
-      if (closing) await closing;
-      if (principal !== principalGeneration) throw agentError('UNAUTHORIZED');
-      preparation?.throwIfAborted();
-      documentOwners.set(key, { principal, preparation });
+      documentOwners.set(key, {});
       seen.add(key);
       owed.delete(key);
       const reply = await documentFrame(
@@ -968,10 +918,10 @@ export function createNativeLocalAgentHost(
             stateVector,
             LOCAL_AGENT_LIMITS.stateVectorBytes,
           ),
+          ...(options?.unused ? { unused: true } : {}),
         },
         'document-sync-result',
       );
-      preparation?.throwIfAborted();
       if (reply.legacyHistoryRetained)
         deliver({
           kind: 'legacy-history-retained',
@@ -983,63 +933,32 @@ export function createNativeLocalAgentHost(
 
     async closeDocument(documentId, libraryId) {
       const key = documentKey(documentId, libraryId);
-      const retrying = retryAbandoned(key);
-      if (retrying) return retrying;
+      cancelEditorDocument(key);
       const owner = documentOwners.get(key);
       const principal = principalGeneration;
-      if (preparation?.aborted) {
-        if (owner?.preparation !== preparation) return;
-        if (owner.principal !== principal) return forgetDocument(key);
-      }
-      cancelEditorDocument(key);
-      const forget = () => {
-        if (
-          principal !== principalGeneration ||
-          documentOwners.get(key) !== owner
-        )
-          return;
-        forgetDocument(key);
-      };
-      const close = () =>
-        documentFrame({
+      try {
+        // Accepted multipart publication precedes the ACK; keep its prefix and resync
+        // ownership alive until that delivery drains, including while close is pending.
+        await documentFrame({
           kind: 'document-close',
           documentId,
           ...(libraryId ? { libraryId } : {}),
         });
-      if (preparation?.aborted) {
-        let pending: Promise<void> | undefined;
-        const retry = () => {
-          if (!pending) {
-            pending = close()
-              .then(forget)
-              .finally(() => {
-                pending = undefined;
-              });
-            // Another file can trigger cleanup without waiting for it.
-            void pending.catch(() => {});
-          }
-          return pending;
-        };
-        abandoned.set(key, retry);
-        return retry();
-      }
-      // Accepted multipart publication precedes the ACK. Preserve its prefix
-      // and resync ownership until that delivery has drained.
-      try {
-        await close();
       } finally {
-        forget();
+        if (
+          principal === principalGeneration &&
+          documentOwners.get(key) === owner
+        ) {
+          documentOwners.delete(key);
+          seen.delete(key);
+          owed.delete(key);
+          agentParts.forget(key);
+        }
       }
     },
-  });
 
-  return {
-    ...session,
-    ...replica(),
-    prepareReplica: replica,
-    subscribeAgentUpdates(listener, onFirstPart) {
+    subscribeAgentUpdates(listener) {
       listeners.add(listener);
-      if (onFirstPart) firstParts.add(onFirstPart);
       if (subscription === null) subscribe();
       if (owed.size > 0) {
         const missed = [...owed];
@@ -1063,7 +982,6 @@ export function createNativeLocalAgentHost(
       }
       return () => {
         listeners.delete(listener);
-        if (onFirstPart) firstParts.delete(onFirstPart);
       };
     },
 

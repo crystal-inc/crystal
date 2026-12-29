@@ -376,9 +376,12 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   helper from the first editor view, even with the AI panel shut. A dashboard
   borrow alone starts no copy. Closing an unused view releases the document
   immediately. Its final helper close stays ordered ahead of the next mirror
-  for that library and file. A panel hold, a document request or the first
-  part of an incoming write commits that attachment to draining before local
-  storage closes. Hosted files still need explicit demand.
+  for that library and file. A panel hold, a document request or an incoming
+  write commits that attachment to draining before local storage closes. A
+  write cut short by a close stays in the helper's journal and comes with the
+  next opening. Hosted files still need explicit demand. An unused copy says so
+  when it opens or catches up (`unused`), so the helper neither continues nor
+  ends a run because of it.
   The first copy uses the original journal bytes while they still describe the
   whole document exactly.
   `localAgentDocumentBridge` keeps the mirror in sync: editor
