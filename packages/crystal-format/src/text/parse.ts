@@ -29,7 +29,7 @@ import type {
   CrystalTokenSet,
   CrystalTheme,
 } from '../model/types';
-import { emptyTextDoc, parseRichText } from './richText';
+import { emptyTextDoc, parseRichText, withTextRunValues } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
 import type { TextDialect } from './values';
 import { isAgentOnlyAttr, readAgentAttrs } from './agentDialect/agentAttrs';
@@ -150,6 +150,9 @@ export interface ParseOptions {
   readonly fragment?: {
     readonly pageId: string;
     readonly parentId: string | null;
+    /** Attribute-only edits act on this existing document. Ordinary fragments
+     * must still provide their own runs to carry literal typography. */
+    readonly attributeText?: CrystalTextDoc | null;
   };
 }
 
@@ -169,6 +172,8 @@ export interface ParseIgnored {
 }
 
 export interface ParseResult {
+  /** Plain fields written on an attribute-only tag, applied to the existing runs. */
+  readonly attributeText?: CrystalTextDoc;
   readonly doc: CrystalDocument;
   readonly diagnostics: readonly ParseDiagnostic[];
   readonly ok: boolean;
@@ -267,6 +272,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const pages: CrystalPage[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
+  let attributeText: CrystalTextDoc | undefined;
   const detached: ParseDetached[] = [];
   /** Plain typography a Text states beside its Text style, applied once the style is lowered. */
   const textOverrides = new Map<string, Record<string, CrystalAttrValue>>();
@@ -1186,7 +1192,27 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           consumedClose = true;
         }
         if (
+          type === 'text' &&
+          dialect === 'agent' &&
+          tag.kind !== 'open' &&
+          options.fragment?.attributeText &&
           Object.keys(textLiterals).length > 0 &&
+          hasTextRun(options.fragment.attributeText)
+        ) {
+          const updated = withTextRunValues(
+            options.fragment.attributeText,
+            textLiterals,
+            dialect,
+          );
+          for (const problem of updated.problems)
+            report('syntax', problem.message, tag.start, {
+              nodeId: str(tag, 'id'),
+            });
+          attributeText = updated.doc;
+        }
+        if (
+          Object.keys(textLiterals).length > 0 &&
+          !attributeText &&
           !textRefused &&
           (textDoc === null || !hasTextRun(textDoc))
         ) {
@@ -1386,6 +1412,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     doc,
     diagnostics,
     ok,
+    ...(attributeText ? { attributeText } : {}),
     ...(ignored.length > 0 ? { ignored } : {}),
     ...(detached.length > 0 ? { detached } : {}),
   };
