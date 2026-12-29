@@ -323,6 +323,28 @@ pub(super) fn selection_export_bounds(
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
+/// Keep the original device grid whenever the whole selection fits. Only fitted
+/// previews may discard off-picture pixels. Never clip each root independently:
+/// an unclipped child can paint in the gap between two selected roots.
+fn selection_device_geometry(
+    bounds: (f32, f32, f32, f32),
+    scale: f32,
+    preview_window: Option<[i32; 4]>,
+) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, w, h) = bounds;
+    if let Some(full) = outward_device_geometry(x, y, w, h, scale) {
+        return Some(full);
+    }
+    if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let [left, top, width, height] = preview_window?;
+    left.checked_add(width)?;
+    top.checked_add(height)?;
+    (width > 0 && height > 0 && width <= MAX_EXPORT_PX && height <= MAX_EXPORT_PX)
+        .then_some((left, top, width, height))
+}
+
 pub(super) fn compute_node_export_geometry(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,

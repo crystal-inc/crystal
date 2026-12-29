@@ -220,6 +220,7 @@ pub(crate) trait DetachedHost: Send + 'static {
         format: u32,
         quality: u32,
         contents_only: bool,
+        preview_window: Option<[i32; 4]>,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String>;
     /// The node's vector PDF, or the renderer's typed terminal failure.
     fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<PdfExportOutcome, String>;
@@ -381,6 +382,7 @@ impl DetachedHost for RenderHost {
         format: u32,
         quality: u32,
         contents_only: bool,
+        preview_window: Option<[i32; 4]>,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         host_dead(RenderHost::export_selection_artifact(
             self,
@@ -390,6 +392,7 @@ impl DetachedHost for RenderHost {
                 format,
                 quality,
                 contents_only,
+                preview_window,
             },
         ))?
         .ok_or_else(|| "detached-renderer: export-failed".to_owned())
@@ -1990,18 +1993,32 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
             return Err(INVALID_PAYLOAD.to_owned());
         }
         let session = self.session(session_id)?;
+        // This detached command always composes into the validated zero-origin
+        // viewport. Keep its wire contract unchanged, even for an older caller.
+        let mut preview_window = None;
         let token = Self::prepare_operation(
             &session,
             |phase| phase == SessionPhase::Full,
             |state| {
+                if !contents_only {
+                    preview_window = state
+                        .resized_device_size
+                        .map(|(w, h)| [0, 0, w as i32, h as i32]);
+                }
                 state.viewport.is_some_and(|viewport| {
                     viewport.scale == scale && viewport.contents_only == Some(contents_only)
                 })
             },
         )?;
         let result = Self::with_host(&session, |host| {
-            let artifact =
-                host.export_selection(node_ids, scale, format, quality, contents_only)?;
+            let artifact = host.export_selection(
+                node_ids,
+                scale,
+                format,
+                quality,
+                contents_only,
+                preview_window,
+            )?;
             export_with_diagnostics(artifact, &host.take_program_diagnostics()?)
         });
         match result {
