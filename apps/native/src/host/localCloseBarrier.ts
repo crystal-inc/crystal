@@ -36,6 +36,7 @@ export async function registerLocalCloseBarrier(
 ): Promise<() => void> {
   let owner: string | undefined,
     disposed = false,
+    latestTicket: string | undefined,
     running: Promise<void> | undefined;
   // Native arm takes ownership before its IPC reply reaches this page. A
   // quit in that gap has a live ticket, but is too late for the pending
@@ -43,12 +44,24 @@ export async function registerLocalCloseBarrier(
   const arming: { owner: string; ticket: string }[] = [];
   const receive = (value: unknown) => {
     const intent = request(value);
-    if (!intent || disposed || running) return;
+    if (!intent || disposed) return;
     if (owner === undefined) {
       arming.push(intent);
       return;
     }
     if (intent.owner !== owner) return;
+    if (running) {
+      // Native can accept a new request before its cancellation reply
+      // reaches this page. Coalesce only deliveries of the same ticket.
+      if (intent.ticket !== latestTicket) {
+        latestTicket = intent.ticket;
+        void running.then(() => {
+          if (latestTicket === intent.ticket) receive(intent);
+        });
+      }
+      return;
+    }
+    latestTicket = intent.ticket;
     // Acknowledge before tearing down React. Extend the deadline for real
     // writes only: a timer would keep firing even if drain() never settled.
     const report = () => {
@@ -62,13 +75,26 @@ export async function registerLocalCloseBarrier(
         return drain();
       })
       .then(async () => {
-        if (!disposed) await ports.invoke('local_close_complete', intent);
+        if (!disposed) {
+          await ports.invoke('local_close_complete', intent);
+          if (latestTicket === intent.ticket) latestTicket = undefined;
+        }
       })
       .catch(async (error) => {
+        // The native deadline outlives this listener. Retire the ticket
+        // even if the UI has already gone away or reporting itself fails.
+        const cancelled = ports
+          .invoke('local_close_cancel', intent)
+          .catch(() => {});
         if (!disposed) {
-          failed?.(error);
-          await ports.invoke('local_close_cancel', intent).catch(() => {});
+          try {
+            failed?.(error);
+          } catch (cause) {
+            globalThis.reportError?.(cause);
+          }
         }
+        await cancelled;
+        if (latestTicket === intent.ticket) latestTicket = undefined;
       })
       .finally(() => {
         if (progress.report === report) delete progress.report;
@@ -100,6 +126,13 @@ export async function registerLocalCloseBarrier(
     void Promise.resolve(running)
       .then(drain)
       .then(() => ports.invoke('local_close_disarm', { owner }))
-      .catch(() => {});
+      .catch(async () => {
+        // The first drain may have succeeded after disposal, leaving
+        // this final drain responsible for the outstanding ticket.
+        if (latestTicket !== undefined)
+          await ports
+            .invoke('local_close_cancel', { owner, ticket: latestTicket })
+            .catch(() => {});
+      });
   };
 }

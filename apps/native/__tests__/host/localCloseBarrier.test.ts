@@ -173,3 +173,132 @@ it('acknowledges once before teardown and reports actual write progress only whi
   expect(progress.report).toBeUndefined();
   dispose();
 });
+
+it('cancels a known failed save even after the page stops listening', async () => {
+  let receive!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  const writing = new Promise<void>((_, fail) => {
+    reject = fail;
+  });
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_close_arm' ? { owner: 'main' } : undefined,
+  );
+  const failed = vi.fn();
+  const dispose = await registerLocalCloseBarrier(
+    {
+      invoke,
+      listen: async (listener) => {
+        receive = listener;
+        return () => {};
+      },
+    },
+    { beforeClose: vi.fn(), drain: () => writing, failed },
+  );
+  const intent = { owner: 'main', ticket: 'quit' };
+  receive(intent);
+  await Promise.resolve();
+  dispose();
+  reject(new Error('DISK_FULL'));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(invoke).toHaveBeenCalledWith('local_close_cancel', intent);
+  expect(failed).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalledWith(
+    'local_close_disarm',
+    expect.anything(),
+  );
+});
+
+it('handles a fresh ticket delivered before the previous cancel reply', async () => {
+  let receive!: (value: unknown) => void;
+  const retry = { owner: 'main', ticket: 'retry' };
+  const drain = vi
+    .fn(async () => {})
+    .mockRejectedValueOnce(new Error('DISK_FULL'));
+  const invoke = vi.fn(async (command: string) => {
+    if (command === 'local_close_arm') return { owner: 'main' };
+    if (command === 'local_close_cancel') {
+      receive(retry);
+      receive(retry);
+    }
+  });
+  const dispose = await registerLocalCloseBarrier(
+    {
+      invoke,
+      listen: async (listener) => {
+        receive = listener;
+        return () => {};
+      },
+    },
+    { beforeClose: vi.fn(), drain },
+  );
+  receive({ owner: 'main', ticket: 'first' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(drain).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledWith('local_close_complete', retry);
+  dispose();
+});
+
+it('cancels if the departing page fails its last drain after the first succeeded', async () => {
+  let receive!: (value: unknown) => void;
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_close_arm' ? { owner: 'main' } : undefined,
+  );
+  const drain = vi
+    .fn(async () => {})
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('DISK_FULL'));
+  const dispose = await registerLocalCloseBarrier(
+    {
+      invoke,
+      listen: async (listener) => {
+        receive = listener;
+        return () => {};
+      },
+    },
+    { beforeClose: vi.fn(), drain },
+  );
+  const intent = { owner: 'main', ticket: 'quit' };
+  receive(intent);
+  await Promise.resolve();
+  dispose();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(drain).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledWith('local_close_cancel', intent);
+  expect(invoke).not.toHaveBeenCalledWith('local_close_complete', intent);
+});
+
+it('cancels the queued retry if disposal takes over and its final drain fails', async () => {
+  let receive!: (value: unknown) => void;
+  const page = { dispose: () => {} };
+  const retry = { owner: 'main', ticket: 'retry' };
+  const drain = vi.fn(async () => {
+    throw new Error('DISK_FULL');
+  });
+  const invoke = vi.fn(
+    async (command: string, input?: Record<string, unknown>) => {
+      if (command === 'local_close_arm') return { owner: 'main' };
+      if (command === 'local_close_cancel' && input?.ticket === 'first') {
+        receive(retry);
+        page.dispose();
+      }
+    },
+  );
+  page.dispose = await registerLocalCloseBarrier(
+    {
+      invoke,
+      listen: async (listener) => {
+        receive = listener;
+        return () => {};
+      },
+    },
+    { beforeClose: vi.fn(), drain },
+  );
+  receive({ owner: 'main', ticket: 'first' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(drain).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledWith('local_close_cancel', retry);
+  expect(invoke).not.toHaveBeenCalledWith(
+    'local_close_disarm',
+    expect.anything(),
+  );
+});
