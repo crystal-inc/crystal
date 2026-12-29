@@ -187,20 +187,26 @@ function addEmitState(
 ): void {
   if (out.has(id)) return;
   const node = localScene.getEffectiveNode(id);
-  const parent =
-    node === undefined ? null : (localScene.getEffectiveParentId(id) ?? null);
-  out.set(id, {
-    parent,
-    key: node === undefined ? HIDDEN_KEY : overlayContentKey(node),
-    ...(node
-      ? {
-          position: {
-            x: node.components.transform.x,
-            y: node.components.transform.y,
-          },
-        }
-      : {}),
-  });
+  out.set(
+    id,
+    node === undefined
+      ? { parent: null, key: HIDDEN_KEY }
+      : emitStateOf(node, localScene.getEffectiveParentId(id) ?? null),
+  );
+}
+
+function emitStateOf(node: BaseNode, parent: string | null): OverlayEmitState {
+  const { x, y } = node.components.transform;
+  return { parent, key: overlayContentKey(node), position: { x, y } };
+}
+
+function sameEmitState(a: OverlayEmitState, b: OverlayEmitState): boolean {
+  return (
+    a.parent === b.parent &&
+    a.key === b.key &&
+    a.position?.x === b.position?.x &&
+    a.position?.y === b.position?.y
+  );
 }
 
 /** Inputs the overlay diff threads through its record/reconcile helpers. */
@@ -211,6 +217,15 @@ export interface OverlayContext {
   overlayPrev: Map<string, OverlayEmitState>;
   /** The committed-graph dirty-pull (already drained + dependent-expanded). */
   committedChanged: ReadonlySet<string>;
+  /**
+   * Those of `committedChanged` only a preview changed, whose record says
+   * nothing but their own effective node: one the mirror already holds as it
+   * reads now is not sent again. A drag in a long list gives every child a new
+   * place in the order at each step, and most of them stay as they are.
+   */
+  previewOnly?: ReadonlySet<string>;
+  /** Whether the mirror holds the committed graph as it reads now. */
+  holdsCommitted?: boolean;
   /**
    * Everything that changed since `overlayPrev` was taken: LocalScene ids and
    * the committed dirty-pull. Absent when `overlayPrev` cannot be carried
@@ -287,6 +302,27 @@ export function serializeOverlayIncremental(
   /** Ids whose effective node this diff re-emitted, restored or re-read. */
   const considered = new Set<string>(committedChanged);
 
+  /**
+   * Whether the mirror holds `id` as it reads `now`: as the last diff sent it,
+   * or, for one entering the overlay, as its committed node.
+   */
+  const isHeld = (id: string, now: OverlayEmitState): boolean => {
+    if (
+      !ctx.previewOnly?.has(id) ||
+      !registry.isEmitted(id) ||
+      (registry.parentOf.get(id) ?? null) !== now.parent
+    )
+      return false;
+    const sent = overlayPrev.get(id);
+    if (sent !== undefined) return sameEmitState(sent, now);
+    if (!ctx.holdsCommitted) return false;
+    const committed = encodeContext.graph.getNode(id);
+    return (
+      committed !== undefined &&
+      sameEmitState(emitStateOf(committed, committed.parentId), now)
+    );
+  };
+
   // ── 0. Staged slice: one record each, no descendant sweep. ────────────
   for (const id of ctx.stagedSlice ?? []) {
     const node = localScene.getEffectiveNode(id);
@@ -305,15 +341,16 @@ export function serializeOverlayIncremental(
     const prev = overlayPrev.get(id);
     if (
       prev !== undefined &&
-      prev.parent === state.parent &&
-      prev.key === state.key &&
-      prev.position?.x === state.position?.x &&
-      prev.position?.y === state.position?.y &&
+      sameEmitState(prev, state) &&
       !committedChanged.has(id)
     ) {
       continue; // identical to last frame. Nothing to emit.
     }
     considered.add(id);
+    if (isHeld(id, state)) {
+      affectedParents.add(state.parent);
+      continue;
+    }
     if (
       ctx.allowRootPositions &&
       !ctx.hasForeignRoots &&
@@ -347,9 +384,17 @@ export function serializeOverlayIncremental(
   }
 
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
-  for (const id of plan.left) {
+  const left = new Set(plan.left);
+  for (const id of left) {
     if (ctx.isWithheld?.(id)) continue;
     considered.add(id);
+    const node = ctx.previewOnly?.has(id)
+      ? localScene.getEffectiveNode(id)
+      : undefined;
+    if (node && isHeld(id, emitStateOf(node, node.parentId))) {
+      affectedParents.add(node.parentId);
+      continue;
+    }
     emitEffectiveUpsert(
       localScene,
       registry,
@@ -363,7 +408,8 @@ export function serializeOverlayIncremental(
 
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
   for (const nodeId of committedChanged) {
-    if (plan.has(nodeId)) continue; // already handled via the overlay pass.
+    // Already handled via the overlay pass.
+    if (plan.has(nodeId) || left.has(nodeId)) continue;
     if (ctx.isWithheld?.(nodeId)) continue;
     emitEffectiveUpsert(
       localScene,

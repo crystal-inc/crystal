@@ -287,25 +287,133 @@ it.each([10, 40])(
     const serializer = new DeltaSerializerV2(graph, localScene);
     try {
       serializer.serializeBulk();
-      // rect + card island (2) + row island (3) + section island (4) + page
-      // island (5): nothing inside a Fill sibling can move.
+      // The rect and the card, row, section and page around it: the edit moves
+      // nothing beside them.
       graph.updateComponent('rect-0-0-0', 'transform', { width: 30 });
       expect(
         recordCount(serializer.serializeIncremental(new Set(['rect-0-0-0']))),
-      ).toBeLessThanOrEqual(16);
+      ).toBeLessThanOrEqual(5);
 
       // A preview frame follows the same rule.
       const owner = localScene.forOwner(Symbol('preview'));
       owner.overrideNode('rect-0-0-0', { transform: { width: 25 } });
       expect(
         recordCount(serializer.serializeIncremental(new Set(['rect-0-0-0']))),
-      ).toBeLessThanOrEqual(16);
+      ).toBeLessThanOrEqual(5);
     } finally {
       serializer.dispose();
       graph.destroy();
     }
   },
 );
+
+/** A vertical list of rows as wide as it is. */
+function buildList(rows: number) {
+  const graph = createStandaloneSceneGraph();
+  const localScene = new LocalScene(graph);
+  const serializer = new DeltaSerializerV2(graph, localScene);
+  graph.batchUpdate(() => {
+    graph.addNode({
+      ...createTestNode('frame', {
+        transform: { width: 300, height: 100 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+          },
+        },
+      }),
+      id: 'list',
+    });
+    for (let row = 0; row < rows; row++)
+      graph.addNode(
+        {
+          ...createTestNode('rect', {
+            transform: { width: 300, height: 20 },
+            layoutChild: {
+              ...DEFAULT_FLEX_ITEM_LAYOUT,
+              sizing: { horizontal: 'fill', vertical: 'fixed' },
+            },
+          }),
+          id: `row-${row}`,
+        },
+        'list',
+      );
+  });
+  materializeSceneGeometry(graph, [...graph.getAllNodes().keys()]);
+  return { graph, localScene, serializer };
+}
+
+it('sends, of the layout around a change, only the children it moves', () => {
+  const rows = 40;
+  const { graph, localScene, serializer } = buildList(rows);
+  const sent = (...changed: string[]) =>
+    recordCount(serializer.serializeIncremental(new Set(changed)));
+  try {
+    serializer.serializeBulk();
+    // How it looks moves nothing: the row and the list, or the list alone.
+    graph.updateComponent('row-3', 'appearance', { opacity: 0.5 });
+    expect(sent('row-3')).toBe(2);
+    graph.updateComponent('list', 'appearance', { opacity: 0.5 });
+    expect(sent('list')).toBe(1);
+    // A taller row moves the two rows after it.
+    graph.updateComponent('row-37', 'transform', { height: 30 });
+    expect(sent('row-37')).toBe(4);
+    // A preview frame follows the same rule.
+    const owner = localScene.forOwner(Symbol('preview'));
+    owner.overrideNode('row-37', { transform: { height: 40 } });
+    expect(sent()).toBe(4);
+    owner.clear();
+    expect(sent()).toBe(4);
+    // A wider list gives every row a new box.
+    graph.updateComponent('list', 'transform', { width: 320 });
+    expect(sent('list')).toBe(rows + 1);
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});
+
+it('sends, of a list previewed in another order, only the children that move', () => {
+  const { graph, localScene, serializer } = buildList(40);
+  const owner = localScene.forOwner(Symbol('preview'));
+  // A drag previews the place of every child, and the engine reports each of
+  // them dirty for the preview alone.
+  const previewOrder = (order: readonly string[]) => {
+    order.forEach((id, place) =>
+      owner.reorder(id, `a${String(place).padStart(3, '0')}`),
+    );
+    const ids = new Set(order);
+    return recordCount(
+      serializer.serializeIncremental(ids, undefined, true, ids),
+    );
+  };
+  const rows = graph.getChildIds('list');
+  const moved = [...rows];
+  moved.splice(5, 0, ...moved.splice(3, 1));
+  try {
+    serializer.serializeBulk();
+    expect(previewOrder(rows)).toBe(1);
+    // The list, the three rows that change places and the new order.
+    expect(previewOrder(moved)).toBe(5);
+    expect(previewOrder(moved)).toBe(1);
+    // A row edited in the same frame is sent whatever the preview says.
+    graph.updateComponent('row-20', 'appearance', { opacity: 0.5 });
+    expect(
+      recordCount(serializer.serializeIncremental(new Set(['row-20']))),
+    ).toBe(2);
+    owner.clear();
+    const all = new Set(rows);
+    expect(
+      recordCount(serializer.serializeIncremental(all, undefined, true, all)),
+    ).toBe(5);
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});
 
 it('lays out a previewed node in its preview parent when its committed sibling changes', () => {
   const graph = createStandaloneSceneGraph();
