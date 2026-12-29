@@ -581,8 +581,14 @@ export class RenderCoreCanvasEngine {
     // Keep the backing store in step with the container AND display density,
     // then repaint synchronously this iteration. Re-read dpr on every
     // application (A#4).
+    let density = window.devicePixelRatio || 1;
     const applyDensity = (): void => {
       syncSurfaceSize();
+      if (density !== (window.devicePixelRatio || 1)) {
+        density = window.devicePixelRatio || 1;
+        // The camera stays; the device pixels it rests on are new ones.
+        stateProvider.refreshViewportDensity?.();
+      }
       // A resize changes the screen size the poll reads: signal it (7f.2).
       // Signal WITHOUT arming: this path drives its own frame right away, and
       // only then re-arms the loop (credited to the same source).

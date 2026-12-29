@@ -101,6 +101,19 @@ fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
     }
 }
 
+impl RenderState {
+    /// Nothing moves: hold the camera on device pixels, where tiles at their own scale
+    /// are copied. In motion it stays as it was pushed; a gesture that starts at rest
+    /// (a drag) keeps the camera the view rested at.
+    pub(super) fn rest_camera(&mut self) {
+        let rest = super::tile_space::on_device_pixels(self.viewport, self.bake_scale);
+        if (rest.tx, rest.ty) != (self.viewport.tx, self.viewport.ty) {
+            self.viewport = rest;
+            self.scene_presentation.invalidate();
+        }
+    }
+}
+
 /// On zoom-settle, advance the bake anchor to the new live scale. The tile→shape
 /// index is SCALE-INVARIANT (canonical, `ids_in_world`), so a zoom needs NO grid
 /// rebuild: the index is already correct at the new scale. This bumps `bake_scale`

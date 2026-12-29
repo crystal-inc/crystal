@@ -140,6 +140,59 @@ pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> boo
     !(r.right <= 0.0 || r.bottom <= 0.0 || r.left >= vp.surface_w || r.top >= vp.surface_h)
 }
 
+/// Match Math.round in the viewport store, including negative half pixels.
+/// Otherwise a camera snapped before the host's rest event moves by another
+/// whole pixel when the host publishes the same camera.
+#[inline]
+fn whole_pixel(value: f32) -> f32 {
+    if value.fract() == -0.5 {
+        value.ceil()
+    } else {
+        value.round()
+    }
+}
+
+/// `viewport` with its pan on whole device pixels once tiles are drawn at the scale
+/// they were baked at. A tile between two pixels is a blend of its neighbours: at half
+/// a pixel a one-pixel line loses half its contrast. This is the camera of a view at
+/// rest (`RenderState::rest_camera`): a moving one stays exact, so it does not tremble
+/// around the pointer, and its filter softens the steps of edges painted in motion.
+///
+/// The editor's camera is already whole at rest; this holds for every other host too,
+/// and for a rest the host has not declared yet.
+pub(super) fn on_device_pixels(mut viewport: Viewport, bake_scale: f32) -> Viewport {
+    let factor = viewport.factor();
+    if factor > 0.0 && viewport.scale == bake_scale {
+        viewport.tx = whole_pixel(viewport.tx * factor) / factor;
+        viewport.ty = whole_pixel(viewport.ty * factor) / factor;
+    }
+    viewport
+}
+
+/// Where pixels baked at `bake_factor` have their origin on screen. For pixels at their
+/// own scale a camera on a whole device pixel is exactly there: the pan travels in world
+/// units, and the f32 round trip misses the pixel by more the farther the view is from
+/// the origin. A camera between two pixels stays between them.
+#[inline]
+pub(super) fn device_pan(bake_factor: f32, vp: &Viewport) -> (f32, f32) {
+    let factor = vp.factor();
+    let (x, y) = (vp.tx * factor, vp.ty * factor);
+    if bake_factor != factor {
+        return (x, y);
+    }
+    let undo_round_trip = |pan: f32| {
+        // A division and a multiplication, each off by at most half an ulp.
+        let slack = 2.0 * f32::EPSILON * pan.abs();
+        let whole = whole_pixel(pan);
+        if (pan - whole).abs() <= slack {
+            whole
+        } else {
+            pan
+        }
+    };
+    (undo_round_trip(x), undo_round_trip(y))
+}
+
 /// The device-px destination rect a tile baked at `bake_factor` projects to under
 /// `vp`: its baked world rect (`tile cell × TILE_SIZE / bake_factor`) mapped by the
 /// live factor + pan. The SAME projection `blit_visible` / `tile_on_screen` / the
@@ -153,8 +206,12 @@ pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> boo
 #[inline]
 pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> skia_safe::Rect {
     let factor = vp.factor();
-    let (pan_dx, pan_dy) = (vp.tx * factor, vp.ty * factor);
     let (col, row) = tile;
+    let (pan_dx, pan_dy) = device_pan(bake_factor, vp);
+    if bake_factor == factor {
+        let (x, y) = (col as f32 * TILE_SIZE, row as f32 * TILE_SIZE);
+        return skia_safe::Rect::from_xywh(x + pan_dx, y + pan_dy, TILE_SIZE, TILE_SIZE);
+    }
     let inv_bf = 1.0 / bake_factor;
     let dx0 = (col as f32 * TILE_SIZE * inv_bf) * factor + pan_dx;
     let dy0 = (row as f32 * TILE_SIZE * inv_bf) * factor + pan_dy;
@@ -1034,5 +1091,22 @@ mod interaction_tests {
         let v = vp(1.0, 0.0, 0.0, 1.0);
         assert!(!tile_on_screen((0, 0), 0.0, &v));
         assert!(!tile_on_screen((0, 0), -1.0, &v));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn negative_half_pixels_agree_with_the_host_on_settle() {
+    for dpr in [1., 2.] {
+        let v = Viewport {
+            tx: -390.5 / dpr,
+            ty: 77.5 / dpr,
+            scale: 1.,
+            dpr,
+            ..Default::default()
+        };
+        let snapped = on_device_pixels(v, 1.);
+        assert_eq!(device_pan(dpr, &snapped), (-390., 78.));
+        assert_eq!(device_pan(dpr, &v), (-390.5, 77.5));
     }
 }

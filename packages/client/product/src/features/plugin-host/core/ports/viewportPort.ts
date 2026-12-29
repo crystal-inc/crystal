@@ -36,7 +36,9 @@ function visibleCenter(): { cx: number; cy: number } {
 
 /** The world point at the canvas center (inverse of `screenToWorld(cx, cy)`). */
 function readViewport(): ViewportState {
-  const { x, y, scale } = useViewportStore.getState();
+  // Plugins animate by reading their previous center and adding a delta.
+  // Reading the rounded drawing position would lose every subpixel step.
+  const { x, y, scale } = useViewportStore.getState().getNavigationCamera();
   const { cx, cy } = visibleCenter();
   return { x: (cx - x) / scale, y: (cy - y) / scale, zoom: scale };
 }
@@ -71,13 +73,12 @@ export function createViewportPort(surface: WorkspaceSurface): ViewportPort {
 
     setZoom(zoom) {
       // Keep the current world center fixed while zooming (figma's `viewport.zoom = z`).
-      const center = readViewport();
       const { cx, cy } = visibleCenter();
-      useViewportStore.getState().setViewport({
+      useViewportStore.getState().setViewport(({ x, y, scale }) => ({
         scale: zoom,
-        x: cx - center.x * zoom,
-        y: cy - center.y * zoom,
-      });
+        x: cx - ((cx - x) / scale) * zoom,
+        y: cy - ((cy - y) / scale) * zoom,
+      }));
     },
 
     focusBounds(nodeIds) {

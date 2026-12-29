@@ -14,16 +14,15 @@ import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSel
 function zoomTo(targetScale: number, binding?: CanvasStateBinding): void {
   if (binding && !binding.isCurrent()) return;
   const store = binding?.state.viewport ?? useViewportStore;
-  const viewport = store.getState();
   // Anchor on the centre of what the user can see: the surface spans the window,
   // so its own centre sits off-centre in the gap between the panels.
   const visible = getCanvasVisibleRect(binding?.state.viewportSize);
   if (visible.width === 0 || visible.height === 0) return;
   store
     .getState()
-    .setViewport(
+    .setViewport((camera) =>
       zoomViewportToPoint(
-        viewport,
+        camera,
         visible.x + visible.width / 2,
         visible.y + visible.height / 2,
         targetScale,

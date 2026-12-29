@@ -20,7 +20,7 @@ describe('viewportPort', () => {
   beforeEach(() => {
     // canvas 800×600, identity pan/scale.
     useCanvasViewportSizeStore.setState({ width: 800, height: 600 });
-    useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+    useViewportStore.getState().setViewport({ x: 0, y: 0, scale: 1 });
   });
 
   it('scrollAndZoomIntoView unions the nodes rendered bounds → focusBounds', async () => {
@@ -56,6 +56,18 @@ describe('viewportPort', () => {
     const port = createViewportPort(surface);
     // center pixel (400,300) → world ((400-0)/2, (300-0)/2) = (200,150); zoom = scale.
     expect(port.getViewport()).toEqual({ x: 200, y: 150, zoom: 2 });
+  });
+
+  it('keeps fractional center steps made through plugin reads and writes', () => {
+    const { surface } = makeSurface({});
+    const port = createViewportPort(surface);
+    port.setCenter(100, 100);
+    for (let i = 0; i < 64; i++) {
+      const { x, y } = port.getViewport();
+      port.setCenter(x + 0.125, y);
+    }
+    expect(port.getViewport()).toEqual({ x: 108, y: 100, zoom: 1 });
+    expect(useViewportStore.getState().x).toBe(292);
   });
 
   it('setCenter / setZoom write through the store, preserving center on zoom', () => {

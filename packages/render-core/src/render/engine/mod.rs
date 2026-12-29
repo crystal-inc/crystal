@@ -334,6 +334,8 @@ pub struct RenderState {
     /// the live scale: it projects each baked tile's world rect to the current
     /// device rect, stretching the stable bake-scale tiles to the continuous zoom.
     bake_scale: f32,
+    /// The pan as it was last pushed; at rest `viewport` holds it on device pixels.
+    pushed_pan: (f32, f32),
     /// Ids currently indexed in the grid. Lets a re-index detect REMOVALS (an id
     /// that was tracked but is no longer in the pool) so its vacated tiles get
     /// dirtied: the grid has no id iterator of its own.
@@ -779,6 +781,7 @@ impl RenderState {
             // `apply_deltas` (BULK), so seed the bake anchor to match. It only
             // moves on a settle reindex / BULK thereafter.
             bake_scale: viewport.scale,
+            pushed_pan: (viewport.tx, viewport.ty),
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]

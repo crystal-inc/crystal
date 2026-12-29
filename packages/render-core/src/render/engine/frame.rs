@@ -810,6 +810,11 @@ impl RenderState {
         {
             start_settle_retile(state);
         }
+        // Before anything of this frame is placed on screen, and after the bake scale it
+        // is compared with is final.
+        if !interacting {
+            state.rest_camera();
+        }
 
         // C.5 + 8e.1: resolve referenced image assets BEFORE the tile walk, so the
         // paint closure below takes a read-only `&Image` provider (no `&mut

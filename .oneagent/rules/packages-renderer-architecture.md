@@ -79,6 +79,10 @@ src/
 
 The host owns surface initialization and transport details. The engine owns lifecycle, invalidation, recovery, and ordering of updates.
 
+## The camera
+
+The host's state owns the camera; `getViewport()` answers it as shown. At rest its offset is a whole number of device pixels, so the canvas, chrome, hit testing, native gesture receipts and every DOM overlay stand on the same pixels and the tiles are copied, not blended. The owner keeps the exact camera to itself. A step relative to the current one (`NavigationHandler`: a scroll, a drag, a zoom around the pointer) passes `setViewport` a function, is given the exact camera, and so loses nothing to rounding, however small it is. A step that changes nothing on screen draws no frame. A scale that is still changing is marked `'zooming'` and shown exactly, which keeps the point under the pointer still; once the steps stop, the owner puts the view on whole pixels. A change of display density asks the owner to do so again.
+
 ## Scene delta protocol
 
 `DeltaSerializerV2` mirrors the effective scene into render-core. The effective scene combines the committed `SceneGraph` with the active `LocalScene` overlay used by live edits.

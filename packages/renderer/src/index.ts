@@ -18,6 +18,8 @@ export type {
   TextEditingEntrySelection,
   ProgramDefinitionLookup,
   ProgramDefinitionSource,
+  ViewportMotion,
+  ViewportUpdate,
 } from './types';
 export { createCreationPropertiesResolver } from './types';
 export {
