@@ -712,9 +712,11 @@ is released once the editor's own canvas has painted. From that moment, or once
 the opening is given up and no placeholder holds the picture, no new work starts
 for it: no read, renderer, replay or redraw. A read or a replay already under
 way runs to its end, and its result is dropped. A file opened again while its
-earlier attempt still closes keeps its picture. It is a picture: no input
-reaches it, and a file changed elsewhere since shows its older state until the
-document arrives.
+earlier attempt still closes keeps its picture. Once Main has restored its
+camera, the picture moves with it: a pan or a zoom transforms the pixels already
+drawn, and only a resize draws them again. It is a picture: no input reaches it,
+and a file changed elsewhere since shows its older state until the document
+arrives.
 
 On native, the placeholder of a local file also starts what any file needs
 before its first frame and no document decides: the bundled fonts and the

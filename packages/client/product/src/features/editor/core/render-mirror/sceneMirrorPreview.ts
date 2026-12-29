@@ -51,7 +51,9 @@ interface Preview {
   openedOn: string | null | undefined;
   readonly canvas: HTMLCanvasElement;
   viewer: SceneMirrorViewer | null;
-  camera: { x: number; y: number; scale: number } | null;
+  /** CSS-pixel camera used by the last raster, and the camera Main shows now. */
+  camera: ViewportState | null;
+  live: ViewportState | null;
   frame: SceneMirrorFrame | null;
   container: HTMLElement | null;
   resize: ResizeObserver | null;
@@ -153,11 +155,32 @@ function place(preview: Preview): void {
   canvas.style.height = `${frame.height}px`;
 }
 
+/** Map the existing pixels to Main without asking the viewer to render again.
+ * A world point w maps to a + s*w. From that image to b + t*w the
+ * compositor therefore applies (b - a*t/s) + (t/s)*imagePoint.
+ * The frame origin is already positioned by place(), outside this transform. */
+function followCamera(preview: Preview, next: ViewportState): void {
+  preview.live = next;
+  const base = preview.camera;
+  if (!base || !preview.viewer) return;
+  const k = next.scale / base.scale;
+  const x = next.x - base.x * k;
+  const y = next.y - base.y * k;
+  preview.canvas.style.transform =
+    k === 1 && x === 0 && y === 0
+      ? ''
+      : `translate(${x}px, ${y}px) scale(${k})`;
+}
+
 function show(preview: Preview): void {
   if (preview.signal.aborted) return;
   if (preview.viewer && preview.camera && preview.container) {
     place(preview);
-    preview.viewer.show(preview.camera);
+    // show measures the backing size from the DOM. A transformed bounding
+    // rect would allocate a zoom-sized framebuffer on resize or handoff.
+    preview.canvas.style.transform = '';
+    preview.camera = preview.live ?? preview.camera;
+    preview.viewer.show(sceneMirrorViewport(preview.camera));
     preview.canvas.style.opacity = '1';
   }
 }
@@ -211,7 +234,7 @@ async function load(preview: Preview): Promise<void> {
       return;
     }
     preview.viewer = viewer;
-    preview.camera = sceneMirrorViewport(camera);
+    preview.camera = camera;
     preview.frame = stored.frame ?? null;
     show(preview);
     await presented();
@@ -244,7 +267,7 @@ export function attachSceneMirrorPreview(
     // Blurred for as long as it is shown: it is the file as it last looked,
     // standing in until the file itself is open, not something to read or
     // reach for while the loading bar is still filling.
-    canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
+    canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
     // The loading surface hands its canvas to the editor. Only the live
     // paint (or abandonment), not that temporary detach, ends preview work.
     const controller = new AbortController();
@@ -271,6 +294,7 @@ export function attachSceneMirrorPreview(
       canvas,
       viewer: null,
       camera: null,
+      live: null,
       frame: null,
       container: null,
       resize: null,
@@ -316,9 +340,14 @@ export function attachSceneMirrorPreview(
 export function confirmSceneMirrorPage(
   workspaceId: string,
   pageId: string | undefined,
+  camera?: ViewportState,
 ): void {
   const preview = current;
   if (preview?.workspaceId !== workspaceId) return;
   preview.openedOn = pageId ?? null;
-  if (preview.pageId !== null && preview.pageId !== pageId) dispose(preview);
+  if (preview.pageId !== null && preview.pageId !== pageId) {
+    dispose(preview);
+    return;
+  }
+  if (camera && pageId !== undefined) followCamera(preview, camera);
 }
