@@ -166,6 +166,7 @@ import {
   createResourceBatchKeys,
   type ResourceCommand,
 } from './render-core/nativeResourceBatch';
+import { NativeRequestOrder } from './render-core/nativeRequestOrder';
 import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
 import { notifyTextLayoutSnapshotGeneration } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
@@ -293,8 +294,8 @@ function errMessage(err: unknown): string {
  * The COALESCING identity of a queued command, or `null` when the command must
  * be delivered verbatim (a "barrier").
  *
- * WHY. Every RenderHost call is serialized through one FIFO with a single
- * request in flight, so on a pan the queue grows whenever frames are produced
+ * WHY. Every RenderHost call is serialized through one FIFO with a single frame
+ * in flight, so on a pan the queue grows whenever frames are produced
  * faster than the IPC round-trip drains them, and the camera falls further
  * behind the input for as long as the gesture lasts. The fix is not a bigger
  * pipe but dropping work that is already dead: a `set_viewport` queued behind
@@ -455,14 +456,27 @@ export function createTauriRenderCoreHost(
             syncGesture(null);
           },
         };
+  const requestOrder =
+    Reflect.get(globalThis, '__CRYSTAL_REQUEST_ORDER__') === true
+      ? new NativeRequestOrder()
+      : undefined;
+  const send = (
+    command: string,
+    args: unknown,
+    headers: Record<string, string> | undefined,
+  ): Promise<unknown> => {
+    if (headers !== undefined) return invoke(command, args, headers);
+    return args === undefined ? invoke(command) : invoke(command, args);
+  };
   const dispatchCanvasActivity = (
     request: CanvasActivityRequest,
+    headers?: Record<string, string>,
   ): Promise<unknown> => {
     request.dispatched = true;
     if (request.active) {
       // Capture the native receipt independently of the ordered queue's promise:
       // closing that queue cannot erase an activation already sent to native.
-      return invoke('set_canvas_active', { active: true }).then(
+      return send('set_canvas_active', { active: true }, headers).then(
         (owner) => {
           request.acknowledge(typeof owner === 'string' ? owner : null);
           return owner;
@@ -476,12 +490,12 @@ export function createTauriRenderCoreHost(
     return request.owner.then((owner) =>
       owner === null
         ? undefined
-        : invoke('set_canvas_active', { active: false, owner }),
+        : send('set_canvas_active', { active: false, owner }, headers),
     );
   };
   const enqueueCanvasActivity = (request: CanvasActivityRequest): void => {
     const delivery = dead
-      ? dispatchCanvasActivity(request)
+      ? dispatchCanvasActivity(request, requestOrder?.end())
       : orderedInvoke('set_canvas_active', request);
     void delivery.catch(() => {
       if (request.dispatched) return;
@@ -490,7 +504,9 @@ export function createTauriRenderCoreHost(
       } else {
         // Teardown and render-thread death close the normal queue. Layer cleanup
         // still belongs to the native main thread and must receive its ticket.
-        void dispatchCanvasActivity(request).catch(() => {});
+        void dispatchCanvasActivity(request, requestOrder?.end()).catch(
+          () => {},
+        );
       }
     });
   };
@@ -534,20 +550,22 @@ export function createTauriRenderCoreHost(
     key === 'frame_commit:state' || key === 'frame_commit:viewport';
   const invokeQueue = new NativeInvokeQueue(
     (command, args) => {
+      const order = requestOrder?.headers({ command, args });
       if (command === 'set_canvas_active') {
-        return dispatchCanvasActivity(args as CanvasActivityRequest);
+        return dispatchCanvasActivity(args as CanvasActivityRequest, order);
       }
       if (args instanceof NativeResourceBatch) {
         const request = args.request();
-        return invoke(request.command, request.body);
+        return send(request.command, request.body, order);
       }
       if (command === 'frame_commit' && !(args instanceof Uint8Array)) {
         const frame = args as SceneReplacementFrame;
         return invoke(command, frame.bytes, {
+          ...order,
           'x-crystal-camera-generation': frame.cameraGeneration.toString(),
         });
       }
-      return args === undefined ? invoke(command) : invoke(command, args);
+      return send(command, args, order);
     },
     coalesceKey,
     activeTrace !== null
@@ -617,6 +635,7 @@ export function createTauriRenderCoreHost(
     // or modifiers. The merged log inherits the stricter ordering of mixed state.
     (older, newer) =>
       isStateFrame(older) && isStateFrame(newer) ? 'frame_commit:state' : null,
+    requestOrder,
   );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);
 

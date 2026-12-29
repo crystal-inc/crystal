@@ -3,9 +3,9 @@ import type {
   ResourceBudgetPort,
 } from '@repo/renderer';
 import { createCacheScope } from '@repo/shared';
-// Lifetime fence, not a debounce or performance policy. The webview time origin
-// keeps a reloaded client newer than its still-live main RenderState.
-let nextGeneration = Math.ceil(performance.timeOrigin * 1000);
+
+import { nextHostGeneration } from './nativeHostGeneration';
+
 const fields = [
   'revision',
   'referenceTargetBytes',
@@ -52,7 +52,8 @@ export function createNativeResourceBudget(
   invalidateDerivedReads: () => void,
   isVisible: () => boolean,
 ): { port: ResourceBudgetPort; dispose(): void } {
-  const ownerGeneration = ++nextGeneration;
+  // Lifetime fence, not a debounce or performance policy.
+  const ownerGeneration = nextHostGeneration();
   const scope = createCacheScope();
   // Owner-qualified initialization snapshot; clear/dispose rejects stale async fills.
   const initial = scope.slot<ResourceBudgetObservation | null>(null);

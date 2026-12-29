@@ -57,6 +57,7 @@ mod plugin_network;
 #[cfg(desktop)]
 mod preview_runtimes;
 mod raster_export_frame;
+mod request_order;
 #[cfg(desktop)]
 mod startup;
 #[cfg(test)]
@@ -397,7 +398,8 @@ pub fn run() {
             __CRYSTAL_FRAME_GROWTH__: { value: true },
             __CRYSTAL_ANIMATION_FOLLOW__: { value: true },
             __CRYSTAL_ORDERED_CAMERA__: { value: true },
-            __CRYSTAL_RESOURCE_BATCHES__: { value: true }
+            __CRYSTAL_RESOURCE_BATCHES__: { value: true },
+            __CRYSTAL_REQUEST_ORDER__: { value: true }
         });",
     );
     #[cfg(desktop)]
@@ -451,6 +453,7 @@ pub fn run() {
         // Decide where to open links when no document is active.
         .plugin(tauri_plugin_deep_link::init())
         .manage(canvas_outputs::Lifecycle::default())
+        .manage(request_order::RequestOrder::default())
         .manage(AppState {
             host: Mutex::new(None),
             canvas_outputs: Mutex::new(HashMap::new()),

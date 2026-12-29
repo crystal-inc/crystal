@@ -61,6 +61,7 @@ use tauri_plugin_crystal_dev_profile::{TraceLossSource, TraceLossSummary};
 use crate::native_profile_trace::{
     NativeProfileTraceAdapter, NativeProfileTraceError, TraceHeartbeatV2, TraceSessionContextV2,
 };
+use crate::request_order::RequestOrder;
 use crate::AppState;
 
 // ── integration-proof instrument (dev and release-derived E2E) ───────────────
@@ -465,7 +466,9 @@ pub async fn read_presentation_state(
     request: Request<'_>,
     state: State<'_, AppState>,
     covered_until_ms: Option<u64>,
+    order: State<'_, RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let host = clone_output_host(&state, &request)?;
     // A delayed IPC cannot extend the page's opening cover. The native
     // scheduler uses a monotonic deadline from here on.
@@ -520,24 +523,28 @@ fn scene_lease(request: &Request<'_>) -> Option<u128> {
 pub async fn frame_commit(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<Response, String> {
-    log_first_command("frame_commit");
-    let bytes = raw_body(&request)?;
-    let host = clone_output_host(state.inner(), &request)?;
-    let lease = scene_lease(&request);
-    let camera_generation = request
-        .headers()
-        .get("x-crystal-camera-generation")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or_default();
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit_for_scene(bytes, camera_generation, lease)
-            .map_err(|_| "host dead".to_string())
-    })
-    .await
-    .map_err(|_| "host dead".to_string())??;
-    Ok(Response::new(bytes))
+    let work = async {
+        log_first_command("frame_commit");
+        let bytes = raw_body(&request)?;
+        let host = clone_output_host(state.inner(), &request)?;
+        let lease = scene_lease(&request);
+        let camera_generation = request
+            .headers()
+            .get("x-crystal-camera-generation")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or_default();
+        let bytes = tauri::async_runtime::spawn_blocking(move || {
+            host.frame_commit_for_scene(bytes, camera_generation, lease)
+                .map_err(|_| "host dead".to_string())
+        })
+        .await
+        .map_err(|_| "host dead".to_string())??;
+        Ok(Response::new(bytes))
+    };
+    order.run(&request, work).await
 }
 
 /// A disposable camera sample for presentation while the renderer is busy.
@@ -614,15 +621,19 @@ pub async fn resize_surface(
     state: State<'_, AppState>,
     width: i32,
     height: i32,
+    order: State<'_, RequestOrder>,
 ) -> Result<i32, String> {
-    log_first_command("resize_surface");
-    let host = clone_output_host(state.inner(), &request)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        host.resize_surface(width, height)
-            .map_err(|_| "host dead".to_string())
-    })
-    .await
-    .map_err(|_| "host dead".to_string())?
+    let work = async {
+        log_first_command("resize_surface");
+        let host = clone_output_host(state.inner(), &request)?;
+        tauri::async_runtime::spawn_blocking(move || {
+            host.resize_surface(width, height)
+                .map_err(|_| "host dead".to_string())
+        })
+        .await
+        .map_err(|_| "host dead".to_string())?
+    };
+    order.run(&request, work).await
 }
 
 /// `set_debug_tiles`: tile-boundary debug overlay toggle. `{ on }`.
@@ -679,18 +690,26 @@ pub fn set_phantom_check(
 
 /// `register_font`: 20-byte header `[family_id, face_id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
-pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> Result<(), String> {
-    log_first_command("register_font");
-    let body = raw_body(&request)?;
-    let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body) else {
-        eprintln!("[crystal-native] register_font: short buffer (< 20B header); ignored");
-        return Ok(());
+pub async fn register_font(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+    order: State<'_, RequestOrder>,
+) -> Result<(), String> {
+    let work = async {
+        log_first_command("register_font");
+        let body = raw_body(&request)?;
+        let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body)
+        else {
+            eprintln!("[crystal-native] register_font: short buffer (< 20B header); ignored");
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_font(family_id, face_id, bytes, weight, style, flags)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_font(family_id, face_id, bytes, weight, style, flags)
-    })
-    .await
+    order.run(&request, work).await
 }
 
 /// `register_asset`: 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
@@ -698,18 +717,22 @@ pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> 
 pub async fn register_asset(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<(), String> {
-    log_first_command("register_asset");
-    let body = raw_body(&request)?;
-    let Some((id, rest)) = parse_asset_header(&body) else {
-        eprintln!("[crystal-native] register_asset: short buffer (< 4B header); ignored");
-        return Ok(());
+    let work = async {
+        log_first_command("register_asset");
+        let body = raw_body(&request)?;
+        let Some((id, rest)) = parse_asset_header(&body) else {
+            eprintln!("[crystal-native] register_asset: short buffer (< 4B header); ignored");
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_asset(id, bytes)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_asset(id, bytes)
-    })
-    .await
+    order.run(&request, work).await
 }
 
 /// `register_animation_clip`: 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
@@ -717,18 +740,24 @@ pub async fn register_asset(
 pub async fn register_animation_clip(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<(), String> {
-    log_first_command("register_animation_clip");
-    let body = raw_body(&request)?;
-    let Some((id, rest)) = parse_asset_header(&body) else {
-        eprintln!("[crystal-native] register_animation_clip: short buffer (< 4B header); ignored");
-        return Ok(());
+    let work = async {
+        log_first_command("register_animation_clip");
+        let body = raw_body(&request)?;
+        let Some((id, rest)) = parse_asset_header(&body) else {
+            eprintln!(
+                "[crystal-native] register_animation_clip: short buffer (< 4B header); ignored"
+            );
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_animation_clip(id, bytes)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_animation_clip(id, bytes)
-    })
-    .await
+    order.run(&request, work).await
 }
 
 /// `register_program`: the raw program-definition registration payload (the
@@ -765,18 +794,22 @@ pub async fn unregister_program(
 pub async fn register_asset_rgba(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<(), String> {
-    log_first_command("register_asset_rgba");
-    let body = raw_body(&request)?;
-    let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
-        eprintln!("[crystal-native] register_asset_rgba: short buffer (< 12B header); ignored");
-        return Ok(());
+    let work = async {
+        log_first_command("register_asset_rgba");
+        let body = raw_body(&request)?;
+        let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
+            eprintln!("[crystal-native] register_asset_rgba: short buffer (< 12B header); ignored");
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_asset_rgba(id, bytes, w, h)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_asset_rgba(id, bytes, w, h)
-    })
-    .await
+    order.run(&request, work).await
 }
 
 /// `register_resources`: registrations that waited side by side, applied in their order.
@@ -784,19 +817,23 @@ pub async fn register_asset_rgba(
 pub async fn register_resources(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<(), String> {
-    log_first_command("register_resources");
-    let body = raw_body(&request)?;
-    if parse_resource_batch(&body).is_none() {
-        return Err("malformed resource batch".into());
-    }
-    with_blocking_output(state.inner(), &request, move |host| {
-        for (kind, part) in parse_resource_batch(&body).unwrap_or_default() {
-            register_resource(host, kind, part)?;
+    let work = async {
+        log_first_command("register_resources");
+        let body = raw_body(&request)?;
+        if parse_resource_batch(&body).is_none() {
+            return Err("malformed resource batch".into());
         }
-        Ok(())
-    })
-    .await
+        with_blocking_output(state.inner(), &request, move |host| {
+            for (kind, part) in parse_resource_batch(&body).unwrap_or_default() {
+                register_resource(host, kind, part)?;
+            }
+            Ok(())
+        })
+        .await
+    };
+    order.run(&request, work).await
 }
 
 /// One part of a batch, as its own command registers it: a short one is ignored.
@@ -1196,7 +1233,9 @@ pub async fn set_canvas_active(
     request: Request<'_>,
     active: bool,
     owner: Option<String>,
+    order: State<'_, RequestOrder>,
 ) -> Result<Option<String>, String> {
+    let _turn = order.turn(&request).await?;
     let id = crate::canvas_outputs::output_id(&request)?.to_owned();
     log_first_command("set_canvas_active");
     let retired = if !active && id == "main-canvas" {

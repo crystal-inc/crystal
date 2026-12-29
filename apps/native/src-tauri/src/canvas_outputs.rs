@@ -431,6 +431,16 @@ pub async fn set_canvas_output_rect(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
     rect: CanvasOutputRect,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
+) -> Result<(), String> {
+    let turn = order.turn(&request).await?;
+    crate::request_order::RequestOrder::run_in(turn, place_canvas_output(app, request, rect)).await
+}
+
+async fn place_canvas_output(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    rect: CanvasOutputRect,
 ) -> Result<(), String> {
     if ![
         rect.x,
@@ -588,6 +598,7 @@ pub async fn close_canvas_output(app: tauri::AppHandle, id: String) -> Result<()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
+        app.state::<crate::request_order::RequestOrder>().close(&id);
         if let Some(output) = output {
             output.host.shutdown();
             release(&app, output.layer)?;
@@ -693,7 +704,9 @@ pub async fn claim_canvas_resource_budget(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
     owner_generation: u64,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let render = host(&app.state::<AppState>(), output_id(&request)?)?;
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = render
@@ -711,7 +724,9 @@ pub async fn set_canvas_resource_budget(
     owner_generation: u64,
     revision: u64,
     target_bytes: usize,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let render = host(&app.state::<AppState>(), output_id(&request)?)?;
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = render
@@ -727,7 +742,9 @@ pub async fn read_canvas_resource_budget(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
     owner_generation: u64,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let render = host(&app.state::<AppState>(), output_id(&request)?)?;
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = render

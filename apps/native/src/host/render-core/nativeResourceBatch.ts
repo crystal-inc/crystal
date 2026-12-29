@@ -1,7 +1,7 @@
 import { withHeader } from './nativeFrameCodec';
 
 /** The registration commands one `register_resources` can stand for, by wire kind. */
-const RESOURCE_KINDS = {
+export const RESOURCE_KINDS = {
   register_font: 0,
   register_asset: 1,
   register_animation_clip: 2,
@@ -11,7 +11,7 @@ const RESOURCE_KINDS = {
 export type ResourceCommand = keyof typeof RESOURCE_KINDS;
 
 /** Past this a batch is closed, so a file full of photos never crosses in one body. */
-const MAX_BATCH_BYTES = 16 * 1024 * 1024;
+export const MAX_BATCH_BYTES = 16 * 1024 * 1024;
 
 interface Registration {
   readonly command: ResourceCommand;
@@ -28,6 +28,13 @@ export class NativeResourceBatch {
 
   constructor(registrations: readonly Registration[]) {
     this.registrations = registrations;
+  }
+
+  get byteLength(): number {
+    return this.registrations.reduce(
+      (bytes, { body }) => bytes + body.byteLength,
+      0,
+    );
   }
 
   followedBy(next: NativeResourceBatch): NativeResourceBatch {

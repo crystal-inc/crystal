@@ -17,6 +17,8 @@ The native entry registers the close listener before loading the product. A clos
 
 On macOS, attach the canvas view on the main thread and construct the render host in the blocking pool. Replay the latest size and scale on the main thread before releasing commands through `await_main_canvas`. A failed construction rejects the renderer's readiness promise without blocking Home. Exit retires the canvas first, so a host that finishes later is dropped on its own worker.
 
+An answer from the shell needs free turns of the page's thread, which an opening file keeps busy. The page therefore numbers the requests of a canvas host and sends them without waiting for the answers before them (`src/host/render-core/nativeRequestOrder.ts`), and `src-tauri/src/request_order.rs` runs them in that order. What the page would not have sent, had it waited, does not run: a request whose failure ends the host refuses the ones behind it, and so do the end of the host, a newer host of the same output, and a number that has not arrived for five seconds. Such a command does all its work inside `RequestOrder::run`; one that may fail on its own takes a `turn` first. A frame, a size and a place are total state, so only one of each is on the way and the newest replaces the one waiting. A command without a number travels alone.
+
 ## Ownership
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.
