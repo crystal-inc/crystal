@@ -14,7 +14,7 @@ use crate::render::geometry::{
 };
 use crate::render::paints::{apply_user_blend, unpack_color4f};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::{EffectKind, StrokePosition};
+use crate::scene::paint_data::{BlendMode, EffectKind, Fill, Paint as FillPaint, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
 
 use super::blur::{apply_mask_blur, gaussian_image_filter, mask_holds_sigma};
@@ -165,6 +165,38 @@ fn stroke_fill_path(path: &Path, width: f32, endpoints: Option<&PointsData>) -> 
     stroke_outline(path, &paint, endpoints)
 }
 
+/// The part of a box that its own body covers completely, so that no shadow under it is
+/// ever seen. Empty unless the body is certain to be opaque there.
+fn hidden_by_body(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, opacity: f32) -> Rect {
+    let opaque = |fill: &Fill| {
+        fill.visible
+            && fill.opacity >= 1.0
+            && fill.blend_mode == BlendMode::Normal
+            && matches!(fill.paint, FillPaint::Solid { rgba } if rgba & 0xff == 0xff)
+    };
+    let shadow = |kind| matches!(kind, EffectKind::DropShadow | EffectKind::InnerShadow);
+    let covers = matches!(shape.kind, Kind::Rect | Kind::Frame)
+        && opacity >= 1.0
+        && matches!(shape.blend_mode, BlendMode::PassThrough | BlendMode::Normal)
+        && shape.fills.iter().any(opaque)
+        // Any other effect may read or move what lies under the body.
+        && shape.effects.iter().all(|effect| !effect.visible || shadow(effect.kind));
+    let Some(inverse) = canvas.local_to_device_as_3x3().invert().filter(|_| covers) else {
+        return Rect::default();
+    };
+    // The square inside the largest corner, and a pixel and a half for soft edges.
+    let corner = budgeted_corner_radii(eff.w, eff.h, eff.corner_radius)
+        .into_iter()
+        .fold(0.0, f32::max);
+    let square = corner * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+    let x = square + 1.5 * (inverse.scale_x().abs() + inverse.skew_x().abs());
+    let y = square + 1.5 * (inverse.scale_y().abs() + inverse.skew_y().abs());
+    if 2.0 * x >= eff.w || 2.0 * y >= eff.h {
+        return Rect::default();
+    }
+    Rect::new(x, y, eff.w - x, eff.h - y)
+}
+
 /// Draw every VISIBLE dropShadow of `shape` into `canvas` (whose matrix
 /// already carries the tile transform AND the shape's world matrix), in LOCAL
 /// space, UNDER the body: the caller invokes this BEFORE fills/strokes.
@@ -198,11 +230,13 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
                 apply_user_blend(&mut paint, effect.blend_mode);
                 paint.set_alpha_f(paint.alpha_f() * world_opacity);
                 let sigma = shadow_sigma(effect.radius);
+                let hidden = hidden_by_body(canvas, shape, eff, world_opacity)
+                    .with_offset((-effect.offset.0, -effect.offset.1));
                 canvas.save();
                 canvas.translate(effect.offset);
                 let on_cpu = canvas.recording_context().is_none();
                 if (on_cpu && mask_holds_sigma(canvas, sigma))
-                    || !draw_wide_shadow(canvas, rrect, sigma, &paint)
+                    || !draw_wide_shadow(canvas, rrect, sigma, &paint, hidden)
                 {
                     if sigma > 0.0 {
                         apply_mask_blur(canvas, &mut paint, sigma);
@@ -251,5 +285,131 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         // the re-filter volume `effect_rebakes` now measures (~0 at rest, since a
         // cached tile holds the final pixels and never re-runs the filter).
         crate::metrics::bump_effect_rebakes(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::paint_data::Effect;
+
+    fn effect(kind: EffectKind) -> Effect {
+        Effect {
+            program: None,
+            kind,
+            blend_mode: BlendMode::Normal,
+            visible: true,
+            rgba: 0x10204080,
+            offset: (5., 11.),
+            radius: 18.,
+            spread: 3.,
+        }
+    }
+
+    fn card(corner_radius: [f32; 4]) -> (Shape, EffectiveLocal) {
+        let shape = Shape {
+            kind: Kind::Frame,
+            w: 150.,
+            h: 96.,
+            corner_radius,
+            fills: vec![Fill {
+                visible: true,
+                opacity: 1.,
+                blend_mode: BlendMode::Normal,
+                paint: FillPaint::Solid { rgba: 0xF4E8D0FF },
+            }],
+            effects: vec![effect(EffectKind::DropShadow)],
+            ..Shape::default()
+        };
+        let eff = EffectiveLocal::from_shape(&shape);
+        (shape, eff)
+    }
+
+    #[test]
+    fn only_an_opaque_body_hides_its_shadow() {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((8, 8)).unwrap();
+        let canvas = surface.canvas();
+        canvas.scale((2., 2.));
+        let hidden = |canvas: &Canvas, change: &dyn Fn(&mut Shape), opacity: f32| {
+            let (mut shape, eff) = card([10., 0., 0., 0.]);
+            change(&mut shape);
+            hidden_by_body(canvas, &shape, &eff, opacity)
+        };
+        let seen = hidden(canvas, &|_| {}, 1.);
+        // One and a half pixels at scale 2, and the square inside the corner.
+        assert!((seen.left - 3.679).abs() < 1e-2 && (seen.bottom - 92.321).abs() < 1e-2);
+        assert!(hidden(canvas, &|_| {}, 0.99).is_empty());
+        let shows: [&dyn Fn(&mut Shape); 7] = [
+            &|s| s.fills[0].visible = false,
+            &|s| s.fills[0].opacity = 0.99,
+            &|s| s.fills[0].blend_mode = BlendMode::Multiply,
+            &|s| s.fills[0].paint = FillPaint::Solid { rgba: 0xF4E8D0FE },
+            &|s| s.blend_mode = BlendMode::Multiply,
+            &|s| s.effects.push(effect(EffectKind::BackgroundBlur)),
+            &|s| s.kind = Kind::Ellipse,
+        ];
+        for (i, change) in shows.into_iter().enumerate() {
+            assert!(hidden(canvas, change, 1.).is_empty(), "case {i}");
+        }
+    }
+
+    /// The same picture, whether the shadow is drawn under its body or not.
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[test]
+    fn the_part_left_empty_is_never_seen() {
+        const SIDE: i32 = 512;
+        let Some((mut ctx, mut screen)) = crate::platform::metal::offscreen_pair(SIDE, SIDE) else {
+            return;
+        };
+        let mut picture =
+            |angle: f32, scale: f32, shape: &Shape, eff: &EffectiveLocal, body, all| {
+                let canvas = screen.canvas();
+                canvas.clear(skia_safe::Color::from_rgb(200, 210, 190));
+                canvas.save();
+                canvas.translate((SIDE as f32 / 2. + 0.3, SIDE as f32 / 2. - 0.2));
+                canvas.rotate(angle, None);
+                canvas.scale((scale, scale));
+                canvas.translate((-eff.w / 2., -eff.h / 2.));
+                if all {
+                    // A body that is a hair from opaque hides nothing.
+                    let mut seen = shape.clone();
+                    seen.fills[0].opacity = 0.9999;
+                    draw_drop_shadows(canvas, &seen, eff, 1.);
+                } else {
+                    draw_drop_shadows(canvas, shape, eff, 1.);
+                }
+                if body {
+                    let mut paint = Paint::new(unpack_color4f(0xF4E8D0FF), None);
+                    paint.set_anti_alias(true);
+                    let radii = eff.corner_radius;
+                    canvas.draw_path(&rounded_rect_path(eff.w, eff.h, radii, 0.), &paint);
+                }
+                canvas.restore();
+                let _ = ctx.flush_and_submit();
+                let info = skia_safe::ImageInfo::new(
+                    (SIDE, SIDE),
+                    skia_safe::ColorType::RGBA8888,
+                    skia_safe::AlphaType::Premul,
+                    None,
+                );
+                let mut bytes = vec![0u8; (SIDE * SIDE * 4) as usize];
+                assert!(screen.read_pixels(&info, &mut bytes, SIDE as usize * 4, (0, 0)));
+                bytes
+            };
+        for radii in [[0.; 4], [12.; 4], [48.; 4], [30., 0., 4., 9.]] {
+            let (shape, eff) = card(radii);
+            for (angle, scale) in [(0., 1.), (0., 0.37), (0., 2.9), (23., 1.4)] {
+                let mut draw = |body, all| picture(angle, scale, &shape, &eff, body, all);
+                assert_ne!(
+                    draw(false, false),
+                    draw(false, true),
+                    "nothing was left out"
+                );
+                assert!(
+                    draw(true, false) == draw(true, true),
+                    "corners {radii:?}, {angle} degrees, scale {scale}"
+                );
+            }
+        }
     }
 }
