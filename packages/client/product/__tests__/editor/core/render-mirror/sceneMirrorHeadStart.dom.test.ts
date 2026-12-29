@@ -57,4 +57,27 @@ describe('scene mirror head start', () => {
     await visible;
     expect(done).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    { wait: 'already ended by its budget', budgetMs: 1500 },
+    { wait: 'still pending', budgetMs: 10_000 },
+  ])(
+    'settles without the document when the wait is $wait',
+    async ({ budgetMs }) => {
+      const rejected = vi.fn();
+      process.on('unhandledRejection', rejected);
+      try {
+        const done = vi.fn();
+        void sceneMirrorHeadStart('file', budgetMs).then(done);
+        await vi.advanceTimersByTimeAsync(1500);
+        // Releasing the picture settles its readiness.
+        detach();
+        vi.stubGlobal('document', undefined);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(rejected).not.toHaveBeenCalled();
+        expect(done).toHaveBeenCalledTimes(1);
+      } finally {
+        process.off('unhandledRejection', rejected);
+      }
+    },
+  );
 });

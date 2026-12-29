@@ -108,16 +108,22 @@ export function sceneMirrorHeadStart(
   if (current?.workspaceId !== workspaceId || document.hidden)
     return Promise.resolve();
   return new Promise<void>((resolve) => {
+    // Readiness can settle long after the budget ended the wait, even once the
+    // document is gone: ending it again does nothing and never reads the DOM.
+    const listening = new AbortController();
     const finish = () => {
       clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      listening.abort();
       resolve();
     };
-    const onVisibilityChange = () => {
-      if (document.hidden) finish();
-    };
     const timer = setTimeout(finish, budgetMs);
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) finish();
+      },
+      { signal: listening.signal },
+    );
     void readinessFor(workspaceId).promise.then(finish);
   });
 }
