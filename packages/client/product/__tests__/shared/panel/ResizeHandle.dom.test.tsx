@@ -145,6 +145,24 @@ describe('Panel.ResizeHandle', () => {
     expect(aside().style.width).toBe('600px');
   });
 
+  it('saves a pending keyboard resize on unmount without repeating a completed save', async () => {
+    const user = userEvent.setup();
+    const sizeKey = 'panel:left:width';
+    const { storage, set } = createPanelStorage({ [sizeKey]: 240 });
+    const first = renderPanel({ persistence: { storage, sizeKey } });
+    screen.getByRole('separator').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(aside().style.width).toBe('248px');
+    first.unmount();
+    expect(set).toHaveBeenCalledExactlyOnceWith(sizeKey, 248);
+    const second = renderPanel({ persistence: { storage, sizeKey } });
+    expect(aside().style.width).toBe('248px');
+    drag(248, 260);
+    expect(set).toHaveBeenCalledTimes(2);
+    second.unmount();
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+
   it('coalesces pointer moves and persists the final clamped width on pointer-up', () => {
     vi.useFakeTimers();
     try {
