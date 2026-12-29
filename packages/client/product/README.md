@@ -1199,8 +1199,9 @@ Native imports and editor views share the resource owner of the exact pooled
 document. Its storage lease survives catalog closure and import handoff. An
 ordinary reopen keeps the existing lazy resource bootstrap; complete resource
 audits run explicitly before import publication. Preview snapshots carry an
-in-memory reader for their native origin, including after the editor closes;
-their immutable scene checkpoint and the existing render queue stay unchanged.
+in-memory reader for their native origin, including after the editor closes. A
+local file's card is drawn from its live document at one revision (see the
+`workspace-preview` README).
 Font exchange retains subset coverage, axes and fallback metadata. Legacy
 compact storage, future schemas and incomplete resource bundles are refused
 without changing their original databases.
