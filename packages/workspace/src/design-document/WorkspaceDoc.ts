@@ -105,6 +105,7 @@ import {
   WorkspacePage,
 } from './WorkspacePage';
 import { createYjsRevision } from './yjsRevision';
+import { createYjsSnapshotParts } from './yjsSnapshotParts';
 import {
   isInternalPage,
   LIBRARY_PAGE_NAME,
@@ -1607,6 +1608,13 @@ export class WorkspaceDoc {
     const revision = `compact-state:${sha256(`${compact}\u0000${resources}`)}`;
     this.compactRevisionCache.current = { compact, resources, revision };
     return revision;
+  }
+
+  /** @internal Repeated, exact V1 preimages for a serialized local writer. */
+  createSnapshotParts() {
+    return this.backend === 'yjs' && !this.destroyed
+      ? createYjsSnapshotParts(this.ydoc)
+      : undefined;
   }
 
   /**
