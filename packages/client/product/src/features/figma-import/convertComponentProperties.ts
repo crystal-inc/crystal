@@ -349,6 +349,14 @@ export function applyComponentPropertyAssignments(
     for (const assignment of assignments) {
       const id = componentPropDefId(assignment.defID);
       if (!id) continue;
+      if (assignment.varValue?.dataType === 'SLOT_CONTENT_ID') {
+        push(
+          'Component property',
+          `the content of a slot in "${node.name}" was dropped; the component's own content is shown instead`,
+          node.id,
+        );
+        continue;
+      }
       // An unresolved swap is the only case `extractPropValue` returns null for a
       // populated value (a swap guid that maps to no set): warn on exactly that.
       const isSwap = assignment.value?.guidValue != null;

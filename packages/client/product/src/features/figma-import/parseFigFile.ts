@@ -270,6 +270,8 @@ export interface FigmaComponentPropRef {
 export interface FigmaComponentPropAssignment {
   defID?: FigmaGUID;
   value?: FigmaComponentPropValue;
+  /** Set instead of `value` when the property is a slot the instance fills. */
+  varValue?: { dataType?: string };
 }
 
 export interface FigmaNodeChange {
