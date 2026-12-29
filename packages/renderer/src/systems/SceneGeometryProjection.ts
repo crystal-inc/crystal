@@ -2086,6 +2086,16 @@ export class SceneGeometrySystem implements EngineSystem {
     string,
     ReturnType<typeof privateSizingModes>
   >();
+  /**
+   * One native graph at a time, cleared on rebind and dispose. After a
+   * successful census only subsequently published ids can change the answer.
+   * Discard on a missed revision or a backlog exceeding one page.
+   */
+  private readonly fixedFreeCensus = this.cacheScope.slot<{
+    version: number;
+    readonly changed: Set<string>;
+    readonly capacity: number;
+  } | null>(null);
   /** Owner: this system, capacity1 scalar epoch. Certifies a successful zero-patch
    * default sync of an instance/Flex/auto-fit/auto-text-free native scene. Valid only
    * while its complete native non-position epoch is unchanged. Rebind/full retry
@@ -2870,9 +2880,9 @@ export class SceneGeometrySystem implements EngineSystem {
       SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
       (this.hasSettledCanonicalContext() ||
         previousFixedFreeEpoch === nativeAfter.nonPositionVersion) &&
-      // The whole-scene census last: only a frame that could open the
-      // fixed-free epoch pays for it.
-      this.isFixedFreeScene(this.geometryReadGraph(graph))
+      // Resolve no instance trees for this proof: an instance itself
+      // disqualifies the scene, and non-instances project to themselves.
+      this.certifyFixedFreeScene(graph, nativeAfter.version)
     ) {
       this.fixedFreeTranslationEpoch.current = nativeAfter.nonPositionVersion;
     }
@@ -3590,9 +3600,25 @@ export class SceneGeometrySystem implements EngineSystem {
     const causal = graph as SceneGraphLike &
       Partial<SceneGraphCausalSubscription>;
     this.inputLedger.bind(graph);
+    this.fixedFreeCensus.current = null;
     this.causalUnsubscribe =
       causal.subscribeAll?.(
-        (_ids, info) => {
+        (ids, info) => {
+          // Include derived writes and changes between frames, even if a
+          // different reader drained its own dirty flags. Never read a
+          // possibly in-flight Yjs row during publication.
+          const census = this.fixedFreeCensus.current;
+          if (census) {
+            const version = graph.getVersion();
+            if (version !== census.version + 1)
+              this.fixedFreeCensus.current = null;
+            else {
+              for (const id of ids) census.changed.add(id);
+              if (census.changed.size > census.capacity)
+                this.fixedFreeCensus.current = null;
+              else census.version = version;
+            }
+          }
           if (this.publishing || !info?.facts || !info.source) return;
           const permit =
             this.context.state.getGeometryPublicationPermit?.(info.source) ??
@@ -3901,22 +3927,53 @@ export class SceneGeometrySystem implements EngineSystem {
     return true;
   }
 
-  /**
-   * No node whose geometry a fixed-free translation could leave stale. While
-   * `opening`, no text either: even a fixed one is still to be measured.
-   */
+  private certifyFixedFreeScene(
+    graph: SceneGraphLike,
+    version: number,
+  ): boolean {
+    const census = this.fixedFreeCensus.current;
+    if (census?.version === version) {
+      for (const id of census.changed) {
+        const node = graph.getNode(id);
+        if (node && !this.isFixedFreeNode(node)) {
+          this.fixedFreeCensus.current = null;
+          return false;
+        }
+      }
+      census.changed.clear();
+      return true;
+    }
+    this.fixedFreeCensus.current = null;
+    if (!this.isFixedFreeScene(graph)) return false;
+    this.fixedFreeCensus.current = {
+      version,
+      changed: new Set(),
+      capacity: graph.getNodeCount?.() ?? 0,
+    };
+    return true;
+  }
+
+  /** At opening even fixed-size text still needs its first measurement. */
   private isFixedFreeScene(graph: SceneGraphLike, opening = false): boolean {
     for (const node of graph.getAllNodes().values())
       if (
-        node.components.instance !== undefined ||
-        node.components.instanceOverrides !== undefined ||
-        node.components.children?.flexLayout !== undefined ||
-        isAutoFittingContainer(node) ||
-        (node.components.text !== undefined &&
-          (opening || node.components.text.autoResize !== 'fixed'))
+        (opening && node.components.text !== undefined) ||
+        !this.isFixedFreeNode(node)
       )
         return false;
     return true;
+  }
+
+  /** No node whose geometry a fixed-free translation could leave stale. */
+  private isFixedFreeNode(node: BaseNode): boolean {
+    return (
+      node.components.instance === undefined &&
+      node.components.instanceOverrides === undefined &&
+      node.components.children?.flexLayout === undefined &&
+      !isAutoFittingContainer(node) &&
+      (node.components.text === undefined ||
+        node.components.text.autoResize === 'fixed')
+    );
   }
 
   private hasSettledCanonicalContext(): boolean {
