@@ -45,7 +45,7 @@ index a3b0f4bff8be492c895e229ac2f2379fb0887b07..8104b8b715dcd4019d0392f512ed3831
  //# sourceMappingURL=updates.d.ts.map
 \ No newline at end of file
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index a29f8ef1834d884d6650fde67c5541643f8a9d55..09945f1b3243d3eac3d4d0132f4f524a2d2643bf 100644
+index a29f8ef1834d884d6650fde67c5541643f8a9d55..303004125987fb41096e5d52414c3f74d94a1bfd 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -675,7 +675,16 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..09945f1b3243d3eac3d4d0132f4f524a
        }
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
-@@ -10396,6 +10740,8 @@ exports.decodeStateVector = decodeStateVector;
+@@ -9951,6 +10295,8 @@ class Item extends AbstractStruct {
+       this.origin = this.left.lastId;
+       this.content = this.content.splice(offset);
+       this.length -= offset;
++      // the part known here was collected: collect the rest too, as getMissing does
++      if (this.left.constructor === GC) this.parent = null;
+     }
+ 
+     if (this.parent) {
+@@ -10396,6 +10742,8 @@ exports.decodeStateVector = decodeStateVector;
  exports.decodeUpdate = decodeUpdate;
  exports.decodeUpdateV2 = decodeUpdateV2;
  exports.diffUpdate = diffUpdate;
@@ -684,14 +693,14 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..09945f1b3243d3eac3d4d0132f4f524a
  exports.diffUpdateV2 = diffUpdateV2;
  exports.emptySnapshot = emptySnapshot;
  exports.encodeRelativePosition = encodeRelativePosition;
-@@ -10438,4 +10784,4 @@ exports.tryGc = tryGc;
+@@ -10438,4 +10786,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index bd77560daff905e0c1785080a1b2ca4c52425e2b..3759cd34eaae11cff399c53afad9018bfa2e8d46 100644
+index bd77560daff905e0c1785080a1b2ca4c52425e2b..e5c98266283a608eada8a36306839a2089bbfb25 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -1318,7 +1327,16 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..3759cd34eaae11cff399c53afad9018b
        }
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
-@@ -10298,5 +10642,5 @@ if (glo[importIdentifier] === true) {
+@@ -9914,6 +10258,8 @@ class Item extends AbstractStruct {
+       this.origin = this.left.lastId;
+       this.content = this.content.splice(offset);
+       this.length -= offset;
++      // the part known here was collected: collect the rest too, as getMissing does
++      if (this.left.constructor === GC) this.parent = null;
+     }
+ 
+     if (this.parent) {
+@@ -10298,5 +10644,5 @@ if (glo[importIdentifier] === true) {
  }
  glo[importIdentifier] = true;
  
@@ -1327,7 +1345,7 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..3759cd34eaae11cff399c53afad9018b
 +export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateStructs, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, createUpdateReader, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
 +// The upstream source map does not describe this patched bundle.
 diff --git a/src/structs/Item.js b/src/structs/Item.js
-index fca5827090ca1b0fd6fdff1b74d260308e6c9196..5a4166c5aa537421d2983964564d7c3b3af07dd6 100644
+index fca5827090ca1b0fd6fdff1b74d260308e6c9196..48a4233170d7128ca0186ee76c296caaeed260bc 100644
 --- a/src/structs/Item.js
 +++ b/src/structs/Item.js
 @@ -126,6 +126,44 @@ export const splitItem = (transaction, leftItem, diff) => {
@@ -1459,6 +1477,15 @@ index fca5827090ca1b0fd6fdff1b74d260308e6c9196..5a4166c5aa537421d2983964564d7c3b
        }
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
+@@ -423,6 +491,8 @@ export class Item extends AbstractStruct {
+       this.origin = this.left.lastId
+       this.content = this.content.splice(offset)
+       this.length -= offset
++      // the part known here was collected: collect the rest too, as getMissing does
++      if (this.left.constructor === GC) this.parent = null
+     }
+ 
+     if (this.parent) {
 diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
 index adc18268447282290d7a3032ead69938f583180b..ded0a50ca772ef9f53bb5951a7021706a4690388 100644
 --- a/src/utils/DeleteSet.js
