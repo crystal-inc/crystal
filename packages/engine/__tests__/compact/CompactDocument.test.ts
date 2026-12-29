@@ -154,6 +154,31 @@ describe('CompactDocument: transactions and the outbox', () => {
     },
   );
 
+  it('does not reproject unrelated roots to wrap an existing layer', () => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    const wrapper = createTestNode('frame');
+    const child = createTestNode('rect');
+    const branch = createTestNode('frame');
+    const unrelated = createTestNode('rect');
+    graph.batchUpdate(() => {
+      graph.addNode(branch);
+      graph.addNode(unrelated, branch.id);
+      graph.addNode(child);
+    });
+    const read = vi.spyOn(doc, 'get');
+    graph.batchUpdate(() => {
+      graph.addNode(wrapper);
+      graph.moveNode(child.id, wrapper.id);
+    });
+    const reads = read.mock.calls.filter(([, id]) => id === unrelated.id);
+    read.mockRestore();
+    expect(graph.getChildIds(wrapper.id)).toEqual([child.id]);
+    expect(reads).toHaveLength(0);
+    graph.destroy();
+    doc.destroy();
+  });
+
   it('keeps a new child rooted when its formerly empty parent leaves in the same batch', () => {
     const { doc } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');

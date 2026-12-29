@@ -1286,6 +1286,43 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     expect(parentReads).toBe(0);
   });
 
+  it('wraps and unwraps existing layers without reading unrelated links', () => {
+    const { graph, yNodes } = freshGraph();
+    graph.addNode(makeFrame('untouched'));
+    graph.addNode(makeRect('a'));
+    graph.addNode(makeRect('b'));
+    const read = vi.spyOn(yNodes.get('untouched')!, 'get');
+    graph.batchUpdate(() => {
+      graph.addNode(makeFrame('wrapper'));
+      graph.moveNode('b', 'wrapper');
+      graph.moveNode('a', 'wrapper');
+    });
+    expect(graph.getChildIds('wrapper')).toEqual(['b', 'a']);
+    graph.batchUpdate(() => {
+      graph.moveNode('b', null);
+      graph.moveNode('a', null);
+      graph.removeNodeOnly('wrapper');
+    });
+    expect(graph.getNode('b')?.parentId).toBeNull();
+    expect(
+      read.mock.calls.filter(([key]) => key === SYS_PARENT_ID),
+    ).toHaveLength(0);
+    read.mockRestore();
+  });
+
+  it('cuts a cycle through both an inserted wrapper and an unchanged link', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    graph.addNode(makeFrame('b'));
+    graph.addNode(makeFrame('c'), 'b');
+    ydoc.transact(() => {
+      yNodes.set('a', buildNodeYMap(makeFrame('a'), 'c', indexAfter(null)));
+      yNodes.get('b')!.set(SYS_PARENT_ID, 'a');
+    });
+    expect(graph.getNode('a')?.parentId).toBeNull();
+    expect(graph.getNode('b')?.parentId).toBe('a');
+    expect(graph.getNode('c')?.parentId).toBe('b');
+  });
+
   it('projects a cycle wholly inside an inserted subtree', () => {
     const { graph, ydoc, yNodes } = freshGraph();
     ydoc.transact(() => {
