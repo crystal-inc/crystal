@@ -113,6 +113,8 @@ Each frame runs under a shared deadline:
 
 The tile index is stable across ordinary zoom movement. A settled zoom changes the bake scale and refreshes texture content without rebuilding scene ownership for every tile. Only two samples of the same scene make a zoom: a scene starts settled at the scale it is placed at, on a new renderer and on one reused for another page, so its first complete frame already holds its instance snapshots.
 
+Step 3 looks for what the view needs only where there is something to find: a scene with no text, instance, image or program skips the search, and the first edit that adds one brings it back.
+
 ## Drawing domains
 
 The core handles all engine node kinds and the shared paint model, including:
