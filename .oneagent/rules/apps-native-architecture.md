@@ -307,7 +307,7 @@ The native writer owns all synchronous disk work off the UI thread. Atomic journ
 
 ### Closing a local library
 
-Window close and quit share one ticket for the current page. On macOS, AppKit asks the delegate before termination. The final termination notice is too late to save.
+Window close, quit and update restart share one ticket for the current page. On macOS, AppKit asks the delegate before termination. The final termination notice is too late to save. Request an update restart only after closing, because Tauri cannot veto a restart once requested.
 
 The page unmounts the editor to save its last view, then drains the document writers and releases the library handles. A second edit may still be in the page while an earlier SQLite receipt is in flight. Native checks that all leases are closed before allowing exit. A failed drain cancels the request and keeps recovery available. A repeated request joins the same ticket. For macOS application quit, acknowledge before unmount and report each completed write or transfer part. A large paste, page return or document apply can block the page for one to two seconds before it can even receive quit. With no acknowledgement for five seconds or no progress for fifteen seconds after acknowledgement, native retires the ticket and lets macOS quit. A stalled page can lose edits still in memory. An explicit storage error cancels the ticket, including its deadline.
 

@@ -14,7 +14,6 @@ pub enum CloseKind {
     /// subsequent Tauri request joins this ticket.
     #[cfg(target_os = "macos")]
     AppKitQuit,
-    #[cfg(any(windows, target_os = "linux"))]
     Update,
 }
 #[derive(Clone, Serialize)]
@@ -257,7 +256,6 @@ fn finish_close(app: &tauri::AppHandle, kind: CloseKind) -> Result<(), String> {
         CloseKind::Quit => app.exit(0),
         #[cfg(target_os = "macos")]
         CloseKind::AppKitQuit => crate::platform::macos::app_quit::reply(true),
-        #[cfg(any(windows, target_os = "linux"))]
         CloseKind::Update => crate::app_updates::restart_after_close(app)?,
 
         CloseKind::Window => {
@@ -417,5 +415,16 @@ mod tests {
             gate.complete(&next.owner, &next.ticket).unwrap(),
             CloseKind::AppKitQuit
         );
+    }
+
+    #[test]
+    fn an_unanswered_update_still_restarts_into_the_installed_version() {
+        let now = Instant::now();
+        let (gate, request) = armed(CloseKind::Update, now);
+        assert!(matches!(
+            gate.poll(&request.ticket, now + ACK_LIMIT),
+            Wait::Expired(CloseKind::Update)
+        ));
+        assert!(!gate.request(CloseKind::Quit).unwrap().intercept);
     }
 }

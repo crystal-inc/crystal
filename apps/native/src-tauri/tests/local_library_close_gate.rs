@@ -44,6 +44,7 @@ fn appkit_quit_owns_the_reply_even_when_window_and_tauri_exit_join() {
         CloseKind::AppKitQuit,
         CloseKind::Quit,
         CloseKind::Window,
+        CloseKind::Update,
         CloseKind::AppKitQuit,
     ] {
         let request = gate.request(kind).unwrap().request.unwrap();
@@ -79,6 +80,20 @@ fn only_the_current_owner_can_refuse_a_pending_appkit_quit() {
         Some(CloseKind::AppKitQuit)
     );
     assert_eq!(gate.disarm(&next.owner).unwrap(), None);
+}
+
+#[test]
+fn an_update_waits_for_the_open_writer_before_requesting_a_restart() {
+    let gate = CloseGate::default();
+    let owner = gate.arm().unwrap().owner;
+    let restart = gate.request(CloseKind::Update).unwrap().request.unwrap();
+    let window = gate.request(CloseKind::Window).unwrap().request.unwrap();
+    assert_eq!(restart.ticket, window.ticket);
+    assert_eq!(
+        gate.complete(&owner, &restart.ticket).unwrap(),
+        CloseKind::Update
+    );
+    assert!(!gate.request(CloseKind::Quit).unwrap().intercept);
 }
 
 #[test]
