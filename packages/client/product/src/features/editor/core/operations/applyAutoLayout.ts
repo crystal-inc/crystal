@@ -6,9 +6,12 @@ import type {
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
-import { type SceneGraph, type SceneGraphLike } from '@repo/engine/scene';
 import {
-  autoLayoutPaintOrder,
+  inPaintOrder,
+  type SceneGraph,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
+import {
   hasAutoLayout,
   planAutoLayoutCreation,
   type FlexLayout,
@@ -91,7 +94,7 @@ async function applyScope(
     // single non-host (primitive, or container like section) → fall through to wrap branch
   }
 
-  const ids = inPaintOrder(graph, topLevel);
+  const ids = inPaintOrder(graph, topLevel, (id) => id);
   const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' }, graph);
   if (!wrap.ok)
     throw new Error(
@@ -186,50 +189,4 @@ function writeCreationLayout(
   graph.updateComponent(frameId, 'children', { flexLayout: plan.layout });
   for (const [childId, layoutChild] of plan.childLayouts)
     graph.updateComponent(childId, 'layoutChild', layoutChild);
-}
-
-/** A wrapper must retain the original stacking, independent of selection order. */
-function inPaintOrder(graph: SceneGraphLike, ids: NodeId[]): NodeId[] {
-  const lineages = new Map(
-    ids.map((id) => [
-      id,
-      [
-        ...graph
-          .getAncestors(id)
-          .reverse()
-          .map((node) => node.id),
-        id,
-      ],
-    ]),
-  );
-  const indices = new Map<string | null, Map<string, number>>();
-  const index = (parentId: string | null, id: string) => {
-    let siblings = indices.get(parentId);
-    if (!siblings) {
-      siblings = new Map(
-        autoLayoutPaintOrder(
-          parentId ? graph.getNode(parentId) : undefined,
-          graph.getChildIds(parentId),
-        ).map((childId, position) => [childId, position]),
-      );
-      indices.set(parentId, siblings);
-    }
-    return siblings.get(id) ?? 0;
-  };
-  return [...ids].sort((a, b) => {
-    const left = lineages.get(a)!,
-      right = lineages.get(b)!;
-    for (
-      let depth = 0;
-      depth < Math.min(left.length, right.length);
-      depth += 1
-    ) {
-      if (left[depth] !== right[depth])
-        return (
-          index(left[depth - 1] ?? null, left[depth]!) -
-          index(right[depth - 1] ?? null, right[depth]!)
-        );
-    }
-    return left.length - right.length;
-  });
 }
