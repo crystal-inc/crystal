@@ -20,10 +20,6 @@ impl RenderState {
     /// budget enforcement can release those references, unlike a scratch purge.
     /// Return whether another step can make progress. Never wait for the GPU.
     pub(crate) fn trim_idle_cache_step(&mut self) -> bool {
-        const STEP: usize = 4 * 1024 * 1024;
-        self.ctx.check_async_work_completion();
-        let before = self.ctx.resource_cache_usage().resource_bytes;
-        let active = self.ctx.resource_cache_limit();
         // Keep live tiles, previews and one screenful of slack for each of
         // the screen and three presentation buffers. A large view must not
         // disable the normal desktop scratch cleanup.
@@ -34,6 +30,14 @@ impl RenderState {
             .saturating_add(self.preview_reservation())
             .saturating_add(screen.saturating_mul(4))
             .min(VramBudget::desktop().skia_cache_limit_bytes());
+        self.trim_cache_step(target)
+    }
+
+    pub(crate) fn trim_cache_step(&mut self, target: usize) -> bool {
+        const STEP: usize = 4 * 1024 * 1024;
+        self.ctx.check_async_work_completion();
+        let before = self.ctx.resource_cache_usage().resource_bytes;
+        let active = self.ctx.resource_cache_limit();
         if before <= target || active <= target {
             return false;
         }
@@ -167,6 +171,15 @@ impl RenderState {
         if generation != self.resource_owner_generation {
             return Err(ResourceBudgetError::StaleOwner);
         }
+        self.clear_derived_resources();
+        self.ctx
+            .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
+        // No GPU drain, completion or physical reclaim credit is inferred here.
+        Ok(self.resource_budget_snapshot())
+    }
+
+    // The CPU scene, registrations and any pinned export remain independent.
+    pub(crate) fn clear_derived_resources(&mut self) {
         let tiles: Vec<_> = self.bake_factors.keys().copied().collect();
         for tile in tiles {
             drop_tile(self, tile);
@@ -203,13 +216,8 @@ impl RenderState {
                 entry.set_cpu_source(None);
             }
         }
-        // Canonical ShapesPool, immutable asset/font registrations, modifiers,
-        // document-side history and independently pinned export jobs survive.
-        self.ctx
-            .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
-        // No GPU drain, completion or physical reclaim credit is inferred here.
-        Ok(self.resource_budget_snapshot())
     }
+
     pub fn resource_budget_snapshot(&self) -> ResourceBudgetSnapshot {
         let usage = self.ctx.resource_cache_usage();
         let (encoded, rgba) = self.cpu_asset_bytes();

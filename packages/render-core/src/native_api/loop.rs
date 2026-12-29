@@ -45,6 +45,62 @@ const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 100.0;
 // wait lets submitted work finish without a CPU/GPU fence or polling.
 const SCRATCH_IDLE: Duration = Duration::from_secs(5);
 
+/// Hiding is reversible. Only teardown of the owner of the last bulk can
+/// retire a scene. A fresh bulk cancels even before its layer is visible.
+#[derive(Default)]
+struct SceneRetirement {
+    lease: u128,
+    due: Option<Instant>,
+    step: RetirementStep,
+}
+
+#[derive(Default)]
+enum RetirementStep {
+    #[default]
+    Detach,
+    DiscardDerived,
+    Trim,
+}
+
+impl SceneRetirement {
+    fn replace(&mut self, lease: u128) {
+        *self = Self {
+            lease,
+            ..Self::default()
+        };
+    }
+
+    fn activity(&mut self, active: bool, retired: Option<u128>) {
+        self.step = RetirementStep::Detach;
+        self.due = (!active && self.lease != 0 && retired == Some(self.lease))
+            .then(|| Instant::now() + SCRATCH_IDLE);
+    }
+}
+
+#[test]
+fn only_disposal_of_the_last_bulk_owner_can_retire_a_scene() {
+    let mut scene = SceneRetirement::default();
+    scene.replace(41);
+    scene.activity(false, None);
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(41));
+    assert!(scene.due.is_some());
+    scene.activity(true, None);
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(41));
+    scene.replace(42);
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(41));
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(42));
+    assert!(scene.due.is_some());
+    scene.replace(0);
+    scene.activity(false, Some(42));
+    assert!(scene.due.is_none(), "late close after the next open began");
+    scene.activity(false, Some(0));
+    assert!(scene.due.is_none());
+}
+
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 const MAX_SAFE_FRAME_ID: u64 = 9_007_199_254_740_991;
@@ -1181,6 +1237,7 @@ pub(crate) fn run_thread(
         .then(|| Arc::new(WarmupGate::new()))
         .filter(|gate| target.start_pipeline_warmup(Arc::clone(gate)));
 
+    let mut retirement = SceneRetirement::default();
     let mut scratch_deadline: Option<Instant> = None;
     while target.terminal_error().is_none() {
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
@@ -1301,6 +1358,43 @@ pub(crate) fn run_thread(
                 };
                 Some(message)
             }
+            ReceiveStrategy::Block
+                if !resource_active
+                    && retirement.due.is_some()
+                    && !export_replies.has_pending()
+                    && !surface_reads.has_parked() =>
+            {
+                // Recheck the channel between phases, as with open-canvas
+                // scratch trimming. The scene and its presentations must be
+                // invalidated in a single turn, before any read or new bulk.
+                let Some(message) = receive_between_idle_steps(&rx, &mut retirement.due, || {
+                    let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                        return false;
+                    };
+                    match retirement.step {
+                        RetirementStep::Detach => {
+                            if !state.retire_closed_scene() {
+                                return false;
+                            }
+                            target.discard_derived_resources();
+                            presentations.supersede();
+                            presentation.advance();
+                            // Activation marks the next frame fresh and dirty.
+                            retirement.step = RetirementStep::DiscardDerived;
+                            true
+                        }
+                        RetirementStep::DiscardDerived => {
+                            state.clear_derived_resources();
+                            retirement.step = RetirementStep::Trim;
+                            true
+                        }
+                        RetirementStep::Trim => state.trim_cache_step(0),
+                    }
+                }) else {
+                    break;
+                };
+                Some(message)
+            }
             ReceiveStrategy::Block => match rx.recv() {
                 Ok(message) => Some(message),
                 Err(_) => break,
@@ -1376,7 +1470,9 @@ pub(crate) fn run_thread(
                     presentation.snapshot().host_instance,
                 ));
             }
-            Some(Msg::SetResourceActive { active }) => {
+            Some(Msg::CancelSceneRetirement) => retirement.replace(0),
+            Some(Msg::SetResourceActive { active, retired }) => {
+                retirement.activity(active, retired);
                 resource_active = active;
                 retry_after_missing_drawable = false;
                 if active {
@@ -1467,6 +1563,16 @@ pub(crate) fn run_thread(
                 {
                     surface_reads.park(message, clock.now_ms());
                     continue;
+                }
+                match &message {
+                    Msg::FrameCommitPresented {
+                        replacement_lease: Some(lease),
+                        ..
+                    } => {
+                        retirement.replace(*lease);
+                    }
+                    Msg::FrameCommit { .. } | Msg::ApplyDeltas { .. } => retirement.replace(0),
+                    _ => {}
                 }
                 let claims_input = matches!(&message, Msg::FrameCommitPresented { .. });
                 let changed = handle(
@@ -1625,7 +1731,9 @@ fn handle(
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> bool {
     match message {
-        Msg::ReadPresentationState { .. } | Msg::SetResourceActive { .. } => {
+        Msg::ReadPresentationState { .. }
+        | Msg::SetResourceActive { .. }
+        | Msg::CancelSceneRetirement => {
             unreachable!("loop-owned lifecycle observation")
         }
         Msg::ClaimResourceBudget { .. }
@@ -1652,6 +1760,7 @@ fn handle(
         Msg::FrameCommitPresented {
             buf,
             context,
+            replacement_lease: _,
             camera_scene_replacement,
             ack,
             presented: reply,

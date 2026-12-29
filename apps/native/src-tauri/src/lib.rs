@@ -942,6 +942,7 @@ pub fn run() {
             commands::cancel_export,
             commands::export_node_pdf,
             commands::set_canvas_active,
+            commands::cancel_canvas_cleanup,
             commands::host_platform,
             #[cfg(desktop)]
             native_crash_host::native_crash_set_identity,

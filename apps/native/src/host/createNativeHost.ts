@@ -351,6 +351,13 @@ export function createNativeHost(
               ? invoke<void>('await_main_canvas')
               : Promise.resolve()
             : invoke('create_canvas_output', { id: outputId });
+        // A new host can upload its scene before activating its layer.
+        // Couple retirement to the owning bulk, even across a reload.
+        const sceneLease =
+          outputId === 'main-canvas'
+            ? crypto.randomUUID().replaceAll('-', '')
+            : null;
+        let retiring = false;
         const host = createTauriRenderCoreHost({
           outputId,
           enableCameraPresentation: options.enableCameraPresentation === true,
@@ -359,7 +366,15 @@ export function createNativeHost(
           invoke: (command, args, headers) => {
             const send = () =>
               invoke(command, args as Parameters<typeof invoke>[1], {
-                headers: { ...headers, 'x-crystal-output': outputId },
+                headers: {
+                  ...headers,
+                  'x-crystal-output': outputId,
+                  ...(sceneLease &&
+                  (command === 'frame_commit' ||
+                    (retiring && command === 'set_canvas_active'))
+                    ? { 'x-crystal-scene-lease': sceneLease }
+                    : {}),
+                },
               });
             return outputId === 'main-canvas' && options.platform !== 'macos'
               ? send()
@@ -405,6 +420,7 @@ export function createNativeHost(
         };
         const teardown = host.teardown;
         host.teardown = () => {
+          retiring = true;
           teardown();
           if (outputId !== 'main-canvas')
             void preparation
@@ -445,6 +461,10 @@ export function createNativeHost(
         }
       : {}),
     ...(colorSampler && { colorSampler }),
+    cancelCanvasCleanup() {
+      // Best effort, never await the render thread on the path into a file.
+      void invoke('cancel_canvas_cleanup').catch(() => {});
+    },
     ...(options.enableBackgroundWork
       ? {
           holdBackgroundWork: createNativeBackgroundWork((command, args) =>

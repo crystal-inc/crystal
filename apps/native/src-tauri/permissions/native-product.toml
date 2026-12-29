@@ -60,6 +60,7 @@ commands.allow = [
   "cancel_export",
   "export_node_pdf",
   "set_canvas_active",
+  "cancel_canvas_cleanup",
   "host_platform",
   "native_crash_set_identity",
   "native_crash_set_privacy_policy",
