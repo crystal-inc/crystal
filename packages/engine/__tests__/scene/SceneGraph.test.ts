@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from '../../src/operations/assignNumberedNodeNames';
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -1236,6 +1237,36 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     read.mockRestore();
     expect(graph.getChildIds('inner')).toEqual(ids);
     expect(parentReads).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps name counts across rename, removal and unpublished changes without scanning other records', () => {
+    const { graph, yNodes, ydoc } = freshGraph();
+    const next = () => {
+      const n = { ...makeRect('copy'), name: 'Tile' };
+      assignNumberedNodeNames(graph, [n]);
+      return n.name;
+    };
+    for (const [id, name] of [
+      ['a', 'Tile 4'],
+      ['b', 'Tile 7'],
+      ['c', 'Tile 7'],
+      ['x', 'Other'],
+    ] as const)
+      graph.addNode({ ...makeRect(id), name });
+    const read = vi.spyOn(yNodes.get('x')!, 'get');
+    expect(next()).toBe('Tile 8');
+    graph.removeNode('b');
+    expect(next()).toBe('Tile 8');
+    yNodes.get('c')!.set(SYS_NAME, 'Another 2');
+    expect(next()).toBe('Tile 5');
+    expect(read.mock.calls.filter(([key]) => key === SYS_NAME)).toHaveLength(0);
+    read.mockRestore();
+    ydoc.transact(() => {
+      yNodes.get('a')!.set(SYS_NAME, 'Tile 9');
+      expect(next()).toBe('Tile 10');
+    });
+    expect(next()).toBe('Tile 10');
+    graph.destroy();
   });
 
   it('publishes an inserted subtree without reading unrelated parent links', () => {

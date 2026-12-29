@@ -54,6 +54,7 @@ import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
 import {
   activeTransaction,
+  hasUnpublishedTransactions,
   isEngineTransaction,
   isSoleUnpublishedTransaction,
 } from '../crdt/yjsTransactions';
@@ -592,6 +593,18 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     return node
       ? { ...node, parentId: this.shadow.get(id)?.parentId ?? null }
       : undefined;
+  }
+
+  acquireNodeNames() {
+    const tx = activeTransaction(this.ydoc);
+    if (
+      !this.shadowProjectionComplete ||
+      (tx
+        ? tx.changed.size !== 0 || !isSoleUnpublishedTransaction(this.ydoc, tx)
+        : hasUnpublishedTransactions(this.ydoc))
+    )
+      return undefined;
+    return this.shadow.acquireNodeNames();
   }
 
   *getNodeNames(): IterableIterator<string> {

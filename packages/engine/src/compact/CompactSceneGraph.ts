@@ -407,6 +407,16 @@ export class CompactSceneGraph
       : undefined;
   }
 
+  acquireNodeNames() {
+    if (
+      !this.shadowProjectionComplete ||
+      this.isNotifying ||
+      this.readState()?.touched.size
+    )
+      return undefined;
+    return this.shadow.acquireNodeNames();
+  }
+
   *getNodeNames(): IterableIterator<string> {
     for (const id of this.store.pageNodeIds(this.pageId)) {
       if (!this.store.isLive('node', id)) continue;
