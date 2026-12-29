@@ -24,6 +24,16 @@ pub fn focus_main_window_on_open(app: &tauri::App) {
         .on_open_url(move |_event| focus_main_window(&handle));
 }
 
+/// Development builds on Windows and Linux are not installed by an installer,
+/// so register their configured scheme(s) for this launch. The dev scheme is
+/// separate from the release scheme registered by the installed app.
+#[cfg(all(debug_assertions, any(target_os = "windows", target_os = "linux")))]
+pub fn register_development_schemes(app: &tauri::App) {
+    if let Err(error) = app.deep_link().register_all() {
+        eprintln!("[crystal-native] failed to register development deep-link schemes: {error}");
+    }
+}
+
 fn focus_main_window(handle: &tauri::AppHandle) {
     let Some(window) = handle.get_webview_window("main") else {
         return;

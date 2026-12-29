@@ -5,6 +5,9 @@ import {
   assertNativeE2EArtifact,
   createNativeDevProfile,
   createNativeWorktreeProfile,
+  desktopDevBuildArgs,
+  desktopDevFrontendDist,
+  desktopDevTauriConfig,
   parseNativeLifecycleMode,
   resolveNativeE2EArtifact,
   runNativeLifecycle,
@@ -55,6 +58,48 @@ describe('native lifecycle', () => {
     expect(() => createNativeDevProfile(devStack(0), 'Not An Id')).toThrow(
       /canonical bundle identifier/u,
     );
+  });
+
+  it('stages a packaged-origin document for desktop development builds', () => {
+    const frontendDist = desktopDevFrontendDist(1);
+    expect(frontendDist).toBe('target/crystal-dev-app-bundles/s1/frontend');
+    // Tauri parses an absolute Windows path as a URL, so the staged frontend
+    // directory must stay relative to apps/native/src-tauri.
+    expect(frontendDist.startsWith('/')).toBe(false);
+    expect(/^[A-Za-z]:/u.test(frontendDist)).toBe(false);
+    const config = desktopDevTauriConfig(
+      {
+        identifier: 'com.crystal.design.dev.s1',
+        plugins: {
+          'deep-link': { desktop: { schemes: ['crystal-auth-dev-s1'] } },
+        },
+      },
+      'Crystal 3111',
+      frontendDist,
+      { 'target/crystal-mcp/win32-x64/': 'local-mcp/' },
+    );
+    expect(config).toEqual({
+      identifier: 'com.crystal.design.dev.s1',
+      plugins: {
+        'deep-link': { desktop: { schemes: ['crystal-auth-dev-s1'] } },
+      },
+      mainBinaryName: 'Crystal 3111',
+      build: { devUrl: null, frontendDist },
+      bundle: {
+        resources: { 'target/crystal-mcp/win32-x64/': 'local-mcp/' },
+      },
+    });
+    expect(desktopDevBuildArgs(['--features', 'dev-account'], config)).toEqual([
+      'tauri',
+      'build',
+      '--debug',
+      '--no-bundle',
+      '--no-sign',
+      '--features',
+      'dev-account',
+      '--config',
+      JSON.stringify(config),
+    ]);
   });
 
   it('registers its own slot scheme against the hosted server, with local AI and MCP bundled, without a Node runtime', async () => {

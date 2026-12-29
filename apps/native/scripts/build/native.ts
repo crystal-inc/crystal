@@ -191,6 +191,53 @@ export function createNativeDevProfile(
   };
 }
 
+/**
+ * Staged HTML directory for a desktop (Windows/Linux) development app, relative
+ * to `apps/native/src-tauri`. Tauri embeds it and serves the document from the
+ * packaged origin while Vite serves the modules. Keep it under the ignored
+ * target tree and give Tauri a relative path: it parses an absolute Windows
+ * path as a URL.
+ */
+export function desktopDevFrontendDist(slot: number): string {
+  return ['target', 'crystal-dev-app-bundles', `s${slot}`, 'frontend'].join(
+    '/',
+  );
+}
+
+/** Tauri overlay shared by desktop development builds. */
+export function desktopDevTauriConfig(
+  devConfig: Readonly<Record<string, unknown>>,
+  mainBinaryName: string,
+  frontendDist: string,
+  resources: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  return {
+    ...devConfig,
+    // Like the macOS app, the executable carries the slot name so a process
+    // list tells slots apart and two slots do not lock each other's binary.
+    mainBinaryName,
+    build: { devUrl: null, frontendDist },
+    bundle: { resources },
+  };
+}
+
+/** Build the unbundled debug executable that loads the staged development HTML. */
+export function desktopDevBuildArgs(
+  devFeatures: readonly string[],
+  config: unknown,
+): string[] {
+  return [
+    'tauri',
+    'build',
+    '--debug',
+    '--no-bundle',
+    '--no-sign',
+    ...devFeatures,
+    '--config',
+    JSON.stringify(config),
+  ];
+}
+
 interface NativeTauriConfig {
   readonly identifier?: unknown;
   readonly app?: { readonly windows?: readonly Record<string, unknown>[] };
@@ -669,31 +716,66 @@ export async function runNativeLifecycle(
   };
   if (target) {
     const helpers = await prepareDesktopHelpers();
-    const apiUrl = (deps.env ?? process.env).VITE_API_URL ?? stack.apiOrigin;
-    // Stay in the launcher's process tree. Only Apple needs a signed .app
-    // and a staged document to preserve its custom protocol origin.
+    const env = deps.env ?? process.env;
+    // Without a hosted API, Vite's dev preview serves VITE_API_URL as its own
+    // origin (the proxy target is the unreachable local stack). Match that in
+    // native code so its product-request and MCP origin checks agree.
+    const apiUrl = env.VITE_API_URL ?? stack.nativeOrigin;
+    // The document must keep its packaged origin (`http://tauri.localhost` on
+    // Windows, `tauri://localhost` on Linux): bearer sessions, the native
+    // credential and HTTP transports, and the hosted API's origin policy all
+    // depend on it. Vite still serves the modules, as it does for the macOS app.
+    const desktopFrontendDist = desktopDevFrontendDist(profile.slot);
+    const desktopFrontendDirectory = join(tauriRoot, desktopFrontendDist);
+    await prepareFrontend();
+    await (
+      deps.waitForDevServer ??
+      ((origin) => waitForNativeDevServer(globalThis.fetch, undefined, origin))
+    )(stack.nativeOrigin);
+    makeDirectory(desktopFrontendDirectory);
+    writeFile(
+      join(desktopFrontendDirectory, 'index.html'),
+      createNativeDevHtml(
+        readFile(join(nativeRoot, 'index.html')),
+        stack.nativeOrigin,
+      ),
+    );
     await deps.run({
       command: 'cargo',
       env: {
         ...helpers.env,
         CRYSTAL_MCP_DEV_BINARY_NAME: profile.appName,
-        VITE_MCP_WEB_ORIGIN:
-          (deps.env ?? process.env).VITE_MCP_WEB_ORIGIN ?? stack.webOrigin,
+        VITE_MCP_WEB_ORIGIN: env.VITE_MCP_WEB_ORIGIN ?? stack.webOrigin,
         VITE_API_URL: apiUrl,
         CRYSTAL_LOCAL_LIBRARY_API_URL: apiUrl,
       },
-      args: [
-        'tauri',
-        'dev',
-        '--no-watch',
-        ...devFeatures,
-        '--config',
-        JSON.stringify({
-          ...devConfig,
-          build: { devUrl: stack.nativeOrigin },
-          bundle: { resources: helpers.resources },
-        }),
-      ],
+      args: desktopDevBuildArgs(
+        devFeatures,
+        desktopDevTauriConfig(
+          devConfig,
+          profile.appName,
+          desktopFrontendDist,
+          helpers.resources,
+        ),
+      ),
+      cwd: tauriRoot,
+    });
+    const debugBinary = join(
+      tauriRoot,
+      'target',
+      'debug',
+      process.platform === 'win32' ? `${profile.appName}.exe` : profile.appName,
+    );
+    if (!exists(debugBinary)) {
+      throw new Error(
+        `The desktop development app was not built at ${debugBinary}.`,
+      );
+    }
+    // Stay in the launcher's process tree so its job object (or process
+    // group) closes the app together with Vite.
+    await deps.run({
+      command: debugBinary,
+      args: [],
       cwd: tauriRoot,
     });
     return;

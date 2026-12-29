@@ -1,12 +1,12 @@
 # apps/native
 
-The independent Tauri composition root for Crystal on macOS and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
+The independent Tauri composition root for Crystal on macOS, Windows, Linux and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
 
 ## Ownership
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.
 
-The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; every dev app uses a separate `crystal-auth-dev-s<slot>://` scheme for its slot and every E2E build `crystal-auth-dev-<digest>://`. The app names its scheme in the provider start URL (`scheme`), and the server returns the code there, so a sign-in always lands in the app holding its PKCE verifier. A bare Vite preview (`pnpm --filter native dev:macos`, `http://localhost:5172` on slot 0) uses browser cookies and talks to its own origin, which proxies `/auth`, `/rpc` and `/realtime` to the slot's API. The same scheme opens the mailed account links an account created in the app receives: `<scheme>://confirm#token=…` and `<scheme>://reset#token=…` open the app's own screens, where the password is chosen (and, on confirm, the session opened) in the app; `src/host/invitationDeepLink.ts` admits only these shapes and `invitations#token=…`. The server's link page hands the token over only for links it mailed to the app (`client=native`), and keeps setting the password in the browser one click away. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
+The packaged app (document served from `tauri://localhost`, or `http(s)://tauri.localhost` on Windows) carries the session as a bearer token: the refresh token lives in the system credential store (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). Desktop development apps load their document from the same packaged origin with modules from Vite, so they use the same bearer carrier and native auth, HTTP and realtime transports as the installed app. The release scheme is `crystal-auth://`; every dev app uses a separate `crystal-auth-dev-s<slot>://` scheme for its slot and every E2E build `crystal-auth-dev-<digest>://`. The app names its scheme in the provider start URL (`scheme`), and the server returns the code there, so a sign-in always lands in the app holding its PKCE verifier. A bare Vite preview (`pnpm --filter native dev:macos`, `http://localhost:5172` on slot 0) uses browser cookies and talks to its own origin, which proxies `/auth`, `/rpc` and `/realtime` to the slot's API. The same scheme opens the mailed account links an account created in the app receives: `<scheme>://confirm#token=…` and `<scheme>://reset#token=…` open the app's own screens, where the password is chosen (and, on confirm, the session opened) in the app; `src/host/invitationDeepLink.ts` admits only these shapes and `invitations#token=…`. The server's link page hands the token over only for links it mailed to the app (`client=native`), and keeps setting the password in the browser one click away. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
@@ -177,6 +177,22 @@ repository root, which starts the API first. Stacks share one set of local servi
 identity provider, mail), so do not run two branches with diverging migrations
 side by side.
 
+On Windows and Linux, `native:dev` and `native:dev:hosted` skip Apple signing
+and installation: they stage the development HTML under the ignored
+`apps/native/src-tauri/target/crystal-dev-app-bundles/s<n>/frontend`, run
+`cargo tauri build --debug --no-bundle`, and start the built
+`target/debug/Crystal <API port>.exe` (`Crystal <API port>` on Linux), whose
+name comes from `mainBinaryName` just like the macOS app. The document keeps its packaged
+origin (`http://tauri.localhost` on Windows, `tauri://localhost` on Linux) while
+Vite serves the modules, so hosted sessions use the bearer carrier, the native
+auth/HTTP/realtime commands and the hosted API's accepted `Origin`. The Tauri
+overlay names `frontendDist` relative to `src-tauri`: Tauri parses an absolute
+Windows path as a URL. Debug builds on Windows and Linux register the slot's
+`crystal-auth-dev-s<n>://` scheme with the OS at startup, so provider sign-in
+and mailed links reach the running development app. Without `VITE_API_URL`,
+both Vite and the compiled library backend use the slot's Vite origin
+(`http://localhost:5172 + 100n`), since no local API server is running.
+
 Native E2E builds keep a per-worktree profile (`com.crystal.design.dev.w<digest>`)
 independent of any slot, while their WebView remains incognito. The single
 `native` lifecycle script selects `dev`, `e2e`, or `release`; use the package
@@ -211,8 +227,11 @@ Every `pnpm native:dev` prints the slot it runs on, for example
 slot's app is `/Applications/Crystal <API port>.app` with bundle ID
 `com.crystal.design.dev.s<slot>`; its executable and process carry the same
 `Crystal <API port>` name, and the window title adds the branch it was built
-from. In desktop automation select that bundle ID or app path, never the bare
-name `Crystal`, which is also the E2E and release executable.
+from. On Windows and Linux the running app is
+`apps/native/src-tauri/target/debug/Crystal <API port>.exe`
+(`Crystal <API port>` on Linux) with the same slot label in its window title.
+In desktop automation select that bundle ID or app path, never the bare name
+`Crystal`, which is also the E2E and release executable.
 
 A slot is not tied to a worktree: whichever worktree last ran `native:dev` on
 it owns the installed app. To confirm which source a running app came from,
