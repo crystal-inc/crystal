@@ -15,11 +15,13 @@ export function _applyListKind(
   try {
     const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
-    for (const id of input.nodeIds) {
-      graph.editTextBody(id, (body) =>
-        body.applyListKind(input.kind, { range: input.range }),
-      );
-    }
+    graph.batchUpdate(() => {
+      for (const id of input.nodeIds) {
+        graph.editTextBody(id, (body) =>
+          body.applyListKind(input.kind, { range: input.range }),
+        );
+      }
+    });
     return { ok: true };
   } catch (e) {
     return {

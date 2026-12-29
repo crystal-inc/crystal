@@ -59,19 +59,21 @@ export async function _removeAutoLayout(
 
     // Without Flex the structural list becomes the painter list. Materialize
     // its current effective order before dropping first-on-top compensation.
-    graph.reorderChildren(
-      id,
-      autoLayoutPaintOrder(node, graph.getChildIds(id)),
-    );
-    for (const childId of graph.getChildIds(id)) {
-      const item = graph.getNode(childId)?.components.layoutChild;
-      if (!item) continue;
-      const kept = itemLayoutWithoutAutoLayout(item);
-      if (kept) scene.updateComponent(childId, 'layoutChild', kept);
-      else scene.removeComponent(childId, 'layoutChild');
-    }
-    scene.updateComponent(id, 'children', {
-      flexLayout: null,
+    scene.batchUpdate(() => {
+      graph.reorderChildren(
+        id,
+        autoLayoutPaintOrder(node, graph.getChildIds(id)),
+      );
+      for (const childId of graph.getChildIds(id)) {
+        const item = graph.getNode(childId)?.components.layoutChild;
+        if (!item) continue;
+        const kept = itemLayoutWithoutAutoLayout(item);
+        if (kept) scene.updateComponent(childId, 'layoutChild', kept);
+        else scene.removeComponent(childId, 'layoutChild');
+      }
+      scene.updateComponent(id, 'children', {
+        flexLayout: null,
+      });
     });
     frameIds.push(id as NodeId);
   }
