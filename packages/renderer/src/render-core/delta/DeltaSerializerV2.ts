@@ -1875,37 +1875,15 @@ export class DeltaSerializerV2 {
     for (const unit of streamedUnits)
       this.emitStreamedUnit(unit, records, arrivals, affectedParents);
 
+    const departed: string[] = [];
     for (const nodeId of changedIds) {
       if (arrivals.includes(nodeId)) continue;
       const node = this.graph.getNode(nodeId);
 
-      if (node === undefined) {
-        // Removed from the graph → REMOVE (if it was ever emitted). A direct
-        // removeNode surfaces every descendant too (each Y.Map entry is
-        // deleted), but a subtree that LEAVES the serializable scene (reparent
-        // under a text ancestor) surfaces only its root: the recursive
-        // retirement through our own childOrder mirror covers both paths, so
-        // interned ids never leak and an already-retired id is skipped here.
-        if (!this.registry.isEmitted(nodeId)) continue;
-        const removeId = this.registry.internedId(nodeId);
-        if (removeId === undefined) continue;
-        affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
-        records.push({ op: OPS.REMOVE, removeId });
-        this.textLayoutIdentity.delete(nodeId);
-        this.registry.retireSubtree(nodeId);
-        continue;
-      }
-
-      if (!isSerializable(node)) {
-        // Present but outside the serializable scene (text, or (re)parented
-        // under a text ancestor). If it was ever emitted, leaving the
-        // serializable scene IS a removal for the reader.
-        const staleId = this.registry.internedId(nodeId);
-        if (staleId !== undefined) {
-          affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
-          records.push({ op: OPS.REMOVE, removeId: staleId });
-          this.registry.retireSubtree(nodeId);
-        }
+      // Gone from the graph, or present but outside the serializable scene
+      // (text, or (re)parented under a text ancestor).
+      if (node === undefined || !isSerializable(node)) {
+        departed.push(nodeId);
         continue;
       }
 
@@ -1949,6 +1927,26 @@ export class DeltaSerializerV2 {
       if (this.graph.getChildIds(nodeId).length > 0) {
         affectedParents.add(nodeId);
       }
+    }
+
+    // Departures go last: by then every layer that moved out of a departed
+    // parent has left it on the reader too, so it keeps its id and its
+    // children. A REMOVE ahead of the move would retire ids that records
+    // already in this batch refer to.
+    //
+    // A direct removeNode surfaces every descendant too (each Y.Map entry is
+    // deleted), but a subtree that LEAVES the serializable scene (reparent
+    // under a text ancestor) surfaces only its root: the recursive retirement
+    // through our own childOrder mirror covers both paths, so interned ids
+    // never leak and an already-retired id is skipped here.
+    for (const nodeId of departed) {
+      const removeId = this.registry.internedId(nodeId);
+      if (removeId === undefined || !this.registry.isEmitted(nodeId)) continue;
+      affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
+      records.push({ op: OPS.REMOVE, removeId });
+      if (this.graph.getNode(nodeId) === undefined)
+        this.textLayoutIdentity.delete(nodeId);
+      this.registry.retireSubtree(nodeId);
     }
 
     for (const parent of affectedParents) {

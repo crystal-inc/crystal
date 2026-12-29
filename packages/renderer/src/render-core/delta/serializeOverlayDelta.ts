@@ -271,6 +271,8 @@ export function serializeOverlayIncremental(
   const affectedParents = new Set<string | null>();
   /** Ids newly arrived under each parent, in UPSERT emission order. */
   const arrivals = new DeltaArrivals(registry);
+  /** Ids no longer in the merged scene. */
+  const departed: string[] = [];
 
   // The CURRENT overlay-affected set + its emit state.
   const plan = ctx.overlayChanged
@@ -340,6 +342,7 @@ export function serializeOverlayIncremental(
       records,
       arrivals,
       affectedParents,
+      departed,
     );
   }
 
@@ -354,6 +357,7 @@ export function serializeOverlayIncremental(
       records,
       arrivals,
       affectedParents,
+      departed,
     );
   }
 
@@ -368,7 +372,18 @@ export function serializeOverlayIncremental(
       records,
       arrivals,
       affectedParents,
+      departed,
     );
+  }
+
+  // Last, as in the committed diff: a layer that moved out of a departed
+  // parent has left it on the reader by now, and keeps its id and children.
+  for (const id of departed) {
+    const removeId = registry.internedId(id);
+    if (removeId === undefined || !registry.isEmitted(id)) continue;
+    affectedParents.add(registry.parentOf.get(id) ?? null);
+    records.push({ op: OPS.REMOVE, removeId });
+    registry.retireSubtree(id);
   }
 
   for (const parent of affectedParents) {
@@ -396,7 +411,8 @@ export function serializeOverlayIncremental(
 
 /**
  * UPSERT a node at its EFFECTIVE parent (the merge the bulk path performs).
- * A hidden node's effective node is undefined → REMOVE (recursive in the pool).
+ * A hidden node's effective node is undefined → it joins `departed`, whose
+ * REMOVEs (recursive in the pool) the caller sends after every move.
  * On a (re)arrival to the merged scene, any not-yet-interned descendants are
  * re-emitted (an unhide / reparent-back surfaces only the root).
  */
@@ -407,17 +423,13 @@ function emitEffectiveUpsert(
   records: RecordV2[],
   arrivals: DeltaArrivals,
   affectedParents: Set<string | null>,
+  departed: string[],
 ): void {
   if (arrivals.includes(id)) return;
   const node = localScene.getEffectiveNode(id);
   if (node === undefined) {
-    // Hidden (or otherwise gone from the merged view) → REMOVE if emitted.
-    if (!registry.isEmitted(id)) return;
-    const removeId = registry.internedId(id);
-    if (removeId === undefined) return;
-    affectedParents.add(registry.parentOf.get(id) ?? null);
-    records.push({ op: OPS.REMOVE, removeId });
-    registry.retireSubtree(id);
+    // Hidden (or otherwise gone from the merged view).
+    departed.push(id);
     return;
   }
   const parent = localScene.getEffectiveParentId(id) ?? null;
