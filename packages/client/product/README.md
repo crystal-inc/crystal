@@ -716,6 +716,12 @@ earlier attempt still closes keeps its picture. It is a picture: no input
 reaches it, and a file changed elsewhere since shows its older state until the
 document arrives.
 
+On native, the placeholder of a local file also starts what any file needs
+before its first frame and no document decides: the bundled fonts and the
+compiled text measurement module (`renderer.prepareTextMeasurement`). It does so
+with no picture to show too. Nothing of it is kept per file, the canvas still
+awaits both itself, and one that fails is started again there.
+
 ## Document images
 
 `features/document-images` keeps a signed-in account's document images outside

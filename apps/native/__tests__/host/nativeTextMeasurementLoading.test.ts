@@ -29,6 +29,26 @@ afterEach(() => {
 });
 
 describe('the native measurement WASM loader', () => {
+  it('shares an early compilation with the first canvas without a speculative heap', async () => {
+    const { getCompiledMeasurementModule } =
+      await import('../../src/host/render-core/textMeasurementCore');
+    const fetchWasm = vi.fn(
+      async () =>
+        new Response(new Uint8Array(binary), {
+          headers: { 'content-type': 'application/wasm' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchWasm);
+    const instantiate = vi.spyOn(WebAssembly, 'instantiate');
+    const module = await getCompiledMeasurementModule();
+    expect(instantiate).not.toHaveBeenCalled();
+    await core().whenReady();
+    expect(
+      instantiate.mock.calls.filter(([input]) => input === module),
+    ).toHaveLength(1);
+    expect(fetchWasm).toHaveBeenCalledOnce();
+  });
+
   it('fetches and compiles the measurement module once when a split mounts two canvases', async () => {
     const fetchWasm = vi.fn(
       async () =>

@@ -528,6 +528,8 @@ export type RendererHost =
     }
   | {
       kind: 'native';
+      /** Compile shared code only. The canvas owns its heap and readiness. */
+      prepareTextMeasurement?(): Promise<void>;
       createHost(options: {
         outputId?: string;
         onReady(): void;
