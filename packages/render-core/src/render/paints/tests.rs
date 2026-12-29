@@ -376,10 +376,30 @@ fn empty_stop_list_paints_nothing() {
     assert_eq!(read_px(&mut s, 8, 8), [0, 0, 0, 0]);
 }
 
+/// On paper: the average of an even red to blue ramp is (127.5, 0, 127.5); a
+/// ramp that is red for its first 80% averages (0.9, 0, 0.1).
 #[test]
-fn flatten_gradients_paints_first_stop_solid_with_opacity_folded() {
-    // LOD solid-fills: flatten=true paints the FIRST stop everywhere,
-    // both ends of a red→blue ramp read red, and the fill opacity still
+fn a_flattened_gradient_keeps_the_average_colour_of_its_ramp() {
+    for (ramp, expected) in [
+        (vec![(0.0, RED), (1.0, BLUE)], [128, 0, 128, 255]),
+        (vec![(0.0, RED), (0.8, RED), (1.0, BLUE)], [230, 0, 26, 255]),
+    ] {
+        let data = PaintData::Linear {
+            stops: stops(&ramp),
+            angle: 0.0,
+            transform: None,
+        };
+        let mut surface = surfaces::raster_n32_premul((8, 8)).expect("raster surface");
+        let paint = skia_paint(&data, 1.0, 3.0, 3.0, true, true);
+        surface.canvas().draw_rect(Rect::from_wh(8.0, 8.0), &paint);
+        assert_px_close(read_px(&mut surface, 4, 4), expected, 2, "average");
+    }
+}
+
+#[test]
+fn flatten_gradients_paints_one_solid_with_opacity_folded() {
+    // LOD solid-fills: flatten=true paints the average everywhere,
+    // both ends of a red→blue ramp read purple, and the fill opacity still
     // folds into the alpha (0.5 → a = 128).
     let data = PaintData::Linear {
         stops: stops(&[(0.0, RED), (1.0, BLUE)]),
@@ -393,13 +413,13 @@ fn flatten_gradients_paints_first_stop_solid_with_opacity_folded() {
         .draw_rect(Rect::from_wh(200.0, 200.0), &paint);
     assert_px_close(
         read_px(&mut surface, 2, 100),
-        [255, 0, 0, 128],
+        [128, 0, 128, 128],
         2,
         "left end",
     );
     assert_px_close(
         read_px(&mut surface, 197, 100),
-        [255, 0, 0, 128],
+        [128, 0, 128, 128],
         2,
         "right end",
     );

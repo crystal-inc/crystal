@@ -1632,15 +1632,19 @@ fn gradient_stays_live_until_its_shape_is_a_near_dot() {
     );
 
     // At extreme zoom the 200×200 shape shrinks to a few device px (200 × 0.015 =
-    // 3 px < the ~4 px threshold): the ramp is imperceptible, so the gradient
-    // flattens to its FIRST stop (red). A probe INSIDE the 3 px dot reads solid
-    // red, not the live-gradient purple its world position (t = 0.5) would give.
+    // 3 px < the ~4 px threshold): the gradient flattens to its average, the
+    // purple the live ramp has in its middle.
     let vp = Viewport {
         scale: 0.015,
         ..test_viewport()
     };
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
-    assert_eq!(read_px(&mut surface, 1, 1), [255, 0, 0, 255]);
+    assert_px_close(
+        read_px(&mut surface, 1, 1),
+        [128, 0, 128, 255],
+        2,
+        "average of the ramp",
+    );
 }
 
 // ── B.4 stroke pass wiring ───────────────────────────────────────────
