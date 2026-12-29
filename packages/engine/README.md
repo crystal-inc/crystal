@@ -69,6 +69,7 @@ src/
 │   │                              ever mutating it
 │   ├── NodeLifecycleHooks.ts  # per-graph hook contract (index maintenance)
 │   ├── shadow.ts              # POJO rebuild from Y.Map with structural sharing
+│   ├── compatibility/         # stored shapes of earlier releases read into the current model (layoutGrids)
 │   ├── keys.ts                # Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    # resolveChildrenIds, deepCloneSubtree, …
 │   ├── hierarchy.ts           # findInsertionTarget (where a new node goes), top-level filters
