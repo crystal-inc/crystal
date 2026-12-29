@@ -873,10 +873,17 @@ mod tests {
         assert_eq!(store.provider_rebuilds.get(), 1);
         let manager = store.collection().fallback_manager().unwrap();
         assert_eq!(manager.count_families(), FACES);
+        let inter_family_name = {
+            let mut reference = FontStore::new();
+            assert!(reference.register(inter, "reference-400-normal", FontFlags::default()));
+            face_for(&reference, "reference-400-normal")
+                .family_name()
+                .to_owned()
+        };
         for index in 0..FACES {
             let alias = format!("{index}-400-normal");
             assert_eq!(manager.match_family(&alias).count(), 1);
-            assert_eq!(face_for(&store, &alias).family_name(), "Inter Variable");
+            assert_eq!(face_for(&store, &alias).family_name(), inter_family_name);
             assert!(store.register(inter, &alias, FontFlags::default()));
             store.collection();
         }
@@ -936,8 +943,15 @@ mod tests {
         assert!(store.register(noto, family, FontFlags::default()));
         assert!(store.register_family_face(noto, family, secondary, false, FontFlags::default()));
         let before = shaped_width(&store, family, "سلام");
+        let mut reference = FontStore::new();
+        assert!(reference.register(inter, "reference-400-normal", FontFlags::default()));
+        let inter_family_name = face_for(&reference, "reference-400-normal")
+            .family_name()
+            .to_owned();
         assert!(store.register(inter, family, FontFlags::default()));
-        assert_eq!(face_for(&store, family).family_name(), "Inter Variable");
+        // Skia's platform font backends report different Inter family names
+        // ("Inter Variable" on CoreText, "Inter Variable Text" on Windows).
+        assert_eq!(face_for(&store, family).family_name(), inter_family_name);
         assert!(
             (shaped_width(&store, family, "سلام") - before).abs() < 0.01,
             "replacing one physical face keeps the independently registered subset"
