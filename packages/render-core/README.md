@@ -152,6 +152,8 @@ gesture: one resample per visible image per settled zoom, on the preparation
 pool. Until then the resident texture keeps
 drawing, minified through an unbiased trilinear mip chain
 (`canvas_context_options`) or magnified bilinearly.
+A drag draws an image by the same rule. Its body is never recorded: texture and
+filter follow from its size on the screen, which a recording does not know.
 
 Tiles that draw an image whose new texture is still being prepared keep their
 previous pixels until it is uploaded (`engine/image_hold`), for at most 30

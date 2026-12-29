@@ -197,3 +197,33 @@ fn retained_owner_deferred_decode_and_text_publication_drop_old_bodies() {
     assert!(state.assets.get(&77).unwrap().gpu_texture.is_some());
     equal(&actual, &oracle(&mut state), "deferred decode oracle");
 }
+/// A held picture is drawn from the texture and with the filter it has at rest, however
+/// large the view shows it, and nothing finer than that is prepared for the drag.
+#[test]
+fn a_held_picture_is_sampled_as_at_rest() {
+    const EDGE: u32 = 256;
+    let lines = (0..EDGE * EDGE).flat_map(|i| {
+        let v = if (i % EDGE * 7 ^ i / EDGE * 3) & 8 == 0 {
+            20
+        } else {
+            235
+        };
+        [v, 255 - v, v, 255]
+    });
+    for scale in [0.25, 0.7, 1.5] {
+        let mut state = fixture();
+        state.set_settle_quiet_ms(0.);
+        state.set_viewport(0., 0., scale, 192., 192., 1.);
+        state.register_asset_rgba(77, lines.clone().collect(), EDGE, EDGE);
+        for _ in 0..8 {
+            state.render(1000., &InstantClock::new());
+            crate::testing::await_image_preparation(&mut state);
+        }
+        let finer = |state: &RenderState| state.assets.get(&77).unwrap().detail.is_some();
+        let at_rest = finer(&state);
+        assert!(state.set_modifier_group(&[2, 3], 0.375, 0.625));
+        let held = paint(&mut state);
+        equal(&held, &oracle(&mut state), &format!("scale {scale}"));
+        assert_eq!(finer(&state), at_rest, "a finer copy at scale {scale}");
+    }
+}
