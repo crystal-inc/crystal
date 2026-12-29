@@ -51,7 +51,11 @@ import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
 import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
-import { PrimaryLayout } from '@/features/editor/templates/primary';
+import {
+  EditorLayoutProvider,
+  PreparedEditor,
+  warmEditorAfterPaint,
+} from '@/features/editor/templates/editorEntry';
 import {
   RecentsPage,
   DashboardPage,
@@ -245,7 +249,7 @@ function ProductScreen({
   authenticated: ReturnType<ProductAuthService['session']['getSnapshot']>;
 }) {
   const { route, navigate } = useNavigation();
-  const EditorScreen = screens.editor ?? PrimaryLayout;
+  const EditorScreen = screens.editor;
   const collaboration = useProductCapability('collaboration');
   const ai = useDeviceAgentAvailable();
   const cloud = useProductCapability('cloud-projects');
@@ -316,6 +320,13 @@ function ProductScreen({
             : '',
         endpoint: env.VITE_API_URL,
       });
+      const opening = (
+        <EditorLoadingSurface
+          workspaceId={route.workspaceId}
+          reference={reference}
+          onBack={backToDashboard}
+        />
+      );
       // `key` forces a clean remount when the user navigates to a
       // different workspace: `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
@@ -373,28 +384,21 @@ function ProductScreen({
                 action={{ label: 'Retry connection', onClick: retry }}
               />
             )}
-            fallback={
-              <EditorLoadingSurface
-                workspaceId={route.workspaceId}
-                reference={reference}
-                onBack={backToDashboard}
-              />
-            }
+            fallback={opening}
           >
-            <ImportJobGate
-              workspaceId={route.workspaceId}
-              importing={
-                <EditorLoadingSurface
+            <ImportJobGate workspaceId={route.workspaceId} importing={opening}>
+              {EditorScreen ? (
+                <EditorScreen
                   workspaceId={route.workspaceId}
-                  reference={reference}
-                  onBack={backToDashboard}
+                  conversationId={route.conversationId}
                 />
-              }
-            >
-              <EditorScreen
-                workspaceId={route.workspaceId}
-                conversationId={route.conversationId}
-              />
+              ) : (
+                <PreparedEditor
+                  workspaceId={route.workspaceId}
+                  conversationId={route.conversationId}
+                  pending={opening}
+                />
+              )}
             </ImportJobGate>
           </WorkspaceRuntimeProvider>
         </EditorErrorBoundary>
@@ -403,7 +407,11 @@ function ProductScreen({
         <WorkspaceSwitchChromeProvider
           workspaceKey={workspaceRefKey(reference)}
         >
-          {editor}
+          {EditorScreen ? (
+            editor
+          ) : (
+            <EditorLayoutProvider>{editor}</EditorLayoutProvider>
+          )}
         </WorkspaceSwitchChromeProvider>
       );
     }
@@ -578,6 +586,7 @@ const RELOAD_ACTION = {
 };
 
 function DashboardRouteContent({ route }: { route: DashboardRoute }) {
+  useMountEffect(warmEditorAfterPaint);
   switch (route.screen) {
     case 'dashboard':
       return <DashboardPage />;

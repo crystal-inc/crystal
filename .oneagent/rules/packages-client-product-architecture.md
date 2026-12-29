@@ -688,6 +688,10 @@ views at once, but a moving camera only once it has been still for a second,
 and at once when the window hides or closes, so saving never costs a frame. A
 camera from before the canvas is measured is never saved.
 
+## Editor code at startup
+
+The web entry statically imports the layout so a direct document link fetches it alongside the shell. Native Home warms the layout in parts after its first paint opportunity. Hover, focus or press requests the complete module at once. The editor route starts acquiring it alongside the document, even when Home never mounted. The acquisition publishes through `editorEntry.tauri.tsx` without suspending a ready document. Both waits use the existing opening surface and editor error boundary.
+
 ## Opening a file shows its last picture first
 
 Loading a large document (Yjs apply, scene projection, the first bulk delta)
@@ -714,7 +718,7 @@ placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
 (`loadSceneMirrorViewer`, even on native) and draws it completely within
 600 ms. A local file's document loads meanwhile, from the moment its lease is
-granted. A hosted one waits for that frame to be presented
+granted. A hosted one gives that frame one browser paint opportunity
 (`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. With no
 camera to show the picture through, its store is not read. The picture
 is released once the editor's own canvas has painted. From that moment, or once

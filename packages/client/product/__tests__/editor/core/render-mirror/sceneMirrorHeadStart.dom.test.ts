@@ -52,12 +52,12 @@ describe('scene mirror head start', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
-  const withoutCamera: Array<SceneMirrorOpening | null> = [
+  const unavailable: (SceneMirrorOpening | null)[] = [
     null,
     { pageId: undefined, cameras: {} },
     { pageId: 'other', cameras: { page: { x: 0, y: 0, scale: 1 } } },
   ];
-  it.each(withoutCamera)(
+  it.each(unavailable)(
     'does not wait for storage without a usable camera (%o)',
     async (opening) => {
       detach();
@@ -75,7 +75,7 @@ describe('scene mirror head start', () => {
     },
   );
 
-  it('preserves the hosted presentation wait through both RAFs and a task', async () => {
+  it('releases after one paint opportunity, never inside its RAF', async () => {
     detach();
     store.mockResolvedValueOnce({
       read: async () => ({
@@ -108,9 +108,6 @@ describe('scene mirror head start', () => {
     void sceneMirrorHeadStart('visible').then(done);
     await vi.advanceTimersByTimeAsync(0);
     expect(show).toHaveBeenCalledOnce();
-    expect(done).not.toHaveBeenCalled();
-    frames.shift()!(0);
-    await vi.advanceTimersByTimeAsync(0);
     expect(done).not.toHaveBeenCalled();
     frames.shift()!(0);
     await Promise.resolve();
