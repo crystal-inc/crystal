@@ -7,6 +7,7 @@ import {
   loadSceneMirrorViewer,
   type SceneMirrorViewer,
 } from '@/features/editor/core/render-core/loadSceneMirrorViewer';
+import { subscribeOpeningProgress } from '../opening/openingProgress';
 import {
   whenSceneMirrorStore,
   type SceneMirrorFrame,
@@ -55,6 +56,8 @@ interface Preview {
   container: HTMLElement | null;
   resize: ResizeObserver | null;
   releaseTimer: ReturnType<typeof setTimeout> | null;
+  readonly signal: AbortSignal;
+  readonly stop: () => void;
   disposed: boolean;
 }
 
@@ -125,6 +128,7 @@ export function sceneMirrorHeadStart(
 function dispose(preview: Preview): void {
   if (preview.disposed) return;
   preview.disposed = true;
+  preview.stop();
   readinessFor(preview.workspaceId).resolve();
   readiness.delete(preview.workspaceId);
   if (preview.releaseTimer !== null) clearTimeout(preview.releaseTimer);
@@ -150,6 +154,7 @@ function place(preview: Preview): void {
 }
 
 function show(preview: Preview): void {
+  if (preview.signal.aborted) return;
   if (preview.viewer && preview.camera && preview.container) {
     place(preview);
     preview.viewer.show(preview.camera);
@@ -172,9 +177,9 @@ async function load(preview: Preview): Promise<void> {
     )
       return;
     const store = await whenSceneMirrorStore(STORE_WAIT_MS);
-    if (preview.disposed) return;
+    if (preview.signal.aborted) return;
     const stored = store ? await store.read(preview.workspaceId) : null;
-    if (preview.disposed || stored === null) return;
+    if (preview.signal.aborted || stored === null) return;
     const camera = opening.cameras[stored.pageId];
     const onOpeningPage =
       opening.pageId === undefined
@@ -189,19 +194,19 @@ async function load(preview: Preview): Promise<void> {
       // Sized to its frame before the viewer reads its backing size from it.
       preview.frame = stored.frame ?? null;
       place(preview);
-      viewer = await loadSceneMirrorViewer(preview.canvas);
+      viewer = await loadSceneMirrorViewer(preview.canvas, preview.signal);
     } catch {
       // No picture: the placeholder underneath stays, as it always did.
       return;
     }
-    if (preview.disposed) {
+    if (preview.signal.aborted) {
       viewer.teardown();
       return;
     }
     const status = await replaySceneMirror(viewer, stored.recording).catch(
       () => -1,
     );
-    if (preview.disposed || status !== 0) {
+    if (preview.signal.aborted || status !== 0) {
       viewer.teardown();
       return;
     }
@@ -226,7 +231,11 @@ export function attachSceneMirrorPreview(
   container: HTMLElement,
   opening: () => SceneMirrorOpening | null,
 ): () => void {
-  if (current && current.workspaceId !== workspaceId) dispose(current);
+  if (
+    current &&
+    (current.workspaceId !== workspaceId || current.signal.aborted)
+  )
+    dispose(current);
   let preview = current;
   if (preview === null) {
     const canvas = document.createElement('canvas');
@@ -236,7 +245,25 @@ export function attachSceneMirrorPreview(
     // standing in until the file itself is open, not something to read or
     // reach for while the loading bar is still filling.
     canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
+    // The loading surface hands its canvas to the editor. Only the live
+    // paint (or abandonment), not that temporary detach, ends preview work.
+    const controller = new AbortController();
+    const off = subscribeOpeningProgress(workspaceId, (progress) => {
+      const held =
+        current?.signal === controller.signal && current.container !== null;
+      // An attempt given up under a placeholder still holding the picture is
+      // an earlier one that ends while the file opens again.
+      if (progress === null ? held : !progress.done) return;
+      controller.abort();
+      // Keep the last pixels during the exit animation, without drawing.
+      if (current?.signal === controller.signal && !held) dispose(current);
+    });
     preview = {
+      signal: controller.signal,
+      stop: () => {
+        off();
+        controller.abort();
+      },
       workspaceId,
       opening: opening(),
       pageId: null,
@@ -270,6 +297,10 @@ export function attachSceneMirrorPreview(
     attached.container = null;
     attached.resize?.disconnect();
     attached.resize = null;
+    if (attached.signal.aborted) {
+      dispose(attached);
+      return;
+    }
     attached.releaseTimer = setTimeout(
       () => dispose(attached),
       RELEASE_AFTER_MS,

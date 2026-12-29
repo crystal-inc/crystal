@@ -717,9 +717,13 @@ between them) replays it into a standalone WebGL/WASM render-core
 granted. A hosted one waits for that frame to be presented
 (`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. With no
 camera to show the picture through, its store is not read. The picture
-is released once the editor's own canvas has painted. It is a picture: no
-input reaches it, and a file changed elsewhere since shows its older state
-until the document arrives.
+is released once the editor's own canvas has painted. From that moment, or once
+the opening is given up and no placeholder holds the picture, no new work starts
+for it: no read, renderer, replay or redraw. A read or a replay already under
+way runs to its end, and its result is dropped. A file opened again while its
+earlier attempt still closes keeps its picture. It is a picture: no input
+reaches it, and a file changed elsewhere since shows its older state until the
+document arrives.
 
 ## Document images
 
