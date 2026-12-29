@@ -7,7 +7,9 @@
 //! offscreen copy many times the size of a tile. This convolution needs neither:
 //! its work and memory do not grow with the blur or the zoom.
 
-use skia_safe::{runtime_effect::ChildPtr, Canvas, Color4f, Data, Paint, RRect, RuntimeEffect};
+use skia_safe::{
+    runtime_effect::ChildPtr, Canvas, Color4f, Data, Paint, RRect, Rect, RuntimeEffect,
+};
 
 use super::gaussian_cdf::GAUSSIAN_CDF_SKSL;
 
@@ -15,13 +17,18 @@ use super::gaussian_cdf::GAUSSIAN_CDF_SKSL;
 /// `painted_outset` reserves the same reach for a shadow.
 const REACH_SIGMAS: f32 = 3.0;
 
-// The horizontal axis is integrated exactly. The vertical one is cut into slices
-// around the pixel, each weighted by its exact share of the Gaussian and as wide
-// as the contour at its middle. A sharp rectangle needs no slices.
+// The shadow of a sharp rectangle has a closed form. A rounded one is that less its four
+// corner notches. Corners of more than six sigmas are cut into rows around the pixel
+// instead, each weighted by its exact share of the Gaussian and as wide as the contour at
+// its middle.
 const WIDE_SHADOW_SKSL: &str = r#"
 uniform float4 color; // straight sRGB rgba, opacity already folded in
 uniform float4 radii; // top left, top right, bottom right, bottom left
 uniform float3 box;   // width, height, sigma
+uniform float4 hidden; // left, top, right, bottom of the part nobody sees
+uniform float2 cut;    // how far a corner's rounding is seen, the parts its arc is cut into
+uniform float4 sines[4];
+uniform float4 cosines[4];
 
 float inset(float y, float top, float bottom) {
     float upper = top - y;
@@ -35,25 +42,81 @@ float span(float from, float to, float at) {
     return normal_cdf((to - at) / box.z) - normal_cdf((from - at) / box.z);
 }
 
+// What the rounding of a corner takes away from a sharp one. `at` is the pixel, inwards
+// from the corner, and `edge` the share of the Gaussian outside it. The notch is cut along
+// its arc, where four Gauss points are enough for a part of up to 1.5 sigma.
+const half4 SHARES = half4(0.1739274226, 0.3260725774, 0.3260725774, 0.1739274226);
+
+float notch(float2 at, float radius, float edge) {
+    if (radius <= 0.0 || max(at.x, at.y) >= radius + cut.x) {
+        return 0.0;
+    }
+    at /= box.z;
+    float bend = radius / box.z;
+    float sum = 0.0;
+    for (int part = 0; part < 4; ++part) {
+        if (float(part) >= cut.y) {
+            break;
+        }
+        half4 across = half4(bend - bend * sines[part] - at.x);
+        half4 down = half4(bend - bend * cosines[part] - at.y);
+        half4 seen = normal_cdf(across) - half(edge);
+        sum += dot(SHARES * half4(sines[part]) * exp(-0.5 * down * down), seen);
+    }
+    // pi / 2 over the root of 2 pi
+    return sum * 0.626657068658 * bend / cut.y;
+}
+
 half4 main(float2 p) {
-    float coverage = 0.0;
+    if (p.x > hidden.x && p.y > hidden.y && p.x < hidden.z && p.y < hidden.w) {
+        return half4(0.0);
+    }
+    float2 q = box.xy - p;
     float corner = max(max(radii.x, radii.y), max(radii.z, radii.w));
-    float reach = corner + 3.5 * box.z;
+    float reach = corner + cut.x;
+    float2 inside = min(p, q);
+    // Farther from every edge than the Gaussian sees, the shadow is whole.
+    if (min(inside.x, inside.y) > cut.x && max(inside.x, inside.y) > reach) {
+        return half4(half3(color.rgb), 1.0) * half(color.a);
+    }
+    float4 sides = normal_cdf(float4(-p.x, q.x, -p.y, q.y) / box.z);
+    float coverage = (sides.y - sides.x) * (sides.w - sides.z);
+    // Too faint to change an 8-bit colour, and a rounded corner only takes away from it.
+    if (color.a * coverage * 255.0 < 0.5) {
+        return half4(0.0);
+    }
     // Away from the corners the contour is a rectangle as far as the Gaussian sees.
-    if (corner <= 0.0 || min(p.x, box.x - p.x) >= reach || min(p.y, box.y - p.y) >= reach) {
-        coverage = span(0.0, box.x, p.x) * span(0.0, box.y, p.y);
-    } else {
+    bool rounded = corner > 0.0 && max(inside.x, inside.y) < reach;
+    if (rounded && corner <= 6.0 * box.z) {
+        coverage -= notch(p, radii.x, sides.x) + notch(float2(q.x, p.y), radii.y, 1.0 - sides.y)
+            + notch(q, radii.z, 1.0 - sides.y) + notch(float2(p.x, q.y), radii.w, sides.x);
+    } else if (rounded) {
+        coverage = 0.0;
         float from = max(0.0, p.y - 4.0 * box.z);
         float slice = max(min(box.y, p.y + 4.0 * box.z) - from, 0.0) / 16.0;
-        float before = normal_cdf((from - p.y) / box.z);
-        for (int i = 0; i < 16; ++i) {
-            float middle = from + (float(i) + 0.5) * slice;
-            float after = normal_cdf((from + float(i + 1) * slice - p.y) / box.z);
-            coverage += (after - before) * span(
-                inset(middle, radii.x, radii.w),
-                box.x - inset(middle, radii.y, radii.z),
-                p.x);
-            before = after;
+        if (slice > 0.0) {
+            // Slices between the corners are as wide as the box: one sum for all of them.
+            float upper = max(radii.x, radii.y);
+            float lower = box.y - max(radii.z, radii.w);
+            float first = clamp(ceil((upper - from) / slice - 0.5), 0.0, 16.0);
+            float last = clamp(floor((lower - from) / slice + 0.5), first, 16.0);
+            float after_straight = normal_cdf((from + last * slice - p.y) / box.z);
+            coverage = (after_straight - normal_cdf((from + first * slice - p.y) / box.z))
+                * span(0.0, box.x, p.x);
+            float before = normal_cdf((from - p.y) / box.z);
+            for (int i = 0; i < 16; ++i) {
+                if (float(i) >= first && float(i) < last) {
+                    before = after_straight;
+                    continue;
+                }
+                float middle = from + (float(i) + 0.5) * slice;
+                float after = normal_cdf((from + float(i + 1) * slice - p.y) / box.z);
+                coverage += (after - before) * span(
+                    inset(middle, radii.x, radii.w),
+                    box.x - inset(middle, radii.y, radii.z),
+                    p.x);
+                before = after;
+            }
         }
     }
     float alpha = color.a * clamp(coverage, 0.0, 1.0);
@@ -68,9 +131,52 @@ thread_local! {
             .unwrap_or_else(|error| panic!("wide-shadow SkSL failed to compile: {error}"));
 }
 
+/// The sines and cosines of the Gauss points of a quarter turn cut into `parts`.
+fn quarter_turn(parts: usize) -> [f32; 32] {
+    const POINTS: [f32; 4] = [0.069_431_84, 0.330_009_5, 0.669_990_5, 0.930_568_16];
+    std::array::from_fn(|i| {
+        let turn = (i % 16) as f32;
+        let turn = (turn / 4.).floor() + POINTS[i % 4];
+        let (sin, cos) = (turn * std::f32::consts::FRAC_PI_2 / parts as f32).sin_cos();
+        if i < 16 {
+            sin
+        } else {
+            cos
+        }
+    })
+}
+
+/// How many sigmas out a shadow this opaque still adds `share` of an 8-bit step.
+fn seen_sigmas(alpha: f32, share: f32) -> f32 {
+    let steps = |z: f32| {
+        // The tail of a Gaussian (Abramowitz & Stegun 26.2.17).
+        let t = 1. / (1. + 0.231_641_9 * z);
+        let series = 0.319_381_53
+            + t * (-0.356_563_78 + t * (1.781_477_9 + t * (-1.821_255_9 + t * 1.330_274_4)));
+        255. * alpha * 0.398_942_3 * (-0.5 * z * z).exp() * t * series
+    };
+    let (mut seen, mut unseen) = (0., 4.);
+    for _ in 0..10 {
+        let middle = (seen + unseen) * 0.5;
+        if steps(middle) < share {
+            unseen = middle;
+        } else {
+            seen = middle;
+        }
+    }
+    unseen
+}
+
 /// Draw the shadow `caster` throws at `sigma` in `paint`'s color and blend mode.
+/// `hidden`, beside `caster`, is covered by whatever comes on top, so it is left empty.
 /// `false` when the corners are not circular: nothing was drawn.
-pub(super) fn draw_wide_shadow(canvas: &Canvas, caster: RRect, sigma: f32, paint: &Paint) -> bool {
+pub(super) fn draw_wide_shadow(
+    canvas: &Canvas,
+    caster: RRect,
+    sigma: f32,
+    paint: &Paint,
+    hidden: Rect,
+) -> bool {
     let corners = caster.radii_ref();
     if !sigma.is_finite() || sigma <= 0.0 || corners.iter().any(|corner| corner.x != corner.y) {
         return false;
@@ -89,8 +195,33 @@ pub(super) fn draw_wide_shadow(canvas: &Canvas, caster: RRect, sigma: f32, paint
     } else {
         sigma
     };
-    let mut bytes = Vec::with_capacity(44);
-    for value in [r, g, b, a, tl, tr, br, bl, width, height, sigma] {
+    let bounds = caster.rect();
+    let hidden = hidden.with_offset((-bounds.left, -bounds.top));
+    let largest = [tl, tr, br, bl].into_iter().fold(0f32, f32::max);
+    let parts = (largest / (1.5 * sigma)).ceil().clamp(1., 4.);
+    let mut bytes = Vec::with_capacity(200);
+    for value in [
+        r,
+        g,
+        b,
+        a,
+        tl,
+        tr,
+        br,
+        bl,
+        width,
+        height,
+        sigma,
+        hidden.left,
+        hidden.top,
+        hidden.right,
+        hidden.bottom,
+        seen_sigmas(a, 0.125) * sigma,
+        parts,
+    ]
+    .into_iter()
+    .chain(quarter_turn(parts as usize))
+    {
         bytes.extend_from_slice(&f32::to_ne_bytes(value));
     }
     let shader = WIDE_SHADOW
@@ -101,12 +232,11 @@ pub(super) fn draw_wide_shadow(canvas: &Canvas, caster: RRect, sigma: f32, paint
     let mut paint = paint.clone();
     paint.set_alpha_f(1.0); // the shader carries the shadow's own alpha
     paint.set_shader(shader);
-    let reach = REACH_SIGMAS * sigma;
-    let bounds = caster.rect();
+    let reach = seen_sigmas(a, 0.5).min(REACH_SIGMAS) * sigma;
     canvas.save();
     canvas.translate((bounds.left, bounds.top));
     canvas.draw_rect(
-        skia_safe::Rect::from_wh(width, height).with_outset((reach, reach)),
+        Rect::from_wh(width, height).with_outset((reach, reach)),
         &paint,
     );
     canvas.restore();
@@ -115,12 +245,12 @@ pub(super) fn draw_wide_shadow(canvas: &Canvas, caster: RRect, sigma: f32, paint
 
 /// Compile the program's GPU pipeline before the first deep zoom needs it.
 pub(crate) fn warm_wide_shadow(canvas: &Canvas) -> bool {
-    let caster = RRect::new_rect_xy(skia_safe::Rect::from_wh(24.0, 24.0), 6.0, 6.0);
+    let caster = RRect::new_rect_xy(Rect::from_wh(24.0, 24.0), 6.0, 6.0);
     canvas.save();
     canvas.translate((34.0, 58.0));
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
-    let warmed = draw_wide_shadow(canvas, caster, 4.0, &paint);
+    let warmed = draw_wide_shadow(canvas, caster, 4.0, &paint, Rect::default());
     canvas.restore();
     warmed
 }
@@ -132,7 +262,7 @@ mod tests {
     use crate::scene::modifiers::EffectiveLocal;
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
     use crate::scene::shape::{Kind, Shape};
-    use skia_safe::{surfaces, AlphaType, ColorType, ImageInfo, Rect};
+    use skia_safe::{surfaces, AlphaType, ColorType, ImageInfo};
 
     fn alpha(surface: &mut skia_safe::Surface) -> Vec<u8> {
         let info = ImageInfo::new(
@@ -207,7 +337,13 @@ mod tests {
             let origin = -2.5 * sigma;
             surface.canvas().scale((1. / step, 1. / step));
             surface.canvas().translate((-origin, -origin));
-            assert!(draw_wide_shadow(surface.canvas(), caster, sigma, &paint));
+            assert!(draw_wide_shadow(
+                surface.canvas(),
+                caster,
+                sigma,
+                &paint,
+                Rect::default()
+            ));
             for (i, &drawn) in alpha(&mut surface).iter().enumerate() {
                 let (col, row) = (i as i32 % PIXELS, i as i32 / PIXELS);
                 let at = |cell: i32| (origin + (cell as f32 + 0.5) * step) as f64;
@@ -226,7 +362,7 @@ mod tests {
                         point,
                     );
                 assert!(
-                    (drawn as f64 - expected).abs() <= 2.,
+                    (drawn as f64 - expected).abs() <= 1.,
                     "{size:?} {radii:?} sigma {sigma} at {point:?}: {drawn} vs {expected:.1}"
                 );
             }
@@ -305,7 +441,8 @@ mod tests {
             surface.canvas(),
             caster,
             4.,
-            &Paint::default()
+            &Paint::default(),
+            Rect::default()
         ));
         assert!(alpha(&mut surface).iter().all(|&alpha| alpha == 0));
     }
