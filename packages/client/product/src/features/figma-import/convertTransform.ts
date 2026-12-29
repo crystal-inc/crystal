@@ -1,4 +1,8 @@
-import { decomposeAffine, mapAffinePoint } from '@repo/engine/geometry';
+import {
+  decomposeAffine,
+  isPersistableSkew,
+  mapAffinePoint,
+} from '@repo/engine/geometry';
 import type {
   FigmaMatrix as Matrix,
   FigmaVector as Vector,
@@ -46,7 +50,7 @@ export function convertTransform(
     width,
     height,
     rotation: roundedRotation === 0 ? 0 : roundedRotation,
-    ...(Math.abs(skew) > 1e-9 && Math.abs(skew) < 90 ? { skew } : {}),
+    ...(Math.abs(skew) > 1e-9 && isPersistableSkew(skew) ? { skew } : {}),
     ...(scaleX < 0 ? { flipHorizontal: true } : {}),
   };
 }

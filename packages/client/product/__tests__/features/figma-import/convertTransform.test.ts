@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mapAffinePoint, transformAffine } from '@repo/engine/geometry';
+import { parseTransformGeometry } from '@repo/engine/nodes';
 import { convertTransform } from '@/features/figma-import/convertTransform';
 
 describe('convertTransform', () => {
@@ -48,6 +49,26 @@ describe('convertTransform', () => {
         );
       }
     }
+  });
+
+  it.each([1, -1])('keeps nearly singular layers (sign %i)', (sign) => {
+    const matrix = {
+      m00: 1,
+      m01: 1,
+      m02: 0,
+      m10: 0,
+      m11: sign * 1e-13,
+      m12: 0,
+    };
+    const size = { x: 120, y: 100 };
+    const near = convertTransform(matrix, size);
+    expect(parseTransformGeometry(near, 'complete').ok).toBe(true);
+    expect(near.skew).toBeUndefined();
+    expect(Boolean(near.flipHorizontal)).toBe(sign < 0);
+
+    const valid = convertTransform({ ...matrix, m11: sign * 1e-9 }, size);
+    expect(parseTransformGeometry(valid, 'complete').ok).toBe(true);
+    expect(valid.skew).toBeCloseTo(sign * 90, 6);
   });
 
   it('computes ~45 degree rotation', () => {
