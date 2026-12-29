@@ -1087,15 +1087,37 @@ fn receive_at_rest(
             break;
         }
     }
-    if let Some(deadline) = *scratch_deadline {
-        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+    receive_between_idle_steps(rx, scratch_deadline, || {
+        let Some(_work) = RenderWorkGuard::try_start(control) else {
+            return false;
+        };
+        state.trim_idle_cache_step()
+    })
+}
+
+/// The deadline survives harmless reads. New demand wins even when it races
+/// the timeout. A message arriving during a step waits for that step only.
+/// No guard spans a channel operation and no timer runs once trimming stalls.
+fn receive_between_idle_steps<T>(
+    rx: &Receiver<T>,
+    deadline: &mut Option<Instant>,
+    mut step: impl FnMut() -> bool,
+) -> Option<T> {
+    if let Some(due) = *deadline {
+        match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => return Some(message),
             Err(RecvTimeoutError::Disconnected) => return None,
-            Err(RecvTimeoutError::Timeout) => {
-                *scratch_deadline = None;
-                if let Some(_work) = RenderWorkGuard::try_start(control) {
-                    state.release_idle_scratch();
-                }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        loop {
+            match rx.try_recv() {
+                Ok(message) => return Some(message),
+                Err(mpsc::TryRecvError::Disconnected) => return None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if !step() {
+                *deadline = None;
+                break;
             }
         }
     }
@@ -2166,6 +2188,40 @@ mod owed_work_tests {
         fresh: false,
         retry_after_missing_drawable: false,
     };
+
+    #[test]
+    fn idle_trim_serves_input_before_the_next_step_and_stops_without_progress() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut deadline = Some(std::time::Instant::now());
+        tx.send(1).unwrap();
+        assert_eq!(
+            super::receive_between_idle_steps(&rx, &mut deadline, || panic!("queued demand")),
+            Some(1)
+        );
+        let mut count = 0;
+        let next = super::receive_between_idle_steps(&rx, &mut deadline, || {
+            count += 1;
+            assert_eq!(count, 1, "input arrived during the previous step");
+            tx.send(2).unwrap();
+            true
+        });
+        assert_eq!(next, Some(2));
+        assert!(deadline.is_some());
+        assert_eq!(
+            super::receive_between_idle_steps(&rx, &mut deadline, || {
+                tx.send(3).unwrap();
+                false
+            }),
+            Some(3)
+        );
+        assert!(deadline.is_none());
+        drop(tx);
+        let mut due = Some(std::time::Instant::now());
+        assert_eq!(
+            super::receive_between_idle_steps(&rx, &mut due, || panic!("disconnected")),
+            None
+        );
+    }
 
     #[test]
     fn covered_opening_spends_one_display_credit_for_seventy_slices_and_full() {
