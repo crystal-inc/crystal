@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createNode } from '@repo/engine/nodes';
 import {
@@ -9,6 +9,7 @@ import {
 } from '@repo/engine/layout';
 import {
   SceneGraph,
+  type SceneGraphLike,
   type ComponentIndexChange,
   type ComponentIndexReader,
 } from '@repo/engine/scene';
@@ -195,6 +196,40 @@ describe('SceneGeometrySystem settled pages', () => {
       projections.length = 0;
       show('a', true);
       expect(projections.length).toBeGreaterThan(0);
+      expect(boxes()).toEqual(projected);
+    } finally {
+      owner.close();
+    }
+  });
+
+  it('does not materialize a second page map to read ordinary container sizes', () => {
+    const { owner, show, boxes } = setup();
+    try {
+      show('a', true);
+      const projected = boxes();
+      show('b', true);
+      const system = owner.system as unknown as {
+        geometryReadGraph(
+          graph: SceneGraphLike,
+          limit?: number,
+        ): SceneGraphLike;
+      };
+      const read = system.geometryReadGraph.bind(system);
+      const scans = vi.fn();
+      vi.spyOn(system, 'geometryReadGraph').mockImplementation(
+        (source, limit) => {
+          const view = read(source, limit);
+          expect(view).not.toBe(source);
+          const all = view.getAllNodes.bind(view);
+          vi.spyOn(view, 'getAllNodes').mockImplementation(() => {
+            scans();
+            return all();
+          });
+          return view;
+        },
+      );
+      show('a', true);
+      expect(scans).not.toHaveBeenCalled();
       expect(boxes()).toEqual(projected);
     } finally {
       owner.close();

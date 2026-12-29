@@ -16,6 +16,7 @@ import type {
 import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
 import {
   getParentingConfig,
+  hasComponent,
   normalizeTransformForWrite,
   type BaseNode,
   isAutoFittingContainer,
@@ -2607,7 +2608,7 @@ export class SceneGeometrySystem implements EngineSystem {
       this.containerSizes !== null &&
       dirty !== undefined &&
       !dirty.nodes.has(ALL_SENTINEL);
-    const currentSizes = this.currentContainerSizes(readGraph, dirty);
+    const currentSizes = this.currentContainerSizes(graph, readGraph, dirty);
     const rejectedInstanceId = instanceResolutionRejection(readGraph);
     if (rejectedInstanceId !== undefined) {
       this.diagnostics = [
@@ -2863,7 +2864,11 @@ export class SceneGeometrySystem implements EngineSystem {
     this.containerSizes =
       !sizesKnown && graph.getVersion() === readVersion
         ? currentSizes
-        : this.currentContainerSizes(this.geometryReadGraph(graph), frameDirty);
+        : this.currentContainerSizes(
+            graph,
+            this.geometryReadGraph(graph),
+            frameDirty,
+          );
     this.staleSizeIds.clear();
     this.syncPreviousSizes(refreshed);
     this.version = graph.getVersion();
@@ -3649,7 +3654,7 @@ export class SceneGeometrySystem implements EngineSystem {
     );
     this.initialRevision =
       SceneGraph.readNativeRevision(graph)?.version ?? null;
-    this.containerSizes = this.captureContainerSizes(view);
+    this.containerSizes = this.captureContainerSizes(view, graph);
     const components = this.context.state.getComponentIndex?.();
     if (components !== undefined && isComponentIndexChangeSource(components)) {
       this.rebindRead.current = {
@@ -3832,10 +3837,21 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private captureContainerSizes(
     graph: SceneGraphLike,
+    source?: SceneGraphLike,
   ): Map<string, GeometrySize> {
     const result = new Map<string, GeometrySize>();
-    for (const [id, node] of graph.getAllNodes()) {
-      const size = containerSize(node);
+    // The instance view changes only instance roots. Visit the native rows
+    // directly and resolve those roots in the same order, with the same
+    // admission ledger. Projected or incomplete sources keep the full read.
+    const direct =
+      source &&
+      source !== graph &&
+      SceneGraph.readNativeRevision(source)?.complete;
+    const nodes = direct ? source.getAllNodes() : graph.getAllNodes();
+    for (const [id, raw] of nodes) {
+      const node =
+        direct && hasComponent(raw, 'instance') ? graph.getNode(id) : raw;
+      const size = node && containerSize(node);
       if (size) result.set(id, size);
     }
     return result;
@@ -3846,6 +3862,7 @@ export class SceneGeometrySystem implements EngineSystem {
    * nodes (no snapshot of the old sizes is read after this).
    */
   private currentContainerSizes(
+    source: SceneGraphLike,
     graph: SceneGraphLike,
     dirty: DirtyFlags | undefined,
   ): Map<string, GeometrySize> {
@@ -3854,7 +3871,7 @@ export class SceneGeometrySystem implements EngineSystem {
       dirty === undefined ||
       dirty.nodes.has(ALL_SENTINEL)
     )
-      return this.captureContainerSizes(graph);
+      return this.captureContainerSizes(graph, source);
     const sizes = this.containerSizes;
     for (const id of this.staleSizeIds) refreshContainerSize(sizes, graph, id);
     for (const id of dirty.nodes) refreshContainerSize(sizes, graph, id);
