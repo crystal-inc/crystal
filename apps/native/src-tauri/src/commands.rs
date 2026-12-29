@@ -451,10 +451,24 @@ async fn with_blocking_output<T: Send + 'static>(
 pub async fn read_presentation_state(
     request: Request<'_>,
     state: State<'_, AppState>,
+    covered_until_ms: Option<u64>,
 ) -> Result<serde_json::Value, String> {
     let host = clone_output_host(&state, &request)?;
+    // A delayed IPC cannot extend the page's opening cover. The native
+    // scheduler uses a monotonic deadline from here on.
+    let covered_until = covered_until_ms.and_then(|end| {
+        use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+        // Zero is the opening watcher's explicit release on cancellation
+        // or error. Ordinary reads have no hint and leave the cover alone.
+        if end == 0 {
+            return Some(Instant::now());
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        let left = Duration::from_millis(end).checked_sub(now)?;
+        (left <= Duration::from_secs(5)).then(|| Instant::now() + left)
+    });
     tauri::async_runtime::spawn_blocking(move || {
-        let receipt = host.read_presentation_state().map_err(|_| "host dead".to_string())?;
+        let receipt = host.read_presentation_with_cover(covered_until).map_err(|_| "host dead".to_string())?;
         Ok(serde_json::json!({
             "hostInstance": receipt.host_instance.to_string(),
             "sceneGeneration": receipt.scene_generation.to_string(),

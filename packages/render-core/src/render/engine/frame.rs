@@ -518,6 +518,12 @@ impl RenderState {
         bake_space_viewport(&self.content_viewport(), self.bake_scale)
     }
 
+    /// A group of tiles is part painted, in a surface no frame composes yet.
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    pub(crate) fn has_unpublished_metatile(&self) -> bool {
+        self.inflight_metatile.is_some()
+    }
+
     /// Run one timesliced frame: schedule dirty/visible-uncached tiles, paint as
     /// many as the budget allows into per-tile GPU surfaces, then blit every
     /// visible tile onto the screen. Returns [`FrameType::Partial`] when raster
