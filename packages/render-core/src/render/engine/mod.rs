@@ -561,11 +561,8 @@ pub struct RenderState {
     /// explicit signal over the core's inferred one; left `None`, the core's
     /// pan/zoom/presence detector is fully self-driving.
     fast_mode_override: Option<bool>,
-    /// `interacting` from the PREVIOUS `render()` frame (B1). On the FALLING edge
-    /// (true → false: a gesture just settled) the visible tiles painted in fast-mode
-    /// hold shadow/blur/AA-free pixels, so `render` re-dirties them to re-bake at
-    /// full fidelity: WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
-    /// settle reindex) would leave the degraded tiles cached indefinitely.
+    /// `interacting` from the PREVIOUS `render()` frame (B1): the first frame at rest
+    /// is the one that finds it still set (`tiles::restore_edges`).
     was_interacting: bool,
     /// What composing and submitting a frame has recently cost (ms). Tile paint
     /// stops this much before the frame deadline, so the frame, compose

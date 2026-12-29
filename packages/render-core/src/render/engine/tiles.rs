@@ -3,7 +3,9 @@ use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen
 use super::RenderState;
 use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::paint_extent::body_paint_extent;
-use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
+use crate::tiles::grid::{
+    bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile, TileRange,
+};
 use skia_safe::Surface;
 
 /// Drop the cached texture and its companion bake metadata. VRAM eviction
@@ -14,6 +16,33 @@ pub(super) fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> 
     state.tile_content_versions.remove(&tile);
     state.content_hash_cache.remove(tile);
     state.textures.remove(tile)
+}
+
+/// Nothing moves: repaint in place the visible tiles that were painted while
+/// something did, with their edges left aliased. The aliased tile stays on screen
+/// until then. It may have been painted ahead of the view and brought in by a pan too
+/// slow to count as motion, so this asks on every still frame, not only on the first.
+/// A pan over tiles painted at rest owes nothing.
+///
+/// A tile of another scale is left to the schedule, which knows what holds it back, and
+/// one in a paint that spans several frames is being repainted already. A background
+/// blur reads as far as the batch its tile was painted in, so a page that has one is
+/// repainted as one view when the motion ends.
+pub(super) fn restore_edges(state: &mut RenderState, visible: TileRange, bake_factor: f32) {
+    let whole_view = state.was_interacting && state.pool.has_backdrop_or_spatial_filter();
+    if !whole_view && state.fast_baked_tiles.is_empty() {
+        return;
+    }
+    let job = state.inflight_metatile.as_ref();
+    let repainting = |tile: Tile| job.is_some_and(|job| job.batch().tiles().any(|own| own == tile));
+    for tile in visible.tiles() {
+        if state.bake_factors.get(&tile) == Some(&bake_factor)
+            && (whole_view || state.fast_baked_tiles.contains(&tile))
+            && !repainting(tile)
+        {
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
+        }
+    }
 }
 
 /// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids

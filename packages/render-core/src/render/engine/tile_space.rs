@@ -225,8 +225,8 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
 /// schedule-rebuild in `frame.rs` re-reads each drained tile at
 /// `CANONICAL_INDEX_FACTOR`, projects it to world, then maps that world rect
 /// FORWARD to bake tiles at the live bake factor. A caller holding a BAKE-space
-/// tile (`invalidate_stale_textures`, `update_lod_flags`, the fast-mode settle
-/// falling edge: all keyed off `bake_factors`/the bake viewport) must go through
+/// tile (`invalidate_stale_textures`, `update_lod_flags`, `restore_edges`: all
+/// keyed off `bake_factors`/the bake viewport) must go through
 /// the SAME projection in reverse before calling `TileGrid::mark_tile_dirty`
 /// directly, or the two spaces mix: at `bake_factor != CANONICAL_INDEX_FACTOR`
 /// the schedule reinterprets the mark and dirties an unrelated region (ref

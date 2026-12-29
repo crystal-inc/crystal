@@ -16,7 +16,7 @@ use super::tile_space::{
     retile_due_in_motion, retile_needed, screen_world_rect, tile_at_world, tile_on_screen,
     viewport_center_tile, visible_interest_rects,
 };
-use super::tiles::{drop_tile, projected_paint_bounds, start_settle_retile};
+use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_settle_retile};
 use super::{
     RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
     SETTLE_FRAMES,
@@ -985,22 +985,8 @@ impl RenderState {
         };
         crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
 
-        // A warm pan can enter fast mode without painting a single pixel.
-        // Restore only tiles actually baked fast. Contextual filters can depend
-        // on the whole group, so keep their original group-wide refresh.
-        // Mark in place to keep coverage until full-quality paint finishes.
-        if state.was_interacting && !interacting {
-            // `visible` is derived from `bake_vp` (BAKE-space): convert each tile
-            // to canonical space before dirtying (see `mark_bake_tile_dirty`).
-            let bake_factor = bake_vp.factor();
-            for tile in visible.tiles() {
-                if state.textures.contains(tile)
-                    && (state.fast_baked_tiles.contains(&tile)
-                        || state.pool.has_backdrop_or_spatial_filter())
-                {
-                    mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
-                }
-            }
+        if !interacting {
+            restore_edges(state, visible, bake_vp.factor());
         }
         state.was_interacting = interacting;
 
