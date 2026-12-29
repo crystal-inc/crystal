@@ -184,13 +184,14 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
             continue;
         };
         let (path, morphology) = match geometry {
-            // MASK-FILTER FAST PATH: draw the caster rrect with a NORMAL blur
-            // mask filter; Ganesh's analytic nine-patch handles it with no
-            // offscreen mask when eligible (and falls back internally when
-            // not). `respect_ctm` default keeps σ in LOCAL units like the
-            // image-filter route, so the two paths stay visually equivalent.
-            // Past the mask's device limit the same Gaussian is evaluated
-            // directly (`wide_shadow`), so a shadow scales with its shape.
+            // On the GPU the Gaussian of the box is evaluated per pixel
+            // (`wide_shadow`): nothing is stored, so a new scale, position or
+            // angle costs the same as an old one. Skia's mask filter blurs a
+            // picture of the box instead. Ganesh shares that picture between
+            // equal boxes only while their mapped corner radii are equal to the
+            // last bit, which rounding breaks for about half of them, and never
+            // when they are rotated.
+            // A CPU canvas keeps the mask up to its device limit.
             ShadowGeometry::MaskRRect(rrect) => {
                 let mut paint = Paint::new(unpack_color4f(effect.rgba), None);
                 paint.set_anti_alias(true);
@@ -199,7 +200,8 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
                 let sigma = shadow_sigma(effect.radius);
                 canvas.save();
                 canvas.translate(effect.offset);
-                if mask_holds_sigma(canvas, sigma)
+                let on_cpu = canvas.recording_context().is_none();
+                if (on_cpu && mask_holds_sigma(canvas, sigma))
                     || !draw_wide_shadow(canvas, rrect, sigma, &paint)
                 {
                     if sigma > 0.0 {

@@ -1,6 +1,7 @@
-//! A drop shadow too wide for Skia's mask blur, evaluated per pixel.
+//! The drop shadow of a box, evaluated per pixel.
 //!
-//! Skia clamps a mask blur at a fixed device sigma. A shadow past it would stop
+//! Every such shadow is drawn this way on the GPU, and on the CPU the ones too wide
+//! for Skia's mask blur. Skia clamps a mask blur at a fixed device sigma. A shadow past it would stop
 //! growing with the zoom, so it would shrink against its shape whenever tiles
 //! re-bake at a higher scale. The image filter has no such limit, but blurs an
 //! offscreen copy many times the size of a tile. This convolution needs neither:
@@ -36,7 +37,10 @@ float span(float from, float to, float at) {
 
 half4 main(float2 p) {
     float coverage = 0.0;
-    if (max(max(radii.x, radii.y), max(radii.z, radii.w)) <= 0.0) {
+    float corner = max(max(radii.x, radii.y), max(radii.z, radii.w));
+    float reach = corner + 3.5 * box.z;
+    // Away from the corners the contour is a rectangle as far as the Gaussian sees.
+    if (corner <= 0.0 || min(p.x, box.x - p.x) >= reach || min(p.y, box.y - p.y) >= reach) {
         coverage = span(0.0, box.x, p.x) * span(0.0, box.y, p.y);
     } else {
         float from = max(0.0, p.y - 4.0 * box.z);
@@ -74,6 +78,17 @@ pub(super) fn draw_wide_shadow(canvas: &Canvas, caster: RRect, sigma: f32, paint
     let Color4f { r, g, b, a } = paint.color4f();
     let [tl, tr, br, bl] = corners.map(|corner| corner.x);
     let (width, height) = (caster.width(), caster.height());
+    // A pixel shows the mean of the shadow over its area; for a Gaussian that is one
+    // of a slightly larger sigma. It matters only when sigma is about a pixel.
+    let scale = canvas
+        .local_to_device_as_3x3()
+        .map_radius(1.0)
+        .unwrap_or(0.0);
+    let sigma = if scale > 0.0 {
+        (sigma * sigma + 1.0 / (12.0 * scale * scale)).sqrt()
+    } else {
+        sigma
+    };
     let mut bytes = Vec::with_capacity(44);
     for value in [r, g, b, a, tl, tr, br, bl, width, height, sigma] {
         bytes.extend_from_slice(&f32::to_ne_bytes(value));
@@ -201,11 +216,13 @@ mod tests {
                 if beyond(point.0, size.0) || beyond(point.1, size.1) {
                     continue;
                 }
+                // A pixel shows the mean over its area, here `step` document units wide.
+                let seen = f64::from(sigma).hypot(f64::from(step) / 12f64.sqrt());
                 let expected = 255.
                     * exact(
                         (size.0 as f64, size.1 as f64),
                         radii.map(f64::from),
-                        sigma as f64,
+                        seen,
                         point,
                     );
                 assert!(
@@ -214,6 +231,70 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Equal cards at any position, angle and scale: none of them leaves a picture
+    /// of its shadow behind.
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[test]
+    fn a_shadow_keeps_nothing_in_memory_for_its_scale() {
+        let Some((mut ctx, mut screen)) = crate::platform::metal::offscreen_pair(1024, 1024) else {
+            return;
+        };
+        let shape = Shape {
+            kind: Kind::Rect,
+            w: 152.,
+            h: 144.,
+            corner_radius: [8.; 4],
+            fills: vec![Fill {
+                visible: true,
+                opacity: 1.,
+                blend_mode: BlendMode::Normal,
+                paint: PaintData::Solid { rgba: 0xFFFFFFFF },
+            }],
+            effects: vec![Effect {
+                program: None,
+                kind: EffectKind::DropShadow,
+                blend_mode: BlendMode::Normal,
+                visible: true,
+                rgba: 0x00000040,
+                offset: (0., 4.),
+                radius: 12.,
+                spread: 0.,
+            }],
+            ..Shape::default()
+        };
+        let eff = EffectiveLocal {
+            x: 0.,
+            y: 0.,
+            w: shape.w,
+            h: shape.h,
+            rotation: 0.,
+            skew: 0.,
+            flip_horizontal: false,
+            corner_radius: shape.corner_radius,
+        };
+        let mut frame = |scale: f32| {
+            let canvas = screen.canvas();
+            canvas.clear(skia_safe::Color::WHITE);
+            for card in 0..30 {
+                canvas.save();
+                canvas.scale((scale, scale));
+                canvas.translate((170.3 * (card % 6) as f32 + 11.7, 160.7 * (card / 6) as f32));
+                draw_drop_shadows(canvas, &shape, &eff, 1.);
+                canvas.restore();
+            }
+            let _ = ctx.flush_and_submit();
+            ctx.resource_cache_usage().resource_bytes
+        };
+        let first = frame(0.8);
+        let last = (1..12).map(|step| frame(0.8 + 0.017 * step as f32)).last();
+        let grown = last.unwrap().saturating_sub(first);
+        assert!(
+            grown < 1 << 20,
+            "{} KiB of shadow masks for 12 scales",
+            grown >> 10
+        );
     }
 
     #[test]
