@@ -70,6 +70,8 @@ describe('installCanvasDensityWatcher window resize', () => {
       },
     );
     const apply = vi.fn();
+    const density = new EventTarget();
+    Object.assign(fakeWindow, { matchMedia: () => density });
     const box = document.createElement('div');
     const watcher = installCanvasDensityWatcher(
       box,
@@ -79,6 +81,7 @@ describe('installCanvasDensityWatcher window resize', () => {
     expect(observe).toHaveBeenCalledWith(box, {
       box: 'device-pixel-content-box',
     });
+    Object.assign(fakeWindow, { devicePixelRatio: 1.25 });
     for (const width of [800, 801]) {
       const size = { inlineSize: width, blockSize: 600 };
       const entry = {
@@ -88,6 +91,15 @@ describe('installCanvasDensityWatcher window resize', () => {
       fire?.([entry], {} as ResizeObserver);
       expect(apply).toHaveBeenLastCalledWith(size);
     }
+    // A media event arriving after the physical observation must not
+    // replace 801 pixels with the 800-pixel estimate.
+    density.dispatchEvent(new Event('change'));
+    expect(apply).toHaveBeenCalledTimes(2);
+    // When the box stays the same, the media event still updates density.
+    Object.assign(fakeWindow, { devicePixelRatio: 1.5 });
+    density.dispatchEvent(new Event('change'));
+    expect(apply).toHaveBeenCalledTimes(3);
+    expect(apply).toHaveBeenLastCalledWith();
     fakeWindow.dispatchEvent(new Event('resize'));
     expect(requestAnimationFrame).not.toHaveBeenCalled();
     watcher.destroy();

@@ -29,6 +29,7 @@ export function installCanvasDensityWatcher(
   box: 'content-box' | 'device-pixel-content-box' = 'content-box',
 ): CanvasDensityWatcher {
   let disposed = false;
+  let measuredDensity: number | undefined;
   let resizeFrame: number | null = null;
 
   const cancelPendingResizeFrame = (): void => {
@@ -40,7 +41,9 @@ export function installCanvasDensityWatcher(
   const applyObservedSize: ResizeObserverCallback = ([entry]) => {
     if (disposed) return;
     cancelPendingResizeFrame();
-    apply(entry?.devicePixelContentBoxSize?.[0]);
+    const pixels = entry?.devicePixelContentBoxSize?.[0];
+    measuredDensity = pixels ? window.devicePixelRatio : undefined;
+    apply(pixels);
   };
 
   const scheduleWindowResize = (): void => {
@@ -83,7 +86,12 @@ export function installCanvasDensityWatcher(
     }
     const listener = (): void => {
       if (disposed) return;
-      apply();
+      // If the observer already delivered this density, estimating from
+      // CSS coordinates again can undo its measurement by a device pixel.
+      if (measuredDensity !== window.devicePixelRatio) {
+        measuredDensity = undefined;
+        apply();
+      }
       armDprWatch();
     };
     dprQuery = window.matchMedia(
