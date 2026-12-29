@@ -93,14 +93,19 @@ it('leaves an unhandled rejection unhandled, once, and a handled one handled', a
 it('lists exactly the commands the shell registers', () => {
   const read = (path: string) =>
     readFileSync(join(process.cwd(), 'src-tauri', path), 'utf8');
-  const handler = /generate_handler!\[([\s\S]*?)\n\s*\]\)/.exec(
-    read('src/lib.rs'),
-  )![1]!;
-  const registered = [
-    ...handler.matchAll(/((?:#\[cfg\(.*\)\]\s*)*)(?:\w+::)*(\w+),/g),
-  ]
-    .filter(([, conditions]) => !conditions!.includes('e2e-runtime'))
-    .map(([, , command]) => command!);
+  const source = read('src/lib.rs');
+  const start = source.indexOf('generate_handler![');
+  const lines = source
+    .slice(start, source.indexOf('])', start))
+    .split('\n')
+    .slice(1)
+    .map((line) => line.trim());
+  const registered = lines
+    .filter(
+      (line, index) =>
+        line.endsWith(',') && !lines[index - 1]?.includes('e2e-runtime'),
+    )
+    .map((line) => line.slice(0, -1).split('::').at(-1)!);
   const credentials = [
     ...read('plugins/tauri-plugin-crystal-credentials/build.rs').matchAll(
       /"(\w+)"/g,
