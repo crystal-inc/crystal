@@ -398,7 +398,9 @@ pub async fn set_canvas_output_rect(
         return Err("invalid canvas output clipping".to_owned());
     }
     let id = output_id(&request)?.to_owned();
-    with_layer(app, id, move |layer, _, _app, id| {
+    #[cfg(not(target_vendor = "apple"))]
+    let (redraw_app, redraw_id) = (app.clone(), id.clone());
+    let resized = with_layer(app, id, move |layer, _, _app, id| {
         let full_window = rect.x == 0.0
             && rect.y == 0.0
             && (rect.height - rect.viewport_height).abs() < 0.5
@@ -450,7 +452,19 @@ pub async fn set_canvas_output_rect(
             Ok(())
         }
     })
-    .await
+    .await;
+    // A resize_surface frame can reach the render thread before this native
+    // child resize, leaving its swapchain at the old window extent. Repaint
+    // once the child has its new bounds so the next acquire replaces that
+    // swapchain even when the scene is idle. Do this after with_layer releases
+    // the canvas-outputs lock that host() also takes for detached outputs.
+    #[cfg(not(target_vendor = "apple"))]
+    if resized.is_ok() {
+        if let Ok(host) = host(redraw_app.state::<AppState>().inner(), &redraw_id) {
+            let _ = host.request_redraw();
+        }
+    }
+    resized
 }
 
 async fn with_layer<T: Send + 'static>(

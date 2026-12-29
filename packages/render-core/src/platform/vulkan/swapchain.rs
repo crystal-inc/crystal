@@ -50,7 +50,7 @@ fn wsi_error(action: &str, error: vk::Result) -> WindowError {
 pub(super) struct Swapchain {
     images: Vec<Surface>,
     present: PresentResources,
-    screen_size: vk::Extent2D,
+    extent: vk::Extent2D,
     obsolete: bool,
     pending: Option<(u32, Surface)>,
 }
@@ -65,11 +65,6 @@ impl Swapchain {
         screen_size: vk::Extent2D,
     ) -> Result<bool, WindowError> {
         retired.collect()?;
-        if active.as_ref().is_some_and(|chain| {
-            !chain.obsolete && chain.pending.is_none() && chain.screen_size == screen_size
-        }) {
-            return Ok(true);
-        }
         let surface = window.handle;
         let caps = unsafe {
             window
@@ -77,12 +72,21 @@ impl Swapchain {
                 .get_physical_device_surface_capabilities(device.physical, surface)
         }
         .map_err(|e| wsi_error("querying Vulkan surface capabilities", e))?;
+        // Win32 reports the live child-window client size as `current_extent`,
+        // which trails `resize_surface` until the UI thread resizes the child.
+        // Track the extent the swapchain actually has, so the next acquire
+        // after that resize replaces a chain built for the trailing size.
         let extent = surface_extent(&caps, screen_size);
         if extent.width == 0 || extent.height == 0 {
             if let Some(chain) = active {
                 chain.obsolete = true;
             }
             return Ok(false);
+        }
+        if active.as_ref().is_some_and(|chain| {
+            !chain.obsolete && chain.pending.is_none() && chain.extent == extent
+        }) {
+            return Ok(true);
         }
         let formats = unsafe {
             window
@@ -144,7 +148,7 @@ impl Swapchain {
         // Establish ownership before any subsequent fallible allocation.
         let mut chain = Self {
             present: PresentResources::new(device, api, handle),
-            screen_size,
+            extent,
             images: Vec::new(),
             pending: None,
             obsolete: false,
