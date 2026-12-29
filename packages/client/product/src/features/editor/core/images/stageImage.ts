@@ -1,4 +1,4 @@
-import { SVG_MIME, computeImageHash, isSvgFile } from '@repo/shared';
+import { SVG_MIME, isSvgFile, sha256Async } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { convertImage } from '@/shared/images/convertImage';
 import { DOCUMENT_IMAGE_FORMATS } from '@/shared/images/imageConversionRules';
@@ -10,20 +10,34 @@ export interface StagedRasterImage {
   readonly height: number;
 }
 
+/** A raster image ready for a document (`addImage(key, bytes)`), not in one yet. */
+export interface PreparedRasterImage extends StagedRasterImage {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
+
 /**
  * Bring a raster image to a format and size the render engine decodes
- * (`convertImage`), hand its bytes to the document and answer the key that
- * names them with the size it was kept at. Rejects with `ImageConversionError`
- * when the image cannot be read.
+ * (`convertImage`) and name its bytes, both away from the editor's thread.
+ * Rejects with `ImageConversionError` when the image cannot be read.
+ */
+export async function prepareRasterImage(
+  file: Blob,
+): Promise<PreparedRasterImage> {
+  const { bytes, width, height } = await convertImage(file, {
+    keep: DOCUMENT_IMAGE_FORMATS,
+  });
+  return { key: await sha256Async(bytes), bytes, width, height };
+}
+
+/**
+ * Prepare a raster image (`prepareRasterImage`), hand its bytes to the
+ * document and answer the key that names them with the size it was kept at.
  */
 export async function stageRasterImage(
   doc: WorkspaceDoc,
   file: Blob,
 ): Promise<StagedRasterImage> {
-  const { bytes, width, height } = await convertImage(file, {
-    keep: DOCUMENT_IMAGE_FORMATS,
-  });
-  const key = computeImageHash(bytes);
+  const { key, bytes, width, height } = await prepareRasterImage(file);
   doc.addImage(key, bytes);
   return { key, width, height };
 }
@@ -39,7 +53,7 @@ export async function stageImage(
 ): Promise<string> {
   if (file instanceof File ? isSvgFile(file) : file.type === SVG_MIME) {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const key = computeImageHash(bytes);
+    const key = await sha256Async(bytes);
     doc.addImage(key, bytes);
     return key;
   }

@@ -734,8 +734,8 @@ for the images pending when it was queued. A document update therefore never
 names an image the server cannot yet serve. Reads go memory, then the device
 copy, then `GET …/images/:sha256` with the share link the document was opened
 by. The renderer, previews, `.crystal` export, the clipboard and the
-fill thumbnail read through `loadImage`; imported and pasted image nodes point
-at their key rather than carrying a `data:` URL. Known gaps: the device copy is
+fill thumbnail read through `loadImage`; an image node, however its picture
+arrived, points at its key rather than carrying a `data:` URL. Known gaps: the device copy is
 never evicted, and an image whose outbox enqueue fails stays on this device only
 (reported in the console, not to the user).
 

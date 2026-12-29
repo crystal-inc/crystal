@@ -38,8 +38,31 @@ describe('native external images', () => {
     vi.spyOn(lib.values, 'get').mockResolvedValueOnce(bodies[1]);
     await expect(images.load(hash)).rejects.toThrow('checksum');
     expect(images.peek(hash)).toBeNull();
-    expect(() => images.put(hash, bodies[1]!)).toThrow('checksum');
+
+    const written = vi.spyOn(lib.values, 'put');
+    images.put(hash, bodies[1]!);
+    await expect(images.flush()).rejects.toThrow('checksum');
+    expect(written).not.toHaveBeenCalled();
+    expect(images.peek(hash)).toBeNull();
+    expect(images.pending()).toBe(false);
     images.dispose();
+  });
+
+  it('checks each body it writes or reads with the native digest', async () => {
+    const lib = localLibraryFixture();
+    const writer = createLocalImageStore(lib.values, 'same-id');
+    const reader = createLocalImageStore(lib.values, 'same-id');
+    const hash = computeImageHash(bodies[0]!);
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    writer.put(hash, bodies[0]!);
+    expect(writer.peek(hash)).toEqual(bodies[0]);
+    await writer.flush();
+    expect(digest).toHaveBeenCalledTimes(1);
+    expect(await reader.load(hash)).toEqual(bodies[0]);
+    expect(digest).toHaveBeenCalledTimes(2);
+    digest.mockRestore();
+    writer.dispose();
+    reader.dispose();
   });
 
   it('bounds cached durable bodies and can lazily reload an evicted body', async () => {
