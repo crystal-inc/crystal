@@ -25,6 +25,25 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Modes whose crash nobody may see: the reporter is gone, or never came.
+#[cfg(target_os = "macos")]
+const UNWATCHED: [&str; 7] = [
+    "anonymous",
+    "unverified",
+    "declined",
+    "withdrawn",
+    "withdrawn-late",
+    "logout",
+    "wrong-owner",
+];
+/// Modes that wait for `SILENCE` once the reporter runs.
+#[cfg(target_os = "macos")]
+const LATE: [&str; 2] = ["late", "withdrawn-late"];
+/// An app says nothing to its reporter for hours, and then it crashes. This is
+/// long enough to find a limit of a few seconds.
+#[cfg(target_os = "macos")]
+const SILENCE: Duration = Duration::from_secs(6);
+
 #[cfg(target_os = "macos")]
 fn raw_policy() -> native_crash_delivery::NativePrivacyPolicy {
     native_crash_delivery::NativePrivacyPolicy {
@@ -60,7 +79,7 @@ fn main() {
     if std::env::var_os("CRYSTAL_CRASH_PROBE_GRANDCHILD").is_some() {
         crash("segfault");
     }
-    if let Some(mode) = std::env::var_os("CRYSTAL_CRASH_PROBE_CHILD") {
+    if let Ok(mode) = std::env::var("CRYSTAL_CRASH_PROBE_CHILD") {
         let root = std::path::PathBuf::from(std::env::var_os("CRYSTAL_CRASH_PROBE_ROOT").unwrap());
         let initialized = native_crash::init(root.clone()).unwrap();
         if mode != "anonymous" {
@@ -83,8 +102,29 @@ fn main() {
                     .block_on(service.set_identity(Some("Bearer probe".into())))
                     .unwrap();
             }
-            service.set_privacy_policy(raw_policy()).unwrap();
-            if mode == "withdrawn" || mode == "reopted" {
+            if mode == "unattached" {
+                // End the app once its reporter listens, before it connects.
+                std::thread::spawn(|| loop {
+                    let listening = fs::read_dir(std::env::temp_dir())
+                        .unwrap()
+                        .flatten()
+                        .any(|entry| entry.path().join("s").exists());
+                    if listening {
+                        unsafe { libc::_exit(1) };
+                    }
+                });
+            }
+            service
+                .set_privacy_policy(if mode == "declined" {
+                    Default::default()
+                } else {
+                    raw_policy()
+                })
+                .unwrap();
+            if LATE.contains(&mode.as_str()) {
+                std::thread::sleep(SILENCE);
+            }
+            if matches!(mode.as_str(), "withdrawn" | "withdrawn-late" | "reopted") {
                 service.set_privacy_policy(Default::default()).unwrap();
             }
             if mode == "reopted" {
@@ -98,6 +138,15 @@ fn main() {
                 policy.account_id = Some("owner-b".into());
                 service.set_privacy_policy(policy).unwrap();
             }
+            if mode == "authority-gone" {
+                // The reporter reads the permission itself when the app crashes.
+                fs::remove_dir_all(root.join("launches")).unwrap();
+            }
+        }
+        if UNWATCHED.contains(&mode.as_str()) {
+            // Not even an ended child: whoever may not report has no reporter.
+            let child = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
+            assert_eq!(child, -1, "a reporter stayed without permission");
         }
         let held = if mode == "busy-spool" {
             let file = fs::OpenOptions::new()
@@ -145,26 +194,45 @@ fn main() {
                 2
             });
         }
-        let mode = mode.to_string_lossy();
         crash(mode.rsplit_once(':').map_or("abort", |(_, kind)| kind));
+    }
+    let only = std::env::var("CRYSTAL_CRASH_PROBE_ONLY").ok();
+    // The modes that wait run next to the others.
+    let mut beside = Vec::new();
+    if only.is_none() {
+        for mode in LATE {
+            let probe = Command::new(std::env::current_exe().unwrap())
+                .env("CRYSTAL_CRASH_PROBE_ONLY", mode)
+                .spawn()
+                .unwrap();
+            beside.push((mode, probe));
+        }
     }
     for mode in [
         "anonymous",
         "unverified",
+        "declined",
         "withdrawn",
+        "withdrawn-late",
         "logout",
         "wrong-owner",
         "reopted",
         "owned",
         "owned:segfault",
         "owned:stack-overflow",
+        "late",
         "crashing-subprocess",
+        "authority-gone",
         "busy-spool",
+        "unattached",
         "canonical-tmp",
         "near-limit-tmp",
         "long-tmp",
     ] {
-        if std::env::var("CRYSTAL_CRASH_PROBE_ONLY").is_ok_and(|only| only != mode) {
+        if only
+            .as_ref()
+            .map_or(LATE.contains(&mode), |only| only != mode)
+        {
             continue;
         }
         let authorized = matches!(
@@ -172,6 +240,7 @@ fn main() {
             "owned"
                 | "owned:segfault"
                 | "owned:stack-overflow"
+                | "late"
                 | "reopted"
                 | "canonical-tmp"
                 | "near-limit-tmp"
@@ -219,6 +288,7 @@ fn main() {
         let custom_tmp = tempfile::tempdir_in("/tmp").unwrap();
         let child_tmp = match mode {
             "canonical-tmp" => fs::canonicalize(std::env::temp_dir()).unwrap(),
+            "unattached" => custom_tmp.path().to_owned(),
             "near-limit-tmp" | "long-tmp" => {
                 use std::os::unix::ffi::OsStrExt;
                 let target = if mode == "near-limit-tmp" { 69 } else { 70 };
@@ -230,7 +300,7 @@ fn main() {
             _ => std::path::PathBuf::from("/tmp"),
         };
         let started = Instant::now();
-        let status = Command::new(std::env::current_exe().unwrap())
+        let mut app = Command::new(std::env::current_exe().unwrap())
             .env_clear()
             .env("HOME", std::env::var_os("HOME").unwrap())
             .env("TMPDIR", child_tmp)
@@ -238,9 +308,18 @@ fn main() {
             .env("CRYSTAL_CRASH_PROBE_CHILD", mode)
             .env("CRYSTAL_CRASH_PROBE_API", api)
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap();
+        // The app and its reporter share this pipe, so it ends with the last of
+        // them.
+        let mut output = app.stderr.take().unwrap();
+        let (ended, all_ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut output, &mut std::io::sink());
+            let _ = ended.send(());
+        });
+        let status = app.wait().unwrap();
         if mode == "crashing-subprocess" {
             assert!(
                 status.success(),
@@ -249,7 +328,7 @@ fn main() {
         } else {
             assert!(!status.success());
         }
-        if mode == "withdrawn" {
+        if UNWATCHED.contains(&mode) {
             // Withdrawal detaches the handler: the crash takes the default
             // path instead of reaching the reporter or its consent gate.
             use std::os::unix::process::ExitStatusExt;
@@ -266,6 +345,10 @@ fn main() {
                 started.elapsed()
             );
         }
+        assert!(
+            all_ended.recv_timeout(Duration::from_secs(20)).is_ok(),
+            "{mode}: the reporter outlived its app"
+        );
         if let Some(server) = server {
             server.join().unwrap();
         }
@@ -441,5 +524,8 @@ fn main() {
             assert!(reopened.pending(Some("owner-a")).unwrap().is_empty());
         }
         println!("{mode}: persisted fatal minidump for expected owner");
+    }
+    for (mode, mut probe) in beside {
+        assert!(probe.wait().unwrap().success(), "{mode} failed");
     }
 }
