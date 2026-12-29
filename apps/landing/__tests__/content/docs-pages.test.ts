@@ -28,7 +28,7 @@ describe('docs pages', () => {
   it('documents the 1× fallback for fixed-size Figma exports in every language', () => {
     for (const locale of LOCALES) {
       const guide = readFileSync(body(locale, 'files', 'import'), 'utf8');
-      expect(guide, locale).toContain('1×');
+      expect(guide, locale).toMatch(/^\|.*\|.*1×.*\|$/m);
     }
   });
 
