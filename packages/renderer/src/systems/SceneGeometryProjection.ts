@@ -528,7 +528,6 @@ export function geometryInvalidationsForDirty(
 /** Pages whose settled geometry {@link SceneGeometrySystem} keeps after leaving them. */
 const SETTLED_PAGE_CAPACITY = 8;
 
-/** The same registered faces, in the same order: the same text measurements. */
 /**
  * The same faces registered, in any order. The registry is an LRU that moves a
  * slot to its tail on every lookup, so its order changes with every text read
@@ -548,6 +547,7 @@ interface SettledPage {
   readonly components: ComponentIndexReader;
   /** The faces text was measured with: render-core holds exactly these. */
   readonly fonts: readonly RegisteredFont[];
+  readonly textResourceVersion: object | null;
   readonly privatePatches: ReadonlyMap<string, LocalSceneComponentPatch>;
   readonly privateSizing: ReadonlyMap<
     string,
@@ -2072,6 +2072,10 @@ export class SceneGeometrySystem implements EngineSystem {
     SettledPage
   >(SETTLED_PAGE_CAPACITY);
   private settledPagesUnsubscribe: (() => void) | null = null;
+  /** Live editing and staged arrivals can leave the layout incomplete at this revision. */
+  private hasTransientLayout = false;
+  // A face can arrive between the last measurement and leaving this page.
+  private projectedTextResources: object | null = null;
   /** The version a page was restored at by the last rebind, until its first update. */
   private restoredVersion: number | null = null;
   /** One-shot witness for the sizes captured when binding, consumed on the first update. */
@@ -2361,7 +2365,10 @@ export class SceneGeometrySystem implements EngineSystem {
       restoredVersion !== null &&
       restoredVersion === graph.getVersion() &&
       frameDirty !== undefined &&
-      !frameDirty.editing &&
+      // DirtyTracker.markAll also invalidates editing on every page switch.
+      // Only a live editor contributes editing geometry here. A snapshot made
+      // with one cannot be restored (see rememberSettledPage).
+      this.context.state.getEditingState().nodeId === null &&
       [...frameDirty.nodes].every((id) => id === ALL_SENTINEL)
     ) {
       this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
@@ -2425,6 +2432,8 @@ export class SceneGeometrySystem implements EngineSystem {
       !this.geometryDeferred &&
       owedTextIds.length === 0
     ) {
+      // Staging is reset on rebind. This revision still owes the incoming nodes a layout.
+      this.hasTransientLayout = true;
       this.version = graph.getVersion();
       return;
     }
@@ -2677,6 +2686,12 @@ export class SceneGeometrySystem implements EngineSystem {
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
+    this.hasTransientLayout =
+      editingNodeId !== null ||
+      (dirty?.stagedNodes?.size ?? 0) > 0 ||
+      offLayout !== undefined ||
+      hiddenChildren.size > 0;
+    this.projectedTextResources = this.projection.getTextResourceVersion();
     // Consumers whose source changed after this point are owed to a later frame.
     const sourceChanged = [...this.sourceChangedConsumers];
     for (const id of sourceChanged) this.sourceChangedConsumers.delete(id);
@@ -3559,6 +3574,8 @@ export class SceneGeometrySystem implements EngineSystem {
     this.stagedRuns.clear();
     this.preparedDependencies.clear();
     this.rememberSettledPage();
+    this.hasTransientLayout = false;
+    this.projectedTextResources = this.projection.getTextResourceVersion();
     this.restoredVersion = null;
     this.causalUnsubscribe?.();
     this.inputLedger.clear();
@@ -3638,6 +3655,10 @@ export class SceneGeometrySystem implements EngineSystem {
     if (
       graph === null ||
       this.version !== graph.getVersion() ||
+      this.hasTransientLayout ||
+      this.sourceChangedConsumers.size > 0 ||
+      this.projectedTextResources !==
+        this.projection.getTextResourceVersion() ||
       this.geometryDeferred ||
       this.deferredTextIds.size > 0 ||
       this.diagnostics.length > 0 ||
@@ -3655,6 +3676,7 @@ export class SceneGeometrySystem implements EngineSystem {
       version: graph.getVersion(),
       components,
       fonts: getAllRegistered(),
+      textResourceVersion: this.projectedTextResources,
       privatePatches: this.privatePatches.snapshot(),
       privateSizing: new Map(this.privateSizing),
     });
@@ -3676,6 +3698,7 @@ export class SceneGeometrySystem implements EngineSystem {
     if (
       settled.version !== graph.getVersion() ||
       settled.components !== this.context.state.getComponentIndex?.() ||
+      settled.textResourceVersion !== this.projectedTextResources ||
       !sameFonts(settled.fonts, getAllRegistered())
     )
       return;

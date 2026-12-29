@@ -12,6 +12,7 @@ import {
   type ComponentIndexChange,
   type ComponentIndexReader,
 } from '@repo/engine/scene';
+import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
 import { allDirty, fixture } from './invariants/_fixedFreeGeometryFixture';
 import {
@@ -96,10 +97,17 @@ function setup() {
     projections.push(1);
     return project(...args);
   };
-  const show = (name: 'a' | 'b') => {
+  const show = (name: 'a' | 'b', resync = false) => {
     active = pages[name];
     owner.local.rebind(active);
-    owner.system.update(allDirty());
+    if (!resync) return owner.system.update(allDirty());
+    const tracker = new DirtyTracker(owner.context.state);
+    try {
+      tracker.markAll();
+      owner.system.update(tracker.flush());
+    } finally {
+      tracker.dispose();
+    }
   };
   const boxes = () =>
     [...effectiveSceneGraph(active, owner.local).getAllNodes()].map(
@@ -114,6 +122,84 @@ function setup() {
 
 describe('SceneGeometrySystem settled pages', () => {
   afterEach(() => clearFontRegistry());
+
+  it('settles an unfinished paste on returning after its page was unbound', () => {
+    const { owner, pages, show, boxes } = setup();
+    try {
+      show('a', true);
+      const card = createNode('rect', {
+        transform: { x: 900, y: 900, width: 120, height: 50 },
+        layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+      });
+      pages.a.addNode(card, 'a-column');
+      owner.system.update({
+        ...allDirty(),
+        nodes: new Set(),
+        stagedNodes: new Set([card.id]),
+      });
+      show('b', true);
+      show('a', true);
+      const returned = boxes();
+      show('a', true);
+      expect(returned).toEqual(boxes());
+    } finally {
+      owner.close();
+    }
+  });
+
+  it('forgets the layout that omitted an arriving child even if the last frame also changed visible rows', () => {
+    const { owner, show, boxes } = setup();
+    try {
+      const staged = new Set(['a-card-1']);
+      Object.assign(owner.context, {
+        staging: {
+          isStaged: (id: string) => staged.has(id),
+          stagedRoots: () => [...staged],
+          get offLayout() {
+            return staged.size ? (id: string) => staged.has(id) : undefined;
+          },
+          revision: 1,
+        },
+      });
+      show('a', true);
+      staged.clear();
+      show('b', true);
+      show('a', true);
+      const returned = boxes();
+      show('a', true);
+      expect(returned).toEqual(boxes());
+    } finally {
+      owner.close();
+    }
+  });
+
+  it('restores through markAll but never reuses live text editing geometry', () => {
+    const { owner, projections, show, boxes } = setup();
+    try {
+      show('a', true);
+      const projected = boxes();
+      show('b', true);
+      projections.length = 0;
+      show('a', true);
+      expect(projections).toHaveLength(0);
+      expect(boxes()).toEqual(projected);
+
+      show('b', true);
+      owner.setEditing('a-card-1');
+      projections.length = 0;
+      show('a', true);
+      expect(projections.length).toBeGreaterThan(0);
+      // The editor can exit after the last projection, before the rebind.
+      owner.setEditing(null);
+      show('b', true);
+      projections.length = 0;
+      show('a', true);
+      expect(projections.length).toBeGreaterThan(0);
+      expect(boxes()).toEqual(projected);
+    } finally {
+      owner.close();
+    }
+  });
 
   it('restores the unchanged page exactly and does not echo restored overrides', () => {
     const { owner, projections, show, boxes } = setup();
