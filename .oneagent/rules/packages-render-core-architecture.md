@@ -115,6 +115,8 @@ The tile index is stable across ordinary zoom movement. A settled zoom changes t
 
 Step 3 looks for what the view needs only where there is something to find: a scene with no text, instance, image or program skips the search, and the first edit that adds one brings it back.
 
+While the camera or a layer moves, tiles are painted simplified. When it stops, the visible tiles painted that way are painted again in place; the others already hold their final pixels. A scene where a blend mode, a blur or another effect reads what surrounds it repaints all visible tiles.
+
 ## Drawing domains
 
 The core handles all engine node kinds and the shared paint model, including:
