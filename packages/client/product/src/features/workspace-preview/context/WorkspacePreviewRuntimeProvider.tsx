@@ -140,7 +140,9 @@ function acquireRuntime({
     repository: catalog.previews,
     generator,
     urlRegistry,
-    queryOptions: service.queryOptions,
+    queryOptions: passive
+      ? { ...service.queryOptions, meta: { remote: true } }
+      : service.queryOptions,
     mutationOptions: service.mutationOptions,
   };
 

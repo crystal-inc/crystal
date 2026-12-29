@@ -1179,6 +1179,9 @@ Organizations and collaborative presence/cursors are outside this feature.
 The catalog owns resource query namespaces, cache invalidation and current resource link proof.
 Feature query and mutation hooks own their data callbacks; rendered UI consumes those hooks.
 Raw catalog query keys stay private to the catalog.
+A change that comes while a list is read for the first time is followed by one more read, however
+many changes come. A hosted catalog marks its queries `meta.remote`, because each read there is a
+request: its first reads are not repeated, and the change shows with the next one.
 
 Catalog mutations also own import attempts: original scope/capture, retry, held completion and
 committed-child recovery are shared across format adapters. Temporary refetch pauses new

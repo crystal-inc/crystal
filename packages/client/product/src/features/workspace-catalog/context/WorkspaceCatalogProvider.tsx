@@ -145,7 +145,11 @@ async function acquireWorkspaceCatalog(
       origin,
       scopeKey,
       identity,
-      queryOptions: service.queryOptions,
+      // The first hosted version reads a copy on this device.
+      queryOptions:
+        hosted?.version === 2
+          ? { ...service.queryOptions, meta: { remote: true } }
+          : service.queryOptions,
       mutationOptions: service.mutationOptions,
     };
     // After the subscription, so a change made meanwhile is read again.
