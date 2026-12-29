@@ -664,9 +664,7 @@ impl RenderState {
             .animation_player
             .sync_follow(&state.pool, &state.modifiers);
 
-        // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
-        // snapshot pre-passes below fill it with ids the bake budget pushed past this
-        // frame; it is drained AFTER paint (re-dirty + force Partial).
+        // Layout work that could not finish keeps the host awake.
         state.deferred_bake_ids.clear();
 
         // INTERACTION FAST-MODE (B1 + the flicker fix).
@@ -913,7 +911,9 @@ impl RenderState {
             .get_mut()
             .begin_render(projection_epoch);
         state.program_effect_compose_deferred = false;
-        let (instance_images, instance_hashes) = snapshot_referenced_variants(state);
+        let snapshot_deadline = frame_start_ms + state.admission.snapshot_slice_ms(budget_ms);
+        let (instance_images, instance_hashes) =
+            snapshot_referenced_variants(state, || clock.now_ms() < snapshot_deadline);
         crate::metrics::with_metrics(|m| {
             m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
         });
@@ -1720,16 +1720,8 @@ impl RenderState {
             m.retained_tiles = state.retained_prev.snapshot_count() as u32;
         });
 
-        // BUG#5 follow-up: the per-frame bake budget pushed some leaves/instances past
-        // this frame (the settle-storm spreader). Those tiles were already painted
-        // LIVE this frame, so the user sees correct (if cache-less) content. We do
-        // NOT re-dirty them: re-rastering a tile that holds the whole heavy scene at a
-        // settled zoom costs as much as the bake storm we're avoiding. Instead the
-        // snapshots bake opportunistically over the next frames (the pre-pass re-bakes
-        // up to the budget each frame, skipping already-baked leaves), and a tile picks
-        // up its crisp blit only on its NEXT natural re-raster (a pan/zoom/edit). All
-        // we do here is force the frame `Partial` so the render-on-demand loop stays
-        // awake to finish draining the deferred bakes.
+        // Only missing content needs another frame. An instance painted
+        // inline is already complete even if its optional bake did not fit.
         let deferred_bakes = !state.deferred_bake_ids.is_empty();
         state.deferred_bake_ids.clear();
         // A deferred asset upgrade dirtied tiles this frame (post-submit upload):
