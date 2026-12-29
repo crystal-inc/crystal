@@ -703,9 +703,11 @@ canvas opens by), and not at all when there is none.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
-(`loadSceneMirrorViewer`, even on native), draws it completely within 600 ms,
-and the document waits for that frame to be presented
-(`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. The picture
+(`loadSceneMirrorViewer`, even on native) and draws it completely within
+600 ms. A local file's document loads meanwhile, from the moment its lease is
+granted. A hosted one waits for that frame to be presented
+(`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. With no
+camera to show the picture through, its store is not read. The picture
 is released once the editor's own canvas has painted. It is a picture: no
 input reaches it, and a file changed elsewhere since shows its older state
 until the document arrives.

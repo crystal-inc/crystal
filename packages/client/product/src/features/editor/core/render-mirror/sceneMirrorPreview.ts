@@ -61,9 +61,9 @@ interface Preview {
 let current: Preview | null = null;
 
 /**
- * Per file: settles once its picture is on screen, or known to be absent. The
- * document's own loading holds the thread for seconds; it lets the picture
- * reach the screen first (`sceneMirrorHeadStart`).
+ * Per file: settles once its picture is on screen, or known to be absent. Hosted
+ * acquisition allows the picture to reach the screen first. An admitted
+ * local journal loads independently of the preview.
  */
 const readiness = new Map<
   string,
@@ -160,12 +160,19 @@ function show(preview: Preview): void {
 async function load(preview: Preview): Promise<void> {
   const ready = readinessFor(preview.workspaceId);
   try {
-    const store = await whenSceneMirrorStore(STORE_WAIT_MS);
     const { opening } = preview;
     // Without a camera for the page the canvas opens, the picture cannot
     // stand where the canvas will: another page, or one this device has never
     // shown (the canvas frames it anew), shows the placeholder instead.
-    if (opening === null) return;
+    if (
+      opening === null ||
+      (opening.pageId === undefined
+        ? Object.keys(opening.cameras).length === 0
+        : !opening.cameras[opening.pageId])
+    )
+      return;
+    const store = await whenSceneMirrorStore(STORE_WAIT_MS);
+    if (preview.disposed) return;
     const stored = store ? await store.read(preview.workspaceId) : null;
     if (preview.disposed || stored === null) return;
     const camera = opening.cameras[stored.pageId];
