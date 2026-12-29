@@ -289,7 +289,8 @@ describe('native local-library handle lifetime', () => {
     await host.verifyAccount(auth('account-a'));
     const handle = await host.open('account-a');
     const released = await (async () => {
-      const { checkpoint } = await handle.journal.load('doc');
+      const { checkpoint, verified } = await handle.journal.load('doc');
+      expect(verified).toBe(true);
       return new WeakRef(checkpoint!);
     })();
     for (let round = 0; round < 4 && released.deref(); round++) {

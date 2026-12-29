@@ -1,3 +1,4 @@
+import { createCacheScope } from '@repo/shared';
 import * as Y from 'yjs';
 import { upgradeJournalWorkspace } from './migrations/journal/upgradeJournalWorkspace';
 import {
@@ -62,7 +63,20 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
   private readonly journal: WorkspaceJournal;
   private readonly streamId: string;
   private readonly doc: Y.Doc;
-  constructor(journal: WorkspaceJournal, streamId: string, doc: Y.Doc) {
+  // One owner, one bounded transfer. Drop on any emitted update, including
+  // a pure delete (invisible to the state vector), handoff, or teardown.
+  private readonly opening = createCacheScope();
+  private readonly updateForReplica = this.opening.slot<Uint8Array | null>(
+    null,
+  );
+  private readonly openingUpdateLimit: number;
+  constructor(
+    journal: WorkspaceJournal,
+    streamId: string,
+    doc: Y.Doc,
+    openingUpdateLimit = 0,
+  ) {
+    this.openingUpdateLimit = openingUpdateLimit;
     this.journal = journal;
     this.streamId = streamId;
     this.doc = doc;
@@ -81,7 +95,24 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
         this.doc,
       );
       if (this.destroyed) return;
-      this.offerCheckpoint(replayed);
+      // Large journals sometimes already produced an exact combined
+      // checkpoint synchronously. Do not trigger compaction for the helper.
+      let opening = replayed.openingUpdate;
+      this.offerCheckpoint({
+        ...replayed,
+        encode: () => {
+          const bytes = replayed.encode();
+          if (
+            replayed.verified &&
+            bytes?.byteLength &&
+            bytes.byteLength <= this.openingUpdateLimit
+          )
+            opening = bytes;
+          return bytes;
+        },
+      });
+      // The replay observer is still active across upgrade and offer.
+      if (replayed.isExact()) this.updateForReplica.current = opening;
     } finally {
       replayed.release();
     }
@@ -100,11 +131,25 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
     );
     this.doc.on('update', this.capture);
   }
-  /** Its own frame, so the loaded buffers are free before a checkpoint is encoded. */
+  /** Only an opted-in, bounded single record can survive replay. */
   private async replay() {
     const loaded = await this.journal.load(this.streamId);
     if (this.destroyed) return null;
+    const single = loaded.checkpoint
+      ? loaded.updates.length === 0
+        ? loaded.checkpoint
+        : null
+      : loaded.updates.length === 1
+        ? loaded.updates[0]
+        : null;
     return {
+      verified: loaded.verified,
+      openingUpdate:
+        loaded.verified &&
+        single?.byteLength &&
+        single.byteLength <= this.openingUpdateLimit
+          ? single
+          : null,
       sequence: loaded.sequence,
       ...replayJournalPrefix(this.doc, loaded, this),
     };
@@ -125,8 +170,20 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
       // A checkpoint is optional: the journal that was just read stays complete.
     }
   }
+  takeOpeningUpdate(): Uint8Array | null {
+    if (this.destroyed) return null;
+    const bytes = this.updateForReplica.current;
+    this.updateForReplica.current = null;
+    return this.doc.isDestroyed ||
+      this.doc.store.pendingStructs ||
+      this.doc.store.pendingDs ||
+      this.doc._transaction
+      ? null
+      : bytes;
+  }
   private capture = (update: Uint8Array): void => {
     if (this.destroyed) return;
+    this.updateForReplica.current = null;
     if (this.atomic) {
       this.atomic.updates.push(update.slice());
       this.atomic.bytes += update.byteLength;
@@ -369,6 +426,7 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
     // A failed, unexposed read therefore owns no admitted writes to flush.
     if (hydrated) await this.flush();
     this.destroyed = true;
+    this.opening.dispose();
     this.doc.off('update', this.capture);
     this.releaseGuard?.();
     this.queue.dispose();

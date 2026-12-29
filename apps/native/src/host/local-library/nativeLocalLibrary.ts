@@ -326,6 +326,8 @@ export function createNativeLocalLibrary(
           signal,
         );
         return {
+          // Rust read_stream verified every digest, predecessor and the head.
+          verified: true as const,
           checkpoint: started.header.hasCheckpoint ? records.shift()! : null,
           updates: records,
           sequence: librarySequence(started.header.sequence),
@@ -563,8 +565,8 @@ export function createNativeLocalLibrary(
       values,
       storage: {
         ...storage,
-        forDocument(workspaceId) {
-          const binding = storage.forDocument(workspaceId);
+        forDocument(workspaceId, openingUpdateLimit) {
+          const binding = storage.forDocument(workspaceId, openingUpdateLimit);
           return {
             poolKey: JSON.stringify([
               'native-account',

@@ -156,8 +156,15 @@ export function attachLocalAgentDocument(
         if (incoming) await incoming;
         if (detached) return;
         if (attempt.failure) throw attempt.failure.error;
+        // Drain even for a warm helper. Only a cold helper may use the
+        // original bytes, after all incoming catch-up writes have landed.
+        const initial = doc.takeOpeningUpdate();
         if (helperState === null)
-          await host.openDocument(documentId, snapshot(), options.libraryId);
+          await host.openDocument(
+            documentId,
+            initial ?? snapshot(),
+            options.libraryId,
+          );
         else {
           const missing = Y.encodeStateAsUpdate(doc.ydoc, helperState);
           if (missing.byteLength > EMPTY_UPDATE_BYTES)
@@ -169,6 +176,7 @@ export function attachLocalAgentDocument(
       outOfSync = false;
       report(legacyHistoryRetained ? 'legacy-history-retained' : 'in-sync');
     } catch (error) {
+      if (!options.hosted) doc.takeOpeningUpdate();
       fail(error, true);
     } finally {
       catchingUp = undefined;
@@ -296,6 +304,7 @@ export function attachLocalAgentDocument(
   const detach = () => {
     if (closing) return closing;
     detached = true;
+    if (!options.hosted) doc.takeOpeningUpdate();
     doc.ydoc.off('update', onUpdate);
     if (retry !== undefined) clearTimeout(retry);
     closing = enqueue(async () => {

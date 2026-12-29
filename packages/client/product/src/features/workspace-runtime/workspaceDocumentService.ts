@@ -1,3 +1,4 @@
+import { LOCAL_AGENT_LIMITS } from '@repo/api-contracts/local-ai/helper';
 import { openLocalWorkspaceDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
 import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
@@ -273,7 +274,10 @@ export function createWorkspaceDocumentService(
       owned = await openLocalWorkspaceDocument({
         document: {
           workspaceId: ref.workspaceId,
-          storage: handle.storage.forDocument(ref.workspaceId),
+          storage: handle.storage.forDocument(
+            ref.workspaceId,
+            options.localAgent ? LOCAL_AGENT_LIMITS.documentBytes : undefined,
+          ),
         },
         values: handle.values,
         releaseStorage: () => handle.close(),

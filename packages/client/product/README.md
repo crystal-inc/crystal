@@ -375,7 +375,9 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
 - **Document mirrors.** `localAgentDocuments` mirrors a local document into the
   helper only while the AI panel shows it (`useLocalAgentDocumentStatus`) or
   once an agent request needed it (until it closes); opening a file costs the
-  helper nothing. `localAgentDocumentBridge` keeps the mirror in sync: editor
+  helper nothing. The first copy is the journal bytes the document was opened
+  from, while they are still exactly its state, so nothing is encoded for it.
+  `localAgentDocumentBridge` keeps the mirror in sync: editor
   edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
   carry their own origin so the bridge can skip echoing them. A two-way
   catch-up (`syncDocument`) closes gaps and
