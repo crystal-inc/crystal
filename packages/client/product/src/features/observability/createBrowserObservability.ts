@@ -8,12 +8,17 @@ import {
   createDiagnosticDelivery,
   type DiagnosticCollectionIdentity,
 } from './diagnosticDelivery';
+import {
+  describeDiagnosticOrigin,
+  type DiagnosticOrigin,
+  type ErrorCode,
+  type ThrownDetail,
+} from './diagnosticOrigin';
 import { redactDiagnostic } from './redactDiagnostic';
 import { sanitizeReplayProperties } from './replayPrivacy';
 
 type PostHogModule = typeof import('posthog-js/dist/module.full.no-external');
 type SentryModule = typeof import('@sentry/react');
-type ErrorCode = 'react' | 'unhandled-js' | 'unhandled-promise';
 // posthog-js 1.447.3 request.js defaults replay transport attempts to 60 seconds.
 const REPLAY_REQUEST_TIMEOUT_MS = 60000;
 /** Each actual fetch owns its deadline; the SDK also reuses these options for retries.
@@ -194,7 +199,12 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
         // The hint was stamped before SDK exception parsing. Never borrow the current
         // SDK user or receipt when a delayed exception eventually reaches this hook.
         const stamp = hint.data?.crystalDiagnosticSource as
-          { identity: DiagnosticCollectionIdentity; epoch: number } | undefined;
+          | {
+              identity: DiagnosticCollectionIdentity;
+              epoch: number;
+              origin: DiagnosticOrigin;
+            }
+          | undefined;
         const source = stamp?.identity;
         if (
           !disposed &&
@@ -202,7 +212,7 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
           source &&
           stamp.epoch === diagnosticCollectionEpoch
         ) {
-          await enqueueDiagnostic(event, source);
+          await enqueueDiagnostic({ ...event, tags: stamp.origin }, source);
         }
         // The durable sanitized outbox owns delivery; SDK RAM acceptance is no ACK.
         return null;
@@ -501,7 +511,11 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
       retirePostHog();
       delivery?.setIdentity(null);
     },
-    captureKnownError(error: unknown, code: ErrorCode = 'react') {
+    captureKnownError(
+      error: unknown,
+      code: ErrorCode = 'react',
+      detail?: ThrownDetail,
+    ) {
       trackProduct({ type: 'error', code });
       if (!disposed) {
         try {
@@ -514,6 +528,7 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
                 crystalDiagnosticSource: {
                   identity: source,
                   epoch: diagnosticCollectionEpoch,
+                  origin: describeDiagnosticOrigin(error, code, detail),
                 },
               },
             });

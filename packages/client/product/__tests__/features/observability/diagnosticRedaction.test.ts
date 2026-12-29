@@ -59,3 +59,40 @@ it('keeps the environment the build files its errors under, and only that', () =
       .environment,
   ).toBeUndefined();
 });
+
+it('drops any tag or fingerprint outside the fixed diagnostic codes', () => {
+  const event = redactDiagnostic(
+    {
+      tags: {
+        error_code: 'private',
+        thrown_value: 'string',
+        page_age: 'under-1m',
+      },
+      fingerprint: ['private'],
+      exception: { values: [{ mechanism: { synthetic: true } }] },
+    },
+    'release',
+    'tauri://localhost',
+  );
+  expect(JSON.stringify(event)).not.toContain('private');
+  expect(event.tags).toBeUndefined();
+  expect(event.fingerprint).toBeUndefined();
+  const known = redactDiagnostic(
+    {
+      tags: {
+        error_code: 'react',
+        thrown_value: 'object',
+        thrown_detail: 'private',
+        page_age: 'under-1m',
+        page: 'private',
+      },
+    },
+    'release',
+    'tauri://localhost',
+  );
+  expect(known.tags).toEqual({
+    error_code: 'react',
+    thrown_value: 'object',
+    page_age: 'under-1m',
+  });
+});

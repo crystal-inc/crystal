@@ -1,3 +1,8 @@
+import {
+  readDiagnosticOrigin,
+  type DiagnosticOrigin,
+} from './diagnosticOrigin';
+
 /** Diagnostic metadata only. Raw messages, source context, variables and customer URLs never cross this boundary. */
 export interface SafeDiagnostic {
   type: undefined;
@@ -8,6 +13,8 @@ export interface SafeDiagnostic {
   release?: string;
   environment?: string;
   user?: { id: string };
+  tags?: DiagnosticOrigin;
+  fingerprint?: string[];
   exception?: {
     values: {
       type: string;
@@ -66,6 +73,13 @@ export function redactDiagnostic(
   const exception = record(event.exception);
   const user = record(event.user);
   const images = record(event.debug_meta).images;
+  const origin = readDiagnosticOrigin(record(event.tags));
+  const reported = record(
+    Array.isArray(exception.values) ? exception.values[0] : undefined,
+  );
+  // A thrown value without a stack gets the reporter's own stack from the SDK, so
+  // Sentry would group every such error as one. A real stack groups by itself.
+  const synthetic = record(reported.mechanism).synthetic === true;
   const safeImages = (Array.isArray(images) ? images : [])
     .flatMap((value) => {
       const image = record(value);
@@ -93,6 +107,17 @@ export function redactDiagnostic(
     ...(environment ? { environment: environment.slice(0, 64) } : {}),
     ...(typeof user.id === 'string' && user.id.length <= 512
       ? { user: { id: user.id } }
+      : {}),
+    ...(origin ? { tags: origin } : {}),
+    ...(origin && synthetic
+      ? {
+          fingerprint: [
+            '{{ default }}',
+            origin.error_code,
+            origin.thrown_value,
+            ...(origin.thrown_detail ? [origin.thrown_detail] : []),
+          ],
+        }
       : {}),
     exception: {
       values: (Array.isArray(exception.values) ? exception.values : [{}])

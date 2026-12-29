@@ -17,6 +17,10 @@ import {
   createBrowserObservability,
   installBrowserObservability,
 } from '@/features/observability/createBrowserObservability';
+import {
+  windowErrorDetail,
+  type ThrownDetail,
+} from '@/features/observability/diagnosticOrigin';
 import { receiverPlatform } from './core/receiverPlatform';
 import { AnalyticsOutbox } from './core/analyticsOutbox';
 import {
@@ -282,11 +286,13 @@ export function startApplicationAnalytics(
   const report = (
     error: unknown,
     code: 'unhandled-js' | 'unhandled-promise',
+    detail?: ThrownDetail,
   ) => {
-    if (browser) browser.captureKnownError(error, code);
+    if (browser) browser.captureKnownError(error, code, detail);
     else trackProduct({ type: 'error', code }, { actor: 'system' });
   };
-  const error = (event: ErrorEvent) => report(event.error, 'unhandled-js');
+  const error = (event: ErrorEvent) =>
+    report(event.error, 'unhandled-js', windowErrorDetail(event));
   const rejection = (event: PromiseRejectionEvent) =>
     report(event.reason, 'unhandled-promise');
   window.addEventListener('error', error);

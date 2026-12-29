@@ -282,3 +282,91 @@ it('delivers only the incident collected under the current diagnostic receipt', 
     vi.unstubAllGlobals();
   }
 });
+
+it('tells apart reported values that carry no stack of their own, by fixed codes only', async () => {
+  const send = vi.fn(
+    async (_url: RequestInfo | URL, _options?: RequestInit) =>
+      new Response('', { status: 200 }),
+  );
+  vi.stubGlobal('fetch', send);
+  const sentry = await import('@sentry/react');
+  const client = await createBrowserObservability({
+    mode: 'remote',
+    sentryDsn: 'http://public@localhost:9876/1',
+    appOrigin: 'http://app.test',
+    diagnosticDatabaseName: crypto.randomUUID(),
+    reserve: async () => ({ allowed: true, expiresAt: Date.now() + 60000 }),
+  });
+  try {
+    client.setPrivacyPolicy({
+      replay: false,
+      diagnostics: true,
+      generation: 'one',
+    });
+    client.setIdentity('a');
+    client.setDiagnosticCollectionIdentity({
+      subjectId: 'a',
+      generation: 'one',
+      expiresAt: Date.now() + 60000,
+    });
+    const thrown = new TypeError('CUSTOMER_SECRET');
+    thrown.stack =
+      'TypeError: CUSTOMER_SECRET\n    at run (http://app.test/assets/main.js:10:5)';
+    client.captureKnownError(undefined, 'unhandled-js', 'resize-observer-loop');
+    client.captureKnownError('CUSTOMER_SECRET', 'unhandled-promise');
+    client.captureKnownError({ code: 'CUSTOMER_SECRET' }, 'unhandled-promise');
+    client.captureKnownError(
+      { code: 'CUSTOMER_SECRET', outcome: 'unknown' },
+      'unhandled-promise',
+    );
+    client.captureKnownError({ code: 'CUSTOMER_SECRET' }, 'react');
+    client.captureKnownError(thrown, 'unhandled-js');
+    await sentry.flush(5000);
+    await client.flushDiagnostics();
+    const events = send.mock.calls.map((call) =>
+      JSON.parse(String(call[1]?.body).trim().split('\n')[2]!),
+    );
+    expect(JSON.stringify(events)).not.toContain('CUSTOMER_SECRET');
+    const origins = events.map(({ tags, fingerprint }) => ({
+      tags,
+      fingerprint,
+    }));
+    const page_age = expect.stringMatching(/^(under|over)-/);
+    const withoutStack = (
+      error_code: string,
+      thrown_value: string,
+      thrown_detail?: string,
+    ) => ({
+      tags: {
+        error_code,
+        thrown_value,
+        ...(thrown_detail ? { thrown_detail } : {}),
+        page_age,
+      },
+      fingerprint: [
+        '{{ default }}',
+        error_code,
+        thrown_value,
+        ...(thrown_detail ? [thrown_detail] : []),
+      ],
+    });
+    expect(origins).toHaveLength(6);
+    expect(origins).toEqual(
+      expect.arrayContaining([
+        withoutStack('unhandled-js', 'empty', 'resize-observer-loop'),
+        withoutStack('unhandled-promise', 'object', 'library-command'),
+        withoutStack('unhandled-promise', 'string'),
+        withoutStack('unhandled-promise', 'object'),
+        withoutStack('react', 'object'),
+        // A real stack already groups by where it was thrown.
+        {
+          tags: { error_code: 'unhandled-js', thrown_value: 'error', page_age },
+          fingerprint: undefined,
+        },
+      ]),
+    );
+  } finally {
+    await client.dispose();
+    vi.unstubAllGlobals();
+  }
+});
