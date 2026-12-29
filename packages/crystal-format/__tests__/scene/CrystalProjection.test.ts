@@ -442,3 +442,62 @@ describe('a subtree that escapes a removed parent in the same batch', () => {
     },
   );
 });
+
+it('proves only a direct immutable predecessor on the same live projection', async () => {
+  doc = await WorkspaceTesting.open({
+    workspaceId: 'proj-step',
+    backend: 'yjs',
+  });
+  projection = CrystalProjection.attach(doc);
+  const a = projection.current();
+  let previous = a;
+  const seen: string[] = [];
+  projection.subscribe((snapshot, ids) => {
+    // One edit can trigger multiple observer publications.
+    expect(CrystalProjection.changedSince(previous, snapshot)).toEqual([
+      ...ids,
+    ]);
+    expect(
+      CrystalProjection.changedSince({ ...previous }, snapshot),
+    ).toBeUndefined();
+    seen.push(...ids);
+    previous = snapshot;
+  });
+  addRect('first', null);
+  const b = projection.current();
+  addRect('second', null);
+  const c = projection.current();
+  expect(seen).toContain('first');
+  expect(seen).toContain('second');
+  expect(CrystalProjection.changedSince(a, c)).toBeUndefined();
+  projection.destroy();
+  expect(CrystalProjection.changedSince(b, c)).toBeUndefined();
+});
+
+it('never joins two observer edges across a cross-page subtree move', async () => {
+  doc = await WorkspaceTesting.open({ workspaceId: 'proj-edge-move' });
+  doc.addPage('Two', { id: 'two' });
+  addRect('frame', null);
+  addRect('child', 'frame');
+  projection = CrystalProjection.attach(doc);
+  const first = projection.current();
+  let previous = first;
+  let published = 0;
+  projection.subscribe((after, ids) => {
+    const direct = CrystalProjection.changedSince(previous, after);
+    if (direct) expect(direct).toEqual([...ids]);
+    previous = after;
+    published++;
+  });
+  const result = await applyPatch(
+    doc,
+    [{ op: 'move', id: 'frame', pageId: 'two', parentId: null, index: 0 }],
+    { label: 'move' },
+  );
+  expect(result.rejected).toEqual([]);
+  expect(published).toBeGreaterThan(1);
+  expect(
+    CrystalProjection.changedSince(first, projection.current()),
+  ).toBeUndefined();
+  expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+});

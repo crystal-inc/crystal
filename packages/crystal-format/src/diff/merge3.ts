@@ -170,13 +170,35 @@ export function merge3(
   const oursOps = diff(base, ours);
   // Additions consult live parent and id membership directly below. A field
   // edit against the same immutable node cannot conflict with a changed field.
-  // Moves, retypes, deletions and any changed target retain the full merge.
-  const needsIndex = oursOps.some((op) =>
-    op.op === 'add'
-      ? base.nodes.has(op.node.id)
-      : (op.op !== 'set' && op.op !== 'text') ||
-        base.nodes.get(op.id) !== theirs.nodes.get(op.id),
-  );
+  // For a move, destination existence and cycles are checked on the live tree.
+  // A leaf whose identity, kind, value and location agree cannot be a
+  // concurrent subtree edit. Check both child lists so a newly added or
+  // moved-in child can never disappear on remove or retype.
+  const unchanged = (id: string) => {
+    const before = base.nodes.get(id);
+    return (
+      !!before &&
+      (before === theirs.nodes.get(id) || same(before, theirs.nodes.get(id)))
+    );
+  };
+  const sameLeaf = (id: string) =>
+    !base.childOrder.get(`node:${id}`)?.length &&
+    !theirs.childOrder.get(`node:${id}`)?.length &&
+    unchanged(id);
+  const needsIndex = oursOps.some((op) => {
+    switch (op.op) {
+      case 'add':
+        return base.nodes.has(op.node.id) && !sameLeaf(op.node.id);
+      case 'remove':
+        return !sameLeaf(op.id);
+      case 'set':
+      case 'text':
+      case 'move':
+        return !unchanged(op.id);
+      default:
+        return true;
+    }
+  });
   const theirsOps = needsIndex ? diff(base, theirs) : [];
   const t = indexTheirs(base, theirs, theirsOps);
   const conflicts: MergeConflict[] = [];
