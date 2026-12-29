@@ -17,6 +17,7 @@ fn main() {
         "native_realtime_close",
         "local_close_arm",
         "local_close_disarm",
+        "local_close_progress",
         "local_close_cancel",
         "local_close_complete",
         "local_library_verify_account",

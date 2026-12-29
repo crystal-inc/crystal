@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { registerLocalCloseBarrier } from '../../src/host/localCloseBarrier';
+import {
+  type CloseProgress,
+  registerLocalCloseBarrier,
+} from '../../src/host/localCloseBarrier';
 it('waits for the live writer and coalesces repeated native close deliveries', async () => {
   let receive!: (payload: unknown) => void, release!: () => void;
   const blocked = new Promise<void>((resolve) => {
@@ -100,4 +103,73 @@ it('drains before unregistering without preparing a close, and unregisters only 
   finishWriting();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(invoke).toHaveBeenCalledWith('local_close_disarm', { owner: 'owner' });
+});
+
+it('drains a quit delivered after native arm but before its reply reaches the page', async () => {
+  let receive!: (payload: unknown) => void;
+  const beforeClose = vi.fn();
+  const drain = vi.fn(async () => {});
+  const intent = { owner: 'new', ticket: 'quit' };
+  const invoke = vi.fn(async (command: string) => {
+    if (command === 'local_close_arm') {
+      receive(intent);
+      receive({ owner: 'old', ticket: 'retired' });
+      return { owner: 'new', pending: null };
+    }
+  });
+  const dispose = await registerLocalCloseBarrier(
+    {
+      invoke,
+      listen: async (listener) => {
+        receive = listener;
+        return () => {};
+      },
+    },
+    { beforeClose, drain },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(beforeClose).toHaveBeenCalledOnce();
+  expect(drain).toHaveBeenCalledOnce();
+  expect(invoke).toHaveBeenCalledWith('local_close_complete', intent);
+  dispose();
+});
+
+it('acknowledges once before teardown and reports actual write progress only while draining', async () => {
+  const progress: CloseProgress = {};
+  const calls: string[] = [];
+  let receive!: (value: unknown) => void;
+  let finish!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const dispose = await registerLocalCloseBarrier(
+    {
+      invoke: async (name) => {
+        if (name === 'local_close_arm') return { owner: 'main' };
+        calls.push(name);
+      },
+      listen: async (listener) => {
+        receive = listener;
+        return () => {};
+      },
+    },
+    { beforeClose: () => calls.push('before'), drain: () => writing },
+    progress,
+  );
+  const intent = { owner: 'main', ticket: 'quit' };
+  receive(intent);
+  receive(intent);
+  await Promise.resolve();
+  expect(calls).toEqual(['local_close_progress', 'before']);
+  progress.report?.();
+  finish();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(calls).toEqual([
+    'local_close_progress',
+    'before',
+    'local_close_progress',
+    'local_close_complete',
+  ]);
+  expect(progress.report).toBeUndefined();
+  dispose();
 });

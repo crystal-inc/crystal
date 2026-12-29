@@ -1,5 +1,9 @@
 import type { CloseBarrierHandlers } from '@repo/product/platform';
 
+/** One host owns both the close listener and its local library. */
+export interface CloseProgress {
+  report?: () => void;
+}
 interface Ports {
   invoke(command: string, input?: Record<string, unknown>): Promise<unknown>;
   listen(listener: (payload: unknown) => void): Promise<() => void>;
@@ -16,16 +20,42 @@ function request(value: unknown): { owner: string; ticket: string } | null {
     return null;
   return { owner: value.owner, ticket: value.ticket };
 }
+export function createLocalCloseProtection() {
+  const progress: CloseProgress = {};
+  return {
+    onWrite: () => progress.report?.(),
+    registerLocalCloseBarrier: (ports: Ports, handlers: CloseBarrierHandlers) =>
+      registerLocalCloseBarrier(ports, handlers, progress),
+  };
+}
+
 export async function registerLocalCloseBarrier(
   ports: Ports,
   { beforeClose, drain, failed }: CloseBarrierHandlers,
+  progress: CloseProgress = {},
 ): Promise<() => void> {
   let owner: string | undefined,
     disposed = false,
     running: Promise<void> | undefined;
+  // Native arm takes ownership before its IPC reply reaches this page. A
+  // quit in that gap has a live ticket, but is too late for the pending
+  // snapshot in the reply. Match those deliveries once we know our owner.
+  const arming: { owner: string; ticket: string }[] = [];
   const receive = (value: unknown) => {
     const intent = request(value);
-    if (!intent || intent.owner !== owner || disposed || running) return;
+    if (!intent || disposed || running) return;
+    if (owner === undefined) {
+      arming.push(intent);
+      return;
+    }
+    if (intent.owner !== owner) return;
+    // Acknowledge before tearing down React. Extend the deadline for real
+    // writes only: a timer would keep firing even if drain() never settled.
+    const report = () => {
+      void ports.invoke('local_close_progress', intent).catch(() => {});
+    };
+    progress.report = report;
+    report();
     running = Promise.resolve()
       .then(() => {
         beforeClose();
@@ -41,6 +71,7 @@ export async function registerLocalCloseBarrier(
         }
       })
       .finally(() => {
+        if (progress.report === report) delete progress.report;
         running = undefined;
       });
   };
@@ -56,6 +87,8 @@ export async function registerLocalCloseBarrier(
       throw Error('Could not protect local files during shutdown');
     owner = armed.owner;
     if ('pending' in armed && armed.pending) receive(armed.pending);
+    for (const intent of arming) receive(intent);
+    arming.length = 0;
   } catch (error) {
     stop();
     throw error;

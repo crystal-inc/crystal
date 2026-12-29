@@ -8,6 +8,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@repo/product/ProductApp';
+import { WorkspaceDoc } from '@repo/workspace';
 import * as platform from '@repo/product/platform';
 import { createProductServices } from '../../../../packages/client/product/src/createProductServices';
 import { useWorkspaceDoc } from '../../../../packages/client/product/src/features/editor/core/workspace/WorkspaceDocContext';
@@ -29,7 +30,15 @@ function LocalEditor() {
   const doc = useWorkspaceDoc();
   return createElement(
     'button',
-    { onClick: () => doc.renamePage(doc.getPages()[0]!.id, 'Edited locally') },
+    {
+      onClick: () => {
+        const page = doc.getPages()[0]!;
+        doc.renamePage(
+          page.id,
+          page.name === 'Edited locally' ? 'Last edit' : 'Edited locally',
+        );
+      },
+    },
     'Edit local file',
   );
 }
@@ -115,6 +124,56 @@ async function openLocalFile() {
     },
   };
 }
+
+it('saves an edit queued behind an earlier receipt before allowing quit', async () => {
+  const { library, complete, requestClose } = await openLocalFile();
+  const workspaceId = library.ref.workspaceId;
+  const reopen = async () => {
+    const doc = await WorkspaceDoc.open({
+      workspaceId,
+      // A fresh reader must not borrow the editor's live pooled document.
+      storage: {
+        ...library.storage.forDocument(workspaceId),
+        poolKey: crypto.randomUUID(),
+      },
+    });
+    try {
+      return doc.getPages()[0]!.name;
+    } finally {
+      await doc.destroy();
+    }
+  };
+  const append = library.journal.append.bind(library.journal);
+  let releaseReceipt!: () => void;
+  let committed = 0;
+  const receipt = new Promise<void>((resolve) => {
+    releaseReceipt = resolve;
+  });
+  library.journal.append = async (input) => {
+    const result = await append(input);
+    if (input.streamId === workspaceId) {
+      committed++;
+      if (committed === 1) await receipt;
+    }
+    return result;
+  };
+  const button = screen.getByRole('button', { name: 'Edit local file' });
+  try {
+    await userEvent.click(button);
+    await waitFor(() => expect(committed).toBe(1));
+    await userEvent.click(button);
+    // Native has committed everything it has seen, yet the page still owns an edit.
+    expect(committed).toBe(1);
+    await act(async () => requestClose());
+    expect(await screen.findByText('Finishing local changes…')).toBeTruthy();
+    expect(complete).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => releaseReceipt());
+  }
+  await waitFor(() => expect(complete).toHaveBeenCalledOnce());
+  expect(committed).toBeGreaterThan(1);
+  expect(await reopen()).toBe('Last edit');
+});
 
 it('waits for local storage to finish before completing a real close request', async () => {
   const { library, complete, requestClose } = await openLocalFile();

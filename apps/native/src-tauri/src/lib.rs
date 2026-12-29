@@ -462,6 +462,15 @@ pub fn run() {
             native_trace_lifecycle: Arc::new(Mutex::new(())),
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                let owner = app.handle().clone();
+                if let Err(error) = platform::macos::app_quit::install(move || {
+                    local_close::try_emit(&owner, local_close::CloseKind::AppKitQuit)
+                }) {
+                    eprintln!("[crystal-native] could not install the macOS quit handler: {error}");
+                }
+            }
             let app_data_dir = app.path().app_data_dir().map_err(|error| {
                 std::io::Error::other(format!(
                     "failed to resolve application data directory: {error}"
@@ -810,6 +819,8 @@ pub fn run() {
             local_close::local_close_arm,
             #[cfg(desktop)]
             local_close::local_close_disarm,
+            #[cfg(desktop)]
+            local_close::local_close_progress,
             #[cfg(desktop)]
             local_close::local_close_cancel,
             #[cfg(desktop)]
