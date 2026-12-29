@@ -6,7 +6,7 @@ import {
   type Fill,
   type Stroke,
 } from '@repo/paint';
-import { uniformValue } from '@repo/shared';
+import { createCacheScope, uniformValue } from '@repo/shared';
 import { HEX, fillsToAttrValue, strokesToAttrs } from '../../../model/attrs';
 import { sameCanonical } from '../../../model/canonical';
 import { listError, strokeError } from '../../../model/paintShape';
@@ -414,6 +414,63 @@ function effectsCandidate(
   return text === null ? null : { ...attrs, effects: text };
 }
 
+// The dialect owns a process-bounded table of exact CSS spellings, never
+// nodes. The first occurrence still passes through readsBack. A different
+// paint or effect gets a different key. Only the stop ids vary on a hit:
+// stopIdFor takes each of them from that read's source at the same position.
+// There is no token, stroke companion or generated identity in this case.
+const spellings = createCacheScope().boundedMap<string, CrystalAttrs>(1024);
+
+function gradientKey(
+  attrs: CrystalAttrs,
+  context: PaintPrintContext,
+): string | undefined {
+  const { fill, effects } = attrs;
+  if (
+    !context.inlineReferences ||
+    !Array.isArray(fill) ||
+    fill.length !== 1 ||
+    attrs.bind !== undefined ||
+    Object.keys(attrs).some((key) => key.startsWith('stroke'))
+  )
+    return;
+  const layer: CrystalAttrValue = fill[0];
+  if (!object(layer) || layer.referenceId !== undefined) return;
+  const paint = layer.paint;
+  if (
+    !object(paint) ||
+    paint.type !== 'linear-gradient' ||
+    !Array.isArray(paint.stops) ||
+    paint.stops.length < 2 ||
+    paint.stops.length > 8
+  )
+    return;
+  if (effects !== undefined) {
+    if (!Array.isArray(effects) || effects.length > 4) return;
+    for (const effect of effects as readonly CrystalAttrValue[]) {
+      if (
+        !object(effect) ||
+        effect.referenceId !== undefined ||
+        (effect.type !== 'dropShadow' && effect.type !== 'innerShadow')
+      )
+        return;
+    }
+  }
+  const stops: CrystalAttrs[] = [];
+  for (const stop of paint.stops as readonly CrystalAttrValue[]) {
+    if (!object(stop) || typeof stop.id !== 'string' || !stop.id) return;
+    stops.push({ ...stop, id: '' });
+  }
+  // Crystal attributes are JSON. Include every other property, even ones
+  // introduced by a newer client. A different key order is only a miss.
+  const key = JSON.stringify([
+    context.type,
+    { ...layer, paint: { ...paint, stops } },
+    effects,
+  ]);
+  if (key.length <= 2048) return key;
+}
+
 /**
  * Print side: `fill`, `stroke` (with its companions) and `effects` spelled in CSS wherever
  * that is exact, each decided on its own. A single plain solid keeps its v1 `"#hex"`.
@@ -422,6 +479,9 @@ export function printAgentPaints(
   attrs: CrystalAttrs,
   context: PaintPrintContext,
 ): CrystalAttrs {
+  const key = gradientKey(attrs, context);
+  const cached = key === undefined ? undefined : spellings.get(key);
+  if (cached) return { ...attrs, ...cached };
   let out: Attrs | undefined;
   const steps: [string, typeof fillCandidate][] = [
     ['fill', fillCandidate],
@@ -433,6 +493,19 @@ export function printAgentPaints(
     const candidate = candidateOf({ ...current }, context);
     if (candidate && readsBack(candidate, current, group, context))
       out = candidate;
+  }
+  if (
+    key !== undefined &&
+    typeof out?.fill === 'string' &&
+    (out.effects === undefined || typeof out.effects === 'string') &&
+    out.fill.length + (out.effects?.length ?? 0) <= 2048
+  ) {
+    spellings.set(
+      key,
+      out.effects === undefined
+        ? { fill: out.fill }
+        : { fill: out.fill, effects: out.effects },
+    );
   }
   return out ?? attrs;
 }
