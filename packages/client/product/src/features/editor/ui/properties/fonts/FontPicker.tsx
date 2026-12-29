@@ -1,29 +1,22 @@
 import { SelectTrigger } from '@repo/ui-kit/inputs/Select';
-import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   FONT_LIST,
   FONT_CATEGORIES,
   type FontCategory,
 } from '@/features/editor/core/fonts/fontList';
-import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { HOVER_INTENT_MS, useHoverIntent } from '@repo/shared/react';
 import {
-  FIELD_MENU_ROW_CLASS_NAME,
   FieldMenu,
   fieldMenuSize,
-  MENU_LABEL_CLASS_NAME,
   MENU_LAYER_CLASS_NAME,
   MENU_NOTE_CLASS_NAME,
-  MenuRow,
   MenuSearch,
   menuSide,
   OverlayPortal,
   useOverlay,
 } from '@repo/ui-kit/overlays';
-import { Check } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { fontFamilyWithFallback } from '@repo/renderer';
+import { FontList, type FontGroup } from './FontList';
 
 /** As wide as the field, whatever the longest name. */
 const sizeFontMenu = fieldMenuSize();
@@ -72,17 +65,10 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
       applySize: sizeFontMenu,
     });
 
-  const filtered = FONT_LIST.filter((f) => {
-    const matchesSearch =
-      !search || f.family.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = !activeCategory || f.category === activeCategory;
-    return matchesSearch && matchesCategory;
-  });
-
-  const grouped = FONT_CATEGORIES.map((cat) => ({
-    ...cat,
-    fonts: filtered.filter((f) => f.category === cat.value),
-  })).filter((g) => g.fonts.length > 0);
+  const grouped = useMemo(
+    () => matchingFonts(search, activeCategory),
+    [activeCategory, search],
+  );
 
   // Canvas-side registration is the consumer's job: TextInputs has the
   // current (weight, italic) tuple in scope and fires `ensureFontLoaded` from
@@ -162,42 +148,44 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
                 ))}
               </div>
 
-              <div className='flex max-h-72 min-h-0 flex-col gap-px overflow-y-auto'>
-                {grouped.map((group) => (
-                  <div
-                    key={group.value}
-                    role='group'
-                    aria-label={group.label}
-                    className='flex flex-col gap-px'
-                  >
-                    <div
-                      aria-hidden='true'
-                      className={cn(MENU_LABEL_CLASS_NAME, 'px-1')}
-                    >
-                      {group.label}
-                    </div>
-                    {group.fonts.map((font) => (
-                      <FontOption
-                        key={font.family}
-                        family={font.family}
-                        selected={!mixed && font.family === value}
-                        onClick={() => pick(font.family)}
-                      />
-                    ))}
-                  </div>
-                ))}
-                {grouped.length === 0 && (
-                  <div className={cn(MENU_NOTE_CLASS_NAME, 'py-4 text-center')}>
-                    No fonts found
-                  </div>
-                )}
-              </div>
+              {grouped.length > 0 && triggerEl ? (
+                <FontList
+                  groups={grouped}
+                  selected={mixed ? null : value}
+                  field={triggerEl}
+                  onPick={pick}
+                />
+              ) : (
+                <div className={cn(MENU_NOTE_CLASS_NAME, 'py-4 text-center')}>
+                  No fonts found
+                </div>
+              )}
             </FieldMenu>
           </div>
         </OverlayPortal>
       )}
     </div>
   );
+}
+
+/** The families the search and the category leave, under their categories. */
+function matchingFonts(
+  search: string,
+  activeCategory: FontCategory | null,
+): FontGroup[] {
+  const query = search.toLowerCase();
+  return FONT_CATEGORIES.filter(
+    ({ value }) => activeCategory === null || value === activeCategory,
+  )
+    .map((category) => ({
+      ...category,
+      fonts: FONT_LIST.filter(
+        (font) =>
+          font.category === category.value &&
+          font.family.toLowerCase().includes(query),
+      ),
+    }))
+    .filter((group) => group.fonts.length > 0);
 }
 
 function CategoryChip({
@@ -223,44 +211,5 @@ function CategoryChip({
     >
       {label}
     </button>
-  );
-}
-
-function FontOption({
-  family,
-  selected,
-  onClick,
-}: {
-  family: string;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  // Hover-preload: settle on a row → fetch + register the font binary so
-  // click → canvas render is instant. One call covers BOTH canvas
-  // (harfbuzzjs) and DOM (`document.fonts`) because `registerFont` inside the
-  // loader handles both registries. `useHoverIntent` handles the intent
-  // delay, cancellation, the focus mirror for keyboard nav, and unmount
-  // cleanup. Manifest-unknown families resolve as a no-op; the `.catch`
-  // swallows fetch errors so a CDN 404 doesn't surface as an unhandled
-  // rejection (the loader marks the slot 'failed' so hovers don't retry).
-  const hoverBindings = useHoverIntent(() => {
-    getSharedFontLoader()
-      .ensureFontLoaded(family, 400, false)
-      .catch(() => {});
-  }, HOVER_INTENT_MS);
-
-  return (
-    <MenuRow
-      role='option'
-      aria-selected={selected}
-      className={FIELD_MENU_ROW_CLASS_NAME}
-      onClick={onClick}
-      {...hoverBindings}
-      trailing={selected ? <Check size={12} strokeWidth={1.75} /> : undefined}
-    >
-      <OverflowFadeText style={{ fontFamily: fontFamilyWithFallback(family) }}>
-        {family}
-      </OverflowFadeText>
-    </MenuRow>
   );
 }
