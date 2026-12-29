@@ -1056,6 +1056,8 @@ pub(crate) fn run_thread(
         // 50–100 ms apart, so a pause is measured in time, and the loop wakes for
         // it rather than presenting frames to count it.
         state.set_settle_quiet_ms(AUTONOMOUS_SETTLE_QUIET_MS);
+    } else {
+        state.set_effect_retirement_wake(control.effect_retirement_wake());
     }
     let mut present = PresentRecorder::new();
     target.set_camera_presentation_observer(present.camera_display_observer());
@@ -2066,6 +2068,18 @@ fn drain_until_full(
                 frames,
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
+        }
+        // A detached worker can spend all 240 attempts before Metal retires
+        // a single batch. Wait only for demonstrated GPU backpressure, under
+        // the same cancellation signal and wall deadline as this drain.
+        if frames < max_frames && state.waiting_for_effect_retirement() {
+            let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
+            if left_ms > 0.0 {
+                control
+                    .wait_for_effect_retirement(Duration::from_secs_f64(left_ms / 1000.0), || {
+                        state.waiting_for_effect_retirement()
+                    });
+            }
         }
         // A frame presented before the pool answers finds its images still pending.
         while frames < max_frames && !control_state(control).cancel_requested {

@@ -1030,6 +1030,23 @@ impl RenderState {
         self.budget
     }
 
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    pub(crate) fn set_effect_retirement_wake(
+        &mut self,
+        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    ) {
+        if let Some(executor) = &mut self.effect_executor {
+            executor.set_retirement_wake(wake);
+        }
+    }
+
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    pub(crate) fn waiting_for_effect_retirement(&self) -> bool {
+        self.effect_executor
+            .as_ref()
+            .is_some_and(|e| e.waiting_for_retirement())
+    }
+
     /// The renderer's program store (definitions, state, diagnostics).
     pub fn programs(&self) -> &crate::render::programs::ProgramStore {
         &self.programs

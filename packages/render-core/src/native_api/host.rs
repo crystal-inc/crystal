@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-#[cfg(feature = "test-seams")]
 use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
@@ -145,6 +144,26 @@ pub(crate) fn control_state(control: &RenderHostControl) -> MutexGuard<'_, Rende
         .state
         .lock()
         .unwrap_or_else(|error| error.into_inner())
+}
+
+impl RenderHostControl {
+    pub(crate) fn effect_retirement_wake(self: &Arc<Self>) -> Arc<dyn Fn() + Send + Sync> {
+        let control = Arc::clone(self);
+        Arc::new(move || {
+            // Pair with the predicate check under this same lock. Completion
+            // between the check and parking must not lose the notification.
+            let _guard = control_state(&control);
+            control.work_finished.notify_all();
+        })
+    }
+
+    pub(crate) fn wait_for_effect_retirement(&self, timeout: Duration, blocked: impl Fn() -> bool) {
+        let _result =
+            self.work_finished
+                .wait_timeout_while(control_state(self), timeout, |state| {
+                    !state.cancel_requested && blocked()
+                });
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1085,6 +1104,66 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::time::Duration;
+
+    fn detached_cancellation() -> RenderHostCancellation {
+        RenderHostCancellation {
+            control: Arc::new(RenderHostControl {
+                state: Mutex::new(RenderHostControlState {
+                    cancel_requested: false,
+                    active_work: 1,
+                    thread_alive: true,
+                }),
+                work_finished: Condvar::new(),
+            }),
+        }
+    }
+
+    #[test]
+    fn cancellation_interrupts_an_effect_retirement_wait() {
+        let cancel = detached_cancellation();
+        let control = Arc::clone(&cancel.control);
+        let (entered, waiting) = mpsc::channel();
+        let (finished, done) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            control.wait_for_effect_retirement(Duration::from_secs(10), || {
+                // request_cancel must acquire this same mutex, so it cannot
+                // run until the predicate has been checked and the worker parks.
+                entered.send(()).unwrap();
+                true
+            });
+            finished
+                .send(control_state(&control).cancel_requested)
+                .unwrap();
+        });
+        waiting.recv_timeout(Duration::from_secs(2)).unwrap();
+        cancel.request_cancel();
+        assert!(done.recv_timeout(Duration::from_secs(2)).unwrap());
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn deadline_ends_an_effect_retirement_wait_without_a_gpu_callback() {
+        let cancel = detached_cancellation();
+        let started = std::time::Instant::now();
+        let remaining = Duration::from_millis(10);
+        cancel
+            .control
+            .wait_for_effect_retirement(remaining, || true);
+        let elapsed = started.elapsed();
+        assert!(elapsed >= remaining && elapsed < Duration::from_secs(2));
+        assert!(!cancel.is_cancelled());
+    }
+
+    #[test]
+    fn effect_retirement_before_parking_cannot_lose_the_wake() {
+        let cancel = detached_cancellation();
+        cancel.control.effect_retirement_wake()();
+        let started = std::time::Instant::now();
+        cancel
+            .control
+            .wait_for_effect_retirement(Duration::from_secs(10), || false);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
 
     #[test]
     fn a_send_cannot_report_success_after_shutdown_is_enqueued() {
