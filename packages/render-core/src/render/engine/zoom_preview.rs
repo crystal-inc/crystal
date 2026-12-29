@@ -249,7 +249,7 @@ pub(super) fn prepare(
         && !visible.tiles().all(|tile| {
             state.textures.contains(tile) && state.bake_factors.get(&tile) == Some(&factor)
         });
-    if !ready || !state.zoom_settled || (state.viewport.factor() / factor - 1.).abs() > 0.01 {
+    if !ready || !state.zoom_settled || state.viewport.factor() != factor {
         preview.capture = None;
         return;
     }

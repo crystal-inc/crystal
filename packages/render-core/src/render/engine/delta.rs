@@ -578,7 +578,7 @@ impl RenderState {
             .bake_factors
             .values()
             .fold(Vec::new(), |mut factors, &bf| {
-                if (bf - factor).abs() > 1e-3 && !factors.iter().any(|&f| (f - bf).abs() <= 1e-3) {
+                if bf != factor && !factors.contains(&bf) {
                     factors.push(bf);
                 }
                 factors
@@ -586,10 +586,7 @@ impl RenderState {
         let tiles = visible
             .tiles()
             .map(|tile| {
-                let current = self
-                    .bake_factors
-                    .get(&tile)
-                    .is_some_and(|&baked| (baked - factor).abs() <= 1e-3);
+                let current = self.bake_factors.get(&tile) == Some(&factor);
                 let shown = if current {
                     ShownPixels::Held(
                         self.textures
@@ -635,11 +632,7 @@ impl RenderState {
         let mut sources: Vec<(skia_safe::Rect, Option<skia_safe::Image>)> = Vec::new();
         for &source_factor in older {
             for source in world_to_tiles(&world, source_factor, 1.0).tiles() {
-                if self
-                    .bake_factors
-                    .get(&source)
-                    .is_some_and(|&bf| (bf - source_factor).abs() <= 1e-3)
-                {
+                if self.bake_factors.get(&source) == Some(&source_factor) {
                     let image = self
                         .textures
                         .get_mut(source)

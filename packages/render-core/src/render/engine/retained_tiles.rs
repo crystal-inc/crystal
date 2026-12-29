@@ -26,10 +26,6 @@ use std::collections::HashMap;
 /// OLDEST, which is also the one most likely to be covered already.
 pub(super) const MAX_RETAINED_GENERATIONS: usize = 6;
 
-/// Factors closer than this are the same bake factor (matches the tile pool's
-/// own bake-factor comparisons).
-const FACTOR_EPS: f32 = 1e-3;
-
 pub(super) struct RetainedGeneration<I> {
     pub(super) factor: f32,
     pub(super) tiles: HashMap<Tile, Option<I>>,
@@ -115,7 +111,7 @@ impl<I> RetainedTiles<I> {
             return;
         }
         for older in &mut self.generations {
-            if (older.factor - factor).abs() <= FACTOR_EPS {
+            if older.factor == factor {
                 older.retain(|tile| !tiles.contains_key(&tile));
             }
         }
@@ -162,9 +158,7 @@ impl<I> RetainedTiles<I> {
     /// Remove one retained tile (VRAM eviction).
     pub(super) fn remove(&mut self, factor: f32, tile: Tile) {
         for generation in &mut self.generations {
-            if (generation.factor - factor).abs() <= FACTOR_EPS
-                && generation.tiles.remove(&tile).flatten().is_some()
-            {
+            if generation.factor == factor && generation.tiles.remove(&tile).flatten().is_some() {
                 generation.snapshots -= 1;
             }
         }

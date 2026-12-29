@@ -86,6 +86,31 @@ fn without_a_quiet_time_stable_frames_settle_as_before() {
     assert_eq!(hold(&mut state, &clock, 1.3, 3), 1300);
 }
 
+/// However small the zoom and however far out: tiles of the scale before are never
+/// left on screen, stretched, once the view is still.
+#[test]
+fn a_zoom_of_less_than_one_percent_ends_on_its_own_pixels() {
+    let clock = ManualClock(Cell::new(0.0));
+    for (from, to) in [(1.0, 1.008), (1.0, 1.0002), (0.06, 0.0605)] {
+        let (Some(mut zoomed), Some(mut fresh)) = (make_state(), make_state()) else {
+            eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+            return;
+        };
+        let settled = |state: &mut RenderState, scales: [f32; 2]| {
+            state.apply_deltas(&render_core::testing::grid_scene_delta_v2(80, 60));
+            for scale in scales {
+                hold(state, &clock, scale, 24);
+            }
+            state.read_screen_rgba_for_test()
+        };
+        let direct = settled(&mut fresh, [2.0 * from, to]);
+        assert!(
+            settled(&mut zoomed, [from, to]) == direct,
+            "a zoom from {from} to {to} ends on another picture than {to} has"
+        );
+    }
+}
+
 /// Render until the schedule drains; returns the last frame type.
 fn drain(state: &mut RenderState, clock: &ManualClock) -> FrameType {
     for _ in 0..64 {

@@ -144,9 +144,7 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         .bake_factors
         .iter()
         .filter(|(&tile, &bf)| {
-            (bf - outgoing_factor).abs() <= 1e-3
-                && tile_on_screen(tile, bf, &vp)
-                && state.textures.contains(tile)
+            bf == outgoing_factor && tile_on_screen(tile, bf, &vp) && state.textures.contains(tile)
         })
         .map(|(&tile, _)| tile)
         .collect();

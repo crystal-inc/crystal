@@ -879,7 +879,7 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
         if r.right <= 0.0 || r.bottom <= 0.0 || r.left >= screen_w || r.top >= screen_h {
             continue;
         }
-        let is_current = (bf - current_bake).abs() <= 1e-3;
+        let is_current = bf == current_bake;
         let mut paint = Paint::default();
         paint.set_anti_alias(false);
         paint.set_style(PaintStyle::Stroke);

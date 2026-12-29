@@ -3,16 +3,6 @@ use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::Viewport;
 use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 
-/// Relative-scale dead-band for "the baked tiles are stale enough to re-tile". The
-/// stale-scale blit STRETCHES tiles baked at `bake_scale` to the live scale; once
-/// the live scale has drifted past this (~1 %), the stretch is a visible softness,
-/// so re-tile at the now-current scale. Replaces the old 2× ZOOM_LADDER band gate
-/// (which left ANY sub-2× zoom permanently stretched: the "small zoom stays
-/// blurry forever" bug). The tiny dead-band keeps a pure pan (no zoom) from
-/// re-tiling. A continuous exact-scale re-tile (`512/scale`) is the same idea
-/// without the dead-band.
-const RETILE_SCALE_EPS: f32 = 0.01;
-
 /// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
 /// `visible_interest_rects`). A small FIXED margin, NOT proportional to the visible
 /// span, so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
@@ -72,18 +62,17 @@ pub(super) fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
     scale.max(floor)
 }
 
-/// Whether the baked tile scale has drifted from the live view enough that a
-/// re-tile would visibly sharpen it. Compares the IDEAL bake scale for the live
-/// view (`clamped_bake_scale`, so a clamped zoom-out already at the floor reports
-/// no drift: re-tiling can't go finer) against the scale tiles are currently baked
-/// at. Returns true past `RETILE_SCALE_EPS` relative drift, so a small in-range
-/// zoom re-tiles to crisp (unlike the old 2× band gate that left it stretched).
+/// Whether tiles are baked at another scale than the one the live view is drawn at,
+/// so that they are only stretched stand-ins and a settle has to bake again. Compares
+/// with the IDEAL bake scale (`clamped_bake_scale`): a zoom-out clamped at the floor
+/// needs nothing, no re-tile can go finer.
+///
+/// The comparison is exact. A stretch of a fraction of a percent already blends
+/// neighbouring pixels in bands across the whole view, for as long as it rests. A pan
+/// does not touch the scale, so it never re-tiles.
 pub(super) fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
     let target = clamped_bake_scale(scale, dpr);
-    if target <= 0.0 || bake_scale <= 0.0 {
-        return false;
-    }
-    (target / bake_scale).ln().abs() > RETILE_SCALE_EPS
+    target > 0.0 && bake_scale > 0.0 && target != bake_scale
 }
 
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
@@ -560,18 +549,18 @@ mod culling_tests {
     };
 
     /// The eager re-tile trigger: a small in-range zoom MUST re-tile (the old 2×
-    /// band gate left a sub-2× zoom permanently stretched), a pure pan must NOT, a
-    /// sub-dead-band drift must NOT (anti-thrash), and a clamped zoom-out already at
-    /// the floor must NOT (re-tiling can't go finer).
+    /// band gate left a sub-2× zoom permanently stretched), a pure pan must NOT, and
+    /// a clamped zoom-out already at the floor must NOT (re-tiling can't go finer).
     #[test]
-    fn retile_needed_fires_on_small_zoom_only() {
+    fn retile_needed_fires_on_any_zoom_and_on_no_pan() {
         let dpr = 1.0;
         // 10% zoom past the baked scale → re-tile (band gate would have skipped it).
         assert!(retile_needed(1.1, dpr, 1.0));
         // No zoom (pure pan) → no re-tile.
         assert!(!retile_needed(1.0, dpr, 1.0));
-        // Sub-1% drift → below the dead-band → no re-tile (anti-thrash).
-        assert!(!retile_needed(1.005, dpr, 1.0));
+        // However small, it is a stretched picture → re-tile.
+        assert!(retile_needed(1.005, dpr, 1.0));
+        assert!(retile_needed(1.00001, dpr, 1.0));
         // Clamped far zoom-out, already baked AT the floor → no finer tile possible.
         let floor = clamped_bake_scale(0.001, dpr);
         assert!(!retile_needed(0.001, dpr, floor));

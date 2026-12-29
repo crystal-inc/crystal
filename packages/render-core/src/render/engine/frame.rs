@@ -222,10 +222,7 @@ impl RenderState {
                 .is_some_and(|job| job.batch().tiles().any(|tile| visible.contains(tile)))
             && visible.tiles().all(|tile| {
                 self.textures.contains(tile)
-                    && self
-                        .bake_factors
-                        .get(&tile)
-                        .is_some_and(|&baked| (baked - factor).abs() <= 1e-3)
+                    && self.bake_factors.get(&tile) == Some(&factor)
                     && !self.rebake_tiles.contains_key(&tile)
             })
     }
@@ -775,11 +772,11 @@ impl RenderState {
         // EAGER ZOOM RE-TILING. During a continuous sweep the scale
         // moves every frame so `zoom_motion` never rests → blit-only (~9 ms/
         // frame). The MOMENT the user pauses (≥ SETTLE_FRAMES stable RENDER frames)
-        // AND the baked tiles have drifted from the live scale (`retile_needed`, any
-        // ~1 % zoom, not the old 2× band gate that left a small zoom permanently
-        // soft), the grid is re-tiled at the EXACT current scale. Old (stale-factor)
-        // textures keep filling the screen via the stretch-blit until the fresh tiles
-        // bake in and the ghost-prune drops the superseded ones.
+        // AND the baked tiles are at another scale than the live one
+        // (`retile_needed`, however small the zoom), the grid is re-tiled at the EXACT
+        // current scale. Old (stale-factor) textures keep filling the screen via the
+        // stretch-blit until the fresh tiles bake in and the ghost-prune drops the
+        // superseded ones.
         //
         // The settle is a `bake_scale` bump (`start_settle_retile`), NOT a grid
         // rebuild: the scale-invariant index is already correct at the new scale,
@@ -958,7 +955,7 @@ impl RenderState {
             // their own bake factor, plus the retained previous generations.
             let mut factors: Vec<f32> = Vec::new();
             for &f in state.bake_factors.values() {
-                if !factors.iter().any(|&g| (g - f).abs() <= 1e-3) {
+                if !factors.contains(&f) {
                     factors.push(f);
                 }
             }
@@ -969,10 +966,7 @@ impl RenderState {
                 retained.covers_point(x, y)
                     || factors.iter().any(|&f| {
                         let tile = tile_at_world(x, y, f);
-                        textures.contains(tile)
-                            && bake_factors
-                                .get(&tile)
-                                .is_some_and(|&bf| (bf - f).abs() <= 1e-3)
+                        textures.contains(tile) && bake_factors.get(&tile) == Some(&f)
                     })
             })
         };
@@ -1097,8 +1091,7 @@ impl RenderState {
                 let is_stale_factor = |tile: Tile| -> bool {
                     bake_factors_ref
                         .get(&tile)
-                        .map(|&bf| (bf - current_bake_factor).abs() > 1e-3)
-                        .unwrap_or(false)
+                        .is_some_and(|&bf| bf != current_bake_factor)
                 };
                 // SCHEDULE the visible tiles that need a (re-)bake: uncached (their
                 // region is currently blank) OR stale-factor (a settle just advanced
@@ -1111,7 +1104,7 @@ impl RenderState {
                 // older factor is a stale-factor tile now, scheduled above when
                 // in range and dropped otherwise.
                 for (tile, factor) in state.rebake_tiles.drain() {
-                    if (factor - current_bake_factor).abs() <= 1e-3 {
+                    if factor == current_bake_factor {
                         dirty.insert(tile);
                     }
                 }
@@ -1533,9 +1526,7 @@ impl RenderState {
             VisibleRaster::Ready
         } else if !state.visible_raster_ready(&pending, visible, bake_vp.factor()) {
             VisibleRaster::Incomplete
-        } else if pending_remaining == 0
-            || (state.viewport.factor() - bake_vp.factor()).abs() <= 1e-3
-        {
+        } else if pending_remaining == 0 || state.viewport.factor() == bake_vp.factor() {
             VisibleRaster::Ready
         } else {
             VisibleRaster::BakeLevel
@@ -1650,7 +1641,7 @@ impl RenderState {
         let ghosts: Vec<Tile> = state
             .bake_factors
             .iter()
-            .filter(|(_, &bf)| (bf - current_bake_factor).abs() > 1e-3)
+            .filter(|(_, &bf)| bf != current_bake_factor)
             .map(|(&t, _)| t)
             .collect();
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
@@ -1701,10 +1692,7 @@ impl RenderState {
                             if !tile_on_screen(t, cf, &live) {
                                 return true;
                             }
-                            textures.contains(t)
-                                && bake_factors
-                                    .get(&t)
-                                    .is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
+                            textures.contains(t) && bake_factors.get(&t) == Some(&cf)
                         })
                 },
             );
