@@ -8,6 +8,12 @@ import type {
   FigmaVector as Vector,
 } from './parseFigFile';
 
+// A `.fig` matrix holds float32 values, so rounding alone can tilt one axis
+// against the other by about 1e-6 degrees on a layer nobody skewed. Constraints,
+// snapping and auto layout ask whether skew is exactly 0, so that noise must not
+// reach the node.
+const MIN_SKEW_DEG = 1e-4;
+
 export interface TransformResult {
   x: number;
   y: number;
@@ -50,7 +56,9 @@ export function convertTransform(
     width,
     height,
     rotation: roundedRotation === 0 ? 0 : roundedRotation,
-    ...(Math.abs(skew) > 1e-9 && isPersistableSkew(skew) ? { skew } : {}),
+    ...(Math.abs(skew) > MIN_SKEW_DEG && isPersistableSkew(skew)
+      ? { skew }
+      : {}),
     ...(scaleX < 0 ? { flipHorizontal: true } : {}),
   };
 }

@@ -71,6 +71,22 @@ describe('convertTransform', () => {
     expect(valid.skew).toBeCloseTo(sign * 90, 6);
   });
 
+  it.each([
+    { m00: 1, m01: 1e-8, m02: 0, m10: 0, m11: 1, m12: 0 },
+    // 30 degrees, with m11 one float32 step above m00.
+    {
+      m00: 0.8660253882408142,
+      m01: -0.5,
+      m02: 0,
+      m10: 0.5,
+      m11: 0.866025447845459,
+      m12: 0,
+    },
+  ])('does not import float32 rounding as skew %o', (matrix) => {
+    const result = convertTransform(matrix, { x: 120, y: 100 });
+    expect(result.skew).toBeUndefined();
+  });
+
   it('computes ~45 degree rotation', () => {
     const angle = 45 * (Math.PI / 180);
     const matrix = {
