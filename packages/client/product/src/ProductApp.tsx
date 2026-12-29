@@ -49,7 +49,7 @@ import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
-import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, use, useState, useMemo, type ReactNode } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import {
   EditorLayoutProvider,
@@ -62,6 +62,7 @@ import {
   ProjectPage,
   WorkspaceAppShell,
   DashboardBarActions,
+  useHomePreparation,
 } from '@/features/workspace-dashboard';
 
 // Bench/spike screens are code-split out of the main chunk. They're dev
@@ -129,7 +130,10 @@ import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 
-import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
+import {
+  WorkspacePreviewRuntimeContext,
+  WorkspacePreviewRuntimeProvider,
+} from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
@@ -534,14 +538,18 @@ function WorkspaceDashboard({
 }) {
   const { navigate } = useNavigation();
   const backToDashboard = () => navigate({ screen: 'dashboard' });
+  // One gate for both, so the loading screen stays the same one until Home replaces it. Without
+  // card pictures the files are still there, so only waiting for them holds a dashboard back.
+  const pictures = use(WorkspacePreviewRuntimeContext);
+  const loading = (
+    <EditorLoadingScreen
+      message='Loading workspace catalog…'
+      onBack={backToDashboard}
+    />
+  );
   return (
     <RequireWorkspaceCatalog
-      pending={
-        <EditorLoadingScreen
-          message='Loading workspace catalog…'
-          onBack={backToDashboard}
-        />
-      }
+      pending={loading}
       failed={(error) => (
         <EditorFailureScreen
           title='Your files could not load'
@@ -554,27 +562,31 @@ function WorkspaceDashboard({
         />
       )}
     >
-      <ReactProfilerBoundary id='dashboard'>
-        <WorkspaceAppShell
-          route={route}
-          actions={<DashboardBarActions route={route} />}
-          current={!settings}
-          bar={settings ? <SettingsBar /> : undefined}
-        >
-          {settings ? (
-            <SettingsPage section={settings.section} />
-          ) : (
-            <DashboardRouteContent route={route} />
-          )}
-        </WorkspaceAppShell>
-        {E2EWorkspaceLauncher ? (
-          <div className='fixed bottom-0 left-0 z-[100]'>
-            <Suspense fallback={null}>
-              <E2EWorkspaceLauncher />
-            </Suspense>
-          </div>
-        ) : null}
-      </ReactProfilerBoundary>
+      {pictures?.status === 'loading' ? (
+        loading
+      ) : (
+        <ReactProfilerBoundary id='dashboard'>
+          <WorkspaceAppShell
+            route={route}
+            actions={<DashboardBarActions route={route} />}
+            current={!settings}
+            bar={settings ? <SettingsBar /> : undefined}
+          >
+            {settings ? (
+              <SettingsPage section={settings.section} />
+            ) : (
+              <DashboardRouteContent route={route} />
+            )}
+          </WorkspaceAppShell>
+          {E2EWorkspaceLauncher ? (
+            <div className='fixed bottom-0 left-0 z-[100]'>
+              <Suspense fallback={null}>
+                <E2EWorkspaceLauncher />
+              </Suspense>
+            </div>
+          ) : null}
+        </ReactProfilerBoundary>
+      )}
     </RequireWorkspaceCatalog>
   );
 }
@@ -816,6 +828,7 @@ function MountedProduct({
   publishRuntime: PublishProductRuntime;
 }) {
   const services = productServices.useValue();
+  const home = useHomePreparation();
   const context = useProductRuntimeContext();
   useMountEffect(() => publishRuntime({ context, services }));
   const { auth } = composition;
@@ -851,9 +864,13 @@ function MountedProduct({
           <ProductEditorLifetime auth={auth} documents={documents}>
             {services.agent ? <AgentDiscoveryStartup /> : null}
             <LocalAiSetupNotices />
-            <WorkspaceCatalogProvider service={services.workspaceCatalog}>
+            <WorkspaceCatalogProvider
+              service={services.workspaceCatalog}
+              prepare={home.lists}
+            >
               <WorkspacePreviewRuntimeProvider
                 service={services.workspacePreview}
+                prepare={home.pictures}
               >
                 {/* The one MCP host: the account's files, and the open editor's. */}
                 <McpAppHost>{routes}</McpAppHost>

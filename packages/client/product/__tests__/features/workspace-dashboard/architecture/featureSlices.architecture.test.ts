@@ -30,6 +30,7 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'WorkspaceGrid',
   'WorkspaceTopBar',
   'useCollectionViewMode',
+  'useHomePreparation',
 ] as const;
 const ALLOWED_DEPENDENCIES = {
   // The dashboard is the one screen composing every collection, so it is the

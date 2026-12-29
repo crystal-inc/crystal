@@ -5,6 +5,7 @@ import {
   catalogSelectionForRoute,
   type CatalogSelection,
 } from '@/navigation/workspaceRoutes';
+import type { Route } from '@/navigation/routes';
 import type { ReactNode } from 'react';
 import type { WorkspaceCatalog } from '@repo/workspace';
 import type { WorkspaceCatalogService } from '@/composition';
@@ -17,6 +18,14 @@ import {
 
 interface WorkspaceCatalogProviderProps {
   service: WorkspaceCatalogService;
+  /**
+   * Reads what the first screen shows, before the catalog is published. It may delay the
+   * screen, so it must be short, and it must not fail the acquisition.
+   */
+  prepare?: (
+    context: WorkspaceCatalogContextValue,
+    route: Route | undefined,
+  ) => Promise<void>;
   children: ReactNode;
 }
 
@@ -44,6 +53,7 @@ function destroyOnce(catalog: WorkspaceCatalog): () => void {
  */
 export function WorkspaceCatalogProvider({
   service,
+  prepare,
   children,
 }: WorkspaceCatalogProviderProps) {
   const invalidateCatalogQueries = useWorkspaceCatalogInvalidation();
@@ -61,6 +71,7 @@ export function WorkspaceCatalogProvider({
           invalidateCatalogQueries,
           signal,
           selection,
+          (context) => prepare?.(context, navigation?.route),
         )
       }
     >
@@ -83,12 +94,14 @@ async function acquireWorkspaceCatalog(
   service: WorkspaceCatalogService,
   invalidateCatalogQueries: () => Promise<void>,
   signal: AbortSignal,
-  selection?: CatalogSelection,
+  selection: CatalogSelection | undefined,
+  prepare: (context: WorkspaceCatalogContextValue) => Promise<void> | undefined,
 ): Promise<Acquired<WorkspaceCatalogContextValue>> {
   if (selection?.kind === 'unavailable')
     throw new Error('Local library address is unavailable');
   const catalog = await service.createWorkspaceCatalog(signal, selection);
   const destroy = destroyOnce(catalog);
+  let unsubscribe: (() => void) | undefined;
 
   try {
     signal.throwIfAborted();
@@ -123,26 +136,31 @@ async function acquireWorkspaceCatalog(
             origin.libraryId,
           ])
         : undefined);
-    const unsubscribe = catalog.subscribe(() => {
+    unsubscribe = catalog.subscribe(() => {
       void invalidateCatalogQueries();
     });
+    const value = {
+      catalog,
+      hosted,
+      origin,
+      scopeKey,
+      identity,
+      queryOptions: service.queryOptions,
+      mutationOptions: service.mutationOptions,
+    };
+    // After the subscription, so a change made meanwhile is read again.
+    await prepare(value);
+    signal.throwIfAborted();
 
     return {
-      value: {
-        catalog,
-        hosted,
-        origin,
-        scopeKey,
-        identity,
-        queryOptions: service.queryOptions,
-        mutationOptions: service.mutationOptions,
-      },
+      value,
       release: () => {
-        unsubscribe();
+        unsubscribe?.();
         destroy();
       },
     };
   } catch (error) {
+    unsubscribe?.();
     destroy();
     throw error;
   }

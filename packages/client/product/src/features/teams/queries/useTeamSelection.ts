@@ -1,6 +1,5 @@
 import {
   useWorkspaceCatalogResourceCache,
-  useWorkspaceCatalogResourceQuery,
   useCurrentTeam,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
@@ -11,11 +10,11 @@ import { useMutation } from '@tanstack/react-query';
 import { type TeamId, type ProjectId } from '@repo/workspace';
 
 import { useCatalogNavigation } from '@/features/workspace-catalog';
+import { useTeams } from './useTeams';
 
 /** Selection is a persisted personal preference, never the authority for a resource route. */
 export function useTeamSelection() {
-  const { catalog, identity, hosted, queryOptions, mutationOptions } =
-    useWorkspaceCatalog();
+  const { catalog, identity, hosted, mutationOptions } = useWorkspaceCatalog();
   const client = useWorkspaceCatalogResourceCache();
   const { captureNavigation } = useCatalogNavigation();
   const alive = useRef(false);
@@ -37,11 +36,7 @@ export function useTeamSelection() {
     }
   };
   const current = useCurrentTeam();
-  const teams = useWorkspaceCatalogResourceQuery({
-    key: ['teams', hosted?.scope.key ?? identity.userId],
-    queryFn: () => catalog.listTeams(),
-    ...queryOptions,
-  });
+  const teams = useTeams();
   const selection = useMutation({
     ...mutationOptions,
     mutationFn: ({

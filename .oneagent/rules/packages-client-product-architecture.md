@@ -831,6 +831,18 @@ reaches and the holes the editor's overlays cut in it. Tabs belong to the open
 file, keep their page loaded while out of sight, and are not saved: a reload
 closes them.
 
+## Home appears whole
+
+Home of a library on this device is drawn once, with its names and pictures.
+`useHomePreparation` reads its lists before `WorkspaceCatalogProvider` publishes the catalog, and
+reads and decodes the pictures of its one row before
+`WorkspacePreviewRuntimeProvider` publishes the runtime. Neither fails the start: a list or a
+picture that cannot be read is left to its own place on Home. Both come from storage, which can be
+slow or stuck, so Home waits 300 ms at most for its lists and then for its pictures (a row takes
+about 40), and leaves a late one to its own place. A hosted catalog answers over the network, so its
+Home shows what is loading, and a start straight into a file prepares nothing. A new list on Home
+belongs there too.
+
 ## The dashboard stands in the editor's frame
 
 Home, the file lists and Settings use the editor's shell, sidebar and container

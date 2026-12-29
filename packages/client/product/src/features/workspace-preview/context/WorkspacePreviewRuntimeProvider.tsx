@@ -23,6 +23,14 @@ import {
 
 interface WorkspacePreviewRuntimeProviderProps {
   service: WorkspacePreviewService;
+  /**
+   * Reads the pictures of the first screen, before the runtime is published. It may delay the
+   * screen, so it must be short, and it must not fail the acquisition.
+   */
+  prepare?: (
+    runtime: WorkspacePreviewRuntime,
+    catalog: WorkspaceCatalogContextValue,
+  ) => Promise<void>;
   children: ReactNode;
 }
 
@@ -47,6 +55,7 @@ interface AcquireRuntimeOptions {
  */
 export function WorkspacePreviewRuntimeProvider({
   service,
+  prepare,
   children,
 }: WorkspacePreviewRuntimeProviderProps) {
   const documents = useOptionalWorkspaceDocumentService();
@@ -61,8 +70,8 @@ export function WorkspacePreviewRuntimeProvider({
       // that catalog's preview repository.
       acquire={
         catalog
-          ? () =>
-              acquireRuntime({
+          ? async () => {
+              const runtime = acquireRuntime({
                 service,
                 catalog,
                 context: context!,
@@ -70,7 +79,15 @@ export function WorkspacePreviewRuntimeProvider({
                 hosted: context?.hosted,
                 invalidatePreviewQueries,
                 connectUrlLifecycle,
-              })
+              });
+              try {
+                await prepare?.(runtime.value, context!);
+              } catch (error) {
+                runtime.release();
+                throw error;
+              }
+              return runtime;
+            }
           : null
       }
     >

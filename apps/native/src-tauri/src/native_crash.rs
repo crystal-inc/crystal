@@ -49,7 +49,7 @@ pub struct ReportMetadata {
     pub consent: Option<NativeConsent>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Health {
     expired: u64,
@@ -90,15 +90,37 @@ fn private_file() -> OpenOptions {
     options
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+/// Waits until the disk itself holds the file (`F_FULLFSYNC` on macOS). One flush takes several
+/// milliseconds, and the app's main thread publishes privacy authority through this module.
+fn flush(file: &File) -> io::Result<()> {
+    #[cfg(test)]
+    FLUSHES.with(|count| count.set(count.get() + 1));
+    file.sync_all()
+}
+
 fn sync_directory(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    return File::open(path)?.sync_all();
+    return flush(&File::open(path)?);
     // Windows has no directory fsync. Payloads are flushed before publication.
     #[cfg(windows)]
     {
         let _ = path;
         Ok(())
     }
+}
+
+/// A private file with its whole content, ready to replace another in one step.
+fn staged(dir: &Path, bytes: &[u8]) -> io::Result<tempfile::NamedTempFile> {
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    #[cfg(unix)]
+    file.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o600))?;
+    file.write_all(bytes)?;
+    Ok(file)
 }
 
 fn acquire(path: PathBuf, wait: bool) -> io::Result<Lock> {
@@ -150,17 +172,44 @@ impl Spool {
         Ok(health)
     }
     fn save_health(&self, health: &Health) -> io::Result<()> {
+        if *health == self.health() {
+            return Ok(());
+        }
         self.atomic_write(&self.root, "health.json", &serde_json::to_vec(health)?)
     }
     fn atomic_write(&self, dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        #[cfg(unix)]
-        file.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(bytes)?;
-        file.as_file().sync_all()?;
+        let file = staged(dir, bytes)?;
+        flush(file.as_file())?;
         file.persist(dir.join(name)).map_err(|e| e.error)?;
         sync_directory(dir)
+    }
+    /// What the reporter of this launch may capture. It reads these files while the launch is
+    /// alive, and a power loss ends the launch, so they are replaced in one step but never
+    /// flushed. Missing files deny capture.
+    fn publish_launch(
+        &self,
+        launch: uuid::Uuid,
+        owner: Option<&str>,
+        consent: Option<&NativeConsent>,
+    ) -> io::Result<()> {
+        let dir = self.root.join("launches");
+        let publish = |name: String, bytes: Vec<u8>| -> io::Result<()> {
+            staged(&dir, &bytes)?
+                .persist(dir.join(name))
+                .map_err(|e| e.error)?;
+            Ok(())
+        };
+        // Withdraw first: a write that fails half way must not leave an account beside the
+        // consent of another.
+        publish(format!("{launch}.policy.json"), b"null".to_vec())?;
+        publish(format!("{launch}.json"), serde_json::to_vec(&owner)?)?;
+        if consent.is_some() {
+            publish(
+                format!("{launch}.policy.json"),
+                serde_json::to_vec(&consent)?,
+            )?;
+        }
+        Ok(())
     }
     fn all(&self) -> io::Result<Vec<ReportMetadata>> {
         let dir = self.root.join("envelopes");
@@ -201,6 +250,7 @@ impl Spool {
         }
         let dir = self.root.join("envelopes");
         let valid = self.all()?;
+        let mut removed = false;
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let path = entry.path();
@@ -210,6 +260,7 @@ impl Spool {
             });
             if !keep && entry.file_type()?.is_file() {
                 fs::remove_file(path)?;
+                removed = true;
                 health.recovered_incomplete += 1;
             }
         }
@@ -242,7 +293,9 @@ impl Spool {
                 fs::remove_file(entry.path())?;
             }
         }
-        sync_directory(&dir)?;
+        if removed {
+            sync_directory(&dir)?;
+        }
         Ok(())
     }
     fn expire(&self, health: &mut Health) -> io::Result<()> {
@@ -339,7 +392,7 @@ impl Spool {
             return Err(e);
         }
         let size = limit - bounded.remaining;
-        file.as_file().sync_all()?;
+        flush(file.as_file())?;
         file.persist_noclobber(dir.join(format!("{id}.envelope")))
             .map_err(|e| e.error)?;
         let meta = ReportMetadata {
@@ -362,13 +415,7 @@ impl Spool {
     pub fn set_verified_owner(&self, launch: uuid::Uuid, owner: Option<&str>) -> io::Result<()> {
         self.disable_capture();
         let _lock = self.lock()?;
-        let dir = self.root.join("launches");
-        self.atomic_write(&dir, &format!("{launch}.policy.json"), b"null")?;
-        self.atomic_write(
-            &dir,
-            &format!("{launch}.json"),
-            &serde_json::to_vec(&owner)?,
-        )
+        self.publish_launch(launch, owner, None)
     }
     /// Publication and withdrawal share the spool lock with reporter append.
     pub fn set_capture_authority(
@@ -382,17 +429,7 @@ impl Spool {
         }
         self.disable_capture();
         let _lock = self.lock()?;
-        let dir = self.root.join("launches");
-        self.atomic_write(
-            &dir,
-            &format!("{launch}.json"),
-            &serde_json::to_vec(&owner)?,
-        )?;
-        self.atomic_write(
-            &dir,
-            &format!("{launch}.policy.json"),
-            &serde_json::to_vec(&consent)?,
-        )?;
+        self.publish_launch(launch, owner, consent)?;
         let mut health = self.health();
         for report in self.all()? {
             let in_scope = report.owner.is_none() || report.owner.as_deref() == owner;
@@ -491,16 +528,13 @@ impl Spool {
     }
     fn remove_launch_locked(&self, launch: uuid::Uuid) -> io::Result<()> {
         let dir = self.root.join("launches");
-        match fs::remove_file(dir.join(format!("{launch}.policy.json"))) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
+        for name in [format!("{launch}.policy.json"), format!("{launch}.json")] {
+            match fs::remove_file(dir.join(name)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
-        match fs::remove_file(dir.join(format!("{launch}.json"))) {
-            Ok(()) => sync_directory(&dir),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        }
+        Ok(())
     }
     pub(crate) fn begin_upload(
         &self,
@@ -740,7 +774,7 @@ impl minidumper::ServerHandler for Reporter {
                         .join(self.launch.to_string());
                     if let Ok(mut file) = private_file().create_new(true).open(receipt) {
                         let _ = file.write_all(b"spool-busy");
-                        let _ = file.sync_all();
+                        let _ = flush(&file);
                         let _ = sync_directory(&self.spool.root.join("capture-drops"));
                     }
                     eprintln!("native-crash-capture-dropped-spool-busy");

@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
-import { workspaceCatalogQueryKeys } from './queryKeys';
+import { catalogResourceKey } from './catalogQueries';
 
 /** Resource hooks own their suffix; the catalog owns the shared cache namespace and policy. */
 export function useWorkspaceCatalogResourceQuery<T>(
@@ -8,15 +8,12 @@ export function useWorkspaceCatalogResourceQuery<T>(
     key: readonly unknown[];
   },
 ) {
-  const { queryOptions, origin, scopeKey } = useWorkspaceCatalog();
+  const context = useWorkspaceCatalog();
   const { key, ...options } = input;
   return useQuery({
-    ...queryOptions,
+    ...context.queryOptions,
     ...options,
     // Last deliberately: callers cannot replace the owned namespace through spread options.
-    queryKey: workspaceCatalogQueryKeys.resource(
-      key,
-      origin?.kind === 'local' ? scopeKey : undefined,
-    ),
+    queryKey: catalogResourceKey(context, key),
   });
 }
