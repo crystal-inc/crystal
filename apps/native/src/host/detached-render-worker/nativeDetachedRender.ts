@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../invokeCommand';
 import { createSameOriginModuleWorker } from '@repo/product/platform';
 import type {
   DetachedRenderJob,

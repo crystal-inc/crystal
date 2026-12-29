@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invokeCommand';
 
 // The server admits at most 2 MiB per client message. Count bytes still
 // waiting for the native writer so the editor can coalesce presence traffic.

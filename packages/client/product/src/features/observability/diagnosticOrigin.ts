@@ -1,3 +1,5 @@
+import { NATIVE_COMMANDS, type NativeCommand } from './nativeCommands';
+
 /**
  * What a diagnostic may say about an error besides its stack: fixed codes only,
  * never text the thrown value holds. Each list is the whole vocabulary.
@@ -60,6 +62,8 @@ export type DiagnosticOrigin = {
   error_code: ErrorCode;
   thrown_value: (typeof THROWN_VALUES)[number];
   thrown_detail?: ThrownDetail;
+  /** The desktop command that rejected with the thrown value. */
+  native_command?: NativeCommand;
   page_age: (typeof PAGE_AGES)[number];
 };
 
@@ -96,6 +100,9 @@ export function windowErrorDetail(event: ErrorEvent): ThrownDetail | undefined {
   return;
 }
 
+const nativeCommand = (value: unknown): NativeCommand | undefined =>
+  NATIVE_COMMANDS.find((command) => command === value);
+
 function pageAge(elapsedMs: number): DiagnosticOrigin['page_age'] {
   if (elapsedMs < 10_000) return 'under-10s';
   if (elapsedMs < 60_000) return 'under-1m';
@@ -107,11 +114,14 @@ export function describeDiagnosticOrigin(
   error: unknown,
   error_code: ErrorCode,
   detail: ThrownDetail | undefined = thrownDetail(error),
+  rejectedBy?: string,
 ): DiagnosticOrigin {
+  const native_command = nativeCommand(rejectedBy);
   return {
     error_code,
     thrown_value: thrownValue(error),
     ...(detail ? { thrown_detail: detail } : {}),
+    ...(native_command ? { native_command } : {}),
     page_age: pageAge(performance.now()),
   };
 }
@@ -125,12 +135,14 @@ export function readDiagnosticOrigin(
   const thrown_detail = THROWN_DETAILS.find(
     (detail) => detail === tags.thrown_detail,
   );
+  const native_command = nativeCommand(tags.native_command);
   const page_age = PAGE_AGES.find((age) => age === tags.page_age);
   if (!error_code || !thrown_value || !page_age) return;
   return {
     error_code,
     thrown_value,
     ...(thrown_detail ? { thrown_detail } : {}),
+    ...(native_command ? { native_command } : {}),
     page_age,
   };
 }

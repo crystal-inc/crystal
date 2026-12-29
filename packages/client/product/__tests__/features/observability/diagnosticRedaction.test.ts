@@ -83,6 +83,7 @@ it('drops any tag or fingerprint outside the fixed diagnostic codes', () => {
         error_code: 'react',
         thrown_value: 'object',
         thrown_detail: 'private',
+        native_command: 'private',
         page_age: 'under-1m',
         page: 'private',
       },

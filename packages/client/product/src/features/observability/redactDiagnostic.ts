@@ -116,6 +116,7 @@ export function redactDiagnostic(
             origin.error_code,
             origin.thrown_value,
             ...(origin.thrown_detail ? [origin.thrown_detail] : []),
+            ...(origin.native_command ? [origin.native_command] : []),
           ],
         }
       : {}),

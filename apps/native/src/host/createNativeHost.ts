@@ -11,7 +11,8 @@ import {
 import { registerLocalCloseBarrier } from './localCloseBarrier';
 import { createNativeLocalLibrary } from './local-library/nativeLocalLibrary';
 import { publicApplicationOrigin } from './publicApplicationOrigin';
-import { Channel, invoke } from '@tauri-apps/api/core';
+import { Channel } from '@tauri-apps/api/core';
+import { invoke } from './invokeCommand';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link';

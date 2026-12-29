@@ -296,6 +296,12 @@ it('tells apart reported values that carry no stack of their own, by fixed codes
     appOrigin: 'http://app.test',
     diagnosticDatabaseName: crypto.randomUUID(),
     reserve: async () => ({ allowed: true, expiresAt: Date.now() + 60000 }),
+    rejectedCommand: (error) =>
+      error === 'CUSTOMER_SECRET from a command'
+        ? 'local_ai_status'
+        : error === 'CUSTOMER_SECRET from elsewhere'
+          ? 'CUSTOMER_SECRET_command'
+          : undefined,
   });
   try {
     client.setPrivacyPolicy({
@@ -313,7 +319,14 @@ it('tells apart reported values that carry no stack of their own, by fixed codes
     thrown.stack =
       'TypeError: CUSTOMER_SECRET\n    at run (http://app.test/assets/main.js:10:5)';
     client.captureKnownError(undefined, 'unhandled-js', 'resize-observer-loop');
-    client.captureKnownError('CUSTOMER_SECRET', 'unhandled-promise');
+    client.captureKnownError(
+      'CUSTOMER_SECRET from a command',
+      'unhandled-promise',
+    );
+    client.captureKnownError(
+      'CUSTOMER_SECRET from elsewhere',
+      'unhandled-promise',
+    );
     client.captureKnownError({ code: 'CUSTOMER_SECRET' }, 'unhandled-promise');
     client.captureKnownError(
       { code: 'CUSTOMER_SECRET', outcome: 'unknown' },
@@ -350,12 +363,27 @@ it('tells apart reported values that carry no stack of their own, by fixed codes
         ...(thrown_detail ? [thrown_detail] : []),
       ],
     });
-    expect(origins).toHaveLength(6);
+    expect(origins).toHaveLength(7);
     expect(origins).toEqual(
       expect.arrayContaining([
         withoutStack('unhandled-js', 'empty', 'resize-observer-loop'),
         withoutStack('unhandled-promise', 'object', 'library-command'),
+        // A command outside the fixed list is not named.
         withoutStack('unhandled-promise', 'string'),
+        {
+          tags: {
+            error_code: 'unhandled-promise',
+            thrown_value: 'string',
+            native_command: 'local_ai_status',
+            page_age,
+          },
+          fingerprint: [
+            '{{ default }}',
+            'unhandled-promise',
+            'string',
+            'local_ai_status',
+          ],
+        },
         withoutStack('unhandled-promise', 'object'),
         withoutStack('react', 'object'),
         // A real stack already groups by where it was thrown.

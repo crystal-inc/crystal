@@ -59,6 +59,8 @@ export interface ObservabilityConfig {
   environment?: string;
   appOrigin?: string;
   diagnosticDatabaseName?: string;
+  /** The desktop command that rejected with this value, if one did. */
+  rejectedCommand?: (error: unknown) => string | undefined;
   /** Shared backend admission; no optional supplier delivery without a verified account. */
   reserve?: (
     kind: 'error' | 'replay',
@@ -528,7 +530,12 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
                 crystalDiagnosticSource: {
                   identity: source,
                   epoch: diagnosticCollectionEpoch,
-                  origin: describeDiagnosticOrigin(error, code, detail),
+                  origin: describeDiagnosticOrigin(
+                    error,
+                    code,
+                    detail,
+                    config.rejectedCommand?.(error),
+                  ),
                 },
               },
             });

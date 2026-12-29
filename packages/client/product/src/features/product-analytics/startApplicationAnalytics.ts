@@ -41,7 +41,10 @@ let active: {
 
 /** Host-owned startup: collection and error capture precede the first React render. */
 export function startApplicationAnalytics(
-  config: RuntimeInfo & { databaseName?: string },
+  config: RuntimeInfo & {
+    databaseName?: string;
+    rejectedCommand?: (error: unknown) => string | undefined;
+  },
 ) {
   let session: BrowserAuthSession | null = null;
   let lastVerifiedSnapshot: BrowserAuthSnapshot | null = null;
@@ -302,6 +305,7 @@ export function startApplicationAnalytics(
     mode: env.VITE_ANALYTICS_MODE,
     release: config.build,
     environment: analyticsEnvironment,
+    rejectedCommand: config.rejectedCommand,
     replayAllowed: () => privacy?.current()?.purposes.replay ?? false,
     diagnosticCollectionAllowed: () =>
       privacy.allowsLocalCollection('diagnostics'),
