@@ -1,4 +1,13 @@
+import type { RGBA } from '@repo/paint';
 import type { BaseNode, LayoutGrid } from '../nodes/types';
+
+/** The tint of a grid that names no colour: red at 10%, the design-tool convention. */
+export const DEFAULT_LAYOUT_GRID_COLOR: Readonly<RGBA> = {
+  r: 1,
+  g: 0,
+  b: 0,
+  a: 0.1,
+};
 
 /** One band (a column, a row, or a grid cell) along an axis, in frame-local coordinates. */
 export interface GridBand {

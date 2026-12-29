@@ -151,7 +151,6 @@ export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 import {
   blockingCommitDiagnostics,
   EditGeometryRejectedError,
-  isUnsettledLayoutDiagnostic,
   traceUnsettledLayout,
 } from './sceneGeometry/editGeometryResult';
 import {
@@ -4094,11 +4093,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
         source.patches,
         source.affectedNodeIds,
       );
-      if (
-        derived.diagnostics.some(
-          (diagnostic) => !isUnsettledLayoutDiagnostic(diagnostic),
-        )
-      ) {
+      if (blockingCommitDiagnostics(derived, { defersText: true }).length > 0) {
         valid = false;
         return;
       }
@@ -4120,7 +4115,9 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       source.patches,
       source.affectedNodeIds,
     );
-    const blocking = blockingCommitDiagnostics(geometry, { defersText: false });
+    // The commit's own writes invalidate this layout in SceneGeometrySystem,
+    // which measures the text this pass could not admit on later frames.
+    const blocking = blockingCommitDiagnostics(geometry, { defersText: true });
     if (blocking.length > 0) {
       throw new Error(
         `Scene geometry projection did not converge: ${blocking

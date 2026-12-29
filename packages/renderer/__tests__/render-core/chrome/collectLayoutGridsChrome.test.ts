@@ -3,6 +3,7 @@ import { collectLayoutGridsChrome } from '../../../src/render-core/chrome/collec
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode, LayoutGrid } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 
 /** A red, low-alpha grid color (RGBA 0-1) → packs to 0xFF000033 straight. */
@@ -81,6 +82,20 @@ const baseInputs = () => ({
 });
 
 describe('collectLayoutGridsChrome', () => {
+  it('draws a stored grid that was saved without a colour', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      makeFrame('frame', {}, [
+        grid({ count: 1, color: undefined }),
+        grid({ count: 1, pattern: undefined }),
+      ]),
+    );
+
+    expect(collectLayoutGridsChrome({ ...baseInputs(), graph })).toEqual([
+      { x: 0, y: 0, w: 40, h: 100, color: 0xff00001a },
+    ]);
+  });
+
   it('draws columns, rows and clipped cells from every visible grid in scene order', () => {
     const graph = makeGraph({
       origin: makeFrame('origin', {}, [grid({})]),

@@ -17,6 +17,10 @@ import {
   createBrowserObservability,
   installBrowserObservability,
 } from '@/features/observability/createBrowserObservability';
+import {
+  windowErrorDetail,
+  type ThrownDetail,
+} from '@/features/observability/diagnosticOrigin';
 import { receiverPlatform } from './core/receiverPlatform';
 import { AnalyticsOutbox } from './core/analyticsOutbox';
 import {
@@ -37,7 +41,10 @@ let active: {
 
 /** Host-owned startup: collection and error capture precede the first React render. */
 export function startApplicationAnalytics(
-  config: RuntimeInfo & { databaseName?: string },
+  config: RuntimeInfo & {
+    databaseName?: string;
+    rejectedCommand?: (error: unknown) => string | undefined;
+  },
 ) {
   let session: BrowserAuthSession | null = null;
   let lastVerifiedSnapshot: BrowserAuthSnapshot | null = null;
@@ -282,11 +289,13 @@ export function startApplicationAnalytics(
   const report = (
     error: unknown,
     code: 'unhandled-js' | 'unhandled-promise',
+    detail?: ThrownDetail,
   ) => {
-    if (browser) browser.captureKnownError(error, code);
+    if (browser) browser.captureKnownError(error, code, detail);
     else trackProduct({ type: 'error', code }, { actor: 'system' });
   };
-  const error = (event: ErrorEvent) => report(event.error, 'unhandled-js');
+  const error = (event: ErrorEvent) =>
+    report(event.error, 'unhandled-js', windowErrorDetail(event));
   const rejection = (event: PromiseRejectionEvent) =>
     report(event.reason, 'unhandled-promise');
   window.addEventListener('error', error);
@@ -296,6 +305,7 @@ export function startApplicationAnalytics(
     mode: env.VITE_ANALYTICS_MODE,
     release: config.build,
     environment: analyticsEnvironment,
+    rejectedCommand: config.rejectedCommand,
     replayAllowed: () => privacy?.current()?.purposes.replay ?? false,
     diagnosticCollectionAllowed: () =>
       privacy.allowsLocalCollection('diagnostics'),

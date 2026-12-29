@@ -10,6 +10,7 @@ export * from './resolveConstraints';
 export * from './frameConstraints';
 export * from './scaleGroupContents';
 export * from './layoutGrid';
+export * from './completeLayoutGrids';
 export * from './parentOwnedTransformFields';
 export * from './stacking';
 export * from './flex';
