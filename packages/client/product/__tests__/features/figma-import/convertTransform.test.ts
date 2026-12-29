@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { mapAffinePoint, transformAffine } from '@repo/engine/geometry';
 import { convertTransform } from '@/features/figma-import/convertTransform';
 
 describe('convertTransform', () => {
@@ -25,6 +26,28 @@ describe('convertTransform', () => {
       rotation: 0,
     });
     expect(result.flipHorizontal).toBeFalsy();
+  });
+
+  it.each([
+    { m00: 1, m01: 0.6, m02: 25, m10: 0, m11: 0.8, m12: 65 },
+    { m00: -0.8, m01: 0, m02: 375, m10: -0.6, m11: 1, m12: 25 },
+    { m00: 1, m01: -0.6, m02: 0, m10: 0, m11: 0.8, m12: 0 },
+  ])('preserves all four corners of a skewed layer %o', (matrix) => {
+    const size = { x: 120, y: 100 };
+    const imported = transformAffine(convertTransform(matrix, size));
+    for (const x of [0, size.x]) {
+      for (const y of [0, size.y]) {
+        const point = mapAffinePoint(imported, { x, y });
+        expect(point.x).toBeCloseTo(
+          matrix.m00 * x + matrix.m01 * y + matrix.m02,
+          3,
+        );
+        expect(point.y).toBeCloseTo(
+          matrix.m10 * x + matrix.m11 * y + matrix.m12,
+          3,
+        );
+      }
+    }
   });
 
   it('computes ~45 degree rotation', () => {
