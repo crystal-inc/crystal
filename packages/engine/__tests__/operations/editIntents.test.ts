@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import * as shared from '@repo/shared';
+import { describe, expect, it, vi } from 'vitest';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import { componentLayerId, type ComponentIndexReader } from '../../src/scene';
 import {
@@ -788,6 +789,55 @@ describe('semantic edit intent planning', () => {
     expect(
       result.plans[0]?.effectiveNode.components.fills?.fills[0]?.opacity,
     ).toBe(0.25);
+  });
+
+  it('compares only the changed item and preserves id-only no-ops', () => {
+    const graph = createStandaloneSceneGraph();
+    const fills = Array.from({ length: 8 }, (_, index) => ({
+      referenceId: 'item-' + index,
+      paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 1,
+      visible: true,
+    }));
+    const node = createTestNode('rect', { fills: { fills } });
+    graph.addNode(node);
+    const context = { pageId: PAGE_ID, graph, components: emptyComponents };
+    const target = { kind: 'node' as const, nodeId: node.id };
+    const change = {
+      kind: 'update-collection-item',
+      collection: 'fills',
+      target,
+      itemId: 'item-7',
+      itemIndex: 7,
+      changes: { opacity: 0.25 },
+    } as const;
+    const stringify = vi.spyOn(shared, 'canonicalJsonStringify');
+    try {
+      const result = planEditIntent(context, change);
+      expect(result).toMatchObject({
+        ok: true,
+        plan: { write: { kind: 'node-property' } },
+      });
+      expect(stringify).toHaveBeenCalledTimes(2);
+      expect(stringify.mock.calls.map(([item]) => item)).toEqual([
+        expect.objectContaining({ opacity: 1 }),
+        expect.objectContaining({ opacity: 0.25 }),
+      ]);
+    } finally {
+      stringify.mockRestore();
+    }
+
+    expect(
+      planEditIntent(context, { ...change, changes: { opacity: 1 } }),
+    ).toMatchObject({ ok: true, plan: null });
+    expect(
+      planEditIntent(context, {
+        kind: 'replace-collection',
+        collection: 'fills',
+        target,
+        items: fills.map((item, i) => ({ ...item, referenceId: 'new-' + i })),
+      }),
+    ).toMatchObject({ ok: true, plan: null });
   });
 
   it('materializes the active variant collection from its resolved source page on first instance edit', () => {

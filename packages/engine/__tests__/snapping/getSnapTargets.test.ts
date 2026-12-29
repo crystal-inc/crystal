@@ -1,3 +1,4 @@
+import * as transforms from '../../src/geometry/worldTransform';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
@@ -196,4 +197,29 @@ describe('getSnapTargetsForParent', () => {
     expect(target.bounds.height).toBeCloseTo(2 * half, 9);
     graph.destroy();
   });
+});
+
+it('does not decompose the same world matrix again for ordinary snap targets', () => {
+  const graph = makeGraph();
+  const frame = createNode('frame', {
+    transform: { x: 50, y: 12, width: 300, height: 180, rotation: 16 },
+  });
+  graph.addNode(frame);
+  const ids = Array.from({ length: 100 }, (_, i) => {
+    const child = createNode('rect', {
+      transform: { x: i * 3, y: i * 7, width: 50, height: 15, rotation: 20 },
+    });
+    graph.addNode(child, frame.id);
+    return child.id;
+  });
+  const calls = vi.spyOn(transforms, 'getWorldTransform');
+  try {
+    const targets = getSnapTargetsForParent(graph, frame.id);
+    expect(targets.map((t) => t.id)).toEqual([...ids, frame.id]);
+    expect(targets.every((t) => t.kind === 'object')).toBe(true);
+    expect(calls.mock.calls.map(([, id]) => id)).toEqual([frame.id]);
+  } finally {
+    calls.mockRestore();
+    graph.destroy();
+  }
 });

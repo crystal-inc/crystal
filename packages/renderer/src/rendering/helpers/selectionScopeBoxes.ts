@@ -9,6 +9,7 @@ import {
   affineBoxCenter,
   affineBoxTransform,
   boundsFromPoints,
+  getNodeWorldCornerBounds,
   invertAffine,
   isFiniteAffine,
   isFiniteAffineBox,
@@ -118,11 +119,9 @@ export function selectionScopeBoxes(
   // provider again: `transformFrame` IS that one immutable read, and a second
   // one could observe a different gesture frame. Resolved instance geometry
   // keeps the full path below because it can differ from the committed box.
-  if (
-    transformFrame.presence === null &&
-    (resolvedNodeTargets?.size ?? 0) === 0 &&
-    scopes.every((scope) => scope.parentId === null)
-  ) {
+  const committedOnly =
+    transformFrame.presence === null && (resolvedNodeTargets?.size ?? 0) === 0;
+  if (committedOnly && scopes.every((scope) => scope.parentId === null)) {
     const committed: SelectionScopeBox[] = [];
     for (const scope of scopes) {
       const box = {
@@ -184,28 +183,55 @@ export function selectionScopeBoxes(
   const out: SelectionScopeBox[] = [];
   for (const scope of scopes) {
     if (!isFiniteAffine(scope.parentWorld)) continue;
-    const framePoints: Point[] = [];
-    let validScope = true;
-    for (const member of scope.members) {
-      const node = graph.getNode(member.id);
-      if (!node) continue;
-      const corners = readCorners(member.id);
-      if (!corners || !corners.every(isFinitePoint)) {
-        validScope = false;
-        break;
+    let bounds;
+    if (committedOnly) {
+      // The public multi-selection frame is the identity. Use the same
+      // leaf-to-root affine, four normalized corner mappings and extrema as
+      // the live path, without allocating or caching eight points per member.
+      const envelope = {
+        minX: Infinity,
+        minY: Infinity,
+        maxX: -Infinity,
+        maxY: -Infinity,
+      };
+      let valid = true;
+      for (const member of scope.members) {
+        if (!getNodeWorldCornerBounds(graph, member.id, envelope)) {
+          valid = false;
+          break;
+        }
       }
-      const mappedCorners = corners.map((corner) =>
-        mapAffinePoint(toFrame, corner),
-      );
-      if (!mappedCorners.every(isFinitePoint)) {
-        validScope = false;
-        break;
+      if (!valid || envelope.minX === Infinity) continue;
+      bounds = {
+        x: envelope.minX,
+        y: envelope.minY,
+        width: envelope.maxX - envelope.minX,
+        height: envelope.maxY - envelope.minY,
+      };
+    } else {
+      const framePoints: Point[] = [];
+      let validScope = true;
+      for (const member of scope.members) {
+        const node = graph.getNode(member.id);
+        if (!node) continue;
+        const corners = readCorners(member.id);
+        if (!corners || !corners.every(isFinitePoint)) {
+          validScope = false;
+          break;
+        }
+        const mappedCorners = corners.map((corner) =>
+          mapAffinePoint(toFrame, corner),
+        );
+        if (!mappedCorners.every(isFinitePoint)) {
+          validScope = false;
+          break;
+        }
+        framePoints.push(...mappedCorners);
       }
-      framePoints.push(...mappedCorners);
-    }
-    if (!validScope || framePoints.length === 0) continue;
+      if (!validScope || framePoints.length === 0) continue;
 
-    const bounds = boundsFromPoints(framePoints);
+      bounds = boundsFromPoints(framePoints);
+    }
 
     // The box's centre is the frame-space centre carried back to world; its
     // origin is the UNROTATED top-left the wire and `getRotatedCornersWorld`
