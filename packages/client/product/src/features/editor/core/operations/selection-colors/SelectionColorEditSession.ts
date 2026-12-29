@@ -26,7 +26,7 @@ import {
 } from '@repo/workspace';
 import { equalPaint, type Paint } from '@repo/paint';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
+import { writePropertySources } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import type {
   SelectionColor,
   SelectionColorOccurrence,
@@ -288,37 +288,44 @@ export async function bindSelectionColor(options: {
     options.doc,
     options.path ? 'Bind selection colors' : 'Detach selection colors',
     (mutation) => {
-      for (const occurrence of options.entry.occurrences) {
-        let bindingTarget: BindingTarget = occurrence.paintBinding;
-        if (options.stopId !== undefined) {
-          const stopId = selectionColorStopId(
-            options.entry,
-            occurrence,
-            options.stopId,
+      writePropertySources(mutation.scene(options.pageId), (propagation) => {
+        for (const occurrence of options.entry.occurrences) {
+          let bindingTarget: BindingTarget = occurrence.paintBinding;
+          if (options.stopId !== undefined) {
+            const stopId = selectionColorStopId(
+              options.entry,
+              occurrence,
+              options.stopId,
+            );
+            if (
+              bindingTarget.kind !== 'fill' &&
+              bindingTarget.kind !== 'stroke'
+            )
+              throw new Error(
+                'The sampled gradient stop is no longer available',
+              );
+            bindingTarget = { ...bindingTarget, stopId };
+          }
+          const result = setPropertySource(
+            options.doc,
+            mutation,
+            {
+              pageId: options.pageId,
+              sceneTarget: occurrence.target,
+              bindingTarget,
+              authoredSource: options.path
+                ? (options.source?.source ?? `{${options.path}}`)
+                : null,
+              ...(options.source?.modifier
+                ? { modifier: options.source.modifier }
+                : {}),
+            },
+            propagation,
           );
-          if (bindingTarget.kind !== 'fill' && bindingTarget.kind !== 'stroke')
-            throw new Error('The sampled gradient stop is no longer available');
-          bindingTarget = { ...bindingTarget, stopId };
+          if (!result.ok && result.error.code !== 'no-op')
+            throw new Error(result.error.message);
         }
-        const result = setPropertySource(
-          options.doc,
-          mutation,
-          {
-            pageId: options.pageId,
-            sceneTarget: occurrence.target,
-            bindingTarget,
-            authoredSource: options.path
-              ? (options.source?.source ?? `{${options.path}}`)
-              : null,
-            ...(options.source?.modifier
-              ? { modifier: options.source.modifier }
-              : {}),
-          },
-          TOKEN_GEOMETRY_PROPAGATION,
-        );
-        if (!result.ok && result.error.code !== 'no-op')
-          throw new Error(result.error.message);
-      }
+      });
     },
   );
 }

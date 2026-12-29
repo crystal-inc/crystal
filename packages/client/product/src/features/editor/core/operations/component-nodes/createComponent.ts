@@ -153,13 +153,15 @@ async function _createComponent(
     )!;
     if (authoredName) scene.updateNode(setId, { name: containerName });
     applyComponentSetWrapFlags(scene, setId, componentNodeId);
-    for (const descendant of graph.getDescendants(componentNodeId)) {
-      if (!hasComponent(descendant, 'componentLayer')) {
-        scene.updateComponent(descendant.id, 'componentLayer', {
-          id: generateComponentLayerId(),
-        });
+    scene.batchUpdate(() => {
+      for (const descendant of graph.getDescendants(componentNodeId)) {
+        if (!hasComponent(descendant, 'componentLayer')) {
+          scene.updateComponent(descendant.id, 'componentLayer', {
+            id: generateComponentLayerId(),
+          });
+        }
       }
-    }
+    });
 
     const variantIds = [...graph.getChildIds(setId)] as NodeId[];
     return { ok: true, data: { setId: setId as NodeId, variantIds } };

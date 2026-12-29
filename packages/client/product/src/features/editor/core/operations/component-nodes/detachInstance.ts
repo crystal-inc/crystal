@@ -10,7 +10,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { isInsideComponent, type SceneGraphLike } from '@repo/engine/scene';
 
 /**
  * What the user is told when a detach does not happen.
@@ -87,20 +87,25 @@ async function runDetach(
       label,
       (mutation) => {
         const scene = mutation.scene(page.id);
-        withNumberedNodeNames((assignName) => {
-          for (const id of instanceIds) {
-            const failure = detachInstanceInPlace(
-              {
-                instanceGraph: scene,
-                components: doc.componentIndex,
-                instancePageId: page.id,
-                instanceId: id,
-              },
-              assignName,
-            );
-            if (failure) throw new DetachFailure(failure);
-          }
-        });
+        const detachAll = () =>
+          withNumberedNodeNames((assignName) => {
+            for (const id of instanceIds) {
+              const failure = detachInstanceInPlace(
+                {
+                  instanceGraph: scene,
+                  components: doc.componentIndex,
+                  instancePageId: page.id,
+                  instanceId: id,
+                },
+                assignName,
+              );
+              if (failure) throw new DetachFailure(failure);
+            }
+          });
+        // A detach inside a component changes what its instances draw, and the
+        // component index learns that only once the write is published.
+        if (instanceIds.some((id) => isInsideComponent(scene, id))) detachAll();
+        else scene.batchUpdate(detachAll);
       },
       context,
     );
