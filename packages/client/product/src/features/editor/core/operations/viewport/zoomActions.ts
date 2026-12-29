@@ -1,4 +1,4 @@
-import { nextZoomLevel, zoomViewportToPoint } from '@repo/engine/geometry';
+import { nextZoomLevel } from '@repo/engine/geometry';
 import { getVisibleContentBounds } from '@repo/engine/scene';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
@@ -10,6 +10,7 @@ import {
 import { mainCanvasSession } from '../../workspace/currentMainCanvasSession';
 import type { CanvasSession } from '../../workspace/canvasSession';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { zoomAtPoint } from './zoomAtPoint';
 
 function zoomTo(targetScale: number, binding?: CanvasStateBinding): void {
   if (binding && !binding.isCurrent()) return;
@@ -18,16 +19,12 @@ function zoomTo(targetScale: number, binding?: CanvasStateBinding): void {
   // so its own centre sits off-centre in the gap between the panels.
   const visible = getCanvasVisibleRect(binding?.state.viewportSize);
   if (visible.width === 0 || visible.height === 0) return;
-  store
-    .getState()
-    .setViewport((camera) =>
-      zoomViewportToPoint(
-        camera,
-        visible.x + visible.width / 2,
-        visible.y + visible.height / 2,
-        targetScale,
-      ),
-    );
+  zoomAtPoint(
+    store.getState(),
+    visible.x + visible.width / 2,
+    visible.y + visible.height / 2,
+    targetScale,
+  );
 }
 
 export function zoomIn(binding?: CanvasStateBinding): void {

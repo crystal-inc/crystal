@@ -70,6 +70,48 @@ describe('viewportPort', () => {
     expect(useViewportStore.getState().x).toBe(292);
   });
 
+  it.each([1, 2])(
+    'keeps the visible centre through a plugin zoom at %ix',
+    (dpr) => {
+      vi.stubGlobal('devicePixelRatio', dpr);
+      try {
+        const port = createViewportPort(makeSurface({}).surface);
+        for (const zoom of [1, 256]) {
+          useViewportStore
+            .getState()
+            .setViewport({ x: 0.49 / dpr, y: -0.49 / dpr, scale: 0.0149 });
+          const before = useViewportStore.getState();
+          port.setZoom(zoom);
+          const after = useViewportStore.getState();
+          expect(after.scale).toBe(zoom);
+          for (const [axis, center] of [
+            ['x', 400],
+            ['y', 300],
+          ] as const) {
+            const point = (center - before[axis]) / before.scale;
+            expect(
+              Math.abs((after[axis] + point * zoom - center) * dpr),
+            ).toBeLessThanOrEqual(0.500001);
+          }
+        }
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([1, 2])('accumulates small plugin zoom steps at %ix', (dpr) => {
+    vi.stubGlobal('devicePixelRatio', dpr);
+    try {
+      const port = createViewportPort(makeSurface({}).surface);
+      for (let i = 1; i <= 2000; i++) port.setZoom(1 + i / 2000);
+      expect(port.getViewport().x).toBeCloseTo(400, 6);
+      expect(port.getViewport().y).toBeCloseTo(300, 6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('setCenter / setZoom write through the store, preserving center on zoom', () => {
     const { surface } = makeSurface({});
     const port = createViewportPort(surface);

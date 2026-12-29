@@ -4,6 +4,7 @@ import type {
   ViewportPort,
   ViewportState,
 } from '@crystal/universal-plugin/session';
+import { zoomAtPoint } from '@/features/editor/core/operations/viewport/zoomAtPoint';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 
@@ -74,11 +75,7 @@ export function createViewportPort(surface: WorkspaceSurface): ViewportPort {
     setZoom(zoom) {
       // Keep the current world center fixed while zooming (figma's `viewport.zoom = z`).
       const { cx, cy } = visibleCenter();
-      useViewportStore.getState().setViewport(({ x, y, scale }) => ({
-        scale: zoom,
-        x: cx - ((cx - x) / scale) * zoom,
-        y: cy - ((cy - y) / scale) * zoom,
-      }));
+      zoomAtPoint(useViewportStore.getState(), cx, cy, zoom);
     },
 
     focusBounds(nodeIds) {
