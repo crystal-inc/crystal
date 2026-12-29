@@ -750,14 +750,16 @@ impl RenderState {
         // further viewport events. A tick-clock host is kept awake to RUN these
         // frames by the `retile_owed` Partial below; a quiet-time host wakes at
         // `settle_due_ms` instead.
-        let scale_stable_vs_render = if state.last_render_scale > 0.0 && state.viewport.scale > 0.0
-        {
-            (state.viewport.scale / state.last_render_scale).ln().abs() < SCALE_STABLE_EPS
+        // Only two samples of the same scene can show motion. Treat the
+        // first one as the baseline even on a renderer reused for a new page.
+        let previous = state.last_render_scale.get_or_insert(state.viewport.scale);
+        let scale_stable_vs_render = if *previous > 0.0 && state.viewport.scale > 0.0 {
+            (state.viewport.scale / *previous).ln().abs() < SCALE_STABLE_EPS
         } else {
-            (state.viewport.scale - state.last_render_scale).abs() < SCALE_STABLE_EPS
+            (state.viewport.scale - *previous).abs() < SCALE_STABLE_EPS
         };
         if !scale_stable_vs_render {
-            state.last_render_scale = state.viewport.scale;
+            *previous = state.viewport.scale;
         }
         state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
         state.zoom_settled = !state

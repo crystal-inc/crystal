@@ -111,7 +111,7 @@ Each frame runs under a shared deadline:
 5. Compose retained tiles, the canvas background, and screen-space chrome.
 6. Present the surface and publish frame metrics.
 
-The tile index is stable across ordinary zoom movement. A settled zoom changes the bake scale and refreshes texture content without rebuilding scene ownership for every tile.
+The tile index is stable across ordinary zoom movement. A settled zoom changes the bake scale and refreshes texture content without rebuilding scene ownership for every tile. Only two samples of the same scene make a zoom: a scene starts settled at the scale it is placed at, on a new renderer and on one reused for another page, so its first complete frame already holds its instance snapshots.
 
 ## Drawing domains
 
