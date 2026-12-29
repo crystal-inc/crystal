@@ -1,3 +1,4 @@
+import { onHistoryCollected } from '@repo/engine/history';
 import { createCacheScope } from '@repo/shared';
 import * as Y from 'yjs';
 
@@ -53,6 +54,8 @@ function encodeBlock(
  * A merge shrinks the struct count or moves a block boundary. GC of a removed
  * parent can replace already deleted children from *other* clients, even if the
  * children are absent from this delete set. Recheck those blocks too.
+ * The undo history collects what it lets go of outside any transaction. That
+ * changes deleted structs alone, so it drops the same blocks.
  */
 export function createYjsSnapshotParts(doc: Y.Doc) {
   const scope = createCacheScope();
@@ -88,15 +91,22 @@ export function createYjsSnapshotParts(doc: Y.Doc) {
     }
     active = false;
   }
+  function dropDeleted() {
+    for (const blocks of clients.values())
+      for (let i = 0; i < blocks.length; i++)
+        if (blocks[i]?.deleted.length) blocks[i] = undefined;
+  }
   function dispose() {
     doc.off('beforeAllTransactions', begin);
     doc.off('afterAllTransactions', finish);
     doc.off('destroy', dispose);
+    stopCollected();
     scope.dispose();
   }
   doc.on('beforeAllTransactions', begin);
   doc.on('afterAllTransactions', finish);
   doc.on('destroy', dispose);
+  const stopCollected = onHistoryCollected(doc, dropDeleted);
   return {
     clear: scope.clear,
     dispose,

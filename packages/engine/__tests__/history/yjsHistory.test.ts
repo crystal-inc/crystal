@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   ABSENT,
   UNRESOLVED,
   attachYjsHistoryRecorder,
+  onHistoryCollected,
   YjsHistoryTarget,
   type HistoryStep,
   type HistoryTarget,
@@ -266,18 +267,24 @@ describe('Yjs history retention', () => {
     return { ydoc, nodes, batches, target: new YjsHistoryTarget(ydoc, roots) };
   }
 
-  it('keeps removed content until the retention is released, then collects it', () => {
+  it('keeps removed content until the retention is released, then collects it and says so', () => {
     const { ydoc, nodes, batches, target } = retainingFixture();
+    const collected = vi.fn();
+    const stop = onHistoryCollected(ydoc, collected);
     ydoc.transact(() => addNode(nodes, 'a'));
     const item = nodes._map.get('a')!;
     ydoc.transact(() => nodes.delete('a'));
     expect(item.deleted).toBe(true);
     expect(item.content).toBeInstanceOf(Y.ContentType);
+    expect(collected).not.toHaveBeenCalled();
     batches[1]!.release!();
+    expect(collected).toHaveBeenCalledOnce();
     // Collected outside any transaction: the removed node's content is gone.
     expect(item.content).not.toBeInstanceOf(Y.ContentType);
     // A retention released twice does nothing more.
     batches[1]!.release!();
+    expect(collected).toHaveBeenCalledOnce();
+    stop();
     revert(target, batches[1]!.steps);
     expect(nodes.has('a')).toBe(false);
   });

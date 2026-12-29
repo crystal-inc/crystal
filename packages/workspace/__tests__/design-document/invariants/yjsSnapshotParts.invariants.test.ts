@@ -1,7 +1,10 @@
 import { it, fc } from '@fast-check/vitest';
+import { attachYjsHistoryRecorder } from '@repo/engine/history';
+import { createNode } from '@repo/engine/nodes';
 import { expect } from 'vitest';
 import * as Y from 'yjs';
 import { createYjsSnapshotParts } from '../../../src/design-document/yjsSnapshotParts';
+import { WorkspaceTesting } from '../../../src/testing';
 
 function check(doc: Y.Doc, reader: ReturnType<typeof createYjsSnapshotParts>) {
   const snapshot = reader.capture();
@@ -17,6 +20,20 @@ function check(doc: Y.Doc, reader: ReturnType<typeof createYjsSnapshotParts>) {
       Y.encodeStateAsUpdate(doc, snapshot!.vector),
     ),
   ).toBe(true);
+}
+
+/** Keep what `doc` deletes for undo, and let go of the oldest deletion on call. */
+function keepDeletions(doc: Y.Doc, root: string) {
+  const kept: (() => void)[] = [];
+  attachYjsHistoryRecorder(doc, {
+    roots: new Map([[root, doc.getMap(root)]]),
+    accepts: () => true,
+    retainDeletions: () => true,
+    onBatch: ({ retention }) => {
+      if (retention) kept.push(() => retention.release());
+    },
+  });
+  return () => kept.shift()?.();
 }
 
 it('reuses unchanged blocks, handles deletions inside one, and releases on clear and destroy', () => {
@@ -64,6 +81,42 @@ it('rechecks tombstones of another client when their shared parent is collected'
   b.destroy();
 });
 
+it('matches the document after its undo history is cleared', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'w',
+    backend: 'yjs',
+    imageStore: null,
+  });
+  const reader = doc.createSnapshotParts()!;
+  const scene = doc.getPages()[0]!.sceneGraph;
+  const layer = createNode('rect');
+  scene.addNode(layer);
+  scene.removeNode(layer.id);
+  check(doc.ydoc, reader);
+  doc.undo.clear();
+  check(doc.ydoc, reader);
+  await doc.destroy();
+});
+
+it('encodes again only the blocks with deletions once undo lets go of one', () => {
+  const doc = new Y.Doc();
+  const reader = createYjsSnapshotParts(doc);
+  const forget = keepDeletions(doc, 'nodes');
+  const nodes = doc.getMap<Y.Map<number>>('nodes');
+  doc.transact(() => {
+    nodes.set('gone', new Y.Map<number>([['x', 1]]));
+    for (let i = 0; i < 1500; i++) nodes.set(String(i), new Y.Map<number>());
+  });
+  nodes.delete('gone');
+  const before = reader.capture()!;
+  forget();
+  const after = reader.capture()!;
+  expect(after.parts[2]!.length).toBeLessThan(before.parts[2]!.length);
+  expect(after.parts[3]).toBe(before.parts[3]);
+  check(doc, reader);
+  doc.destroy();
+});
+
 it('declines pending updates and active transactions, then recovers after observer writes', () => {
   const a = new Y.Doc(),
     b = new Y.Doc();
@@ -94,19 +147,21 @@ it('declines pending updates and active transactions, then recovers after observ
 it.prop([fc.boolean(), fc.array(fc.nat(), { minLength: 24, maxLength: 80 })], {
   numRuns: 100,
 })(
-  'matches canonical V1 with two authors, reordered delivery, text splits, GC and pure deletes',
+  'matches canonical V1 with two authors, reordered delivery, text splits, GC, pure deletes and deletions undo lets go of',
   (gc, steps) => {
     const a = new Y.Doc({ gc }),
       b = new Y.Doc({ gc });
     const reader = createYjsSnapshotParts(a);
+    const forget = keepDeletions(a, 'nodes');
     const sent: Uint8Array[] = [];
     let vector = Y.encodeStateVector(b);
     for (const n of steps) {
       const doc = n % 2 ? a : b;
       const text = doc.getText('t'),
-        map = doc.getMap('m');
+        map = doc.getMap('m'),
+        nodes = doc.getMap<Y.Map<number>>('nodes');
       const use = Math.floor(n / 16);
-      switch (Math.floor(n / 2) % 8) {
+      switch (Math.floor(n / 2) % 11) {
         case 0:
           text.insert(use % (text.length + 1), 'ab🌊de');
           break;
@@ -131,6 +186,16 @@ it.prop([fc.boolean(), fc.array(fc.nat(), { minLength: 24, maxLength: 80 })], {
           break;
         case 7:
           doc.getArray<number>('list').push([n, n + 1, n + 2]);
+          break;
+        case 8:
+          if (use % 3) nodes.get(String(use % 3))?.set('x', n);
+          else nodes.set(String(n % 3), new Y.Map<number>([['x', n]]));
+          break;
+        case 9:
+          nodes.delete(String(use % 3));
+          break;
+        case 10:
+          forget();
           break;
       }
       check(a, reader);
