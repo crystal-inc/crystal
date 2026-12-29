@@ -46,7 +46,15 @@ const EMPTY_UPDATE_BYTES = 2;
 
 type AgentWrite = Extract<LocalAgentUpdate, { kind: 'update' }>;
 
-type LocalAgentDocumentBridge = () => Promise<void>;
+type LocalAgentDocumentBridge = (() => Promise<void>) & {
+  /** Once used, this attachment owes the helper its ordinary drain. */
+  use(): void;
+};
+
+type Reader = {
+  doc: WorkspaceDoc;
+  onStatus?: (status: LocalAgentSyncStatus) => void;
+};
 
 /**
  * Keeps the editor's document and the helper's replica in sync while attached.
@@ -72,9 +80,38 @@ export function attachLocalAgentDocument(
     libraryId?: string;
     hosted?: true;
     onStatus?: (status: LocalAgentSyncStatus) => void;
+    /** Eager local copy with no consumer yet. Any use makes delivery mandatory. */
+    prepareOnly?: boolean;
   } = {},
 ): LocalAgentDocumentBridge {
-  const documentId = doc.id;
+  return connect(
+    { doc, onStatus: options.onStatus },
+    doc.id,
+    host,
+    options.libraryId,
+    options.hosted,
+    options.prepareOnly && !options.hosted ? new AbortController() : undefined,
+  );
+}
+
+// A pending host call and its ordered close may outlive the editor. Keep the
+// document and its registration callback behind one reference we can sever,
+// even when this attachment is queued behind another file lifetime.
+function connect(
+  reader: Reader | undefined,
+  documentId: string,
+  host: LocalAgentHost,
+  libraryId: string | undefined,
+  hosted: true | undefined,
+  preparation: AbortController | undefined,
+): LocalAgentDocumentBridge {
+  const replica =
+    preparation && host.prepareReplica
+      ? host.prepareReplica(preparation.signal)
+      : host;
+  const use = () => {
+    preparation = undefined;
+  };
   let detached = false;
   let closed = false;
   let closing: Promise<void> | undefined;
@@ -93,13 +130,13 @@ export function attachLocalAgentDocument(
   const report = (next: LocalAgentSyncStatus): void => {
     if (status === next) return;
     status = next;
-    options.onStatus?.(next);
+    reader?.onStatus?.(next);
   };
 
   const enqueue = (step: () => Promise<void>): Promise<void> =>
-    enqueueForDocument(JSON.stringify([options.libraryId, documentId]), step);
+    enqueueForDocument(JSON.stringify([libraryId, documentId]), step);
 
-  const snapshot = (): Uint8Array => doc.captureSnapshot().update;
+  const snapshot = (): Uint8Array => reader!.doc.captureSnapshot().update;
 
   const fail = (error: unknown, failedReopen: boolean): void => {
     if (detached || terminal) return;
@@ -131,23 +168,20 @@ export function attachLocalAgentDocument(
     outOfSync = true;
     const attempt: NonNullable<typeof catchingUp> = {};
     try {
-      if (options.hosted) {
-        await host.openDocument(
-          documentId,
-          new Uint8Array(),
-          options.libraryId,
-          { hosted: true },
-        );
+      if (hosted) {
+        await replica.openDocument(documentId, new Uint8Array(), libraryId, {
+          hosted: true,
+        });
       } else {
         if (incoming) await incoming;
         if (detached) return;
         catchingUp = attempt;
         let helperState: Uint8Array | null;
         try {
-          helperState = await host.syncDocument(
+          helperState = await replica.syncDocument(
             documentId,
-            Y.encodeStateVector(doc.ydoc),
-            options.libraryId,
+            Y.encodeStateVector(reader!.doc.ydoc),
+            libraryId,
           );
         } catch (error) {
           if (errorCode(error) !== 'NOT_OPEN') throw error;
@@ -158,25 +192,26 @@ export function attachLocalAgentDocument(
         if (attempt.failure) throw attempt.failure.error;
         // Drain even for a warm helper. Only a cold helper may use the
         // original bytes, after all incoming catch-up writes have landed.
-        const initial = doc.takeOpeningUpdate();
+        const initial = reader?.doc.takeOpeningUpdate();
         if (helperState === null)
-          await host.openDocument(
+          await replica.openDocument(
             documentId,
             initial ?? snapshot(),
-            options.libraryId,
+            libraryId,
           );
         else {
-          const missing = Y.encodeStateAsUpdate(doc.ydoc, helperState);
+          const missing = Y.encodeStateAsUpdate(reader!.doc.ydoc, helperState);
           if (missing.byteLength > EMPTY_UPDATE_BYTES)
-            await host.pushEditorUpdate(documentId, missing, options.libraryId);
+            await replica.pushEditorUpdate(documentId, missing, libraryId);
         }
       }
+      if (closed) return;
       if (attempt.failure) throw attempt.failure.error;
       attempts = 0;
       outOfSync = false;
       report(legacyHistoryRetained ? 'legacy-history-retained' : 'in-sync');
     } catch (error) {
-      if (!options.hosted) doc.takeOpeningUpdate();
+      if (!hosted) reader?.doc.takeOpeningUpdate();
       fail(error, true);
     } finally {
       catchingUp = undefined;
@@ -199,19 +234,19 @@ export function attachLocalAgentDocument(
     enqueue(async () => {
       const updates = unpushed;
       unpushed = [];
-      if (terminal || outOfSync) return; // the catch-up carries them
+      if (closed || terminal || outOfSync) return; // the catch-up carries them
       try {
-        await host.pushEditorUpdate(
+        await replica.pushEditorUpdate(
           documentId,
           updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
-          options.libraryId,
+          libraryId,
         );
       } catch (error) {
         fail(error, false);
       }
     });
   };
-  if (!options.hosted) doc.ydoc.on('update', onUpdate);
+  if (!hosted) reader!.doc.ydoc.on('update', onUpdate);
 
   const failIncoming = (error: unknown) => {
     if (catchingUp) catchingUp.failure = { error };
@@ -222,6 +257,7 @@ export function attachLocalAgentDocument(
     { commit, update }: AgentWrite,
     present: boolean,
   ): Promise<void> | undefined => {
+    const { doc } = reader!;
     const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
     if (
       !present ||
@@ -262,7 +298,7 @@ export function attachLocalAgentDocument(
     }
     if (!next) return;
     // Readers need the outcome of this write. Recovery lets the delivery queue continue.
-    trackWorkspaceWrite(doc, next);
+    trackWorkspaceWrite(reader!.doc, next);
     const drained = next.catch(failIncoming);
     incoming = drained;
     drained.then(() => {
@@ -271,29 +307,37 @@ export function attachLocalAgentDocument(
   };
 
   const listen = () =>
-    host.subscribeAgentUpdates((message) => {
-      if (
-        closed ||
-        message.documentId !== documentId ||
-        message.libraryId !== options.libraryId
-      )
-        return;
-      if (message.kind === 'legacy-history-retained') {
-        legacyHistoryRetained = true;
-        if (status === 'in-sync') report('legacy-history-retained');
-        return;
-      }
-      if (message.kind === 'resync') {
-        if (detached || terminal) return;
-        attempts = 0;
-        if (retry !== undefined) clearTimeout(retry);
-        retry = undefined;
-        queueReopen();
-        return;
-      }
-      if (options.hosted) return;
-      receive(message);
-    });
+    host.subscribeAgentUpdates(
+      (message) => {
+        if (
+          closed ||
+          message.documentId !== documentId ||
+          message.libraryId !== libraryId
+        )
+          return;
+        if (message.kind === 'legacy-history-retained') {
+          legacyHistoryRetained = true;
+          if (status === 'in-sync') report('legacy-history-retained');
+          return;
+        }
+        if (message.kind === 'resync') {
+          if (detached || terminal) return;
+          attempts = 0;
+          if (retry !== undefined) clearTimeout(retry);
+          retry = undefined;
+          queueReopen();
+          return;
+        }
+        if (hosted) return;
+        use();
+        receive(message);
+      },
+      (id, library) => {
+        // The first part already belongs to this editor, even though no
+        // complete update can be applied until the final part arrives.
+        if (!closed && id === documentId && library === libraryId) use();
+      },
+    );
 
   void enqueue(async () => {
     if (detached) return;
@@ -304,12 +348,27 @@ export function attachLocalAgentDocument(
   const detach = () => {
     if (closing) return closing;
     detached = true;
-    if (!options.hosted) doc.takeOpeningUpdate();
-    doc.ydoc.off('update', onUpdate);
+    if (!hosted) reader?.doc.takeOpeningUpdate();
+    reader!.doc.ydoc.off('update', onUpdate);
     if (retry !== undefined) clearTimeout(retry);
+    if (preparation) {
+      // No request, panel or accepted write can depend on this copy. A
+      // late reply owns only its place in the per-document transport FIFO.
+      closed = true;
+      reader = undefined;
+      unpushed = [];
+      preparation.abort();
+      if (unsubscribe) {
+        unsubscribe();
+        unsubscribe = undefined;
+        void enqueue(() => replica.closeDocument(documentId, libraryId));
+      }
+      closing = Promise.resolve();
+      return closing;
+    }
     closing = enqueue(async () => {
       try {
-        await host.closeDocument(documentId, options.libraryId);
+        await replica.closeDocument(documentId, libraryId);
       } catch {
         // A crashed helper recovers accepted writes from its durable journal next open.
       } finally {
@@ -320,5 +379,5 @@ export function attachLocalAgentDocument(
     });
     return closing;
   };
-  return detach;
+  return Object.assign(detach, { use });
 }

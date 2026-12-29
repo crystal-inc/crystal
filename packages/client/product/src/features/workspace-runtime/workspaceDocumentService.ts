@@ -309,10 +309,12 @@ export function createWorkspaceDocumentService(
     if (!existing) bindWorkspaceEditAuthority(doc, authority);
     else resumeLocalWorkspaceEditAuthority(doc);
     bindReference(doc, ref);
-    // Offered to the on-device agent, which mirrors it into its helper only once the AI is
-    // used for it: opening a file costs the helper nothing.
+    // Replica readiness belongs to the first actual editor lease. A
+    // dashboard-only borrower does not attach a helper or need a session query.
     const detachAgent = options.localAgent
-      ? localAgentDocuments.register(doc, options.localAgent)
+      ? localAgentDocuments.register(doc, options.localAgent, undefined, {
+          readyWithEditor: true,
+        })
       : undefined;
     return {
       doc,

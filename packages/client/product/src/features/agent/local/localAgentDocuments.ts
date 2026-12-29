@@ -46,6 +46,7 @@ type Registered = {
   readonly hosted?: HostedDocumentHandler;
   detach?: ReturnType<typeof attachLocalAgentDocument>;
   closing?: Promise<void>;
+  readonly readyWithEditor: boolean;
   holds: number;
   pinned: boolean;
   releaseRequests?: () => void;
@@ -126,6 +127,7 @@ export function createLocalAgentDocuments(
           entry.libraryId !== request.libraryId
         )
           throw localAgentError('NOT_OPEN');
+        entry.detach?.use();
         const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
         const note = (event: LocalAgentEditorWorkObservation) => {
           try {
@@ -391,18 +393,29 @@ export function createLocalAgentDocuments(
   const detach = (entry: Registered): Promise<void> => {
     const release = entry.detach;
     entry.detach = undefined;
-    if (release) entry.closing = release();
+    if (release) {
+      // A quick return to the same registration can drop an unused
+      // preparation while the previous view still has a real write in flight.
+      const current = release();
+      entry.closing = entry.closing
+        ? Promise.all([entry.closing, current]).then(() => undefined)
+        : current;
+    }
     return entry.closing ?? Promise.resolve();
   };
   const reconcile = (entry: Registered) => {
     if (registered.get(entry.doc.id) !== entry) return;
     if (hasEditor(entry)) retainEditorRequests(entry);
     else entry.releaseRequests?.();
-    if (hasEditor(entry) && (entry.holds > 0 || entry.pinned)) {
-      if (entry.detach) return;
-      setStatus(entry, 'opening');
+    const requested = entry.holds > 0 || entry.pinned;
+    if (hasEditor(entry) && (entry.readyWithEditor || requested)) {
+      if (entry.detach) {
+        if (requested) entry.detach.use();
+        return;
+      }
       const release = attachLocalAgentDocument(entry.doc, entry.host, {
         libraryId: entry.libraryId,
+        prepareOnly: entry.readyWithEditor && !requested,
         ...(entry.hosted ? { hosted: true } : {}),
         onStatus: (status) => {
           if (
@@ -413,6 +426,7 @@ export function createLocalAgentDocuments(
         },
       });
       entry.detach = release;
+      setStatus(entry, 'opening');
     } else {
       void detach(entry);
       setStatus(entry, 'detached');
@@ -477,6 +491,7 @@ export function createLocalAgentDocuments(
       doc: WorkspaceDoc,
       host: LocalAgentHost,
       hosted?: HostedDocumentHandler,
+      { readyWithEditor = false }: { readyWithEditor?: boolean } = {},
     ): () => Promise<void> {
       if (retiredHosts.has(host)) return () => Promise.resolve();
       const ref = getWorkspaceDocumentRef(doc);
@@ -497,6 +512,7 @@ export function createLocalAgentDocuments(
         ...(ref.origin.kind === 'hosted' && hosted ? { hosted } : {}),
         lifetime: new AbortController(),
         status: 'detached',
+        readyWithEditor: ref.origin.kind === 'local' && readyWithEditor,
         holds: 0,
         pinned: false,
       };

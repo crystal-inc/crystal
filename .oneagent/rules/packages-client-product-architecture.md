@@ -382,10 +382,14 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   the helper answers unserved (a respawned helper lost its binding), binds
   again and replays the request once if it changes nothing.
 - **Document mirrors.** `localAgentDocuments` mirrors a local document into the
-  helper only while the AI panel shows it (`useLocalAgentDocumentStatus`) or
-  once an agent request needed it (until it closes); opening a file costs the
-  helper nothing. The first copy is the journal bytes the document was opened
-  from, while they are still exactly its state, so nothing is encoded for it.
+  helper from the first editor view, even with the AI panel shut. A dashboard
+  borrow alone starts no copy. Closing an unused view releases the document
+  immediately. Its final helper close stays ordered ahead of the next mirror
+  for that library and file. A panel hold, a document request or the first
+  part of an incoming write commits that attachment to draining before local
+  storage closes. Hosted files still need explicit demand.
+  The first copy uses the original journal bytes while they still describe the
+  whole document exactly.
   `localAgentDocumentBridge` keeps the mirror in sync: editor
   edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
   carry their own origin so the bridge can skip echoing them. A two-way

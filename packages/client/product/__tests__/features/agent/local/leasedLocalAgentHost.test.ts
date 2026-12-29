@@ -226,3 +226,69 @@ it('rebinds and replays an unserved batch history read once after helper restart
   expect(raw.bindPrincipal).toHaveBeenCalledTimes(2);
   expect(sent).toEqual(['listSessions', 'eventsMany', 'eventsMany']);
 });
+
+it('does not await an unused bind on quit or start a document after that bind answers', async () => {
+  const h = helper();
+  const lease = createHelperPrincipalLease({ agent: h.host });
+  const session = createLeasedLocalAgentHost({
+    host: h.host,
+    lease,
+    principalId: 'old',
+    assertActive() {},
+  });
+  let resume!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  h.host.bindPrincipal.mockImplementationOnce(async () => {
+    entered();
+    await new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+  });
+  const owner = new AbortController();
+  const replica = session.host.prepareReplica!(owner.signal);
+  const request = replica
+    .syncDocument('unused', new Uint8Array([0]))
+    .catch((error: unknown) => error);
+  await started;
+  owner.abort();
+  const done = vi.fn();
+  const closing = session.release().then(done);
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  expect(done).toHaveBeenCalledOnce();
+  const next = lease.hold('new');
+  const bound = lease.bindAgent('new');
+  resume();
+  await Promise.all([closing, request, bound]);
+  expect(h.host.syncDocument).not.toHaveBeenCalled();
+  expect(h.host.bindPrincipal).toHaveBeenLastCalledWith('new');
+  await next();
+});
+
+it('does not replay a refused speculative sync after its account has retired', async () => {
+  const { leased: host, host: raw } = leased();
+  let reject!: (e: Error) => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  raw.syncDocument.mockImplementationOnce(async () => {
+    entered();
+    return new Promise<never>((_, r) => {
+      reject = r;
+    });
+  });
+  const owner = new AbortController();
+  const task = host.prepareReplica!(owner.signal).syncDocument(
+    'test',
+    new Uint8Array([0]),
+  );
+  await started;
+  owner.abort();
+  reject(unavailable());
+  await expect(task).rejects.toMatchObject({ name: 'AbortError' });
+  expect(raw.bindPrincipal).toHaveBeenCalledOnce();
+  expect(raw.syncDocument).toHaveBeenCalledOnce();
+});

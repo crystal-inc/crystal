@@ -29,6 +29,7 @@ export type {
   LocalAiSetupIssue,
   LocalAiSetupState,
   LocalAgentHost,
+  LocalAgentReplica,
   LocalAgentUpdate,
   ManagedProvider,
   ProviderPreparationProgress,
