@@ -401,6 +401,12 @@ pub fn run() {
     );
     #[cfg(desktop)]
     let builder = local_ai::file_previews::register(builder);
+    #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+    let builder = builder
+        .manage(platform::macos::start_window::Reveal::default())
+        .append_invoke_initialization_script(
+            "Object.defineProperty(window,'__CRYSTAL_REVEAL_THEME__',{value:true});",
+        );
     // macOS window movement belongs to the shell, including before the product
     // mounts and when loading/auth/failure screens replace the editor chrome.
     #[cfg(target_os = "macos")]
@@ -664,6 +670,8 @@ pub fn run() {
                 <tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window)
                     .window()
                     .set_background_color(Some(tauri::utils::config::Color(248, 249, 251, 255)))?;
+                #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+                platform::macos::start_window::arm_fallback(app.handle());
                 #[cfg(target_os = "macos")]
                 platform::macos::camera_gesture::install(&window)?;
                 let webview_owner = app.handle().clone();
@@ -703,6 +711,7 @@ pub fn run() {
                     eprintln!("[crystal-native] render host spawn failed: {error}");
                 }
             }
+            #[cfg(not(all(target_os = "macos", not(feature = "e2e-runtime"))))]
             let main = app.get_webview_window("main").expect("main window");
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             web_content::install(&main)?;
@@ -716,10 +725,11 @@ pub fn run() {
                 platform::macos::traffic_lights::reapply(&main.as_ref().window());
                 return Ok(());
             }
+            #[cfg(not(all(target_os = "macos", not(feature = "e2e-runtime"))))]
             main.show()?;
             #[cfg(desktop)]
             deep_link::focus_main_window_on_open(app);
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
         })
@@ -806,6 +816,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+            platform::macos::start_window::reveal_start_window,
             #[cfg(target_os = "windows")]
             desktop_auth::windows::native_auth_request,
             #[cfg(target_os = "windows")]

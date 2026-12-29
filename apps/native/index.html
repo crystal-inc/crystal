@@ -1,8 +1,57 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      // Run before stylesheet/module discovery, while the transparent WebView is hidden.
+      (() => {
+        let choice;
+        try {
+          const saved = JSON.parse(localStorage.getItem('app-theme') || 'null');
+          if (typeof saved?.version !== 'number' || saved.version === 0) {
+            const state = saved?.state;
+            if (state && typeof state === 'object')
+              choice = 'preference' in state ? state.preference : state.theme;
+          }
+        } catch {
+          /* No persisted choice. */
+        }
+        const dark =
+          choice === 'dark' ||
+          (choice !== 'light' &&
+            matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+        const paint = document.createElement('style');
+        paint.id = 'startup-backing';
+        paint.textContent =
+          'html{background:' + (dark ? '#111111' : '#f8f9fb') + '}';
+        document.head.append(paint);
+        if (window.__CRYSTAL_REVEAL_THEME__) {
+          // The product applies the resolved theme to this class, including
+          // when the OS changes. Keep the opaque backing behind Metal in sync.
+          const sync = (dark) => {
+            void window.__TAURI_INTERNALS__
+              .invoke('reveal_start_window', { dark })
+              .catch(() => {
+                /* The native fallback is independent of IPC. */
+              });
+          };
+          let last = dark;
+          const root = document.documentElement;
+          new MutationObserver(() => {
+            const next = root.classList.contains('dark');
+            if (next === last) return;
+            last = next;
+            sync(next);
+          }).observe(root, { attributes: true, attributeFilter: ['class'] });
+          sync(dark);
+        }
+      })();
+    </script>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
     <title>Crystal</title>
   </head>
   <body>

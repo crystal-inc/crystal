@@ -31,6 +31,7 @@ import {
   readNativePlatform,
 } from './host/nativePlatformClass';
 
+document.getElementById('startup-backing')?.remove();
 setIdGenerator(() => nanoid());
 const build = import.meta.env.VITE_APP_BUILD || 'development';
 const stopAnalytics = startApplicationAnalytics({

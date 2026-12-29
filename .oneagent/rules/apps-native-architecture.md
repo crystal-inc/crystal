@@ -25,6 +25,8 @@ The packaged app (document served from `tauri://`) carries the session as a bear
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
+On macOS the page resolves the saved theme before loading styles. It asks the shell to set the opaque window backing and show the window once. Later theme changes update only that backing. If the page never loads or the request fails, a native timer shows the main window after two seconds using the system appearance. A link opened before that focuses the window once, when it is first shown. The E2E runner retains its own ordering policy.
+
 On macOS the shell installs window dragging at document start, independently of
 React and the current screen. The top 42 CSS pixels are always a window drag
 area, except for interactive controls. A taller `AppShell.TopBar` extends that
