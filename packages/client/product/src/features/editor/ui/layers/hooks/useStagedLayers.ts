@@ -32,10 +32,10 @@ export function useStagedLayers(): {
       stop?.();
     };
   });
+  const landings = session?.getEngine()?.landings;
   return {
     isStaged: (id) =>
-      pendingImports.isHiddenContent(id) ||
-      (session?.getEngine()?.landings?.isStaged(id) ?? false),
+      pendingImports.isHiddenContent(id) || (landings?.isStaged(id) ?? false),
     version,
   };
 }

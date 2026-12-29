@@ -1,6 +1,12 @@
+import { layerRowRange } from '@/features/editor/ui/layers/layerRowRange';
+import { rowsLockedByAncestor } from '@/features/editor/ui/layers/lockedByAncestor';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { componentLayerId, type SceneTargetKey } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  sceneTargetKey,
+  type SceneTargetKey,
+} from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LayerTreeProjector } from '@/features/editor/ui/layers/layerTreeProjection';
@@ -184,5 +190,67 @@ describe('LayerTreeProjector', () => {
     graph.updateNode('b1-c2', { name: 'Another' });
     expect(project().some((row) => row.node.name === 'Another')).toBe(true);
     stop();
+  });
+});
+
+describe('Layers viewport', () => {
+  it('builds one slice per frame and resolves only requested leaves', async () => {
+    const { graph, projector, full } = await boardsPage(false);
+    const window = projector.project(graph.getRootIds(), NONE, () => false);
+    expect(projector.stats).toEqual({
+      slicesBuilt: BOARDS,
+      rowsProjected: BOARDS,
+      instancesResolved: 0,
+    });
+    expect(window.length).toBe(BOARDS * (CHILDREN + 1));
+    expect(window.at(-1)).toBeUndefined();
+    expect(window.at(window.length)).toBeUndefined();
+    expect(rowShape(window.slice())).toEqual(rowShape(full()));
+    graph.updateNode('b5-c3', { name: 'Renamed' });
+    const next = projector.project(graph.getRootIds(), NONE, () => false);
+    expect(projector.stats.slicesBuilt).toBe(1);
+    expect(rowShape(next.slice())).toEqual(rowShape(full()));
+    const index = window.indexOfTarget({ kind: 'node', nodeId: 'b5-c3' });
+    expect(window.at(index)?.node.name).toBe('Child 5.3');
+    expect(next.at(index)?.node.name).toBe('Renamed');
+  });
+
+  it('preserves order, hidden imports, locks and logical rows through move and collapse', async () => {
+    const { graph, projector, full } = await boardsPage(true);
+    graph.updateComponent('board-5', 'appearance', { locked: true });
+    const hidden = new Set(['b6-c8', 'board-5', 'b5-c3']);
+    const check = () => {
+      const window = projector.project(graph.getRootIds(), NONE, (id) =>
+        hidden.has(id),
+      );
+      const rows = full();
+      const held = rowsLockedByAncestor(rows);
+      const expected = rows.filter((row) => !hidden.has(row.node.id));
+      expect(rowShape(window.slice())).toEqual(rowShape(expected));
+      expect(expected.map((_, i) => window.lockedAt(i))).toEqual(
+        expected.map((row) => held.has(row.key)),
+      );
+      expect(layerRowRange(window, 'b6-c3', expected[2]!.target)).toEqual(
+        layerRowRange(expected, 'b6-c3', expected[2]!.target),
+      );
+      expect(expected.map((row) => window.indexOfTarget(row.target))).toEqual(
+        expected.map((_, i) => i),
+      );
+    };
+    check();
+    graph.moveNode('b5-c9', 'board-6', 1);
+    check();
+    graph.removeNode('b6-c10');
+    check();
+    const collapsed = new Set([
+      sceneTargetKey({ kind: 'node', nodeId: 'board-6' }),
+    ]);
+    const window = projector.project(
+      graph.getRootIds(),
+      collapsed,
+      () => false,
+    );
+    expect(window.slice().some((row) => row.node.id === 'b5-c9')).toBe(false);
+    check();
   });
 });

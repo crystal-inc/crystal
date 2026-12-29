@@ -20,7 +20,6 @@ import { useRevealSelection } from '../hooks/useRevealSelection';
 import { useLayerTreeProjector } from '../hooks/useLayerTreeProjector';
 import { LayersDragRow } from './DragRow';
 import { LayersRow } from './Row';
-import { rowsLockedByAncestor } from '../lockedByAncestor';
 import { SelectionReveal } from './SelectionReveal';
 import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 
@@ -88,19 +87,8 @@ function LayersTreeContent({
   );
 
   const staged = useStagedLayers();
-  const { flatItems, lockedByAncestor } = useMemo(
-    () => {
-      const items = projector.project(rootIds, collapsedKeys);
-      const held = rowsLockedByAncestor(items);
-      // A landing's new rows appear with it on the canvas; its containers
-      // arrive collapsed, so their own rows are the only ones to leave out.
-      return {
-        flatItems: items.some((item) => staged.isStaged(item.node.id))
-          ? items.filter((item) => !staged.isStaged(item.node.id))
-          : items,
-        lockedByAncestor: held,
-      };
-    },
+  const flatItems = useMemo(
+    () => projector.project(rootIds, collapsedKeys, staged.isStaged),
     // `revision` names the projector's invalidations; rootIds is reference-stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [projector, revision, rootIds, collapsedKeys, staged.version],
@@ -129,7 +117,7 @@ function LayersTreeContent({
   const revealIndex =
     selectionReveal?.pending &&
     selectionReveal.attachment === getSceneGraphAttachmentToken(ports.scene)
-      ? flatItems.findIndex((item) => item.key === selectionReveal.key)
+      ? flatItems.indexOfTarget(selectionReveal.target)
       : -1;
 
   // A virtualized tree holds only its window, so a row can no longer be
@@ -209,7 +197,7 @@ function LayersTreeContent({
             >
               {virtualRows.map((virtualRow) => {
                 const index = virtualRow.index;
-                const item = flatItems[index]!;
+                const item = flatItems.at(index)!;
                 const { target, key, node, depth, hasChildren, draggable } =
                   item;
                 const nodeId = target.kind === 'node' ? target.nodeId : null;
@@ -227,7 +215,7 @@ function LayersTreeContent({
                   intent?.type === 'after' &&
                   intent.targetId === nodeId;
 
-                const previous = flatItems[index - 1];
+                const previous = flatItems.at(index - 1);
                 const prevId =
                   previous?.target.kind === 'node'
                     ? previous.target.nodeId
@@ -251,7 +239,7 @@ function LayersTreeContent({
                         depth={depth}
                         hasChildren={hasChildren}
                         isDropTarget={isIntoFrame}
-                        lockedByAncestor={lockedByAncestor.has(key)}
+                        lockedByAncestor={flatItems.lockedAt(index)}
                         insertLineBefore={
                           insertLineBefore || isFirstChildOfTargetFrame
                         }
@@ -263,7 +251,7 @@ function LayersTreeContent({
                         node={node}
                         depth={depth}
                         hasChildren={hasChildren}
-                        lockedByAncestor={lockedByAncestor.has(key)}
+                        lockedByAncestor={flatItems.lockedAt(index)}
                       />
                     )}
                   </div>
