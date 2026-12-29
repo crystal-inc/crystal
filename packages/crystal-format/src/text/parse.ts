@@ -412,6 +412,14 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       at.parentId === null
         ? false
         : parent && parent.attrs.layout !== undefined;
+    function starHint(key: string): string {
+      if (type !== 'star' || dialect !== 'agent') return '';
+      if (key === 'pointCount' || key === 'points')
+        return '. Use "sides" on <Star>';
+      if (key === 'innerRadiusRatio' || key === 'innerRadius')
+        return '. Use "innerRatio" on <Star>';
+      return '';
+    }
     const instanceAttrs: InstanceAttr[] = [];
     const overrides: Record<string, CrystalAttrValue> = {};
     for (const [key, value] of Object.entries(tag.attrs)) {
@@ -437,10 +445,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography')
         )
       ) {
-        report('unknown-attr', `unknown attribute "${key}"`, tag.start, {
-          nodeId: id,
-          attr: key,
-        });
+        report(
+          'unknown-attr',
+          `unknown attribute "${key}"` + starHint(key),
+          tag.start,
+          {
+            nodeId: id,
+            attr: key,
+          },
+        );
         continue;
       }
       // A plain value on a Text goes on every run; beside a Text style it takes over that one
@@ -670,7 +683,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (d.code === 'unknown-attr') continue; // already reported above
         if (!reportedAttrs.has(d.attr)) {
           reportedAttrs.add(d.attr);
-          report('invalid-attr', d.message, tag.start, {
+          report('invalid-attr', d.message + starHint(d.attr), tag.start, {
             nodeId: id,
             attr: d.attr,
             ...(d.expected === undefined
