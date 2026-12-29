@@ -2,6 +2,12 @@
 
 The independent Tauri composition root for Crystal on macOS and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
 
+## Startup
+
+The native entry registers the close listener before loading the product. A close that arrived earlier is replayed when the listener arms. The local MCP relay starts alongside Home, and callers share its connection result. A connection failure does not prevent Home from mounting. Stopping refuses new starts and waits for the ones already sent before native stops the service. Background tasks keep the worker readiness handshake while the bundled factory loads. Page capture loads the font normalizer on first use.
+
+On macOS, attach the canvas view on the main thread and construct the render host in the blocking pool. Replay the latest size and scale on the main thread before releasing commands through `await_main_canvas`. A failed construction rejects the renderer's readiness promise without blocking Home. Exit retires the canvas first, so a host that finishes later is dropped on its own worker.
+
 ## Ownership
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.

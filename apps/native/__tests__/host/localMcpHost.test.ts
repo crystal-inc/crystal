@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import {
   createNativeLocalMcpHost,
-  startNativeMcpHost,
+  beginNativeMcpHost,
 } from '../../src/host/localMcpHost';
 
 it('returns a strict scoped authorization through native IPC without an installation secret', async () => {
@@ -57,16 +57,18 @@ it('keeps the relay reachable when the first native start fails', async () => {
     .mockRejectedValueOnce('PROVIDER_DOWNLOAD_RESPONSE_INVALID')
     .mockResolvedValue(connection);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const host = await startNativeMcpHost({
+  const { host, opening } = beginNativeMcpHost({
     invoke,
     apiOrigin: 'http://localhost:5172',
     hostOrigin: 'tauri://localhost',
   });
+  const resolving = host.resolveRelayOrigin!();
+  expect(await opening).toBeUndefined();
   warn.mockRestore();
   expect(host).toBeDefined();
   // A host session resolves the relay before it registers, so it retries the
   // native start rather than staying disconnected for the whole lifetime.
-  expect(await host!.resolveRelayOrigin!()).toBe(connection.origin);
+  expect(await resolving).toBe(connection.origin);
   expect(invoke).toHaveBeenLastCalledWith('local_mcp_start', {
     apiOrigin: 'http://localhost:5172',
     hostOrigin: 'tauri://localhost',

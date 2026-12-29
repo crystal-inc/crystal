@@ -675,6 +675,28 @@ pub fn run() {
                         .unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
                 })?;
                 let prepared = canvas_outputs::prepare(&window, true)?;
+                #[cfg(target_os = "macos")]
+                {
+                    let owner = app.handle().clone();
+                    let (send, ready) = tokio::sync::watch::channel(None);
+                    app.manage(canvas_outputs::MainReady(ready));
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let outcome = canvas_outputs::start(&owner, "main-canvas".into(), prepared);
+                        if let Err(ref error) = outcome {
+                            eprintln!("[crystal-native] render host spawn failed: {error}");
+                        }
+                        let main = owner.clone();
+                        // Replay any size/scale notifications that ran during construction.
+                        let _ = owner.run_on_main_thread(move || {
+                            let scale = main
+                                .get_webview_window("main")
+                                .and_then(|w| w.scale_factor().ok());
+                            sync_canvas_surface(&main, scale);
+                            send.send_replace(Some(outcome));
+                        });
+                    });
+                }
+                #[cfg(target_os = "ios")]
                 if let Err(error) =
                     canvas_outputs::start(app.handle(), "main-canvas".into(), prepared)
                 {
@@ -880,6 +902,8 @@ pub fn run() {
             canvas_outputs::set_canvas_resource_budget,
             canvas_outputs::read_canvas_resource_budget,
             canvas_outputs::discard_canvas_derived_resources,
+            #[cfg(target_os = "macos")]
+            canvas_outputs::await_main_canvas,
             #[cfg(not(target_vendor = "apple"))]
             canvas_outputs::initialize_native_canvas,
             canvas_outputs::create_canvas_output,
@@ -1111,6 +1135,11 @@ pub fn run() {
                     .state::<local_ai::LocalAiProcessState>()
                     .shutdown();
                 let state = app_handle.state::<AppState>();
+                #[cfg(target_os = "macos")]
+                app_handle
+                    .state::<canvas_outputs::Lifecycle>()
+                    .main_publication
+                    .retire();
                 state.detached_sessions.shutdown_all();
                 let host = state.host.lock().unwrap_or_else(|e| e.into_inner()).take();
                 if let Some(host) = host {

@@ -115,6 +115,30 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    {
+      name: 'early-native-close-listener',
+      apply: 'build',
+      transformIndexHtml(_html, { bundle }) {
+        const close = Object.values(bundle ?? {}).find(
+          (chunk) =>
+            chunk.type === 'chunk' &&
+            Object.keys(chunk.modules).some((id) =>
+              id
+                .replaceAll('\\', '/')
+                .endsWith('/apps/native/src/earlyClose.ts'),
+            ),
+        );
+        // Other builds (e.g. isolated worker and test entries) do not use this owner.
+        if (!close) return;
+        return [
+          {
+            tag: 'script',
+            attrs: { type: 'module', async: true, src: '/' + close.fileName },
+            injectTo: 'head',
+          },
+        ];
+      },
+    },
     watchWorkspaceSourcesPlugin(workspaceRoot),
     agentFunctionTimings(workspaceRoot),
     agentCanvasCapture(),

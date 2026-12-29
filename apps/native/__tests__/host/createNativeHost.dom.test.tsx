@@ -114,6 +114,40 @@ describe('createNativeHost', () => {
     window.history.replaceState(null, '', '/');
   });
 
+  it('lets the shell start and surfaces a failed main Metal host only on first use', async () => {
+    const measurement = nativeTextMeasurement.createNativeTextMeasurementCore;
+    const spy = vi
+      .spyOn(nativeTextMeasurement, 'createNativeTextMeasurementCore')
+      .mockImplementation(() =>
+        measurement(() => new Promise<never>(() => {}), 0),
+      );
+    let fail!: (e: Error) => void;
+    const pending = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    vi.mocked(invoke).mockImplementation(async (command) =>
+      command === 'await_main_canvas' ? pending : undefined,
+    );
+    try {
+      const host = createNativeHost({ platform: 'macos' });
+      expect(invoke).not.toHaveBeenCalledWith('await_main_canvas');
+      if (host.renderer.kind !== 'native')
+        throw new Error('Expected native renderer');
+      const main = host.renderer.createHost({
+        outputId: 'main-canvas',
+        onReady() {},
+        onHostDead() {},
+      });
+      expect(invoke).toHaveBeenCalledWith('await_main_canvas');
+      const ready = main.whenReady?.();
+      fail(new Error('Metal unavailable'));
+      await expect(ready).rejects.toThrow('Metal unavailable');
+      main.teardown();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('keeps a hidden canvas cursor invisible during native refresh and restores the arrow afterwards', () => {
     document.documentElement.classList.add('native-macos');
     vi.mocked(invoke).mockResolvedValue(undefined);

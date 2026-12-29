@@ -1,16 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { MCP_LOCAL_ORIGIN } from '@repo/api-contracts/mcp-host/relay';
-import { startNativeMcpHost } from '../../src/host/localMcpHost';
+import { beginNativeMcpHost } from '../../src/host/localMcpHost';
 import { createDeviceServicesRuntime } from '../../src/host/deviceServicesRuntime';
 
 afterEach(() => vi.restoreAllMocks());
 
-it('starts the native relay with a local authorizer and rediscovery before device acquisition completes', async () => {
+it('exposes a local authorizer immediately and rediscovers the origin after launch', async () => {
   const invoke = vi.fn(async () => ({
     origin: 'http://127.0.0.1:23589',
     clients: [],
   }));
-  const host = await startNativeMcpHost({
+  const { host, opening } = beginNativeMcpHost({
     invoke,
     apiOrigin: 'https://api.example.test',
     hostOrigin: 'tauri://localhost',
@@ -20,7 +20,7 @@ it('starts the native relay with a local authorizer and rediscovery before devic
     hostOrigin: 'tauri://localhost',
     webOrigin: undefined,
   });
-  expect(host?.relayOrigin).toBe('http://127.0.0.1:23589');
+  expect(await opening).toBe('http://127.0.0.1:23589');
   expect(host?.authorizeLocalHost).toBeTypeOf('function');
   invoke.mockResolvedValueOnce({
     origin: 'http://127.0.0.1:23590',
@@ -39,11 +39,11 @@ it('preserves configuration warnings and allows device startup when MCP is unava
       { client: 'broken', status: 'failed' },
     ],
   }));
-  await startNativeMcpHost({
+  await beginNativeMcpHost({
     invoke,
     apiOrigin: '',
     hostOrigin: 'tauri://localhost',
-  });
+  }).opening;
   expect(warn).toHaveBeenCalledTimes(2);
   expect(warn).toHaveBeenCalledWith(
     '[crystal-native] MCP configuration conflict: manual',
@@ -53,13 +53,14 @@ it('preserves configuration warnings and allows device startup when MCP is unava
   );
   warn.mockClear();
   const error = new Error('Unavailable');
-  const host = await startNativeMcpHost({
+  const { host, opening } = beginNativeMcpHost({
     invoke: async () => {
       throw error;
     },
     apiOrigin: '',
     hostOrigin: '',
   });
+  expect(await opening).toBeUndefined();
   expect(host).toMatchObject({
     relayOrigin: MCP_LOCAL_ORIGIN,
     resolveRelayOrigin: expect.any(Function),
@@ -80,7 +81,7 @@ it('retires the relay after abort during startup before a later account owns it'
   const started = new Promise<void>((resolve) => {
     entered = resolve;
   });
-  let mcp: Awaited<ReturnType<typeof startNativeMcpHost>>;
+  let mcp: ReturnType<typeof beginNativeMcpHost> | undefined;
   const invoke = vi.fn(async (command: string) => {
     if (command === 'local_mcp_start') {
       entered();
@@ -91,29 +92,27 @@ it('retires the relay after abort during startup before a later account owns it'
   });
   const runtime = createDeviceServicesRuntime({
     async start() {
-      mcp = await startNativeMcpHost({ invoke, apiOrigin: '', hostOrigin: '' });
+      mcp = beginNativeMcpHost({ invoke, apiOrigin: '', hostOrigin: '' });
     },
     async stop() {
+      await mcp?.opening;
       mcp = undefined;
       await invoke('local_mcp_stop');
     },
   });
   const controller = new AbortController();
-  const first = runtime
-    .acquire(controller.signal)
-    .catch((error: unknown) => error);
+  await runtime.acquire(controller.signal);
   await started;
   controller.abort();
   const second = runtime.acquire(new AbortController().signal);
   finish();
-  expect(await first).toMatchObject({ name: 'AbortError' });
   const release = await second;
   expect(invoke.mock.calls.map(([command]) => command)).toEqual([
     'local_mcp_start',
     'local_mcp_stop',
     'local_mcp_start',
   ]);
-  expect(mcp?.authorizeLocalHost).toBeTypeOf('function');
+  expect(mcp?.host.authorizeLocalHost).toBeTypeOf('function');
   await release();
   expect(mcp).toBeUndefined();
   expect(invoke.mock.calls.at(-1)).toEqual(['local_mcp_stop']);
