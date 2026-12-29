@@ -107,7 +107,7 @@ semver = { version = "1", features = ["serde"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39.1"
-windows-registry = "0.6.1"
+windows-registry = "0.101.0"
 dunce = "1"
 # The WebSocket handshake carries an authorization subprotocol. Never compile
 # tungstenite's wire-level trace output into the Windows application.
