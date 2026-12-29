@@ -26,6 +26,8 @@ RenderCoreHost
 
 `RenderCoreHost` is the only backend seam. It accepts binary scene deltas and chrome state, viewport and background updates, registered font and asset bytes, render requests, readbacks, and exports. This keeps orchestration and interaction logic independent from the transport and graphics backend.
 
+The canvas has exactly as many pixels as the screen shows it on (`render-core/canvasPixelSize`). At a fractional density (Windows at 125%, a zoomed page) that is not `clientWidth × density`, and one pixel off makes the browser resample the whole canvas. Where the browser reports the number itself (`device-pixel-content-box`), that is the one used, also when the canvas has only moved by a fraction of a pixel. Safari does not report it, and nobody does before the first frame: there it is worked out from the box.
+
 ## Package layout
 
 ```text

@@ -48,6 +48,51 @@ describe('installCanvasDensityWatcher window resize', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it('observes changes in device coverage even at a constant CSS width', () => {
+    vi.stubGlobal(
+      'ResizeObserverEntry',
+      class {
+        get devicePixelContentBoxSize() {
+          return [];
+        }
+      },
+    );
+    let fire: ResizeObserverCallback | undefined;
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = observe;
+        disconnect = vi.fn();
+        constructor(callback: ResizeObserverCallback) {
+          fire = callback;
+        }
+      },
+    );
+    const apply = vi.fn();
+    const box = document.createElement('div');
+    const watcher = installCanvasDensityWatcher(
+      box,
+      apply,
+      'device-pixel-content-box',
+    );
+    expect(observe).toHaveBeenCalledWith(box, {
+      box: 'device-pixel-content-box',
+    });
+    for (const width of [800, 801]) {
+      const size = { inlineSize: width, blockSize: 600 };
+      const entry = {
+        devicePixelContentBoxSize: [size],
+        target: box,
+      } as unknown as ResizeObserverEntry;
+      fire?.([entry], {} as ResizeObserver);
+      expect(apply).toHaveBeenLastCalledWith(size);
+    }
+    fakeWindow.dispatchEvent(new Event('resize'));
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
+    watcher.destroy();
+  });
+
   it('coalesces window resize, gives the observer precedence and tears down pending work', () => {
     const apply = vi.fn();
     const watcher = installCanvasDensityWatcher(

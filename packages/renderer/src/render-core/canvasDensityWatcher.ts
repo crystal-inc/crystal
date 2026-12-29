@@ -25,7 +25,8 @@ export interface CanvasDensityWatcher {
  */
 export function installCanvasDensityWatcher(
   container: HTMLElement,
-  apply: () => void,
+  apply: (pixels?: ResizeObserverSize) => void,
+  box: 'content-box' | 'device-pixel-content-box' = 'content-box',
 ): CanvasDensityWatcher {
   let disposed = false;
   let resizeFrame: number | null = null;
@@ -36,10 +37,10 @@ export function installCanvasDensityWatcher(
     resizeFrame = null;
   };
 
-  const applyObservedSize = (): void => {
+  const applyObservedSize: ResizeObserverCallback = ([entry]) => {
     if (disposed) return;
     cancelPendingResizeFrame();
-    apply();
+    apply(entry?.devicePixelContentBoxSize?.[0]);
   };
 
   const scheduleWindowResize = (): void => {
@@ -53,10 +54,20 @@ export function installCanvasDensityWatcher(
   };
 
   const resizeObserver = new ResizeObserver(applyObservedSize);
-  resizeObserver.observe(container);
-  window.addEventListener('resize', scheduleWindowResize);
+  const physical =
+    box === 'device-pixel-content-box' &&
+    typeof ResizeObserverEntry === 'function' &&
+    'devicePixelContentBoxSize' in ResizeObserverEntry.prototype;
+  if (physical) {
+    // Includes changes in pixel coverage from a fractional layout shift.
+    // Do not overwrite this measurement with a later window resize estimate.
+    resizeObserver.observe(container, { box });
+  } else {
+    resizeObserver.observe(container);
+    window.addEventListener('resize', scheduleWindowResize);
+  }
 
-  // ResizeObserver fires only on CSS-size changes: a monitor move between
+  // A change in density can leave the observed size unchanged. A move between
   // displays of different density (or a browser-zoom step) changes the dpr
   // with the CSS size UNCHANGED. Watch the dpr via a resolution media query,
   // re-arming per change (the query string encodes the CURRENT dpr, so each
