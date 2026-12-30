@@ -150,6 +150,23 @@ describe.each([
     expect(named(result, 'kept')?.fills).toHaveLength(1);
   });
 
+  it.each([
+    [
+      'a noscript',
+      `<noscript><!--</noscript><meta http-equiv="refresh" content="0;url=data:text/html,gone"><!--x--></noscript>`,
+    ],
+    [
+      'a shadow root',
+      `<div><template shadowrootmode="open"><meta http-equiv="refresh" content="0;url=data:text/html,gone"><iframe src="https://example.invalid/"></iframe></template></div>`,
+    ],
+  ])('finds a redirect hidden in %s', async (_name, hidden) => {
+    const result = await capture(
+      `<title>safe</title>${hidden}<p id="kept" style="background:#0f0">still here</p>`,
+    );
+    expect(result.title).toBe('safe');
+    expect(named(result, 'kept')?.fills).toHaveLength(1);
+  });
+
   it('keeps the frame out of the app and rejects what a closed frame owes', async () => {
     const { reach, pending } = await page.evaluate(() =>
       (
@@ -172,7 +189,7 @@ describe.each([
   it('never asks the app for a relative image, and reports it missing', async () => {
     asked.length = 0;
     const result = await capture(
-      '<img src="img/hero.png" id="hero" style="display:block;width:40px;height:40px">',
+      '<!-- <base href="/"> --><base href="/app/"><img src="img/hero.png" id="hero" style="display:block;width:40px;height:40px">',
     );
     expect(asked.filter((path) => path.includes('hero'))).toEqual([]);
     expect(named(result, 'hero')?.kind).toBe('image');

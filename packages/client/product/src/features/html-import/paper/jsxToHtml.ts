@@ -8,12 +8,8 @@ import type {
 } from '../core/htmlDesignFormat';
 import { HtmlImportError } from '../HtmlImportError';
 import { cssFromStyleObject } from './cssFromStyleObject';
-import {
-  Component,
-  EvaluationLimitError,
-  JsxElement,
-  UNKNOWN,
-} from './evaluateJsx';
+import { Component, JsxElement, UNKNOWN } from './evaluateJsx';
+import { EvaluationBudget, EvaluationLimitError } from './evaluationBudget';
 import { shaderPlaceholderBackground } from './shaderPlaceholder';
 
 const VOID = new Set(
@@ -56,11 +52,11 @@ const MAX_COMPONENT_DEPTH = 100;
 const MAX_ELEMENTS = 200_000;
 
 /**
- * Writes what `draw` answers. `css` declares the values of the design's `tokens`; without them
+ * Writes what `draw` answers, both within one budget. `css` declares the values of the design's `tokens`; without them
  * the tokens it names are reported.
  */
 export function jsxToHtml(
-  draw: () => readonly unknown[],
+  draw: (budget: EvaluationBudget) => readonly unknown[],
   {
     css,
     tokens,
@@ -73,11 +69,11 @@ export function jsxToHtml(
     drawShader?: DrawShader;
   } = {},
 ): HtmlDesign {
-  const writer = new HtmlWriter(warnings, drawShader, tokens?.values);
+  const budget = new EvaluationBudget();
+  const writer = new HtmlWriter(budget, warnings, drawShader, tokens?.values);
   let frames: string[];
   try {
-    frames = draw()
-      .flat(Infinity)
+    frames = [...budget.leaves(draw(budget))]
       .filter((value) => value instanceof JsxElement)
       .map((element) => writer.node(element));
   } catch (error) {
@@ -118,6 +114,7 @@ function componentTitle(name: string): string {
 }
 
 class HtmlWriter {
+  private readonly budget: EvaluationBudget;
   readonly warnings: ImportWarning[];
   readonly programs = new Map<string, HtmlDesignProgram>();
   /** The elements that use tokens (`HtmlDesignTokens.layers`). */
@@ -134,10 +131,12 @@ class HtmlWriter {
   classed = false;
 
   constructor(
+    budget: EvaluationBudget,
     warnings: ImportWarning[],
     drawShader?: DrawShader,
     values?: HtmlDesignTokens['values'],
   ) {
+    this.budget = budget;
     this.warnings = warnings;
     this.values = values;
     this.drawShader = drawShader;
@@ -153,11 +152,14 @@ class HtmlWriter {
 
   /** What React would put in the page for a drawn value. `title` names the layer it becomes. */
   node(value: unknown, title?: string): string {
+    this.budget.visit();
     if (Array.isArray(value))
       return value.map((item: unknown) => this.node(item, title)).join('');
     if (value instanceof JsxElement) return this.element(value, title);
-    if (typeof value === 'string' || typeof value === 'number')
+    if (typeof value === 'string' || typeof value === 'number') {
+      this.budget.write(String(value).length);
       return escapeHtml(String(value));
+    }
     if (value === UNKNOWN || (typeof value === 'object' && value !== null))
       this.dropped('Text', 'Content computed by code was left out');
     return '';
@@ -234,12 +236,9 @@ class HtmlWriter {
       ),
     };
     this.inherited = passed;
-    const speaks = [props.children]
-      .flat(Infinity)
-      .some((child) => typeof child === 'string' || typeof child === 'number');
     if (
       Object.keys(own).length === 0 &&
-      !(speaks && Object.keys(passed).length > 0)
+      !(Object.keys(passed).length > 0 && this.speaks(props.children))
     )
       return null;
     const mark = `tokens-${crypto.randomUUID()}`;
@@ -256,6 +255,13 @@ class HtmlWriter {
       style: { ...passed, ...own },
     });
     return mark;
+  }
+
+  /** Whether an element has text of its own, not only in the elements in it. */
+  private speaks(children: unknown): boolean {
+    for (const child of this.budget.leaves(children))
+      if (typeof child === 'string' || typeof child === 'number') return true;
+    return false;
   }
 
   /**
@@ -358,6 +364,7 @@ class HtmlWriter {
             ? name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
             : name);
         if (value === true) return ` ${attribute}=""`;
+        if (typeof value === 'string') this.budget.write(value.length);
         return typeof value === 'string' || typeof value === 'number'
           ? ` ${attribute}="${escapeHtml(this.noting(String(value)))}"`
           : '';
@@ -370,6 +377,8 @@ class HtmlWriter {
       this.dropped('Layer type', 'A style computed by code was left out');
     if (!isRecord(style)) return '';
     this.styled = true;
+    for (const value of Object.values(style))
+      if (typeof value === 'string') this.budget.write(value.length);
     if (Object.values(style).includes(UNKNOWN))
       this.dropped('Layer type', 'A style computed by code was left out');
     return this.noting(cssFromStyleObject(style)).replace(

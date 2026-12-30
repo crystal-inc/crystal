@@ -412,3 +412,18 @@ it('shows the picture of a shader that cannot be drawn over it', async () => {
     { reason: 'Shader "Heatmap" was replaced by its picture' },
   ]);
 });
+
+it('stops at layers that hold each other many times over', async () => {
+  const ids = Array.from({ length: 60 }, (_, index) => `n${index}`);
+  await expect(
+    read({
+      topLevelNodeIds: ['n0'],
+      nodes: Object.fromEntries(ids.map((id) => [id, frame()])),
+      parentToChildrenIndex: Object.fromEntries(
+        ids
+          .slice(0, -1)
+          .map((id, index) => [id, [ids[index + 1], ids[index + 1]]]),
+      ),
+    }),
+  ).rejects.toMatchObject({ code: 'limit-exceeded' });
+});

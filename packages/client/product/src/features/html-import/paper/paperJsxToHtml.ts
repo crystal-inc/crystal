@@ -13,5 +13,7 @@ export function paperJsxToHtml(
   drawShader?: DrawShader,
 ): HtmlDesign {
   const program = parseReactCode(code);
-  return jsxToHtml(() => evaluateModule(program), { drawShader });
+  return jsxToHtml((budget) => evaluateModule(program, budget), {
+    drawShader,
+  });
 }

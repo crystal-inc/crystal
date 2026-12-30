@@ -37,10 +37,16 @@ const NOWHERE = 'https://imported-file.invalid/';
 
 /** What an imported document must not bring: code, other documents, and policies of its own. */
 const REMOVED =
-  'script, iframe, frame, object, embed, meta[http-equiv], link[rel~="preload" i], link[rel~="modulepreload" i]';
+  'script, noscript, iframe, frame, object, embed, meta[http-equiv], link[rel~="preload" i], link[rel~="modulepreload" i]';
 
-/** The frame's end of the port. Runs before anything imported; the nonce is its own. */
-const BOOTSTRAP = `addEventListener('message', (event) => {
+/** Rounds of cleaning after which markup that still brings some of it is refused. */
+const MAX_CLEANINGS = 5;
+
+/**
+ * The frame's end of the port. Runs before anything imported; the nonce is its own, and `key`
+ * tells the app that this document answers, not one the frame went to.
+ */
+const bootstrap = (key: string) => `addEventListener('message', (event) => {
   const port = event.ports[0];
   if (!port) return;
   port.onmessage = async ({ data }) => {
@@ -51,22 +57,56 @@ const BOOTSTRAP = `addEventListener('message', (event) => {
       port.postMessage({ id: data.id, error: String((error && error.message) || error) });
     }
   };
-  port.postMessage({ ready: true });
+  port.postMessage({ ready: '${key}' });
 }, { once: true });`;
+
+const randomHex = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+
+/** What must not be there, a template's own document (a shadow root to be) included. */
+function removedIn(root: ParentNode): Element[] {
+  return [
+    ...root.querySelectorAll(REMOVED),
+    ...[...root.querySelectorAll('template')].flatMap(({ content }) =>
+      removedIn(content),
+    ),
+  ];
+}
+
+/**
+ * The imported HTML without what it must not bring. Written out and read again, markup can turn
+ * into other elements than the ones cleaned, so what is answered is text whose own reading holds
+ * nothing to remove. Only `noscript` reads differently where scripts may run, and none is left.
+ */
+function cleanHtml(html: string): { clean: string; base: string } {
+  let clean = html;
+  for (let round = 0; round < MAX_CLEANINGS; round += 1) {
+    const parsed = new DOMParser().parseFromString(clean, 'text/html');
+    const removed = removedIn(parsed);
+    if (round > 0 && removed.length === 0) {
+      const base =
+        parsed.querySelector('base[href]')?.getAttribute('href') ?? '';
+      return { clean, base: /^https:\/\//i.test(base) ? base : NOWHERE };
+    }
+    for (const element of removed) element.remove();
+    // A document without a doctype lays out in quirks mode, and keeps doing so.
+    const doctype = parsed.compatMode === 'CSS1Compat' ? '<!doctype html>' : '';
+    clean = doctype + parsed.documentElement.outerHTML;
+  }
+  throw new CaptureFailedError('the document cannot be cleaned');
+}
 
 /**
  * The document the frame loads: the imported HTML without its code, under a policy that runs
- * only our bootstrap and reaches the network only for https images, styles and fonts.
+ * only our bootstrap and reaches the network only for https images, styles and fonts. Ours stands
+ * before the imported text, which stays exactly as it was checked.
  */
-function frameDocument(html: string): string {
-  const parsed = new DOMParser().parseFromString(html, 'text/html');
-  for (const element of parsed.querySelectorAll(REMOVED)) element.remove();
-  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-  const policy = parsed.createElement('meta');
-  policy.httpEquiv = 'Content-Security-Policy';
-  policy.content = [
+function frameDocument(html: string, key: string): string {
+  const { clean, base } = cleanHtml(html);
+  const nonce = randomHex();
+  const policy = [
     "default-src 'none'",
     'img-src https: data: blob:',
     "style-src 'unsafe-inline' https: data:",
@@ -75,22 +115,15 @@ function frameDocument(html: string): string {
     `script-src 'nonce-${nonce}' 'unsafe-eval'`,
     "form-action 'none'",
   ].join('; ');
-  const bootstrap = parsed.createElement('script');
-  bootstrap.setAttribute('nonce', nonce);
-  bootstrap.textContent = BOOTSTRAP;
-  const first: Element[] = [policy, bootstrap];
-  const base = parsed.querySelector('base[href]');
-  if (!/^https:\/\//i.test(base?.getAttribute('href') ?? '')) {
-    base?.remove();
-    // Without one, a srcdoc resolves relative references against the app itself.
-    const nowhere = parsed.createElement('base');
-    nowhere.setAttribute('href', NOWHERE);
-    first.push(nowhere);
-  }
-  parsed.head.prepend(...first);
-  // A document without a doctype lays out in quirks mode, and keeps doing so.
-  const doctype = parsed.compatMode === 'CSS1Compat' ? '<!doctype html>' : '';
-  return doctype + parsed.documentElement.outerHTML;
+  const [doctype = ''] = /^<!doctype html>/.exec(clean) ?? [];
+  return [
+    doctype,
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
+    `<script nonce="${nonce}">${bootstrap(key)}</script>`,
+    // Of several the first counts; without one, a srcdoc resolves against the app itself.
+    `<base href="${base.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`,
+    clean.slice(doctype.length),
+  ].join('');
 }
 
 /**
@@ -137,7 +170,8 @@ export async function openHtmlCaptureFrame(
   };
 
   try {
-    frame.srcdoc = frameDocument(html);
+    const key = randomHex();
+    frame.srcdoc = frameDocument(html, key);
     await new Promise<void>((resolve, reject) => {
       let connected = false;
       const connect = () => {
@@ -166,12 +200,16 @@ export async function openHtmlCaptureFrame(
       port.onmessage = ({
         data,
       }: MessageEvent<{
-        ready?: true;
+        ready?: string;
         id?: number;
         json?: string;
         error?: string;
       }>) => {
-        if (data.ready) return settle(resolve);
+        if (data.ready === key) return settle(resolve);
+        if (data.ready !== undefined)
+          return settle(() =>
+            reject(new CaptureFailedError('the capture frame went elsewhere')),
+          );
         const call = pending.get(data.id ?? -1);
         if (!call) return;
         pending.delete(data.id!);

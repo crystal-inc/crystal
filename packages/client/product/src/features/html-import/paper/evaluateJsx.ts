@@ -4,6 +4,11 @@
  * number operations design code uses. It reaches nothing outside the module: no global, no
  * prototype, no import. What it cannot answer is `UNKNOWN`, and the caller reports it.
  */
+import {
+  EvaluationLimitError,
+  MAX_LENGTH,
+  type EvaluationBudget,
+} from './evaluationBudget';
 import type { Syntax } from './parseReactCode';
 
 /** A value only running the code could give. */
@@ -39,14 +44,10 @@ export class Component {
   }
 }
 
-/** The code asked for more work than any copied design needs. */
-export class EvaluationLimitError extends Error {}
 /** A statement the interpreter has no answer for: its component stays undrawn. */
 class Unanswerable extends Error {}
 
-const MAX_STEPS = 2_000_000;
 const MAX_DEPTH = 200;
-const MAX_LENGTH = 1_000_000;
 
 type Scope = { readonly names: Map<string, unknown>; readonly parent?: Scope };
 type Values = Record<string, unknown>;
@@ -77,8 +78,44 @@ function isPlain(value: unknown): value is string | number | boolean | null {
 }
 
 function bounded<T extends string | readonly unknown[]>(value: T): T {
-  if (value.length > MAX_LENGTH) throw new EvaluationLimitError('value size');
+  fits(value.length);
   return value;
+}
+
+function fits(length: number): void {
+  if (length > MAX_LENGTH) throw new EvaluationLimitError('value size');
+}
+
+/** How many items a value adds to the list it is spread into. */
+const spreadLength = (value: unknown): number =>
+  Array.isArray(value) ? value.length : 1;
+
+const total = (
+  items: readonly unknown[],
+  length: (item: unknown) => number,
+): number => items.reduce((sum: number, item) => sum + length(item), 0);
+
+/** At least what a method reads and makes, known before it runs. */
+function methodCost(
+  name: string,
+  target: string | readonly unknown[],
+  args: readonly unknown[],
+): number {
+  if (typeof target === 'string')
+    // A search may compare the whole of what it looks for at every place.
+    return ['includes', 'indexOf', 'split'].includes(name)
+      ? target.length * Math.max(1, String(args[0] ?? '').length)
+      : target.length;
+  if (name === 'concat') return target.length + total(args, spreadLength);
+  if (name === 'flat') return target.length + total(target, spreadLength);
+  if (name === 'join') {
+    const separator = args[0] === undefined ? 1 : String(args[0]).length;
+    return total(
+      target,
+      (item) => separator + (typeof item === 'string' ? item.length : 1),
+    );
+  }
+  return target.length;
 }
 
 /** Text as a template or `+` writes it, or null for a value with no plain text. */
@@ -103,8 +140,12 @@ function pick(items: readonly unknown[], callback: unknown): unknown[] | null {
 
 const ARRAY_METHODS: Readonly<Record<string, Method>> = {
   map: (items: unknown[], [callback]) => each(items, callback) ?? UNKNOWN,
-  flatMap: (items: unknown[], [callback]) =>
-    bounded(each(items, callback)?.flat() ?? []) ?? UNKNOWN,
+  flatMap: (items: unknown[], [callback]) => {
+    const answers = each(items, callback);
+    if (!answers) return UNKNOWN;
+    fits(total(answers, spreadLength));
+    return answers.flat();
+  },
   filter: (items: unknown[], [callback]) => pick(items, callback) ?? UNKNOWN,
   find: (items: unknown[], [callback]) => {
     const found = pick(items, callback);
@@ -126,16 +167,16 @@ const ARRAY_METHODS: Readonly<Record<string, Method>> = {
   },
   slice: (items: unknown[], [from, to]) =>
     items.slice(from as number, to as number),
-  concat: (items: unknown[], args) => bounded(items.concat(...args)),
+  concat: (items: unknown[], args) => items.concat(...args),
   reverse: (items: unknown[]) => [...items].reverse(),
-  flat: (items: unknown[]) => bounded(items.flat()),
+  flat: (items: unknown[]) => items.flat(),
   includes: (items: unknown[], [item]) => items.includes(item),
   indexOf: (items: unknown[], [item]) => items.indexOf(item),
   join: (items: unknown[], [separator]) => {
     const texts = items.map((item) => asText(item ?? ''));
     return texts.includes(null)
       ? UNKNOWN
-      : bounded(texts.join(separator === undefined ? ',' : String(separator)));
+      : texts.join(separator === undefined ? ',' : String(separator));
   },
 };
 
@@ -284,8 +325,11 @@ const TYPE_ONLY = new Set([
 ]);
 
 /** Answers what a parsed module draws: one value per frame, in order. */
-export function evaluateModule(program: Syntax): unknown[] {
-  const interpreter = new Interpreter();
+export function evaluateModule(
+  program: Syntax,
+  budget: EvaluationBudget,
+): unknown[] {
+  const interpreter = new Interpreter(budget);
   return interpreter.module(program.body as Syntax[]);
 }
 
@@ -296,13 +340,18 @@ export function evaluateModule(program: Syntax): unknown[] {
 export function evaluateComponent(
   program: Syntax,
   resolve: (source: string) => Component | undefined,
+  budget: EvaluationBudget,
 ): Component | undefined {
-  return new Interpreter().component(program.body as Syntax[], resolve);
+  return new Interpreter(budget).component(program.body as Syntax[], resolve);
 }
 
 class Interpreter {
-  private steps = 0;
+  private readonly budget: EvaluationBudget;
   private depth = 0;
+
+  constructor(budget: EvaluationBudget) {
+    this.budget = budget;
+  }
 
   component(
     statements: readonly Syntax[],
@@ -362,14 +411,10 @@ class Interpreter {
     return drawn.length > 0 ? drawn : last ? [last] : [];
   }
 
-  private step(): void {
-    if (++this.steps > MAX_STEPS) throw new EvaluationLimitError('steps');
-  }
-
   private closure(node: Syntax, scope: Scope, name = ''): Component {
     const own = (node.id as { name?: string } | null | undefined)?.name ?? name;
     return new Component((args) => {
-      this.step();
+      this.budget.step();
       if (this.depth >= MAX_DEPTH) throw new EvaluationLimitError('depth');
       this.depth += 1;
       try {
@@ -405,7 +450,7 @@ class Interpreter {
   }
 
   private statement(node: Syntax, scope: Scope): unknown {
-    this.step();
+    this.budget.step();
     switch (node.type) {
       case 'FunctionDeclaration': {
         const closure = this.closure(node, scope);
@@ -471,7 +516,7 @@ class Interpreter {
         for (const property of pattern.properties as Syntax[]) {
           if (property.type === 'RestElement') {
             const rest = isValues(value)
-              ? Object.entries(value).filter(([key]) => !taken.has(key))
+              ? this.entries(value).filter(([key]) => !taken.has(key))
               : [];
             this.bind(property.argument as Syntax, record(rest), scope);
             continue;
@@ -488,7 +533,7 @@ class Interpreter {
           if (element?.type === 'RestElement')
             this.bind(
               element.argument as Syntax,
-              Array.isArray(value) ? value.slice(index) : UNKNOWN,
+              Array.isArray(value) ? this.copied(value).slice(index) : UNKNOWN,
               scope,
             );
           else if (element)
@@ -522,7 +567,7 @@ class Interpreter {
   }
 
   private value(node: Syntax, scope: Scope, name?: string): unknown {
-    this.step();
+    this.budget.step();
     if (TYPE_ONLY.has(node.type))
       return this.value(node.expression as Syntax, scope, name);
     switch (node.type) {
@@ -536,6 +581,9 @@ class Interpreter {
           asText(this.value(expression, scope)),
         );
         if (values.includes(null)) return UNKNOWN;
+        const length = total(values, (text) => (text as string).length);
+        fits(length);
+        this.budget.copy(length);
         return bounded(
           quasis
             .map((quasi, index) => quasi.value.cooked + (values[index] ?? ''))
@@ -543,7 +591,7 @@ class Interpreter {
         );
       }
       case 'ArrayExpression':
-        return bounded(this.list(node.elements as (Syntax | null)[], scope));
+        return this.list(node.elements as (Syntax | null)[], scope);
       case 'ObjectExpression':
         return this.object(node.properties as Syntax[], scope);
       case 'ArrowFunctionExpression':
@@ -552,10 +600,12 @@ class Interpreter {
       case 'UnaryExpression':
         return this.unary(node, scope);
       case 'BinaryExpression':
-        return binary(
-          node.operator as string,
-          this.value(node.left as Syntax, scope),
-          this.value(node.right as Syntax, scope),
+        return this.copied(
+          binary(
+            node.operator as string,
+            this.value(node.left as Syntax, scope),
+            this.value(node.right as Syntax, scope),
+          ),
         );
       case 'LogicalExpression': {
         const left = this.value(node.left as Syntax, scope);
@@ -602,14 +652,38 @@ class Interpreter {
   }
 
   private list(nodes: readonly (Syntax | null)[], scope: Scope): unknown[] {
-    return nodes.flatMap((node) => {
-      if (!node) return [undefined];
-      if (node.type !== 'SpreadElement') return [this.value(node, scope)];
+    const items: unknown[] = [];
+    for (const node of nodes) {
+      if (node?.type !== 'SpreadElement') {
+        items.push(node ? this.value(node, scope) : undefined);
+        continue;
+      }
       const spread = this.value(node.argument as Syntax, scope);
-      return Array.isArray(spread) || typeof spread === 'string'
-        ? [...spread]
-        : [UNKNOWN];
-    });
+      if (!Array.isArray(spread) && typeof spread !== 'string') {
+        items.push(UNKNOWN);
+        continue;
+      }
+      fits(items.length + spread.length);
+      for (const item of this.copied(spread)) items.push(item);
+    }
+    return items;
+  }
+
+  /** The same value, its copying paid for. */
+  private copied<T>(value: T): T {
+    if (Array.isArray(value) || typeof value === 'string')
+      this.budget.copy(value.length);
+    return value;
+  }
+
+  private entries(values: Values): [string, unknown][] {
+    const entries = Object.entries(values);
+    this.budget.copy(entries.length);
+    return entries;
+  }
+
+  private assign(values: Values, spread: Values): void {
+    for (const [key, value] of this.entries(spread)) values[key] = value;
   }
 
   private object(properties: readonly Syntax[], scope: Scope): unknown {
@@ -618,7 +692,7 @@ class Interpreter {
       if (property.type === 'SpreadElement') {
         const spread = this.value(property.argument as Syntax, scope);
         if (spread === UNKNOWN) values['...'] = UNKNOWN;
-        else if (isValues(spread)) Object.assign(values, spread);
+        else if (isValues(spread)) this.assign(values, spread);
         continue;
       }
       const key = this.key(property, scope);
@@ -660,7 +734,9 @@ class Interpreter {
       return undefined;
     const args = this.list(node.arguments as Syntax[], scope);
     if (target === UNKNOWN)
-      return callGlobal(String((callee.object as Syntax).name), key, args);
+      return this.copied(
+        callGlobal(String((callee.object as Syntax).name), key, args),
+      );
     const methods = Array.isArray(target)
       ? ARRAY_METHODS
       : typeof target === 'string'
@@ -669,7 +745,12 @@ class Interpreter {
           ? NUMBER_METHODS
           : null;
     if (methods && Object.hasOwn(methods, key)) {
-      const answer = methods[key]!(target as never, args);
+      if (Array.isArray(target) || typeof target === 'string') {
+        const cost = methodCost(key, target, args);
+        if (Array.isArray(target)) fits(cost);
+        this.budget.copy(cost);
+      }
+      const answer = this.copied(methods[key]!(target as never, args));
       return Array.isArray(answer) || typeof answer === 'string'
         ? bounded(answer)
         : answer;
@@ -688,7 +769,7 @@ class Interpreter {
     for (const attribute of opening.attributes as Syntax[]) {
       if (attribute.type === 'JSXSpreadAttribute') {
         const spread = this.value(attribute.argument as Syntax, scope);
-        if (isValues(spread)) Object.assign(props, spread);
+        if (isValues(spread)) this.assign(props, spread);
         else if (spread === UNKNOWN) props['...'] = UNKNOWN;
         continue;
       }
@@ -722,7 +803,8 @@ class Interpreter {
   private children(nodes: readonly Syntax[], scope: Scope): unknown[] {
     return nodes.flatMap((node) => {
       // acorn has already decoded the entities in `value`.
-      if (node.type === 'JSXText') return jsxText(node.value as string) || [];
+      if (node.type === 'JSXText')
+        return jsxText(this.copied(node.value as string)) || [];
       if (node.type !== 'JSXExpressionContainer')
         return [this.value(node, scope)];
       const expression = node.expression as Syntax;

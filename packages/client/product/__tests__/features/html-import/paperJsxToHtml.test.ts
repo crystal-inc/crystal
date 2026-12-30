@@ -141,6 +141,30 @@ it.each([
     'text without end',
     `const A = () => <p style={{}}>{'xxxxxxxxxx'.repeat(9999999)}</p>;`,
   ],
+  [
+    'lists that double',
+    `const f = (l, n) => n === 0 ? l : f([l, l], n - 1); const A = () => <p style={{}}>{f([], 60)}</p>;`,
+  ],
+  [
+    'elements that double',
+    `const f = (l, n) => n === 0 ? l : f(<b>{l}{l}</b>, n - 1); const A = () => <p style={{}}>{f('x', 60)}</p>;`,
+  ],
+  [
+    'a list of long lists',
+    `const l = Array.from({ length: 1000000 }); const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => l).flat().length}</p>;`,
+  ],
+  [
+    'long text joined',
+    `const t = 'x'.repeat(1000000); const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => t).join('')}</p>;`,
+  ],
+  [
+    'long text copied often',
+    `const t = 'x'.repeat(1000000); const A = () => <p style={{}}>{Array.from({ length: 100000 }, () => t.toUpperCase().length)}</p>;`,
+  ],
+  [
+    'long text drawn often',
+    `const t = 'x'.repeat(1000000); const A = () => <p style={{}}>{Array.from({ length: 100000 }, () => t)}</p>;`,
+  ],
 ])('stops at %s', (_name, source) => {
   expect(() => paperJsxToHtml(source)).toThrow(
     expect.objectContaining({ code: 'limit-exceeded' }),

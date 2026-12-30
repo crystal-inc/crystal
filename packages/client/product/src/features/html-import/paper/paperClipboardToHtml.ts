@@ -6,12 +6,11 @@
  */
 import type { ImportWarning } from '@repo/engine/import';
 import type { HtmlDesign } from '../core/htmlDesignFormat';
+import { Component, evaluateComponent, JsxElement } from './evaluateJsx';
 import {
-  Component,
   EvaluationLimitError,
-  evaluateComponent,
-  JsxElement,
-} from './evaluateJsx';
+  type EvaluationBudget,
+} from './evaluationBudget';
 import { jsxToHtml, type DrawShader } from './jsxToHtml';
 import {
   parsePaperClipboard,
@@ -54,7 +53,7 @@ export function paperClipboardToHtml(
   const warnings: ImportWarning[] = [];
   const { values, leftOut } = styles.designTokens();
   const design = jsxToHtml(
-    () => new LayerReader(clipboard, styles, warnings).frames(),
+    (budget) => new LayerReader(clipboard, styles, warnings, budget).frames(),
     {
       css: styles.tokenSheet(),
       tokens: { set: 'Paper', values },
@@ -79,16 +78,19 @@ class LayerReader {
   private readonly clipboard: PaperClipboard;
   private readonly styles: PaperStyles;
   private readonly warnings: ImportWarning[];
+  private readonly budget: EvaluationBudget;
   private readonly library = new Map<string, Component | undefined>();
 
   constructor(
     clipboard: PaperClipboard,
     styles: PaperStyles,
     warnings: ImportWarning[],
+    budget: EvaluationBudget,
   ) {
     this.clipboard = clipboard;
     this.styles = styles;
     this.warnings = warnings;
+    this.budget = budget;
   }
 
   /** The copied frames: one on its own, several where they stood on Paper's canvas. */
@@ -142,6 +144,7 @@ class LayerReader {
 
   private layer(id: string, depth: number, parent: Style): JsxElement | null {
     if (depth > MAX_DEPTH) throw new EvaluationLimitError('layer depth');
+    this.budget.visit();
     const node = this.clipboard.nodes[id];
     if (!node || !node.isVisible) return null;
     if (node.ref) return this.instance(id, node, node.ref, depth);
@@ -245,6 +248,7 @@ class LayerReader {
   private shapes(id: string, depth: number): JsxElement[] {
     if (depth > MAX_DEPTH) throw new EvaluationLimitError('layer depth');
     return (this.clipboard.parentToChildrenIndex[id] ?? []).flatMap((child) => {
+      this.budget.visit();
       const node = this.clipboard.nodes[child];
       if (!node?.isVisible || !node.tag) return [];
       return [
@@ -312,10 +316,14 @@ class LayerReader {
     }, copied.name);
     this.library.set(id, component);
     try {
-      base = evaluateComponent(parseReactCode(copied.source), (source) => {
-        const [, imported] = /^paper:components\/(.+)$/.exec(source) ?? [];
-        return imported === undefined ? undefined : this.component(imported);
-      });
+      base = evaluateComponent(
+        parseReactCode(copied.source),
+        (source) => {
+          const [, imported] = /^paper:components\/(.+)$/.exec(source) ?? [];
+          return imported === undefined ? undefined : this.component(imported);
+        },
+        this.budget,
+      );
     } catch (error) {
       if (error instanceof EvaluationLimitError) throw error;
       this.library.set(id, undefined);
@@ -353,6 +361,7 @@ class LayerReader {
     keys: string,
     path = (id: string) => id,
   ): unknown {
+    this.budget.visit();
     if (Array.isArray(value))
       return value.map((item) => this.override(item, overrides, keys, path));
     if (!(value instanceof JsxElement)) return value;
@@ -380,7 +389,7 @@ class LayerReader {
       Object.entries(changed.props).map(([name, slot]) => [
         name,
         // Drawn inside the other component, whose own ids mean other elements.
-        withoutIds(
+        this.withoutIds(
           this.override(
             slot,
             overrides,
@@ -397,13 +406,24 @@ class LayerReader {
   }
 
   private changed(value: JsxElement, override: Props): JsxElement {
-    const children = [value.props.children].flat(Infinity);
     const isText =
       override.b !== undefined ||
-      children.some((child) => typeof child === 'string');
+      [...this.budget.leaves(value.props.children)].some(
+        (child) => typeof child === 'string',
+      );
     return withProps(withStyle(value, this.styles.style(override, isText)), {
       ...(isProps(override.props) ? override.props : {}),
       ...(override.b === undefined ? {} : { children: this.text(override.b) }),
+    });
+  }
+
+  private withoutIds(value: unknown): unknown {
+    this.budget.visit();
+    if (Array.isArray(value)) return value.map((item) => this.withoutIds(item));
+    if (!(value instanceof JsxElement)) return value;
+    return withProps(value, {
+      $id: undefined,
+      children: this.withoutIds(value.props.children),
     });
   }
 }
@@ -415,15 +435,6 @@ function withProps(value: JsxElement, props: Props): JsxElement {
 function withStyle(value: JsxElement, style: Style): JsxElement {
   const own = isProps(value.props.style) ? value.props.style : {};
   return withProps(value, { style: { ...own, ...style } });
-}
-
-function withoutIds(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutIds);
-  if (!(value instanceof JsxElement)) return value;
-  return withProps(value, {
-    $id: undefined,
-    children: withoutIds(value.props.children),
-  });
 }
 
 /** Paper never shrinks a layer below a size it was given along its parent's direction. */
