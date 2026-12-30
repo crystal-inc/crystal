@@ -349,14 +349,8 @@ export function applyComponentPropertyAssignments(
     for (const assignment of assignments) {
       const id = componentPropDefId(assignment.defID);
       if (!id) continue;
-      if (assignment.varValue?.dataType === 'SLOT_CONTENT_ID') {
-        push(
-          'Component property',
-          `A slot override in "${node.name}" was dropped`,
-          node.id,
-        );
-        continue;
-      }
+      // Slot content becomes layers while the instance is flattened.
+      if (assignment.varValue?.dataType === 'SLOT_CONTENT_ID') continue;
       // An unresolved swap is the only case `extractPropValue` returns null for a
       // populated value (a swap guid that maps to no set): warn on exactly that.
       const isSwap = assignment.value?.guidValue != null;

@@ -271,7 +271,10 @@ export interface FigmaComponentPropAssignment {
   defID?: FigmaGUID;
   value?: FigmaComponentPropValue;
   /** Set instead of `value` when the property is a slot the instance fills. */
-  varValue?: { dataType?: string };
+  varValue?: {
+    dataType?: string;
+    value?: { slotContentIdValue?: { guid?: FigmaGUID } };
+  };
 }
 
 export interface FigmaNodeChange {
@@ -284,6 +287,15 @@ export interface FigmaNodeChange {
   name?: string;
   /** A canvas Figma keeps for itself (library component copies), hidden in its UI. */
   internalOnly?: boolean;
+  /** A frame on the internal canvas holding what one instance put in a slot. */
+  isSlotContent?: boolean;
+  /** Fields bound to a property. `SLOT_CONTENT_ID` makes a frame that slot. */
+  parameterConsumptionMap?: {
+    entries?: {
+      variableField?: string;
+      variableData?: { value?: { propRefValue?: { defId?: FigmaGUID } } };
+    }[];
+  };
   visible?: boolean;
   locked?: boolean;
   opacity?: number;
