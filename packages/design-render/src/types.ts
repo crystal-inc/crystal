@@ -22,7 +22,8 @@ export interface CrystalTextExtent {
  */
 export interface CrystalResolvedGeometry {
   /**
-   * `projected`: auto-layout and text sizing ran; `boxes` holds every box they moved.
+   * `projected`: every box is the one the editor shows; `boxes` holds each that auto-layout and
+   * text sizing moved. They need not have run where nothing can move (`statedGeometry`).
    * `stored`: nothing ran; every box is the one the document states.
    */
   readonly source: 'projected' | 'stored';

@@ -28,13 +28,15 @@ src/
 ├── geometryEnvironment.ts  # createRendererGeometryEnvironment(faces): font-table shaping,
 │                             no fallback substitution, code-point graphemes, code-unit order
 ├── measureSceneGeometry.ts # measureSceneGeometry: projection + per-text measurement over a scene
+├── statedGeometry.ts       # statedGeometry: the boxes of a root the document alone decides
 └── types.ts                # CrystalLocalBox, CrystalTextExtent, CrystalResolvedGeometry, STORED_GEOMETRY
 ```
 
 Each module is its own subpath export (`@repo/design-render/rasterScene`, `/geometryEnvironment`,
-`/measureSceneGeometry`, `/types`) and there is no barrel. That is load-bearing: `/types` imports
-only engine types, so code bundled where `@repo/renderer` must not reach (the on-device agent's
-helper) can still use the geometry vocabulary and `STORED_GEOMETRY`.
+`/measureSceneGeometry`, `/statedGeometry`, `/types`) and there is no barrel. That is load-bearing:
+`/types` imports only engine types and `/statedGeometry` only `@repo/crystal-format` and
+`@repo/engine`, so code bundled where `@repo/renderer` must not reach (the on-device agent's
+helper) can still use both.
 
 ## `buildRasterScene`
 
@@ -63,6 +65,15 @@ commits `patches` on its own terms. A projection that throws keeps the stored bo
 reports `projection-failed:<name>`; a text measurement that throws reports
 `text-measurement-failed`. Wrapped text (`fixed` / `auto-height`) never reports an extent
 wider than its box.
+
+## `statedGeometry`
+
+`statedGeometry(document, rootId)` answers the boxes of a root and everything in it straight from
+the document when nothing can move them: frames, rectangles and ellipses with no layout, text,
+group, constraint, instance or bound value in the root or in anything that holds it. Any other
+root is `null` and needs the projection. It lists what cannot move a box, so an attribute added
+later goes to the projection until it is listed. It equals `measureSceneGeometry` wherever it
+answers (pinned by `__tests__/invariants/statedGeometry.invariants.test.ts`).
 
 ## Testing
 

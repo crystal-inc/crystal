@@ -8,6 +8,7 @@
     "./rasterScene": "./src/rasterScene.ts",
     "./geometryEnvironment": "./src/geometryEnvironment.ts",
     "./measureSceneGeometry": "./src/measureSceneGeometry.ts",
+    "./statedGeometry": "./src/statedGeometry.ts",
     "./types": "./src/types.ts"
   },
   "scripts": {
@@ -17,6 +18,7 @@
     "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",

@@ -1,13 +1,28 @@
+import { differingKeys } from '@repo/shared';
 import { sameDocumentJson as same } from '../model/canonical';
 import {
   childrenOf,
   documentPrograms,
   nodesInDocumentOrder,
+  orderedNodes,
   parentKey,
 } from '../model/document';
-import type { CrystalDocument, CrystalNode } from '../model/types';
+import type { CrystalDocument, CrystalNode, ParentKey } from '../model/types';
 import { applyPatchToModel } from './applyToModel';
 import type { CrystalPatch, CrystalPatchOp } from './patch';
+
+const sameOrder = (a: readonly string[], b: readonly string[]): boolean =>
+  a === b || (a.length === b.length && a.every((id, index) => id === b[index]));
+
+/** Whether both documents list the same children, in the same order, under every parent. */
+function sameLists(a: CrystalDocument, b: CrystalDocument): boolean {
+  if (a.childOrder === b.childOrder) return true;
+  for (const key of a.childOrder.keys())
+    if (!b.childOrder.has(key) && childrenOf(a, key).length) return false;
+  for (const [key, order] of b.childOrder)
+    if (!sameOrder(childrenOf(a, key), order)) return false;
+  return true;
+}
 
 export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   const ops: CrystalPatchOp[] = [];
@@ -104,11 +119,18 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
       ops.push({ op: 'page', action: 'rename', id: page.id, name: page.name });
   });
 
+  /** The patch, ending with the pages that are gone. */
+  const finished = (): CrystalPatch => {
+    for (const page of a.pages)
+      if (!bPages.has(page.id))
+        ops.push({ op: 'page', action: 'remove', id: page.id });
+    return ops;
+  };
+
   // ── nodes ──
-  const typeChanged = (id: string): boolean =>
-    a.nodes.has(id) &&
-    b.nodes.has(id) &&
-    a.nodes.get(id)!.type !== b.nodes.get(id)!.type;
+  // Nodes are immutable values that versions of one document share: only the others are read.
+  const changed = differingKeys(b.nodes, a.nodes);
+  if (!changed.length && sameLists(a, b)) return finished();
   const aParentOf = (id: string): string | null =>
     a.nodes.get(id)?.parentId ?? null;
 
@@ -129,8 +151,11 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     return false;
   };
   const reAddedTopIdsRaw = new Set<string>();
-  for (const id of a.nodes.keys())
-    if (typeChanged(id)) reAddedTopIdsRaw.add(id);
+  for (const id of changed) {
+    const before = a.nodes.get(id);
+    const after = b.nodes.get(id);
+    if (before && after && after.type !== before.type) reAddedTopIdsRaw.add(id);
+  }
   const reAddedTopIds = new Set<string>();
   for (const id of reAddedTopIdsRaw)
     if (!underIdSet(id, reAddedTopIdsRaw, aParentOf)) reAddedTopIds.add(id);
@@ -151,6 +176,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // not an `add` racing a stale id that `applyPatchToModel`'s `add` silently no-ops against.
   const reAddedMemo = new Map<string, boolean>();
   const reAdded = (id: string): boolean => {
+    if (reAddedTopIds.size === 0) return false;
     const cached = reAddedMemo.get(id);
     if (cached !== undefined) return cached;
     const value =
@@ -163,7 +189,21 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // Step 5: placement, in pre-order of `b`. A child's parent already exists (freshly added or
   // already moved) and already sits on its final page by the time the child is placed, and a
   // node escaping a subtree that step 6 is about to remove is relocated here, first.
-  const bOrder = nodesInDocumentOrder(b);
+  // What a re-added top holds is added again, changed or not.
+  const bOrder = reAddedTopIds.size
+    ? nodesInDocumentOrder(b)
+    : orderedNodes(b, new Set(changed));
+  /** Where each child of a list stands: a list is indexed once, not searched for every child. */
+  const positions = new Map<ParentKey, ReadonlyMap<string, number>>();
+  const indexInB = (node: CrystalNode): number => {
+    const key = parentKey(node.pageId, node.parentId);
+    let list = positions.get(key);
+    if (!list) {
+      list = new Map(childrenOf(b, key).map((id, index) => [id, index]));
+      positions.set(key, list);
+    }
+    return list.get(node.id) ?? -1;
+  };
   const pushSet = (before: CrystalNode, node: CrystalNode): void => {
     const attrs: Record<string, unknown> = {};
     const unset: string[] = [];
@@ -186,8 +226,8 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // becomes an Instance has already lost its children.
   for (const node of bOrder) {
     const before = a.nodes.get(node.id);
-    if (before && !reAdded(node.id) && shedsInstance(before, node))
-      pushSet(before, node);
+    if (!before || before === node) continue;
+    if (!reAdded(node.id) && shedsInstance(before, node)) pushSet(before, node);
   }
   for (const node of bOrder) {
     const before = a.nodes.get(node.id);
@@ -195,9 +235,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
       ops.push({
         op: 'add',
         node,
-        index: childrenOf(b, parentKey(node.pageId, node.parentId)).indexOf(
-          node.id,
-        ),
+        index: indexInB(node),
       });
       continue;
     }
@@ -213,9 +251,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
         id: node.id,
         pageId: node.pageId,
         parentId: node.parentId,
-        index: childrenOf(b, parentKey(node.pageId, node.parentId)).indexOf(
-          node.id,
-        ),
+        index: indexInB(node),
       });
     }
   }
@@ -234,9 +270,9 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     }
     return false;
   };
-  for (const node of nodesInDocumentOrder(a)) {
+  const gone = new Set(changed.filter((id) => !b.nodes.has(id)));
+  for (const node of orderedNodes(a, gone)) {
     if (underIdSet(node.id, reAddedTopIds, aParentOf)) continue;
-    if (b.nodes.has(node.id)) continue;
     if (underGoneTop(node.id)) continue;
     const pageGone = node.parentId === null && !bPages.has(node.pageId);
     goneTopIds.add(node.id); // covers descendants via `underGoneTop`, whether or not an op is pushed below
@@ -248,7 +284,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   const simulated = applyPatchToModel(a, ops);
   for (const [key, order] of b.childOrder) {
     if (order.length === 0) continue;
-    if (!same(childrenOf(simulated, key), order)) {
+    if (!sameOrder(childrenOf(simulated, key), order)) {
       const [kind, id] = [
         key.slice(0, key.indexOf(':')),
         key.slice(key.indexOf(':') + 1),
@@ -264,7 +300,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   }
   for (const node of bOrder) {
     const before = a.nodes.get(node.id);
-    if (!before || reAdded(node.id)) continue;
+    if (!before || before === node || reAdded(node.id)) continue;
     if (!shedsInstance(before, node)) pushSet(before, node);
     if (
       node.type === 'text' &&
@@ -273,10 +309,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     )
       ops.push({ op: 'text', id: node.id, doc: node.text });
   }
-  for (const page of a.pages)
-    if (!bPages.has(page.id))
-      ops.push({ op: 'page', action: 'remove', id: page.id });
-  return ops;
+  return finished();
 }
 
 /** Whether `node` is the Instance `before` stopped being: no `of` / `ofSet` left. */

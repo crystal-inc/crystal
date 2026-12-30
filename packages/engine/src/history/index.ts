@@ -9,7 +9,6 @@ export {
   captureYjsTransaction,
   copyDeleteSet,
   mergeYjsTextChanges,
-  onHistoryCollected,
   YjsHistoryTarget,
   type YjsHistoryRecorderOptions,
   type YjsHistoryRoots,

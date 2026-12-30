@@ -1,4 +1,5 @@
 import type { ProgramDefinition } from '@repo/paint';
+import { PersistentMap } from '@repo/shared';
 import { documentPrograms, parentKey } from '../model/document';
 import { programsById } from '../model/programs';
 import type {
@@ -13,8 +14,10 @@ import { reorderedSiblings } from './reorder';
 
 /** Mutable working copy; frozen back into a CrystalDocument once at the end. */
 class Draft {
-  readonly nodes: Map<string, CrystalNode>;
-  readonly childOrder: Map<ParentKey, string[]>;
+  readonly nodes: PersistentMap<string, CrystalNode>;
+  /** The document's own lists until an op changes one: `siblings` makes a list the draft's. */
+  readonly childOrder: Map<ParentKey, readonly string[]>;
+  private readonly ownLists = new Map<ParentKey, string[]>();
   pages: CrystalPage[];
   tokenSets: CrystalTokenSet[];
   themeGroups: CrystalDocument['themeGroups'];
@@ -22,10 +25,8 @@ class Draft {
   baseFontSize: number;
 
   constructor(doc: CrystalDocument) {
-    this.nodes = new Map(doc.nodes);
-    this.childOrder = new Map(
-      [...doc.childOrder].map(([key, ids]) => [key, [...ids]]),
-    );
+    this.nodes = new PersistentMap(doc.nodes);
+    this.childOrder = new Map(doc.childOrder);
     this.pages = [...doc.pages];
     this.tokenSets = doc.tokenSets.map((set) => ({
       ...set,
@@ -36,10 +37,13 @@ class Draft {
     this.baseFontSize = doc.baseFontSize;
   }
 
+  /** The list of `key`, to change in place. */
   siblings(key: ParentKey): string[] {
-    let list = this.childOrder.get(key);
-    if (!list) {
-      list = [];
+    const held = this.childOrder.get(key);
+    let list = this.ownLists.get(key);
+    if (!list || list !== held) {
+      list = [...(held ?? [])];
+      this.ownLists.set(key, list);
       this.childOrder.set(key, list);
     }
     return list;
@@ -53,11 +57,8 @@ class Draft {
 
   detach(node: CrystalNode): void {
     const key = parentKey(node.pageId, node.parentId);
-    const list = this.childOrder.get(key);
-    if (list) {
-      const at = list.indexOf(node.id);
-      if (at !== -1) list.splice(at, 1);
-    }
+    const at = this.childOrder.get(key)?.indexOf(node.id) ?? -1;
+    if (at !== -1) this.siblings(key).splice(at, 1);
   }
 
   removeSubtree(id: string): void {
@@ -97,7 +98,7 @@ class Draft {
       themeGroups: this.themeGroups,
       programs: programsById(this.programs.values()),
       pages: this.pages,
-      nodes: this.nodes,
+      nodes: this.nodes.snapshot(),
       childOrder: this.childOrder,
     };
   }

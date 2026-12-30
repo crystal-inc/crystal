@@ -1,6 +1,7 @@
 import { visitSceneHierarchy } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
 import { jsonEqual } from '@repo/engine/compact';
+import { PersistentMap } from '@repo/shared';
 import { canonicalString, sameDocumentJson } from './canonical';
 import { componentReferenceCollector } from './componentReferences';
 import type { CrystalDocument, CrystalNode, ParentKey } from './types';
@@ -21,14 +22,43 @@ export function childrenOf(
 }
 
 export function nodesInDocumentOrder(doc: CrystalDocument): CrystalNode[] {
+  return visitInOrder(doc, (ids) => ids);
+}
+
+/** `ids` as `nodesInDocumentOrder` lists them, walking only the branches that hold them. */
+export function orderedNodes(
+  doc: CrystalDocument,
+  ids: ReadonlySet<string>,
+): CrystalNode[] {
+  if (!ids.size) return [];
+  const onPath = new Set<string>();
+  for (const id of ids)
+    for (
+      let at: string | null = id;
+      at !== null && !onPath.has(at);
+      at = doc.nodes.get(at)?.parentId ?? null
+    )
+      onPath.add(at);
+  return visitInOrder(doc, (children) =>
+    children.filter((id) => onPath.has(id)),
+  ).filter(({ id }) => ids.has(id));
+}
+
+function visitInOrder(
+  doc: CrystalDocument,
+  among: (children: readonly string[]) => readonly string[],
+): CrystalNode[] {
   const out: CrystalNode[] = [];
   for (const page of doc.pages) {
-    visitSceneHierarchy(childrenOf(doc, parentKey(page.id, null)), (id) => {
-      const node = doc.nodes.get(id);
-      if (!node) return;
-      out.push(node);
-      return childrenOf(doc, parentKey(node.pageId, id));
-    });
+    visitSceneHierarchy(
+      among(childrenOf(doc, parentKey(page.id, null))),
+      (id) => {
+        const node = doc.nodes.get(id);
+        if (!node) return;
+        out.push(node);
+        return among(childrenOf(doc, parentKey(node.pageId, id)));
+      },
+    );
   }
   return out;
 }
@@ -71,25 +101,57 @@ export function withNode(
   node: CrystalNode,
   index?: number,
 ): CrystalDocument {
-  const nodes = new Map(doc.nodes);
-  nodes.set(node.id, node);
-  const key = nodeParentKey(node);
-  const siblings = [...childrenOf(doc, key)].filter((id) => id !== node.id);
-  const at =
-    index === undefined
-      ? siblings.length
-      : Math.max(0, Math.min(index, siblings.length));
-  siblings.splice(at, 0, node.id);
+  return withNodes(doc, [{ node, index }]);
+}
+
+/**
+ * Returns a new document with every node inserted in turn, each as `withNode` does. Each list the
+ * nodes join is copied once: use this, not `withNode` in a loop, for a subtree.
+ */
+export function withNodes(
+  doc: CrystalDocument,
+  placements: Iterable<Readonly<{ node: CrystalNode; index?: number }>>,
+): CrystalDocument {
+  const nodes = new PersistentMap(doc.nodes);
   const childOrder = new Map(doc.childOrder);
-  childOrder.set(key, siblings);
-  return { ...doc, nodes, childOrder };
+  const lists = new Map<ParentKey, { ids: string[]; held: Set<string> }>();
+  for (const { node, index } of placements) {
+    nodes.set(node.id, node);
+    const key = nodeParentKey(node);
+    let list = lists.get(key);
+    if (!list) {
+      const ids = [...childrenOf(doc, key)];
+      list = { ids, held: new Set(ids) };
+      lists.set(key, list);
+      childOrder.set(key, ids);
+    }
+    const { ids, held } = list;
+    if (held.has(node.id)) ids.splice(ids.indexOf(node.id), 1);
+    held.add(node.id);
+    if (index === undefined || index >= ids.length) ids.push(node.id);
+    else ids.splice(Math.max(0, index), 0, node.id);
+  }
+  return { ...doc, nodes: nodes.snapshot(), childOrder };
+}
+
+/**
+ * Returns a new document where `node` stands for the one of its id, in the same place. Both
+ * documents share the rest, so changing many elements one by one does not copy it for each.
+ */
+export function withNodeValue(
+  doc: CrystalDocument,
+  node: CrystalNode,
+): CrystalDocument {
+  const nodes = new PersistentMap(doc.nodes);
+  nodes.set(node.id, node);
+  return { ...doc, nodes: nodes.snapshot() };
 }
 
 /** Returns a new document without `id` and its whole subtree. */
 export function withoutNode(doc: CrystalDocument, id: string): CrystalDocument {
   const node = doc.nodes.get(id);
   if (!node) return doc;
-  const nodes = new Map(doc.nodes);
+  const nodes = new PersistentMap(doc.nodes);
   const childOrder = new Map(doc.childOrder);
   const stack = [id];
   while (stack.length > 0) {
@@ -105,7 +167,7 @@ export function withoutNode(doc: CrystalDocument, id: string): CrystalDocument {
   );
   if (remainingSiblings.length === 0) childOrder.delete(key);
   else childOrder.set(key, remainingSiblings);
-  return { ...doc, nodes, childOrder };
+  return { ...doc, nodes: nodes.snapshot(), childOrder };
 }
 
 /**

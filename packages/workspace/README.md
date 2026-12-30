@@ -602,8 +602,6 @@ It deliberately does not reuse `computeImageHash` from `@repo/shared`. That dige
 
 `captureSnapshot()` returns `{ workspaceId, update, revision }`: a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
 
-A writer that captures the same Yjs document for every edit asks `createSnapshotParts()` once and captures from it: the same bytes in parts, where unchanged blocks come from the capture before (`yjsSnapshotParts.ts`). It answers `undefined` while a transaction runs or something is still pending, and the writer takes `captureSnapshot()` then. The blocks are kept until its `clear` or `dispose`, or until the document is destroyed.
-
 ```ts
 // Cheap: fires once per committed Yjs transaction (every keystroke,
 // every layout frame, undo/redo, and applied remote updates).
