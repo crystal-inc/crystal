@@ -1,9 +1,6 @@
-// Carries the ambient wawoff2 types into every consumer's program, not only this package's.
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="./wawoff2.d.ts" />
-import decompress from 'wawoff2/decompress.js';
 import { CaptureLimitError } from '../capture-host';
 import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
+import { decodeWoff2 } from './decode-woff2';
 import type { FontWasmLoaders } from './font-normalizer';
 import {
   instanceWithHarfbuzz,
@@ -21,11 +18,9 @@ export interface BrowserFontWasmUrls {
 }
 
 export interface BrowserFontWasmLoaderOptions {
-  /** Deadline for one instancing call, wasm loading included; past it the call resolves `null`. */
+  /** Deadline for one instancing call, wasm loading included; past it the call rejects. */
   instanceTimeoutMs?: number;
 }
-
-const TIMED_OUT = Symbol('timed out');
 
 /**
  * Streams the module when the response is labelled `application/wasm`, and otherwise compiles
@@ -55,7 +50,7 @@ async function instantiateWasm(
  *
  * Instancing itself runs synchronously on the calling thread, so the deadline cannot preempt
  * it: the wasm load races a timer, and a result that arrives after the deadline is discarded.
- * Either way a late call resolves `null`, as the Node worker's does.
+ * Either way a late call rejects, as the Node worker's does.
  */
 export function createBrowserFontWasmLoaders(
   urls: BrowserFontWasmUrls,
@@ -65,6 +60,8 @@ export function createBrowserFontWasmLoaders(
     1,
     options.instanceTimeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
   );
+  const tooLate = () =>
+    new Error(`font instancing took longer than ${timeoutMs} ms`);
   let harfbuzz: Promise<HarfbuzzSubsetExports> | undefined;
   const loadHarfbuzz = () =>
     (harfbuzz ??= instantiateWasm(urls.harfbuzzSubsetWasm).then(
@@ -80,26 +77,22 @@ export function createBrowserFontWasmLoaders(
       },
     ));
   return {
-    decompressWoff2: (bytes) => decompress(bytes),
+    decompressWoff2: decodeWoff2,
     async instanceAxes(bytes, pins, maxBytes) {
       const deadline = performance.now() + timeoutMs;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const hb = await Promise.race([
           loadHarfbuzz(),
-          new Promise<typeof TIMED_OUT>((resolve) => {
-            timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => reject(tooLate()), timeoutMs);
           }),
         ]);
-        if (hb === TIMED_OUT) return null;
         const result = instanceWithHarfbuzz(hb, bytes, pins, maxBytes);
-        if (performance.now() > deadline) return null;
+        if (performance.now() > deadline) throw tooLate();
         if (!result)
           throw new CaptureLimitError('font instance exceeds the byte budget');
         return result;
-      } catch (error) {
-        if (error instanceof CaptureLimitError) throw error;
-        return null;
       } finally {
         clearTimeout(timer);
       }

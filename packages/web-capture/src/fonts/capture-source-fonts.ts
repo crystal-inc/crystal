@@ -44,6 +44,9 @@ interface FontUsage {
  */
 export const MAX_CONCURRENT_FONT_JOBS = 4;
 
+/** Characters of "why the font is missing" one warning carries. */
+const MAX_LOST_REASON = 300;
+
 /**
  * Real, renderer-ready font bytes for the typography used by editable source nodes. The tree is
  * NOT touched here: `apply()` rewrites the text nodes' families and weights to the published
@@ -198,11 +201,13 @@ export async function captureSourceFonts(
       const matchedFace = candidates[0];
       let chosen: NormalizedFont | null = null;
       let matchedFont: NormalizedFont | null = null;
+      const lost = new Set<string>();
       for (const face of candidates) {
         for (const url of face.urls) {
           // A font that cannot be normalized degrades to the CSS family, never fails the capture.
           chosen = await jobs.start(url, family, variations);
           if (chosen) break;
+          lost.add(jobs.whyLost(url));
         }
         if (chosen) {
           if (face === matchedFace) matchedFont = chosen;
@@ -284,13 +289,15 @@ export async function captureSourceFonts(
         }
         break;
       }
-      if (candidates.length && warnings.length < 100)
+      if (candidates.length && warnings.length < 100) {
+        const why = [...lost].join('; ') || 'the page names no file for it';
         warnings.push({
           code: 'EXTRACTOR_PARTIAL',
           severity: 'warning',
-          message: `Original font bytes unavailable for ${family}; editable text may use a substituted face`,
+          message: `Original font bytes unavailable for ${family}; editable text may use a substituted face (${why.slice(0, MAX_LOST_REASON)})`,
           path: [family],
         });
+      }
     }
     const upcoming = orderedUsages[index + MAX_CONCURRENT_FONT_JOBS];
     if (upcoming) warm(upcoming);
@@ -331,6 +338,8 @@ function requestKey(values: Readonly<Record<string, number>>): string {
  * `CaptureLimitError`, a budget the capture must fail on, at whichever consumer awaits it, or,
  * once `signal` has aborted, with its reason: a job that has not taken its slot by then never
  * starts, and a running one hands the signal on to `host.normalizeFont`.
+ *
+ * `whyLost` says why the last job of a source answered `null`.
  */
 function createFontJobs(
   host: CaptureHost,
@@ -346,6 +355,7 @@ function createFontJobs(
     string,
     Promise<Readonly<Record<string, VariationAxis>> | undefined>
   >();
+  const lost = new Map<string, string>();
   let running = 0;
   let retainedFontBytes = 0;
   const waiting: (() => void)[] = [];
@@ -377,8 +387,12 @@ function createFontJobs(
     slot(async () => {
       signal?.throwIfAborted();
       const source = await readSource(url);
-      if (!source) return null;
+      if (!source) {
+        lost.set(url, 'the file could not be read');
+        return null;
+      }
       signal?.throwIfAborted();
+      const onLost = (reason: string) => void lost.set(url, reason);
       const font = await host
         .normalizeFont(
           source,
@@ -390,11 +404,12 @@ function createFontJobs(
               MAX_WEB_IMPORT_FONT_BYTES,
             ),
           },
-          signal ? { signal } : undefined,
+          { signal, onLost },
         )
         .catch((error: unknown) => {
           if (error instanceof CaptureLimitError) throw error;
           signal?.throwIfAborted();
+          onLost(String(error));
           return null;
         });
       signal?.throwIfAborted();
@@ -412,6 +427,7 @@ function createFontJobs(
       return font;
     });
   return {
+    whyLost: (url: string): string => lost.get(url) ?? 'no reason given',
     start(
       url: string,
       family: string,

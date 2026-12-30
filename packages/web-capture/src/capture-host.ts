@@ -2,6 +2,7 @@ import type { DomLayer } from './dom-snapshot';
 import type {
   NormalizedFont,
   NormalizeFontRequest,
+  OnFontLost,
 } from './fonts/font-normalizer';
 
 /** The kinds of response a host can hand back from what the page already loaded. */
@@ -56,11 +57,12 @@ export interface CaptureHost {
    * Font bytes → renderer-ready TrueType/OpenType (see `createFontNormalizer`). `signal` aborts
    * when the capture no longer wants the answer (its font step timed out, or the capture ended);
    * a host may stop the work then, or ignore it: the capture discards the answer either way.
+   * `onLost` is told why a font is answered `null`; the capture's warning repeats it.
    */
   normalizeFont(
     bytes: Uint8Array,
     request: NormalizeFontRequest,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; onLost?: OnFontLost },
   ): Promise<NormalizedFont | null>;
   /** Pixel dimensions of a raster data URL, or null when it cannot be read within `maxPixels`. */
   imageSize(
