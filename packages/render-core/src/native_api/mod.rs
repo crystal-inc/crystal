@@ -139,33 +139,40 @@ mod protocol_tests {
             autonomous_frame(clock, |_| Wait, true, RenderDrivePolicy::Autonomous),
             Wait
         );
+        let retry = Some(Duration::from_millis(16));
         assert_eq!(
-            receive_strategy(due.ready().is_some(), false, true, true, None),
+            receive_strategy(due.ready().is_some(), false, true, retry, None),
             ReceiveStrategy::Wait(Duration::from_millis(16))
         );
         assert_eq!(
-            receive_strategy(false, false, true, true, None),
+            receive_strategy(false, false, true, retry, None),
             ReceiveStrategy::Block
         );
     }
 
     #[test]
     fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
+        let retry = Some(Duration::from_millis(5));
         assert_eq!(
-            receive_strategy(false, false, false, false, None),
+            receive_strategy(false, false, false, None, None),
             ReceiveStrategy::Block
         );
         assert_eq!(
-            receive_strategy(true, false, false, false, None),
+            receive_strategy(true, false, false, None, None),
             ReceiveStrategy::Block
         );
         assert_eq!(
-            receive_strategy(true, false, true, false, None),
+            receive_strategy(true, false, true, None, None),
             ReceiveStrategy::Poll
         );
         assert_eq!(
-            receive_strategy(true, false, true, true, None),
-            ReceiveStrategy::Wait(Duration::from_millis(16))
+            receive_strategy(true, false, true, retry, None),
+            ReceiveStrategy::Wait(Duration::from_millis(5))
+        );
+        // The time is up: the frame is due like any other.
+        assert_eq!(
+            receive_strategy(true, false, true, Some(Duration::ZERO), None),
+            ReceiveStrategy::Poll
         );
     }
 
@@ -175,16 +182,16 @@ mod protocol_tests {
     fn an_open_settle_window_wakes_the_idle_loop_without_frames() {
         let window = Some(Duration::from_millis(80));
         assert_eq!(
-            receive_strategy(false, false, true, false, window),
+            receive_strategy(false, false, true, None, window),
             ReceiveStrategy::Wait(Duration::from_millis(80))
         );
         // A frame already due is served first; no background means no frame.
         assert_eq!(
-            receive_strategy(true, false, true, false, window),
+            receive_strategy(true, false, true, None, window),
             ReceiveStrategy::Poll
         );
         assert_eq!(
-            receive_strategy(false, false, false, false, window),
+            receive_strategy(false, false, false, None, window),
             ReceiveStrategy::Block
         );
     }
@@ -197,12 +204,13 @@ mod protocol_tests {
         // Clean canvas, job in flight → poll anyway, with or without a background
         // and without waiting out the frame's no-drawable back-off, which an
         // offscreen, never-presented export has no reason to serve.
+        let retry = Some(Duration::from_millis(16));
         for (due, background, retry) in [
-            (false, true, false),
-            (false, false, false),
-            (true, false, false),
-            (false, true, true),
-            (true, true, true),
+            (false, true, None),
+            (false, false, None),
+            (true, false, None),
+            (false, true, retry),
+            (true, true, retry),
         ] {
             assert_eq!(
                 receive_strategy(due, true, background, retry, Some(Duration::from_millis(5))),
