@@ -108,6 +108,7 @@ semver = { version = "1", features = ["serde"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39.1"
 windows-registry = "0.101.0"
+windows-core = "0.62.2"
 dunce = "1"
 # The WebSocket handshake carries an authorization subprotocol. Never compile
 # tungstenite's wire-level trace output into the Windows application.
@@ -154,6 +155,8 @@ objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-feature
 # runtime; it is NOT re-implemented here.
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["macos-host", "native-host"] }
 plist = "1.10"
+# The patched copy below, for the reason WebKit gives when it ends a page.
+wry = { version = "0.58.2", default-features = false }
 
 # iOS reaches the webview through UIKit instead of AppKit: the injected Metal
 # layer goes under the WKWebView's root `UIView` layer, and the webview subtree
@@ -211,4 +214,8 @@ harness = false
 
 [[test]]
 name = "background_work_probe"
+harness = false
+
+[[test]]
+name = "web_content_probe"
 harness = false

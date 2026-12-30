@@ -1049,8 +1049,10 @@ dependencies = [
  "wayland-protocols",
  "webkit2gtk",
  "webview2-com",
+ "windows-core",
  "windows-registry 0.101.0",
  "windows-sys 0.101.0",
+ "wry",
  "x11",
  "zip",
 ]
