@@ -102,6 +102,7 @@ vi.mock('@/platform', () => ({
 
 import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { EngineSystem } from '@repo/renderer';
 import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import { RenderCoreCanvasEngine } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
@@ -431,12 +432,13 @@ describe('useCanvasEngine: one render-core backend', () => {
           core as RenderCoreHost,
           canvas as HTMLCanvasElement,
         );
-        engine.systems.register({
+        const drawing: EngineSystem = {
           name: 'layout',
           init() {},
           destroy() {},
           update: draw,
-        });
+        };
+        engine.systems.register(drawing);
         engines.push(engine);
         return engine as never;
       });
@@ -513,7 +515,7 @@ describe('useCanvasEngine: one render-core backend', () => {
     });
 
     it('keeps waiting for a picture while every frame fails', async () => {
-      const draw = vi.fn(() => {
+      const draw = vi.fn<() => void>(() => {
         throw broken;
       });
       const canvas = await mountNativeCanvas(draw);

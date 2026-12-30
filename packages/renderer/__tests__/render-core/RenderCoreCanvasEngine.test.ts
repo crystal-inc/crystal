@@ -4640,12 +4640,13 @@ describe('first painted frame of a scene binding', () => {
       const sp = makeStateProvider(seedGraph());
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       const draw = vi.fn();
-      engine.systems.register({
+      const drawing: EngineSystem = {
         name: 'layout',
         init() {},
         destroy() {},
         update: draw,
-      });
+      };
+      engine.systems.register(drawing);
       const painted = vi.fn();
       engine.subscribeFirstFrame(painted);
       engine.init(document.createElement('div'), sp.provider, makePresence());
