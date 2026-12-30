@@ -17,8 +17,8 @@ interface Props {
 }
 
 /**
- * The import menu's rows for Figma: a `.fig` file, and where the server can connect accounts, files
- * by their links.
+ * The import menu's row for Figma: a `.fig` file, or where the server can connect accounts, files by
+ * their links, whose window takes a `.fig` file too.
  */
 export function ImportFigButton({
   onImported,
@@ -48,14 +48,15 @@ export function ImportFigButton({
         >
           Import Figma
         </MenuRow>
-      ) : null}
-      <MenuRow
-        icon={<FileUp strokeWidth={1.5} />}
-        disabled={disabled}
-        onClick={() => void importer.pick()}
-      >
-        Import .fig
-      </MenuRow>
+      ) : (
+        <MenuRow
+          icon={<FileUp strokeWidth={1.5} />}
+          disabled={disabled}
+          onClick={() => void importer.pick()}
+        >
+          Import .fig
+        </MenuRow>
+      )}
       {open ? (
         <FigmaImportDialog
           connection={connection}

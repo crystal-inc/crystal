@@ -153,6 +153,8 @@ it('opens Figma at once, then the window for links, which still takes a .fig fil
     return 'connected';
   });
   const { user } = renderButton();
+  await screen.findByRole('button', { name: 'Import Figma' });
+  expect(screen.queryByRole('button', { name: 'Import .fig' })).toBeNull();
   await openWindow(user);
   await screen.findByLabelText('Link to a Figma file');
   expect(mocks.connect.mock.calls[0]![0]).toBe('figma');
