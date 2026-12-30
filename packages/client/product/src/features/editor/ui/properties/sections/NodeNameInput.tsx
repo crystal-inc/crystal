@@ -15,11 +15,8 @@ import {
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import {
-  componentInstanceCount,
-  removeComponent,
-} from '@/features/editor/core/operations/component-nodes/removeComponent';
+import { useComponentInstanceCount } from '@/features/editor/core/hooks/useComponentInstanceCount';
+import { removeComponent } from '@/features/editor/core/operations/component-nodes/removeComponent';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import { InspectorHeader } from '../components/InspectorHeader';
@@ -122,16 +119,12 @@ function ComponentToggle({
   nodeId: NodeId;
   isComponent: boolean;
 }) {
-  const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
   const submit = useWorkspaceCommand();
   const sceneSelection = useSceneSelection();
   const ports = useCanvasPorts();
   const canvas = useOptionalCanvasSession();
-  const instances =
-    isComponent && graph
-      ? (componentInstanceCount(doc, graph, nodeId) ?? 0)
-      : 0;
+  const instances = useComponentInstanceCount(nodeId);
   return (
     <PanelToggleButton
       active={isComponent}
