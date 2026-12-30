@@ -457,12 +457,20 @@ describe('removeNodesPreservingComponentInstances', () => {
     }
     let fullGraphScans = 0;
     let fullNameScans = 0;
+    let nameSnapshots = 0;
     const instrumented = new Proxy(graph, {
       get(target, property) {
         if (property === 'getAllNodes') {
           return () => {
             fullGraphScans++;
             return target.getAllNodes();
+          };
+        }
+        if (property === 'acquireNodeNames') {
+          return () => {
+            const names = target.acquireNodeNames();
+            if (names) nameSnapshots++;
+            return names;
           };
         }
         if (property === 'getNodeNames') {
@@ -483,7 +491,7 @@ describe('removeNodesPreservingComponentInstances', () => {
     );
 
     expect(fullGraphScans).toBeLessThanOrEqual(6);
-    expect(fullNameScans).toBe(1);
+    expect(fullNameScans + nameSnapshots).toBe(1);
     const children = [...graph.getAllNodes().values()].filter(
       (node) => node.type === 'rect',
     );

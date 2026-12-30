@@ -317,11 +317,12 @@ export function nodeLocalAffine(node: BaseNode): Affine2D {
 
 export function nodeWorldAffine(
   graph: Pick<SceneGraphLike, 'getNode'>,
-  id: string,
+  input: string | BaseNode,
 ): Affine2D {
-  let current = graph.getNode(id);
+  let current = typeof input === 'string' ? graph.getNode(input) : input;
   if (!current) return IDENTITY_AFFINE;
 
+  const id = typeof input === 'string' ? input : input.id;
   const visited = new Set<string>();
   let world = IDENTITY_AFFINE;
   while (current) {
