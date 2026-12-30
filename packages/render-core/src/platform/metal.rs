@@ -825,6 +825,37 @@ impl crate::native_api::FrameTarget for LayerTarget {
         true
     }
 
+    #[cfg(target_os = "macos")]
+    fn finish_private_raster(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        release: Box<dyn FnOnce() + Send>,
+    ) -> bool {
+        let Some(camera) = self.camera.as_mut() else {
+            return false;
+        };
+        if ctx.flush_and_submit().is_err() {
+            return false;
+        }
+        let Some(command) = self.queue.commandBuffer() else {
+            return false;
+        };
+        let release = std::sync::Mutex::new(Some(release));
+        let done = block2::RcBlock::new(
+            move |_: std::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                if let Some(release) = release.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    release();
+                }
+            },
+        );
+        // SAFETY: Metal copies the block, which owns the one-use wake.
+        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&done)) };
+        command.commit();
+        self.timer.abort_frame();
+        camera.finish_private_raster();
+        true
+    }
+
     fn acquire_presentation(
         &mut self,
         ctx: &mut gpu::DirectContext,

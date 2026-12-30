@@ -1,4 +1,5 @@
 import type {
+  Query,
   QueryClient,
   QueryFilters,
   QueryKey,
@@ -13,15 +14,31 @@ export async function refreshQueriesAfterWrite(
   await client.invalidateQueries(filters);
 }
 
+/** Reads under way that an earlier invalidation already waits for: a burst of them asks once. */
+const awaited = new WeakSet<Query>();
+
+/**
+ * Whether an invalidation is lost on a query whose fetch is under way. It
+ * restarts that fetch only when something observes the query and it has data.
+ *
+ * A first read from a server (`meta.remote`) stays as it is: recording the
+ * visit of the file a start opens would otherwise send most requests of that
+ * start twice. The change shows with the next one there.
+ */
+function losesInvalidation(query: Query): boolean {
+  if (!query.isActive()) return true;
+  return query.state.data === undefined && !query.meta?.remote;
+}
+
 /**
  * Invalidate every query under `queryKey`, including one whose fetch is
- * already under way while nothing observes it.
+ * already under way and would lose the invalidation.
  *
  * A fetch that settles resets its query's invalidation, so the change that
  * invalidated it during the fetch would be lost: with a long stale time the
- * answer read before the change stays fresh, and a screen mounting later
- * shows it. Such a query is invalidated again once that fetch settles. An
- * observed query needs nothing more: its invalidation restarts the fetch.
+ * answer read before the change stays fresh, and a screen keeps showing it.
+ * Such a query is invalidated again once that fetch settles. A first answer is
+ * therefore shown as soon as it is there, and then read once more.
  */
 export async function invalidateQueriesIncludingInFlight(
   client: QueryClient,
@@ -31,24 +48,24 @@ export async function invalidateQueriesIncludingInFlight(
   const inFlight = new Set(
     cache
       .findAll({ queryKey, fetchStatus: 'fetching' })
-      .filter((query) => !query.isActive()),
+      .filter((query) => losesInvalidation(query) && !awaited.has(query)),
   );
   if (inFlight.size) {
-    const unsubscribe = cache.subscribe((event) => {
-      const removed = event.type === 'removed';
+    inFlight.forEach((query) => awaited.add(query));
+    const unsubscribe = cache.subscribe(({ query, type }) => {
+      const removed = type === 'removed';
       if (
-        !inFlight.has(event.query) ||
-        (!removed && event.query.state.fetchStatus === 'fetching')
+        !inFlight.has(query) ||
+        (!removed && query.state.fetchStatus === 'fetching')
       )
         return;
-      inFlight.delete(event.query);
+      inFlight.delete(query);
+      awaited.delete(query);
       if (!inFlight.size) unsubscribe();
-      if (removed) return;
+      // A first read that failed or was cancelled left no old answer to replace.
+      if (removed || query.state.data === undefined) return;
       // Resolves even when the refetch fails: no throwOnError.
-      client.invalidateQueries({
-        queryKey: event.query.queryKey,
-        exact: true,
-      });
+      client.invalidateQueries({ queryKey: query.queryKey, exact: true });
     });
   }
   await client.invalidateQueries({ queryKey });

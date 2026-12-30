@@ -49,15 +49,20 @@ import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
-import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, use, useState, useMemo, type ReactNode } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
-import { PrimaryLayout } from '@/features/editor/templates/primary';
+import {
+  EditorLayoutProvider,
+  PreparedEditor,
+  warmEditorAfterPaint,
+} from '@/features/editor/templates/editorEntry';
 import {
   RecentsPage,
   DashboardPage,
   ProjectPage,
   WorkspaceAppShell,
   DashboardBarActions,
+  useHomePreparation,
 } from '@/features/workspace-dashboard';
 
 // Bench/spike screens are code-split out of the main chunk. They're dev
@@ -125,7 +130,10 @@ import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 
-import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
+import {
+  WorkspacePreviewRuntimeContext,
+  WorkspacePreviewRuntimeProvider,
+} from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
@@ -245,7 +253,7 @@ function ProductScreen({
   authenticated: ReturnType<ProductAuthService['session']['getSnapshot']>;
 }) {
   const { route, navigate } = useNavigation();
-  const EditorScreen = screens.editor ?? PrimaryLayout;
+  const EditorScreen = screens.editor;
   const collaboration = useProductCapability('collaboration');
   const ai = useDeviceAgentAvailable();
   const cloud = useProductCapability('cloud-projects');
@@ -316,6 +324,13 @@ function ProductScreen({
             : '',
         endpoint: env.VITE_API_URL,
       });
+      const opening = (
+        <EditorLoadingSurface
+          workspaceId={route.workspaceId}
+          reference={reference}
+          onBack={backToDashboard}
+        />
+      );
       // `key` forces a clean remount when the user navigates to a
       // different workspace: `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
@@ -373,28 +388,21 @@ function ProductScreen({
                 action={{ label: 'Retry connection', onClick: retry }}
               />
             )}
-            fallback={
-              <EditorLoadingSurface
-                workspaceId={route.workspaceId}
-                reference={reference}
-                onBack={backToDashboard}
-              />
-            }
+            fallback={opening}
           >
-            <ImportJobGate
-              workspaceId={route.workspaceId}
-              importing={
-                <EditorLoadingSurface
+            <ImportJobGate workspaceId={route.workspaceId} importing={opening}>
+              {EditorScreen ? (
+                <EditorScreen
                   workspaceId={route.workspaceId}
-                  reference={reference}
-                  onBack={backToDashboard}
+                  conversationId={route.conversationId}
                 />
-              }
-            >
-              <EditorScreen
-                workspaceId={route.workspaceId}
-                conversationId={route.conversationId}
-              />
+              ) : (
+                <PreparedEditor
+                  workspaceId={route.workspaceId}
+                  conversationId={route.conversationId}
+                  pending={opening}
+                />
+              )}
             </ImportJobGate>
           </WorkspaceRuntimeProvider>
         </EditorErrorBoundary>
@@ -403,7 +411,11 @@ function ProductScreen({
         <WorkspaceSwitchChromeProvider
           workspaceKey={workspaceRefKey(reference)}
         >
-          {editor}
+          {EditorScreen ? (
+            editor
+          ) : (
+            <EditorLayoutProvider>{editor}</EditorLayoutProvider>
+          )}
         </WorkspaceSwitchChromeProvider>
       );
     }
@@ -526,14 +538,18 @@ function WorkspaceDashboard({
 }) {
   const { navigate } = useNavigation();
   const backToDashboard = () => navigate({ screen: 'dashboard' });
+  // One gate for both, so the loading screen stays the same one until Home replaces it. Without
+  // card pictures the files are still there, so only waiting for them holds a dashboard back.
+  const pictures = use(WorkspacePreviewRuntimeContext);
+  const loading = (
+    <EditorLoadingScreen
+      message='Loading workspace catalog…'
+      onBack={backToDashboard}
+    />
+  );
   return (
     <RequireWorkspaceCatalog
-      pending={
-        <EditorLoadingScreen
-          message='Loading workspace catalog…'
-          onBack={backToDashboard}
-        />
-      }
+      pending={loading}
       failed={(error) => (
         <EditorFailureScreen
           title='Your files could not load'
@@ -546,27 +562,31 @@ function WorkspaceDashboard({
         />
       )}
     >
-      <ReactProfilerBoundary id='dashboard'>
-        <WorkspaceAppShell
-          route={route}
-          actions={<DashboardBarActions route={route} />}
-          current={!settings}
-          bar={settings ? <SettingsBar /> : undefined}
-        >
-          {settings ? (
-            <SettingsPage section={settings.section} />
-          ) : (
-            <DashboardRouteContent route={route} />
-          )}
-        </WorkspaceAppShell>
-        {E2EWorkspaceLauncher ? (
-          <div className='fixed bottom-0 left-0 z-[100]'>
-            <Suspense fallback={null}>
-              <E2EWorkspaceLauncher />
-            </Suspense>
-          </div>
-        ) : null}
-      </ReactProfilerBoundary>
+      {pictures?.status === 'loading' ? (
+        loading
+      ) : (
+        <ReactProfilerBoundary id='dashboard'>
+          <WorkspaceAppShell
+            route={route}
+            actions={<DashboardBarActions route={route} />}
+            current={!settings}
+            bar={settings ? <SettingsBar /> : undefined}
+          >
+            {settings ? (
+              <SettingsPage section={settings.section} />
+            ) : (
+              <DashboardRouteContent route={route} />
+            )}
+          </WorkspaceAppShell>
+          {E2EWorkspaceLauncher ? (
+            <div className='fixed bottom-0 left-0 z-[100]'>
+              <Suspense fallback={null}>
+                <E2EWorkspaceLauncher />
+              </Suspense>
+            </div>
+          ) : null}
+        </ReactProfilerBoundary>
+      )}
     </RequireWorkspaceCatalog>
   );
 }
@@ -578,6 +598,7 @@ const RELOAD_ACTION = {
 };
 
 function DashboardRouteContent({ route }: { route: DashboardRoute }) {
+  useMountEffect(warmEditorAfterPaint);
   switch (route.screen) {
     case 'dashboard':
       return <DashboardPage />;
@@ -807,6 +828,7 @@ function MountedProduct({
   publishRuntime: PublishProductRuntime;
 }) {
   const services = productServices.useValue();
+  const home = useHomePreparation();
   const context = useProductRuntimeContext();
   useMountEffect(() => publishRuntime({ context, services }));
   const { auth } = composition;
@@ -842,9 +864,13 @@ function MountedProduct({
           <ProductEditorLifetime auth={auth} documents={documents}>
             {services.agent ? <AgentDiscoveryStartup /> : null}
             <LocalAiSetupNotices />
-            <WorkspaceCatalogProvider service={services.workspaceCatalog}>
+            <WorkspaceCatalogProvider
+              service={services.workspaceCatalog}
+              prepare={home.lists}
+            >
               <WorkspacePreviewRuntimeProvider
                 service={services.workspacePreview}
+                prepare={home.pictures}
               >
                 {/* The one MCP host: the account's files, and the open editor's. */}
                 <McpAppHost>{routes}</McpAppHost>

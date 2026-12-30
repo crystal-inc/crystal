@@ -1,10 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions as defineQuery, useQuery } from '@tanstack/react-query';
 import type {
   WorkspaceId,
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
 import {
+  type WorkspacePreviewRuntime,
   type WorkspacePreviewView,
   useWorkspacePreviewRuntime,
 } from '../context/WorkspacePreviewRuntimeContext';
@@ -24,21 +25,35 @@ export function useWorkspacePreview(
   workspaceId: WorkspaceId,
   { enabled = true, onPreview }: UseWorkspacePreviewOptions = {},
 ) {
-  const {
+  const runtime = useWorkspacePreviewRuntime();
+  const theme = useAppThemeStore((state) => state.theme);
+  return useQuery({
+    ...workspacePreviewQuery(runtime, workspaceId, theme, onPreview),
+    refetchOnMount: 'always',
+    enabled,
+  });
+}
+
+/** One card's picture, for the card itself and for a screen that reads it ahead. */
+export function workspacePreviewQuery(
+  {
     repository,
     urlRegistry,
     queryOptions,
     policy,
     scopeKey,
     assertActive,
-  } = useWorkspacePreviewRuntime();
-  const theme = useAppThemeStore((state) => state.theme);
+  }: WorkspacePreviewRuntime,
+  workspaceId: WorkspaceId,
+  theme: Theme,
+  onPreview?: (preview: WorkspacePreviewView) => void,
+) {
   const consumer = workspacePreviewQueryKeys.consumer(
     workspaceId,
     theme,
     scopeKey,
   );
-  return useQuery({
+  return defineQuery({
     queryKey: workspacePreviewQueryKeys.detail(workspaceId, theme, scopeKey),
     queryFn: async (): Promise<WorkspacePreviewView> => {
       assertActive?.();
@@ -82,8 +97,6 @@ export function useWorkspacePreview(
       return preview;
     },
     ...queryOptions,
-    refetchOnMount: 'always',
-    enabled,
   });
 }
 

@@ -12,6 +12,7 @@
  *
  * Recording is a pass-through: every call reaches the wrapped host unchanged.
  */
+export { afterCanvasPaintOpportunity } from '../afterCanvasPaintOpportunity';
 import { inheritInputLatencyHost } from '../latency/activeInputLatencyProbe';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import {

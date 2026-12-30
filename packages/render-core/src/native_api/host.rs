@@ -424,7 +424,18 @@ impl RenderHost {
     }
 
     pub fn read_presentation_state(&self) -> Result<super::PresentationSnapshot, HostDead> {
-        self.request(|reply| Msg::ReadPresentationState { reply })
+        self.read_presentation_with_cover(None)
+    }
+
+    /// A short-lived hint from the owner of the opaque opening cover.
+    pub fn read_presentation_with_cover(
+        &self,
+        covered_until: Option<std::time::Instant>,
+    ) -> Result<super::PresentationSnapshot, HostDead> {
+        self.request(|reply| Msg::ReadPresentationState {
+            covered_until,
+            reply,
+        })
     }
 
     pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
@@ -451,6 +462,15 @@ impl RenderHost {
         buf: Vec<u8>,
         camera_generation: u32,
     ) -> Result<Vec<u8>, HostDead> {
+        self.frame_commit_for_scene(buf, camera_generation, None)
+    }
+
+    pub fn frame_commit_for_scene(
+        &self,
+        buf: Vec<u8>,
+        camera_generation: u32,
+        lease: Option<u128>,
+    ) -> Result<Vec<u8>, HostDead> {
         let decoded = match frame_commit::decode_frame(&buf) {
             Ok(decoded) => decoded,
             Err(code) => {
@@ -462,14 +482,15 @@ impl RenderHost {
                 .to_vec())
             }
         };
-        let camera_scene_replacement = self
-            .camera_presentation
-            .as_ref()
-            .filter(|_| decoded.replaces_scene())
-            .map(|camera| {
-                camera.begin_scene_replacement();
-                (Arc::clone(camera), camera_generation)
-            });
+        let replaces = decoded.replaces_scene();
+        let camera_scene_replacement =
+            self.camera_presentation
+                .as_ref()
+                .filter(|_| replaces)
+                .map(|camera| {
+                    camera.begin_scene_replacement();
+                    (Arc::clone(camera), camera_generation)
+                });
         #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
         let context = decoded.context;
         #[cfg(not(any(debug_assertions, feature = "input-presentation-probe")))]
@@ -481,6 +502,7 @@ impl RenderHost {
         } = self.request(|ack| Msg::FrameCommitPresented {
             buf,
             context,
+            replacement_lease: replaces.then_some(lease.unwrap_or_default()),
             camera_scene_replacement,
             ack,
             presented,
@@ -787,8 +809,21 @@ impl RenderHost {
         self.request(|reply| Msg::DiscardDerivedResources { generation, reply })
             .map_err(|_| crate::resource_budget::ResourceBudgetError::HostDead)?
     }
+    /// Cancel even if the old activation's release is still in flight.
+    pub fn cancel_scene_retirement(&self) -> Result<(), HostDead> {
+        self.send(Msg::CancelSceneRetirement)
+    }
+
     pub fn set_resource_active(&self, active: bool) -> Result<(), HostDead> {
-        self.send(Msg::SetResourceActive { active })
+        self.set_resource_activity(active, None)
+    }
+
+    pub fn set_resource_activity(
+        &self,
+        active: bool,
+        retired: Option<u128>,
+    ) -> Result<(), HostDead> {
+        self.send(Msg::SetResourceActive { active, retired })
     }
 
     pub fn set_camera_presentation_owner(&self, activation: Option<super::CameraActivation>) {

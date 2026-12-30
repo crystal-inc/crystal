@@ -1,3 +1,5 @@
+import { getOptionalClientHost } from '@/platform/clientHostRegistry';
+
 /**
  * How far opening a file has come, measured rather than guessed.
  *
@@ -15,7 +17,7 @@
 
 /** The milestones, in order. Reaching the last one means the file is open. */
 export const OPENING_MILESTONES = [
-  /** The document starts loading (the last picture, if any, is on screen). */
+  /** The document starts loading. A local preview can still be in flight. */
   'document',
   /** The document is loaded in memory. */
   'document-loaded',
@@ -132,6 +134,7 @@ function notify(workspaceId: string, progress: OpeningProgress | null): void {
 
 /** A new attempt to open `workspaceId` starts; any earlier one is forgotten. */
 export function beginOpening(workspaceId: string): void {
+  getOptionalClientHost()?.cancelCanvasCleanup?.();
   const at = now();
   const opening: Opening = {
     stretches: measuredStretches(workspaceId),

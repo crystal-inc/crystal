@@ -60,6 +60,7 @@ pub(crate) struct AnimationPacing {
     latest_scene_submission: AtomicU64,
     camera: OnceLock<Arc<CameraPresentation>>,
     credits: Mutex<Credits>,
+    private_raster: AtomicBool,
     discarded: AtomicBool,
     static_discards: AtomicU32,
     wake: Sender<Msg>,
@@ -201,6 +202,7 @@ impl AnimationPacing {
             latest_scene_submission: AtomicU64::new(0),
             camera: OnceLock::new(),
             credits: Mutex::new(Credits::default()),
+            private_raster: AtomicBool::new(false),
             discarded: AtomicBool::new(false),
             static_discards: AtomicU32::new(0),
             wake,
@@ -216,9 +218,28 @@ impl AnimationPacing {
         self.credits().unresolved.len() as u64
     }
 
+    /// A single GPU-only credit. Its owner is dropped even if the target
+    /// rejects the slice. It never advances the display clock.
+    pub(crate) fn raster_credit(self: &Arc<Self>) -> Box<dyn FnOnce() + Send> {
+        struct Credit(Arc<AnimationPacing>);
+        impl Drop for Credit {
+            fn drop(&mut self) {
+                self.0.private_raster.store(false, Ordering::Release);
+                let _ = self.0.wake.send(Msg::AnimationDisplayAvailable);
+            }
+        }
+        let busy = self.private_raster.swap(true, Ordering::AcqRel);
+        debug_assert!(!busy);
+        let credit = Credit(Arc::clone(self));
+        Box::new(move || drop(credit))
+    }
+
     /// Decide admission and its possible deadline under the same display-credit lock.
     pub(crate) fn admission(&self, demand: FrameDemand) -> FrameAdmission {
         let mut credits = self.credits();
+        if demand == FrameDemand::Continuation && self.private_raster.load(Ordering::Acquire) {
+            return FrameAdmission::Wait;
+        }
         let decision = credits.admission(demand, Instant::now(), STALE_DRAWABLE);
         credits.waiting = decision.ready().is_none().then_some(demand);
         decision
@@ -710,4 +731,34 @@ mod tests {
         drop(pending);
         drop(newer);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn private_raster_never_spends_a_display_credit_or_queues_behind_itself() {
+    let (wake, rx) = std::sync::mpsc::channel();
+    let pacing = AnimationPacing::new(wake);
+    for _ in 0..70 {
+        let credit = pacing.raster_credit();
+        assert_eq!(pacing.in_flight(), 0);
+        assert_eq!(
+            pacing.admission(FrameDemand::Continuation),
+            FrameAdmission::Wait
+        );
+        for demand in [FrameDemand::Fresh, FrameDemand::Clock] {
+            assert_eq!(pacing.admission(demand), FrameAdmission::Ready(demand));
+        }
+        credit();
+        assert!(matches!(rx.try_recv(), Ok(Msg::AnimationDisplayAvailable)));
+        assert_eq!(
+            pacing.admission(FrameDemand::Continuation),
+            FrameAdmission::Ready(FrameDemand::Continuation)
+        );
+    }
+    let display = pacing.observe(None, false);
+    assert!(matches!(
+        pacing.admission(FrameDemand::Continuation),
+        FrameAdmission::WaitUntil(_)
+    ));
+    drop(display);
 }

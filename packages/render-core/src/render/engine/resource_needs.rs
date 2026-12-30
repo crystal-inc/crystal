@@ -289,7 +289,7 @@ impl ResourceNeeds {
         factor: f32,
         root_limit: usize,
     ) -> bool {
-        let (Some(key), Some(query)) = (&self.key, &self.query) else {
+        let Some(key) = &self.key else {
             return false;
         };
         if !self.complete
@@ -301,6 +301,14 @@ impl ResourceNeeds {
         {
             return false;
         }
+        // A completed plan with no image or occurrence roots is independent
+        // everywhere in its interest range, even without a spatial query.
+        if self.roots.is_empty() {
+            return true;
+        }
+        let Some(query) = &self.query else {
+            return false;
+        };
         let range = within_range(query, tile_baked_world_rect(tile, factor));
         !self.roots.iter().any(|&id| within(grid, range, id))
     }
@@ -578,101 +586,112 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         // candidates too when only the scene moved: a region query and a pass
         // over every candidate cost per node in view, every frame an agent
         // streams edits into it.
-        let caught_up = if direct_translation || interest.is_empty() {
-            needs.edits = None;
-            None
-        } else {
-            needs.catch_up_query(&state.grid, &state.pool, &state.modifiers, &key)
-        };
-        let same_window = needs.key.as_ref().is_some_and(|old| {
-            old.visible == key.visible
-                && old.interest == key.interest
-                && old.factor == key.factor
-                && old.modifier_mode == key.modifier_mode
-                && old.modifiers == key.modifiers
-        });
-        let admitted = |pool: &ShapesPool, id: u32| {
-            pool.get(id).is_some_and(|shape| {
-                shape.text.is_some()
-                    || matches!(shape.kind, Kind::Instance)
-                    || shape.instance_variant.is_some()
-                    || shape.visible_image_refs().next().is_some()
-            }) && super::frame::shown_with_ancestors(pool, id)
-        };
-        if let Some(changed) = caught_up.filter(|_| same_window) {
-            let query = needs.query.as_ref().expect("caught up above");
-            let range = within_range(query, range_world(interest, vp.factor()));
-            for id in changed {
-                if query.candidates.contains(&id)
-                    && within(&state.grid, range, id)
-                    && admitted(&state.pool, id)
-                {
-                    needs.candidates.insert(id);
-                } else {
-                    needs.candidates.remove(&id);
-                }
-            }
-        } else {
-            needs.candidates = if interest.is_empty() {
-                HashSet::new()
-            } else {
-                let world = range_world(interest, vp.factor());
-                let current = needs.query.as_ref().is_some_and(|query| {
-                    query.covers_region(
-                        key.scene,
-                        key.grid,
-                        key.modifier_mode,
-                        key.modifiers,
-                        key.factor,
-                        world,
-                    )
-                });
-                if !current {
-                    let tile = tile_baked_world_rect((0, 0), vp.factor());
-                    let region = grown(
-                        world,
-                        (world.w * QUERY_SLACK).max(tile.w),
-                        (world.h * QUERY_SLACK).max(tile.h),
-                    );
-                    #[cfg(test)]
-                    SPATIAL_QUERIES.with(|count| count.set(count.get() + 1));
-                    let found = super::compose::query_paint_region_including(
-                        &state.grid,
-                        &state.pool,
-                        region,
-                        vp.factor(),
-                        &state.modifiers,
-                        moving.iter().copied(),
-                    );
-                    needs.query = Some(SpatialQuery {
-                        scene: key.scene,
-                        grid: key.grid,
-                        modifier_mode: key.modifier_mode,
-                        modifiers: key.modifiers,
-                        factor: key.factor,
-                        world: region,
-                        bleed: found.bucket() as f32 / vp.factor(),
-                        candidates: found.candidates().iter().copied().collect(),
-                    });
-                }
-                candidates_within(
-                    &state.grid,
-                    needs.query.as_ref().expect("queried above"),
-                    world,
-                )
-            };
-            // Grid filtering uses committed positions; moving sources remain eligible.
-            needs.candidates.extend(moving.iter().copied());
-            #[cfg(debug_assertions)]
-            let _visibility_scope = crate::diagnostics::functions::Scope::enter(
-                crate::diagnostics::functions::Function::ResourceVisibility,
-            );
-            needs.candidates.retain(|&id| admitted(&state.pool, id));
-        }
-        // Only instances and direct image users are roots; a scene with
-        // neither has none to find among the candidates.
+        // Spatial candidates are consumed by text, occurrences, direct
+        // images and the program prepasses. Filters alone need no discovery.
+        // Leave the normal empty-plan transition below in charge of retiring
+        // pending walks and old resource dependencies after an edit.
         let may_hold_roots =
             state.pool.instance_count() > 0 || state.pool.has_authored_image_users();
+        let geometry_only = !may_hold_roots
+            && state.pool.text_count() == 0
+            && state.program_users.nodes().next().is_none();
+        if geometry_only {
+            needs.query = None;
+            needs.edits = None;
+            needs.candidates.clear();
+        } else {
+            let caught_up = if direct_translation || interest.is_empty() {
+                needs.edits = None;
+                None
+            } else {
+                needs.catch_up_query(&state.grid, &state.pool, &state.modifiers, &key)
+            };
+            let same_window = needs.key.as_ref().is_some_and(|old| {
+                old.visible == key.visible
+                    && old.interest == key.interest
+                    && old.factor == key.factor
+                    && old.modifier_mode == key.modifier_mode
+                    && old.modifiers == key.modifiers
+            });
+            let admitted = |pool: &ShapesPool, id: u32| {
+                pool.get(id).is_some_and(|shape| {
+                    shape.text.is_some()
+                        || matches!(shape.kind, Kind::Instance)
+                        || shape.instance_variant.is_some()
+                        || shape.visible_image_refs().next().is_some()
+                }) && super::frame::shown_with_ancestors(pool, id)
+            };
+            if let Some(changed) = caught_up.filter(|_| same_window) {
+                let query = needs.query.as_ref().expect("caught up above");
+                let range = within_range(query, range_world(interest, vp.factor()));
+                for id in changed {
+                    if query.candidates.contains(&id)
+                        && within(&state.grid, range, id)
+                        && admitted(&state.pool, id)
+                    {
+                        needs.candidates.insert(id);
+                    } else {
+                        needs.candidates.remove(&id);
+                    }
+                }
+            } else {
+                needs.candidates = if interest.is_empty() {
+                    HashSet::new()
+                } else {
+                    let world = range_world(interest, vp.factor());
+                    let current = needs.query.as_ref().is_some_and(|query| {
+                        query.covers_region(
+                            key.scene,
+                            key.grid,
+                            key.modifier_mode,
+                            key.modifiers,
+                            key.factor,
+                            world,
+                        )
+                    });
+                    if !current {
+                        let tile = tile_baked_world_rect((0, 0), vp.factor());
+                        let region = grown(
+                            world,
+                            (world.w * QUERY_SLACK).max(tile.w),
+                            (world.h * QUERY_SLACK).max(tile.h),
+                        );
+                        #[cfg(test)]
+                        SPATIAL_QUERIES.with(|count| count.set(count.get() + 1));
+                        let found = super::compose::query_paint_region_including(
+                            &state.grid,
+                            &state.pool,
+                            region,
+                            vp.factor(),
+                            &state.modifiers,
+                            moving.iter().copied(),
+                        );
+                        needs.query = Some(SpatialQuery {
+                            scene: key.scene,
+                            grid: key.grid,
+                            modifier_mode: key.modifier_mode,
+                            modifiers: key.modifiers,
+                            factor: key.factor,
+                            world: region,
+                            bleed: found.bucket() as f32 / vp.factor(),
+                            candidates: found.candidates().iter().copied().collect(),
+                        });
+                    }
+                    candidates_within(
+                        &state.grid,
+                        needs.query.as_ref().expect("queried above"),
+                        world,
+                    )
+                };
+                // Grid filtering uses committed positions; moving sources remain eligible.
+                needs.candidates.extend(moving.iter().copied());
+                #[cfg(debug_assertions)]
+                let _visibility_scope = crate::diagnostics::functions::Scope::enter(
+                    crate::diagnostics::functions::Function::ResourceVisibility,
+                );
+                needs.candidates.retain(|&id| admitted(&state.pool, id));
+            }
+        }
         let mut roots: Vec<_> = needs
             .candidates
             .iter()
@@ -1056,6 +1075,50 @@ mod tests {
     use crate::scene::paint_data::{Fill, ImageRef, Paint};
     use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Shape};
     use crate::scene::shapes_pool::ROOT_PARENT;
+
+    #[test]
+    fn geometry_only_skips_discovery_and_resumes_after_an_image_edit() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 256.,
+                surface_h: 128.,
+                ..Default::default()
+            },
+        );
+        let mut shape = Shape {
+            id: 1,
+            parent: ROOT_PARENT,
+            kind: Kind::Rect,
+            x: 20.,
+            y: 20.,
+            w: 16.,
+            h: 16.,
+            ..Default::default()
+        };
+        let clock = InstantClock::new();
+        let before = test_spatial_queries();
+        state.apply_edit_for_test(vec![shape.clone()], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(test_spatial_queries(), before);
+        assert!(state.resource_needs.complete);
+        let plain = shape.clone();
+        shape.kind = Kind::Image;
+        shape.image = Some(ImageRef {
+            asset_id: 42,
+            ..Default::default()
+        });
+        state.apply_edit_for_test(vec![shape], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(state.resource_needs.images.len(), 1);
+        state.apply_edit_for_test(vec![plain], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert!(state.resource_needs.images.is_empty());
+        assert!(state.resource_needs.query.is_none());
+        assert!(state.resource_needs.complete);
+    }
 
     #[test]
     fn authored_image_invalidation_follows_asset_changes_even_before_discovery() {

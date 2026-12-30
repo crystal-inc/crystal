@@ -59,6 +59,16 @@ export function useMainCanvasSession() {
     // document's.
     const pageId = ports.page.getState().activePageId;
     if (pageId) cameras.show(pageId);
+    // Publish only after restoring this file's camera. The same Main owner
+    // publishes navigation, agent moves and page switches until unmount.
+    const publishCamera = () => {
+      confirmSceneMirrorPage(
+        key,
+        ports.page.getState().activePageId ?? undefined,
+        ports.viewport.getState(),
+      );
+    };
+    if (session.binding.isCurrent()) publishCamera();
     if (restoring) {
       // Restoring view UI does not choose a new source for creation properties.
       ports.selection.getState().restoreSelection({
@@ -92,11 +102,16 @@ export function useMainCanvasSession() {
     const changed = () => {
       if (session.binding.isCurrent()) tracked.changed();
     };
-    const releaseViewport = ports.viewport.subscribe(changed);
+    const cameraChanged = () => {
+      if (!session.binding.isCurrent()) return;
+      publishCamera();
+      tracked.changed();
+    };
+    const releaseViewport = ports.viewport.subscribe(cameraChanged);
     const releaseSelection = ports.selection.subscribe((next, previous) => {
       if (next.selection !== previous.selection) changed();
     });
-    const releasePage = ports.page.subscribe(changed);
+    const releasePage = ports.page.subscribe(cameraChanged);
     return () => {
       releaseViewport();
       releaseSelection();

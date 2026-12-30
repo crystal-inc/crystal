@@ -11,6 +11,12 @@ paths:
 
 The independent Tauri composition root for Crystal on macOS and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
 
+## Startup
+
+The native entry registers the close listener before loading the product. A close that arrived earlier is replayed when the listener arms. The local MCP relay starts alongside Home, and callers share its connection result. A connection failure does not prevent Home from mounting. Stopping refuses new starts and waits for the ones already sent before native stops the service. Background tasks keep the worker readiness handshake while the bundled factory loads. Page capture loads the font normalizer on first use.
+
+On macOS, attach the canvas view on the main thread and construct the render host in the blocking pool. Replay the latest size and scale on the main thread before releasing commands through `await_main_canvas`. A failed construction rejects the renderer's readiness promise without blocking Home. Exit retires the canvas first, so a host that finishes later is dropped on its own worker.
+
 ## Ownership
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.
@@ -18,6 +24,8 @@ The independent Tauri composition root for Crystal on macOS and iOS. It installs
 The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; every dev app uses a separate `crystal-auth-dev-s<slot>://` scheme for its slot and every E2E build `crystal-auth-dev-<digest>://`. The app names its scheme in the provider start URL (`scheme`), and the server returns the code there, so a sign-in always lands in the app holding its PKCE verifier. A bare Vite preview (`pnpm --filter native dev:macos`, `http://localhost:5172` on slot 0) uses browser cookies and talks to its own origin, which proxies `/auth`, `/rpc` and `/realtime` to the slot's API. The same scheme opens the mailed account links an account created in the app receives: `<scheme>://confirm#token=…` and `<scheme>://reset#token=…` open the app's own screens, where the password is chosen (and, on confirm, the session opened) in the app; `src/host/invitationDeepLink.ts` admits only these shapes and `invitations#token=…`. The server's link page hands the token over only for links it mailed to the app (`client=native`), and keeps setting the password in the browser one click away. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
+
+On macOS the page resolves the saved theme before loading styles. It asks the shell to set the opaque window backing and show the window once. Later theme changes update only that backing. If the page never loads or the request fails, a native timer shows the main window after two seconds using the system appearance. A link opened before that focuses the window once, when it is first shown. The E2E runner retains its own ordering policy.
 
 On macOS the shell installs window dragging at document start, independently of
 React and the current screen. The top 42 CSS pixels are always a window drag
