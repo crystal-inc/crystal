@@ -17,6 +17,7 @@ import {
   indexAfter,
   indexBetween,
   filterToTopLevel,
+  orderedSiblingNodes,
   readNodePlacement,
   nodeSceneTargets,
   sceneTargetKey,
@@ -270,6 +271,11 @@ interface DragActive {
   targetStagingRevision: number | undefined;
   /** Draw-only ancestry for carried nodes floating at logical page level. */
   readonly liftedRoots: Map<string, DragLift>;
+  /**
+   * Source root → its place back to front, read when the first roots change
+   * parent. Dragging page layers across the page never needs it.
+   */
+  stackingRank: ReadonlyMap<string, number> | null;
   /** Opacity before lifting carried roots over a different Auto Layout. */
   readonly arrivalOpacity: Map<string, number>;
   /** Last reorder intent recorded inside an auto-layout parent, if any. */
@@ -299,9 +305,11 @@ interface CarriedPlacement {
   readonly graphVersion: number;
   readonly overlayRevision: number;
   /** Every reparentable carried root with a known effective parent. */
-  readonly all: readonly CarriedRoot[];
+  readonly all: CarriedRoot[];
   /** Those of `all` that currently sit inside a parent. */
-  readonly parented: readonly CarriedRoot[];
+  readonly parented: CarriedRoot[];
+  /** Whether `all` and `parented` already run back to front. */
+  stacked: boolean;
   /** Those whose current parent can own their position on drop. */
   readonly flowChildren: readonly CarriedRoot[];
   accepts(
@@ -535,6 +543,29 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     });
     active.pendingParents.clear();
     return entered;
+  }
+
+  /**
+   * Carried layers enter a new parent one by one, each above the last: from the
+   * back, whichever was grabbed and in whatever order they were picked.
+   */
+  private stackBackToFront(
+    active: DragActive,
+    placement: CarriedPlacement,
+  ): void {
+    if (placement.stacked) return;
+    placement.stacked = true;
+    const graph = this.context.state.getGraph();
+    const rank = (active.stackingRank ??= new Map(
+      orderedSiblingNodes(
+        graph,
+        active.sourceRootIds.flatMap((id) => graph.getNode(id) ?? []),
+      ).map(({ id }, index) => [id, index]),
+    ));
+    const byRank = (a: CarriedRoot, b: CarriedRoot) =>
+      (rank.get(a.sourceId) ?? 0) - (rank.get(b.sourceId) ?? 0);
+    placement.all.sort(byRank);
+    placement.parented.sort(byRank);
   }
 
   /** Put the arrivals in the marked slot only once the pointer is released. */
@@ -1025,6 +1056,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       overlayRevision,
       all,
       parented,
+      stacked: false,
       flowChildren,
       accepts: (target, id) => {
         let byRoot = accepted.get(target.id);
@@ -1339,6 +1371,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // target under the pointer only the PARENTED roots are looked at: a drag
     // of a hundred thousand page roots across empty canvas visits none.
     const candidates = targetParent ? carried.all : carried.parented;
+    if (candidates.length > 1) this.stackBackToFront(active, carried);
     for (const { id, sourceId, current } of candidates) {
       const protectedParent = active.outsideProtection.retains(
         sourceId,
@@ -2617,6 +2650,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       targetOverlayRevision: -1,
       targetStagingRevision: undefined,
       liftedRoots: new Map(),
+      stackingRank: null,
       arrivalOpacity: new Map(),
       reorderIntent: null,
       siblingReflow: new Map(),
@@ -2674,13 +2708,17 @@ function applyDragPlacementPlan(
     return;
   }
   // Reparent all eligible roots before converting their world positions.
+  // Siblings go back to front, so they stay stacked as they were.
   if (!duplicating) {
+    const moving: BaseNode[] = [];
     for (const [id, parentId] of plan.parentTargets) {
-      const current = graph.getNode(id)?.parentId;
-      if (current === undefined || current === parentId) continue;
-      state.moveNode(id, parentId);
+      const node = graph.getNode(id);
+      if (node && node.parentId !== parentId) moving.push(node);
+    }
+    for (const { id, parentId } of orderedSiblingNodes(graph, moving)) {
+      state.moveNode(id, plan.parentTargets.get(id) ?? null);
       placedRoots.add(id);
-      if (current) departedParents.add(current);
+      if (parentId) departedParents.add(parentId);
     }
   }
   // 3. WORLD targets → LOCAL against each node's now-final parent. Placed roots

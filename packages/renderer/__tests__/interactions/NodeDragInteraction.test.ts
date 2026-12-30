@@ -3526,6 +3526,67 @@ it('searches insertion targets only when at least one moving root can enter', ()
 });
 
 describe('CanvasNodeDragSession: Move', () => {
+  it.each([
+    { picked: 'in stacking order', roots: ['a', 'b', 'c', 'd'] },
+    { picked: 'in another order', roots: ['c', 'a', 'd', 'b'] },
+  ])(
+    'keeps layers stacked as they were across parents, picked $picked',
+    async ({ roots }) => {
+      const s = setup({ select: roots });
+      const stack = ['a', 'b', 'c', 'd'];
+      for (const [id, x] of [
+        ['card', 1000],
+        ['other', 3000],
+      ] as const)
+        s.graph.addNode({
+          ...createNode('frame', {
+            transform: { x, y: 0, width: 400, height: 400, rotation: 0 },
+          }),
+          id,
+        });
+      for (const [i, id] of stack.entries())
+        s.graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x: 50 + i * 30, y: 50, width: 80, height: 80 },
+            }),
+            id,
+          },
+          'card',
+        );
+      const carried = (ids: readonly string[]) =>
+        ids.filter((id) => stack.includes(id));
+      const drag = async (from: number, to: number, parent: string | null) => {
+        // The grabbed layer is neither the first nor the last of the stack.
+        const session = startSession(s, 'c', { x: from + 120, y: 90 }, roots);
+        session.sample(at(from + 130, 90));
+        session.sample(at(to + 120, 90));
+        await vi.waitFor(() => {
+          session.sample(at(to + 120, 90));
+          expect(s.localScene.getEffectiveParentId('c') ?? null).toBe(parent);
+        });
+        expect(carried(s.localScene.getEffectiveChildIds(parent))).toEqual(
+          stack,
+        );
+        await session.finish();
+        expect(carried(s.graph.getChildIds(parent))).toEqual(stack);
+      };
+      await drag(1000, 2000, null);
+      await drag(2000, 3000, 'other');
+      // A turned card carries what leaves it in a frame of its own.
+      s.graph.updateComponent('other', 'transform', { rotation: 10 });
+      const session = startSession(s, 'c', { x: 3120, y: 90 }, roots);
+      session.sample(at(3130, 90));
+      session.sample(at(1120, 90));
+      await vi.waitFor(() => {
+        session.sample(at(1120, 90));
+        expect(s.localScene.getEffectiveParentId('c')).toBe('card');
+      });
+      await session.finish();
+      expect(carried(s.graph.getChildIds('card'))).toEqual(stack);
+    },
+  );
+
   it('commits the final sample in one Move and releases the projection', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
