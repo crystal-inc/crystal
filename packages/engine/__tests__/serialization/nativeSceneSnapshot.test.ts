@@ -22,10 +22,15 @@ import {
   canonicalizeNativeSceneSnapshot,
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
+  encodeRenderableNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
 } from '../../src/serialization';
-import { componentLayerId, variantAxisId } from '../../src/scene';
+import {
+  componentLayerId,
+  variantAxisId,
+  type VariantAxis,
+} from '../../src/scene';
 
 function node(
   type: Parameters<typeof createNode>[0],
@@ -587,6 +592,102 @@ describe('NativeSceneSnapshotV4', () => {
       'sha256:image-bytes',
     );
     expect(decoded.getNode('path')?.components.path?.fillRule).toBe('evenodd');
+  });
+
+  it('encodes a component whose variants and properties came apart in a merge', () => {
+    const state = variantAxisId('state');
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        componentSet: {
+          defaultVariantId: 'base',
+          variantAxes: [
+            {
+              id: state,
+              name: 'State',
+              values: ['Default', 'Focus'],
+              defaultValue: 'Default',
+            },
+          ],
+        },
+      }),
+    );
+    const coordinatesById: Record<string, Record<string, string>> = {
+      base: { state: 'Default' },
+      unlisted: { state: 'Hover' },
+      without: {},
+      'removed-property': { state: 'Default', size: 'Large' },
+    };
+    for (const [id, coordinates] of Object.entries(coordinatesById))
+      graph.addNode(
+        node('frame', id, { componentVariant: { coordinates } }),
+        'set',
+      );
+
+    const { nodes } = encodeNativeSceneSnapshot(graph, ['set']);
+
+    const components = (id: string) =>
+      nodes.find((candidate) => candidate.id === id)!.components;
+    expect(components('set').componentSet!.variantAxes[0]!.values).toEqual([
+      'Default',
+      'Focus',
+      'Hover',
+    ]);
+    expect(components('without').componentVariant).toEqual({
+      coordinates: { state: 'Default' },
+    });
+    expect(components('removed-property').componentVariant).toEqual({
+      coordinates: { state: 'Default' },
+    });
+  });
+
+  it.each([
+    [
+      'a variant with an empty value',
+      { [variantAxisId('state')]: '' },
+      { values: ['Default'], defaultValue: 'Default' },
+      'bad',
+    ],
+    ['a property without values', {}, { defaultValue: 'Default' }, 'set'],
+    ['a property without a default', {}, { values: ['Default'] }, 'set'],
+  ])('leaves out only %s', (_, coordinates, property, refused) => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'screen'));
+    graph.addNode(node('rect', 'beside'), 'screen');
+    graph.addNode(
+      node('frame', 'set', {
+        componentSet: {
+          defaultVariantId: 'base',
+          variantAxes: [
+            {
+              id: variantAxisId('state'),
+              name: 'State',
+              ...property,
+            } as VariantAxis,
+          ],
+        },
+      }),
+      'screen',
+    );
+    graph.addNode(
+      node('frame', 'base', {
+        componentVariant: {
+          coordinates: { [variantAxisId('state')]: 'Default' },
+        },
+      }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'bad', { componentVariant: { coordinates } }),
+      'set',
+    );
+
+    const { snapshot } = encodeRenderableNativeSceneSnapshot(graph, ['screen']);
+
+    const drawn = snapshot.nodes.map(({ id }) => id);
+    expect(drawn).toContain('beside');
+    expect(drawn).not.toContain(refused);
+    expect(drawn.includes('base')).toBe(refused !== 'set');
   });
 
   it('round-trips each selected-root role and includes only its exact component owners', () => {
