@@ -297,6 +297,59 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith(uploaded, 0.6);
   });
 
+  it('switches an image paint between smooth and pixelated, and keeps the choice on replace', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const smooth: ImagePaint = {
+      type: 'image',
+      imageHash: 'sprite',
+      scaleMode: 'fit',
+    };
+    const pixelated: ImagePaint = { ...smooth, scaling: 'pixelated' };
+    const replacement: ImagePaint = {
+      type: 'image',
+      imageHash: 'other-sprite',
+      scaleMode: 'fill',
+    };
+    const anchor = createAnchor();
+    function Picker() {
+      const [paint, setPaint] = useState<Paint>(smooth);
+      return (
+        <ColorPickerPopover
+          anchorElement={anchor}
+          paint={paint}
+          opacity={0.6}
+          capabilities={FULL_CAPABILITIES}
+          surface={SURFACE}
+          imagePreviewSrc='data:image/png;base64,iVBORw=='
+          onImagePick={async () => replacement}
+          onChange={(next, opacity) => {
+            onChange(next, opacity);
+            setPaint(next);
+          }}
+          onClose={noop}
+        />
+      );
+    }
+    const button = (name: string) => screen.getByRole('button', { name });
+    render(<Picker />);
+    expect(button('Smooth').getAttribute('aria-pressed')).toBe('true');
+
+    await user.click(button('Pixelated'));
+    expect(onChange).toHaveBeenLastCalledWith(pixelated, 0.6);
+    expect(button('Pixelated').getAttribute('aria-pressed')).toBe('true');
+
+    await user.click(button('Replace'));
+    expect(onChange).toHaveBeenLastCalledWith(
+      { ...replacement, scaling: 'pixelated' },
+      0.6,
+    );
+
+    // Smooth is the absence of the field, so a plain image stays a plain image.
+    await user.click(button('Smooth'));
+    expect(onChange.mock.lastCall).toStrictEqual([replacement, 0.6]);
+  });
+
   it('shows the image branch for an existing image paint', () => {
     render(
       <ColorPickerPopover

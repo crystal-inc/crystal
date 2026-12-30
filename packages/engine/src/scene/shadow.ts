@@ -77,6 +77,7 @@ import {
   IMAGE_FIT,
   IMAGE_SRC,
   IMAGE_TILE_SCALE,
+  IMAGE_SCALING,
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ROW_PREFIX,
   LAYOUT_GRID_ORDER_PREFIX,
@@ -349,6 +350,9 @@ const COMPONENT_READERS: ComponentReaders = {
     }
     if (yNode.has(IMAGE_TILE_SCALE)) {
       image.tileScale = yNode.get(IMAGE_TILE_SCALE) as number;
+    }
+    if (yNode.has(IMAGE_SCALING)) {
+      image.scaling = yNode.get(IMAGE_SCALING) as ImageComponent['scaling'];
     }
     return image;
   },

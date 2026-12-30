@@ -363,12 +363,15 @@ pub(super) fn parse_radial(c: &mut Cursor) -> Result<RadialShapeData, DeltaError
 const IMAGE_FLAG_ADJUST: u8 = 1;
 const IMAGE_FLAG_CROP: u8 = 2;
 const IMAGE_FLAG_TILE: u8 = 4;
+/// The bit is the whole value: no block follows.
+const IMAGE_FLAG_PIXELATED: u8 = 8;
 
 /// IMAGE (VARIABLE, flags-gated: 8..64 B):
 ///   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
 ///   [ADJUST] 28 B : f32×7 (exposure … shadows)
 ///   [CROP]   24 B : f32×6 (2×3 affine [a, b, tx, c, d, ty])
 ///   [TILE]    4 B : f32   (tileScale)
+///   PIXELATED     : a flag alone, no block
 /// Every read is cursor-bounds-checked; the whole record must still land on
 /// `body_end` (checked by the caller → `BodyLenMismatch`).
 pub(super) fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
@@ -408,5 +411,6 @@ pub(super) fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
         adjust,
         crop,
         tile_scale,
+        pixelated: flags & IMAGE_FLAG_PIXELATED != 0,
     })
 }

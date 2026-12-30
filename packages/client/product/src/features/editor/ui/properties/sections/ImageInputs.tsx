@@ -2,8 +2,11 @@ import { useImage } from '../hooks/useImage';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { PropertySelect } from '../components/PropertySelect';
+import { ImageSourceRow } from './ImageSourceRow';
+import { ImageScalingControl } from '@repo/ui-kit/color';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import type { ImageFit } from '@repo/engine/nodes';
+import type { ImageScaling } from '@repo/paint';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
@@ -31,16 +34,14 @@ export function ImageInputs({
     src,
     fit,
     tileScale,
+    scaling,
     setImage,
     removeImage,
     setFit,
     setTileScale,
+    setScaling,
   } = useImage(selection.targets);
   if (!exists) return null;
-  // For multi-selection the "Replace image" button always shows, even when
-  // the underlying srcs differ. The remove button hides when MIXED so we don't
-  // wipe non-empty siblings unintentionally.
-  const concreteSrc = valueOrFallback<string>(src, '');
   const concreteFit = valueOrFallback<ImageFit>(fit, 'fill');
 
   async function pickImage(): Promise<void> {
@@ -60,24 +61,11 @@ export function ImageInputs({
   return (
     <Properties.Section label='Image'>
       <Properties.Stack>
-        <div className='flex flex-col gap-2'>
-          <button
-            type='button'
-            onClick={() => void pickImage()}
-            className='w-full text-label py-1.5 px-3 rounded-md border border-dashed border-current text-foreground-secondary hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer text-center'
-          >
-            {concreteSrc ? 'Replace image' : 'Upload image'}
-          </button>
-          {concreteSrc && (
-            <button
-              type='button'
-              onClick={removeImage}
-              className='w-full text-label py-1 px-3 text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-center'
-            >
-              Remove image
-            </button>
-          )}
-        </div>
+        <ImageSourceRow
+          source={isMixed(src) ? null : valueOrFallback<string>(src, '')}
+          onPick={() => void pickImage()}
+          onRemove={removeImage}
+        />
 
         <Properties.Field>
           <Properties.Row label='Fit'>
@@ -105,6 +93,19 @@ export function ImageInputs({
             </Properties.Row>
           </Properties.Field>
         )}
+
+        <Properties.Field>
+          <Properties.Row label='Scaling'>
+            <ImageScalingControl
+              value={
+                isMixed(scaling)
+                  ? null
+                  : valueOrFallback<ImageScaling>(scaling, 'smooth')
+              }
+              onChange={setScaling}
+            />
+          </Properties.Row>
+        </Properties.Field>
       </Properties.Stack>
 
       {/* TODO(image-tone-adjustments): the seven tone controls (exposure,

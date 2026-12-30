@@ -217,6 +217,7 @@ describe('DeltaSerializerV2', () => {
       adjust: [0.25, -0.5, 0.5, 0, -0.25, 0.25, -0.5],
       crop: [0.5, 0, 0.25, 0, 0.5, 0.125],
       tileScale: null,
+      pixelated: false,
     });
   });
 

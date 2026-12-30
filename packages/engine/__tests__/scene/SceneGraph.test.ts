@@ -998,6 +998,7 @@ describe('SceneGraph MVP', () => {
             adjustments,
             cropTransform,
             tileScale: 2,
+            scaling: 'pixelated',
           },
         },
       });
@@ -1007,6 +1008,7 @@ describe('SceneGraph MVP', () => {
         adjustments,
         cropTransform,
         tileScale: 2,
+        scaling: 'pixelated',
       });
       graph.updateComponent('img', 'image', { fit: 'fill' });
       expect(image()).toMatchObject({
@@ -1015,6 +1017,7 @@ describe('SceneGraph MVP', () => {
         adjustments,
         cropTransform,
         tileScale: 2,
+        scaling: 'pixelated',
       });
       graph.updateComponent('img', 'image', { adjustments: undefined });
       expect(image()?.adjustments).toBeUndefined();
@@ -1023,7 +1026,11 @@ describe('SceneGraph MVP', () => {
         fit: 'fill',
         cropTransform,
         tileScale: 2,
+        scaling: 'pixelated',
       });
+
+      graph.updateComponent('img', 'image', { scaling: undefined });
+      expect(image()).not.toHaveProperty('scaling');
 
       const newAdjustments = {
         exposure: 0.1,

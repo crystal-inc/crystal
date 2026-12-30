@@ -2,7 +2,11 @@ import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import type { ImageFit } from '@repo/engine/nodes';
-import { NEUTRAL_IMAGE_ADJUSTMENTS, type ImageAdjustments } from '@repo/paint';
+import {
+  NEUTRAL_IMAGE_ADJUSTMENTS,
+  type ImageAdjustments,
+  type ImageScaling,
+} from '@repo/paint';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { PROPERTY_TARGET } from '../propertyTargets';
@@ -46,6 +50,13 @@ export function useImage(targets: readonly ResolvedSceneTarget[]) {
         : undefined,
     );
 
+  const writeScaling = (value: ImageScaling) =>
+    edit(EDIT_LABEL.imageScaling, ({ target, node }) =>
+      node.components.image
+        ? createSetPropertyIntent(target, PROPERTY_TARGET.image.scaling, value)
+        : undefined,
+    );
+
   // Set one tone-adjustment field, MERGED per-node with that node's existing
   // adjustments so the other six are preserved (correct for multi-selection
   // where each node may carry different values).
@@ -66,6 +77,7 @@ export function useImage(targets: readonly ResolvedSceneTarget[]) {
     src: read((n) => n.components.image?.src ?? ''),
     fit: read((n) => n.components.image?.fit ?? 'fill'),
     tileScale: read((n) => n.components.image?.tileScale ?? 1),
+    scaling: read((n) => n.components.image?.scaling ?? 'smooth'),
     /** Per-field reader so each tone control shows its own MIXED state. */
     adjustment: (field: keyof ImageAdjustments) =>
       read((n) => n.components.image?.adjustments?.[field] ?? 0),
@@ -73,6 +85,7 @@ export function useImage(targets: readonly ResolvedSceneTarget[]) {
     removeImage: () => writeSource(EDIT_LABEL.removeImage, ''),
     setFit: writeFit,
     setTileScale: writeTileScale,
+    setScaling: writeScaling,
     setAdjustment,
   };
 }

@@ -184,6 +184,8 @@ describe('equalPaint', () => {
         adjustments: { ...image.adjustments!, exposure: 0.3 },
       }),
     ).toBe(false);
+    expect(equalPaint(image, { ...image, scaling: 'pixelated' })).toBe(false);
+    expect(equalPaint(image, { ...image, scaling: 'smooth' })).toBe(true);
   });
 });
 

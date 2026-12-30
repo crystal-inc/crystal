@@ -14,7 +14,8 @@
 
 use skia_safe::{canvas::SrcRectConstraint, Canvas, Image, Matrix, Paint, Rect};
 
-use super::{image_sampling, texels_per_px, ImageProvider, NEAR_ONE_TO_ONE};
+use super::{image_sampling, keeps_hard_edges, texels_per_px, ImageProvider, NEAR_ONE_TO_ONE};
+use crate::scene::paint_data::ImageRef;
 
 /// Part of an image's source held at a higher resolution than its whole-image
 /// texture.
@@ -55,7 +56,7 @@ impl DetailWant {
 pub(super) fn draw_from_detail(
     canvas: &Canvas,
     provider: &dyn ImageProvider,
-    asset_id: u32,
+    image_ref: &ImageRef,
     texture: &Image,
     native: (u32, u32),
     texture_src: Rect,
@@ -65,8 +66,8 @@ pub(super) fn draw_from_detail(
     let Some(want) = detail_want(canvas, texture, native, texture_src, dst) else {
         return false;
     };
-    provider.want_detail(asset_id, want);
-    let Some(detail) = provider.detail(asset_id) else {
+    provider.want_detail(image_ref.asset_id, want);
+    let Some(detail) = provider.detail(image_ref.asset_id) else {
         return false;
     };
     // Finer than the whole texture, and not so fine it would be minified
@@ -111,6 +112,7 @@ pub(super) fn draw_from_detail(
             (detail_src.width(), detail_src.height()),
             (local.width(), local.height()),
         ),
+        keeps_hard_edges(image_ref, detail.texels_per_source_px),
     );
     canvas.draw_image_rect_with_sampling_options(
         detail.image,

@@ -79,6 +79,46 @@ describe('serializeNodeToSvg: image', () => {
     expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: img.id }]);
   });
 
+  it('says a pixelated image is one, and nothing about a smooth one', () => {
+    const graph = createStandaloneSceneGraph();
+    const svgOf = (scaling?: 'smooth' | 'pixelated') => {
+      const img = createNode('image', {
+        transform: { x: 0, y: 0, width: 308, height: 400, rotation: 0 },
+        image: { src: 'data:image/png;base64,AAAA', fit: 'fill', scaling },
+      });
+      graph.addNode(img);
+      return serializeNodeToSvg(graph, img.id).svg;
+    };
+    expect(svgOf('pixelated')).toContain(' image-rendering="pixelated"/>');
+    expect(svgOf('smooth')).not.toContain('image-rendering');
+    expect(svgOf()).not.toContain('image-rendering');
+  });
+
+  it('says a pixelated image fill is one', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 308, height: 400, rotation: 0 },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'image',
+              imageHash: 'data:image/png;base64,AAAA',
+              scaleMode: 'fill',
+              scaling: 'pixelated',
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    graph.addNode(rect);
+    expect(serializeNodeToSvg(graph, rect.id).svg).toContain(
+      ' image-rendering="pixelated"/></pattern>',
+    );
+  });
+
   it('emits one omitted outcome per dropped image attribute (fit / adjustments / crop / tileScale)', () => {
     const graph = createStandaloneSceneGraph();
     const img = createNode('image', {

@@ -15,6 +15,7 @@ import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
 import { borderRegion, type RectCornerRadii } from '../geometry';
 import { fmt } from './format';
+import { imageRenderingAttr } from './imageRenderingAttr';
 import { subPathsToPathD } from './emitPath';
 import type { SerializeContext } from './context';
 import { escapeXmlAttr } from './escapeXml';
@@ -152,7 +153,8 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
         height = Math.max(1e-6, ctx.paintBounds?.height ?? 1);
       const fit =
         paint.scaleMode === 'fit' ? 'xMidYMid meet' : 'xMidYMid slice';
-      let image = `<image href="${escapeXmlAttr(src)}" width="${fmt(width, ctx.precision)}" height="${fmt(height, ctx.precision)}" preserveAspectRatio="${fit}"/>`;
+      const rendering = imageRenderingAttr(paint.scaling);
+      let image = `<image href="${escapeXmlAttr(src)}" width="${fmt(width, ctx.precision)}" height="${fmt(height, ctx.precision)}" preserveAspectRatio="${fit}"${rendering}/>`;
       if (paint.scaleMode === 'crop' && paint.cropTransform) {
         const [a, b, tx, c, d, ty] = paint.cropTransform;
         const xs = [tx, tx + a, tx + b, tx + a + b];
@@ -163,7 +165,7 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
         const cropWidth = clamp(Math.max(...xs)) - left,
           cropHeight = clamp(Math.max(...ys)) - top;
         if (cropWidth > 0 && cropHeight > 0)
-          image = `<image href="${escapeXmlAttr(src)}" x="${fmt((-left * width) / cropWidth, ctx.precision)}" y="${fmt((-top * height) / cropHeight, ctx.precision)}" width="${fmt(width / cropWidth, ctx.precision)}" height="${fmt(height / cropHeight, ctx.precision)}" preserveAspectRatio="none"/>`;
+          image = `<image href="${escapeXmlAttr(src)}" x="${fmt((-left * width) / cropWidth, ctx.precision)}" y="${fmt((-top * height) / cropHeight, ctx.precision)}" width="${fmt(width / cropWidth, ctx.precision)}" height="${fmt(height / cropHeight, ctx.precision)}" preserveAspectRatio="none"${rendering}/>`;
       }
       if (paint.scaleMode === 'tile')
         ctx.addDegradation(

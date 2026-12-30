@@ -130,6 +130,7 @@ export function equalPaint(a: Paint, b: Paint): boolean {
         a.imageHash === bb.imageHash &&
         a.scaleMode === bb.scaleMode &&
         a.tileScale === bb.tileScale &&
+        (a.scaling ?? 'smooth') === (bb.scaling ?? 'smooth') &&
         equalTransform(a.cropTransform, bb.cropTransform) &&
         equalImageAdjustments(a.adjustments, bb.adjustments)
       );

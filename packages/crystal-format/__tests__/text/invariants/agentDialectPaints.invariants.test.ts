@@ -256,6 +256,7 @@ const richPaintArb: fc.Arbitrary<Record<string, CrystalAttrValue>> = fc.oneof(
         {},
         { cropTransform: [1, 0, 0.1, 0, 1, 0.2] },
         { tileScale: 0.5 },
+        { scaling: 'pixelated' },
         {
           adjustments: {
             exposure: 0.2,
