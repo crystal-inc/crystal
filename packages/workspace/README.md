@@ -123,19 +123,21 @@ declared value re-resolving: propagation plans with `reevaluation`, so a
 locked bound layer follows its Tokens, Themes and source swaps.
 
 After every undo and redo `refreshPropertySourceDiagnostics` brings diagnostics
-up to date. It visits no binding while nothing is diagnosed and neither the
-scenes nor the Tokens changed since every binding was last checked. A layer's
-own `transform` does not count: resolution never reads it, so undoing a move
-costs the move. The inputs are `ValueSourceIndex.getResolutionRevision()` and
-`TokenStore.getVersion()`; anything new that resolution reads must move one of
-them.
+up to date. It visits the bindings a scene change since the last check can reach
+(`ValueSourceIndex.takeChangedScopes()`, followed through subtrees, component
+sets and the instances that draw them) and those diagnosed then or since, so an
+undo costs what it changed and not every binding in the file. A layer's own
+`transform` does not count: resolution never reads it. Every binding is visited
+once a Token changed (`TokenStore.getVersion()`), a page or a component set went,
+or more changed than is worth following. Anything new that resolution reads must
+be noted by one of the two.
 
-Otherwise `reconcileAllPropertySourceDiagnostics` keeps undo as cheap as
-preparing every consumer: a binding whose layer the restored state no longer
-draws is diagnosed, a clean one stays clean, and a diagnosed one is cleared only
-when the planner (with `reevaluation`, over the target already resolved) would
-write nothing. One that would write is out of date and is diagnosed
-`stale-value`, never with a cause the restored state no longer has.
+A check (`checkPropertySources`) is as cheap as preparing the binding: one whose
+layer the restored state no longer draws is diagnosed, a clean one stays clean,
+and a diagnosed one is cleared only when the planner (with `reevaluation`, over
+the target already resolved) would write nothing. One that would write is out of
+date and is diagnosed `stale-value`, never with a cause the restored state no
+longer has.
 
 Which writes move a source is decided in one place,
 `operations/values/componentSourceScope.ts` (`writesComponentSource`), from

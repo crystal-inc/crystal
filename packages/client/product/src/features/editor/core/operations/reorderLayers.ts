@@ -101,12 +101,14 @@ export async function reorderLayers(
           // moveNode's slot is measured before removing the node itself.
           // Work from the destination end so other selected siblings stay stable.
           if (towardFront) moves.reverse();
-          for (const move of moves)
-            graph.moveNode(
-              move.id,
-              parentId,
-              move.index + (towardFront ? 1 : 0),
-            );
+          graph.batchUpdate(() => {
+            for (const move of moves)
+              graph.moveNode(
+                move.id,
+                parentId,
+                move.index + (towardFront ? 1 : 0),
+              );
+          });
           if (moves.length > 0 && parentId !== null)
             affectedParents.push(parentId);
         }

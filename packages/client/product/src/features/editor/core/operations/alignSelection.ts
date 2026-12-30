@@ -43,8 +43,10 @@ export async function _alignSelection(
       input.target,
     );
     if (deltas.size === 0) return { ok: true };
-    for (const [id, partial] of deltas)
-      graph.updateComponent(id, 'transform', partial);
+    graph.batchUpdate(() => {
+      for (const [id, partial] of deltas)
+        graph.updateComponent(id, 'transform', partial);
+    });
     return { ok: true };
   } catch (e) {
     return {

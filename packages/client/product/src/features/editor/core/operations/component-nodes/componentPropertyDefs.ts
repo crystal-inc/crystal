@@ -233,70 +233,72 @@ async function _deleteComponentProperty(
       };
     }
 
-    // 1. Drop the def from the set's blob.
-    const remainingDefs = readDefs(input.setId, context).filter(
-      (d) => d.id !== input.defId,
-    );
-    if (remainingDefs.length > 0) {
-      scene.updateComponent(input.setId, 'componentPropertyDefs', {
-        definitions: remainingDefs,
-      });
-    } else if (hasComponent(set, 'componentPropertyDefs')) {
-      scene.removeComponent(input.setId, 'componentPropertyDefs');
-    }
-
-    // 2. CASCADE: strip the ref from every child in the set's subtree that
-    //    points at this def (never leave a dangling ref). Preserve any other
-    //    ref field on the same node.
-    for (const desc of graph.getDescendants(input.setId)) {
-      if (!hasComponent(desc, 'componentPropertyRefs')) continue;
-      const refs = desc.components.componentPropertyRefs;
-      const kept: ComponentPropertyRefsComponent = {};
-      let touched = false;
-      for (const field of REF_FIELDS) {
-        const v = refs[field];
-        if (v === undefined) continue;
-        if (v === input.defId) {
-          touched = true;
-          continue;
-        }
-        kept[field] = v;
-      }
-      if (!touched) continue;
-      scene.removeComponent(desc.id, 'componentPropertyRefs');
-      if (Object.keys(kept).length > 0) {
-        scene.updateComponent(desc.id, 'componentPropertyRefs', kept);
-      }
-    }
-
-    // 3. CASCADE: remove this globally unique definition from both concrete
-    //    nested-instance defaults and canonical overrides at every logical
-    //    layer. Other definitions and override groups stay untouched.
-    for (const node of graph.getAllNodes().values()) {
-      if (hasComponent(node, 'instanceOverrides')) {
-        const properties = node.components.instanceOverrides.properties;
-        const next = removeInstancePropertyOverrideGroup(properties, {
-          kind: 'component-property',
-          definitionId: input.defId,
+    graph.batchUpdate(() => {
+      // 1. Drop the def from the set's blob.
+      const remainingDefs = readDefs(input.setId, context).filter(
+        (d) => d.id !== input.defId,
+      );
+      if (remainingDefs.length > 0) {
+        scene.updateComponent(input.setId, 'componentPropertyDefs', {
+          definitions: remainingDefs,
         });
-        if (next.length !== properties.length) {
-          scene.updateComponent(node.id, 'instanceOverrides', {
-            properties: next,
-          });
+      } else if (hasComponent(set, 'componentPropertyDefs')) {
+        scene.removeComponent(input.setId, 'componentPropertyDefs');
+      }
+
+      // 2. CASCADE: strip the ref from every child in the set's subtree that
+      //    points at this def (never leave a dangling ref). Preserve any other
+      //    ref field on the same node.
+      for (const desc of graph.getDescendants(input.setId)) {
+        if (!hasComponent(desc, 'componentPropertyRefs')) continue;
+        const refs = desc.components.componentPropertyRefs;
+        const kept: ComponentPropertyRefsComponent = {};
+        let touched = false;
+        for (const field of REF_FIELDS) {
+          const v = refs[field];
+          if (v === undefined) continue;
+          if (v === input.defId) {
+            touched = true;
+            continue;
+          }
+          kept[field] = v;
+        }
+        if (!touched) continue;
+        scene.removeComponent(desc.id, 'componentPropertyRefs');
+        if (Object.keys(kept).length > 0) {
+          scene.updateComponent(desc.id, 'componentPropertyRefs', kept);
         }
       }
-      if (
-        hasComponent(node, 'instance') &&
-        node.components.instance.componentSetId === input.setId &&
-        hasComponent(node, 'componentProperties') &&
-        Object.prototype.hasOwnProperty.call(
-          node.components.componentProperties.values,
-          input.defId,
-        )
-      ) {
-        scene.removeComponentPropertyValue(node.id, input.defId);
+
+      // 3. CASCADE: remove this globally unique definition from both concrete
+      //    nested-instance defaults and canonical overrides at every logical
+      //    layer. Other definitions and override groups stay untouched.
+      for (const node of graph.getAllNodes().values()) {
+        if (hasComponent(node, 'instanceOverrides')) {
+          const properties = node.components.instanceOverrides.properties;
+          const next = removeInstancePropertyOverrideGroup(properties, {
+            kind: 'component-property',
+            definitionId: input.defId,
+          });
+          if (next.length !== properties.length) {
+            scene.updateComponent(node.id, 'instanceOverrides', {
+              properties: next,
+            });
+          }
+        }
+        if (
+          hasComponent(node, 'instance') &&
+          node.components.instance.componentSetId === input.setId &&
+          hasComponent(node, 'componentProperties') &&
+          Object.prototype.hasOwnProperty.call(
+            node.components.componentProperties.values,
+            input.defId,
+          )
+        ) {
+          scene.removeComponentPropertyValue(node.id, input.defId);
+        }
       }
-    }
+    });
 
     return { ok: true };
   } catch (e) {

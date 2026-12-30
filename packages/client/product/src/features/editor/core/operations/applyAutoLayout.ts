@@ -184,9 +184,11 @@ function writeCreationLayout(
     return child ? [child] : [];
   });
   const plan = planAutoLayoutCreation(frame, children, overrides, source);
-  if (plan.childOrder.some((id, index) => id !== children[index]?.id))
-    graph.reorderChildren(frameId, plan.childOrder);
-  graph.updateComponent(frameId, 'children', { flexLayout: plan.layout });
-  for (const [childId, layoutChild] of plan.childLayouts)
-    graph.updateComponent(childId, 'layoutChild', layoutChild);
+  graph.batchUpdate(() => {
+    if (plan.childOrder.some((id, index) => id !== children[index]?.id))
+      graph.reorderChildren(frameId, plan.childOrder);
+    graph.updateComponent(frameId, 'children', { flexLayout: plan.layout });
+    for (const [childId, layoutChild] of plan.childLayouts)
+      graph.updateComponent(childId, 'layoutChild', layoutChild);
+  });
 }

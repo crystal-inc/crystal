@@ -11,6 +11,7 @@ import {
   setPlainTextOnYFragment,
 } from '@repo/engine/nodes';
 import type {
+  LocalScene,
   SceneGraph,
   ComponentIndexReader,
   ComponentIndexChangeSource,
@@ -2068,6 +2069,70 @@ describe('RenderCoreCanvasEngine', () => {
       expect(pool.get(interned)!.x).toBe(999);
 
       engine.destroy();
+    });
+
+    it('sends, of a list previewed in another order, only the rows that move', () => {
+      const { core, deltas } = bufferRecordingCore();
+      const graph = createStandaloneSceneGraph();
+      const list = createNode('frame', {
+        transform: { width: 300, height: 1000 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      });
+      graph.addNode(list);
+      const rows = Array.from({ length: 40 }, () =>
+        createNode('rect', { transform: { width: 300, height: 20 } }),
+      );
+      for (const row of rows) graph.addNode(row, list.id);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      let localScene: LocalScene | undefined;
+      engine.systems.register(new SceneGeometrySystem());
+      const probe: EngineSystem = {
+        name: 'local-scene-probe',
+        init: (context) => {
+          localScene = context.localScene;
+          // As the host does.
+          localScene.subscribe((change) =>
+            engine.invalidateLocalSceneChange(change),
+          );
+        },
+        update: () => {},
+        destroy: () => {},
+      };
+      engine.systems.register(probe);
+      const sp = makeStateProvider(graph);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      const sentRecords = () => {
+        deltas.length = 0;
+        for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
+        return deltas.reduce(
+          (sum, buffer) => sum + new DataView(buffer).getUint32(6, true),
+          0,
+        );
+      };
+      try {
+        sentRecords();
+        const order = rows.map((row) => row.id);
+        order.splice(5, 0, ...order.splice(3, 1));
+        const preview = localScene!.forOwner(Symbol('drag'));
+        // As a drag does: every row gets a place, moved or not.
+        preview.batch(() =>
+          order.forEach((id, place) =>
+            preview.reorder(id, `a${String(place).padStart(2, '0')}`),
+          ),
+        );
+        // The list, the three rows that change places and the new order.
+        expect(sentRecords()).toBe(5);
+      } finally {
+        engine.destroy();
+        graph.destroy();
+      }
     });
   });
 
