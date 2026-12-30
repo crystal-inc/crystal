@@ -66,7 +66,7 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
   return (
     <div
       className={cn(
-        'relative flex gap-2.5 px-3 text-label leading-5 backdrop-blur-md',
+        'flex gap-2.5 px-3 text-label leading-5 backdrop-blur-md',
         inlineAction ? 'items-center' : 'items-start',
         toast.button || toast.dismissible
           ? 'pointer-events-auto'
