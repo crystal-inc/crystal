@@ -575,6 +575,56 @@ describe('Selection colors inspector', () => {
     ).toBe('#0000FF');
   });
 
+  it('shows in the open picker what undo and redo brought back', async () => {
+    const { doc, user } = await setup();
+    doc.undo.stopCapturing();
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color FF0000' }),
+    );
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    hue.getBoundingClientRect = () => new DOMRect(0, 0, 100, 12);
+    const picked = () =>
+      screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex color' })
+        .value;
+    const row = () =>
+      document
+        .querySelector('[data-selection-color-picker-trigger]')!
+        .getAttribute('aria-label');
+    // One drag, then one typed color: two entries of history.
+    await user.pointer([
+      {
+        target: hue,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 20, clientY: 6 },
+      },
+      { target: hue, coords: { clientX: 50, clientY: 6 } },
+      { keys: '[/MouseLeft]' },
+    ]);
+    expect(picked()).toBe('#00FFFF');
+    await waitFor(() => expect(doc.undo.canUndo()).toBe(true));
+    const hex = screen.getByRole('textbox', { name: 'Hex color' });
+    await user.clear(hex);
+    await user.type(hex, '00FF00{Enter}');
+    expect(picked()).toBe('#00FF00');
+
+    for (const [action, color] of [
+      ['undo', '00FFFF'],
+      ['undo', 'FF0000'],
+      ['redo', '00FFFF'],
+      ['redo', '00FF00'],
+    ] as const) {
+      await act(() => doc.undo[`${action}Async`]());
+      await waitFor(() => expect(picked()).toBe(`#${color}`));
+      expect(row()).toBe(`Edit selection color ${color}`);
+    }
+    // The next pick starts from the color that came back.
+    await act(() => doc.undo.undoAsync());
+    await waitFor(() => expect(picked()).toBe('#00FFFF'));
+    act(() => screen.getByRole('slider', { name: 'Hue' }).focus());
+    await user.keyboard('{ArrowRight}');
+    expect(picked()).toBe('#00FBFF');
+  });
+
   it('applies and detaches a color token to all matching slots as one action', async () => {
     const { doc, user } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
