@@ -467,6 +467,8 @@ describe('Project page', () => {
           assertCurrent: expect.any(Function),
           beforeRegister: expect.any(Function),
         }),
+        // A person's own import: only the starter file names its origin.
+        undefined,
       ),
     );
     expect(mocks.importCrystalFile).toHaveBeenCalledOnce();
@@ -502,7 +504,14 @@ describe('Project page', () => {
     await waitFor(() =>
       expect(mocks.importCrystalFile).toHaveBeenCalledTimes(1),
     );
-    expect(mocks.importCrystalFile.mock.calls[0]![0].name).toBe('Drop.crystal');
+    expect(mocks.importCrystalFile).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Drop.crystal' }),
+      expect.objectContaining({
+        catalog: fake.catalog,
+        location: projectLocation,
+      }),
+      undefined,
+    );
     expect(hostPickFiles).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/crystal-workspace'),
