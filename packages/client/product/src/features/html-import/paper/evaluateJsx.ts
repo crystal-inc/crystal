@@ -6,7 +6,8 @@
  */
 import {
   EvaluationLimitError,
-  MAX_LENGTH,
+  MAX_ITEMS,
+  MAX_TEXT,
   type EvaluationBudget,
 } from './evaluationBudget';
 import type { Syntax } from './parseReactCode';
@@ -78,12 +79,17 @@ function isPlain(value: unknown): value is string | number | boolean | null {
 }
 
 function bounded<T extends string | readonly unknown[]>(value: T): T {
-  fits(value.length);
+  (typeof value === 'string' ? fitsText : fits)(value.length);
   return value;
 }
 
+/** Whether a list of this length may be made; asked before it is. */
 function fits(length: number): void {
-  if (length > MAX_LENGTH) throw new EvaluationLimitError('value size');
+  if (length > MAX_ITEMS) throw new EvaluationLimitError('list length');
+}
+
+function fitsText(length: number): void {
+  if (length > MAX_TEXT) throw new EvaluationLimitError('text length');
 }
 
 /** How many items a value adds to the list it is spread into. */
@@ -220,7 +226,6 @@ const TEXT_METHODS: Readonly<Record<string, Method>> = {
         'startsWith',
         'endsWith',
         'indexOf',
-        'split',
         'toString',
       ] as const
     ).map((name): [string, Method] => [
@@ -229,15 +234,24 @@ const TEXT_METHODS: Readonly<Record<string, Method>> = {
         (text[name] as (...args: unknown[]) => unknown)(...args),
     ]),
   ),
+  // One item past what a list may hold is enough to refuse the rest.
+  split: (text: string, [separator, limit]) =>
+    text.split(
+      separator as string,
+      Math.min(
+        limit === undefined ? Infinity : Number(limit) >>> 0,
+        MAX_ITEMS + 1,
+      ),
+    ),
   repeat: (text: string, [count]) => {
     const times = Number(count);
     if (!(times >= 0)) return UNKNOWN;
-    if (text.length * times > MAX_LENGTH)
+    if (text.length * times > MAX_TEXT)
       throw new EvaluationLimitError('repeat');
     return text.repeat(times);
   },
   padStart: (text: string, [length, fill]) =>
-    Number(length) > MAX_LENGTH
+    Number(length) > MAX_TEXT
       ? UNKNOWN
       : text.padStart(Number(length), String(fill ?? ' ')),
 };
@@ -261,6 +275,7 @@ function callGlobal(
   owner: string,
   name: string,
   args: readonly unknown[],
+  budget: EvaluationBudget,
 ): unknown {
   if (args.includes(UNKNOWN)) return UNKNOWN;
   if (owner === 'Math' && MATH_METHODS.has(name))
@@ -275,7 +290,10 @@ function callGlobal(
       isValues(source) && typeof source.length === 'number'
         ? source.length
         : NaN;
-    if (length > MAX_LENGTH) throw new EvaluationLimitError('Array.from');
+    if (length >= 0) {
+      fits(length);
+      budget.copyOf([], length);
+    }
     const items =
       Array.isArray(source) || typeof source === 'string'
         ? [...source]
@@ -286,7 +304,11 @@ function callGlobal(
     return callback === undefined ? items : (each(items, callback) ?? UNKNOWN);
   }
   if (owner === 'Object' && (isValues(args[0]) || Array.isArray(args[0]))) {
-    if (name === 'keys') return Object.keys(args[0]);
+    const keys = Object.keys(args[0]);
+    fits(keys.length);
+    // An entry is a list of its own.
+    budget.copyOf(keys, keys.length * (name === 'entries' ? 4 : 1));
+    if (name === 'keys') return keys;
     if (name === 'values') return Object.values(args[0]);
     if (name === 'entries') return Object.entries(args[0]);
   }
@@ -614,7 +636,7 @@ class Interpreter {
         );
         if (values.includes(null)) return UNKNOWN;
         const length = total(values, (text) => (text as string).length);
-        fits(length);
+        fitsText(length);
         this.budget.copy(length);
         return bounded(
           quasis
@@ -703,7 +725,7 @@ class Interpreter {
   /** The same value, its copying paid for. */
   private copied<T>(value: T): T {
     if (Array.isArray(value) || typeof value === 'string')
-      this.budget.copy(value.length);
+      this.budget.copyOf(value);
     return value;
   }
 
@@ -767,8 +789,11 @@ class Interpreter {
       return undefined;
     const args = this.list(node.arguments as Syntax[], scope);
     if (target === UNKNOWN)
-      return this.copied(
-        callGlobal(String((callee.object as Syntax).name), key, args),
+      return callGlobal(
+        String((callee.object as Syntax).name),
+        key,
+        args,
+        this.budget,
       );
     const methods = Array.isArray(target)
       ? ARRAY_METHODS
@@ -781,8 +806,10 @@ class Interpreter {
       if (!takes(key, target, args)) return UNKNOWN;
       if (Array.isArray(target) || typeof target === 'string') {
         const cost = methodCost(key, target, args);
-        if (Array.isArray(target)) fits(cost);
-        this.budget.copy(cost);
+        if (key === 'concat' || key === 'flat') fits(cost);
+        if (key === 'join') fitsText(cost);
+        // Joining makes text; every other list method reads or makes lists.
+        this.budget.copyOf(key === 'join' ? '' : target, cost);
       }
       const answer = this.copied(methods[key]!(target as never, args));
       return Array.isArray(answer) || typeof answer === 'string'

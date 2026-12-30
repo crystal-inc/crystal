@@ -169,6 +169,22 @@ it.each([
     `const l = Array.from({ length: 1000000 }); const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => l).flat().length}</p>;`,
   ],
   [
+    'a very long list',
+    `const A = () => <p style={{}}>{Array.from({ length: 40000000 }).length}</p>;`,
+  ],
+  [
+    'a list for every letter of a long text',
+    `const A = () => <p style={{}}>{'x'.repeat(40000000).split('').length}</p>;`,
+  ],
+  [
+    'long lists made often',
+    `const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => Array.from({ length: 900000 }).length)}</p>;`,
+  ],
+  [
+    'entries listed often',
+    `const o = Object.entries(Array.from({ length: 900000 })); const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => Object.keys(o).length)}</p>;`,
+  ],
+  [
     'long text joined',
     `const t = 'x'.repeat(1000000); const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => t).join('')}</p>;`,
   ],

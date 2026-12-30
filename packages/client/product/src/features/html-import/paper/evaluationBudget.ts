@@ -7,8 +7,12 @@ export class EvaluationLimitError extends Error {}
  * component instances 800 000 steps.
  */
 
-/** Longest list or text one operation may make; a picture can be written into the code. */
-export const MAX_LENGTH = 50_000_000;
+/** Longest text one operation may make; a picture can be written into the code. */
+export const MAX_TEXT = 50_000_000;
+/** Longest list one operation may make: ten times the layers of a huge design. */
+export const MAX_ITEMS = 1_000_000;
+/** What a place in a list takes, in characters. */
+const ITEM_COST = 8;
 const MAX_STEPS = 50_000_000;
 const MAX_VISITS = 20_000_000;
 const MAX_COPIED = 500_000_000;
@@ -35,7 +39,12 @@ export class EvaluationBudget {
     if (++this.visits > MAX_VISITS) throw new EvaluationLimitError('values');
   }
 
-  /** Items or characters an operation reads or makes. */
+  /** The items or characters of a list or text an operation reads or makes. */
+  copyOf(value: string | readonly unknown[], length = value.length): void {
+    this.copy(typeof value === 'string' ? length : length * ITEM_COST);
+  }
+
+  /** Characters an operation reads or makes. */
   copy(length: number): void {
     this.copied += length;
     if (this.copied > MAX_COPIED) throw new EvaluationLimitError('copies');
