@@ -129,24 +129,8 @@ mod zoom_preview;
 #[cfg(test)]
 mod instance_text_metal_tests;
 
-/// SETTLE-BAKE BUDGET (BUG#5 follow-up: continuous-zoom stutter fix). The mid-sweep
-/// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
-/// deferred work would otherwise hit in ONE frame, on a heavy scene that is THOUSANDS
-/// of effect-leaf and variant bakes (the bench measured 3000 effect bakes at 602 ms in
-/// a single settle frame). To keep the settle (and any first-frame transition)
-/// responsive we cap how many NEW snapshot bakes one `render()` may perform across BOTH
-/// pre-passes combined. The remainder are deferred to the next frame (they paint live,
-/// which is cheap since they are already on-screen, until baked, then a future
-/// re-raster pops to the crisp blit). The loop runs every frame, so the deferred bakes
-/// drain over a few frames: the same timeslice model the tile paint and the settle
-/// reindex already use. Tuned so one frame's bakes stay well under the 16 ms budget on
-/// the heavy-mixed bench (each effect-leaf bake is roughly 0.2 ms, so 64 is a few ms,
-/// leaving headroom for the tile paint and blit in the same frame).
-// Lowered 64 → 12: a settle frame that re-bakes every visible effect leaf at once
-// queues that many offscreen renders, and the GPU FLUSH draining them blocks the
-// frame (the profiler caught a 44-bake settle flushing ~90ms). 12 keeps the
-// per-frame bake flush bounded; the overflow re-dirties + forces Partial, so the
-// settle re-bake spreads across a few frames (each responsive) instead of one spike.
+/// Bound the number of GPU targets submitted even when CPU recording is
+/// cheap. The frame deadline can stop earlier. Uncached groups draw inline.
 pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 
 /// Max TILE textures baked per frame (the count cap in `run_frame`, complementing
@@ -487,16 +471,7 @@ pub struct RenderState {
     /// near-statics, and instances/images before any visible tile). Default
     /// (all-zero) on a frame that stayed under the soft target.
     last_eviction: EvictionReport,
-    /// DEFERRED SNAPSHOT BAKES (BUG#5 follow-up). Node/variant ids whose effect-leaf /
-    /// variant snapshot bake the per-frame `MAX_SNAPSHOT_BAKES_PER_FRAME` budget pushed
-    /// past THIS frame (the settle-storm spreader). Collected by the two pre-passes;
-    /// `render` reads only whether it is NON-EMPTY after paint and, if so, reports the
-    /// frame `Partial` so the render-on-demand loop stays awake to drain the bakes over
-    /// the next frames. The tiles are NOT re-dirtied (they were painted live this frame
-    /// (correct, just cache-less) and re-rastering giant settled-zoom tiles would
-    /// cost as much as the storm we're spreading). Empty on a frame that baked
-    /// everything within budget (the common case). The ids are retained (rather than a
-    /// bare count) so a future targeted re-raster could consume them if needed.
+    /// Missing text or captions need another frame. Optional copies do not.
     deferred_bake_ids: Vec<u32>,
     /// BLOK 3.1: text nodes whose (re)layout the per-frame budget pushed past
     /// this frame. Membership means "tiles may hold a TEXTLESS bake". When the

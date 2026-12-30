@@ -78,6 +78,12 @@ pub(crate) struct FrameAdmission {
 }
 
 impl FrameAdmission {
+    /// Optional component copies share the allowance for work before the
+    /// first tile. Discovery and text have already used part of it.
+    pub(crate) fn snapshot_slice_ms(&self, budget_ms: f64) -> f64 {
+        self.upload_slice_ms(budget_ms.max(0.) * PRIOR_WORK_SHARE)
+    }
+
     /// How much of its `slice_ms` the discovery and upload pass may use. While
     /// tiles are owed the frame belongs to them: the pass keeps only what is
     /// left of its slice once the owed tile's predicted cost is set aside.
@@ -214,6 +220,16 @@ mod tests {
         admission.tile.observe(3.0, 1.0);
         admission.finish_frame(true, 0);
         assert_eq!(admission.upload_slice_ms(8.0), 5.0);
+    }
+
+    #[test]
+    fn component_copies_share_the_first_tiles_allowance() {
+        let mut admission = FrameAdmission::default();
+        assert_eq!(admission.snapshot_slice_ms(8.), 2.);
+        admission.tile.observe(1.5, 1.);
+        admission.finish_frame(true, 0);
+        assert_eq!(admission.snapshot_slice_ms(8.), 0.5);
+        assert_eq!(admission.snapshot_slice_ms(4.), 0.);
     }
 
     #[test]
