@@ -69,8 +69,9 @@ function pageServer(moduleUrl: () => string): Server {
   });
 }
 
+/** The font, or why there is none. */
 type Wire =
-  | { font: (Omit<NormalizedFont, 'bytes'> & { bytes: string }) | null }
+  | { font: Omit<NormalizedFont, 'bytes'> & { bytes: string } }
   | { error: string };
 
 async function normalizeInWebKit(
@@ -82,6 +83,9 @@ async function normalizeInWebKit(
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  // Playwright reports a call cut short by a crash as "page has been closed".
+  let crashed = false;
+  page.on('crash', () => (crashed = true));
   try {
     await page.goto(pageOrigin);
     await page
@@ -94,15 +98,23 @@ async function normalizeInWebKit(
         });
       });
     const bytes = readFileSync(join(FONTS, file)).toString('base64');
-    return await page.evaluate(
-      ([base64, req]) =>
-        (
-          globalThis as unknown as {
-            __normalizeFont(b: string, r: NormalizeFontRequest): Promise<Wire>;
-          }
-        ).__normalizeFont(base64, req),
-      [bytes, request] as const,
-    );
+    return await page
+      .evaluate(
+        ([base64, req]) =>
+          (
+            globalThis as unknown as {
+              __normalizeFont(
+                b: string,
+                r: NormalizeFontRequest,
+              ): Promise<Wire>;
+            }
+          ).__normalizeFont(base64, req),
+        [bytes, request] as const,
+      )
+      .catch((error: unknown) => {
+        if (!crashed) throw error;
+        return { error: "WebKit's page process crashed on the font" };
+      });
   } finally {
     await page.close();
   }
@@ -117,14 +129,13 @@ async function expectNodeBytes(
     new Uint8Array(readFileSync(join(FONTS, file))),
     request,
   );
-  expect(actual).not.toHaveProperty('error');
-  const font = 'font' in actual ? actual.font : null;
+  if ('error' in actual) throw new Error(actual.error);
+  const { font } = actual;
   expect(expected).not.toBeNull();
-  expect(font).not.toBeNull();
-  expect(font!.format).toBe(expected!.format);
-  expect(font!.family).toBe(expected!.family);
+  expect(font.format).toBe(expected!.format);
+  expect(font.family).toBe(expected!.family);
   expect(
-    Buffer.from(font!.bytes, 'base64').equals(Buffer.from(expected!.bytes)),
+    Buffer.from(font.bytes, 'base64').equals(Buffer.from(expected!.bytes)),
   ).toBe(true);
 }
 

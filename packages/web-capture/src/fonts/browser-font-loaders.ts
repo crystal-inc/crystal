@@ -18,11 +18,9 @@ export interface BrowserFontWasmUrls {
 }
 
 export interface BrowserFontWasmLoaderOptions {
-  /** Deadline for one instancing call, wasm loading included; past it the call resolves `null`. */
+  /** Deadline for one instancing call, wasm loading included; past it the call rejects. */
   instanceTimeoutMs?: number;
 }
-
-const TIMED_OUT = Symbol('timed out');
 
 /**
  * Streams the module when the response is labelled `application/wasm`, and otherwise compiles
@@ -52,7 +50,7 @@ async function instantiateWasm(
  *
  * Instancing itself runs synchronously on the calling thread, so the deadline cannot preempt
  * it: the wasm load races a timer, and a result that arrives after the deadline is discarded.
- * Either way a late call resolves `null`, as the Node worker's does.
+ * Either way a late call rejects, as the Node worker's does.
  */
 export function createBrowserFontWasmLoaders(
   urls: BrowserFontWasmUrls,
@@ -62,6 +60,8 @@ export function createBrowserFontWasmLoaders(
     1,
     options.instanceTimeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
   );
+  const tooLate = () =>
+    new Error(`font instancing took longer than ${timeoutMs} ms`);
   let harfbuzz: Promise<HarfbuzzSubsetExports> | undefined;
   const loadHarfbuzz = () =>
     (harfbuzz ??= instantiateWasm(urls.harfbuzzSubsetWasm).then(
@@ -84,19 +84,15 @@ export function createBrowserFontWasmLoaders(
       try {
         const hb = await Promise.race([
           loadHarfbuzz(),
-          new Promise<typeof TIMED_OUT>((resolve) => {
-            timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => reject(tooLate()), timeoutMs);
           }),
         ]);
-        if (hb === TIMED_OUT) return null;
         const result = instanceWithHarfbuzz(hb, bytes, pins, maxBytes);
-        if (performance.now() > deadline) return null;
+        if (performance.now() > deadline) throw tooLate();
         if (!result)
           throw new CaptureLimitError('font instance exceeds the byte budget');
         return result;
-      } catch (error) {
-        if (error instanceof CaptureLimitError) throw error;
-        return null;
       } finally {
         clearTimeout(timer);
       }

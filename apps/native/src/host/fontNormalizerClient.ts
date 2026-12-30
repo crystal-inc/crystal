@@ -4,6 +4,7 @@ import {
   type CaptureHost,
   type NormalizedFont,
   type NormalizeFontRequest,
+  type OnFontLost,
 } from '@repo/web-capture';
 
 /**
@@ -19,14 +20,23 @@ export type FontWorkerRequest =
       readonly request: NormalizeFontRequest;
     };
 
-/** Worker → main thread. `limit` marks a `CaptureLimitError`; any other failure is "no font". */
+/**
+ * Worker → main thread. `limit` marks a `CaptureLimitError`; any other failure is "no font",
+ * and `lost` says why.
+ */
 export type FontWorkerReply =
   | {
       readonly id: number;
       readonly ok: true;
       readonly font: NormalizedFont | null;
+      readonly lost?: string;
     }
-  | { readonly id: number; readonly ok: false; readonly limit: boolean };
+  | {
+      readonly id: number;
+      readonly ok: false;
+      readonly limit: boolean;
+      readonly lost?: string;
+    };
 
 /** The part of `Worker` the client uses, so tests can stand in for it. */
 export interface FontWorkerLike {
@@ -65,6 +75,7 @@ interface Job {
   readonly bytes: Uint8Array;
   readonly request: NormalizeFontRequest;
   readonly signal: AbortSignal | undefined;
+  readonly onLost: OnFontLost | undefined;
   resolve(font: NormalizedFont | null): void;
   reject(error: Error): void;
   /** Set when the job is posted. */
@@ -125,6 +136,8 @@ export function createWorkerFontNormalizer(
  * `loadWasm` fetches harfbuzz-subset's bytes on the main thread, from the document's own
  * origin, once per worker, which receives them before its first font; a failed load answers
  * the font it was for `null` and the next font starts over with a fresh worker.
+ *
+ * A font answered `null` tells its `onLost` why, unless its own `signal` ended it.
  */
 function createSingleWorkerFontNormalizer(
   createWorker: () => FontWorkerLike,
@@ -134,34 +147,43 @@ function createSingleWorkerFontNormalizer(
   const timeoutMs = options.timeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs;
   const idleMs = options.idleMs ?? IDLE_MS;
   let worker: FontWorkerLike | null = null;
-  /** Settles `true` once the current worker has its wasm, `false` when it never will. */
-  let ready: Promise<boolean> = Promise.resolve(false);
+  /** Settles once the current worker has its wasm, or has been retired without it. */
+  let ready: Promise<void> = Promise.resolve();
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
   const queue: Job[] = [];
   /** The job posted to the worker and not yet answered by it. */
   let running: Job | null = null;
 
-  const answer = (job: Job, font: NormalizedFont | null) => {
+  const answer = (job: Job, font: NormalizedFont) => {
     if (job.settled) return;
     job.settled = true;
     clearTimeout(job.timer);
     job.resolve(font);
   };
 
-  /** Ends the current worker. Whatever it was running answers null; the queue stays. */
-  const retire = () => {
+  const lose = (job: Job, reason: string) => {
+    if (job.settled) return;
+    job.settled = true;
+    clearTimeout(job.timer);
+    job.onLost?.(reason);
+    job.resolve(null);
+  };
+
+  /** Ends the current worker. Whatever it was running is lost to `reason`; the queue stays. */
+  const retire = (reason: string) => {
     worker?.terminate();
     worker = null;
     clearTimeout(idleTimer);
     const held = running;
     running = null;
-    if (held) answer(held, null);
+    if (held) lose(held, reason);
   };
 
   const settleIdle = () => {
     clearTimeout(idleTimer);
-    if (!running && queue.length === 0) idleTimer = setTimeout(retire, idleMs);
+    if (!running && queue.length === 0)
+      idleTimer = setTimeout(() => retire('the font worker was idle'), idleMs);
   };
 
   const ensureWorker = (): FontWorkerLike => {
@@ -173,34 +195,31 @@ function createSingleWorkerFontNormalizer(
       const job = running;
       running = null;
       clearTimeout(job.timer);
-      if (data.ok) answer(job, data.font);
-      else if (data.limit && !job.settled) {
+      if (data.ok && data.font) answer(job, data.font);
+      else if (!data.ok && data.limit && !job.settled) {
         job.settled = true;
         clearTimeout(job.timer);
         job.reject(
           new CaptureLimitError('source font exceeds its byte budget'),
         );
-      } else answer(job, null);
+      } else lose(job, data.lost ?? 'the font worker gave no reason');
       pump();
     };
-    created.onerror = () => {
+    created.onerror = (event) => {
       if (created !== worker) return;
-      retire();
+      retire(`the font worker failed: ${event.message || 'no message'}`);
       pump();
     };
     worker = created;
     ready = (async () => {
       try {
         const wasm = await loadWasm();
-        if (created !== worker) return false;
+        if (created !== worker) return;
         created.postMessage({ type: 'init', wasm }, { transfer: [wasm] });
-        return true;
-      } catch {
-        if (created === worker) {
-          retire();
-          pump();
-        }
-        return false;
+      } catch (error) {
+        if (created !== worker) return;
+        retire(`the font wasm did not load: ${String(error)}`);
+        pump();
       }
     })();
     return created;
@@ -216,21 +235,15 @@ function createSingleWorkerFontNormalizer(
     let target: FontWorkerLike;
     try {
       target = ensureWorker();
-    } catch {
-      answer(job, null);
+    } catch (error) {
+      lose(job, `the font worker did not start: ${String(error)}`);
       return pump();
     }
     running = job;
     const posted = job;
-    void ready.then((loaded) => {
+    void ready.then(() => {
+      // Its worker was retired meanwhile, and the font lost with it.
       if (running !== posted) return;
-      if (!loaded || target !== worker) {
-        // The wasm never arrived: this font, and every one queued for this worker, has none.
-        running = null;
-        answer(posted, null);
-        for (const queued of queue.splice(0)) answer(queued, null);
-        return settleIdle();
-      }
       // Answered meanwhile (its signal ended): the worker is free for the next font.
       if (posted.settled) {
         running = null;
@@ -245,15 +258,15 @@ function createSingleWorkerFontNormalizer(
           { type: 'normalize', id, bytes: copy, request: posted.request },
           { transfer: [copy.buffer] },
         );
-      } catch {
+      } catch (error) {
         running = null;
-        answer(posted, null);
+        lose(posted, `the font could not be sent: ${String(error)}`);
         return pump();
       }
       // The deadline is this font's own: it starts now that the worker has it.
       posted.timer = setTimeout(() => {
         if (running !== posted) return;
-        retire();
+        retire(`the font worker gave no answer for ${timeoutMs} ms`);
         pump();
       }, timeoutMs);
     });
@@ -268,6 +281,7 @@ function createSingleWorkerFontNormalizer(
         bytes,
         request,
         signal,
+        onLost: call?.onLost,
         resolve,
         reject,
         settled: false,

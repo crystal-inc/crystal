@@ -96,7 +96,7 @@ function runInstanceWorker(
 /**
  * WOFF2 decoding in-process, harfbuzz instancing in a resource-limited, deadline-bound worker.
  * An instance larger than the caller's `maxBytes` rejects with `CaptureLimitError`; any other
- * instancing failure (including the deadline) resolves `null`.
+ * instancing failure (including the deadline) rejects with its reason.
  */
 export function createNodeFontWasmLoaders(
   options: NodeFontWasmLoaderOptions = {},
@@ -118,18 +118,13 @@ export function createNodeFontWasmLoaders(
   return {
     decompressWoff2: decodeWoff2,
     async instanceAxes(bytes, pins, maxBytes) {
-      try {
-        return await runInstanceWorker(
-          await loadSubsetModule(),
-          bytes,
-          pins,
-          maxBytes,
-          timeoutMs,
-        );
-      } catch (error) {
-        if (error instanceof CaptureLimitError) throw error;
-        return null;
-      }
+      return runInstanceWorker(
+        await loadSubsetModule(),
+        bytes,
+        pins,
+        maxBytes,
+        timeoutMs,
+      );
     },
   };
 }

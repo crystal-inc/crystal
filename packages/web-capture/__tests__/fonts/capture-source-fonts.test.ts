@@ -164,6 +164,48 @@ describe('captureSourceFonts: the face the browser matches', () => {
   });
 });
 
+describe('captureSourceFonts: a font that cannot be embedded', () => {
+  it('says why in its warning, for every file it tried', async () => {
+    const { host } = fakeHost(
+      [
+        { ...face('400', 'broken', 'Broken'), urls: ['broken', 'gone'] },
+        face('400', 'crashing', 'Crashing'),
+        { ...face('400', 'none', 'Fileless'), urls: [] },
+      ],
+      {
+        host: {
+          readLoadedAsset: async (url) =>
+            url === 'gone' ? null : `data:font/ttf;base64,${btoa(url)}`,
+          normalizeFont: async (bytes, _request, options) => {
+            if (Buffer.from(bytes).toString() === 'crashing')
+              throw new Error('the worker is gone');
+            options?.onLost?.('reading the font: Error: no head table');
+            return null;
+          },
+        },
+      },
+    );
+    const { warnings } = await captureSourceFonts(
+      host,
+      tree(
+        { family: 'Broken', weight: 400 },
+        { family: 'Crashing', weight: 400 },
+        { family: 'Fileless', weight: 400 },
+      ),
+      DEFAULT_CAPTURE_LIMITS,
+    );
+    const why = (family: string) =>
+      warnings
+        .find(({ path }) => path?.[0] === family)
+        ?.message.match(/\((.*)\)$/)?.[1];
+    expect(why('Broken')).toBe(
+      'reading the font: Error: no head table; the file could not be read',
+    );
+    expect(why('Crashing')).toBe('Error: the worker is gone');
+    expect(why('Fileless')).toBe('the page names no file for it');
+  });
+});
+
 describe('captureSourceFonts: the synthesized-bold warning', () => {
   it('warns about a lighter weight only when the page allows synthesis', async () => {
     const { host } = fakeHost([face('400', 'static')]);

@@ -140,9 +140,13 @@ describe('worker font normalizer', () => {
       () => fakes[created++]!.worker,
       loadWasm,
     );
-    const first = normalize(new Uint8Array([1]), REQUEST);
+    const onLost = vi.fn();
+    const first = normalize(new Uint8Array([1]), REQUEST, { onLost });
     const queued = normalize(new Uint8Array([2]), REQUEST);
     await expect(first).resolves.toBeNull();
+    expect(onLost.mock.calls).toEqual([
+      ['the font wasm did not load: Error: offline'],
+    ]);
     const [message] = await fakes[1]!.fonts();
     expect([...message!.bytes]).toEqual([2]);
     const font = {
@@ -152,6 +156,45 @@ describe('worker font normalizer', () => {
     };
     fakes[1]!.reply({ id: message!.id, ok: true, font });
     await expect(queued).resolves.toEqual(font);
+  });
+
+  it('says why a font is lost, whichever end lost it, and nothing when its own signal ended it', async () => {
+    const fakes = [fakeWorker(), fakeWorker()];
+    let created = 0;
+    const normalize = createWorkerFontNormalizer(
+      () => fakes[created++]!.worker,
+      wasm(),
+    );
+    const reasons: string[] = [];
+    const onLost = (reason: string) => void reasons.push(reason);
+    const ask = (signal?: AbortSignal) =>
+      normalize(new Uint8Array([1]), REQUEST, { onLost, signal });
+
+    const unusable = ask();
+    const [first] = await fakes[0]!.fonts();
+    fakes[0]!.reply({
+      id: first!.id,
+      ok: true,
+      font: null,
+      lost: 'reading the font: Error: no head table',
+    });
+    await expect(unusable).resolves.toBeNull();
+
+    const ended = new AbortController();
+    const cancelled = ask(ended.signal);
+    ended.abort();
+    await expect(cancelled).resolves.toBeNull();
+
+    const crashed = ask();
+    await vi.waitFor(() => expect(fakes[0]!.posted()).toHaveLength(2));
+    fakes[0]!.worker.onerror?.({ message: 'out of memory' } as ErrorEvent);
+    await expect(crashed).resolves.toBeNull();
+    expect(fakes[0]!.worker.terminated).toBe(true);
+
+    expect(reasons).toEqual([
+      'reading the font: Error: no head table',
+      'the font worker failed: out of memory',
+    ]);
   });
 
   it('terminates a worker that misses the deadline, answers that font null, and moves on to a fresh worker', async () => {
@@ -286,7 +329,13 @@ describe('worker font normalizer', () => {
     const normalize = createWorkerFontNormalizer(() => {
       throw new Error('no workers here');
     }, wasm());
-    await expect(normalize(new Uint8Array([1]), REQUEST)).resolves.toBeNull();
+    const onLost = vi.fn();
+    await expect(
+      normalize(new Uint8Array([1]), REQUEST, { onLost }),
+    ).resolves.toBeNull();
+    expect(onLost.mock.calls).toEqual([
+      ['the font worker did not start: Error: no workers here'],
+    ]);
   });
 });
 

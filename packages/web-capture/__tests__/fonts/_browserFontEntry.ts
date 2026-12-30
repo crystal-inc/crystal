@@ -46,7 +46,7 @@ Object.assign(globalThis, {
         pins,
         maxBytes,
       );
-      return { bytes: out && toBase64(out) };
+      return { bytes: toBase64(out) };
     } catch (error) {
       return { error: error instanceof Error ? error.name : String(error) };
     }

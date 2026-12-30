@@ -206,8 +206,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     Nested import URLs use the shared CSS tokenizer, including escaped names,
     comments and no-space string syntax. The server follows already-observed
     responses only; selection never starts requests or waits on unrelated CSS.
-  - `normalizeFont(bytes, request, { signal })` turns font bytes into
+  - `normalizeFont(bytes, request, { signal, onLost })` turns font bytes into
     renderer-ready TrueType/OpenType (both hosts wrap `createFontNormalizer`).
+    A font it cannot give is `null`, never a failed capture; `onLost` gets the
+    reason, which the `EXTRACTOR_PARTIAL` warning of that family repeats.
     `signal` aborts once the capture no longer wants the answer; a host may stop
     the work then or ignore it.
   - `captureVisualRegion(request)` returns pixels for one region. The host

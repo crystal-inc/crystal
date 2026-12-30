@@ -16,8 +16,8 @@ import {
 /**
  * The two wasm operations font normalization needs. Node and the browser load the same wasm
  * differently (`./fonts/node`, `./fonts/browser`); the bytes they produce are identical.
- * Both resolve `null` or reject on failure, the normalizer treats either as "no font",
- * except that an instance larger than `maxBytes` rejects with `CaptureLimitError`.
+ * Both reject on failure, which the normalizer answers with "no font" and the reason, except
+ * that an instance larger than `maxBytes` rejects with `CaptureLimitError`.
  */
 export interface FontWasmLoaders {
   /** The decoded font, in bytes of its own: decoding another one leaves them alone. */
@@ -30,8 +30,14 @@ export interface FontWasmLoaders {
     bytes: Uint8Array,
     pins: Readonly<Record<string, number>>,
     maxBytes: number,
-  ): Promise<Uint8Array | null>;
+  ): Promise<Uint8Array>;
 }
+
+/**
+ * Called with the reason, at most once, when a font is answered `null`: the text it belongs to
+ * is drawn with another one, and nothing else says why.
+ */
+export type OnFontLost = (reason: string) => void;
 
 export interface NormalizeFontRequest {
   family: string;
@@ -62,15 +68,22 @@ export interface NormalizedFont {
  *
  * A font over `maxBytes` (compressed, advertised, decoded or instanced) throws
  * `CaptureLimitError`, so a capture can tell a blown budget from a bad font. Malformed,
- * unsupported or un-instanceable input resolves `null`.
+ * unsupported or un-instanceable input resolves `null`, and tells `onLost` why.
  */
 export function createFontNormalizer(
   loaders: FontWasmLoaders,
 ): (
   bytes: Uint8Array,
   request: NormalizeFontRequest,
+  options?: { onLost?: OnFontLost },
 ) => Promise<NormalizedFont | null> {
-  return async (source, request) => {
+  return async (source, request, options) => {
+    /** A blown budget fails the capture; anything else costs this font. */
+    const lost = (step: string, error: unknown): null => {
+      if (error instanceof CaptureLimitError) throw error;
+      options?.onLost?.(`${step}: ${String(error)}`);
+      return null;
+    };
     const { maxBytes } = request;
     if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
       throw new Error('Invalid source font byte budget');
@@ -98,32 +111,25 @@ export function createFontNormalizer(
       sourceAxes = readVariationAxes(bytes);
       pins = planAxisPins(sourceAxes, request.variations);
     } catch (error) {
-      if (error instanceof CaptureLimitError) throw error;
-      return null;
+      return lost('reading the font', error);
     }
     const pinCount = Object.keys(pins).length;
     if (pinCount === 0)
       return { bytes, format, family: request.family, sourceAxes };
-    if (pinCount > MAX_PINNED_AXES) return null;
-    let instanced: Uint8Array | null;
     try {
-      instanced = await loaders.instanceAxes(bytes, pins, maxBytes);
-    } catch (error) {
-      if (error instanceof CaptureLimitError) throw error;
-      return null;
-    }
-    if (!instanced) return null;
-    if (instanced.byteLength > maxBytes)
-      throw new CaptureLimitError('font instance exceeds the byte budget');
-    try {
+      if (pinCount > MAX_PINNED_AXES)
+        throw new Error(`${pinCount} axes, at most ${MAX_PINNED_AXES}`);
+      const instanced = await loaders.instanceAxes(bytes, pins, maxBytes);
+      if (instanced.byteLength > maxBytes)
+        throw new CaptureLimitError('font instance exceeds the byte budget');
       return {
         bytes: instanced,
         format: validateSfnt(instanced),
         family: instancedFamilyName(request.family, pins),
         sourceAxes,
       };
-    } catch {
-      return null;
+    } catch (error) {
+      return lost('setting its axes', error);
     }
   };
 }
