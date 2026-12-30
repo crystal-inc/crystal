@@ -18,7 +18,7 @@
  * Assertions read `doc.scene` directly, never callback spies (Trophy, not Pyramid).
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, cleanup, waitFor } from '@testing-library/react';
+import { act, screen, cleanup, waitFor } from '@testing-library/react';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
@@ -104,6 +104,39 @@ const defsOf = (doc: WorkspaceDoc, setId: string) =>
     ?.definitions ?? [];
 
 describe('CP-E: instance-swap component property', () => {
+  it('offers the components of the page as they are now', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const { beta, sourceSetId } = await seed(doc);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[sourceSetId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Instance swap property' }),
+    );
+    const picker = await screen.findByRole('combobox', {
+      name: 'Property 1 default',
+    });
+
+    // Both happen elsewhere while this component stays selected.
+    act(() => graph.updateNode(beta.setId, { name: 'Gamma' }));
+    await act(() => makeSet('Delta'));
+    await user.click(picker);
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Alpha',
+      'Gamma',
+      'Delta',
+    ]);
+  });
+
   it('author on set → apply to nested instance → swap per instance → delete cascades', async () => {
     const rendered = await renderWithDoc(<div />);
     const { user, doc } = rendered;
