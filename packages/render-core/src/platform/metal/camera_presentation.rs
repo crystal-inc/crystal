@@ -28,10 +28,12 @@ use crate::native_api::{
 use crate::render::background::{camera_grid, pixel_grid_presence};
 use crate::render::{BackgroundState, RenderState};
 
+use super::output_pace::{fastest_display_ms, OutputPace};
 use super::{encode_copy, present_observed, zoom_overview::ZoomOverview, SendLayer};
 
-// Leave the scene renderer the first refresh. Once a second refresh is at
-// risk, a camera update can use completed pixels while the scene catches up.
+// While the display's rhythm is unknown (nothing was shown for a while), leave
+// the scene renderer the first refresh. Once a second refresh is at risk, a
+// camera update can use completed pixels while the scene catches up.
 const FRESH_FRAME_HEAD_START: Duration = Duration::from_millis(24);
 const CAMERA_COMMIT_HEAD_START: Duration = Duration::from_millis(9);
 // Keep the latest scene available while one texture is rendered and another
@@ -268,6 +270,15 @@ impl OutputHistory {
             .filter(|(_, status)| *status == SubmissionStatus::Pending)
             .map(|(submission, _)| submission)
             .chain(self.earlier_pending.iter().rev())
+    }
+
+    /// Whether these are the own pixels of a picture that was handed over moved.
+    fn refines(&self, output: FrameOutput) -> bool {
+        self.last_submission.is_some_and(|(previous, _)| {
+            previous.output.kind != OutputKind::Exact
+                && previous.output.pose == output.pose
+                && previous.output.snapshot.scope == output.snapshot.scope
+        })
     }
 
     /// When a moved picture finds a drawable. Often two refreshes pass until a
@@ -510,6 +521,7 @@ struct PublishedFrames {
     // waiting for the copy, the renderer alone decides whether to keep the image.
     idle_overview: Option<(SceneSnapshot, Weak<ZoomOverview>)>,
     output: OutputHistory,
+    pace: OutputPace,
     retired_through: u64,
 }
 
@@ -564,6 +576,9 @@ struct OutputCandidate {
     source: Arc<ReadyFrame>,
     output: FrameOutput,
     projection: Option<[f32; 3]>,
+    /// The display has a picture for this camera or a close one: this one can
+    /// wait for something newer as long as the refresh allows.
+    patient: bool,
     last_exact_at: Option<Instant>,
     drawable_due: Option<Instant>,
     /// When the moved scene was submitted, unless its own pixels are still on their way.
@@ -597,6 +612,22 @@ impl Shared {
         }
     }
 
+    /// Learn the refresh rate of the connected displays.
+    fn read_display(&self) {
+        let fastest = fastest_display_ms();
+        let mut frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        frames.pace.set_fastest_display(fastest);
+    }
+
+    /// How long the next picture waits for its refresh, or `None` when the
+    /// display's rhythm is unknown.
+    fn paced_wait(&self, patient: bool) -> Option<Duration> {
+        let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        let now = display_now_ms();
+        let due = frames.pace.due(now, patient)?;
+        Some(Duration::from_secs_f64((due - now) / 1000.))
+    }
+
     fn candidate(&self, allow_preview: bool) -> Option<OutputCandidate> {
         let scope = self.camera.ready_output_scope()?;
         let latest = ProjectionRequest::latest(&self.camera).filter(|latest| latest.scope == scope);
@@ -612,6 +643,7 @@ impl Shared {
                 source: Arc::clone(source),
                 output: exact,
                 projection: None,
+                patient: frames.output.refines(exact),
                 last_exact_at: None,
                 drawable_due: None,
                 moved: None,
@@ -627,6 +659,7 @@ impl Shared {
             source: Arc::clone(source),
             output: FrameOutput::projection(source.snapshot, latest),
             projection: Some(transform),
+            patient: true,
             last_exact_at: frames
                 .output
                 .last_exact
@@ -640,6 +673,11 @@ impl Shared {
                 .map(|observer| observer.submitted),
         })
     }
+}
+
+/// Now, on the clock of a drawable's `presentedTime`.
+fn display_now_ms() -> f64 {
+    objc2_quartz_core::CACurrentMediaTime() * 1000.
 }
 
 struct OutputReceipt {
@@ -657,6 +695,9 @@ impl Drop for OutputReceipt {
         };
         let current = {
             let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(time) = self.shown_at {
+                frames.pace.shown(time * 1000.);
+            }
             let current = !shared.stopped.load(Ordering::Acquire)
                 && self.submission.output.snapshot.ordinal > frames.retired_through
                 && shared.camera.ready_output_scope()
@@ -719,6 +760,8 @@ impl CameraPresenter {
                 if let Some(shared) = pipeline_owner.upgrade() {
                     let _ = shared.pipeline.set(pipeline);
                     shared.camera.wake();
+                    // The first call is slow. No gesture should wait for it.
+                    shared.read_display();
                 }
             });
         Some(Self {
@@ -1088,6 +1131,7 @@ impl Presentation {
             {
                 return PresentResult::Superseded;
             }
+            frames.pace.handed_over(display_now_ms());
             frames.output.submit(candidate.output)
         };
         let (exact_observer, preview_observer) = match candidate.output.kind {
@@ -1138,22 +1182,37 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
             thread::park();
             continue;
         };
+        let paced = shared.paced_wait(candidate.patient);
+        let wait = match candidate.output.kind {
+            OutputKind::Exact => paced.unwrap_or_default(),
+            OutputKind::Projection { .. } => {
+                if paced.is_none() && pending.is_none() {
+                    pending = Some(Instant::now());
+                    shared.read_display();
+                    continue;
+                }
+                let now = Instant::now();
+                let offered = *pending.get_or_insert(now);
+                let wait = paced.unwrap_or_else(|| {
+                    let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
+                    if let Some(last_exact_at) = candidate.last_exact_at {
+                        deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
+                    }
+                    deadline.saturating_duration_since(now)
+                });
+                candidate
+                    .drawable_due
+                    .map_or(wait, |due| wait.max(due.saturating_duration_since(now)))
+            }
+        };
+        if !wait.is_zero() {
+            drop(candidate);
+            thread::park_timeout(wait);
+            continue;
+        }
         let camera_observer = match candidate.output.kind {
             OutputKind::Exact => None,
             OutputKind::Projection { .. } => {
-                let offered = *pending.get_or_insert_with(Instant::now);
-                let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
-                if let Some(last_exact_at) = candidate.last_exact_at {
-                    deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
-                }
-                if let Some(due) = candidate.drawable_due {
-                    deadline = deadline.max(due);
-                }
-                if let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-                    drop(candidate);
-                    thread::park_timeout(remaining);
-                    continue;
-                }
                 let observer: Option<PresentedFrameCallback> = shared
                     .observer
                     .lock()

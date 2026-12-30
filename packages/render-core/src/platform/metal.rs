@@ -29,6 +29,8 @@ use crate::native_api::{GpuFrameSpan, GpuTimingDrain};
 #[cfg(target_os = "macos")]
 mod camera_presentation;
 #[cfg(target_os = "macos")]
+mod output_pace;
+#[cfg(target_os = "macos")]
 pub(crate) mod zoom_overview;
 
 /// A live Metal GPU context: the system-default device, one command queue, and

@@ -29,6 +29,8 @@ pub(crate) use camera_presentation::CameraOrder;
 pub(crate) use camera_presentation::CameraPose;
 pub use camera_presentation::{CameraActivation, CameraPresentation};
 #[cfg(all(feature = "metal", target_os = "macos"))]
+pub(crate) use present_clock::PresentClock;
+#[cfg(all(feature = "metal", target_os = "macos"))]
 pub(crate) use thread_priority::mark_render_thread as mark_presentation_thread;
 
 pub use crate::trace::{

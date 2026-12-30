@@ -162,9 +162,14 @@ impl Credits {
         now: Instant,
         stale_after: Duration,
     ) -> FrameAdmission {
+        // The next refresh shows whatever scene is finished by then, so painting
+        // one never waits for a moved picture. Owed work still does.
         self.unresolved
             .values()
             .rev()
+            .filter(|entry| {
+                entry.queue == OutputQueue::Scene || demand == FrameDemand::Continuation
+            })
             .nth(self.window(demand) - 1)
             .map(|entry| entry.since + stale_after)
             .filter(|deadline| now < *deadline)
@@ -722,14 +727,10 @@ mod tests {
 
         // The late scene is only the source of a moved picture now.
         let camera = pacing.observe_camera(Some(submitted), None);
-        assert_eq!(
-            pacing.in_flight(),
-            2,
-            "the scene in work and the moved picture"
-        );
-        camera(2.);
-        assert!(woke(&receive));
+        assert_eq!(pacing.in_flight(), 2, "the scene in work and the moved one");
+        assert!(woke(&receive), "the next scene waits for no display");
         assert!(pacing.admits(FrameDemand::Fresh));
+        camera(2.);
 
         // Its own receipt changes nothing any more.
         drop((on_display, late));
@@ -740,20 +741,25 @@ mod tests {
     }
 
     #[test]
-    fn moved_pictures_hold_back_painting_like_any_other() {
+    fn moved_pictures_hold_back_owed_work_only() {
         let (send, _receive) = channel();
         let pacing = AnimationPacing::new(send);
         let camera = pacing.observe_camera(None, None);
-        assert!(pacing.admits(FrameDemand::Fresh));
         let next_camera = pacing.observe_camera(None, None);
-        assert!(!pacing.admits(FrameDemand::Fresh));
-        let scene = pacing.observe(None, false);
+        for demand in [FrameDemand::Fresh, FrameDemand::Clock] {
+            assert!(pacing.admits(demand));
+        }
+        assert!(!pacing.admits(FrameDemand::Continuation));
+        let scenes = [pacing.observe(None, false), pacing.observe(None, false)];
         assert!(!pacing.admits(FrameDemand::Fresh));
 
         drop(next_camera);
-        scene(2.);
+        for scene in scenes {
+            scene(2.);
+        }
         assert_eq!(pacing.in_flight(), 1, "other GPU queue retains its credit");
         assert!(pacing.admits(FrameDemand::Fresh));
+        assert!(!pacing.admits(FrameDemand::Continuation));
         drop(camera);
         assert_eq!(pacing.in_flight(), 0);
         assert!(!pacing.take_discard(), "camera is not a discarded scene");
