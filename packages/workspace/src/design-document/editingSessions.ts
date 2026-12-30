@@ -1,3 +1,5 @@
+import type { LocalHistoryEffect } from '../undo/Undo';
+
 /**
  * This view's text-editing target. Local UI state owned by one `WorkspaceDoc`
  * instance and never written into the Y.Doc: the `WorkspaceDoc` methods decide
@@ -28,6 +30,15 @@ export class LocalEditingSession {
    */
   replace(from: string | null, to: string | null): void {
     if (this.nodeId === from) this.set(to);
+  }
+
+  /** The change `from` → `to` as history replays it. */
+  change(from: string | null, to: string | null): LocalHistoryEffect {
+    return {
+      apply: () => this.replace(from, to),
+      revert: () => this.replace(to, from),
+      replays: (action) => this.nodeId === (action === 'undo' ? to : from),
+    };
   }
 
   subscribe(listener: () => void): () => void {

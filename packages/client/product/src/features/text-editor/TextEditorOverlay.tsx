@@ -15,6 +15,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import { useMountEffect } from '@repo/shared/react';
+import { emptyTextStyle } from './emptyTextStyle';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { DEFAULT_TEXT_PRESET } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
@@ -158,6 +159,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       editingSession,
       preset,
       initialTextCreationProperties,
+      ...(actions.document
+        ? { emptyStyle: emptyTextStyle(actions.document, nodeId) }
+        : {}),
       entrySelection,
       autoResize,
       onExit,

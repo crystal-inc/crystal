@@ -109,6 +109,9 @@ export interface UndoHistoryBinding {
 export interface LocalHistoryEffect {
   readonly apply: () => void;
   readonly revert: () => void;
+  /** Would replaying it now change anything? A step holding only effects that
+   * would not is passed over. Without an answer it would. */
+  readonly replays?: (action: 'undo' | 'redo') => boolean;
 }
 
 export type UndoHistoryAction = 'undo' | 'redo' | 'rollback';
@@ -477,6 +480,28 @@ export class Undo {
     this.history.recordLocalEffect(effect, origin);
   }
 
+  /**
+   * End the newest step with a change to state outside the document, made by
+   * `change` once the actions before it have finished: one undo takes both
+   * back, and the redo branch stays. `change` answers null when it changed
+   * nothing.
+   */
+  endStepWith(change: () => LocalHistoryEffect | null): Promise<void> {
+    return this.scheduleHistoryAction(() => {
+      const effect = change();
+      if (effect) this.history.endWithLocalEffect(effect);
+    });
+  }
+
+  /**
+   * Called inside an atomic action before it writes: the action tidies up
+   * after undone steps, so redo keeps them. The next redo takes the action
+   * back first; undoing the action leaves redo as it was.
+   */
+  keepRedo(): void {
+    this.history.keepRedo();
+  }
+
   private runHistoryAction(action: 'undo' | 'redo'): void {
     this.currentHistoryAction = action;
     try {
@@ -576,11 +601,11 @@ export class Undo {
   }
 
   canUndo(): boolean {
-    return this.history.undoDepth > 0;
+    return this.history.peekUndo() !== undefined;
   }
 
   canRedo(): boolean {
-    return this.history.redoDepth > 0;
+    return this.history.peekRedo() !== undefined;
   }
 
   /** Current undo stack depth. */

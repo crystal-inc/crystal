@@ -423,6 +423,170 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(amended).toBe(0);
   });
 
+  it('passes over an entry of effects a later change has overtaken', () => {
+    const { manager, store } = setup();
+    let editing: string | null = 'a';
+    const enter = {
+      apply: () => (editing = 'a'),
+      revert: () => (editing = null),
+      replays: (kind: 'undo' | 'redo') =>
+        editing === (kind === 'undo' ? 'a' : null),
+    };
+    store.write(remote, () => store.create(node, { x: 0 }));
+    store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
+    manager.stopCapturing();
+    manager.recordLocalEffect(enter, { label: 'Enter editing' });
+    expect(manager.peekUndo()?.label).toBe('Enter editing');
+
+    editing = null;
+
+    expect(manager.peekUndo()?.label).toBe('Edit');
+    expect(manager.nextPropertyWrites('undo', store)).toHaveLength(1);
+    expect(manager.undo(store)?.label).toBe('Edit');
+    expect(store.get(node, 'x')).toBe(0);
+    expect(manager.undoDepth).toBe(0);
+  });
+
+  it('ends the newest step with an effect, which does not keep a dead step', () => {
+    const { manager, store } = setup();
+    let closed = 0;
+    const close = { apply: () => (closed += 1), revert: () => (closed -= 1) };
+    const other = [...node.slice(0, -1), 'other'];
+    // No step to end: the change stays outside history.
+    manager.endWithLocalEffect(close);
+    expect(manager.undoDepth).toBe(0);
+
+    store.write(remote, () => store.create(node, { x: 0 }));
+    store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
+    manager.endWithLocalEffect(close);
+    // Added and removed again in one step: nothing to undo.
+    store.write({ label: 'Nothing' }, () => store.create(other, {}));
+    store.write({ label: 'Nothing' }, () => store.remove(other));
+    manager.endWithLocalEffect(close);
+    expect(manager.undoDepth).toBe(2);
+
+    expect(manager.undo(store)?.label).toBe('Edit');
+    expect(closed).toBe(-1);
+    expect(manager.redo(store)?.label).toBe('Edit');
+    expect(closed).toBe(0);
+  });
+
+  describe('an action that keeps redo', () => {
+    const rect = ['nodes', 'rect'];
+    /** Created, edited, the edit undone, then removed by an action that
+     * tidies up after the undone step. */
+    function tidied() {
+      const context = setup();
+      const { manager, store } = context;
+      store.write({ label: 'Create' }, () => store.create(node, { x: 0 }));
+      manager.stopCapturing();
+      store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
+      manager.stopCapturing();
+      manager.undo(store);
+      const tidy = (write: () => void = () => store.remove(node)) => {
+        const origin = { label: 'Tidy' };
+        const scope = manager.beginScope('Tidy', origin);
+        manager.keepRedo();
+        store.write(origin, write);
+        return scope;
+      };
+      return { ...context, tidy };
+    }
+
+    it('is taken back by the redo it stands before', () => {
+      const { manager, store, tidy } = tidied();
+      manager.commitScope(tidy());
+      expect(store.get(node, 'x')).toBe(UNRESOLVED);
+      expect(manager.peekUndo()?.label).toBe('Tidy');
+      expect(manager.peekRedo()?.label).toBe('Edit');
+      // More than property writes: the node comes back first.
+      expect(manager.nextPropertyWrites('redo', store)).toBeNull();
+
+      expect(manager.redo(store)?.label).toBe('Edit');
+
+      expect(store.get(node, 'x')).toBe(1);
+      expect(manager.undoEntries().map(({ label }) => label)).toEqual([
+        'Create',
+        'Edit',
+      ]);
+      expect(manager.redoDepth).toBe(0);
+    });
+
+    it('is announced as undone before the redone step is added', () => {
+      const { manager, store, tidy } = tidied();
+      manager.commitScope(tidy());
+      const announced: string[] = [];
+      for (const event of ['added', 'popped'] as const)
+        manager.on(event, ({ entry, type }) =>
+          announced.push(`${event} ${type} ${entry.label}`),
+        );
+
+      manager.redo(store);
+
+      expect(announced).toEqual([
+        'popped undo Tidy',
+        'added undo Edit',
+        'popped redo Edit',
+      ]);
+    });
+
+    it('leaves redo as it was when it is undone itself', () => {
+      const { manager, store, tidy } = tidied();
+      manager.commitScope(tidy());
+
+      expect(manager.undo(store)?.label).toBe('Tidy');
+
+      expect(store.get(node, 'x')).toBe(0);
+      expect(manager.redoEntries().map(({ label }) => label)).toEqual(['Edit']);
+      manager.redo(store);
+      expect(store.get(node, 'x')).toBe(1);
+    });
+
+    it('is an ordinary step once a new edit dropped that redo', () => {
+      const { manager, store, tidy } = tidied();
+      manager.commitScope(tidy());
+      manager.stopCapturing();
+      store.write({ label: 'Other' }, () => store.create(rect, { x: 5 }));
+      expect(manager.redoDepth).toBe(0);
+
+      manager.undo(store);
+      expect(manager.undo(store)?.label).toBe('Tidy');
+      expect(store.get(node, 'x')).toBe(0);
+      expect(manager.redo(store)?.label).toBe('Tidy');
+      expect(store.get(node, 'x')).toBe(UNRESOLVED);
+      expect(manager.redo(store)?.label).toBe('Other');
+    });
+
+    it('keeps redo through a rollback and when it wrote nothing', () => {
+      const { manager, store, tidy } = tidied();
+      manager.rollbackScope(tidy(), store);
+      expect(store.get(node, 'x')).toBe(0);
+      expect(manager.peekRedo()?.label).toBe('Edit');
+
+      const empty = manager.beginScope('Nothing', { label: 'Nothing' });
+      manager.keepRedo();
+      manager.commitScope(empty);
+      expect(manager.redo(store)?.label).toBe('Edit');
+      expect(store.get(node, 'x')).toBe(1);
+    });
+
+    it('loses redo to another writer, and to what it wrote before asking', () => {
+      const { manager, store, tidy } = tidied();
+      const scope = tidy();
+      store.write({ label: 'Typing' }, () => store.create(rect, { x: 5 }));
+      manager.commitScope(scope);
+      expect(manager.redoDepth).toBe(0);
+
+      manager.undo(store);
+      const late = { label: 'Late' };
+      const second = manager.beginScope('Late', late);
+      store.write(late, () => store.create(['nodes', 'late'], {}));
+      manager.keepRedo();
+      manager.commitScope(second);
+      expect(manager.redoDepth).toBe(0);
+    });
+  });
+
   it('keeps effects when an ordinary coalesced edit ends where it started', () => {
     const { manager, store } = setup();
     const origin = { label: 'Edit' };

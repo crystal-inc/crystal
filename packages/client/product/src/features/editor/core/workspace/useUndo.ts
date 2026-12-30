@@ -217,6 +217,8 @@ function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
       SelectionSnapshot | undefined;
     if (owner && snapshot)
       restoreSelection(snapshot, owner.binding?.state.selection.getState());
+    // A redo first takes back an action made over it: that is not its end.
+    if (event.type !== doc.undo.activeHistoryAction) return;
     const history = currentHistoryOwner(doc);
     if (history) history.consumed = true;
   };
