@@ -20,6 +20,7 @@ import {
  * except that an instance larger than `maxBytes` rejects with `CaptureLimitError`.
  */
 export interface FontWasmLoaders {
+  /** The decoded font, in bytes of its own: decoding another one leaves them alone. */
   decompressWoff2(bytes: Uint8Array): Promise<Uint8Array>;
   /**
    * harfbuzz-subset instance: pin the given axes, keep all glyphs and `wght`. The result is

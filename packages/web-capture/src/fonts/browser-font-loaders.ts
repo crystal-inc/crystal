@@ -1,9 +1,6 @@
-// Carries the ambient wawoff2 types into every consumer's program, not only this package's.
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="./wawoff2.d.ts" />
-import decompress from 'wawoff2/decompress.js';
 import { CaptureLimitError } from '../capture-host';
 import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
+import { decodeWoff2 } from './decode-woff2';
 import type { FontWasmLoaders } from './font-normalizer';
 import {
   instanceWithHarfbuzz,
@@ -80,7 +77,7 @@ export function createBrowserFontWasmLoaders(
       },
     ));
   return {
-    decompressWoff2: (bytes) => decompress(bytes),
+    decompressWoff2: decodeWoff2,
     async instanceAxes(bytes, pins, maxBytes) {
       const deadline = performance.now() + timeoutMs;
       let timer: ReturnType<typeof setTimeout> | undefined;

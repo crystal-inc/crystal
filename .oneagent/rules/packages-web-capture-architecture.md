@@ -314,6 +314,9 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     that declaration it counts as 400, as WebKit does.
 - `createFontNormalizer(loaders)` turns loaded font bytes into renderer-ready
   TrueType/OpenType; `./fonts/node` and `./fonts/browser` load its wasm.
+  `fonts/decode-woff2.ts` is the only caller of wawoff2, whose answer is a view
+  into memory the next font is decoded over: it decodes one font at a time and
+  copies each out.
 
 Tests: `pnpm --filter @repo/web-capture test` (real Chromium via Playwright for
 capture, WebKit for the parity test, served fixtures under
