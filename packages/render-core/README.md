@@ -120,16 +120,14 @@ The core handles all engine node kinds and the shared paint model, including:
 
 PDF effect/instance islands are planned once from an export-owned effective
 instance projection. Bounds and island paint consume that same projection. One
-island remains capped at 4096×4096 pixels. A shared 192 MiB checked image budget
-covers the complete PDF export: regular assets and islands, effective-instance
-projection payload, vector/chunk/final-output allowance, and embedded-font
-allowance derived from positioned glyph runs and sfnt table sizes. Encoded
-dimensions are probed and reserved before pixel decode; failed decode reservations
-are refunded, and the serialized document is checked before publication. Image
-materialization is cached once per asset. Effectively hidden physical and virtual
-subtrees are pruned before their children, assets, or targets consume work. Rejected
-assets preserve artwork/report honesty through a distinct budget degradation;
-hard scene/projection limits and the byte ceiling fail atomically instead of
+island remains capped at 4096×4096 pixels. A shared 512 MiB checked budget covers
+the complete PDF export: pictures and islands, effective-instance projection
+payload, vector/chunk/final-output allowance, and embedded-font allowance derived
+from positioned glyph runs and sfnt table sizes. A picture is reserved from its
+header before any pixel is decoded, a failed decode is refunded, and the
+serialized document is checked before publication. Effectively hidden physical
+and virtual subtrees are pruned before their children, assets, or targets consume
+work. Hard scene/projection limits and the byte ceiling fail atomically instead of
 returning partial bytes. The public terminal status distinguishes the byte ceiling
 from scene-work exhaustion.
 
@@ -212,12 +210,33 @@ images whose painted reach, including ancestor effect support, meets the
 exported rect.
 
 Each preparation is admitted from the registration's metadata before any
-decode: its peak must fit what is left of the 128 MiB raster resource budget,
-and only the retained raster is charged. An image that cannot fit is painted as
-the placeholder and its node is listed in `RasterExportArtifact::images_omitted`
+decode. Images are prepared one after another, so each may take up to 384 MiB
+while it is decoded and brought down (a large JPEG is decoded at a fraction of its
+size, `raster_prep::ReducedDecode`), and only the raster it leaves is charged to
+the 128 MiB raster resource budget. An image that cannot fit is painted as the
+placeholder and its node is listed in `RasterExportArtifact::images_omitted`
 (`image-budget-rejected` in the report), instead of failing the whole export.
 The detached renderer, whose wire carries no report, refuses such pixels.
-PDF export keeps its own full-resolution image budget.
+
+## Images in PDF exports
+
+A PDF shows an image as the canvas does, on an image node and as a fill: placed by
+the canvas's own fit rules (`render::images::source_rect`, `tile_size`), clipped to
+the shape, with its tones and opacity. A tiled one carries its opacity in its paint,
+because macOS draws a pattern inside a transparency group upside down. The document
+holds each picture once, however often it is drawn (`export/pdf_images`).
+
+A JPEG goes in as the file it is: nothing is decoded and every pixel of the photo
+is there. Only what draws it is kept: no camera data (a place, a date), thumbnail
+or colour profile (`export/pdf/jpeg`). Any other picture goes in as its pixels, and
+so does a JPEG that is damaged or of a kind readers disagree on; a photo with
+adjusted tones is pressed as a JPEG again. When all of them, with their place in the
+finished document, do not fit three quarters of what is left of the budget at their
+own size, all of them go in at the highest one density, in pixels per page unit, at
+which they do, each photo as its file or redrawn, whichever is smaller. A picture that still does not fit is
+painted as the placeholder and reported as `image-budget-rejected`, one without
+readable bytes as `image-asset-missing`. What a raster island shows is prepared for
+the island's scale, as a raster export prepares it.
 
 ## Programs in exports
 
