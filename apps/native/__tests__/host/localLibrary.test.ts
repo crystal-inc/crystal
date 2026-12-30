@@ -2,6 +2,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { readLibraryRecords } from '../../src/host/local-library/readLibraryRecords';
 import { createNativeLocalLibrary } from '../../src/host/local-library/nativeLocalLibrary';
 import {
   decodeLibraryFrame,
@@ -65,6 +66,174 @@ function fixture() {
   );
   return { invoke, host: createNativeLocalLibrary({ invoke }) };
 }
+describe('opening a journal with a long suffix', () => {
+  it('honours cancellation during a reply that finishes the journal', async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const answer = readLibraryRecords(
+      async (operation) => {
+        calls.push(operation);
+        if (operation !== 'load_end') controller.abort();
+        return operation === 'load_group'
+          ? {
+              header: { kind: 'group', lengths: [1, 1] },
+              body: new Uint8Array([5, 6]),
+            }
+          : {
+              header: { kind: 'part', totalLength: '1' },
+              body: new Uint8Array([5]),
+            };
+      },
+      'load',
+      2,
+      controller.signal,
+    );
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(2);
+    expect(calls.at(-1)).toBe('load_end');
+  });
+
+  it('reads 257 edits in one request after the checkpoint', async () => {
+    const { invoke, host } = fixture();
+    const answer = invoke.getMockImplementation()!;
+    const edits = Array.from(
+      { length: 257 },
+      (_, i) => new Uint8Array([i & 255, i >>> 8]),
+    );
+    const reads: string[] = [];
+    invoke.mockImplementation(async (command, input) => {
+      if (command !== 'local_library_io') return answer(command, input);
+      const { header } = decodeLibraryFrame(input);
+      if (header.operation === 'load_start')
+        return encodeLibraryFrame({
+          kind: 'load',
+          loadId: 'one',
+          sequence: '258',
+          hasCheckpoint: true,
+          updateCount: '257',
+        });
+      if (
+        header.operation === 'load_group' ||
+        header.operation === 'load_part'
+      ) {
+        reads.push(header.operation);
+        const index = Number(header.recordIndex);
+        if (!index)
+          return encodeLibraryFrame(
+            { kind: 'part', totalLength: '1' },
+            new Uint8Array([7]),
+          );
+        if (header.operation === 'load_group') {
+          expect(index).toBe(1);
+          return encodeLibraryFrame(
+            { kind: 'group', lengths: edits.map((e) => e.length) },
+            new Uint8Array(edits.flatMap((e) => [...e])),
+          );
+        }
+        return encodeLibraryFrame(
+          { kind: 'part', totalLength: '2' },
+          edits[index - 1]!,
+        );
+      }
+      return answer(command, input);
+    });
+    await host.verifyAccount(auth('account-a'));
+    const handle = await host.open('account-a');
+    try {
+      const loaded = await handle.journal.load('doc');
+      expect(loaded.checkpoint).toEqual(new Uint8Array([7]));
+      expect(loaded.updates).toEqual(edits);
+      expect(loaded.sequence).toBe('258');
+      expect(loaded.updates[0]!.buffer).not.toBe(loaded.updates[1]!.buffer);
+      expect(reads).toEqual(['load_group', 'load_group']);
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it.each([
+    [0, 2],
+    [1, 1, 1],
+    [1],
+    [1, 2],
+    [1, 0.5],
+    [1, '1'],
+    [1, -1],
+    [1, Number.MAX_SAFE_INTEGER],
+  ])(
+    'rejects invalid grouped lengths and releases the load (%s, %s)',
+    async (...lengths) => {
+      const calls: string[] = [];
+      await expect(
+        readLibraryRecords(
+          async (operation) => {
+            calls.push(operation);
+            return {
+              header: { kind: 'group', lengths },
+              body: new Uint8Array([1, 2]),
+            };
+          },
+          'load',
+          2,
+        ),
+      ).rejects.toThrow('INVALID_LIBRARY_LOAD');
+      expect(calls).toEqual(['load_group', 'load_end']);
+    },
+  );
+
+  it('finishes a split record with parts and only groups again at a boundary', async () => {
+    const calls: unknown[] = [];
+    const records = await readLibraryRecords(
+      async (operation, meta) => {
+        calls.push([operation, meta.recordIndex, meta.offset]);
+        if (meta.recordIndex === '1')
+          return {
+            header: { kind: 'group', lengths: [1, 1] },
+            body: new Uint8Array([3, 4]),
+          };
+        return {
+          header: { kind: 'part', totalLength: '2' },
+          body: new Uint8Array([meta.offset === '0' ? 1 : 2]),
+        };
+      },
+      'load',
+      3,
+    );
+    expect(records).toEqual([
+      new Uint8Array([1, 2]),
+      new Uint8Array([3]),
+      new Uint8Array([4]),
+    ]);
+    expect(calls).toEqual([
+      ['load_group', '0', '0'],
+      ['load_part', '0', '1'],
+      ['load_group', '1', '0'],
+      ['load_end', undefined, undefined],
+    ]);
+  });
+
+  it('cancels between groups without starting another read', async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    await expect(
+      readLibraryRecords(
+        async (operation) => {
+          calls.push(operation);
+          controller.abort(new Error('closed'));
+          return {
+            header: { kind: 'group', lengths: [1, 1] },
+            body: new Uint8Array([1, 2]),
+          };
+        },
+        'load',
+        4,
+        controller.signal,
+      ),
+    ).rejects.toThrow('closed');
+    expect(calls).toEqual(['load_group', 'load_end']);
+  });
+});
+
 describe('native local-library handle lifetime', () => {
   it('can check persisted size without transferring a journal and respects lease retirement', async () => {
     const { invoke, host } = fixture();
@@ -214,6 +383,7 @@ describe('native local-library handle lifetime', () => {
             updateCount: String(updates.length),
             sequence: String(updates.length),
           });
+        case 'load_group':
         case 'load_part': {
           const record = updates[Number(header.recordIndex)]!;
           const offset = Number(header.offset);
