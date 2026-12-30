@@ -98,6 +98,8 @@ golden/                    approved reference images
 
 Records contain a fixed core plus optional component sections. The reader validates magic, protocol version, bounds, IDs, and section lengths before mutating the mirror. A bulk snapshot resets interned IDs and establishes parent-before-child state; incremental records upsert, remove, or reorder changed parts.
 
+Lists carry a u16 count. The ones that grow with what people draw and write (the points of a line, the outlines of a path, the vertices of an outline, the paragraphs of a text, the spans of a paragraph) can outgrow it: `longCount` in that field means that the count follows the header as a u32. The writer cuts every other list of a layer at 65,535 and warns once, so one layer never keeps a page from drawing.
+
 Change the JSON schema first, regenerate both sides with `pnpm gen:delta`, and keep byte fixtures and cross-language round-trip tests in the same change.
 
 ## Rendering pipeline

@@ -1,6 +1,6 @@
 {
-  "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. v16 adds program paints (type 7) and program effects (type 5, with a trailing payload). Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
-  "magic": "GLZD", "version": 16,
+  "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. v16 adds program paints (type 7) and program effects (type 5, with a trailing payload). v17 lets the points of a line, the outlines of a path, the vertices of an outline, the paragraphs of a text and the spans of a paragraph outgrow a u16 (longCount). Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
+  "magic": "GLZD", "version": 17,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -91,6 +91,7 @@
   "fillRules": { "nonzero": 0, "evenodd": 1 },
   "imageFits": { "fill": 0, "contain": 1, "cover": 2, "crop": 3, "tile": 4 },
   "handleFlags": { "in": 1, "out": 2 },
+  "longCount": 65535,
   "textAligns": { "left": 0, "center": 1, "right": 2, "justify": 3 },
   "textCases": { "none": 0, "upper": 1, "lower": 2, "title": 3, "small-caps": 4 },
   "textDecorations": { "none": 0, "underline": 1, "strike": 2, "underline-strike": 3 },
