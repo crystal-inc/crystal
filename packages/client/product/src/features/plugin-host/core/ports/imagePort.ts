@@ -7,7 +7,7 @@ import { DOCUMENT_IMAGE_FORMATS } from '@/shared/images/imageConversionRules';
 /**
  * The product image port: the SDK's neutral `createImage` capability
  * drives this over the `WorkspaceDoc` content-addressed image registry
- * (`addImage(hash, bytes)` / `getImage(hash)`). `figma.createImage(bytes)` →
+ * (`addImageWhenRoom(hash, bytes)` / `getImage(hash)`). `figma.createImage(bytes)` →
  * `runtime.image.create` → `add`; `figma.getImageByHash(hash).getBytesAsync()`
  * → `get`.
  *
@@ -25,7 +25,7 @@ export function createImagePort(doc: WorkspaceDoc): ImageRegistryPort {
         keep: DOCUMENT_IMAGE_FORMATS,
       });
       const hash = computeImageHash(image.bytes);
-      doc.addImage(hash, image.bytes);
+      await doc.addImageWhenRoom(hash, image.bytes);
       return { hash };
     },
     async get(hash) {

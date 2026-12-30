@@ -741,8 +741,8 @@ for the images pending when it was queued. A document update therefore never
 names an image the server cannot yet serve. Reads go memory, then the device
 copy, then `GET …/images/:sha256` with the share link the document was opened
 by. The renderer, previews, `.crystal` export, the clipboard and the
-fill thumbnail read through `loadImage`; imported and pasted image nodes point
-at their key rather than carrying a `data:` URL. Known gaps: the device copy is
+fill thumbnail read through `loadImage`; an image node, however its picture
+arrived, points at its key rather than carrying a `data:` URL. Known gaps: the device copy is
 never evicted, and an image whose outbox enqueue fails stays on this device only
 (reported in the console, not to the user).
 
@@ -846,8 +846,9 @@ the white card, Cancel and the confirming action on the tray. One that only show
 FORMAT step is `@repo/crystal-format`'s; saving the file (`saveFile`) and
 registering the new workspace (`registerImportedWorkspace`) are this
 package's. Export (`Export .crystal` in the editor's workspace menu and on a
-dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` →
-`saveFile`. Dashboard exports borrow an explicit `WorkspaceRef` through the
+dashboard card) is `packCrystalFile` → `saveFile`: the document is read and
+printed on the editor's thread (`bundleWorkspaceDocument`), then hashed and
+zipped in the background. Dashboard exports borrow an explicit `WorkspaceRef` through the
 application document service, verify hosted export access, and drain the
 native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
@@ -955,7 +956,8 @@ The importers use it:
 - **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
   library and conversion. The size limit is checked before the file is
   created.
-- **`.crystal`** (`crystal-file/prepare-import`): see File exchange.
+- **`.crystal`** (`crystal-file/prepare-import`): see File exchange. Writing
+  one uses it too (`crystal-file/pack`).
 - **`.penpot`** (`penpot-import/parse-penpot-file`): the archive parse only;
   the conversion measures text with a DOM canvas and stays on the editor's
   thread.
