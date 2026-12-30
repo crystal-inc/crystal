@@ -43,6 +43,7 @@ const domSetupFiles = [
 // React reads it again, so a value nobody subscribes to is only found stale
 // here. These files run in the `dom` project too.
 const compiledInclude = [
+  '__tests__/editor/core/hooks/useCanvasEffectiveGraph.dom.test.tsx',
   '__tests__/editor/ui/properties/sections/CanvasColorControl.dom.test.tsx',
   '__tests__/features/agent/queries/agentMetadataQueries.dom.test.tsx',
   '__tests__/features/comments/CommentLayer.anchors.dom.test.tsx',
