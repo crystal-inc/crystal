@@ -240,6 +240,7 @@ pub(crate) enum Msg {
 
     /// Native-only observation. Does not itself render or treat application as presentation.
     ReadPresentationState {
+        covered_until: Option<std::time::Instant>,
         reply: Reply<super::PresentationSnapshot>,
     },
 

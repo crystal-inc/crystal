@@ -1,6 +1,5 @@
 import { openLocalWorkspaceDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
-import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
 import {
   beginOpening,
   markOpening,
@@ -267,7 +266,8 @@ export function createWorkspaceDocumentService(
     let transferred = false;
     try {
       beginOpening(openingKey);
-      await sceneMirrorHeadStart(openingKey);
+      // The local lease is admitted. Let its journal load while the
+      // independent preview looks up and presents the last picture.
       markOpening(openingKey, 'document');
       transferred = true;
       owned = await openLocalWorkspaceDocument({

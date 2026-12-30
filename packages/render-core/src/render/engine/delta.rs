@@ -340,6 +340,11 @@ impl RenderState {
             // (bounds the per-tile candidate set at extreme zoom-out; inert at
             // working zoom). The blit re-projects to the live scale.
             self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
+            // Placement can arrive on either side of BULK. A previous page's
+            // last scale is not a motion sample for this new scene.
+            self.last_render_scale = None;
+            self.zoom_motion.end();
+            self.zoom_settled = true;
             // The usage index and the stamped bleeds first: the grid indexes
             // each node by a reach that includes its program effects' bleed.
             self.program_users.rebuild(&self.pool);

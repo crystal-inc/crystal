@@ -53,9 +53,14 @@ export interface RenderCoreHost {
    * host that paints inside `render`.
    */
   awaitSubmittedFrame?(): Promise<unknown>;
-  /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
+  /**
+   * Far-side actual on-screen presentation; absent hosts cannot claim this
+   * receipt. `covered` says the page hides the canvas until the receipt, so the
+   * renderer may keep the unfinished frames of this scene to itself meanwhile.
+   */
   awaitPresentedScene?(
     signal: AbortSignal,
+    visibility?: 'covered',
   ): Promise<RenderCorePresentedScene | null>;
   /**
    * When canonical layout-snapshot availability can change. An in-process host

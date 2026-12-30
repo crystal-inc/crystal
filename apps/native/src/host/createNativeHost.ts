@@ -49,7 +49,10 @@ import {
 } from './colorSampler';
 import { createNativeBackgroundWork } from './backgroundWork';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
-import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
+import {
+  createNativeTextMeasurementCore,
+  getCompiledMeasurementModule,
+} from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
 import { createDetachedRenderCoreHostNative } from './detached-renderer/createDetachedRenderCoreHost.native';
@@ -302,6 +305,9 @@ export function createNativeHost(
     },
     renderer: {
       kind: 'native',
+      async prepareTextMeasurement() {
+        await getCompiledMeasurementModule();
+      },
       setCanvasCursor: (cursor) => {
         if (!document.documentElement.classList.contains('native-macos'))
           return;

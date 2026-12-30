@@ -424,7 +424,18 @@ impl RenderHost {
     }
 
     pub fn read_presentation_state(&self) -> Result<super::PresentationSnapshot, HostDead> {
-        self.request(|reply| Msg::ReadPresentationState { reply })
+        self.read_presentation_with_cover(None)
+    }
+
+    /// A short-lived hint from the owner of the opaque opening cover.
+    pub fn read_presentation_with_cover(
+        &self,
+        covered_until: Option<std::time::Instant>,
+    ) -> Result<super::PresentationSnapshot, HostDead> {
+        self.request(|reply| Msg::ReadPresentationState {
+            covered_until,
+            reply,
+        })
     }
 
     pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {

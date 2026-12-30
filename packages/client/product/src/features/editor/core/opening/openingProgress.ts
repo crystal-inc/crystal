@@ -15,7 +15,7 @@
 
 /** The milestones, in order. Reaching the last one means the file is open. */
 export const OPENING_MILESTONES = [
-  /** The document starts loading (the last picture, if any, is on screen). */
+  /** The document starts loading. A local preview can still be in flight. */
   'document',
   /** The document is loaded in memory. */
   'document-loaded',
