@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
 import type { EffectiveTokenEntry } from '../domain/effectiveTokens';
+import { useTokenListMenus } from './TokenListMenus';
 import type { TokenPillActions, TokenSetOption } from './types';
 
 interface TokenPillMenuProps {
@@ -42,7 +43,39 @@ function renderApplyNode(
 }
 
 /** A pill's right-click menu: apply targets first, then the Token's own verbs. */
-export function TokenPillMenu({
+export function TokenPillMenu(props: TokenPillMenuProps) {
+  return (
+    <ContextMenu.Content>
+      <TokenPillMenuItems {...props} />
+    </ContextMenu.Content>
+  );
+}
+
+/** The menu of a pill in the list, which reads the selection only once it opens. */
+export function TokenListPillMenu(
+  props: Omit<TokenPillMenuProps, 'applyMenu' | 'moveTargets'>,
+) {
+  return (
+    <ContextMenu.Content>
+      <TokenListPillMenuItems {...props} />
+    </ContextMenu.Content>
+  );
+}
+
+function TokenListPillMenuItems(
+  props: Omit<TokenPillMenuProps, 'applyMenu' | 'moveTargets'>,
+) {
+  const { applyMenuFor, moveTargetsFor } = useTokenListMenus();
+  return (
+    <TokenPillMenuItems
+      {...props}
+      applyMenu={applyMenuFor(props.entry.token.type)}
+      moveTargets={moveTargetsFor(props.entry.setId)}
+    />
+  );
+}
+
+function TokenPillMenuItems({
   entry,
   applyMenu,
   moveTargets,
@@ -51,7 +84,7 @@ export function TokenPillMenu({
   trigger,
 }: TokenPillMenuProps) {
   return (
-    <ContextMenu.Content>
+    <>
       {entry.applicable && applyMenu.length > 0 ? (
         <>
           {applyMenu.map((node) =>
@@ -90,6 +123,6 @@ export function TokenPillMenu({
       <ContextMenu.Item destructive onSelect={() => actions.remove(entry)}>
         Delete
       </ContextMenu.Item>
-    </ContextMenu.Content>
+    </>
   );
 }

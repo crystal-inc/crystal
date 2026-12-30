@@ -12,7 +12,7 @@ import {
   valueSourceReferences,
   type BindingTarget,
 } from '@repo/engine/tokens';
-import type { BaseNode, ValueSource } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents, ValueSource } from '@repo/engine/nodes';
 import type { PropertySourceDiagnostics } from './PropertySourceDiagnostics';
 
 /** Exact authored-source slot, including virtual instance-layer ownership. */
@@ -27,6 +27,26 @@ interface IndexedConsumer {
   readonly source: ValueSource;
   readonly paths: ReadonlySet<string>;
 }
+
+/** A layer whose change can move how bindings resolve. */
+export interface ChangedBindingScope {
+  readonly pageId: string;
+  readonly nodeId: string;
+  /** Whether what its descendants inherit moved as well. */
+  readonly descendants: boolean;
+}
+
+/** Past this many changed layers a check of every binding costs no more. */
+const MAX_CHANGED_SCOPES = 4_096;
+
+/** The components descendants resolve through; any other is the layer's own. */
+const INHERITED_COMPONENTS: ReadonlySet<keyof NodeComponents> = new Set([
+  'themeOverrides',
+  'instance',
+  'instanceOverrides',
+  'componentProperties',
+  'componentSet',
+]);
 
 /** Collision-safe stable identity shared by index, propagation and diagnostics. */
 export function consumerAddressKey(address: ConsumerAddress): string {
@@ -57,7 +77,8 @@ export class ValueSourceIndex {
   private consumerKeysByNode = new Map<string, Set<string>>();
   private readonly diagnostics: PropertySourceDiagnostics | undefined;
   private readonly graphs = new Map<string, SceneGraphLike>();
-  private sceneRevision = 0;
+  /** Layers changed since `takeChangedScopes`; `null` when they are not all known. */
+  private changedScopes: Map<string, ChangedBindingScope> | null = null;
 
   constructor(diagnostics?: PropertySourceDiagnostics) {
     this.diagnostics = diagnostics;
@@ -134,19 +155,37 @@ export class ValueSourceIndex {
   }
 
   /**
-   * Moves with every scene change that can alter how a binding resolves, on any
-   * page and from any writer: everything except a node's own `transform`, which
-   * resolution never reads. `null` while a page's graph is not a complete
-   * projection of its records, because a rejected batch fires no hooks.
+   * The layers changed since the last call, on any page and by any writer, in
+   * every way that can alter how a binding resolves: all but a layer's own
+   * `transform`, which resolution never reads. `null` when they are not all
+   * known: a page came or went, too many changed, or a page's graph is not a
+   * complete projection of its records, because a rejected batch fires no hooks.
    */
-  getResolutionRevision(): number | null {
+  takeChangedScopes(): readonly ChangedBindingScope[] | null {
+    let complete = true;
     for (const graph of this.graphs.values())
-      if (graph.hasCompleteShadowProjection?.() === false) return null;
-    return this.sceneRevision;
+      if (graph.hasCompleteShadowProjection?.() === false) complete = false;
+    const changed = complete ? this.changedScopes : null;
+    this.changedScopes = complete ? new Map() : null;
+    return changed && [...changed.values()];
+  }
+
+  private noteChanged(
+    pageId: string,
+    nodeId: string,
+    descendants: boolean,
+  ): void {
+    const changed = this.changedScopes;
+    if (changed === null) return;
+    const key = this.nodeKey(pageId, nodeId);
+    const known = changed.get(key);
+    if (known && (known.descendants || !descendants)) return;
+    changed.set(key, { pageId, nodeId, descendants });
+    if (changed.size > MAX_CHANGED_SCOPES) this.changedScopes = null;
   }
 
   clear(): void {
-    this.sceneRevision++;
+    this.changedScopes = null;
     this.graphs.clear();
     this.consumersByPath.clear();
     this.consumersByKey.clear();
@@ -164,7 +203,7 @@ export class ValueSourceIndex {
 
   /** Remove all entries for a page (when page is deleted). */
   removePage(pageId: string): void {
-    this.sceneRevision++;
+    this.changedScopes = null;
     this.graphs.delete(pageId);
     for (const address of this.getAllConsumers()) {
       if (address.pageId !== pageId) continue;
@@ -182,21 +221,31 @@ export class ValueSourceIndex {
   ): NodeLifecycleHooks {
     return {
       onNodeAdded: (node) => {
-        this.sceneRevision++;
+        this.noteChanged(pageId, node.id, true);
         this.reconcileConsumersForNode(pageId, node);
       },
-      onNodeRemoved: (nodeId) => {
-        this.sceneRevision++;
+      onNodeRemoved: (nodeId, node) => {
+        // The instances of a set that is gone can no longer be found from it.
+        if (node.components.componentSet) this.changedScopes = null;
+        else if (node.parentId !== null)
+          this.noteChanged(pageId, node.parentId, false);
         this.untrackNode(pageId, nodeId);
       },
-      onNodeMetadataChanged: () => {
-        this.sceneRevision++;
+      onNodeMetadataChanged: (nodeId) => {
+        this.noteChanged(pageId, nodeId, false);
       },
-      onNodeReparented: () => {
-        this.sceneRevision++;
+      onNodeReparented: (nodeId, previousParentId) => {
+        this.noteChanged(pageId, nodeId, true);
+        if (previousParentId !== null)
+          this.noteChanged(pageId, previousParentId, false);
       },
       onComponentChanged: (nodeId, componentKey) => {
-        if (componentKey !== 'transform') this.sceneRevision++;
+        if (componentKey !== 'transform')
+          this.noteChanged(
+            pageId,
+            nodeId,
+            INHERITED_COMPONENTS.has(componentKey),
+          );
         if (
           componentKey !== 'valueSources' &&
           componentKey !== 'instanceOverrides'

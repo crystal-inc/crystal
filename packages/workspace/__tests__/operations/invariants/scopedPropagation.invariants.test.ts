@@ -2,7 +2,8 @@
  * Scoped Token propagation writes exactly the document a full propagation
  * writes. Two identical documents take the same Token store change; one
  * re-resolves only the consumers `propagateChangedValueSources` derives from
- * the change, the other every consumer. Every node must end identical.
+ * the change, the other every consumer. Every node must end identical. The
+ * diagnostics an undo or redo leaves are held to the same rule.
  */
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
@@ -20,6 +21,7 @@ import {
   captureValueSourceResolutions,
   propagateAllValueSources,
   propagateChangedValueSources,
+  reconcileAllPropertySourceDiagnostics,
 } from '../../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../../src/operations/values/setPropertySource';
 import { setNodeTokenThemeOverride } from '../../../src/operations/tokenThemes';
@@ -896,6 +898,187 @@ describe('scoped Token Theme scope over component instances', () => {
       } finally {
         await scoped.destroy();
         await full.destroy();
+      }
+    },
+    240_000,
+  );
+});
+
+/** Writes that settle no binding, as a peer's do; undo has to find what they broke. */
+const LAYERS = SETS_SHAPE.flatMap((shape) => setNodes(shape).slice(2));
+const historyStep = fc.oneof(
+  { arbitrary: componentStep, weight: 3 },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('plain-theme' as const),
+      nodeId: fc.constantFrom(...OVERRIDE_TARGETS, ...SIDE_TARGETS),
+      dark: fc.boolean(),
+      outside: fc.boolean(),
+    }),
+    weight: 3,
+  },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('plain-remove' as const),
+      nodeId: fc.oneof(fc.constantFrom('x0', 'x1'), fc.constantFrom(...LAYERS)),
+      outside: fc.boolean(),
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('plain-move' as const),
+      nodeId: fc.constantFrom(...LAYERS, 'i0', 'i1', 'w2'),
+      parentId: fc.constantFrom('w0', 'w1', 's0-v', 's1-v', 'x0-v'),
+      outside: fc.boolean(),
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({ kind: fc.constantFrom('undo', 'redo') }),
+    weight: 2,
+  },
+);
+type HistoryStep = typeof historyStep extends fc.Arbitrary<infer T> ? T : never;
+
+async function applyHistoryStep(
+  doc: Doc,
+  input: ComponentScenario,
+  step: HistoryStep,
+): Promise<void> {
+  const pageId = doc.getPages()[0]!.id;
+  const graph = doc.getPages()[0]!.sceneGraph;
+  const write = async (outside: boolean, fn: () => void) => {
+    if (outside) doc.writeOutsideHistory(fn);
+    else await doc.atomic('Write', fn);
+  };
+  switch (step.kind) {
+    case 'undo':
+      await doc.undo.undoAsync();
+      return;
+    case 'redo':
+      await doc.undo.redoAsync();
+      return;
+    case 'plain-theme':
+      if (graph.getNode(step.nodeId))
+        await write(step.outside, () =>
+          graph.updateComponent(step.nodeId, 'themeOverrides', {
+            overrides: { scheme: step.dark ? 'dark' : 'light' },
+          }),
+        );
+      return;
+    case 'plain-remove':
+      if (graph.getNode(step.nodeId))
+        await write(step.outside, () => graph.removeNode(step.nodeId));
+      return;
+    case 'plain-move': {
+      const above = new Set<string>();
+      for (
+        let id: string | null | undefined = step.parentId;
+        id;
+        id = graph.getNode(id)?.parentId
+      )
+        above.add(id);
+      if (
+        graph.getNode(step.nodeId) &&
+        graph.getNode(step.parentId) &&
+        !above.has(step.nodeId)
+      )
+        await write(step.outside, () =>
+          graph.moveNode(step.nodeId, step.parentId),
+        );
+      return;
+    }
+    case 'override':
+      if (graph.getNode(step.nodeId))
+        await act(doc, (mutation) =>
+          setNodeTokenThemeOverride(doc, mutation, {
+            pageId,
+            sceneTarget: { kind: 'node', nodeId: step.nodeId },
+            groupId: 'scheme',
+            themeId: step.theme,
+          }),
+        );
+      return;
+    default: {
+      const present =
+        step.kind === 'ref'
+          ? graph.getNode(`s${step.set}-slot`)
+          : 'index' in step
+            ? graph.getNode(`i${step.index}`)
+            : true;
+      if (present)
+        await act(doc, (mutation) =>
+          applySourceStep(doc, mutation, input, step, true),
+        );
+    }
+  }
+}
+
+/** Each diagnosed binding; the generated id of a node a detach created is left out. */
+function diagnosed(doc: Doc): string[] {
+  return doc.propertySourceDiagnostics
+    .getAll()
+    .map(({ code, message, consumerAddress }) =>
+      JSON.stringify([
+        code,
+        message,
+        consumerAddress.sceneTarget,
+        consumerAddress.bindingTarget,
+      ]).replaceAll(/"(nodeId|instanceId)":"\d+"/g, '"$1":""'),
+    )
+    .sort();
+}
+
+describe('binding diagnostics after undo and redo', () => {
+  it.prop(
+    [componentScenario, fc.array(historyStep, { minLength: 2, maxLength: 8 })],
+    { numRuns: 100 },
+  )(
+    'are those of a check of every binding, whatever changed since the last one',
+    async (input, steps) => {
+      const id = `${Math.random()}`;
+      const refreshed = await buildComponents(`refreshed-${id}`, input);
+      const checked = await buildComponents(`checked-${id}`, input);
+      try {
+        for (const doc of [refreshed, checked]) {
+          // `{alt}` resolves in the light Theme alone.
+          doc.writeOutsideHistory(() =>
+            doc.tokenStore.removeToken(parseTokenId('dark-set-alt')),
+          );
+          doc.undo.clear();
+          reconcileAllPropertySourceDiagnostics(doc);
+        }
+        checked.undo.on('stack-item-popped', () =>
+          reconcileAllPropertySourceDiagnostics(checked),
+        );
+        const both = async (step: HistoryStep) => {
+          await applyHistoryStep(refreshed, input, step);
+          await applyHistoryStep(checked, input, step);
+        };
+        const replay = async (kind: 'undo' | 'redo') => {
+          await both({ kind });
+          expect(diagnosed(refreshed)).toEqual(diagnosed(checked));
+        };
+        for (const [index, step] of steps.entries()) {
+          if (step.kind === 'undo' || step.kind === 'redo') {
+            await replay(step.kind);
+            continue;
+          }
+          // Undoing this move visits only what the step changed.
+          for (const doc of [refreshed, checked])
+            await doc.atomic('Move', () =>
+              doc.getPages()[0]!.sceneGraph.updateComponent('w3', 'transform', {
+                x: index + 1,
+              }),
+            );
+          await both(step);
+          await replay('undo');
+          await replay('redo');
+        }
+      } finally {
+        await refreshed.destroy();
+        await checked.destroy();
       }
     },
     240_000,

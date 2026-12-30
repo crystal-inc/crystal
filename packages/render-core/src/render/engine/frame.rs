@@ -518,6 +518,12 @@ impl RenderState {
         bake_space_viewport(&self.content_viewport(), self.bake_scale)
     }
 
+    /// A group of tiles is part painted, in a surface no frame composes yet.
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    pub(crate) fn has_unpublished_metatile(&self) -> bool {
+        self.inflight_metatile.is_some()
+    }
+
     /// Run one timesliced frame: schedule dirty/visible-uncached tiles, paint as
     /// many as the budget allows into per-tile GPU surfaces, then blit every
     /// visible tile onto the screen. Returns [`FrameType::Partial`] when raster
@@ -750,14 +756,16 @@ impl RenderState {
         // further viewport events. A tick-clock host is kept awake to RUN these
         // frames by the `retile_owed` Partial below; a quiet-time host wakes at
         // `settle_due_ms` instead.
-        let scale_stable_vs_render = if state.last_render_scale > 0.0 && state.viewport.scale > 0.0
-        {
-            (state.viewport.scale / state.last_render_scale).ln().abs() < SCALE_STABLE_EPS
+        // Only two samples of the same scene can show motion. Treat the
+        // first one as the baseline even on a renderer reused for a new page.
+        let previous = state.last_render_scale.get_or_insert(state.viewport.scale);
+        let scale_stable_vs_render = if *previous > 0.0 && state.viewport.scale > 0.0 {
+            (state.viewport.scale / *previous).ln().abs() < SCALE_STABLE_EPS
         } else {
-            (state.viewport.scale - state.last_render_scale).abs() < SCALE_STABLE_EPS
+            (state.viewport.scale - *previous).abs() < SCALE_STABLE_EPS
         };
         if !scale_stable_vs_render {
-            state.last_render_scale = state.viewport.scale;
+            *previous = state.viewport.scale;
         }
         state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
         state.zoom_settled = !state
@@ -965,23 +973,19 @@ impl RenderState {
         };
         crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
 
-        // FAST-MODE SETTLE RE-BAKE (B1 + B2). On the FALLING edge of `interacting`
-        // (a pan/zoom/drag just stopped) the cached VISIBLE tiles hold fast-mode
-        // pixels (reduced edge AA; shadows and blur stay). Re-bake them at full
-        // fidelity THIS frame,
-        // but KEEP the texture (drawn at the slightly-degraded detail) and
-        // `mark_tile_dirty` so the schedule re-bakes IN PLACE, never blanking the
-        // tile (B2). A zoom-band settle ALSO re-bakes these (the settle re-tile
-        // bumps `bake_scale` → visible re-bake), but a pure pan / drag never crosses
-        // a band, so this edge handler
-        // is what restores their crispness. Off-screen fast-mode tiles re-bake when
-        // they scroll back into view.
+        // A warm pan can enter fast mode without painting a single pixel.
+        // Restore only tiles actually baked fast. Contextual filters can depend
+        // on the whole group, so keep their original group-wide refresh.
+        // Mark in place to keep coverage until full-quality paint finishes.
         if state.was_interacting && !interacting {
             // `visible` is derived from `bake_vp` (BAKE-space): convert each tile
             // to canonical space before dirtying (see `mark_bake_tile_dirty`).
             let bake_factor = bake_vp.factor();
             for tile in visible.tiles() {
-                if state.textures.contains(tile) {
+                if state.textures.contains(tile)
+                    && (state.fast_baked_tiles.contains(&tile)
+                        || state.pool.has_backdrop_or_spatial_filter())
+                {
                     mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
                 }
             }

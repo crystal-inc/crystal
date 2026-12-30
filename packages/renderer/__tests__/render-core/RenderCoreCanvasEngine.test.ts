@@ -11,6 +11,7 @@ import {
   setPlainTextOnYFragment,
 } from '@repo/engine/nodes';
 import type {
+  LocalScene,
   SceneGraph,
   ComponentIndexReader,
   ComponentIndexChangeSource,
@@ -1386,6 +1387,56 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  it('opens and pans a page with a large layout grid and draws no grid', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 1440, height: 3000, rotation: 0 },
+        layoutGrids: {
+          grids: [
+            {
+              pattern: 'grid',
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.1 },
+              count: 0,
+              size: 8,
+              gutter: 0,
+              margin: 0,
+              alignment: 'stretch',
+            },
+          ],
+        },
+      }),
+    );
+    const { core, calls } = recordingCore();
+    const setChrome = core.setChrome;
+    const drawnGrids: number[] = [];
+    core.setChrome = (bytes) => {
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      drawnGrids.push(
+        view.getUint16(CHROME_HEADER_OFFSETS.layoutGridCount, true),
+      );
+      setChrome(bytes);
+    };
+    const state = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), state.provider, makePresence());
+    flushFrames(2);
+    state.provider.setViewport({ x: 40 });
+    state.fire();
+    flushFrames(2);
+    const kinds = calls.map(({ kind }) => kind);
+    expect(kinds).toEqual(
+      expect.arrayContaining(['applyDeltas', 'setViewport', 'render']),
+    );
+    expect(new Set(drawnGrids)).toEqual(new Set([0]));
+    engine.destroy();
+  });
+
   it('renders with what the live frame left of its budget', () => {
     let clock = 1_000;
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
@@ -2018,6 +2069,70 @@ describe('RenderCoreCanvasEngine', () => {
       expect(pool.get(interned)!.x).toBe(999);
 
       engine.destroy();
+    });
+
+    it('sends, of a list previewed in another order, only the rows that move', () => {
+      const { core, deltas } = bufferRecordingCore();
+      const graph = createStandaloneSceneGraph();
+      const list = createNode('frame', {
+        transform: { width: 300, height: 1000 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      });
+      graph.addNode(list);
+      const rows = Array.from({ length: 40 }, () =>
+        createNode('rect', { transform: { width: 300, height: 20 } }),
+      );
+      for (const row of rows) graph.addNode(row, list.id);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      let localScene: LocalScene | undefined;
+      engine.systems.register(new SceneGeometrySystem());
+      const probe: EngineSystem = {
+        name: 'local-scene-probe',
+        init: (context) => {
+          localScene = context.localScene;
+          // As the host does.
+          localScene.subscribe((change) =>
+            engine.invalidateLocalSceneChange(change),
+          );
+        },
+        update: () => {},
+        destroy: () => {},
+      };
+      engine.systems.register(probe);
+      const sp = makeStateProvider(graph);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      const sentRecords = () => {
+        deltas.length = 0;
+        for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
+        return deltas.reduce(
+          (sum, buffer) => sum + new DataView(buffer).getUint32(6, true),
+          0,
+        );
+      };
+      try {
+        sentRecords();
+        const order = rows.map((row) => row.id);
+        order.splice(5, 0, ...order.splice(3, 1));
+        const preview = localScene!.forOwner(Symbol('drag'));
+        // As a drag does: every row gets a place, moved or not.
+        preview.batch(() =>
+          order.forEach((id, place) =>
+            preview.reorder(id, `a${String(place).padStart(2, '0')}`),
+          ),
+        );
+        // The list, the three rows that change places and the new order.
+        expect(sentRecords()).toBe(5);
+      } finally {
+        engine.destroy();
+        graph.destroy();
+      }
     });
   });
 

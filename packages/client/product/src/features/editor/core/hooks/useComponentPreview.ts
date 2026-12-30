@@ -3,11 +3,13 @@ import { hasComponent } from '@repo/engine/nodes';
 import { resolveVariantId, variantValuesFor } from '@repo/engine/scene';
 import type { DocumentComponentEntry } from '../components/documentComponents';
 import { useComponentThumbnail } from '../queries/useComponentThumbnail';
+import { usePageRevision } from './useDocumentComponents';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 
 /** Preview a variant locally. Only Insert creates an instance in the document. */
 export function useComponentPreview(entry: DocumentComponentEntry) {
   const doc = useWorkspaceDoc();
+  const revision = usePageRevision(entry.pageId);
   const [picked, setPicked] = useState<string | null>(null);
   const source = doc.componentRegistry.resolveComponentSet({
     pageId: entry.pageId,
@@ -26,7 +28,11 @@ export function useComponentPreview(entry: DocumentComponentEntry) {
     variants[0];
   const variantId = variant?.id;
   const thumbnail = useComponentThumbnail(
-    { ...entry, defaultVariantId: variantId ?? entry.defaultVariantId },
+    {
+      pageId: entry.pageId,
+      variantId: variantId ?? entry.defaultVariantId,
+      revision,
+    },
     Boolean(variant),
   );
   const coords = variant ? variantValuesFor(variant, axes) : {};

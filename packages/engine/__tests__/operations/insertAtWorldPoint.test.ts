@@ -1,5 +1,5 @@
 import { NODE_TYPES } from '../../src/nodes/typeConfig/nodeDefinitions';
-import type { NodeType } from '../../src/nodes/types';
+import type { BaseNode, NodeType } from '../../src/nodes/types';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../src/nodes/factory';
 import { getWorldTransform } from '../../src/geometry/worldTransform';
 import { insertAtWorldPoint } from '../../src/operations/insertAtWorldPoint';
+import { parseSvg } from '../../src/svg-import';
 
 describe('insertAtWorldPoint', () => {
   const firstNames = {
@@ -35,6 +36,23 @@ describe('insertAtWorldPoint', () => {
       return [type, graph.getNode(node.id)?.name];
     });
     expect(Object.fromEntries(inserted)).toEqual(firstNames);
+  });
+
+  it('writes a tree of layers once, in the order it was read', async () => {
+    const graph = createStandaloneSceneGraph();
+    const { tree } = await parseSvg(
+      `<svg viewBox="0 0 100 100"><g>${'<rect width="4" height="4"/>'.repeat(3)}</g>${'<circle r="4"/>'.repeat(20)}</svg>`,
+    );
+    const drawn = (tree as unknown as { _children: BaseNode[] })._children.map(
+      ({ type }) => type,
+    );
+    let changes = 0;
+    graph.subscribeAll(() => changes++);
+
+    insertAtWorldPoint(graph, tree, 0, 0);
+
+    expect(changes).toBe(1);
+    expect(graph.getChildren(tree.id).map(({ type }) => type)).toEqual(drawn);
   });
 
   it('uses live renames, removals, and earlier insertions inside one transaction', () => {

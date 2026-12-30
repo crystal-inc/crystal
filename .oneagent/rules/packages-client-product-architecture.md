@@ -325,7 +325,10 @@ chosen model's name, with an icon for where it runs (this device or AI Crystal).
 
 The chat shows a session only once its history has drained (`useAgentTimeline`
 holds the last settled snapshot while a replay folds), so a finished turn never
-reads as running during a reload. A turn's outcome reads as the agent's closing
+reads as running during a reload. A long conversation opens on its newest
+turns; the older ones are drawn above them right after, a few in each frame
+(`shared/components/RestInSlices`, as in a long list of files), and what is on
+screen stays where it is. A turn's outcome reads as the agent's closing
 line (an alert when it failed); per-turn activity notices and look screenshots
 stay inside the collapsed activity history.
 
@@ -712,12 +715,28 @@ canvas opens by), and not at all when there is none.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
-(`loadSceneMirrorViewer`, even on native), draws it completely within 600 ms,
-and the document waits for that frame to be presented
-(`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. The picture
-is released once the editor's own canvas has painted. It is a picture: no
-input reaches it, and a file changed elsewhere since shows its older state
-until the document arrives.
+(`loadSceneMirrorViewer`, even on native) and draws it completely within
+600 ms. A local file's document loads meanwhile, from the moment its lease is
+granted. A hosted one waits for that frame to be presented
+(`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. With no
+camera to show the picture through, its store is not read. The picture
+is released once the editor's own canvas has painted. From that moment, or once
+the opening is given up and no placeholder holds the picture, no new work starts
+for it: no read, renderer, replay or redraw. A read or a replay already under
+way runs to its end, and its result is dropped. A file opened again while its
+earlier attempt still closes keeps its picture. Once Main has restored its
+camera, the picture moves with it: a pan or a zoom transforms the pixels already
+drawn, and only a resize draws them again. Behind it, the box is painted in the
+canvas colour the picture was drawn on, kept with it, so what a pan uncovers and
+the soft edges of the blur look like that page's canvas. It is a picture: no
+input reaches it, and a file changed elsewhere since shows its older state until
+the document arrives.
+
+On native, the placeholder of a local file also starts what any file needs
+before its first frame and no document decides: the bundled fonts and the
+compiled text measurement module (`renderer.prepareTextMeasurement`). It does so
+with no picture to show too. Nothing of it is kept per file, the canvas still
+awaits both itself, and one that fails is started again there.
 
 ## Document images
 
@@ -734,8 +753,8 @@ for the images pending when it was queued. A document update therefore never
 names an image the server cannot yet serve. Reads go memory, then the device
 copy, then `GET …/images/:sha256` with the share link the document was opened
 by. The renderer, previews, `.crystal` export, the clipboard and the
-fill thumbnail read through `loadImage`; imported and pasted image nodes point
-at their key rather than carrying a `data:` URL. Known gaps: the device copy is
+fill thumbnail read through `loadImage`; an image node, however its picture
+arrived, points at its key rather than carrying a `data:` URL. Known gaps: the device copy is
 never evicted, and an image whose outbox enqueue fails stays on this device only
 (reported in the console, not to the user).
 
@@ -825,6 +844,9 @@ project names itself there as a tab. A file's card has the prompt's shape
 (`shared/app-shell/workSurfaceCard`): its preview is the white card, and the tray's
 strip carries its name and when it was last open.
 
+The greeting under the mark changes its phrase only while the window is in front, so an open Home
+costs nothing beside another app.
+
 A dialog that asks for something and does it (a name, a place, an address) is a
 `DashboardFormDialog` (`shared/app-shell/dashboard-dialog`), in the same shape: what is asked on
 the white card, Cancel and the confirming action on the tray. One that only shows something is a
@@ -836,8 +858,9 @@ the white card, Cancel and the confirming action on the tray. One that only show
 FORMAT step is `@repo/crystal-format`'s; saving the file (`saveFile`) and
 registering the new workspace (`registerImportedWorkspace`) are this
 package's. Export (`Export .crystal` in the editor's workspace menu and on a
-dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` →
-`saveFile`. Dashboard exports borrow an explicit `WorkspaceRef` through the
+dashboard card) is `packCrystalFile` → `saveFile`: the document is read and
+printed on the editor's thread (`bundleWorkspaceDocument`), then hashed and
+zipped in the background. Dashboard exports borrow an explicit `WorkspaceRef` through the
 application document service, verify hosted export access, and drain the
 native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
@@ -945,7 +968,8 @@ The importers use it:
 - **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
   library and conversion. The size limit is checked before the file is
   created.
-- **`.crystal`** (`crystal-file/prepare-import`): see File exchange.
+- **`.crystal`** (`crystal-file/prepare-import`): see File exchange. Writing
+  one uses it too (`crystal-file/pack`).
 - **`.penpot`** (`penpot-import/parse-penpot-file`): the archive parse only;
   the conversion measures text with a DOM canvas and stays on the editor's
   thread.
@@ -1122,6 +1146,13 @@ prop, no `forwardRef`.
 - **User-visible mutations go through `doc.atomic(label, fn)`** so the action
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
+- **A value read from a live object is part of the subscription.** The document,
+  a page and a scene graph stay the same object while their content changes, and
+  the React Compiler keeps what a render read from them for as long as the object
+  is the same. Subscribing only to be drawn again is therefore not enough: read
+  the value in the snapshot of `useSyncExternalStore`, or key a `useMemo` on the
+  revision the subscription returns (with the `exhaustive-deps` exception that
+  says so, which also makes the compiler leave the hook as written).
 - **Colours come from theme tokens**, never hardcoded values.
 - **Never import `@repo/product/testing` from production code**: the subpath
   export exists so test-only usage stays visible in imports.
@@ -1142,6 +1173,11 @@ DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
 which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
 drive a whole feature the way a user does over isolated component tests; see
 the repo's testing conventions.
+
+The `dom` project runs the sources as written. The `compiled` project runs a few
+of its files again with the React Compiler, as both apps build Product: add a
+file to `compiledInclude` in `vitest.config.ts` when it checks that a view
+follows a live object.
 
 ### Teams and authenticated sharing
 

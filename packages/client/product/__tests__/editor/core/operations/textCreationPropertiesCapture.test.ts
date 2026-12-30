@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
       components: { text: { doc: {} } },
     })),
     updateComponent: vi.fn(),
+    batchUpdate: (write: () => void) => write(),
     editTextBody: vi.fn(() => true),
   },
   runWorkspaceAction: vi.fn(),

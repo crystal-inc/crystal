@@ -232,7 +232,17 @@ it('delivers only the incident collected under the current diagnostic receipt', 
   const incident = {
     eventId: 'a'.repeat(32),
     timestamp: Date.now(),
-    memoryLimit: false,
+    reason: 'crash',
+    platform: 'macos',
+    // A code nobody listed must not reach Sentry, whoever wrote it.
+    windowState: 'CUSTOMER_SECRET',
+    memoryPressure: 'warning',
+    recovery: 'reload',
+    appAgeMs: 4_000_000,
+    pageAgeMs: 120_000,
+    pageMemoryMb: 2_500,
+    losses: 1,
+    recoveredAfterMs: 3_000,
   };
   let resolveDelayed!: (value: typeof incident) => void;
   const delayed = new Promise<typeof incident>((resolve) => {
@@ -270,11 +280,27 @@ it('delivers only the incident collected under the current diagnostic receipt', 
     await client.flushDiagnostics();
     expect(send).toHaveBeenCalledTimes(1);
     const body = String(send.mock.calls[0]?.[1]?.body);
-    expect(JSON.parse(body.trim().split('\n')[2]!)).toMatchObject({
+    expect(body).not.toContain('CUSTOMER_SECRET');
+    const event = JSON.parse(body.trim().split('\n')[2]!);
+    // Every tag there is, so a new one has to be looked at here.
+    expect(event.tags).toEqual({
+      termination_reason: 'crash',
+      shell_platform: 'macos',
+      memory_pressure: 'warning',
+      recovery: 'reload',
+      app_age: 'over-1h',
+      page_age: 'under-10m',
+      page_memory: 'under-4gb',
+      losses: '1',
+      recovered_after: 'under-10s',
+    });
+    expect(event).toMatchObject({
       event_id: incident.eventId,
       timestamp: incident.timestamp / 1000,
       exception: {
-        values: [{ type: 'WebContentProcessTerminated', value: '[redacted]' }],
+        values: [
+          { type: 'WebContentProcessTerminated', value: 'reason: crash' },
+        ],
       },
     });
   } finally {

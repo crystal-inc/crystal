@@ -58,6 +58,11 @@ struct PendingPresentation {
 }
 
 struct PendingPresentations {
+    /// Only the opening watcher can authorize hidden passes, for one scene.
+    covered_generation: Option<u64>,
+    covered_until: Option<Instant>,
+    /// A covered pass finished tiles that have yet to reach a drawable.
+    private_progress: bool,
     pending: Option<PendingPresentation>,
     next_frame_id: u64,
     /// Highest input sequence applied so far: what the next frame contains.
@@ -69,6 +74,9 @@ struct PendingPresentations {
 impl Default for PendingPresentations {
     fn default() -> Self {
         Self {
+            covered_generation: None,
+            covered_until: None,
+            private_progress: false,
             pending: None,
             next_frame_id: 1,
             contained_input_seq: 0,
@@ -133,6 +141,7 @@ impl PendingPresentations {
     }
 
     fn next_successful_frame_id(&mut self) -> u64 {
+        self.private_progress = false;
         let frame_id = self.next_frame_id;
         if frame_id <= MAX_SAFE_FRAME_ID {
             self.next_frame_id += 1;
@@ -216,6 +225,7 @@ impl Drop for DrawableReceipt {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PresentAttempt {
+    PrivateRaster,
     Presented(FrameType),
     MissingDrawable,
     SubmitFailed,
@@ -232,6 +242,11 @@ struct OwedWork {
 impl OwedWork {
     fn after(self, attempt: PresentAttempt) -> Self {
         match attempt {
+            PresentAttempt::PrivateRaster => Self {
+                dirty: true,
+                fresh: false,
+                retry_after_missing_drawable: false,
+            },
             // Owed work is the frame's result, not what started it: a settle
             // frame begins with `dirty` false and may still end Partial.
             PresentAttempt::Presented(frame_type) => Self {
@@ -775,6 +790,13 @@ trait FrameCycle {
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType;
 
+    /// The new tile is still in scratch, with no pixels published this pass.
+    fn private_raster(&self) -> bool {
+        false
+    }
+    fn finish_private_raster(&mut self) -> bool {
+        false
+    }
     fn submit_scene(&mut self) -> bool {
         true
     }
@@ -808,6 +830,7 @@ struct RenderFrameCycle<'a> {
     state: &'a mut RenderState,
     /// Whether the frame drew time-driven pixels (incl. a terminal pose).
     animated: bool,
+    resuming: bool,
 }
 
 impl FrameCycle for RenderFrameCycle<'_> {
@@ -825,12 +848,36 @@ impl FrameCycle for RenderFrameCycle<'_> {
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType {
         self.animated = self.state.needs_animation_frame(clock.now_ms());
+        self.resuming = self.state.has_unpublished_metatile();
         // Animate for the moment these pixels reach the screen, not the
         // moment rendering starts: the start varies, the display does not.
         if let Some(lead_ms) = self.pacing.and_then(|pacing| pacing.present_lead_ms()) {
             self.state.set_animation_present_lead_ms(lead_ms);
         }
         self.state.render(budget_ms, clock)
+    }
+
+    fn private_raster(&self) -> bool {
+        self.resuming
+            && self.state.has_unpublished_metatile()
+            && self.state.settle_due_ms().is_none()
+            && crate::metrics::frame_metrics().tiles_painted == 0
+    }
+
+    fn finish_private_raster(&mut self) -> bool {
+        let Some(pacing) = self.pacing else {
+            return false;
+        };
+        // Block only on work that made progress. A missing resource, image hold
+        // or animation by itself must never cause a private busy loop.
+        if self.animated
+            || (!self.state.has_unpublished_metatile()
+                && crate::metrics::frame_metrics().tiles_painted == 0)
+        {
+            return false;
+        }
+        self.target
+            .finish_private_raster(self.ctx, pacing.raster_credit())
     }
 
     fn submit_scene(&mut self) -> bool {
@@ -900,6 +947,29 @@ fn drive_frame_cycle(
         return PresentAttempt::MissingDrawable;
     }
     recorder.render_returned(clock.now_ms());
+    // A continuation can consume a private metatile slice without making
+    // a drawable. Keep input, clocks, readbacks and the first Full on the
+    // original path. Never consume a ticket or manufacture a presentation.
+    if frame_type == FrameType::Partial
+        && presentations.as_ref().is_some_and(|p| {
+            p.demand == Some(FrameDemand::Continuation)
+                && p.pending.is_none()
+                && ((cycle.private_raster() && !p.private_progress)
+                    || presentation.is_some_and(|tracker| {
+                        let s = tracker.snapshot();
+                        p.covered_generation == Some(s.scene_generation)
+                            && p.covered_until
+                                .is_some_and(|deadline| Instant::now() < deadline)
+                            && s.presented_scene_generation != Some(s.scene_generation)
+                    }))
+        })
+        && cycle.finish_private_raster()
+    {
+        if let Some(p) = presentations {
+            p.private_progress |= !cycle.private_raster();
+        }
+        return PresentAttempt::PrivateRaster;
+    }
     if !cycle.acquire_presentation() {
         recorder.drawable_missed();
         return PresentAttempt::MissingDrawable;
@@ -981,6 +1051,7 @@ fn present_one_frame(
             state,
             pacing,
             animated: false,
+            resuming: false,
         },
         budget_ms,
         clock,
@@ -1067,6 +1138,7 @@ pub(crate) fn run_thread(
     // owed work, which waits for display credit (`FrameDemand`).
     let mut fresh = false;
     let mut resource_active = true;
+    let mut window_seen = true;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
     let mut surface_reads = SurfaceReads::default();
@@ -1093,8 +1165,9 @@ pub(crate) fn run_thread(
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
             // A skipped drawable uses the same interruptible wait as failed acquisition.
             // The terminal pose may have no further animation of its own.
-            dirty = true;
-            retry_after_missing_drawable = true;
+            // A window nobody sees drops every drawable, and its return draws anew.
+            dirty |= window_seen;
+            retry_after_missing_drawable |= window_seen;
         }
         if surface_reads.has_parked() {
             let rest = !resource_active || at_rest(dirty, &state);
@@ -1115,14 +1188,14 @@ pub(crate) fn run_thread(
             }
         }
         let settle_due = state.settle_due_ms();
+        // An animation nobody sees asks for no frame. Its time is the clock's,
+        // so it goes on without one.
+        let animates =
+            |now_ms, state: &RenderState| window_seen && state.needs_animation_frame(now_ms);
         // The demand of the frame the loop may start now, if any.
         let due_demand = |now_ms, state: &RenderState| {
             let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
-            let demand = frame_demand(
-                fresh,
-                || state.needs_animation_frame(now_ms),
-                dirty || settle_owed,
-            );
+            let demand = frame_demand(fresh, || animates(now_ms, state), dirty || settle_owed);
             autonomous_frame(
                 demand,
                 |demand| {
@@ -1162,7 +1235,7 @@ pub(crate) fn run_thread(
             let now_ms = clock.now_ms();
             let demand = frame_demand(
                 fresh,
-                || state.needs_animation_frame(now_ms),
+                || animates(now_ms, &state),
                 dirty || settle_due.is_some_and(|due| now_ms >= due),
             );
             gate.set_idle(warmup_may_run(
@@ -1195,7 +1268,7 @@ pub(crate) fn run_thread(
                     && at_rest(dirty, &state)
                     && render_drive == RenderDrivePolicy::Autonomous
                     && !surface_reads.has_parked()
-                    && !state.needs_animation_frame(demand_checked_ms) =>
+                    && !animates(demand_checked_ms, &state) =>
             {
                 let Some(message) = receive_at_rest(
                     &rx,
@@ -1291,12 +1364,19 @@ pub(crate) fn run_thread(
                     fresh = true;
                 }
             }
-            Some(Msg::ReadPresentationState { reply }) => {
+            Some(Msg::ReadPresentationState {
+                covered_until,
+                reply,
+            }) => {
                 let Some(_work) = RenderWorkGuard::try_start(&control) else {
                     drop(reply);
                     continue;
                 };
                 let snapshot = presentation.snapshot();
+                if let Some(deadline) = covered_until {
+                    presentations.covered_generation = Some(snapshot.scene_generation);
+                    presentations.covered_until = Some(deadline);
+                }
                 // A drawable/command buffer may have been unavailable at the
                 // previous attempt. Re-arm painting; the read is never itself proof.
                 if state.has_background()
@@ -1306,6 +1386,15 @@ pub(crate) fn run_thread(
                     dirty = true;
                 }
                 let _ = reply.send(snapshot);
+            }
+            Some(Msg::SetWindowSeen { seen }) => {
+                if seen && !window_seen {
+                    // The picture in the window is the one it was left with.
+                    dirty = true;
+                    fresh = true;
+                    retry_after_missing_drawable = false;
+                }
+                window_seen = seen;
             }
             Some(Msg::WaitUntilFull {
                 max_frames,
@@ -1532,6 +1621,7 @@ fn handle(
         | Msg::SetResourceBudget { .. }
         | Msg::ReadResourceBudget { .. }
         | Msg::DiscardDerivedResources { .. } => unreachable!("loop-owned resource lifecycle"),
+        Msg::SetWindowSeen { .. } => unreachable!("loop-owned window visibility"),
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
@@ -2088,6 +2178,173 @@ mod owed_work_tests {
         fresh: false,
         retry_after_missing_drawable: false,
     };
+
+    #[test]
+    fn covered_opening_spends_one_display_credit_for_seventy_slices_and_full() {
+        struct Target {
+            result: FrameType,
+            acquired: usize,
+            scratch_only: bool,
+            displayed: Option<super::super::PresentedFrameCallback>,
+        }
+        impl FrameCycle for Target {
+            fn begin_frame(&mut self) -> bool {
+                true
+            }
+            fn render(&mut self, _: f64, _: &InstantClock) -> FrameType {
+                self.result
+            }
+            fn finish_private_raster(&mut self) -> bool {
+                true
+            }
+            fn private_raster(&self) -> bool {
+                self.scratch_only
+            }
+            fn acquire_presentation(&mut self) -> bool {
+                self.acquired += 1;
+                true
+            }
+            fn end_frame(&mut self) -> FramePresentOutcome {
+                FramePresentOutcome::Presented
+            }
+            fn end_frame_observed(
+                &mut self,
+                done: super::super::PresentedFrameCallback,
+            ) -> FramePresentOutcome {
+                self.displayed = Some(done);
+                self.end_frame()
+            }
+        }
+        let mut target = Target {
+            result: FrameType::Partial,
+            acquired: 0,
+            scratch_only: false,
+            displayed: None,
+        };
+        let mut tracker = PresentationTracker::new();
+        tracker.advance();
+        let mut pending = PendingPresentations::default();
+        pending.covered_generation = Some(1);
+        pending.covered_until = Some(Instant::now() + Duration::from_secs(5));
+        let mut recorder = PresentRecorder::new();
+        let mut gpu = GpuRecorder::new();
+        let clock = InstantClock::new();
+        let mut drive = |target: &mut Target,
+                         pending: &mut PendingPresentations,
+                         tracker: &PresentationTracker,
+                         demand| {
+            pending.demand = Some(demand);
+            drive_frame_cycle(
+                target,
+                6.,
+                &clock,
+                &mut recorder,
+                &mut gpu,
+                Some(pending),
+                Some(tracker),
+                #[cfg(debug_assertions)]
+                None,
+            )
+        };
+        for _ in 0..70 {
+            let owing = IDLE.after(drive(
+                &mut target,
+                &mut pending,
+                &tracker,
+                FrameDemand::Continuation,
+            ));
+            assert!(owing.dirty && !owing.fresh && !owing.retry_after_missing_drawable);
+            assert_eq!(tracker.snapshot().presented_scene_generation, None);
+        }
+        assert_eq!(target.acquired, 0, "hidden partials spent display credits");
+        assert_eq!(pending.next_frame_id, 1);
+        target.result = FrameType::Full;
+        assert_eq!(
+            IDLE.after(drive(
+                &mut target,
+                &mut pending,
+                &tracker,
+                FrameDemand::Continuation
+            )),
+            IDLE
+        );
+        assert_eq!(target.acquired, 1);
+        assert_eq!(tracker.snapshot().presented_scene_generation, None);
+        target.displayed.take().unwrap()(2.);
+        assert_eq!(tracker.snapshot().presented_scene_generation, Some(1));
+        target.result = FrameType::Partial;
+        drive(
+            &mut target,
+            &mut pending,
+            &tracker,
+            FrameDemand::Continuation,
+        );
+        assert_eq!(target.acquired, 2, "displayed output must progress");
+        tracker.advance();
+        drive(
+            &mut target,
+            &mut pending,
+            &tracker,
+            FrameDemand::Continuation,
+        );
+        assert_eq!(target.acquired, 3, "a new scene invalidates the cover");
+        pending.covered_generation = Some(2);
+        for demand in [FrameDemand::Fresh, FrameDemand::Clock] {
+            drive(&mut target, &mut pending, &tracker, demand);
+        }
+        assert_eq!(
+            target.acquired, 5,
+            "fresh input and animation keep their slots"
+        );
+        // A covered slice publishes tiles, then the cover ends partway
+        // through a different group. Show the prior progress immediately.
+        drive(
+            &mut target,
+            &mut pending,
+            &tracker,
+            FrameDemand::Continuation,
+        );
+        assert_eq!(target.acquired, 5);
+        target.scratch_only = true;
+        pending.covered_until = Some(Instant::now());
+        drive(
+            &mut target,
+            &mut pending,
+            &tracker,
+            FrameDemand::Continuation,
+        );
+        assert_eq!(target.acquired, 6, "expired cover must present");
+        // The same preparation rule applies after a quiet pan or zoom. A
+        // camera mutation between scratch portions gets its own visible pass.
+        pending.covered_generation = None;
+        target.scratch_only = true;
+        for demand in [
+            FrameDemand::Continuation,
+            FrameDemand::Fresh,
+            FrameDemand::Continuation,
+        ] {
+            if demand == FrameDemand::Fresh {
+                tracker.advance();
+            }
+            let attempt = drive(&mut target, &mut pending, &tracker, demand);
+            assert_eq!(
+                attempt == PresentAttempt::PrivateRaster,
+                demand != FrameDemand::Fresh
+            );
+        }
+        assert_eq!(target.acquired, 7);
+        target.result = FrameType::Full;
+        drive(
+            &mut target,
+            &mut pending,
+            &tracker,
+            FrameDemand::Continuation,
+        );
+        assert_eq!(target.acquired, 8);
+        assert_eq!(tracker.snapshot().presented_scene_generation, Some(1));
+        target.displayed.take().unwrap()(3.);
+        assert_eq!(tracker.snapshot().presented_scene_generation, Some(3));
+    }
 
     #[test]
     fn the_pipeline_warmup_never_runs_while_the_screen_is_owed_a_frame() {

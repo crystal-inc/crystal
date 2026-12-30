@@ -1,10 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { effectivePageCanvasBackground } from '../pages/pageCanvasBackground';
 import type { CanvasBackgroundPreferences } from '../stores/canvasPreferences';
 import { useCanvasPreferences } from './useCanvasPreferences';
-import { usePages } from './usePage';
+import { useCanvasPageStore } from './useCanvasState';
 import { useTheme } from './useTheme';
 
 /**
@@ -18,12 +18,24 @@ export function usePageCanvasBackground(): {
   setColor: (color: string) => void;
 } {
   const doc = useWorkspaceDoc();
-  // Subscribes to page changes, a background change among them.
-  const { activePageId } = usePages();
+  const activePageId = useCanvasPageStore((state) => state.activePageId);
   const { theme } = useTheme();
   const { background: readerDefault } = useCanvasPreferences();
-  const page = activePageId ? doc.getPage(activePageId) : undefined;
-  const background = effectivePageCanvasBackground(page, readerDefault, theme);
+  const subscribe = useCallback(
+    (changed: () => void) => doc.subscribePages(changed),
+    [doc],
+  );
+  // A page is a live object that stays the same one while its colour changes,
+  // so the values themselves are the snapshot: a read of the page during render
+  // would be kept by the React Compiler for as long as the page is.
+  const read = () =>
+    effectivePageCanvasBackground(
+      activePageId ? doc.getPage(activePageId) : undefined,
+      readerDefault,
+      theme,
+    );
+  const color = useSyncExternalStore(subscribe, () => read().color);
+  const pattern = useSyncExternalStore(subscribe, () => read().pattern);
   const setColor = useCallback(
     (color: string) => {
       if (!activePageId) return;
@@ -42,5 +54,5 @@ export function usePageCanvasBackground(): {
     },
     [activePageId, doc, readerDefault.pattern, theme],
   );
-  return { background, setColor };
+  return { background: { color, pattern }, setColor };
 }

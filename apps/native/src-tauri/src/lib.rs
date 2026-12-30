@@ -462,6 +462,15 @@ pub fn run() {
             native_trace_lifecycle: Arc::new(Mutex::new(())),
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                let owner = app.handle().clone();
+                if let Err(error) = platform::macos::app_quit::install(move || {
+                    local_close::try_emit(&owner, local_close::CloseKind::AppKitQuit)
+                }) {
+                    eprintln!("[crystal-native] could not install the macOS quit handler: {error}");
+                }
+            }
             let app_data_dir = app.path().app_data_dir().map_err(|error| {
                 std::io::Error::other(format!(
                     "failed to resolve application data directory: {error}"
@@ -684,6 +693,8 @@ pub fn run() {
             let main = app.get_webview_window("main").expect("main window");
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             web_content::install(&main)?;
+            #[cfg(target_os = "macos")]
+            web_content::install(app.handle());
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             if tauri_plugin_crystal_e2e_runtime::background_input() {
                 // Tauri show() calls makeKeyAndOrderFront. Keep the window in
@@ -702,6 +713,8 @@ pub fn run() {
             Ok(())
         })
         .on_page_load(|_webview, _payload| {
+            #[cfg(desktop)]
+            web_content::on_page_load(_webview, _payload.event());
             #[cfg(target_os = "windows")]
             if matches!(_payload.event(), tauri::webview::PageLoadEvent::Started) {
                 desktop_http::close_for_navigation(_webview);
@@ -811,9 +824,13 @@ pub fn run() {
             #[cfg(desktop)]
             local_close::local_close_disarm,
             #[cfg(desktop)]
+            local_close::local_close_progress,
+            #[cfg(desktop)]
             local_close::local_close_cancel,
             #[cfg(desktop)]
             local_close::local_close_complete,
+            #[cfg(desktop)]
+            local_close::local_close_abandon,
             browser::external_apps::browser_list_external_apps,
             browser::external_apps::browser_open_external_app,
             browser::browser_create,

@@ -58,6 +58,8 @@
 //!   * `SetMemoryPressure`: the macOS memory-pressure source. A browser
 //!     reports no system memory pressure to a page, so the wasm host has none
 //!     to pass on.
+//!   * `SetWindowSeen`: whether macOS shows any part of the window. A browser
+//!     stops asking a page nobody sees for animation frames by itself.
 //!
 //! `tests/native_api_parity.rs` exempts these explicitly.
 
@@ -240,6 +242,7 @@ pub(crate) enum Msg {
 
     /// Native-only observation. Does not itself render or treat application as presentation.
     ReadPresentationState {
+        covered_until: Option<std::time::Instant>,
         reply: Reply<super::PresentationSnapshot>,
     },
 
@@ -247,6 +250,12 @@ pub(crate) enum Msg {
     /// (`RenderState::set_memory_pressure`).
     SetMemoryPressure {
         under_pressure: bool,
+    },
+
+    /// Some part of the window is (or no longer is) on a display. Owned by the
+    /// loop: while nobody sees the window, no animation asks for a frame.
+    SetWindowSeen {
+        seen: bool,
     },
 
     ClaimResourceBudget {

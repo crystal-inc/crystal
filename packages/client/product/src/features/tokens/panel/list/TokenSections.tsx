@@ -9,7 +9,7 @@ import {
   FILE_PANEL_TEXT_CLASS,
   FILE_PANEL_TRAILING_CLASS,
 } from '@/shared/app-shell/filePanelRows';
-import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
+import { useStableActions } from '@/shared/hooks/useStableActions';
 import type { TokenSection } from '../domain/tokenSections';
 import { TokenGroupHeading } from './TokenGroupHeading';
 import { TokenPill } from './TokenPill';
@@ -17,7 +17,6 @@ import type {
   TokenCreateRequest,
   TokenGroupActions,
   TokenPillActions,
-  TokenSetOption,
 } from './types';
 
 export interface TokenSectionsProps {
@@ -27,8 +26,6 @@ export interface TokenSectionsProps {
   readonly hasSelection: boolean;
   readonly editingTokenId?: string | null;
   readonly appliedPaths: ReadonlySet<string>;
-  readonly applyMenuFor: (type: TokenType) => readonly ApplyMenuNode[];
-  readonly moveTargetsFor: (setId: string) => readonly TokenSetOption[];
   readonly pathsInSet: (setId: string) => readonly string[];
   readonly pillActions: TokenPillActions;
   readonly groupActions: TokenGroupActions;
@@ -40,6 +37,10 @@ export function TokenSections(props: TokenSectionsProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<TokenType>>(
     () => new Set(),
   );
+  const pillActions = useStableActions({
+    ...props.pillActions,
+    hasSelection: () => props.hasSelection,
+  });
   const setOpen = (type: TokenType, open: boolean) => {
     // A search forces every matching Section open, so a header press then is
     // not the user's collapse choice and must not rewrite the one that
@@ -57,7 +58,6 @@ export function TokenSections(props: TokenSectionsProps) {
     <div className={cn('flex min-w-0 flex-col gap-4', FILE_PANEL_TEXT_CLASS)}>
       {props.sections.map((section) => {
         const open = props.searching || !collapsed.has(section.type);
-        const applyMenu = open ? props.applyMenuFor(section.type) : [];
         const single = section.groups.length === 1 ? section.groups[0] : null;
         const heading = (
           block: TokenSection['groups'][number],
@@ -121,10 +121,7 @@ export function TokenSections(props: TokenSectionsProps) {
                         entry={entry}
                         editing={props.editingTokenId === entry.token.id}
                         applied={props.appliedPaths.has(entry.token.path)}
-                        hasSelection={props.hasSelection}
-                        applyMenu={applyMenu}
-                        moveTargets={props.moveTargetsFor(entry.setId)}
-                        actions={props.pillActions}
+                        actions={pillActions}
                       />
                     ))}
                   </div>

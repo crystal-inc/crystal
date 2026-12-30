@@ -123,19 +123,21 @@ declared value re-resolving: propagation plans with `reevaluation`, so a
 locked bound layer follows its Tokens, Themes and source swaps.
 
 After every undo and redo `refreshPropertySourceDiagnostics` brings diagnostics
-up to date. It visits no binding while nothing is diagnosed and neither the
-scenes nor the Tokens changed since every binding was last checked. A layer's
-own `transform` does not count: resolution never reads it, so undoing a move
-costs the move. The inputs are `ValueSourceIndex.getResolutionRevision()` and
-`TokenStore.getVersion()`; anything new that resolution reads must move one of
-them.
+up to date. It visits the bindings a scene change since the last check can reach
+(`ValueSourceIndex.takeChangedScopes()`, followed through subtrees, component
+sets and the instances that draw them) and those diagnosed then or since, so an
+undo costs what it changed and not every binding in the file. A layer's own
+`transform` does not count: resolution never reads it. Every binding is visited
+once a Token changed (`TokenStore.getVersion()`), a page or a component set went,
+or more changed than is worth following. Anything new that resolution reads must
+be noted by one of the two.
 
-Otherwise `reconcileAllPropertySourceDiagnostics` keeps undo as cheap as
-preparing every consumer: a binding whose layer the restored state no longer
-draws is diagnosed, a clean one stays clean, and a diagnosed one is cleared only
-when the planner (with `reevaluation`, over the target already resolved) would
-write nothing. One that would write is out of date and is diagnosed
-`stale-value`, never with a cause the restored state no longer has.
+A check (`checkPropertySources`) is as cheap as preparing the binding: one whose
+layer the restored state no longer draws is diagnosed, a clean one stays clean,
+and a diagnosed one is cleared only when the planner (with `reevaluation`, over
+the target already resolved) would write nothing. One that would write is out of
+date and is diagnosed `stale-value`, never with a cause the restored state no
+longer has.
 
 Which writes move a source is decided in one place,
 `operations/values/componentSourceScope.ts` (`writesComponentSource`), from
@@ -555,7 +557,7 @@ variable faces stored equally far from a weight, the lighter one is reused.
 Saved fallback faces are chosen per tuple by the same rule
 (`selectDocumentFallbackFonts` / `findDocumentFallbackFonts`).
 
-**Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
+**Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. A store may bound the bytes it has not written yet: `addImage` then refuses an image past the bound, and `addImageWhenRoom` waits for room, so whoever adds images a person picked, dropped or generated uses that one. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
 
 ## Page roles and the library page
 

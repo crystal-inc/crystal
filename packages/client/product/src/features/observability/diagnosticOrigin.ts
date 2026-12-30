@@ -1,3 +1,4 @@
+import { AGE_BUCKETS, ageBucket } from './ageBucket';
 import { NATIVE_COMMANDS, type NativeCommand } from './nativeCommands';
 
 /**
@@ -46,14 +47,6 @@ const THROWN_DETAILS = [
   'library-command',
   'kind-command',
 ] as const;
-/** How long the page had been running: startup, or work well after it. */
-const PAGE_AGES = [
-  'under-10s',
-  'under-1m',
-  'under-10m',
-  'under-1h',
-  'over-1h',
-] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
 export type ThrownDetail = (typeof THROWN_DETAILS)[number];
@@ -64,7 +57,8 @@ export type DiagnosticOrigin = {
   thrown_detail?: ThrownDetail;
   /** The desktop command that rejected with the thrown value. */
   native_command?: NativeCommand;
-  page_age: (typeof PAGE_AGES)[number];
+  /** How long the page had been running: startup, or work well after it. */
+  page_age: (typeof AGE_BUCKETS)[number];
 };
 
 function thrownValue(value: unknown): DiagnosticOrigin['thrown_value'] {
@@ -103,13 +97,6 @@ export function windowErrorDetail(event: ErrorEvent): ThrownDetail | undefined {
 const nativeCommand = (value: unknown): NativeCommand | undefined =>
   NATIVE_COMMANDS.find((command) => command === value);
 
-function pageAge(elapsedMs: number): DiagnosticOrigin['page_age'] {
-  if (elapsedMs < 10_000) return 'under-10s';
-  if (elapsedMs < 60_000) return 'under-1m';
-  if (elapsedMs < 600_000) return 'under-10m';
-  return elapsedMs < 3_600_000 ? 'under-1h' : 'over-1h';
-}
-
 export function describeDiagnosticOrigin(
   error: unknown,
   error_code: ErrorCode,
@@ -122,7 +109,7 @@ export function describeDiagnosticOrigin(
     thrown_value: thrownValue(error),
     ...(detail ? { thrown_detail: detail } : {}),
     ...(native_command ? { native_command } : {}),
-    page_age: pageAge(performance.now()),
+    page_age: ageBucket(performance.now()),
   };
 }
 
@@ -136,7 +123,7 @@ export function readDiagnosticOrigin(
     (detail) => detail === tags.thrown_detail,
   );
   const native_command = nativeCommand(tags.native_command);
-  const page_age = PAGE_AGES.find((age) => age === tags.page_age);
+  const page_age = AGE_BUCKETS.find((age) => age === tags.page_age);
   if (!error_code || !thrown_value || !page_age) return;
   return {
     error_code,

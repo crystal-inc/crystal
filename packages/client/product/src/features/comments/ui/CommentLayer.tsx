@@ -3,15 +3,16 @@ import { useStore } from 'zustand';
 import { useActiveTool } from '@/features/editor/core/hooks';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { anchorAt, anchorWorldPoint } from '../core/anchors';
+import { anchorAt } from '../core/anchors';
 import { useCommentAuthor } from '../core/commentAuthor';
 import { useComments } from '../core/useComments';
 import { useCommentUi } from '../core/useCommentUi';
 import { useCloseOnPageChange } from '../core/useCloseOnPageChange';
 import {
-  useCommentAnchorsRevision,
   useCommentCanvas,
+  useCommentPinPoints,
   type CommentCanvas,
+  type CommentPinPoint,
 } from '../core/useCommentCanvas';
 import { CommentPin } from './CommentPin';
 import { CommentComposer } from './CommentComposer';
@@ -51,8 +52,8 @@ function CommentSurface({
   const ui = useCommentUi();
   const author = useCommentAuthor();
   const threads = useComments(canvas.pageId);
-  // Pins follow their nodes: re-place them when an anchor can have moved.
-  useCommentAnchorsRevision(doc, canvas.graph, threads);
+  // Pins follow their nodes.
+  const pinPoints = useCommentPinPoints(doc, canvas.graph, threads);
   useCloseOnPageChange(doc.id);
   // A thread or draft belongs to one document, page and canvas view.
   const here = (at: { docId: string; viewId: string } | null) =>
@@ -67,6 +68,7 @@ function CommentSurface({
       : null;
   const { graph, pageId } = canvas;
   if (!graph || !pageId) return null;
+  const openPoint = open && pinPoints.get(open.id);
 
   // Resolving is not offered; a thread resolved elsewhere stays out of view.
   const shown = threads.filter(
@@ -105,8 +107,9 @@ function CommentSurface({
         />
       ) : null}
       {shown.map((thread) => {
-        const at = pinPosition(canvas, thread);
-        if (!at.onSurface) return null;
+        const point = pinPoints.get(thread.id);
+        const at = point && pinPosition(canvas, point);
+        if (!at?.onSurface) return null;
         return (
           <CommentPin
             key={thread.id}
@@ -148,13 +151,14 @@ function CommentSurface({
           }}
         />
       ) : null}
-      {open ? (
+      {open && openPoint ? (
         <OpenThread
           // One popover per thread: a draft reply never follows to another.
           key={open.id}
           doc={doc}
           canvas={canvas}
           thread={open}
+          pinPoint={openPoint}
           focusReply={ui.open?.focusReply === true}
         />
       ) : null}
@@ -166,22 +170,24 @@ function OpenThread({
   doc,
   canvas,
   thread,
+  pinPoint,
   focusReply,
 }: {
   doc: WorkspaceDoc;
   canvas: CommentCanvas;
   thread: CommentThread;
+  pinPoint: CommentPinPoint;
   focusReply: boolean;
 }) {
   const ui = useCommentUi();
   const author = useCommentAuthor();
   const handOff = useCommentHandOff(thread.id);
-  const at = pinPosition(canvas, thread);
+  const at = pinPosition(canvas, pinPoint);
   return (
     <CommentThreadPopover
       thread={thread}
       author={author}
-      detached={at.detached}
+      detached={pinPoint.detached}
       left={at.x}
       top={at.y}
       surfaceWidth={canvas.width}
@@ -207,10 +213,9 @@ function OpenThread({
   );
 }
 
-function pinPosition(canvas: CommentCanvas, thread: CommentThread) {
-  const { point, detached } = anchorWorldPoint(canvas.graph!, thread.anchor);
+function pinPosition(canvas: CommentCanvas, { point }: CommentPinPoint) {
   const { x, y } = canvas.toSurface(point);
   // A pin off the surface is not drawn; it is never clamped onto it.
   const onSurface = x >= 0 && y >= 0 && x <= canvas.width && y <= canvas.height;
-  return { x, y, detached, onSurface };
+  return { x, y, onSurface };
 }

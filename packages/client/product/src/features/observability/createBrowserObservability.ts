@@ -16,6 +16,7 @@ import {
 } from './diagnosticOrigin';
 import { redactDiagnostic } from './redactDiagnostic';
 import { sanitizeReplayProperties } from './replayPrivacy';
+import { describeWebContentLoss } from './webContentLoss';
 
 type PostHogModule = typeof import('posthog-js/dist/module.full.no-external');
 type SentryModule = typeof import('@sentry/react');
@@ -161,13 +162,15 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
     );
     if (!incident || !source || disposed || stamp !== diagnosticCollectionEpoch)
       return;
-    const type = incident.memoryLimit
-      ? 'WebContentMemoryLimitExceeded'
-      : 'WebContentProcessTerminated';
+    const type =
+      incident.reason === 'memory-limit'
+        ? 'WebContentMemoryLimitExceeded'
+        : 'WebContentProcessTerminated';
     await enqueueDiagnostic(
       {
         event_id: incident.eventId,
         timestamp: incident.timestamp / 1000,
+        tags: describeWebContentLoss(incident),
         exception: { values: [{ type }] },
       },
       source,

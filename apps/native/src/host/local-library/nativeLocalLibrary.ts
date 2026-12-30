@@ -25,6 +25,7 @@ import {
   LIBRARY_FRAME_MAX_BODY,
 } from './localLibraryCodec';
 export interface NativeLibraryTransport {
+  onWrite?(): void;
   invoke(
     command: string,
     input?: Record<string, unknown> | Uint8Array,
@@ -156,6 +157,7 @@ export function createNativeLocalLibrary(
           { transferId, offset: String(offset) },
           body.subarray(offset, offset + LIBRARY_FRAME_MAX_BODY),
         );
+        if (operation !== 'checkpoint_start') transport.onWrite?.();
       }
       signal?.throwIfAborted();
       return await io(shared, 'append_commit', { transferId });
@@ -307,6 +309,7 @@ export function createNativeLocalLibrary(
           input.operationId,
           input.streamId,
         );
+        transport.onWrite?.();
         shared.compactor?.appended(input);
         return receipt;
       });
@@ -474,13 +477,10 @@ export function createNativeLocalLibrary(
             const result = reply.header.result;
             if (!isLibraryRecord(result) || typeof result.applied !== 'boolean')
               throw new Error('INVALID_VALUE_RECEIPT');
-            return {
-              applied: result.applied,
-              version:
-                result.version === null
-                  ? null
-                  : librarySequence(result.version),
-            };
+            const version =
+              result.version === null ? null : librarySequence(result.version);
+            if (result.applied) transport.onWrite?.();
+            return { applied: result.applied, version };
           }),
         ),
     });

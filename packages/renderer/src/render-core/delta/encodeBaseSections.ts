@@ -1,5 +1,5 @@
 import {
-  assertU16Count,
+  carriedList,
   encodeComponentProps,
   encodeEffect,
   encodeFill,
@@ -27,27 +27,21 @@ export function measureBaseSections(
   registry: DeltaWireRegistry,
 ): number {
   let size = 0;
-  if (sections.fills !== undefined)
-    size +=
-      2 +
-      sections.fills.reduce(
-        (sum, fill) => sum + measureFill(fill, registry),
-        0,
-      );
-  if (sections.strokes !== undefined)
-    size +=
-      2 +
-      sections.strokes.reduce(
-        (sum, stroke) => sum + measureStroke(stroke, registry),
-        0,
-      );
-  if (sections.effects !== undefined)
-    size +=
-      2 +
-      sections.effects.reduce(
-        (sum, effect) => sum + measureEffect(effect, registry),
-        0,
-      );
+  if (sections.fills !== undefined) {
+    size += 2;
+    for (const fill of carriedList(sections.fills, 'fills'))
+      size += measureFill(fill, registry);
+  }
+  if (sections.strokes !== undefined) {
+    size += 2;
+    for (const stroke of carriedList(sections.strokes, 'strokes'))
+      size += measureStroke(stroke, registry);
+  }
+  if (sections.effects !== undefined) {
+    size += 2;
+    for (const effect of carriedList(sections.effects, 'effects'))
+      size += measureEffect(effect, registry);
+  }
   if (sections.points !== undefined) size += measurePoints(sections.points);
   if (sections.path !== undefined) size += measurePath(sections.path);
   if (sections.image !== undefined) size += measureImageRef(sections.image);
@@ -66,29 +60,23 @@ export function encodeBaseSections(
 ): number {
   let off = offset;
   if (sections.fills !== undefined) {
-    view.setUint16(off, assertU16Count(sections.fills.length, 'fill'), true);
+    const fills = carriedList(sections.fills, 'fills');
+    view.setUint16(off, fills.length, true);
     off += 2;
-    for (const fill of sections.fills)
-      off = encodeFill(view, off, fill, registry);
+    for (const fill of fills) off = encodeFill(view, off, fill, registry);
   }
   if (sections.strokes !== undefined) {
-    view.setUint16(
-      off,
-      assertU16Count(sections.strokes.length, 'stroke'),
-      true,
-    );
+    const strokes = carriedList(sections.strokes, 'strokes');
+    view.setUint16(off, strokes.length, true);
     off += 2;
-    for (const stroke of sections.strokes)
+    for (const stroke of strokes)
       off = encodeStroke(view, off, stroke, registry);
   }
   if (sections.effects !== undefined) {
-    view.setUint16(
-      off,
-      assertU16Count(sections.effects.length, 'effect'),
-      true,
-    );
+    const effects = carriedList(sections.effects, 'effects');
+    view.setUint16(off, effects.length, true);
     off += 2;
-    for (const effect of sections.effects)
+    for (const effect of effects)
       off = encodeEffect(view, off, effect, registry);
   }
   if (sections.points !== undefined)

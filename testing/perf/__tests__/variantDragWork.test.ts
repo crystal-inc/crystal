@@ -48,7 +48,7 @@ it.each([
       const spans = recorder.drain().spans;
       expect(spans.some((span) => span.stage === 'drag.sample')).toBe(true);
       expect(editor.counts.bulkCalls).toBe(0);
-      expect(editor.counts.deltaRecords).toBe(16);
+      expect(editor.counts.deltaRecords).toBe(15);
       expect(editor.counts.modifierIds).toBe(1);
       expect(getWorldTransform(graph, 'variant')).toMatchObject({
         x: start.x + 31,

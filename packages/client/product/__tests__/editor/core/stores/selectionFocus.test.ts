@@ -54,6 +54,20 @@ it('does not republish the same selection when hits reorder or a pure move begin
     unsubscribe();
   }
 });
+it('keeps a reordered marquee preview through release without a new membership intent', () => {
+  store().setSelection([a, b]);
+  const version = store().selectionCommitVersion;
+  const finish = store().beginSelectionInteraction();
+  preview(b, a);
+  const updated = store().selection;
+  expect([...updated.targets.values()]).toEqual([b, a]);
+  preview(b, a);
+  expect(store().selection).toBe(updated);
+  finish(true);
+  expect(store().settledSelection).toBe(updated);
+  expect(store().selectionCommitVersion).toBe(version);
+});
+
 it('retains the presented selection during a preview and publishes one terminal Layers intent', () => {
   for (const initial of [[], [c]]) {
     store().setSelection(initial);

@@ -113,6 +113,7 @@ import {
 import {
   GEOMETRY_QUANTITIES,
   buildGeometryDependencyGraph,
+  buildGeometryDependencyIndex,
   geometryEdgeSignature,
   GeometryDependencyForest,
   PreparedDependencyRoot,
@@ -2072,6 +2073,8 @@ export class SceneGeometrySystem implements EngineSystem {
   private settledPagesUnsubscribe: (() => void) | null = null;
   /** The version a page was restored at by the last rebind, until its first update. */
   private restoredVersion: number | null = null;
+  /** One-shot witness for the sizes captured when binding, consumed on the first update. */
+  private initialRevision: number | null = null;
   /** System-owned evidence for private-axis sizing transitions; refreshed on
    * causal writes/settlement, bounded by private nodes, cleared on rebind/destroy. */
   private readonly privateSizing = this.cacheScope.map<
@@ -2345,6 +2348,8 @@ export class SceneGeometrySystem implements EngineSystem {
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph, dirty);
     // Only the first update after a rebind may read through its view.
+    const initialRevision = this.initialRevision;
+    this.initialRevision = null;
     const rebindRead = this.rebindRead.current;
     this.releaseRebindRead();
     // A page restored settled needs no whole-scene projection for the resync
@@ -2357,6 +2362,24 @@ export class SceneGeometrySystem implements EngineSystem {
       frameDirty !== undefined &&
       !frameDirty.editing &&
       [...frameDirty.nodes].every((id) => id === ALL_SENTINEL)
+    ) {
+      this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+      return;
+    }
+    // With no solver inputs the bound sizes are already final. Keep the
+    // dependency index for the very first edit, including parent constraints.
+    if (
+      initialRevision !== null &&
+      this.version < 0 &&
+      dirty?.nodes.size === 1 &&
+      dirty.nodes.has(ALL_SENTINEL) &&
+      !dirty.stagedNodes?.size &&
+      !dirty.revealedFlexParents?.size &&
+      this.context.staging?.offLayout === undefined &&
+      this.context.state.canProjectDerivedGeometry?.() !== false &&
+      this.hasSettledCanonicalContext() &&
+      SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
+      this.tryIndexFixedOpening(graph, initialRevision)
     ) {
       this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
       return;
@@ -3580,6 +3603,8 @@ export class SceneGeometrySystem implements EngineSystem {
       graph,
       MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
     );
+    this.initialRevision =
+      SceneGraph.readNativeRevision(graph)?.version ?? null;
     this.containerSizes = this.captureContainerSizes(view);
     const components = this.context.state.getComponentIndex?.();
     if (components !== undefined && isComponentIndexChangeSource(components)) {
@@ -3830,8 +3855,33 @@ export class SceneGeometrySystem implements EngineSystem {
     this.suspendedSizesGraph = graph;
   }
 
-  /** No node whose geometry a fixed-free translation could leave stale. */
-  private isFixedFreeScene(graph: SceneGraphLike): boolean {
+  /** Index the bound sizes as final, unless the scene moved since it was bound. */
+  private tryIndexFixedOpening(
+    graph: SceneGraphLike,
+    revision: number,
+  ): boolean {
+    const native = SceneGraph.readNativeRevision(graph);
+    if (
+      native?.complete !== true ||
+      native.version !== revision ||
+      !this.isFixedFreeScene(graph, true)
+    )
+      return false;
+    const index = buildGeometryDependencyIndex(graphGeometryRead(graph));
+    const after = SceneGraph.readNativeRevision(graph);
+    if (after?.complete !== true || after.version !== revision) return false;
+    this.dependencyGraph = index;
+    this.dependencyStructuralVersion = graph.getStructuralVersion?.();
+    this.fixedFreeTranslationEpoch.current = after.nonPositionVersion;
+    this.version = revision;
+    return true;
+  }
+
+  /**
+   * No node whose geometry a fixed-free translation could leave stale. While
+   * `opening`, no text either: even a fixed one is still to be measured.
+   */
+  private isFixedFreeScene(graph: SceneGraphLike, opening = false): boolean {
     for (const node of graph.getAllNodes().values())
       if (
         node.components.instance !== undefined ||
@@ -3839,7 +3889,7 @@ export class SceneGeometrySystem implements EngineSystem {
         node.components.children?.flexLayout !== undefined ||
         isAutoFittingContainer(node) ||
         (node.components.text !== undefined &&
-          node.components.text.autoResize !== 'fixed')
+          (opening || node.components.text.autoResize !== 'fixed'))
       )
         return false;
     return true;

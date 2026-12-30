@@ -8,7 +8,7 @@ import {
   readNativeClipboardFiles,
   readNativeDroppedFiles,
 } from './nativeFileHost';
-import { registerLocalCloseBarrier } from './localCloseBarrier';
+import { createLocalCloseProtection } from './localCloseBarrier';
 import { createNativeLocalLibrary } from './local-library/nativeLocalLibrary';
 import { publicApplicationOrigin } from './publicApplicationOrigin';
 import { Channel } from '@tauri-apps/api/core';
@@ -49,7 +49,10 @@ import {
 } from './colorSampler';
 import { createNativeBackgroundWork } from './backgroundWork';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
-import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
+import {
+  createNativeTextMeasurementCore,
+  getCompiledMeasurementModule,
+} from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
 import { createDetachedRenderCoreHostNative } from './detached-renderer/createDetachedRenderCoreHost.native';
@@ -223,6 +226,7 @@ export function createNativeHost(
   const queueAdmissionListeners = new Set<
     (sample: NativeQueueAdmission) => void
   >();
+  const { registerLocalCloseBarrier, onWrite } = createLocalCloseProtection();
   let nativeTimingToken: symbol | null = null;
   const trace = import.meta.env.DEV
     ? {
@@ -302,6 +306,9 @@ export function createNativeHost(
     },
     renderer: {
       kind: 'native',
+      async prepareTextMeasurement() {
+        await getCompiledMeasurementModule();
+      },
       setCanvasCursor: (cursor) => {
         if (!document.documentElement.classList.contains('native-macos'))
           return;
@@ -415,6 +422,7 @@ export function createNativeHost(
       ? {
           ...(() => {
             const localLibrary = createNativeLocalLibrary({
+              onWrite,
               invoke: (command, input) => invoke(command, input),
             });
             return {

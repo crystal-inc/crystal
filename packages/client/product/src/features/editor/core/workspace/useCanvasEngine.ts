@@ -452,7 +452,9 @@ export function useCanvasEngine(
         };
         // The reader is bounded. If native presentation feedback is unavailable,
         // let the renderer surface its output or fatal state normally.
-        void host.awaitPresentedScene(frame.signal).then(publish, publish);
+        void host
+          .awaitPresentedScene(frame.signal, watchPages ? 'covered' : undefined)
+          .then(publish, publish);
       });
       return () => {
         pending?.abort();

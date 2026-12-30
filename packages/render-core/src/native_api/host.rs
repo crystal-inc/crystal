@@ -424,7 +424,18 @@ impl RenderHost {
     }
 
     pub fn read_presentation_state(&self) -> Result<super::PresentationSnapshot, HostDead> {
-        self.request(|reply| Msg::ReadPresentationState { reply })
+        self.read_presentation_with_cover(None)
+    }
+
+    /// A short-lived hint from the owner of the opaque opening cover.
+    pub fn read_presentation_with_cover(
+        &self,
+        covered_until: Option<std::time::Instant>,
+    ) -> Result<super::PresentationSnapshot, HostDead> {
+        self.request(|reply| Msg::ReadPresentationState {
+            covered_until,
+            reply,
+        })
     }
 
     pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
@@ -677,6 +688,14 @@ impl RenderHost {
     /// canvas holds itself to the fixed desktop budget and sheds the rest.
     pub fn set_memory_pressure(&self, under_pressure: bool) -> Result<(), HostDead> {
         self.send(Msg::SetMemoryPressure { under_pressure })
+    }
+
+    /// Tell the canvas whether anyone can see its window. While nobody can,
+    /// animations are not drawn; their time goes on, and the first frame after
+    /// the return shows where they stand then. Edits, reads and exports are
+    /// served as ever.
+    pub fn set_window_seen(&self, seen: bool) -> Result<(), HostDead> {
+        self.send(Msg::SetWindowSeen { seen })
     }
 
     pub fn set_background(
