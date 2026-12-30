@@ -89,10 +89,18 @@ export default defineConfig({
       // Packaging replaces the helper's bundled npm docs. They are not frontend inputs.
       ignored: ['**/src-tauri/target/**', '**/src-tauri/resources/local-ai/**'],
     },
-    // The signed dev app keeps its native document origin and loads modules
-    // from Vite. Restrict cross-origin asset access to that app and this preview.
+    // The development apps keep their packaged document origin (macOS/Linux
+    // `tauri://localhost`, Windows `http(s)://tauri.localhost`) and load modules
+    // from Vite. Restrict cross-origin asset access to those apps and this preview.
     origin: nativeDevOrigin,
-    cors: { origin: [nativeDevOrigin, 'tauri://localhost'] },
+    cors: {
+      origin: [
+        nativeDevOrigin,
+        'tauri://localhost',
+        'http://tauri.localhost',
+        'https://tauri.localhost',
+      ],
+    },
     fs: {
       // Worktrees link node_modules and render-core/dist to the main checkout.
       // Vite checks real paths, including the WASM URL emitted by Emscripten.

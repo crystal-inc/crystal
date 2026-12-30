@@ -744,6 +744,8 @@ pub fn run() {
             main.show()?;
             #[cfg(desktop)]
             deep_link::focus_main_window_on_open(app);
+            #[cfg(all(debug_assertions, any(target_os = "windows", target_os = "linux")))]
+            deep_link::register_development_schemes(app);
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
