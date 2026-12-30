@@ -1,3 +1,4 @@
+import { differingKeys } from '@repo/shared';
 import { sameDocumentJson as same } from '../model/canonical';
 import { documentPrograms, parentKey } from '../model/document';
 import type { CrystalAttrs, CrystalDocument } from '../model/types';
@@ -43,7 +44,7 @@ function indexTheirs(
   ops: CrystalPatch,
 ) {
   const removed = new Set<string>();
-  for (const id of base.nodes.keys())
+  for (const id of differingKeys(theirs.nodes, base.nodes))
     if (!theirs.nodes.has(id)) removed.add(id);
   const setAttrs = new Map<string, Set<string>>();
   const text = new Set<string>();
@@ -166,8 +167,9 @@ export function merge3(
   ours: CrystalDocument,
   theirs: CrystalDocument,
   policy: MergePolicy,
+  /** `diff(base, ours)`, for a caller that already has it. */
+  oursOps: CrystalPatch = diff(base, ours),
 ): MergeResult {
-  const oursOps = diff(base, ours);
   const theirsOps = diff(base, theirs);
   const t = indexTheirs(base, theirs, theirsOps);
   const conflicts: MergeConflict[] = [];
