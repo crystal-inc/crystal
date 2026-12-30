@@ -4631,6 +4631,125 @@ describe('first painted frame of a scene binding', () => {
     }
   });
 
+  describe('asked for in the same turn', () => {
+    const broken = new Error('this frame cannot be drawn');
+
+    /** An engine whose first picture is still owed, and the errors it reports. */
+    function mountEarly() {
+      const { core, calls } = recordingCore();
+      const sp = makeStateProvider(seedGraph());
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      const draw = vi.fn();
+      engine.systems.register({
+        name: 'layout',
+        init() {},
+        destroy() {},
+        update: draw,
+      });
+      const painted = vi.fn();
+      engine.subscribeFirstFrame(painted);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      const reported = vi.fn();
+      vi.stubGlobal('reportError', reported);
+      return { core, calls, sp, engine, draw, painted, reported };
+    }
+
+    it.each([
+      'the state',
+      'a system',
+      'applyDeltas',
+      'setViewport',
+      'setChrome',
+      'setBackground',
+      'render',
+    ] as const)(
+      'is drawn whole by the next frame after %s failed once',
+      (stage) => {
+        const { core, calls, sp, engine, draw, painted, reported } =
+          mountEarly();
+        const fail = () => {
+          throw broken;
+        };
+        if (stage === 'the state')
+          vi.spyOn(sp.provider, 'getSelection').mockImplementationOnce(fail);
+        else if (stage === 'a system') draw.mockImplementationOnce(fail);
+        else vi.spyOn(core, stage).mockImplementationOnce(fail);
+        try {
+          engine.paintNow();
+          expect(reported.mock.calls).toEqual([[broken]]);
+          expect(painted).not.toHaveBeenCalled();
+          expect(rafQueue).toHaveLength(1);
+
+          flushFrames(1);
+          expect(painted).toHaveBeenCalledTimes(1);
+          // The recorder sees only what reached the core, in either frame.
+          expect(
+            calls.filter((call) => call.kind === 'applyDeltas' && call.bulk),
+          ).toHaveLength(1);
+          expect(calls.map(({ kind }) => kind)).toEqual(
+            expect.arrayContaining([
+              'setViewport',
+              'setChrome',
+              'setBackground',
+              'render',
+            ]),
+          );
+          expect(draw.mock.lastCall?.[0].nodes).toContain('__all__');
+        } finally {
+          engine.destroy();
+        }
+      },
+    );
+
+    it('fails like a frame of its own while every frame fails, and draws once one can', () => {
+      const early = mountEarly();
+      early.draw.mockImplementation(() => {
+        throw broken;
+      });
+      early.engine.paintNow();
+      expect(() => flushFrames(1)).toThrow(broken);
+      const queuedAfterEarly = rafQueue.length;
+      rafQueue = [];
+
+      const plain = mountEarly();
+      plain.draw.mockImplementation(() => {
+        throw broken;
+      });
+      expect(() => flushFrames(1)).toThrow(broken);
+      try {
+        expect(rafQueue).toHaveLength(queuedAfterEarly);
+        for (const { engine, draw, painted, calls } of [early, plain]) {
+          expect(calls.filter(({ kind }) => kind === 'render')).toEqual([]);
+          expect(painted).not.toHaveBeenCalled();
+          draw.mockReset();
+          engine.markDirty();
+          flushFrames(1);
+          expect(painted).toHaveBeenCalledTimes(1);
+        }
+      } finally {
+        early.engine.destroy();
+        plain.engine.destroy();
+      }
+    });
+
+    it('leaves a failing preview of a move to whoever asked for it', async () => {
+      const { core, sp, engine, reported } = mountEarly();
+      try {
+        flushFrames(1);
+        vi.spyOn(core, 'render').mockImplementationOnce(() => {
+          throw broken;
+        });
+        const [id] = sp.provider.getGraph().getRootIds();
+        await expect(
+          engine.pendingMovePreview.show(new Map([[id!, { x: 110 }]])),
+        ).rejects.toBe(broken);
+        expect(reported).not.toHaveBeenCalled();
+      } finally {
+        engine.destroy();
+      }
+    });
+  });
+
   it('does not fire while the bulk seed was rejected', () => {
     const { core } = recordingCore(undefined, [1, 1]);
     const sp = makeStateProvider(seedGraph());
