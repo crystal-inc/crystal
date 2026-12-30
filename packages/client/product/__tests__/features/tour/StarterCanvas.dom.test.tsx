@@ -21,6 +21,7 @@ import {
 const welcome = vi.hoisted(() => ({
   prepare: vi.fn<() => Promise<File>>(),
   importFile: vi.fn<(file: File) => Promise<string | null>>(),
+  creationOrigin: vi.fn(),
   trash: vi.fn<(id: string) => Promise<void>>(),
   catalog: { state: 'ready' as 'ready' | 'failed' },
 }));
@@ -48,14 +49,20 @@ vi.mock('@/features/crystal-file', () => ({
   useCrystalImport: (
     _location: unknown,
     onImported: (workspaceId: string) => void,
-  ) => ({
-    pick: vi.fn(),
-    importFile: async (file: File) => {
-      const opened = await welcome.importFile(file);
-      if (opened) onImported(opened);
-      return opened;
-    },
-  }),
+    _origin?: unknown,
+    _disabled?: boolean,
+    creationOrigin?: 'welcome',
+  ) => {
+    welcome.creationOrigin(creationOrigin);
+    return {
+      pick: vi.fn(),
+      importFile: async (file: File) => {
+        const opened = await welcome.importFile(file);
+        if (opened) onImported(opened);
+        return opened;
+      },
+    };
+  },
 }));
 vi.mock(
   '@/features/workspace-dashboard/dashboard/components/BarImportMenu',
@@ -103,7 +110,9 @@ function Product() {
       </button>
       <button
         type='button'
-        onClick={() => navigate({ screen: 'editor', workspaceId: 'welcome-file' })}
+        onClick={() =>
+          navigate({ screen: 'editor', workspaceId: 'welcome-file' })
+        }
       >
         Welcome file
       </button>
@@ -121,6 +130,7 @@ beforeEach(() => {
   drawn.length = 0;
   welcome.prepare.mockReset();
   welcome.importFile.mockReset();
+  welcome.creationOrigin.mockReset();
   welcome.trash.mockReset().mockResolvedValue(undefined);
   welcome.catalog.state = 'ready';
   useCanvasPreferencesStore.setState({
@@ -147,6 +157,7 @@ describe('opening the welcome canvas after the onboarding', () => {
     render(<Product />, { wrapper: RouterProvider });
     expect(shownScreen()).toBe('opening');
     await waitFor(() => expect(welcome.importFile).toHaveBeenCalledOnce());
+    expect(welcome.creationOrigin).toHaveBeenCalledWith('welcome');
     expect(shownScreen()).toBe('opening');
 
     await act(async () => finishImport('welcome-file'));

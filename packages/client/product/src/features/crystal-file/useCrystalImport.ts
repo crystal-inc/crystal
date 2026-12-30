@@ -12,6 +12,7 @@ export function useCrystalImport(
   onImported: (workspaceId: string) => void,
   origin?: ResourceOrigin,
   disabled?: boolean,
+  creationOrigin?: 'welcome',
 ): NewFileImporter {
   return useNewFileImport({
     location,
@@ -19,6 +20,7 @@ export function useCrystalImport(
     onImported,
     disabled,
     accept: { label: 'Crystal', extensions: ['crystal'] },
-    importer: importCrystalFile,
+    importer: (file, options) =>
+      importCrystalFile(file, options, creationOrigin),
   });
 }

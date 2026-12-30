@@ -24,6 +24,7 @@ const succeeded = () =>
 vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
   canCollectProduct: () => true,
   trackProduct: (data: { type?: string }) => tracked.push(data),
+  bindProductTracker: () => (data: { type?: string }) => tracked.push(data),
 }));
 
 const location = {
@@ -95,6 +96,24 @@ async function frameName(workspaceId: string) {
 }
 
 describe('importIntoNewFile', () => {
+  it.each([
+    { source: 'crystal', expected: 'crystal' },
+    { source: 'penpot', expected: 'penpot' },
+    { source: 'crystal', creationOrigin: 'welcome', expected: 'welcome' },
+  ] as const)(
+    'reports $expected for a file created via import',
+    async ({ expected, ...spec }) => {
+      const result = await start(frameImport(async () => 'Hero', spec));
+      await vi.waitFor(() =>
+        expect(importJob(result.workspaceId)).toBeUndefined(),
+      );
+      expect(
+        tracked.filter((data) => data.type === 'document.created'),
+      ).toEqual([{ type: 'document.created', origin: expected }]);
+      result.dispose();
+    },
+  );
+
   it('creates the file at once, holds it while the content is prepared, and writes it in', async () => {
     let release!: (name: string) => void;
     const result = await start(
@@ -114,7 +133,10 @@ describe('importIntoNewFile', () => {
       }),
     );
 
-    // An open file is not yet an import that succeeded.
+    // Creation is counted independently from a successful import.
+    expect(tracked.filter((data) => data.type === 'document.created')).toEqual([
+      { type: 'document.created', origin: 'figma' },
+    ]);
     expect(succeeded()).toEqual([]);
     release('Hero');
     await vi.waitFor(() =>
@@ -207,6 +229,9 @@ describe('importIntoNewFile', () => {
     ).rejects.toBe(refused);
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
+    expect(tracked.filter((data) => data.type === 'document.created')).toEqual(
+      [],
+    );
   });
 
   it('keeps the file when preparing fails, reports the code once, and retries with the same input', async () => {
@@ -236,6 +261,9 @@ describe('importIntoNewFile', () => {
       expect(importJob(result.workspaceId)).toBeUndefined(),
     );
     expect(prepare).toHaveBeenCalledTimes(2);
+    expect(tracked.filter((data) => data.type === 'document.created')).toEqual([
+      { type: 'document.created', origin: 'figma' },
+    ]);
     expect(await frameName(result.workspaceId)).toBe('Hero');
     expect(succeeded()).toHaveLength(1);
     expect(
