@@ -8,11 +8,8 @@ import type { IconComponent } from '../icons';
 export interface ToastButton {
   text: string;
   action: () => boolean | void;
-  /**
-   * Filled recovery action by default; callers may choose a quiet text link, or `highlight`
-   * for a warm, filled invitation (the GitHub star).
-   */
-  variant?: 'primary' | 'link' | 'highlight';
+  /** The app's filled primary button by default; callers may choose a quiet text link. */
+  variant?: 'primary' | 'link';
   /** Show only this icon; `text` stays the button's accessible name. */
   icon?: IconComponent;
   /** With `icon`, show `text` beside it instead of the icon alone. */
@@ -62,8 +59,6 @@ export interface ToastOptions {
   busy?: boolean;
   /** A bold line above `message`, which then reads as its muted body. */
   title?: string;
-  /** An app corner toast's invitation mark: this icon on a `--highlight` disc rising out of the card. */
-  medal?: IconComponent;
   /** With `dismissible`, close through a quiet text button (`Later`) beside the action instead of the X. */
   dismissText?: string;
   /** A toast shown again with the same id replaces it in place. */
@@ -90,7 +85,6 @@ export interface Toast {
   busy: boolean;
   button?: ToastButton;
   title?: string;
-  medal?: IconComponent;
   dismissText?: string;
 }
 
@@ -112,7 +106,6 @@ export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
           dismissible: opts.dismissible ?? false,
           busy: opts.busy ?? false,
           ...(opts.title === undefined ? {} : { title: opts.title }),
-          ...(opts.medal === undefined ? {} : { medal: opts.medal }),
           ...(opts.dismissText === undefined
             ? {}
             : { dismissText: opts.dismissText }),

@@ -216,7 +216,6 @@ describe('<Toaster> + notify()', () => {
           text: 'Star on GitHub',
           icon: Star,
           iconWithText: true,
-          variant: 'highlight',
           action: () => undefined,
         },
       });
@@ -226,6 +225,8 @@ describe('<Toaster> + notify()', () => {
     });
     expect(button.textContent).toBe('Star on GitHub');
     expect(button.querySelector('svg')).not.toBeNull();
+    // The label keeps the primary button's own colour, the one readable on its surface.
+    expect(button.classList).toContain('text-[var(--app-active-fg)]');
   });
 
   it('closes through its text button when given one, and shows a title over the message', async () => {

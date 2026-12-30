@@ -56,7 +56,7 @@ it('shows when ready, as the sticky app toast with the action button', () => {
       durationMs: 0,
       placement: 'app',
       dismissible: true,
-      button: expect.objectContaining({ text: 'Do it', variant: 'primary' }),
+      button: expect.objectContaining({ text: 'Do it' }),
     }),
   );
 });
@@ -155,6 +155,9 @@ it('the GitHub star asks after an hour of use and one agent generation, three ti
   start(NUDGES);
   expect(toast.notify).toHaveBeenCalledExactlyOnceWith(
     star.messages[0],
-    expect.objectContaining({ title: star.title, medal: star.medal }),
+    expect.objectContaining({
+      title: star.title,
+      button: expect.objectContaining({ icon: star.action.icon }),
+    }),
   );
 });
