@@ -1030,12 +1030,10 @@ fn encode_projection(
         [channel(16), channel(8), channel(0), 1.]
     };
     let grid = camera_grid(background, &pose.viewport());
-    let overview = frame.overview.as_ref().and_then(|wide| {
-        if pose.viewport().scale >= frame.snapshot.pose.viewport().scale {
-            return None;
-        }
-        Some((wide, wide.projection(pose)?))
-    });
+    let overview = frame
+        .overview
+        .as_ref()
+        .and_then(|wide| Some((wide, wide.projection(pose)?)));
     let uniform = [
         [scale, x, y, 0.],
         rgba(background.bg_color),
@@ -1418,6 +1416,179 @@ mod tests {
             sample(&frame),
             [[0, 0, 255, 255], [255, 0, 0, 255], [255, 0, 0, 255]]
         );
+    }
+
+    /// The real renderer painting into a texture the presenter can move.
+    struct Stage {
+        state: RenderState,
+        shown: Arc<ZoomOverview>,
+        output: skia_safe::Surface,
+        target: Arc<ZoomOverview>,
+        device: Retained<ProtocolObject<dyn MTLDevice>>,
+        queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+        pipeline: ProjectionPipeline,
+    }
+
+    impl Stage {
+        const W: usize = 1600;
+        const H: usize = 800;
+
+        fn view(tx: f32, scale: f32) -> crate::render::Viewport {
+            crate::render::Viewport {
+                tx,
+                ty: 0.,
+                scale,
+                dpr: 1.,
+                surface_w: Self::W as f32,
+                surface_h: Self::H as f32,
+            }
+        }
+
+        fn pose(tx: f32, scale: f32) -> CameraPose {
+            CameraPose::from_viewport(Self::view(tx, scale))
+        }
+
+        /// A dark page with rows of squares, each in its own colour.
+        fn new(pattern: u8, cols: u32, rows: u32) -> Option<Self> {
+            use crate::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
+            use crate::platform::metal::{make_context, zoom_overview::make_overview};
+            use crate::testing::delta::{bulk_header, core_bytes, solid_fills, write_upsert};
+            let mut metal = make_context()?;
+            let size = (Self::W as i32, Self::H as i32);
+            let mut picture =
+                || make_overview(&metal.device, &mut metal.skia, Self::pose(0., 1.), size).unwrap();
+            let (screen, _, shown) = picture();
+            let (output, _, target) = picture();
+            let pipeline = projection_pipeline(&metal.device).unwrap();
+            let mut state = RenderState::new(metal.skia, screen, Self::view(0., 1.));
+            state.set_background(0x1E1E1E, 0x808080, pattern);
+            let mut scene = bulk_header(cols * rows);
+            for cell in 0..cols * rows {
+                let (col, row) = (cell % cols, cell / cols);
+                let rgba = ((40 + col * 37 % 200) << 24)
+                    | ((60 + row * 53 % 190) << 16)
+                    | ((30 + (col * 71 + row * 29) % 220) << 8)
+                    | 255;
+                let (x, y) = (col as f32 * 290., row as f32 * 290.);
+                let core = core_bytes(cell + 1, 0, KIND_RECT, x, y, 250., 250., SECTION_BIT_FILLS);
+                write_upsert(&mut scene, &core, &solid_fills(rgba));
+            }
+            assert_eq!(state.apply_deltas(&scene), 0);
+            Some(Self {
+                state,
+                shown,
+                output,
+                target,
+                device: metal.device,
+                queue: metal.queue,
+                pipeline,
+            })
+        }
+
+        /// What the display shows at rest.
+        fn paint(&mut self, tx: f32, scale: f32) -> Vec<u8> {
+            let clock = crate::render::test_fixtures::FakeClock::new(40.);
+            let (w, h) = (Self::W as f32, Self::H as f32);
+            self.state.set_viewport(tx, 0., scale, w, h, 1.);
+            for _ in 0..50 {
+                self.state.render(16., &clock);
+            }
+            self.state.read_screen_rgba_for_test()
+        }
+
+        fn frame(&self, tx: f32, scale: f32) -> ReadyFrame {
+            let (_, background, fixed_chrome) = self.state.screen_capture_camera();
+            ReadyFrame {
+                snapshot: SceneSnapshot {
+                    pose: Self::pose(tx, scale),
+                    ..snapshot(1, 1, 0.)
+                },
+                texture: Arc::new(Texture(self.shown.texture.clone())),
+                overview: self.state.zoom_overview(),
+                background,
+                fixed_chrome,
+                observer: None,
+            }
+        }
+
+        /// The last painted picture as the presenter moves it.
+        fn moved(&mut self, frame: &ReadyFrame, tx: f32, scale: f32) -> Vec<u8> {
+            let pose = Self::pose(tx, scale);
+            let transform = frame
+                .projection_mode(true)
+                .transform(frame.snapshot.pose, pose)
+                .expect("the picture may be moved");
+            let command = self.queue.commandBuffer().unwrap();
+            encode_projection(
+                &self.pipeline,
+                &command,
+                &self.target.texture,
+                frame,
+                pose,
+                transform,
+            )
+            .unwrap();
+            command.commit();
+            command.waitUntilCompleted();
+            let mut bytes = vec![0u8; Self::W * Self::H * 4];
+            let info = skia_safe::ImageInfo::new(
+                (Self::W as i32, Self::H as i32),
+                skia_safe::ColorType::RGBA8888,
+                skia_safe::AlphaType::Premul,
+                None,
+            );
+            assert!(self
+                .output
+                .read_pixels(&info, &mut bytes, Self::W * 4, (0, 0)));
+            bytes
+        }
+    }
+
+    /// The strip a pan uncovers shows the right part of the design in its own
+    /// colours, on a dark page too, until the next painted picture follows.
+    #[test]
+    fn a_pan_fills_the_uncovered_strip_with_the_design() {
+        const STRIP: usize = 48;
+        const SCALE: f32 = 0.5;
+        let (w, h) = (Stage::W, Stage::H);
+        let Some(mut stage) = Stage::new(1, 24, 6) else {
+            return;
+        };
+        stage.paint(0., SCALE);
+        let device = stage.device.clone();
+        while stage.state.prepare_idle_zoom_overview(&device) {}
+        let tx = -(STRIP as f32) / SCALE;
+        let mut frame = stage.frame(0., SCALE);
+        assert!(frame.overview.is_some());
+        let filled = stage.moved(&frame, tx, SCALE);
+        frame.overview = None;
+        let empty = stage.moved(&frame, tx, SCALE);
+        let painted = stage.paint(tx, SCALE);
+
+        for y in 0..h {
+            let row = y * w * 4..(y * w + w - STRIP) * 4;
+            assert!(filled[row.clone()] == painted[row], "line {y}");
+        }
+        // The overview is coarse, so compare what the eye takes in at a glance.
+        let block = |pixels: &[u8], top: usize| {
+            [0, 1, 2].map(|channel| {
+                let sum: u32 = (top..top + 40)
+                    .flat_map(|y| (w - STRIP..w).map(move |x| (y * w + x) * 4 + channel))
+                    .map(|index| u32::from(pixels[index]))
+                    .sum();
+                sum as f32 / (40 * STRIP) as f32
+            })
+        };
+        let distance = |pixels: &[u8]| {
+            let blocks = (0..h).step_by(40).map(|top| {
+                let (a, b) = (block(pixels, top), block(&painted, top));
+                (0..3).map(|c| (a[c] - b[c]).abs()).fold(0., f32::max)
+            });
+            blocks.fold(0., f32::max)
+        };
+        let (filled, empty) = (distance(&filled), distance(&empty));
+        // Its blurred edges weigh in where one crosses a block.
+        assert!(filled < 24. && empty > 200., "{filled} against {empty}");
     }
 
     fn pose(x: f32) -> CameraPose {
