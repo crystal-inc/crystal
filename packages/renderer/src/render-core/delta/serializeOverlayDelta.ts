@@ -391,9 +391,6 @@ export function serializeOverlayIncremental(
     considered.add(id);
   }
 
-  for (const node of ctx.repainted?.values() ?? [])
-    records.push({ op: OPS.FILLS, node });
-
   // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
   for (const [id, state] of plan.candidates) {
     if (ctx.repainted?.has(id)) continue;
@@ -478,6 +475,9 @@ export function serializeOverlayIncremental(
     records.push({ op: OPS.REMOVE, removeId });
     registry.retireSubtree(id);
   }
+  // A repainted layer inside one of them left with it.
+  for (const node of ctx.repainted?.values() ?? [])
+    if (registry.isEmitted(node.id)) records.push({ op: OPS.FILLS, node });
 
   for (const parent of affectedParents) {
     reconcileEffectiveChildOrder(

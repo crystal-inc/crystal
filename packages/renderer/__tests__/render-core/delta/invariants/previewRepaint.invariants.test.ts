@@ -431,4 +431,31 @@ describe('a repaint', () => {
       scene.dispose();
     }
   });
+
+  // Another person's preview hides the frame while a Token is dragged here.
+  it('leaves with a frame hidden in the same frame, and returns with it', () => {
+    const scene = new Scene();
+    try {
+      const other = scene.local.forOwner(Symbol('other'));
+      const paintLeaf = (paint: number) =>
+        scene.apply({
+          kind: 'paint',
+          on: LAYERS.indexOf('leaf'),
+          paint,
+          second: false,
+        });
+      paintLeaf(0);
+      scene.push();
+      paintLeaf(2);
+      other.setHidden('inner', true);
+      scene.push();
+      paintLeaf(1);
+      scene.push();
+      other.setHidden('inner', false);
+      scene.push();
+      scene.expectBulkEquivalent();
+    } finally {
+      scene.dispose();
+    }
+  });
 });
