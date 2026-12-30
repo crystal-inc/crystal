@@ -18,3 +18,7 @@ pub mod window_geometry;
 
 #[cfg(feature = "e2e-runtime")]
 pub mod own_window_capture;
+
+// The test runner's window works behind others, where it must keep animating.
+#[cfg(not(feature = "e2e-runtime"))]
+pub(crate) mod window_visibility;

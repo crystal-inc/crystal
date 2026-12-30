@@ -1138,6 +1138,7 @@ pub(crate) fn run_thread(
     // owed work, which waits for display credit (`FrameDemand`).
     let mut fresh = false;
     let mut resource_active = true;
+    let mut window_seen = true;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
     let mut surface_reads = SurfaceReads::default();
@@ -1164,8 +1165,9 @@ pub(crate) fn run_thread(
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
             // A skipped drawable uses the same interruptible wait as failed acquisition.
             // The terminal pose may have no further animation of its own.
-            dirty = true;
-            retry_after_missing_drawable = true;
+            // A window nobody sees drops every drawable, and its return draws anew.
+            dirty |= window_seen;
+            retry_after_missing_drawable |= window_seen;
         }
         if surface_reads.has_parked() {
             let rest = !resource_active || at_rest(dirty, &state);
@@ -1186,14 +1188,14 @@ pub(crate) fn run_thread(
             }
         }
         let settle_due = state.settle_due_ms();
+        // An animation nobody sees asks for no frame. Its time is the clock's,
+        // so it goes on without one.
+        let animates =
+            |now_ms, state: &RenderState| window_seen && state.needs_animation_frame(now_ms);
         // The demand of the frame the loop may start now, if any.
         let due_demand = |now_ms, state: &RenderState| {
             let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
-            let demand = frame_demand(
-                fresh,
-                || state.needs_animation_frame(now_ms),
-                dirty || settle_owed,
-            );
+            let demand = frame_demand(fresh, || animates(now_ms, state), dirty || settle_owed);
             autonomous_frame(
                 demand,
                 |demand| {
@@ -1233,7 +1235,7 @@ pub(crate) fn run_thread(
             let now_ms = clock.now_ms();
             let demand = frame_demand(
                 fresh,
-                || state.needs_animation_frame(now_ms),
+                || animates(now_ms, &state),
                 dirty || settle_due.is_some_and(|due| now_ms >= due),
             );
             gate.set_idle(warmup_may_run(
@@ -1266,7 +1268,7 @@ pub(crate) fn run_thread(
                     && at_rest(dirty, &state)
                     && render_drive == RenderDrivePolicy::Autonomous
                     && !surface_reads.has_parked()
-                    && !state.needs_animation_frame(demand_checked_ms) =>
+                    && !animates(demand_checked_ms, &state) =>
             {
                 let Some(message) = receive_at_rest(
                     &rx,
@@ -1384,6 +1386,15 @@ pub(crate) fn run_thread(
                     dirty = true;
                 }
                 let _ = reply.send(snapshot);
+            }
+            Some(Msg::SetWindowSeen { seen }) => {
+                if seen && !window_seen {
+                    // The picture in the window is the one it was left with.
+                    dirty = true;
+                    fresh = true;
+                    retry_after_missing_drawable = false;
+                }
+                window_seen = seen;
             }
             Some(Msg::WaitUntilFull {
                 max_frames,
@@ -1610,6 +1621,7 @@ fn handle(
         | Msg::SetResourceBudget { .. }
         | Msg::ReadResourceBudget { .. }
         | Msg::DiscardDerivedResources { .. } => unreachable!("loop-owned resource lifecycle"),
+        Msg::SetWindowSeen { .. } => unreachable!("loop-owned window visibility"),
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
