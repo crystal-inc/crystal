@@ -406,6 +406,7 @@ mod encoded;
 mod image_plan;
 mod job;
 mod pdf;
+mod pdf_images;
 pub(crate) use pdf::PdfExportQueue;
 pub(super) mod queue;
 mod request;
@@ -420,6 +421,8 @@ mod tests;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod image_footprint_tests_metal;
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod pdf_image_tests_metal;
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod resource_admission_tests_metal;
 /// Offscreen-export regressions that need a real GPU context (gated on the native

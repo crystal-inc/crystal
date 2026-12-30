@@ -81,14 +81,22 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     } else {
         Some(max_lines_raw as u32)
     };
-    let paragraph_count = u16_at(buf, base + TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT) as usize;
     // _pad2 u16 @10.
 
-    let mut off = base + TEXT_CONTAINER_HEADER_SIZE;
+    // The length a count field stands for and where its list starts: a
+    // `LONG_COUNT` puts a u32 between the header that ends at `off` and the list.
+    let list_at = |field: u16, off: usize| -> Result<(usize, usize), DeltaError> {
+        let mut header_end = Cursor::new(buf, off, end);
+        Ok((header_end.list_len(field)?, header_end.pos))
+    };
+    let (paragraph_count, mut off) = list_at(
+        u16_at(buf, base + TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT),
+        base + TEXT_CONTAINER_HEADER_SIZE,
+    )?;
 
     // Reject an impossible declared count before reserving its Vec. The wire
     // owes at least one fixed paragraph header per item; a tiny hostile buffer
-    // with `paragraphCount = u16::MAX` must not allocate for 65k paragraphs
+    // with a huge `paragraphCount` must not allocate for all those paragraphs
     // merely to discover on the first iteration that the section is truncated.
     let minimum_paragraph_bytes = paragraph_count
         .checked_mul(TEXT_PARAGRAPH_HEADER_SIZE)
@@ -101,7 +109,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     let mut span_byte_lens: Vec<usize> = Vec::new();
     for _ in 0..paragraph_count {
         need(off, TEXT_PARAGRAPH_HEADER_SIZE)?;
-        let span_count = u16_at(buf, off + TEXT_PARAGRAPH_OFFSET_SPANCOUNT) as usize;
+        let span_field = u16_at(buf, off + TEXT_PARAGRAPH_OFFSET_SPANCOUNT);
         let align_byte = buf[off + TEXT_PARAGRAPH_OFFSET_TEXTALIGN];
         let align = TextAlign::from_byte(align_byte).ok_or(DeltaError::UnknownKind(align_byte))?;
         let list_byte = buf[off + TEXT_PARAGRAPH_OFFSET_LISTSTYLE];
@@ -117,10 +125,11 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
             2 => TextWrapStrategy::Pretty,
             _ => return Err(DeltaError::UnknownKind(flags.min(u8::MAX as u16) as u8)),
         };
-        off += TEXT_PARAGRAPH_HEADER_SIZE;
+        let (span_count, spans_at) = list_at(span_field, off + TEXT_PARAGRAPH_HEADER_SIZE)?;
+        off = spans_at;
 
         // Same preflight for spans: validate all fixed records before a
-        // capacity reservation based on the untrusted u16 count.
+        // capacity reservation based on the untrusted count.
         let minimum_span_bytes = span_count
             .checked_mul(TEXT_SPAN_RECORD_SIZE)
             .ok_or(DeltaError::Truncated)?;

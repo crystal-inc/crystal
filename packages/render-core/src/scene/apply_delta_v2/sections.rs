@@ -257,13 +257,14 @@ pub(super) fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
 
 /// POINTS: count u16 + startArrowhead u8 + endArrowhead u8 + (x, y) f32 pairs.
 pub(super) fn parse_points(c: &mut Cursor) -> Result<PointsData, DeltaError> {
-    let count = c.u16()? as usize;
+    let count_field = c.u16()?;
     let start_byte = c.u8()?;
     let end_byte = c.u8()?;
     let start_endpoint =
         EndpointKind::from_byte(start_byte).ok_or(DeltaError::UnknownKind(start_byte))?;
     let end_endpoint =
         EndpointKind::from_byte(end_byte).ok_or(DeltaError::UnknownKind(end_byte))?;
+    let count = c.list_len(count_field)?;
     let mut points = Vec::with_capacity(count.min(c.remaining() / 8));
     for _ in 0..count {
         points.push((c.f32()?, c.f32()?));
@@ -276,19 +277,22 @@ pub(super) fn parse_points(c: &mut Cursor) -> Result<PointsData, DeltaError> {
 }
 
 /// PATH: fillRule u8 + pad u8 + subPathCount u16; per sub-path closed u8 + pad
-/// u8 + vertexCount u16; per vertex 28 B (x, y, hIn, hOut f32×6 + vertexType
-/// u8 + handleFlags u8 + pad u8×2). A handle is `None` when its flag bit is
-/// cleared: the f32 slots are carried on the wire but ignored.
+/// u8 + vertexCount u16 (either count may be a `LONG_COUNT`); per vertex 28 B
+/// (x, y, hIn, hOut f32×6 + vertexType u8 + handleFlags u8 + pad u8×2). A handle
+/// is `None` when its flag bit is cleared: the f32 slots are carried on the wire
+/// but ignored.
 pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     let rule_byte = c.u8()?;
     let fill_rule = FillRule::from_byte(rule_byte).ok_or(DeltaError::UnknownKind(rule_byte))?;
     c.skip(1)?; // pad
-    let sub_path_count = c.u16()? as usize;
+    let sub_path_field = c.u16()?;
+    let sub_path_count = c.list_len(sub_path_field)?;
     let mut sub_paths = Vec::with_capacity(sub_path_count.min(c.remaining() / 4));
     for _ in 0..sub_path_count {
         let closed = c.u8()? != 0;
         c.skip(1)?; // pad
-        let vertex_count = c.u16()? as usize;
+        let vertex_field = c.u16()?;
+        let vertex_count = c.list_len(vertex_field)?;
         let mut vertices = Vec::with_capacity(vertex_count.min(c.remaining() / 28));
         for _ in 0..vertex_count {
             let x = c.f32()?;

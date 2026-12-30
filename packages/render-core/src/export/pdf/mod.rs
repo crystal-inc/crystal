@@ -14,6 +14,7 @@ pub mod font_embed;
 mod convert;
 mod effects;
 mod image;
+mod jpeg;
 mod paint;
 mod report;
 mod text;
@@ -34,11 +35,13 @@ pub use effects::{
 pub(crate) use effects::{ProjectionBuildJob, ProjectionBuildStep};
 pub use emitter::{emit_pdf, emit_slice_region_pdf};
 pub(crate) use emitter::{
-    emit_pdf_with_resource_limits, emit_projected_region_pdf_with_resource_limits,
-    emit_subtree_pdf_with_resource_limits,
+    emit_projected_region_pdf_with_resource_limits, emit_subtree_pdf_with_resource_limits,
 };
 pub(crate) use image::PdfImageMemoryBudget;
-pub use image::{NoImages, PdfImageResolution, PdfImageResolver};
+pub use image::{
+    picture_key, NoImages, PdfImageResolution, PdfImageResolver, PdfPicture, PictureKey,
+};
+pub(crate) use jpeg::is_plain_jpeg;
 pub use report::{
     Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError,
     PdfExportFailure, PdfTerminalStatus,
@@ -56,10 +59,6 @@ struct EmitCtx<'a> {
     pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
     images: &'a dyn PdfImageResolver,
-    /// Per-export materialization cache. A document may draw the same registered
-    /// asset thousands of times; splitting, hashing and compressing its RGBA is
-    /// asset work, not node work.
-    image_cache: HashMap<u32, image::PdfImageMaterialization>,
     effects: &'a dyn PdfEffectRasterizer,
     text_layouts: &'a mut dyn PdfTextLayouts,
     node_ids: &'a dyn PdfNodeIds,
@@ -115,4 +114,4 @@ impl PdfNodeIds for EffectSubtreeProjection<'_> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

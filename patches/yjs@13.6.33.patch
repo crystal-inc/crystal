@@ -45,7 +45,7 @@ index a3b0f4bff8be492c895e229ac2f2379fb0887b07..8104b8b715dcd4019d0392f512ed3831
  //# sourceMappingURL=updates.d.ts.map
 \ No newline at end of file
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index a29f8ef1834d884d6650fde67c5541643f8a9d55..d7f64b48a0f47a6045623ac2771c6e733b6c6c23 100644
+index a29f8ef1834d884d6650fde67c5541643f8a9d55..303004125987fb41096e5d52414c3f74d94a1bfd 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -402,7 +402,48 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..d7f64b48a0f47a6045623ac2771c6e73
          }
        });
        // try to merge mergeStructs
-@@ -4322,6 +4497,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -3528,15 +3703,32 @@ const popStackItem = (undoManager, stack, eventType) => {
+       let performedChange = false;
+       iterateDeletedStructs(transaction, stackItem.insertions, struct => {
+         if (struct instanceof Item) {
+-          if (struct.redone !== null) {
+-            let { item, diff } = followRedone(store, struct.id);
+-            if (diff > 0) {
+-              item = getItemCleanStart(transaction, createID(item.id.client, item.id.clock + diff));
++          // Follow each segment of struct separately: its parts may have been
++          // redone (and split or merged) independently of each other.
++          const client = struct.id.client;
++          const end = struct.id.clock + struct.length;
++          let clock = struct.id.clock;
++          while (clock < end) {
++            let id = createID(client, clock);
++            let len = end - clock;
++            let target = getItem(store, id);
++            while (true) {
++              const diff = id.clock - target.id.clock;
++              len = math__namespace.min(len, target.length - diff);
++              if (!(target instanceof Item) || target.redone === null) break
++              id = createID(target.redone.client, target.redone.clock + diff);
++              target = getItem(store, id);
++            }
++            clock += len;
++            if (target instanceof Item) {
++              target = getItemCleanStart(transaction, id);
++              if (target.length > len) {
++                getItemCleanStart(transaction, createID(id.client, id.clock + len));
++              }
++              if (!target.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
++                itemsToDelete.push(target);
++              }
+             }
+-            struct = item;
+-          }
+-          if (!struct.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (struct)))) {
+-            itemsToDelete.push(struct);
+           }
+         }
+       });
+@@ -4322,6 +4514,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
  
@@ -491,7 +532,7 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..d7f64b48a0f47a6045623ac2771c6e73
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9282,9 +9539,11 @@ class ContentAny {
+@@ -9282,9 +9556,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -505,7 +546,145 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..d7f64b48a0f47a6045623ac2771c6e73
    }
    return new ContentAny(cs)
  };
-@@ -10396,6 +10655,8 @@ exports.decodeStateVector = decodeStateVector;
+@@ -9654,6 +9930,44 @@ const splitItem = (transaction, leftItem, diff) => {
+  */
+ const isDeletedByUndoStack = (stack, id) => array__namespace.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
+ 
++/**
++ * Like getItemCleanStart, but if it splits an item that is scheduled to be
++ * redone, the split-off part is scheduled as well.
++ *
++ * @param {Transaction} transaction
++ * @param {Set<Item>} redoitems
++ * @param {ID} id
++ * @return {Item}
++ */
++const splitStart = (transaction, redoitems, id) => {
++  const before = /** @type {Item} */ (getItem(transaction.doc.store, id));
++  const item = getItemCleanStart(transaction, id);
++  if (item !== before && redoitems.has(before)) {
++    redoitems.add(item);
++  }
++  return item
++};
++
++/**
++ * Like getItemCleanEnd, but if it splits an item that is scheduled to be
++ * redone, the split-off part is scheduled as well.
++ *
++ * @param {Transaction} transaction
++ * @param {Set<Item>} redoitems
++ * @param {ID} id
++ * @return {Item}
++ */
++const splitEnd = (transaction, redoitems, id) => {
++  const store = transaction.doc.store;
++  const before = /** @type {Item} */ (getItem(store, id));
++  const length = before.length;
++  const item = getItemCleanEnd(transaction, store, id);
++  if (before.length !== length && redoitems.has(before)) {
++    redoitems.add(/** @type {Item} */ (before.right));
++  }
++  return item
++};
++
+ /**
+  * Redoes the effect of this operation.
+  *
+@@ -9674,7 +9988,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+   const ownClientID = doc.clientID;
+   const redone = item.redone;
+   if (redone !== null) {
+-    return getItemCleanStart(transaction, redone)
++    return splitStart(transaction, redoitems, redone)
+   }
+   let parentItem = /** @type {AbstractType<any>} */ (item.parent)._item;
+   /**
+@@ -9692,7 +10006,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       return null
+     }
+     while (parentItem.redone !== null) {
+-      parentItem = getItemCleanStart(transaction, parentItem.redone);
++      parentItem = splitStart(transaction, redoitems, parentItem.redone);
+     }
+   }
+   const parentType = parentItem === null ? /** @type {AbstractType<any>} */ (item.parent) : /** @type {ContentType} */ (parentItem.content).type;
+@@ -9707,9 +10021,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+        * @type {Item|null}
+        */
+       let leftTrace = left;
++      // trace the last character of left, because origin must point at it
++      let id = left.lastId;
+       // trace redone until parent matches
+       while (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item !== parentItem) {
+-        leftTrace = leftTrace.redone === null ? null : getItemCleanStart(transaction, leftTrace.redone);
++        if (leftTrace.redone === null) {
++          leftTrace = null;
++        } else {
++          id = createID(leftTrace.redone.client, leftTrace.redone.clock + id.clock - leftTrace.id.clock);
++          leftTrace = splitEnd(transaction, redoitems, id);
++          // a copy in the list that is being walked is reached by the walk itself
++          if (leftTrace.parent === item.parent) leftTrace = null;
++        }
+       }
+       if (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item === parentItem) {
+         left = leftTrace;
+@@ -9724,7 +10047,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       let rightTrace = right;
+       // trace redone until parent matches
+       while (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item !== parentItem) {
+-        rightTrace = rightTrace.redone === null ? null : getItemCleanStart(transaction, rightTrace.redone);
++        rightTrace = rightTrace.redone === null ? null : splitStart(transaction, redoitems, rightTrace.redone);
++        // a copy in the list that is being walked is reached by the walk itself
++        if (rightTrace !== null && rightTrace.parent === item.parent) rightTrace = null;
+       }
+       if (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item === parentItem) {
+         right = rightTrace;
+@@ -9732,6 +10057,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       }
+       right = right.right;
+     }
++    // If the parent was recreated, left/right were mapped from the old parent through
++    // their redone chains, which stop at the first copy inside the new parent. That copy
++    // may itself be deleted and restored again (copies are inserted *before* their
++    // originals, so the generations are interleaved in the list). Only the end of the
++    // chain is the element's visible stand-in, so continue to it.
++    // Without a recreated parent left/right are item's own neighbors: that gap is already
++    // exact and must not be moved (a live copy elsewhere can be separated from it by other items).
++    if (parentType !== item.parent) {
++      while (left !== null && left.deleted && left.redone !== null) {
++        const next = splitEnd(transaction, redoitems, createID(left.redone.client, left.redone.clock + left.length - 1));
++        if (/** @type {AbstractType<any>} */ (next.parent)._item !== parentItem) break
++        left = next;
++      }
++      while (right !== null && right.deleted && right.redone !== null) {
++        const next = splitStart(transaction, redoitems, right.redone);
++        if (/** @type {AbstractType<any>} */ (next.parent)._item !== parentItem) break
++        right = next;
++      }
++    }
+   } else {
+     right = null;
+     if (item.right && !ignoreRemoteMapChanges) {
+@@ -9741,7 +10085,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       while (left !== null && left.right !== null && (left.right.redone || isDeleted(itemsToDelete, left.right.id) || isDeletedByUndoStack(um.undoStack, left.right.id) || isDeletedByUndoStack(um.redoStack, left.right.id))) {
+         left = left.right;
+         // follow redone
+-        while (left.redone) left = getItemCleanStart(transaction, left.redone);
++        while (left.redone) left = splitStart(transaction, redoitems, left.redone);
+       }
+       if (left && left.right !== null) {
+         // It is not possible to redo this item because it conflicts with a
+@@ -9951,6 +10295,8 @@ class Item extends AbstractStruct {
+       this.origin = this.left.lastId;
+       this.content = this.content.splice(offset);
+       this.length -= offset;
++      // the part known here was collected: collect the rest too, as getMissing does
++      if (this.left.constructor === GC) this.parent = null;
+     }
+ 
+     if (this.parent) {
+@@ -10396,6 +10742,8 @@ exports.decodeStateVector = decodeStateVector;
  exports.decodeUpdate = decodeUpdate;
  exports.decodeUpdateV2 = decodeUpdateV2;
  exports.diffUpdate = diffUpdate;
@@ -514,14 +693,14 @@ index a29f8ef1834d884d6650fde67c5541643f8a9d55..d7f64b48a0f47a6045623ac2771c6e73
  exports.diffUpdateV2 = diffUpdateV2;
  exports.emptySnapshot = emptySnapshot;
  exports.encodeRelativePosition = encodeRelativePosition;
-@@ -10438,4 +10699,4 @@ exports.tryGc = tryGc;
+@@ -10438,4 +10786,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index bd77560daff905e0c1785080a1b2ca4c52425e2b..c5e9b7918cd18e9764cb94925e576b372f3a9d8a 100644
+index bd77560daff905e0c1785080a1b2ca4c52425e2b..e5c98266283a608eada8a36306839a2089bbfb25 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -875,7 +1054,48 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..c5e9b7918cd18e9764cb94925e576b37
          }
        });
        // try to merge mergeStructs
-@@ -4285,6 +4460,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -3491,15 +3666,32 @@ const popStackItem = (undoManager, stack, eventType) => {
+       let performedChange = false;
+       iterateDeletedStructs(transaction, stackItem.insertions, struct => {
+         if (struct instanceof Item) {
+-          if (struct.redone !== null) {
+-            let { item, diff } = followRedone(store, struct.id);
+-            if (diff > 0) {
+-              item = getItemCleanStart(transaction, createID(item.id.client, item.id.clock + diff));
++          // Follow each segment of struct separately: its parts may have been
++          // redone (and split or merged) independently of each other.
++          const client = struct.id.client;
++          const end = struct.id.clock + struct.length;
++          let clock = struct.id.clock;
++          while (clock < end) {
++            let id = createID(client, clock);
++            let len = end - clock;
++            let target = getItem(store, id);
++            while (true) {
++              const diff = id.clock - target.id.clock;
++              len = math.min(len, target.length - diff);
++              if (!(target instanceof Item) || target.redone === null) break
++              id = createID(target.redone.client, target.redone.clock + diff);
++              target = getItem(store, id);
++            }
++            clock += len;
++            if (target instanceof Item) {
++              target = getItemCleanStart(transaction, id);
++              if (target.length > len) {
++                getItemCleanStart(transaction, createID(id.client, id.clock + len));
++              }
++              if (!target.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
++                itemsToDelete.push(target);
++              }
+             }
+-            struct = item;
+-          }
+-          if (!struct.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (struct)))) {
+-            itemsToDelete.push(struct);
+           }
+         }
+       });
+@@ -4285,6 +4477,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
  
@@ -964,7 +1184,7 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..c5e9b7918cd18e9764cb94925e576b37
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9245,9 +9502,11 @@ class ContentAny {
+@@ -9245,9 +9519,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -978,7 +1198,145 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..c5e9b7918cd18e9764cb94925e576b37
    }
    return new ContentAny(cs)
  };
-@@ -10298,5 +10557,5 @@ if (glo[importIdentifier] === true) {
+@@ -9617,6 +9893,44 @@ const splitItem = (transaction, leftItem, diff) => {
+  */
+ const isDeletedByUndoStack = (stack, id) => array.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
+ 
++/**
++ * Like getItemCleanStart, but if it splits an item that is scheduled to be
++ * redone, the split-off part is scheduled as well.
++ *
++ * @param {Transaction} transaction
++ * @param {Set<Item>} redoitems
++ * @param {ID} id
++ * @return {Item}
++ */
++const splitStart = (transaction, redoitems, id) => {
++  const before = /** @type {Item} */ (getItem(transaction.doc.store, id));
++  const item = getItemCleanStart(transaction, id);
++  if (item !== before && redoitems.has(before)) {
++    redoitems.add(item);
++  }
++  return item
++};
++
++/**
++ * Like getItemCleanEnd, but if it splits an item that is scheduled to be
++ * redone, the split-off part is scheduled as well.
++ *
++ * @param {Transaction} transaction
++ * @param {Set<Item>} redoitems
++ * @param {ID} id
++ * @return {Item}
++ */
++const splitEnd = (transaction, redoitems, id) => {
++  const store = transaction.doc.store;
++  const before = /** @type {Item} */ (getItem(store, id));
++  const length = before.length;
++  const item = getItemCleanEnd(transaction, store, id);
++  if (before.length !== length && redoitems.has(before)) {
++    redoitems.add(/** @type {Item} */ (before.right));
++  }
++  return item
++};
++
+ /**
+  * Redoes the effect of this operation.
+  *
+@@ -9637,7 +9951,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+   const ownClientID = doc.clientID;
+   const redone = item.redone;
+   if (redone !== null) {
+-    return getItemCleanStart(transaction, redone)
++    return splitStart(transaction, redoitems, redone)
+   }
+   let parentItem = /** @type {AbstractType<any>} */ (item.parent)._item;
+   /**
+@@ -9655,7 +9969,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       return null
+     }
+     while (parentItem.redone !== null) {
+-      parentItem = getItemCleanStart(transaction, parentItem.redone);
++      parentItem = splitStart(transaction, redoitems, parentItem.redone);
+     }
+   }
+   const parentType = parentItem === null ? /** @type {AbstractType<any>} */ (item.parent) : /** @type {ContentType} */ (parentItem.content).type;
+@@ -9670,9 +9984,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+        * @type {Item|null}
+        */
+       let leftTrace = left;
++      // trace the last character of left, because origin must point at it
++      let id = left.lastId;
+       // trace redone until parent matches
+       while (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item !== parentItem) {
+-        leftTrace = leftTrace.redone === null ? null : getItemCleanStart(transaction, leftTrace.redone);
++        if (leftTrace.redone === null) {
++          leftTrace = null;
++        } else {
++          id = createID(leftTrace.redone.client, leftTrace.redone.clock + id.clock - leftTrace.id.clock);
++          leftTrace = splitEnd(transaction, redoitems, id);
++          // a copy in the list that is being walked is reached by the walk itself
++          if (leftTrace.parent === item.parent) leftTrace = null;
++        }
+       }
+       if (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item === parentItem) {
+         left = leftTrace;
+@@ -9687,7 +10010,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       let rightTrace = right;
+       // trace redone until parent matches
+       while (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item !== parentItem) {
+-        rightTrace = rightTrace.redone === null ? null : getItemCleanStart(transaction, rightTrace.redone);
++        rightTrace = rightTrace.redone === null ? null : splitStart(transaction, redoitems, rightTrace.redone);
++        // a copy in the list that is being walked is reached by the walk itself
++        if (rightTrace !== null && rightTrace.parent === item.parent) rightTrace = null;
+       }
+       if (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item === parentItem) {
+         right = rightTrace;
+@@ -9695,6 +10020,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       }
+       right = right.right;
+     }
++    // If the parent was recreated, left/right were mapped from the old parent through
++    // their redone chains, which stop at the first copy inside the new parent. That copy
++    // may itself be deleted and restored again (copies are inserted *before* their
++    // originals, so the generations are interleaved in the list). Only the end of the
++    // chain is the element's visible stand-in, so continue to it.
++    // Without a recreated parent left/right are item's own neighbors: that gap is already
++    // exact and must not be moved (a live copy elsewhere can be separated from it by other items).
++    if (parentType !== item.parent) {
++      while (left !== null && left.deleted && left.redone !== null) {
++        const next = splitEnd(transaction, redoitems, createID(left.redone.client, left.redone.clock + left.length - 1));
++        if (/** @type {AbstractType<any>} */ (next.parent)._item !== parentItem) break
++        left = next;
++      }
++      while (right !== null && right.deleted && right.redone !== null) {
++        const next = splitStart(transaction, redoitems, right.redone);
++        if (/** @type {AbstractType<any>} */ (next.parent)._item !== parentItem) break
++        right = next;
++      }
++    }
+   } else {
+     right = null;
+     if (item.right && !ignoreRemoteMapChanges) {
+@@ -9704,7 +10048,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+       while (left !== null && left.right !== null && (left.right.redone || isDeleted(itemsToDelete, left.right.id) || isDeletedByUndoStack(um.undoStack, left.right.id) || isDeletedByUndoStack(um.redoStack, left.right.id))) {
+         left = left.right;
+         // follow redone
+-        while (left.redone) left = getItemCleanStart(transaction, left.redone);
++        while (left.redone) left = splitStart(transaction, redoitems, left.redone);
+       }
+       if (left && left.right !== null) {
+         // It is not possible to redo this item because it conflicts with a
+@@ -9914,6 +10258,8 @@ class Item extends AbstractStruct {
+       this.origin = this.left.lastId;
+       this.content = this.content.splice(offset);
+       this.length -= offset;
++      // the part known here was collected: collect the rest too, as getMissing does
++      if (this.left.constructor === GC) this.parent = null;
+     }
+ 
+     if (this.parent) {
+@@ -10298,5 +10644,5 @@ if (glo[importIdentifier] === true) {
  }
  glo[importIdentifier] = true;
  
@@ -986,6 +1344,148 @@ index bd77560daff905e0c1785080a1b2ca4c52425e2b..c5e9b7918cd18e9764cb94925e576b37
 -//# sourceMappingURL=yjs.mjs.map
 +export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateStructs, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, createUpdateReader, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
 +// The upstream source map does not describe this patched bundle.
+diff --git a/src/structs/Item.js b/src/structs/Item.js
+index fca5827090ca1b0fd6fdff1b74d260308e6c9196..48a4233170d7128ca0186ee76c296caaeed260bc 100644
+--- a/src/structs/Item.js
++++ b/src/structs/Item.js
+@@ -126,6 +126,44 @@ export const splitItem = (transaction, leftItem, diff) => {
+  */
+ const isDeletedByUndoStack = (stack, id) => array.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id))
+ 
++/**
++ * Like getItemCleanStart, but if it splits an item that is scheduled to be
++ * redone, the split-off part is scheduled as well.
++ *
++ * @param {Transaction} transaction
++ * @param {Set<Item>} redoitems
++ * @param {ID} id
++ * @return {Item}
++ */
++const splitStart = (transaction, redoitems, id) => {
++  const before = /** @type {Item} */ (getItem(transaction.doc.store, id))
++  const item = getItemCleanStart(transaction, id)
++  if (item !== before && redoitems.has(before)) {
++    redoitems.add(item)
++  }
++  return item
++}
++
++/**
++ * Like getItemCleanEnd, but if it splits an item that is scheduled to be
++ * redone, the split-off part is scheduled as well.
++ *
++ * @param {Transaction} transaction
++ * @param {Set<Item>} redoitems
++ * @param {ID} id
++ * @return {Item}
++ */
++const splitEnd = (transaction, redoitems, id) => {
++  const store = transaction.doc.store
++  const before = /** @type {Item} */ (getItem(store, id))
++  const length = before.length
++  const item = getItemCleanEnd(transaction, store, id)
++  if (before.length !== length && redoitems.has(before)) {
++    redoitems.add(/** @type {Item} */ (before.right))
++  }
++  return item
++}
++
+ /**
+  * Redoes the effect of this operation.
+  *
+@@ -146,7 +184,7 @@ export const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemo
+   const ownClientID = doc.clientID
+   const redone = item.redone
+   if (redone !== null) {
+-    return getItemCleanStart(transaction, redone)
++    return splitStart(transaction, redoitems, redone)
+   }
+   let parentItem = /** @type {AbstractType<any>} */ (item.parent)._item
+   /**
+@@ -164,7 +202,7 @@ export const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemo
+       return null
+     }
+     while (parentItem.redone !== null) {
+-      parentItem = getItemCleanStart(transaction, parentItem.redone)
++      parentItem = splitStart(transaction, redoitems, parentItem.redone)
+     }
+   }
+   const parentType = parentItem === null ? /** @type {AbstractType<any>} */ (item.parent) : /** @type {ContentType} */ (parentItem.content).type
+@@ -179,9 +217,18 @@ export const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemo
+        * @type {Item|null}
+        */
+       let leftTrace = left
++      // trace the last character of left, because origin must point at it
++      let id = left.lastId
+       // trace redone until parent matches
+       while (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item !== parentItem) {
+-        leftTrace = leftTrace.redone === null ? null : getItemCleanStart(transaction, leftTrace.redone)
++        if (leftTrace.redone === null) {
++          leftTrace = null
++        } else {
++          id = createID(leftTrace.redone.client, leftTrace.redone.clock + id.clock - leftTrace.id.clock)
++          leftTrace = splitEnd(transaction, redoitems, id)
++          // a copy in the list that is being walked is reached by the walk itself
++          if (leftTrace.parent === item.parent) leftTrace = null
++        }
+       }
+       if (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item === parentItem) {
+         left = leftTrace
+@@ -196,7 +243,9 @@ export const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemo
+       let rightTrace = right
+       // trace redone until parent matches
+       while (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item !== parentItem) {
+-        rightTrace = rightTrace.redone === null ? null : getItemCleanStart(transaction, rightTrace.redone)
++        rightTrace = rightTrace.redone === null ? null : splitStart(transaction, redoitems, rightTrace.redone)
++        // a copy in the list that is being walked is reached by the walk itself
++        if (rightTrace !== null && rightTrace.parent === item.parent) rightTrace = null
+       }
+       if (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item === parentItem) {
+         right = rightTrace
+@@ -204,6 +253,25 @@ export const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemo
+       }
+       right = right.right
+     }
++    // If the parent was recreated, left/right were mapped from the old parent through
++    // their redone chains, which stop at the first copy inside the new parent. That copy
++    // may itself be deleted and restored again (copies are inserted *before* their
++    // originals, so the generations are interleaved in the list). Only the end of the
++    // chain is the element's visible stand-in, so continue to it.
++    // Without a recreated parent left/right are item's own neighbors: that gap is already
++    // exact and must not be moved (a live copy elsewhere can be separated from it by other items).
++    if (parentType !== item.parent) {
++      while (left !== null && left.deleted && left.redone !== null) {
++        const next = splitEnd(transaction, redoitems, createID(left.redone.client, left.redone.clock + left.length - 1))
++        if (/** @type {AbstractType<any>} */ (next.parent)._item !== parentItem) break
++        left = next
++      }
++      while (right !== null && right.deleted && right.redone !== null) {
++        const next = splitStart(transaction, redoitems, right.redone)
++        if (/** @type {AbstractType<any>} */ (next.parent)._item !== parentItem) break
++        right = next
++      }
++    }
+   } else {
+     right = null
+     if (item.right && !ignoreRemoteMapChanges) {
+@@ -213,7 +281,7 @@ export const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemo
+       while (left !== null && left.right !== null && (left.right.redone || isDeleted(itemsToDelete, left.right.id) || isDeletedByUndoStack(um.undoStack, left.right.id) || isDeletedByUndoStack(um.redoStack, left.right.id))) {
+         left = left.right
+         // follow redone
+-        while (left.redone) left = getItemCleanStart(transaction, left.redone)
++        while (left.redone) left = splitStart(transaction, redoitems, left.redone)
+       }
+       if (left && left.right !== null) {
+         // It is not possible to redo this item because it conflicts with a
+@@ -423,6 +491,8 @@ export class Item extends AbstractStruct {
+       this.origin = this.left.lastId
+       this.content = this.content.splice(offset)
+       this.length -= offset
++      // the part known here was collected: collect the rest too, as getMissing does
++      if (this.left.constructor === GC) this.parent = null
+     }
+ 
+     if (this.parent) {
 diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
 index adc18268447282290d7a3032ead69938f583180b..ded0a50ca772ef9f53bb5951a7021706a4690388 100644
 --- a/src/utils/DeleteSet.js
@@ -1291,3 +1791,65 @@ index d7c6ff12f06e1184667fe493d09c78fc1f52a65d..4fcd221cc29a691241962bc53d3c4b5a
          }
        })
        // try to merge mergeStructs
+diff --git a/src/utils/UndoManager.js b/src/utils/UndoManager.js
+index e5c4dc82585b811b179ad4d9a7dfd9b25d98bf3f..056542f4c1cf460fc6643ffeec92ceae187c7959 100644
+--- a/src/utils/UndoManager.js
++++ b/src/utils/UndoManager.js
+@@ -6,7 +6,7 @@ import {
+   createID,
+   redoItem,
+   isParentOf,
+-  followRedone,
++  getItem,
+   getItemCleanStart,
+   isDeleted,
+   addToDeleteSet,
+@@ -15,6 +15,7 @@ import {
+ 
+ import * as time from 'lib0/time'
+ import * as array from 'lib0/array'
++import * as math from 'lib0/math'
+ import * as logging from 'lib0/logging'
+ import { ObservableV2 } from 'lib0/observable'
+ 
+@@ -74,15 +75,32 @@ const popStackItem = (undoManager, stack, eventType) => {
+       let performedChange = false
+       iterateDeletedStructs(transaction, stackItem.insertions, struct => {
+         if (struct instanceof Item) {
+-          if (struct.redone !== null) {
+-            let { item, diff } = followRedone(store, struct.id)
+-            if (diff > 0) {
+-              item = getItemCleanStart(transaction, createID(item.id.client, item.id.clock + diff))
++          // Follow each segment of struct separately: its parts may have been
++          // redone (and split or merged) independently of each other.
++          const client = struct.id.client
++          const end = struct.id.clock + struct.length
++          let clock = struct.id.clock
++          while (clock < end) {
++            let id = createID(client, clock)
++            let len = end - clock
++            let target = getItem(store, id)
++            while (true) {
++              const diff = id.clock - target.id.clock
++              len = math.min(len, target.length - diff)
++              if (!(target instanceof Item) || target.redone === null) break
++              id = createID(target.redone.client, target.redone.clock + diff)
++              target = getItem(store, id)
++            }
++            clock += len
++            if (target instanceof Item) {
++              target = getItemCleanStart(transaction, id)
++              if (target.length > len) {
++                getItemCleanStart(transaction, createID(id.client, id.clock + len))
++              }
++              if (!target.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
++                itemsToDelete.push(target)
++              }
+             }
+-            struct = item
+-          }
+-          if (!struct.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (struct)))) {
+-            itemsToDelete.push(struct)
+           }
+         }
+       })

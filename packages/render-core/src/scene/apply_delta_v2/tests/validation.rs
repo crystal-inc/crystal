@@ -5,10 +5,11 @@
 
 use super::*;
 use crate::delta::generated_layout_v2::{
-    BLEND_NORMAL, DELTA_MAGIC_BYTES, FILL_RULE_NONZERO, KIND_ELLIPSE, KIND_FRAME, KIND_PATH,
-    KIND_POLYGON, KIND_RECT, KIND_STAR, KIND_TEXT, OP_UPSERT, RADIAL_FLAG_HAS_INNER_RATIO,
-    RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO, RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
-    SECTION_BIT_FILLS, SECTION_BIT_PATH, SECTION_BIT_RADIAL, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, FILL_RULE_NONZERO, KIND_ELLIPSE, KIND_FRAME,
+    KIND_PATH, KIND_POLYGON, KIND_RECT, KIND_STAR, KIND_TEXT, OP_UPSERT,
+    RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO,
+    RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE, SECTION_BIT_FILLS, SECTION_BIT_PATH,
+    SECTION_BIT_RADIAL, UPSERT_CORE_SIZE,
 };
 use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::shapes_pool::ShapesPool;
@@ -152,15 +153,17 @@ fn body_len_disagreeing_with_parsed_length_is_mismatch() {
 
 #[test]
 fn foreign_version_is_rejected() {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&1u16.to_le_bytes()); // not DELTA_V2_VERSION
-    buf.extend_from_slice(&0u32.to_le_bytes());
-    buf.extend_from_slice(&0u16.to_le_bytes());
-    assert_eq!(
-        apply_delta_v2(&mut ShapesPool::new(), &buf),
-        Err(DeltaError::Version(1))
-    );
+    for version in [1, DELTA_V2_VERSION - 1, DELTA_V2_VERSION + 1] {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+        buf.extend_from_slice(&version.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(
+            apply_delta_v2(&mut ShapesPool::new(), &buf),
+            Err(DeltaError::Version(version))
+        );
+    }
 }
 
 #[test]
