@@ -1,6 +1,9 @@
 //! The page cannot report its own death. Keep at most one incident in the
 //! surviving shell, scoped to the diagnostic receipt that was valid at exit.
+mod evidence;
+
 use crate::{local_close::CloseGate, local_library::commands::LibraryCommandState};
+use evidence::{Evidence, Reason, Watch};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -15,13 +18,32 @@ use uuid::Uuid;
 const REPEATED_LOSS_MS: u64 = 2 * 60_000;
 
 #[derive(Default)]
-pub(crate) struct Recovery(Mutex<State>);
+pub(crate) struct Recovery {
+    state: Mutex<State>,
+    watch: Watch,
+}
 
 #[derive(Default)]
 struct State {
     last_loss: Option<u64>,
+    losses: u32,
+    recovery: Option<Restored>,
     armed: Option<([u8; 32], u64)>,
-    pending: Option<([u8; 32], Incident)>,
+    pending: Option<([u8; 32], Loss)>,
+}
+
+struct Loss {
+    event_id: String,
+    timestamp: u64,
+    evidence: Evidence,
+}
+
+/// How the page was brought back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Restored {
+    Reload,
+    StartScreen,
 }
 
 #[derive(Deserialize)]
@@ -36,7 +58,12 @@ pub(crate) struct Receipt {
 pub(crate) struct Incident {
     event_id: String,
     timestamp: u64,
-    memory_limit: bool,
+    #[serde(flatten)]
+    evidence: Evidence,
+    /// Pages lost since the app started, up to the one that took this report.
+    losses: u32,
+    recovery: Option<Restored>,
+    recovered_after_ms: u64,
 }
 
 impl State {
@@ -46,27 +73,42 @@ impl State {
                 r.expires_at > now && !r.generation.is_empty() && r.generation.len() <= 4096
             })
             .map(|r| (Sha256::digest(r.generation.as_bytes()).into(), r.expires_at));
-        let (source, event) = self.pending.take()?;
-        (self.armed?.0 == source).then_some(event)
+        let (source, loss) = self.pending.take()?;
+        (self.armed?.0 == source).then(|| Incident {
+            event_id: loss.event_id,
+            timestamp: loss.timestamp,
+            evidence: loss.evidence,
+            losses: self.losses,
+            recovery: self.recovery,
+            recovered_after_ms: now.saturating_sub(loss.timestamp),
+        })
     }
 
     /// Returns whether the page was lost again before it had time to recover.
-    fn terminated(&mut self, now: u64, memory_limit: bool) -> bool {
+    fn terminated(&mut self, now: u64, evidence: Evidence) -> bool {
         if let Some((source, expires)) = self.armed.take() {
             if now < expires {
                 self.pending = Some((
                     source,
-                    Incident {
+                    Loss {
                         event_id: Uuid::new_v4().simple().to_string(),
                         timestamp: now,
-                        memory_limit,
+                        evidence,
                     },
                 ));
             }
         }
-        self.last_loss
+        let repeated = self
+            .last_loss
             .replace(now)
-            .is_some_and(|last| now.saturating_sub(last) < REPEATED_LOSS_MS)
+            .is_some_and(|last| now.saturating_sub(last) < REPEATED_LOSS_MS);
+        self.losses = self.losses.saturating_add(1);
+        self.recovery = Some(if repeated {
+            Restored::StartScreen
+        } else {
+            Restored::Reload
+        });
+        repeated
     }
 }
 
@@ -86,16 +128,17 @@ pub(crate) fn sync_web_content_diagnostic(
     if webview.label() != "main" {
         return None;
     }
-    state.inner().0.lock().ok()?.sync(receipt, now_ms())
+    state.state.lock().ok()?.sync(receipt, now_ms())
 }
 
-fn recover(page: &tauri::Webview, memory_limit: bool) {
+fn recover(page: &tauri::Webview, reason: Reason) {
     let app = page.app_handle();
     let repeated = app.try_state::<Recovery>().is_some_and(|recovery| {
+        let evidence = recovery.watch.ended(reason, evidence::window_state(page));
         recovery
-            .0
+            .state
             .lock()
-            .is_ok_and(|mut state| state.terminated(now_ms(), memory_limit))
+            .is_ok_and(|mut state| state.terminated(now_ms(), evidence))
     });
     if let Some(gate) = app.try_state::<CloseGate>() {
         gate.retire_page();
@@ -121,20 +164,44 @@ fn start_screen(mut url: tauri::Url) -> tauri::Url {
     url
 }
 
+pub(crate) fn on_page_load(webview: &tauri::Webview, event: tauri::webview::PageLoadEvent) {
+    if webview.label() != "main" {
+        return;
+    }
+    match event {
+        tauri::webview::PageLoadEvent::Started => {
+            if let Some(recovery) = webview.try_state::<Recovery>() {
+                recovery.watch.page_started();
+            }
+            #[cfg(target_os = "macos")]
+            evidence::macos::find_process(webview);
+        }
+        tauri::webview::PageLoadEvent::Finished => {}
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn install(app: &tauri::AppHandle) {
+    evidence::macos::keep_measuring(app.clone());
+}
+
 // Setting this callback replaces Tauri's default reload, also for non-editor views.
 #[cfg(target_os = "macos")]
 pub(crate) fn on_termination(webview: &tauri::Webview) {
     if webview.label() == "main" {
-        recover(webview, false);
+        recover(
+            webview,
+            evidence::macos::reason(wry::web_content_process_termination_reason()),
+        );
     } else {
         let _ = webview.reload();
     }
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-fn recover_main(app: &tauri::AppHandle, memory_limit: bool) {
+fn recover_main(app: &tauri::AppHandle, reason: Reason) {
     if let Some(main) = app.get_webview_window("main") {
-        recover(main.as_ref(), memory_limit);
+        recover(main.as_ref(), reason);
     }
 }
 
@@ -149,7 +216,11 @@ pub(crate) fn install(main: &tauri::WebviewWindow) -> tauri::Result<()> {
                 if reason != WebProcessTerminationReason::TerminatedByApi {
                     recover_main(
                         &app,
-                        reason == WebProcessTerminationReason::ExceededMemoryLimit,
+                        match reason {
+                            WebProcessTerminationReason::Crashed => Reason::Crash,
+                            WebProcessTerminationReason::ExceededMemoryLimit => Reason::MemoryLimit,
+                            _ => Reason::Unknown,
+                        },
                     );
                 }
             });
@@ -160,11 +231,18 @@ pub(crate) fn install(main: &tauri::WebviewWindow) -> tauri::Result<()> {
 pub(crate) fn install(main: &tauri::WebviewWindow) -> tauri::Result<()> {
     use webview2_com::{
         Microsoft::Web::WebView2::Win32::{
-            COREWEBVIEW2_PROCESS_FAILED_KIND,
+            ICoreWebView2ProcessFailedEventArgs2, COREWEBVIEW2_PROCESS_FAILED_KIND,
             COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_PROCESS_FAILED_REASON_CRASHED,
+            COREWEBVIEW2_PROCESS_FAILED_REASON_LAUNCH_FAILED,
+            COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY,
+            COREWEBVIEW2_PROCESS_FAILED_REASON_TERMINATED,
+            COREWEBVIEW2_PROCESS_FAILED_REASON_UNEXPECTED,
+            COREWEBVIEW2_PROCESS_FAILED_REASON_UNRESPONSIVE,
         },
         ProcessFailedEventHandler,
     };
+    use windows_core::Interface;
     let app = main.app_handle().clone();
     main.with_webview(move |platform| unsafe {
         let Ok(core) = platform.controller().CoreWebView2() else {
@@ -176,7 +254,21 @@ pub(crate) fn install(main: &tauri::WebviewWindow) -> tauri::Result<()> {
                 args.ProcessFailedKind(&mut kind)?;
                 // A hung renderer, a subframe or a GPU restart isn't a lost page.
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-                    recover_main(&app, false);
+                    let mut code = COREWEBVIEW2_PROCESS_FAILED_REASON(-1);
+                    // An older WebView2 runtime can't say why.
+                    if let Ok(args) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
+                        let _ = args.Reason(&mut code);
+                    }
+                    let reason = match code {
+                        COREWEBVIEW2_PROCESS_FAILED_REASON_CRASHED
+                        | COREWEBVIEW2_PROCESS_FAILED_REASON_UNEXPECTED => Reason::Crash,
+                        COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY => Reason::MemoryLimit,
+                        COREWEBVIEW2_PROCESS_FAILED_REASON_UNRESPONSIVE => Reason::Unresponsive,
+                        COREWEBVIEW2_PROCESS_FAILED_REASON_TERMINATED => Reason::Killed,
+                        COREWEBVIEW2_PROCESS_FAILED_REASON_LAUNCH_FAILED => Reason::LaunchFailed,
+                        _ => Reason::Unknown,
+                    };
+                    recover_main(&app, reason);
                 }
             }
             Ok(())
@@ -196,34 +288,74 @@ mod tests {
         })
     }
 
+    fn evidence(reason: Reason) -> Evidence {
+        Evidence {
+            reason,
+            platform: "macos",
+            window_state: Some(evidence::WindowState::Unfocused),
+            app_age_ms: 7,
+            page_age_ms: Some(5),
+            page_memory_mb: Some(300),
+            memory_pressure: Some(evidence::MemoryPressure::Normal),
+        }
+    }
+
+    #[test]
+    fn a_report_says_how_the_page_ended_and_came_back() {
+        let mut state = State::default();
+        assert!(state.sync(receipt("a"), 1).is_none());
+        state.terminated(2, evidence(Reason::Crash));
+        // The reloaded page was lost too, before it could take the report.
+        state.terminated(5, evidence(Reason::MemoryLimit));
+        let mut report = serde_json::to_value(state.sync(receipt("a"), 9).unwrap()).unwrap();
+        report.as_object_mut().unwrap().remove("eventId");
+        assert_eq!(
+            report,
+            serde_json::json!({
+                "timestamp": 2,
+                "reason": "crash",
+                "platform": "macos",
+                "windowState": "unfocused",
+                "appAgeMs": 7,
+                "pageAgeMs": 5,
+                "pageMemoryMb": 300,
+                "memoryPressure": "normal",
+                "losses": 2,
+                "recovery": "start-screen",
+                "recoveredAfterMs": 7,
+            })
+        );
+    }
+
     #[test]
     fn only_a_matching_receipt_can_take_an_incident_once() {
         let mut state = State::default();
-        state.terminated(1, false);
+        state.terminated(1, evidence(Reason::Crash));
         assert!(state.sync(receipt("a"), 2).is_none());
-        state.terminated(3, false);
+        state.terminated(3, evidence(Reason::Crash));
         let event = state.sync(receipt("a"), 4).unwrap();
         assert_eq!(event.timestamp, 3);
-        assert!(!event.memory_limit);
+        assert_eq!(event.evidence.reason, Reason::Crash);
+        assert_eq!(event.recovered_after_ms, 1);
         assert_eq!(event.event_id.len(), 32);
         assert!(state.sync(receipt("a"), 5).is_none());
-        state.terminated(6, true);
+        state.terminated(6, evidence(Reason::MemoryLimit));
         assert!(state.sync(receipt("b"), 7).is_none());
         assert!(state.sync(receipt("a"), 8).is_none());
-        state.terminated(9, false);
+        state.terminated(9, evidence(Reason::Crash));
         assert!(state.sync(None, 10).is_none());
         assert!(state.sync(receipt("a"), 11).is_none());
-        state.terminated(20, true);
+        state.terminated(20, evidence(Reason::MemoryLimit));
         assert!(state.pending.is_none());
     }
 
     #[test]
     fn a_second_loss_during_recovery_leaves_the_document() {
         let mut state = State::default();
-        assert!(!state.terminated(1_000, false));
-        assert!(state.terminated(1_000 + REPEATED_LOSS_MS - 1, false));
+        assert!(!state.terminated(1_000, evidence(Reason::Crash)));
+        assert!(state.terminated(1_000 + REPEATED_LOSS_MS - 1, evidence(Reason::Crash)));
         let later = 1_000 + 2 * REPEATED_LOSS_MS;
-        assert!(!state.terminated(later, false));
+        assert!(!state.terminated(later, evidence(Reason::Crash)));
         let url = "tauri://localhost/local/libraries/a/workspaces/b?linkId=c#d";
         assert_eq!(
             start_screen(url.parse().unwrap()).as_str(),

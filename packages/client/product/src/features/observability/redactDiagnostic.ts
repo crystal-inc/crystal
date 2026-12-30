@@ -2,6 +2,7 @@ import {
   readDiagnosticOrigin,
   type DiagnosticOrigin,
 } from './diagnosticOrigin';
+import { readWebContentLoss, type WebContentLoss } from './webContentLoss';
 
 /** Diagnostic metadata only. Raw messages, source context, variables and customer URLs never cross this boundary. */
 export interface SafeDiagnostic {
@@ -13,12 +14,12 @@ export interface SafeDiagnostic {
   release?: string;
   environment?: string;
   user?: { id: string };
-  tags?: DiagnosticOrigin;
+  tags?: DiagnosticOrigin | WebContentLoss;
   fingerprint?: string[];
   exception?: {
     values: {
       type: string;
-      value: '[redacted]';
+      value: '[redacted]' | `reason: ${WebContentLoss['termination_reason']}`;
       stacktrace: {
         frames: {
           filename: string;
@@ -74,6 +75,8 @@ export function redactDiagnostic(
   const user = record(event.user);
   const images = record(event.debug_meta).images;
   const origin = readDiagnosticOrigin(record(event.tags));
+  const loss = origin ? undefined : readWebContentLoss(record(event.tags));
+  const tags = origin ?? loss;
   const reported = record(
     Array.isArray(exception.values) ? exception.values[0] : undefined,
   );
@@ -108,7 +111,7 @@ export function redactDiagnostic(
     ...(typeof user.id === 'string' && user.id.length <= 512
       ? { user: { id: user.id } }
       : {}),
-    ...(origin ? { tags: origin } : {}),
+    ...(tags ? { tags } : {}),
     ...(origin && synthetic
       ? {
           fingerprint: [
@@ -134,7 +137,10 @@ export function redactDiagnostic(
               )
                 ? item.type
                 : 'Error',
-            value: '[redacted]' as const,
+            // The shell reports a lost page itself, so its reason is a fixed code.
+            value: loss
+              ? (`reason: ${loss.termination_reason}` as const)
+              : ('[redacted]' as const),
             stacktrace: {
               frames: (Array.isArray(stack.frames) ? stack.frames : [])
                 .flatMap((value) => {
