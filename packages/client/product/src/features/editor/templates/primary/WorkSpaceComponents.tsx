@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { OperationResult } from '@repo/workspace/operations';
 import { useWorkspaceDoc } from '../../core/workspace/WorkspaceDocContext';
@@ -156,16 +156,17 @@ export function WorkSpaceComponents({
 
 /**
  * The component sets selected on the canvas: a selected set, or the set a
- * selected variant belongs to.
+ * selected variant belongs to. A selected frame that is made a component stays
+ * selected, so the components are followed as well as the selection.
  */
 function useActiveComponentIds(): ReadonlySet<string> {
   const doc = useWorkspaceDoc();
   const targets = useCanvasSelectionStore((state) => state.selection.targets);
   const pageId = useCanvasPageStore((state) => state.activePageId);
-  return useMemo(() => {
+  const read = (): string => {
     const graph = pageId ? doc.getPage(pageId)?.sceneGraph : undefined;
     const ids = new Set<string>();
-    if (!graph) return ids;
+    if (!graph) return '';
     for (const target of targets.values()) {
       if (target.kind !== 'node') continue;
       const node = graph.getNode(target.nodeId);
@@ -174,8 +175,17 @@ function useActiveComponentIds(): ReadonlySet<string> {
       else if (hasComponent(node, 'componentVariant') && node.parentId)
         ids.add(node.parentId);
     }
-    return ids;
-  }, [doc, targets, pageId]);
+    return [...ids].join('\n');
+  };
+  const active = useSyncExternalStore(
+    useCallback(
+      (changed: () => void) =>
+        doc.componentRegistry.subscribeComponentIndex(changed),
+      [doc],
+    ),
+    read,
+  );
+  return useMemo(() => new Set(active ? active.split('\n') : []), [active]);
 }
 
 /** The region as the editor mounts it: rooted at the open file and its project. */

@@ -1,21 +1,24 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { ReactNode } from 'react';
-import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Wraps the canvas children in a `ContextMenu.Trigger`. When no action
- * is eligible (`meta.hasAnyAction === false`), the right-click is
- * intercepted in the capture phase and the browser default is suppressed
- * so the empty menu never opens.
+ * Wraps the canvas children in a `ContextMenu.Trigger`. Every action works on
+ * the selected layers, so without one the right-click is intercepted in the
+ * capture phase and the browser default is suppressed: the empty menu never
+ * opens.
  */
 export function Trigger({ children }: { children: ReactNode }) {
-  const { meta } = useCanvasContextMenu();
+  const ports = useCanvasPorts();
 
   return (
     <div
       className='absolute inset-0'
       onContextMenuCapture={(e) => {
-        if (!meta.hasAnyAction) {
+        const { graph } = ports.scene.getState();
+        const ids = sceneSelectionNodeIds(ports.selection.getState().selection);
+        if (![...ids].some((id) => graph?.getNode(id))) {
           e.preventDefault();
           e.stopPropagation();
         }
