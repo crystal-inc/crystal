@@ -31,6 +31,8 @@ interface PropertyInputProps {
   max?: number;
   step?: number;
   precision?: number;
+  /** Decimals a typed number keeps where a drag's `precision` is coarser. For a field without a `target`. */
+  typedPrecision?: number;
   readOnly?: boolean;
   variant?: 'default' | 'inline';
   className?: string;
@@ -77,6 +79,7 @@ export function PropertyInput({
   max,
   step,
   precision,
+  typedPrecision,
   readOnly,
   variant,
   className,
@@ -182,6 +185,7 @@ export function PropertyInput({
       max={max}
       step={step}
       precision={precision}
+      typedPrecision={typedPrecision}
       shiftSnapStep={propertyScrubSnapStep(target, step)}
       readOnly={readOnly}
       mixed={mixed}

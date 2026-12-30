@@ -1126,7 +1126,7 @@ expands its knobs, one control per input of the program definition in the
 definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
 
 - **Controls follow the input type.** `number` is a scrub field clamped to its
-  range, `point` is an X/Y pair, `color` opens the colour picker, `toggle` is
+  range: a drag moves by the input's step, and a typed number is kept as typed; `point` is an X/Y pair, `color` opens the colour picker, `toggle` is
   a toggle switch and `choice` is a segmented control (a select when it has
   many options).
 - **One edit, one undo step.** A scrub previews through the live-edit overlay

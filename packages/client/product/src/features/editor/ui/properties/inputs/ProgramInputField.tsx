@@ -20,7 +20,8 @@ import { PropertyInput } from './PropertyInput';
 
 /** A choice with at most this many options reads as a segmented control; more become a select. */
 const SEGMENTED_CHOICE_MAX = 4;
-const MAX_SHOWN_DECIMALS = 4;
+/** What a typed number keeps, whatever step its knob is dragged by. */
+const TYPED_DECIMALS = 4;
 
 export interface ProgramInputFieldProps {
   spec: ProgramInputSpec;
@@ -33,15 +34,9 @@ export interface ProgramInputFieldProps {
   disabled?: boolean;
 }
 
-function decimalsOf(...values: readonly (number | undefined)[]): number {
-  let decimals = 0;
-  for (const value of values) {
-    if (value === undefined || !Number.isFinite(value)) continue;
-    const text = String(value);
-    const point = text.indexOf('.');
-    if (point >= 0) decimals = Math.max(decimals, text.length - point - 1);
-  }
-  return Math.min(decimals, MAX_SHOWN_DECIMALS);
+function decimalsOf(value: number): number {
+  const [, decimals = ''] = String(value).split('.');
+  return Math.min(decimals.length, TYPED_DECIMALS);
 }
 
 /** The knob's own step; without one, a range as narrow as 0 to 1 still has values to pick from. */
@@ -136,10 +131,8 @@ function renderBare(
             min={spec.min}
             max={spec.max}
             step={stepOf(spec)}
-            precision={decimalsOf(
-              stepOf(spec),
-              typeof value === 'number' ? value : undefined,
-            )}
+            precision={decimalsOf(stepOf(spec))}
+            typedPrecision={TYPED_DECIMALS}
             readOnly={disabled}
           />
         </Properties.Field>
@@ -172,7 +165,7 @@ function renderBare(
             min={0}
             max={100}
             step={1}
-            precision={decimalsOf(percent)}
+            typedPrecision={1}
             readOnly={disabled}
             onChange={(next) => {
               if (whole === null) {
