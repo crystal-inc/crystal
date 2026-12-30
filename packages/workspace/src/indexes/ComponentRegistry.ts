@@ -743,7 +743,10 @@ export class ComponentRegistry
   ): void {
     let reverseDirty = false;
     for (const node of nodes) {
-      reverseDirty = this.untrackNode(page, node.id) || reverseDirty;
+      // A component that stays one keeps its place among the page's components.
+      const staysComponent = hasComponent(node, 'componentSet');
+      reverseDirty =
+        this.untrackNode(page, node.id, staysComponent) || reverseDirty;
     }
     for (const node of nodes) {
       reverseDirty = this.indexNode(page, node) || reverseDirty;
@@ -810,12 +813,17 @@ export class ComponentRegistry
     return componentSet || instanceComponentSetId !== undefined;
   }
 
-  private untrackNode(page: PageComponentIndex, nodeId: string): boolean {
+  private untrackNode(
+    page: PageComponentIndex,
+    nodeId: string,
+    staysComponent = false,
+  ): boolean {
     trackRefs(page.swapRefs, nodeId, undefined);
     trackRefs(page.themeRefs, nodeId, undefined);
     const indexed = page.indexedByNodeId.get(nodeId);
     if (!indexed) return false;
-    if (indexed.componentSet) page.componentSetIds.delete(nodeId);
+    if (indexed.componentSet && !staysComponent)
+      page.componentSetIds.delete(nodeId);
     if (indexed.variantId) {
       page.componentSetIdByVariantId.delete(indexed.variantId);
       page.layerNodeIdByVariantIdAndPath.delete(indexed.variantId);
