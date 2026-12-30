@@ -16,8 +16,10 @@ import { onboardingContract } from './onboarding/contract';
 import { tourContract } from './tour/contract';
 import { appUsageContract } from './app-usage/contract';
 import { imageSearchContract } from './image-search/contract';
+import { designConnectionsContract } from './design-connections/contract';
 
 export * from './image-search/contract';
+export * from './design-connections/contract';
 export * from './auth/refresh';
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
@@ -78,6 +80,7 @@ type ApiContract = {
   onboarding: typeof onboardingContract;
   tour: typeof tourContract;
   appUsage: typeof appUsageContract;
+  designConnections: typeof designConnectionsContract;
   productAnalytics: typeof productAnalyticsContract;
   imageSearch: typeof imageSearchContract;
 };
@@ -96,6 +99,7 @@ export const apiContract: ApiContract = {
   onboarding: onboardingContract,
   tour: tourContract,
   appUsage: appUsageContract,
+  designConnections: designConnectionsContract,
   productAnalytics: productAnalyticsContract,
   imageSearch: imageSearchContract,
 };

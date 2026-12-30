@@ -10,6 +10,7 @@ describe('public API contract', () => {
       'appUsage',
       'capture',
       'catalog',
+      'designConnections',
       'externalDocument',
       'imageSearch',
       'localAi',
