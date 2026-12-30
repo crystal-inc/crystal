@@ -19,6 +19,7 @@ export type ExportRequest =
       readonly format: number;
       readonly quality: number;
       readonly contentsOnly: boolean;
+      readonly previewWindow?: readonly [number, number, number, number];
     }
   | {
       readonly kind: 'region';

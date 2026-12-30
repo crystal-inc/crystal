@@ -510,6 +510,101 @@ mod metal_tests {
         }
     }
 
+    /// A render loop held at its first on-screen frame. Everything sent before
+    /// `run_to_first_frame` is handled by then, and nothing accepted advances
+    /// until `release`, so a test decides what the loop finds next.
+    struct HeldLoop {
+        tx: mpsc::Sender<Msg>,
+        start: mpsc::SyncSender<()>,
+        frame_started: mpsc::Receiver<()>,
+        release_frame: mpsc::Sender<()>,
+        thread: std::thread::JoinHandle<()>,
+    }
+
+    impl HeldLoop {
+        /// `None` without a Metal device.
+        fn spawn() -> Option<Self> {
+            let (frame_started_tx, frame_started) = mpsc::channel();
+            let (release_frame, release_frame_rx) = mpsc::channel();
+            let (tx, rx) = mpsc::channel();
+            let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+            let (start, start_rx) = mpsc::sync_channel(1);
+            let thread = std::thread::spawn(move || {
+                let Some((ctx, screen)) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE) else {
+                    let _ = ready_tx.send(false);
+                    return;
+                };
+                let state = RenderState::new(
+                    ctx.clone(),
+                    screen,
+                    viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+                );
+                let control = Arc::new(host::RenderHostControl {
+                    state: std::sync::Mutex::new(host::RenderHostControlState {
+                        cancel_requested: false,
+                        active_work: 0,
+                        thread_alive: true,
+                    }),
+                    work_finished: std::sync::Condvar::new(),
+                });
+                ready_tx.send(true).expect("test observes render state");
+                if start_rx.recv().is_err() {
+                    return;
+                }
+                run_thread(
+                    state,
+                    ctx,
+                    Box::new(BlockingFirstFrameTarget {
+                        started: frame_started_tx,
+                        release: Some(release_frame_rx),
+                    }),
+                    Box::new(metal::offscreen_surface),
+                    0.1,
+                    RenderDrivePolicy::Autonomous,
+                    None,
+                    rx,
+                    None,
+                    control,
+                    #[cfg(debug_assertions)]
+                    None,
+                );
+            });
+            if ready_rx.recv() != Ok(true) {
+                let _ = thread.join();
+                return None;
+            }
+            Some(Self {
+                tx,
+                start,
+                frame_started,
+                release_frame,
+                thread,
+            })
+        }
+
+        fn send(&self, message: Msg) {
+            self.tx.send(message).expect("the loop takes messages");
+        }
+
+        fn run_to_first_frame(&self) {
+            self.start.send(()).expect("start the preloaded loop");
+            self.frame_started
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the dirty frame starts");
+        }
+
+        fn release(&self) {
+            self.release_frame
+                .send(())
+                .expect("release the dirty frame");
+        }
+
+        fn stop(self) {
+            self.send(Msg::Shutdown);
+            self.thread.join().expect("render thread exits");
+        }
+    }
+
     impl FrameTarget for CountingTarget {
         fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
             true
@@ -921,75 +1016,24 @@ mod metal_tests {
 
     #[test]
     fn raster_acceptance_precedes_the_dirty_frame_and_keeps_its_scene_revision() {
-        if metal::offscreen_pair(64, 64).is_none() {
+        let Some(held) = HeldLoop::spawn() else {
             eprintln!("raster acceptance test: no Metal device; skipping");
             return;
-        }
-        let (frame_started_tx, frame_started_rx) = mpsc::channel();
-        let (release_frame_tx, release_frame_rx) = mpsc::channel();
-        let (tx, rx) = mpsc::channel();
-        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-        let (start_tx, start_rx) = mpsc::sync_channel(1);
-        let render_thread = std::thread::spawn(move || {
-            let Some((ctx, screen)) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE) else {
-                let _ = ready_tx.send(false);
-                return;
-            };
-            let state = RenderState::new(
-                ctx.clone(),
-                screen,
-                viewport(HOST_SIZE as f32, HOST_SIZE as f32),
-            );
-            let control = Arc::new(host::RenderHostControl {
-                state: std::sync::Mutex::new(host::RenderHostControlState {
-                    cancel_requested: false,
-                    active_work: 0,
-                    thread_alive: true,
-                }),
-                work_finished: std::sync::Condvar::new(),
-            });
-            ready_tx.send(true).expect("test observes render state");
-            start_rx.recv().expect("test starts the loop");
-            run_thread(
-                state,
-                ctx,
-                Box::new(BlockingFirstFrameTarget {
-                    started: frame_started_tx,
-                    release: Some(release_frame_rx),
-                }),
-                Box::new(metal::offscreen_surface),
-                0.1,
-                RenderDrivePolicy::Autonomous,
-                None,
-                rx,
-                None,
-                control,
-                #[cfg(debug_assertions)]
-                None,
-            );
-        });
-        if ready_rx.recv() != Ok(true) {
-            eprintln!("raster acceptance test: render state unavailable; skipping");
-            let _ = start_tx.send(());
-            let _ = render_thread.join();
-            return;
-        }
+        };
 
         let (initial_reply, initial_result) = mpsc::sync_channel(1);
-        tx.send(Msg::ApplyDeltas {
+        held.send(Msg::ApplyDeltas {
             buf: crate::testing::tiny_scene_delta_v2().0,
             reply: initial_reply,
-        })
-        .expect("queue accepted scene");
-        tx.send(Msg::SetBackground {
+        });
+        held.send(Msg::SetBackground {
             bg_color: 0x00FA_FAFA,
             dot_color: 0x00E0_E0E0,
             pattern: 1,
-        })
-        .expect("queue background");
+        });
         let (accepted_tx, accepted_rx) = mpsc::sync_channel(1);
         let (outcome_tx, outcome_rx) = mpsc::sync_channel(1);
-        tx.send(Msg::ExportNode {
+        held.send(Msg::ExportNode {
             request: NodeExportRequest {
                 node_id: 1,
                 scale: 1.0,
@@ -1000,25 +1044,19 @@ mod metal_tests {
             },
             accepted: accepted_tx,
             outcome: outcome_tx,
-        })
-        .expect("queue raster begin");
-        start_tx.send(()).expect("start the preloaded loop");
-
-        frame_started_rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the dirty frame starts");
+        });
+        held.run_to_first_frame();
         let accepted_before_frame = accepted_rx.try_recv().ok();
 
         let mut empty_scene = crate::testing::tiny_scene_delta_v2().0;
         empty_scene.truncate(12);
         empty_scene[6..10].copy_from_slice(&0u32.to_le_bytes());
         let (mutation_reply, mutation_result) = mpsc::sync_channel(1);
-        tx.send(Msg::ApplyDeltas {
+        held.send(Msg::ApplyDeltas {
             buf: empty_scene,
             reply: mutation_reply,
-        })
-        .expect("queue the later scene revision");
-        release_frame_tx.send(()).expect("release the dirty frame");
+        });
+        held.release();
 
         let _id = accepted_before_frame.unwrap_or_else(|| {
             accepted_rx
@@ -1038,8 +1076,7 @@ mod metal_tests {
             matches!(outcome, ExportOutcome::Completed(ref bytes) if !bytes.is_empty()),
             "the export uses the accepted scene even after that node is removed",
         );
-        tx.send(Msg::Shutdown).expect("stop the loop");
-        render_thread.join().expect("render thread exits");
+        held.stop();
 
         assert!(
             accepted_before_frame.is_some(),
@@ -1399,34 +1436,69 @@ mod metal_tests {
         host.shutdown();
     }
 
+    /// Both cancels reach the loop while it is held in a frame: a cancel sent to
+    /// a free loop races the export it names, which may finish first.
     #[test]
     fn active_and_queued_exports_are_cancellable_by_id() {
-        let frames = Arc::new(AtomicUsize::new(0));
-        let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+        const WAIT: Duration = Duration::from_secs(10);
+        let Some(held) = HeldLoop::spawn() else {
             eprintln!("active_and_queued_exports_are_cancellable_by_id: no Metal device; skipping");
             return;
         };
+        let (applied, _applied) = mpsc::sync_channel(1);
+        held.send(Msg::ApplyDeltas {
+            buf: crate::testing::tiny_scene_delta_v2().0,
+            reply: applied,
+        });
+        held.send(Msg::SetBackground {
+            bg_color: 0x00FA_FAFA,
+            dot_color: 0x00E0_E0E0,
+            pattern: 1,
+        });
+        let begin = || {
+            let (accepted, id) = mpsc::sync_channel(1);
+            let (outcome, answer) = mpsc::sync_channel(1);
+            held.send(Msg::ExportRegion {
+                request: EXPORT_REQUEST,
+                format: crate::render::engine::RegionExportFormat::Jpeg,
+                accepted,
+                outcome,
+            });
+            (id, answer)
+        };
+        let (active, active_answer) = begin();
+        let (queued, queued_answer) = begin();
+        held.run_to_first_frame();
 
-        let active = host
-            .begin_region_export(EXPORT_REQUEST)
-            .expect("first request accepted");
-        let queued = host
-            .begin_region_export(EXPORT_REQUEST)
-            .expect("second request accepted");
+        let cancel = |id: mpsc::Receiver<crate::render::engine::ExportRequestId>| {
+            let id = id.recv_timeout(WAIT).expect("request accepted");
+            let (reply, cancelled) = mpsc::sync_channel(1);
+            held.send(Msg::ExportCancel { id, reply });
+            cancelled
+        };
+        let queued_cancelled = cancel(queued);
+        let active_cancelled = cancel(active);
+        held.release();
 
-        assert!(
-            host.cancel_export(queued.id)
-                .expect("queued cancel reaches host"),
+        assert_eq!(
+            queued_cancelled.recv_timeout(WAIT),
+            Ok(true),
             "queued request is still addressable",
         );
-        assert!(
-            host.cancel_export(active.id)
-                .expect("active cancel reaches host"),
-            "begin returned before the active request completed",
+        assert_eq!(
+            active_cancelled.recv_timeout(WAIT),
+            Ok(true),
+            "the active request had not completed",
         );
-        assert_eq!(queued.wait(), Ok(ExportOutcome::Cancelled));
-        assert_eq!(active.wait(), Ok(ExportOutcome::Cancelled));
-        host.shutdown();
+        assert_eq!(
+            queued_answer.recv_timeout(WAIT),
+            Ok(ExportOutcome::Cancelled)
+        );
+        assert_eq!(
+            active_answer.recv_timeout(WAIT),
+            Ok(ExportOutcome::Cancelled)
+        );
+        held.stop();
     }
 
     /// TWO EXPORTS, TWO ANSWERS, EACH ITS OWN.

@@ -26,3 +26,25 @@ export function table(bytes: Uint8Array, tag: string): Uint8Array {
   }
   throw new Error(`Missing font table ${tag}`);
 }
+
+/** The same sfnt with only the named tables. */
+export function withTables(bytes: Uint8Array, tags: string[]): Uint8Array {
+  const tables = tags.map((tag) => ({ tag, data: table(bytes, tag) }));
+  const padded = (length: number) => (length + 3) & ~3;
+  let offset = 12 + tables.length * 16;
+  const out = new Uint8Array(
+    offset + tables.reduce((sum, { data }) => sum + padded(data.length), 0),
+  );
+  const view = new DataView(out.buffer);
+  out.set(bytes.subarray(0, 4));
+  view.setUint16(4, tables.length);
+  tables.forEach(({ tag, data }, index) => {
+    const entry = 12 + index * 16;
+    out.set(new TextEncoder().encode(tag), entry);
+    view.setUint32(entry + 8, offset);
+    view.setUint32(entry + 12, data.length);
+    out.set(data, offset);
+    offset += padded(data.length);
+  });
+  return out;
+}

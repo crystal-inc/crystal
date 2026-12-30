@@ -74,7 +74,7 @@ function createFixture(
     for (const id of statuses.keys()) statuses.set(id, 3);
   };
   const host = {
-    applyDeltas: vi.fn(() => 0),
+    applyDeltas: vi.fn((_delta: ArrayBuffer) => 0),
     rasterExport: {
       _export_node: vi.fn(beginExport),
       _export_region: vi.fn(beginExport),
@@ -233,7 +233,6 @@ describe('WebWorkspacePreviewRenderer', () => {
       const target = doc.getPages().find((page) => page.id === targetId)!;
       target.sceneGraph.addNode(instance);
       const checkpoint = doc.captureSnapshot();
-      await doc.destroy();
       const fixture = nativeFixture();
       fixture.dependencies.createLocalScene = (graph) => new LocalScene(graph);
       fixture.dependencies.createSerializer = (
@@ -243,6 +242,21 @@ describe('WebWorkspacePreviewRenderer', () => {
       ) => new DeltaSerializerV2(graph, local, resolution);
       const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
       try {
+        let liveDelta: unknown;
+        if (!crossPage) {
+          await renderer.render({
+            ...request,
+            snapshot: {
+              document: doc,
+              workspaceId: doc.id,
+              revision: doc.getRevision(),
+            },
+          });
+          liveDelta = fixture.host.applyDeltas.mock.calls[0]?.[0];
+          expect(liveDelta).toBeDefined();
+          fixture.host.applyDeltas.mockClear();
+        }
+        await doc.destroy();
         await expect(
           renderer.render({
             ...request,
@@ -251,6 +265,10 @@ describe('WebWorkspacePreviewRenderer', () => {
           }),
         ).resolves.toMatchObject({ mimeType: 'image/jpeg' });
         expect(fixture.host.applyDeltas).toHaveBeenCalledOnce();
+        if (!crossPage)
+          expect(fixture.host.applyDeltas.mock.calls[0]?.[0]).toEqual(
+            liveDelta,
+          );
       } finally {
         await renderer.destroy();
       }
@@ -1038,4 +1056,32 @@ describe('WebWorkspacePreviewRenderer', () => {
     ).rejects.toThrow(`${WORKSPACE_PREVIEW_WIDTH}×${WORKSPACE_PREVIEW_HEIGHT}`);
     expect(fixture.dependencies.loadRenderCore).not.toHaveBeenCalled();
   });
+});
+
+it('uses a borrowed live page without building or closing another workspace', async () => {
+  const doc = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'live-card',
+    backend: 'yjs',
+  });
+  const f = createFixture();
+  const renderer = new WebWorkspacePreviewRenderer(f.dependencies);
+  try {
+    await renderer.render({
+      ...request,
+      snapshot: {
+        document: doc,
+        revision: doc.getRevision(),
+        workspaceId: doc.id,
+      },
+    });
+    expect(f.dependencies.createEphemeralFromSnapshot).not.toHaveBeenCalled();
+    expect(f.dependencies.collectResources).toHaveBeenCalledWith(
+      doc,
+      doc.getUserPages()[0],
+    );
+    expect(doc.isDestroyed).toBe(false);
+  } finally {
+    await renderer.destroy();
+    await doc.destroy();
+  }
 });

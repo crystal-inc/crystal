@@ -248,11 +248,8 @@ pub struct ChromePenGuide {
 }
 
 /// One layout-grid overlay band (L2b): an axis-aligned WORLD-space band rect
-/// (x/y top-left, w/h) filled with the grid's own color. The TS producer
-/// (`collectLayoutGridsChrome`) projected the engine's frame-local
-/// `computeGridLines` bands to world by the frame's world offset (rotation NOT
-/// applied: bands are axis-aligned, the v1 limitation), so the chrome pass just
-/// fills each rect at `world_to_device` (zoom-crisp, scales with content). No
+/// (x/y top-left, w/h) filled with the grid's own color. The editor sends none
+/// while layout grids are unfinished. The chrome pass fills each rect at `world_to_device` (zoom-crisp, scales with content). No
 /// blob content. `w`/`h` are sanitized to `>= 0` at decode (the same
 /// wire-boundary guard the boxes get).
 #[derive(Clone, Debug, PartialEq)]

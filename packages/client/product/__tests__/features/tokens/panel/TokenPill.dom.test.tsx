@@ -3,6 +3,7 @@ import { cleanup, screen, within } from '@testing-library/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { ApplyMenuNode } from '@/features/tokens/shared/components/buildApplyMenu';
 import { useEffectiveTokens } from '@/features/tokens/panel/hooks/useEffectiveTokens';
+import { TokenListMenus } from '@/features/tokens/panel/list/TokenListMenus';
 import { TokenPill } from '@/features/tokens/panel/list/TokenPill';
 import type { TokenPillActions } from '@/features/tokens/panel/list/types';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
@@ -82,14 +83,21 @@ function PillHarness(props: {
   ).find((candidate) => candidate.token.path === props.path);
   if (entry === undefined) return <p>missing</p>;
   return (
-    <TokenPill
-      entry={entry}
-      applied={props.applied ?? false}
-      hasSelection={props.hasSelection ?? false}
-      applyMenu={props.applyMenu ?? []}
-      moveTargets={[{ id: 'acme', name: 'Acme' }]}
-      actions={props.actions}
-    />
+    <TokenListMenus
+      value={{
+        applyMenuFor: () => props.applyMenu ?? [],
+        moveTargetsFor: () => [{ id: 'acme', name: 'Acme' }],
+      }}
+    >
+      <TokenPill
+        entry={entry}
+        applied={props.applied ?? false}
+        actions={{
+          ...props.actions,
+          hasSelection: () => props.hasSelection ?? false,
+        }}
+      />
+    </TokenListMenus>
   );
 }
 

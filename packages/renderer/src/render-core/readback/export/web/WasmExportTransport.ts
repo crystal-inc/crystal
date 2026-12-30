@@ -40,6 +40,8 @@ export interface RenderCoreExportExports {
     quality: number,
     contentsOnly: number,
     textWorkingBytes: number,
+    // The final window of a fitted preview.
+    ...window: [] | [left: number, top: number, width: number, height: number]
   ): number;
   _malloc?(bytes: number): number;
   _free?(ptr: number): void;
@@ -253,6 +255,7 @@ export class WasmExportTransport implements ExportTransport {
         request.quality,
         request.contentsOnly ? 1 : 0,
         0,
+        ...(request.previewWindow ?? ([] as const)),
       );
     } finally {
       mod._free(ptr);

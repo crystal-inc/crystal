@@ -25,22 +25,35 @@ interface RetainedDiagnostic {
 export class PropertySourceDiagnostics {
   private readonly active = new Map<string, PropertySourceDiagnostic>();
   private readonly retained = new Map<string, RetainedDiagnostic>();
-  /** Inputs of the last check of every binding; `null` once it no longer holds. */
-  private checkedInputs: string | null = null;
+  /** Token version every binding was last checked at; `null` while unknown. */
+  private checkedVersion: number | null = null;
+  /** Bindings diagnosed or cleared since that check. */
+  private readonly moved = new Map<string, ConsumerAddress>();
 
   /**
-   * Whether checking every binding against `inputs` would change nothing. A
-   * diagnosed binding is always checked again: only its own check clears it.
+   * The bindings a check has to visit whatever else changed: the diagnosed
+   * ones, which only their own check clears, and those whose diagnostic moved
+   * since. `null` when no check of every binding holds at `tokenVersion`.
    */
-  holdsFor(inputs: string | null): boolean {
-    return (
-      inputs !== null && this.active.size === 0 && this.checkedInputs === inputs
-    );
+  bindingsToCheck(tokenVersion: number): readonly ConsumerAddress[] | null {
+    if (this.checkedVersion !== tokenVersion) return null;
+    return [
+      ...this.moved.values(),
+      ...[...this.active.values()].map(
+        ({ consumerAddress }) => consumerAddress,
+      ),
+    ];
   }
 
-  /** Every binding was checked against `inputs`; `null` when they are unknown. */
-  markChecked(inputs: string | null): void {
-    this.checkedInputs = inputs;
+  /** A check began: until `checkFinished` no earlier one counts. */
+  checkStarted(): void {
+    this.checkedVersion = null;
+  }
+
+  /** Every binding now holds what a check at `tokenVersion` finds. */
+  checkFinished(tokenVersion: number): void {
+    this.checkedVersion = tokenVersion;
+    this.moved.clear();
   }
 
   get(address: ConsumerAddress): PropertySourceDiagnostic | undefined {
@@ -65,14 +78,14 @@ export class PropertySourceDiagnostics {
       consumerAddress: address,
       message: error.message,
     };
-    this.checkedInputs = null;
+    this.moved.set(key, address);
     this.active.set(key, diagnostic);
     this.retained.set(key, { sourceKey: valueSourceKey(source), diagnostic });
   }
 
   resolve(address: ConsumerAddress): void {
     const key = consumerAddressKey(address);
-    if (this.active.delete(key)) this.checkedInputs = null;
+    if (this.active.delete(key)) this.moved.set(key, address);
     this.retained.delete(key);
   }
 
@@ -97,7 +110,8 @@ export class PropertySourceDiagnostics {
   }
 
   clear(): void {
-    this.checkedInputs = null;
+    this.checkedVersion = null;
+    this.moved.clear();
     this.active.clear();
     this.retained.clear();
   }

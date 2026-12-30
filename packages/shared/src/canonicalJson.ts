@@ -458,12 +458,15 @@ function inspectCanonicalJsonValue(
       );
       segments.pop();
       if (copy) {
-        Object.defineProperty(copy, key, {
-          value: item,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
+        // `__proto__` is the one name an assignment would not store as a member.
+        if (key === '__proto__')
+          Object.defineProperty(copy, key, {
+            value: item,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        else copy[key] = item;
       } else if (members) members[keyIndex] = item as string;
     }
     if (countBytes) addBytes(1);

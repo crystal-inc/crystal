@@ -186,7 +186,10 @@ function ConnectedWorkspace({
     ) => {
       if (input.action !== 'release') {
         assertActive();
-        if (local) await localAgentDocuments.whenReady(document.id, signal);
+        if (local)
+          await localAgentDocuments.whenReady(document.id, signal, {
+            mayWait: input.action === 'describe',
+          });
         else await sync?.waitForReady(document.id);
         assertActive();
       }

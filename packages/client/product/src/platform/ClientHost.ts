@@ -528,6 +528,8 @@ export type RendererHost =
     }
   | {
       kind: 'native';
+      /** Compile shared code only. The canvas owns its heap and readiness. */
+      prepareTextMeasurement?(): Promise<void>;
       createHost(options: {
         outputId?: string;
         onReady(): void;
@@ -628,7 +630,15 @@ export interface LocalAgentHost {
     documentId: string,
     snapshot: Uint8Array,
     libraryId?: string,
-    options?: { hosted?: true },
+    /**
+     * `unused`: nobody asked for this copy, so no unfinished run may continue in it.
+     * `updates`: what follows the snapshot, in order; together they are the document.
+     */
+    options?: {
+      hosted?: true;
+      unused?: true;
+      updates?: readonly Uint8Array[];
+    },
   ): Promise<void>;
   /** Any size up to the document bound: the host parts what one frame cannot carry. */
   pushEditorUpdate(
@@ -645,6 +655,7 @@ export interface LocalAgentHost {
     documentId: string,
     stateVector: Uint8Array,
     libraryId?: string,
+    options?: { unused?: true },
   ): Promise<Uint8Array>;
   closeDocument(documentId: string, libraryId?: string): Promise<void>;
   subscribeAgentUpdates(
@@ -669,7 +680,11 @@ export interface LocalAgentHost {
 export interface CloseBarrierHandlers {
   beforeClose(): void;
   drain(): Promise<void>;
-  failed?(error: unknown): void;
+  /**
+   * The close was refused because of `error`, and the window stays. Calling
+   * `quitAnyway` leaves without the changes that could not be saved.
+   */
+  failed?(error: unknown, quitAnyway: () => Promise<void>): void;
 }
 
 /**
@@ -733,7 +748,17 @@ export interface ClientHost {
     ): Promise<{
       eventId: string;
       timestamp: number;
-      memoryLimit: boolean;
+      /** Codes of `webContentLoss.ts`, which drops any other before a report is kept. */
+      reason: string;
+      platform: string;
+      windowState: string | null;
+      memoryPressure: string | null;
+      recovery: string | null;
+      appAgeMs: number;
+      pageAgeMs: number | null;
+      pageMemoryMb: number | null;
+      losses: number;
+      recoveredAfterMs: number;
     } | null>;
     setIdentity(authorization: string | null): Promise<void>;
     setPrivacyPolicy(policy: {
@@ -810,6 +835,8 @@ export interface ClientHost {
    * control (a browser schedules its own tabs).
    */
   holdBackgroundWork?(): () => void;
+  /** Stop pending cleanup of the previous canvas before loading a file. */
+  cancelCanvasCleanup?(): void;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
   /** Present when the host can sample colors outside the application. */

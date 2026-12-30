@@ -458,3 +458,45 @@ fn replacing_a_dead_page_reclaims_loads_without_closing_the_replacement() {
     state.close("other", &other.handle_id).unwrap();
     state.assert_closed().unwrap();
 }
+
+#[test]
+fn a_reader_can_release_after_the_last_writes_are_durable() {
+    let root = TempDir::new().unwrap();
+    let profile = LibraryProfile::new(
+        root.path().join("app"),
+        root.path().join("prod"),
+        Some("closing".into()),
+    )
+    .unwrap();
+    let state = LibraryCommandState::new(profile, "https://api.example.test".into()).unwrap();
+    state.test_verify("account-a", "epoch-a").unwrap();
+    let editor = state.open("main", "account-a", None).unwrap();
+    let picture = state.open("main", "account-a", None).unwrap();
+    state
+        .test_reserve(&editor.handle_id, "document-one")
+        .unwrap();
+    state
+        .execute(
+            "main",
+            json!({
+                "handleId":editor.handle_id, "operation":"append", "streamId":"document-one",
+                "operationId":"entry"
+            }),
+            vec![3; 256],
+        )
+        .unwrap();
+    state
+        .execute(
+            "main",
+            json!({
+                "handleId":picture.handle_id, "operation":"load_start", "streamId":"document-one"
+            }),
+            vec![],
+        )
+        .unwrap();
+    state.close("main", &editor.handle_id).unwrap();
+    assert!(state.assert_closed().is_err());
+    state.flush_open_writers().unwrap();
+    state.close("main", &picture.handle_id).unwrap();
+    state.assert_closed().unwrap();
+}

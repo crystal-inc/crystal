@@ -105,6 +105,8 @@ const UpdatePartSchema = z
   })
   .strict()
   .refine((part) => part.index < part.count, 'Part index out of range');
+/** The editor only keeps this copy ready. Absent: somebody uses it, as in every released frame. */
+const UnusedCopySchema = z.literal(true).optional();
 // Present on the last frame of a live commit, absent for catch-up deltas.
 export const LocalAgentDocumentCommitSchema =
   AgentCanvasCommitReceiptSchema.extend({
@@ -220,7 +222,10 @@ export function exceedsLocalAgentLimit(
       );
     case 'document-open':
       return (
-        base64DecodedBytes(payload.snapshot) > LOCAL_AGENT_LIMITS.documentBytes
+        [payload.snapshot, ...(payload.updates ?? [])].reduce(
+          (bytes, record) => bytes + base64DecodedBytes(record),
+          0,
+        ) > LOCAL_AGENT_LIMITS.documentBytes
       );
     case 'document-update':
     case 'document-agent-update':
@@ -977,7 +982,13 @@ const ProviderControlEnvelopeSchema = z
           documentId: LocalAiIdSchema,
           libraryId: LocalAiIdSchema.optional(),
           snapshot: base64(LOCAL_AGENT_LIMITS.frameBytes),
+          /** What follows the snapshot, in order. The replica is built from all of it at once. */
+          updates: z
+            .array(base64(LOCAL_AGENT_LIMITS.frameBytes).min(1))
+            .min(1)
+            .optional(),
           hosted: z.literal(true).optional(),
+          unused: UnusedCopySchema,
         })
         .strict(),
       z
@@ -1004,6 +1015,7 @@ const ProviderControlEnvelopeSchema = z
             (value) => value.length > 0,
             'State vector is empty',
           ),
+          unused: UnusedCopySchema,
         })
         .strict(),
       z

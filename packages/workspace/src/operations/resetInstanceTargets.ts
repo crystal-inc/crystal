@@ -132,10 +132,12 @@ export function resetInstanceTargets(
       },
     };
   });
-  for (const update of plan.updates) {
-    graph.updateComponent(update.instanceId, 'instanceOverrides', {
-      properties: update.properties,
-    });
-  }
+  graph.batchUpdate(() => {
+    for (const update of plan.updates) {
+      graph.updateComponent(update.instanceId, 'instanceOverrides', {
+        properties: update.properties,
+      });
+    }
+  });
   settleComponentSourceWrites(doc, mutation, writes, options);
 }

@@ -229,6 +229,22 @@ export async function renderInEditor(capture, env = {}) {
   });
 }
 
+/** What the product's fonts are for in a scene: Latin text and its punctuation. */
+const LATIN = 'U+0000-024F, U+2000-206F, U+20A0-20CF, U+2190-2193';
+
+/**
+ * A stylesheet's font faces as the landing serves them: the product's own
+ * files, from `public/fonts`. For Latin only, or a Mac, which draws the text in
+ * its own font, would load all of Inter for a symbol like ◆ that it also has.
+ */
+export function serveFonts(css) {
+  return css.replaceAll(/@font-face\s*\{[^}]*\}/g, (face) =>
+    face
+      .replace('../assets/fonts/', '/fonts/')
+      .replace(/\s*\}$/, `\n  unicode-range: ${LATIN};\n}`),
+  );
+}
+
 /** The product's Tailwind stylesheet, compiled for the classes used in `html`. */
 export async function productCss(html) {
   const { compile } = createRequire(require.resolve('@tailwindcss/postcss'))(
@@ -248,7 +264,7 @@ export async function productCss(html) {
   const classes = [...html.matchAll(/class="([^"]*)"/g)].flatMap((match) =>
     match[1].split(/\s+/),
   );
-  return compiler.build(classes);
+  return serveFonts(compiler.build(classes));
 }
 
 /** Bundle a browser entry (TS or JS) into one script and its CSS: `{ js, css }`. */

@@ -247,8 +247,13 @@ export function createSelectionStore(
             state.editingPathId,
             selection,
           );
-          return sceneSelectionEquals(state.selection, selection) &&
-            state.editingPathId === editingPathId
+          // A live marquee can cross a stacking edit without changing members.
+          // Its order is observable by commands such as Subtract.
+          return sceneSelectionEquals(
+            state.selection,
+            selection,
+            presentation === 'preview' ? 'ordered' : 'membership',
+          ) && state.editingPathId === editingPathId
             ? state
             : {
                 selection,

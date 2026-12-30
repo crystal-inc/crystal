@@ -65,6 +65,50 @@ fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientSt
     }
 }
 
+/// The average colour of a ramp, straight alpha: what a gradient too small to
+/// show its ramp looks like. `outward` weighs by the ring a stop fills (radial,
+/// diamond), otherwise every part of the ramp counts the same.
+fn average_color(stops: &[GradientStop], outward: bool) -> Option<Color4f> {
+    let (first, last) = (stops.first()?, stops.last()?);
+    let mut sum = [0.0_f32; 4];
+    let mut add = |from: f32, a: Color4f, to: f32, b: Color4f| {
+        let width = to - from;
+        if width <= 0.0 {
+            return;
+        }
+        // Simpson's rule: exact for the premultiplied product and its weight.
+        for (part, at) in [(1.0, 0.0), (4.0, 0.5), (1.0, 1.0)] {
+            let mix = |x: f32, y: f32| x + (y - x) * at;
+            let alpha = mix(a.a, b.a);
+            let weight = part / 6.0
+                * width
+                * if outward {
+                    2.0 * (from + width * at)
+                } else {
+                    1.0
+                };
+            for (total, value) in sum.iter_mut().zip([
+                mix(a.r, b.r) * alpha,
+                mix(a.g, b.g) * alpha,
+                mix(a.b, b.b) * alpha,
+                alpha,
+            ]) {
+                *total += value * weight;
+            }
+        }
+    };
+    let color = |stop: &GradientStop| unpack_color4f(stop.rgba);
+    let at = |stop: &GradientStop| stop.position.clamp(0.0, 1.0);
+    add(0.0, color(first), at(first), color(first));
+    for pair in stops.windows(2) {
+        add(at(&pair[0]), color(&pair[0]), at(&pair[1]), color(&pair[1]));
+    }
+    add(at(last), color(last), 1.0, color(last));
+    let [r, g, b, a] = sum;
+    let straight = if a > 0.0 { 1.0 / a } else { 0.0 };
+    Some(Color4f::new(r * straight, g * straight, b * straight, a))
+}
+
 /// Convert one `Paint` data value into a ready-to-draw `skia_safe::Paint`.
 ///
 /// * `opacity`: the fill/stroke-level opacity in [0, 1] (NOT baked into stop
@@ -74,9 +118,8 @@ fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientSt
 /// * `flatten_gradients`, the per-effect device-size LOD decision (computed per
 ///   shape in the paint walk via `gradient_below_perceptible`): when set (the
 ///   gradient's shape is a near-dot on screen), every gradient kind paints as a
-///   SOLID of its first stop (the same degenerate-shader path `apply_gradient`
-///   already takes: opacity folded, transparent when stop-less). Solids are
-///   unaffected.
+///   SOLID of its average colour (opacity folded, transparent when stop-less).
+///   Solids are unaffected.
 /// * `anti_alias` (INTERACTION FAST-MODE gate (B1)): `true` at rest (the
 ///   byte-identical golden path), `false` while a
 ///   pan/zoom/drag is in flight so the body paint skips edge anti-aliasing (the
@@ -93,8 +136,21 @@ pub fn skia_paint(
     let mut sk = Paint::default();
     sk.set_anti_alias(anti_alias);
     let opacity = opacity.clamp(0.0, 1.0);
-    // LOD flatten routes through `apply_gradient`'s no-shader branch so the
-    // flattened color matches the degenerate-gradient fallback byte-for-byte.
+    if flatten_gradients {
+        let average = match paint {
+            PaintData::Linear { stops, .. } | PaintData::Angular { stops, .. } => {
+                average_color(stops, false)
+            }
+            PaintData::Radial { stops, .. } | PaintData::Diamond { stops, .. } => {
+                average_color(stops, true)
+            }
+            _ => None,
+        };
+        if let Some(c) = average {
+            sk.set_color4f(Color4f::new(c.r, c.g, c.b, c.a * opacity), None);
+            return sk;
+        }
+    }
     match paint {
         PaintData::Solid { rgba } => {
             // Straight alpha: final alpha = packed alpha × fill opacity, folded

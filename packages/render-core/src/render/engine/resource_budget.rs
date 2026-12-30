@@ -15,16 +15,42 @@ impl RenderState {
             > VramBudget::desktop().skia_cache_limit_bytes()
     }
 
-    pub(crate) fn release_idle_scratch(&mut self) {
+    /// One LRU step on the context owner. A shadow mask can be cached behind
+    /// a unique key and not count as immediately purgeable scratch. Ganesh's
+    /// budget enforcement can release those references, unlike a scratch purge.
+    /// Return whether another step can make progress. Never wait for the GPU.
+    pub(crate) fn trim_idle_cache_step(&mut self) -> bool {
+        // Keep live tiles, previews and one screenful of slack for each of
+        // the screen and three presentation buffers. A large view must not
+        // disable the normal desktop scratch cleanup.
+        let screen = (self.viewport.surface_w * self.viewport.surface_h * 4.) as usize;
+        let target = self
+            .textures
+            .byte_usage()
+            .saturating_add(self.preview_reservation())
+            .saturating_add(screen.saturating_mul(4))
+            .min(VramBudget::desktop().skia_cache_limit_bytes());
+        self.trim_cache_step(target)
+    }
+
+    pub(crate) fn trim_cache_step(&mut self, target: usize) -> bool {
+        const STEP: usize = 4 * 1024 * 1024;
         self.ctx.check_async_work_completion();
-        // Keep the normal working set warm. Only Skia may decide which
-        // scratch surfaces are unlocked. Never evict tiles or lower the LOD.
-        if self.ctx.resource_cache_purgeable_bytes()
-            > VramBudget::desktop().skia_cache_limit_bytes()
-        {
-            self.ctx
-                .purge_unlocked_resources(gpu::PurgeResourceOptions::ScratchResourcesOnly);
+        let before = self.ctx.resource_cache_usage().resource_bytes;
+        let active = self.ctx.resource_cache_limit();
+        if before <= target || active <= target {
+            return false;
         }
+        let limit = before.saturating_sub(STEP).max(target);
+        if limit >= active {
+            // The context already exceeds its active limit. Live resources
+            // are pinned, so a tighter limit cannot request a bounded step.
+            return false;
+        }
+        self.ctx.set_resource_cache_limit(limit);
+        self.ctx.set_resource_cache_limit(active);
+        let after = self.ctx.resource_cache_usage().resource_bytes;
+        after < before && after > target
     }
 }
 
@@ -111,13 +137,21 @@ impl RenderState {
         self.sync_tile_pool_target();
     }
 
+    fn preview_reservation(&mut self) -> usize {
+        #[cfg(desktop_zoom_preview)]
+        {
+            self.zoom_preview_bytes()
+        }
+        #[cfg(not(desktop_zoom_preview))]
+        {
+            0
+        }
+    }
+
     /// Zoom-preview pixels share the tile pool's byte budget, so live tiles
     /// shrink by what the preview holds and the two never exceed it together.
     pub(super) fn sync_tile_pool_target(&mut self) {
-        #[cfg(desktop_zoom_preview)]
-        let preview = self.zoom_preview_bytes();
-        #[cfg(not(desktop_zoom_preview))]
-        let preview = 0;
+        let preview = self.preview_reservation();
         self.textures
             .set_budget_bytes(self.budget.tile_pool_bytes().saturating_sub(preview));
     }
@@ -137,6 +171,15 @@ impl RenderState {
         if generation != self.resource_owner_generation {
             return Err(ResourceBudgetError::StaleOwner);
         }
+        self.clear_derived_resources();
+        self.ctx
+            .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
+        // No GPU drain, completion or physical reclaim credit is inferred here.
+        Ok(self.resource_budget_snapshot())
+    }
+
+    // The CPU scene, registrations and any pinned export remain independent.
+    pub(crate) fn clear_derived_resources(&mut self) {
         let tiles: Vec<_> = self.bake_factors.keys().copied().collect();
         for tile in tiles {
             drop_tile(self, tile);
@@ -173,13 +216,8 @@ impl RenderState {
                 entry.set_cpu_source(None);
             }
         }
-        // Canonical ShapesPool, immutable asset/font registrations, modifiers,
-        // document-side history and independently pinned export jobs survive.
-        self.ctx
-            .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
-        // No GPU drain, completion or physical reclaim credit is inferred here.
-        Ok(self.resource_budget_snapshot())
     }
+
     pub fn resource_budget_snapshot(&self) -> ResourceBudgetSnapshot {
         let usage = self.ctx.resource_cache_usage();
         let (encoded, rgba) = self.cpu_asset_bytes();

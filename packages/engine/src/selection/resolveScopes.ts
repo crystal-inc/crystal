@@ -1,3 +1,4 @@
+import type { BaseNode } from '../nodes';
 import { nodeWorldAffine, IDENTITY_AFFINE } from '../geometry';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { boundsOfMembers } from './memberCorners';
@@ -12,16 +13,29 @@ export function groupSelectionByParent(
   readonly parentId: string | null;
   readonly ids: readonly string[];
 }[] {
+  return collectByParent(ids, graph, (id) => id).map(
+    ({ parentId, members }) => ({ parentId, ids: members }),
+  );
+}
+
+/** Capture each member from the very read that determined its parent. */
+function collectByParent<T>(
+  ids: readonly string[],
+  graph: SceneGraphLike,
+  capture: (id: string, node: BaseNode) => T,
+) {
   const groups = new Map<
     string | null,
-    { parentId: string | null; ids: string[] }
+    { parentId: string | null; members: T[] }
   >();
   for (const id of ids) {
     const node = graph.getNode(id);
     if (!node) continue;
     const group = groups.get(node.parentId);
-    if (group) group.ids.push(id);
-    else groups.set(node.parentId, { parentId: node.parentId, ids: [id] });
+    const member = capture(id, node);
+    if (group) group.members.push(member);
+    else
+      groups.set(node.parentId, { parentId: node.parentId, members: [member] });
   }
   return [...groups.values()];
 }
@@ -44,12 +58,9 @@ export function resolveScopes(
   ids: readonly string[],
   graph: SceneGraphLike,
 ): readonly Scope[] {
-  const buckets = groupSelectionByParent(ids, graph).map((group) => ({
-    parentId: group.parentId,
-    members: group.ids.map((id) => ({
-      id,
-      transform: { ...graph.getNode(id)!.components.transform },
-    })),
+  const buckets = collectByParent(ids, graph, (id, node) => ({
+    id,
+    transform: { ...node.components.transform },
   }));
 
   return buckets.map((bucket) => ({

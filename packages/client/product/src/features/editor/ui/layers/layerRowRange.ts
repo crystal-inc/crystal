@@ -1,4 +1,9 @@
-import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import type { LayerWindow } from './layerWindow';
+import {
+  nodeSceneTarget,
+  sceneTargetKey,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import type { LayerTreeItem } from './layerTreeProjection';
 
 /**
@@ -11,16 +16,18 @@ import type { LayerTreeItem } from './layerTreeProjection';
  * clicked row as if there were no anchor.
  */
 export function layerRowRange(
-  rows: readonly LayerTreeItem[],
+  rows: readonly LayerTreeItem[] | LayerWindow,
   anchorNodeId: string,
   target: SceneTarget,
 ): SceneTarget[] | null {
-  const anchor = rows.findIndex(
-    (row) => row.target.kind === 'node' && row.target.nodeId === anchorNodeId,
-  );
+  const indexOf = (item: SceneTarget) => {
+    if ('indexOfTarget' in rows) return rows.indexOfTarget(item);
+    const key = sceneTargetKey(item);
+    return rows.findIndex((row) => row.key === key);
+  };
+  const anchor = indexOf(nodeSceneTarget(anchorNodeId));
   if (anchor < 0) return null;
-  const targetKey = sceneTargetKey(target);
-  const end = rows.findIndex((row) => row.key === targetKey);
+  const end = indexOf(target);
   if (end < 0) return null;
   const [from, to] = anchor <= end ? [anchor, end] : [end, anchor];
   return rows.slice(from, to + 1).map((row) => row.target);

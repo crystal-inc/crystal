@@ -58,6 +58,8 @@
 //!   * `SetMemoryPressure`: the macOS memory-pressure source. A browser
 //!     reports no system memory pressure to a page, so the wasm host has none
 //!     to pass on.
+//!   * `SetWindowSeen`: whether macOS shows any part of the window. A browser
+//!     stops asking a page nobody sees for animation frames by itself.
 //!
 //! `tests/native_api_parity.rs` exempts these explicitly.
 
@@ -217,6 +219,8 @@ pub(crate) enum Msg {
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
+        /// Zero identifies an unowned bulk. None is an incremental frame.
+        replacement_lease: Option<u128>,
         camera_scene_replacement: Option<(std::sync::Arc<super::CameraPresentation>, u32)>,
         ack: Reply<FrameCommitAck>,
         presented: Reply<FrameCommitReply>,
@@ -240,6 +244,7 @@ pub(crate) enum Msg {
 
     /// Native-only observation. Does not itself render or treat application as presentation.
     ReadPresentationState {
+        covered_until: Option<std::time::Instant>,
         reply: Reply<super::PresentationSnapshot>,
     },
 
@@ -247,6 +252,12 @@ pub(crate) enum Msg {
     /// (`RenderState::set_memory_pressure`).
     SetMemoryPressure {
         under_pressure: bool,
+    },
+
+    /// Some part of the window is (or no longer is) on a display. Owned by the
+    /// loop: while nobody sees the window, no animation asks for a frame.
+    SetWindowSeen {
+        seen: bool,
     },
 
     ClaimResourceBudget {
@@ -287,8 +298,10 @@ pub(crate) enum Msg {
             >,
         >,
     },
+    CancelSceneRetirement,
     SetResourceActive {
         active: bool,
+        retired: Option<u128>,
     },
 
     // ── read-backs (request-reply) ───────────────────────────────────────────
@@ -325,6 +338,10 @@ pub(crate) enum Msg {
         w: i32,
         h: i32,
         reply: Reply<Vec<u8>>,
+    },
+    ScreenStill {
+        max_side: i32,
+        reply: Reply<Option<crate::render::ScreenStill>>,
     },
     MeasureLabel {
         text: String,
@@ -395,7 +412,7 @@ impl Msg {
             Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => {
                 ReadDependency::LastFrame
             }
-            Self::SamplePixels { .. } => ReadDependency::Surface,
+            Self::SamplePixels { .. } | Self::ScreenStill { .. } => ReadDependency::Surface,
             _ => ReadDependency::None,
         }
     }

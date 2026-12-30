@@ -174,16 +174,54 @@ fn direct_plan_reuses_only_scalar_updates_and_rebuilds_for_structural_inputs() {
 }
 
 #[test]
+fn releasing_a_partial_drag_over_prefetched_tiles_keeps_the_committed_picture() {
+    for second_x in [208., 1_232.] {
+        let clock = InstantClock::default();
+        let scene = scene_positions(48., second_x);
+        let mut state = make_state().expect("requires Metal");
+        let mut reference = make_state().expect("requires Metal");
+        let pan = |state: &mut RenderState| {
+            state.set_viewport(-1_024., 0., 1., SURFACE as f32, SURFACE as f32, 1.);
+        };
+        pan(&mut reference);
+        for view in [&mut state, &mut reference] {
+            assert_eq!(view.apply_deltas(&scene), 0);
+            settle(view, &clock);
+        }
+        let expected = reference.read_screen_rgba_for_test();
+        assert_eq!(expected.len(), SURFACE as usize * SURFACE as usize * 4);
+        pan(&mut state);
+        assert_eq!(state.visible_cached_tile_count(), 1);
+        // Only the offscreen red rectangle moves. The visible blue rectangle
+        // or empty space must match the committed scene throughout release.
+        assert!(state.set_modifier_group(&[1], 8., 0.));
+        state.render(100_000., &clock);
+        assert!(state.read_screen_rgba_for_test() == expected);
+        assert!(state.clean_modifiers());
+        for _ in 0..5 {
+            state.render(100_000., &clock);
+            assert!(state.read_screen_rgba_for_test() == expected);
+        }
+        assert_eq!(frame_metrics().tiles_pending_remaining, 0);
+    }
+}
+
+#[test]
 fn direct_drag_defers_invisible_tile_work_and_release_resumes_it() {
-    for (second_x, expects_raster) in [(208., false), (1_232., true)] {
+    for (second_x, expects_raster) in [(208., false), (4_304., true)] {
         let mut state = make_state().expect("requires Metal");
         let clock = InstantClock::default();
         assert_eq!(state.apply_deltas(&scene_positions(48., second_x)), 0);
         settle(&mut state, &clock);
 
-        // Pan to an uncached tile, then start a strict-subset drag. The
+        // Pan far enough for an uncached tile, then start a strict-subset drag. The
         // destination is empty in one scene and contains the blue rect in the other.
-        state.set_viewport(-1_024.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.set_viewport(-4_096.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        assert_eq!(
+            state.visible_cached_tile_count(),
+            0,
+            "the release must need raster work"
+        );
         assert!(state.set_modifier_group(&[1], 8.0, 0.0));
         state.render(100_000.0, &clock);
         let dragging = frame_metrics();

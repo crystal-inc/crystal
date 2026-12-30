@@ -11,7 +11,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  resolve,
+} from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { buildInvocation, desktopTarget } from './desktop.ts';
@@ -51,6 +59,19 @@ import {
 } from './providers/catalog.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
+
+/**
+ * Node's own heap limit is about 2 GB on a machine with less than 15 GB of memory, such as the
+ * macOS release runners, and type-checking the frontend needs more. A finite limit still stops
+ * a runaway check early. A limit already in NODE_OPTIONS comes last, so it wins.
+ */
+function frontendNodeOptions(
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  return ['--max-old-space-size=4096', env.NODE_OPTIONS]
+    .filter(Boolean)
+    .join(' ');
+}
 
 export interface NativeWorktreeProfile {
   readonly workspaceDigest: string;
@@ -96,6 +117,7 @@ export interface NativeProcessStep {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly onStdoutLine?: (line: string) => void;
 }
 
 interface NativeLifecycleDeps
@@ -189,6 +211,84 @@ export function createNativeDevProfile(
     authScheme: stack.nativeAuthScheme,
     appName: stack.nativeAppName,
   };
+}
+
+/**
+ * Staged HTML directory for a desktop (Windows/Linux) development app, relative
+ * to `apps/native/src-tauri`. Tauri embeds it and serves the document from the
+ * packaged origin while Vite serves the modules. Keep it under the ignored
+ * target tree and give Tauri a relative path: it parses an absolute Windows
+ * path as a URL.
+ */
+export function desktopDevFrontendDist(slot: number): string {
+  return ['target', 'crystal-dev-app-bundles', `s${slot}`, 'frontend'].join(
+    '/',
+  );
+}
+
+/** Tauri overlay shared by desktop development builds. */
+export function desktopDevTauriConfig(
+  devConfig: Readonly<Record<string, unknown>>,
+  mainBinaryName: string,
+  frontendDist: string,
+  resources: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  return {
+    ...devConfig,
+    // Like the macOS app, the executable carries the slot name so a process
+    // list tells slots apart and two slots do not lock each other's binary.
+    mainBinaryName,
+    build: { devUrl: null, frontendDist },
+    bundle: { resources },
+  };
+}
+
+/** Build the unbundled debug executable that loads the staged development HTML. */
+export function desktopDevBuildArgs(
+  devFeatures: readonly string[],
+  config: unknown,
+  cargoBuildTarget?: string,
+): string[] {
+  return [
+    'tauri',
+    'build',
+    '--debug',
+    '--no-bundle',
+    '--no-sign',
+    ...(cargoBuildTarget ? ['--target', cargoBuildTarget] : []),
+    ...devFeatures,
+    '--config',
+    JSON.stringify(config),
+    '--',
+    '--message-format=json-render-diagnostics',
+  ];
+}
+
+/** Tauri renames Cargo's Crystal binary in place to the slot's mainBinaryName. */
+function desktopDevBinaryPath(
+  line: string,
+  appName: string,
+): string | undefined {
+  let artifact: {
+    reason?: unknown;
+    target?: { name?: unknown };
+    executable?: unknown;
+  } | null;
+  try {
+    artifact = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  const executable = artifact?.executable;
+  if (
+    artifact?.reason !== 'compiler-artifact' ||
+    artifact.target?.name !== 'Crystal' ||
+    typeof executable !== 'string' ||
+    !isAbsolute(executable)
+  ) {
+    return undefined;
+  }
+  return join(dirname(executable), `${appName}${extname(executable)}`);
 }
 
 interface NativeTauriConfig {
@@ -443,6 +543,7 @@ export async function runNativeLifecycle(
       args: ['build:frontend'],
       cwd: nativeRoot,
       env: {
+        NODE_OPTIONS: frontendNodeOptions(env),
         NODE_ENV: 'production',
         VITE_API_URL: apiUrl,
         VITE_LOCAL_DOCUMENT_CONNECTION:
@@ -520,15 +621,16 @@ export async function runNativeLifecycle(
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: nativeRoot,
-      ...(env.VITE_API_URL === undefined
-        ? {
-            env: {
+      env: {
+        NODE_OPTIONS: frontendNodeOptions(env),
+        ...(env.VITE_API_URL === undefined
+          ? {
               VITE_API_URL: currentDevStack(env).apiOrigin,
               VITE_PUBLIC_APP_URL:
                 env.VITE_PUBLIC_APP_URL ?? currentDevStack(env).webOrigin,
-            },
-          }
-        : {}),
+            }
+          : {}),
+      },
     });
     remove(releaseBundlePath);
     await runBuildStep('native-app', {
@@ -669,31 +771,73 @@ export async function runNativeLifecycle(
   };
   if (target) {
     const helpers = await prepareDesktopHelpers();
-    const apiUrl = (deps.env ?? process.env).VITE_API_URL ?? stack.apiOrigin;
-    // Stay in the launcher's process tree. Only Apple needs a signed .app
-    // and a staged document to preserve its custom protocol origin.
+    const env = deps.env ?? process.env;
+    // Without a hosted API, Vite's dev preview serves VITE_API_URL as its own
+    // origin (the proxy target is the unreachable local stack). Match that in
+    // native code so its product-request and MCP origin checks agree.
+    const apiUrl = env.VITE_API_URL ?? stack.nativeOrigin;
+    // The document must keep its packaged origin (`http://tauri.localhost` on
+    // Windows, `tauri://localhost` on Linux): bearer sessions, the native
+    // credential and HTTP transports, and the hosted API's origin policy all
+    // depend on it. Vite still serves the modules, as it does for the macOS app.
+    const desktopFrontendDist = desktopDevFrontendDist(profile.slot);
+    const desktopFrontendDirectory = join(tauriRoot, desktopFrontendDist);
+    await prepareFrontend();
+    await (
+      deps.waitForDevServer ??
+      ((origin) => waitForNativeDevServer(globalThis.fetch, undefined, origin))
+    )(stack.nativeOrigin);
+    makeDirectory(desktopFrontendDirectory);
+    writeFile(
+      join(desktopFrontendDirectory, 'index.html'),
+      createNativeDevHtml(
+        readFile(join(nativeRoot, 'index.html')),
+        stack.nativeOrigin,
+      ),
+    );
+    let debugBinary: string | undefined;
     await deps.run({
       command: 'cargo',
       env: {
         ...helpers.env,
         CRYSTAL_MCP_DEV_BINARY_NAME: profile.appName,
-        VITE_MCP_WEB_ORIGIN:
-          (deps.env ?? process.env).VITE_MCP_WEB_ORIGIN ?? stack.webOrigin,
+        VITE_MCP_WEB_ORIGIN: env.VITE_MCP_WEB_ORIGIN ?? stack.webOrigin,
         VITE_API_URL: apiUrl,
         CRYSTAL_LOCAL_LIBRARY_API_URL: apiUrl,
       },
-      args: [
-        'tauri',
-        'dev',
-        '--no-watch',
-        ...devFeatures,
-        '--config',
-        JSON.stringify({
-          ...devConfig,
-          build: { devUrl: stack.nativeOrigin },
-          bundle: { resources: helpers.resources },
-        }),
-      ],
+      args: desktopDevBuildArgs(
+        devFeatures,
+        desktopDevTauriConfig(
+          devConfig,
+          profile.appName,
+          desktopFrontendDist,
+          helpers.resources,
+        ),
+        // Older Tauri CLIs need an explicit target to rename Cargo's output
+        // in the correct directory when CARGO_BUILD_TARGET is set.
+        env.CARGO_BUILD_TARGET,
+      ),
+      cwd: tauriRoot,
+      onStdoutLine(line) {
+        debugBinary =
+          desktopDevBinaryPath(line, profile.appName) ?? debugBinary;
+      },
+    });
+    if (debugBinary === undefined) {
+      throw new Error(
+        'Cargo did not report the desktop development executable.',
+      );
+    }
+    if (!exists(debugBinary)) {
+      throw new Error(
+        `The desktop development app was not built at ${debugBinary}.`,
+      );
+    }
+    // Stay in the launcher's process tree so its job object (or process
+    // group) closes the app together with Vite.
+    await deps.run({
+      command: debugBinary,
+      args: [],
       cwd: tauriRoot,
     });
     return;
@@ -855,10 +999,14 @@ export function runNativeProcess(step: NativeProcessStep): Promise<void> {
     const child = spawn(executable, args, {
       cwd: step.cwd,
       env: { ...process.env, ...step.env },
-      stdio: 'inherit',
+      stdio: step.onStdoutLine ? ['inherit', 'pipe', 'inherit'] : 'inherit',
     });
+    if (child.stdout && step.onStdoutLine) {
+      createInterface({ input: child.stdout }).on('line', step.onStdoutLine);
+    }
     child.once('error', rejectStep);
-    child.once('exit', (code, signal) => {
+    // Wait for the piped output to drain before choosing the executable.
+    child.once(step.onStdoutLine ? 'close' : 'exit', (code, signal) => {
       if (signal !== null) {
         rejectStep(new Error(`${step.command} terminated by signal ${signal}`));
         return;

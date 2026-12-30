@@ -46,7 +46,20 @@ const EMPTY_UPDATE_BYTES = 2;
 
 type AgentWrite = Extract<LocalAgentUpdate, { kind: 'update' }>;
 
-type LocalAgentDocumentBridge = () => Promise<void>;
+type LocalAgentDocumentBridge = (() => Promise<void>) & {
+  /** Somebody relies on this copy: once it has started, its close waits for the helper. */
+  use(): void;
+  /** Somebody waits for this copy: it starts now. */
+  start(): void;
+};
+
+/** Calls `start` at a moment that suits the editor; the returned function takes the wish back. */
+export type PrepareWhen = (start: () => void) => () => void;
+
+type Reader = {
+  doc: WorkspaceDoc;
+  onStatus?: (status: LocalAgentSyncStatus) => void;
+};
 
 /**
  * Keeps the editor's document and the helper's replica in sync while attached.
@@ -54,7 +67,8 @@ type LocalAgentDocumentBridge = () => Promise<void>;
  * Getting in sync is a CATCH-UP, never a replacement: the editor sends its state vector
  * (`syncDocument`), the helper streams what the editor lacks (agent writes it missed) and
  * answers its own, and the editor pushes what the replica lacks. Only a helper that holds no
- * replica (`NOT_OPEN`: first attach, or a respawned helper) is sent a snapshot. So no agent
+ * replica (`NOT_OPEN`: first attach, or a respawned helper) is sent the document: the journal
+ * records it was opened from with every edit since, or else a new snapshot. So no agent
  * write the helper still holds is ever discarded.
  *
  * Contract: helper calls for one document run serially. Any failure (`UNAVAILABLE`,
@@ -72,9 +86,40 @@ export function attachLocalAgentDocument(
     libraryId?: string;
     hosted?: true;
     onStatus?: (status: LocalAgentSyncStatus) => void;
+    /** Nobody relies on this copy yet, so closing it waits for nobody either. */
+    prepareOnly?: boolean;
+    /** When the copy starts unless `start` is called first; at once without it. */
+    prepareWhen?: PrepareWhen;
   } = {},
 ): LocalAgentDocumentBridge {
-  const documentId = doc.id;
+  return connect(
+    { doc, onStatus: options.onStatus },
+    doc.id,
+    host,
+    options.libraryId,
+    options.hosted,
+    options.hosted || !options.prepareOnly,
+    options.prepareWhen,
+  );
+}
+
+// The call under way and the close queued behind it can outlive the editor. The
+// document is reached only through `reader`, so dropping that releases the file.
+function connect(
+  reader: Reader | undefined,
+  documentId: string,
+  host: LocalAgentHost,
+  libraryId: string | undefined,
+  hosted: true | undefined,
+  used: boolean,
+  prepareWhen: PrepareWhen | undefined,
+): LocalAgentDocumentBridge {
+  const use = () => {
+    used = true;
+  };
+  const usage = () => (used ? undefined : { unused: true as const });
+  let started = false;
+  let stopWaiting: (() => void) | undefined;
   let detached = false;
   let closed = false;
   let closing: Promise<void> | undefined;
@@ -93,13 +138,13 @@ export function attachLocalAgentDocument(
   const report = (next: LocalAgentSyncStatus): void => {
     if (status === next) return;
     status = next;
-    options.onStatus?.(next);
+    reader?.onStatus?.(next);
   };
 
   const enqueue = (step: () => Promise<void>): Promise<void> =>
-    enqueueForDocument(JSON.stringify([options.libraryId, documentId]), step);
+    enqueueForDocument(JSON.stringify([libraryId, documentId]), step);
 
-  const snapshot = (): Uint8Array => doc.captureSnapshot().update;
+  const snapshot = (): Uint8Array => reader!.doc.captureSnapshot().update;
 
   const fail = (error: unknown, failedReopen: boolean): void => {
     if (detached || terminal) return;
@@ -131,13 +176,10 @@ export function attachLocalAgentDocument(
     outOfSync = true;
     const attempt: NonNullable<typeof catchingUp> = {};
     try {
-      if (options.hosted) {
-        await host.openDocument(
-          documentId,
-          new Uint8Array(),
-          options.libraryId,
-          { hosted: true },
-        );
+      if (hosted) {
+        await host.openDocument(documentId, new Uint8Array(), libraryId, {
+          hosted: true,
+        });
       } else {
         if (incoming) await incoming;
         if (detached) return;
@@ -146,8 +188,9 @@ export function attachLocalAgentDocument(
         try {
           helperState = await host.syncDocument(
             documentId,
-            Y.encodeStateVector(doc.ydoc),
-            options.libraryId,
+            Y.encodeStateVector(reader!.doc.ydoc),
+            libraryId,
+            usage(),
           );
         } catch (error) {
           if (errorCode(error) !== 'NOT_OPEN') throw error;
@@ -156,19 +199,30 @@ export function attachLocalAgentDocument(
         if (incoming) await incoming;
         if (detached) return;
         if (attempt.failure) throw attempt.failure.error;
-        if (helperState === null)
-          await host.openDocument(documentId, snapshot(), options.libraryId);
-        else {
-          const missing = Y.encodeStateAsUpdate(doc.ydoc, helperState);
+        // Drain even for a warm helper. Only a cold helper may use the
+        // original records, after all incoming catch-up writes have landed.
+        const records = reader?.doc.takeOpeningRecords();
+        if (helperState === null) {
+          const [first = snapshot(), ...updates] = records ?? [];
+          await host.openDocument(
+            documentId,
+            first,
+            libraryId,
+            updates.length > 0 ? { ...usage(), updates } : usage(),
+          );
+        } else {
+          const missing = Y.encodeStateAsUpdate(reader!.doc.ydoc, helperState);
           if (missing.byteLength > EMPTY_UPDATE_BYTES)
-            await host.pushEditorUpdate(documentId, missing, options.libraryId);
+            await host.pushEditorUpdate(documentId, missing, libraryId);
         }
       }
+      if (closed) return;
       if (attempt.failure) throw attempt.failure.error;
       attempts = 0;
       outOfSync = false;
       report(legacyHistoryRetained ? 'legacy-history-retained' : 'in-sync');
     } catch (error) {
+      if (!hosted) reader?.doc.takeOpeningRecords();
       fail(error, true);
     } finally {
       catchingUp = undefined;
@@ -191,19 +245,19 @@ export function attachLocalAgentDocument(
     enqueue(async () => {
       const updates = unpushed;
       unpushed = [];
-      if (terminal || outOfSync) return; // the catch-up carries them
+      if (closed || terminal || outOfSync) return; // the catch-up carries them
       try {
         await host.pushEditorUpdate(
           documentId,
           updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
-          options.libraryId,
+          libraryId,
         );
       } catch (error) {
         fail(error, false);
       }
     });
   };
-  if (!options.hosted) doc.ydoc.on('update', onUpdate);
+  if (!hosted) reader!.doc.ydoc.on('update', onUpdate);
 
   const failIncoming = (error: unknown) => {
     if (catchingUp) catchingUp.failure = { error };
@@ -214,6 +268,7 @@ export function attachLocalAgentDocument(
     { commit, update }: AgentWrite,
     present: boolean,
   ): Promise<void> | undefined => {
+    const { doc } = reader!;
     const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
     if (
       !present ||
@@ -254,7 +309,7 @@ export function attachLocalAgentDocument(
     }
     if (!next) return;
     // Readers need the outcome of this write. Recovery lets the delivery queue continue.
-    trackWorkspaceWrite(doc, next);
+    trackWorkspaceWrite(reader!.doc, next);
     const drained = next.catch(failIncoming);
     incoming = drained;
     drained.then(() => {
@@ -267,7 +322,7 @@ export function attachLocalAgentDocument(
       if (
         closed ||
         message.documentId !== documentId ||
-        message.libraryId !== options.libraryId
+        message.libraryId !== libraryId
       )
         return;
       if (message.kind === 'legacy-history-retained') {
@@ -283,24 +338,48 @@ export function attachLocalAgentDocument(
         queueReopen();
         return;
       }
-      if (options.hosted) return;
+      if (hosted) return;
+      use();
       receive(message);
     });
 
-  void enqueue(async () => {
-    if (detached) return;
-    unsubscribe = listen();
-    await catchUp();
-  });
+  function start(): void {
+    if (started || detached) return;
+    started = true;
+    stopWaiting?.();
+    void enqueue(async () => {
+      if (detached) return;
+      unsubscribe = listen();
+      await catchUp();
+    });
+  }
+  if (prepareWhen) stopWaiting = prepareWhen(start);
+  else start();
 
   const detach = () => {
     if (closing) return closing;
     detached = true;
-    doc.ydoc.off('update', onUpdate);
+    stopWaiting?.();
+    if (!hosted) reader?.doc.takeOpeningRecords();
+    reader!.doc.ydoc.off('update', onUpdate);
     if (retry !== undefined) clearTimeout(retry);
+    if (!used || !started) {
+      // The editor leaves now. A copy that started keeps its close's place in the
+      // document's queue, ahead of the next attachment. A write on its way at this
+      // moment is in the helper's journal and comes with the next opening.
+      closed = true;
+      reader = undefined;
+      unpushed = [];
+      if (unsubscribe) {
+        unsubscribe();
+        void enqueue(() => host.closeDocument(documentId, libraryId));
+      }
+      closing = Promise.resolve();
+      return closing;
+    }
     closing = enqueue(async () => {
       try {
-        await host.closeDocument(documentId, options.libraryId);
+        await host.closeDocument(documentId, libraryId);
       } catch {
         // A crashed helper recovers accepted writes from its durable journal next open.
       } finally {
@@ -311,5 +390,5 @@ export function attachLocalAgentDocument(
     });
     return closing;
   };
-  return detach;
+  return Object.assign(detach, { use, start });
 }

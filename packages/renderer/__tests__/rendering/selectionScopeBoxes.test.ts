@@ -18,7 +18,7 @@
  * lopsided rather than symmetric, and the frames sit at different offsets so a
  * box measured in the wrong parent's space lands hundreds of units away.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fc from 'fast-check';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
@@ -896,4 +896,43 @@ describe('selectionScopeBoxes', () => {
       hitTestSelectionScopeBoxes(worldCentre, [scopes[0]!, scopes[0]!]),
     ).toBe(0);
   });
+});
+
+it('reads nested members at most three times and agrees exactly with mapped live corners', () => {
+  const graph = createStandaloneSceneGraph();
+  addFrame(graph, 'outer', { x: 1.75, y: 90, width: 512, height: 512 });
+  addFrame(
+    graph,
+    'inner',
+    { x: 31, y: -14.7, width: 223, height: 199 },
+    'outer',
+  );
+  graph.updateComponent('outer', 'transform', { rotation: 17, skew: 13 });
+  graph.updateComponent('inner', 'transform', {
+    rotation: 43,
+    flipHorizontal: true,
+  });
+  const ids = Array.from({ length: 100 }, (_, i) => 'leaf-' + i);
+  ids.forEach((id, i) =>
+    addRect(
+      graph,
+      id,
+      {
+        x: i * 0.3,
+        y: -11 * i,
+        width: 43.7,
+        height: 1.2,
+        rotation: 13.9 * i,
+        skew: 2,
+        flipHorizontal: i % 3 === 0,
+      },
+      i % 4 ? 'inner' : 'outer',
+    ),
+  );
+  const expected = boxesWithOverrides(graph, ids, new Map());
+  const reads = vi.spyOn(graph, 'getNode');
+  expect(boxes(graph, ids)).toEqual(expected);
+  expect(
+    reads.mock.calls.filter(([id]) => id.startsWith('leaf-')).length,
+  ).toBeLessThanOrEqual(3 * ids.length);
 });

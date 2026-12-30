@@ -440,7 +440,7 @@ describe('DeltaSerializerV2', () => {
     const frameReads = childReads.mock.calls.filter(
       ([nodeId]) => nodeId === frame.id,
     );
-    expect(frameReads).toHaveLength(3);
+    expect(frameReads).toHaveLength(2);
   });
 
   it('emits exact child order for middle insertion and reorder, but no redundant append record', () => {

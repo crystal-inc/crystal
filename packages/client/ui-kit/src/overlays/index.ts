@@ -12,7 +12,11 @@ export {
 } from './OverlayProvider';
 export { useOverlayInteractions } from './useOverlayInteractions';
 export { FIELD_MENU_ROW_CLASS_NAME, FieldMenu, menuSide } from './FieldMenu';
-export { enclosingField, fieldMenuSize } from './fieldMenuPlacement';
+export {
+  enclosingField,
+  fieldMenuRowHeight,
+  fieldMenuSize,
+} from './fieldMenuPlacement';
 export { MenuCard } from './MenuCard';
 export { MenuRow } from './MenuRow';
 export { MenuSearch } from './MenuSearch';

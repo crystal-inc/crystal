@@ -71,7 +71,8 @@ import {
 } from '../scene/shadow';
 import { placementOfNode, type NodePlacement } from '../scene/nodePlacement';
 import {
-  preservesCanonicalForest,
+  applyCanonicalMoves,
+  canonicalMoves,
   projectParentLinks,
 } from '../scene/hierarchyProjection';
 import {
@@ -405,6 +406,16 @@ export class CompactSceneGraph
     return placement
       ? { ...placement, parentId: this.effectiveParent(txn, id) }
       : undefined;
+  }
+
+  acquireNodeNames() {
+    if (
+      !this.shadowProjectionComplete ||
+      this.isNotifying ||
+      this.readState()?.touched.size
+    )
+      return undefined;
+    return this.shadow.acquireNodeNames();
   }
 
   *getNodeNames(): IterableIterator<string> {
@@ -1323,8 +1334,20 @@ export class CompactSceneGraph
     this.isNotifying = true;
     try {
       const hierarchyChanged = batch.hierarchyChanged;
+      const moves =
+        hierarchyChanged &&
+        !this.hasProjectedParentLinks &&
+        this.shadowProjectionComplete
+          ? canonicalMoves(
+              batch.nodeChanges,
+              this.shadow,
+              (id) => rawEngineParent(this.store, id),
+              (id) => this.nodeIndex.childSetOf(id),
+              (id) => typeof this.readView.reset(id).get(SYS_TYPE) === 'string',
+            )
+          : null;
       const previousParents =
-        hierarchyChanged && !this.canApplyToCanonicalForest(batch)
+        hierarchyChanged && moves === null
           ? new Map([...this.shadow].map(([id, node]) => [id, node.parentId]))
           : undefined;
       let summary: ShadowChangeSummary;
@@ -1336,6 +1359,14 @@ export class CompactSceneGraph
       }
       if (previousParents)
         this.applyHierarchyProjection(batch, previousParents);
+      else if (moves)
+        applyCanonicalMoves(
+          batch,
+          moves,
+          this.shadow,
+          this.nodeIndex,
+          this.recentChanges,
+        );
       if (this.destroyed) return;
       this.invalidateCaches(batch, summary);
       this.fireHooks(batch, summary.hasStructural);
@@ -1682,20 +1713,6 @@ export class CompactSceneGraph
       return true;
     const previous = this.shadow.get(id);
     return !previous || rawEngineParent(this.store, id) !== previous.parentId;
-  }
-
-  private canApplyToCanonicalForest(batch: CompactObserverBatch): boolean {
-    return (
-      !this.hasProjectedParentLinks &&
-      this.shadowProjectionComplete &&
-      preservesCanonicalForest(
-        batch.nodeChanges,
-        this.shadow,
-        (id) => rawEngineParent(this.store, id),
-        (id) => this.nodeIndex.childSetOf(id),
-        (id) => typeof this.readView.reset(id).get(SYS_TYPE) === 'string',
-      )
-    );
   }
 
   private applyShadowChanges(batch: CompactObserverBatch): ShadowChangeSummary {

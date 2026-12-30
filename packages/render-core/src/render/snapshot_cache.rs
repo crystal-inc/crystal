@@ -5,18 +5,15 @@
 //
 // WHAT IT CACHES. A `key → CachedSnapshot { image, step, bytes, last_used }` map.
 // Each entry is a Skia GPU `Image` (`surface.image_snapshot()`) of some painted
-// thing, baked at a quantized `step` (the zoom-stepped resolution, see
-// `stepped_snapshot_step`), with its exact VRAM `bytes` recorded at bake (so 8b
-// cross-pool eviction can sum a sub-budget without re-deriving) and a `last_used`
-// frame stamp (the LRU key). A SEPARATE `content_version` field guards content
-// staleness (see `get_or_bake`).
+// thing, baked at one `step` (its device factor, see `stepped_snapshot_step`), with
+// its exact VRAM `bytes` recorded at bake (so 8b cross-pool eviction can sum a
+// sub-budget without re-deriving) and a `last_used` frame stamp (the LRU key). A
+// SEPARATE `content_version` field guards content staleness (see `get_or_bake`).
 //
-// ZOOM-STEPPED RESOLUTION. `makeImageSnapshot` bakes at the current size
-// ignoring later scale, so a 1×-baked snapshot looks blurry once zoomed in. We
-// bake HIGHER when zoomed in, but step the resolution to the coarse `ZOOM_LADDER`
-// band (constant WITHIN a band → NO re-bake mid-zoom, only on a step crossing),
-// clamped to `MAX_SNAPSHOT_RESOLUTION` and × dpr. Between steps the snapshot is
-// blitted (scaled), so it is slightly soft when zoomed within a band.
+// RESOLUTION. A component snapshot is reusable only at the tile's exact
+// scale. During zoom the compositor may stretch a previous tile. A new
+// tile uses a matching snapshot or paints the component directly. New
+// snapshots wait for the view to settle.
 //
 // 4096² CAP (ported `MAX_CACHE_TEXTURE_PX` + `cacheBoundsWithinCap`). A snapshot's
 // device dimension (the padded box × step) must be ≤ `MAX_SNAPSHOT_TEXTURE_PX`:
@@ -40,37 +37,22 @@ use skia_safe::Image;
 /// whose device size exceeds this in either axis falls back to the live filter.
 pub const MAX_SNAPSHOT_TEXTURE_PX: f32 = 4096.0;
 
-/// Clamp on the stepped snapshot resolution so a deep zoom never demands an
-/// enormous texture.
-pub const MAX_SNAPSHOT_RESOLUTION: f32 = 4.0;
-
-/// The snapshot resolution for a viewport `scale` × `dpr`:
-///   * invalid scale (0 / NaN / ∞) → the 1× step (a degenerate viewport never
-///     demands a giant or zero-resolution texture);
-///   * below 1× the snapshot is already oversampled → floor at the 1× step
-///     (a downscaled blit looks good; no re-bake churn on zoom-out);
-///   * at-or-above 1× the EXACT settled scale IS the step: the same anchor
-///     tiles bake at after a settle re-tile, so a settled instance is exactly
-///     as sharp as the tiles around it. The caller passes the DEBOUNCED
-///     `bake_scale` (which moves only on settle / the mid-sweep stretch cap),
-///     so a continuous zoom sweep still re-bakes nothing: the debounce lives
-///     in the INPUT, not in a ladder quantization here. (The old ladder band
-///     left an intra-band settle (zoom 1.5 on the [1,2) band) baked at 1.0
-///     and stretched 1.5×: visibly soft against pixel-exact tiles, snapping
-///     sharp only at a band crossing, the reported sharpness pulsing.)
-///   * clamped to `MAX_SNAPSHOT_RESOLUTION`, then × dpr so the bake matches the
-///     physical pixel grid.
+/// The device factor a snapshot bakes at for a view at `scale` and `dpr`: exactly the
+/// one it is drawn at, so it is copied and never resampled. A larger picture thins out
+/// the detail it is drawn over just as a smaller one blurs it. The caller passes the
+/// DEBOUNCED `bake_scale`, so a continuous zoom bakes nothing.
 ///
-/// The returned value is the device factor a snapshot bakes at: the SAME number
-/// the entry stores as its `step` and the consumer compares against to detect a
-/// step change (re-bake trigger).
+/// An invalid scale (0 / NaN / ∞) gives the 1× step: a degenerate viewport never
+/// demands a giant or zero-resolution texture. There is no other bound; a component
+/// whose picture would not fit is painted inline.
+///
+/// The entry stores this number as its `step` and is baked again when it changes.
 pub fn stepped_snapshot_step(scale: f32, dpr: f32) -> f32 {
     let dpr = if dpr > 0.0 { dpr } else { 1.0 };
     if !scale.is_finite() || scale <= 0.0 {
-        return dpr; // 1× step × dpr
+        return dpr;
     }
-    let step = if scale < 1.0 { 1.0 } else { scale };
-    step.min(MAX_SNAPSHOT_RESOLUTION) * dpr
+    scale * dpr
 }
 
 /// Would a padded box of `padded_w × padded_h` local units, baked at device
@@ -106,8 +88,7 @@ pub enum SnapshotKey {
     /// Content staleness is driven by `apply_deltas` invalidating EVERY key of a
     /// variant (`invalidate_variant`) when the variant OR any descendant is touched
     /// (ancestor-walk via `invalidated_variant_ids`), so `content_version` stays a
-    /// constant 0: the `step` (zoom band) is the re-bake key (a zoom-step crossing
-    /// bakes sharper).
+    /// constant 0. The exact scale of the tile is the other validity check.
     ResolvedInstance { variant_id: u32, props_hash: u64 },
     /// A node's subtree baked as the input of its PROGRAM EFFECTS (P3), for the
     /// canvas occurrence the tiles draw. `step` is the bake density (image
@@ -284,16 +265,9 @@ impl SnapshotPool {
         Some(self.entries.get(&key).expect("just inserted"))
     }
 
-    /// Peek the cached `Image` for `key` IGNORING step / content_version: the
-    /// stale-but-present fallback for the budget-deferred + mid-zoom-sweep snapshot
-    /// branches (#1-instance). When the snapshot for the CURRENT step isn't ready
-    /// (a zoom band just changed and the re-bake is deferred / suppressed mid-sweep),
-    /// an instance blits whatever step it LAST baked at: slightly soft, but never a
-    /// BLANK flash. Stamps `last_used = frame` so the fallback we're actively showing
-    /// isn't LRU-evicted out from under the pending re-bake. Crucially, unlike
-    /// `get_or_bake` (which DROPS a stale entry before re-baking), `peek_any` KEEPS
-    /// it, so the fallback survives until the real re-bake replaces it. `None` only
-    /// when the key has NEVER baked (nothing to fall back to → genuinely blank).
+    /// Touch an existing image without allocating a replacement. This does
+    /// not check scale or content. The component pass checks `is_valid`
+    /// first so it never copies a stale image into a newly painted tile.
     pub fn peek_any(&mut self, key: SnapshotKey, frame: u64) -> Option<&Image> {
         let entry = self.entries.get_mut(&key)?;
         entry.last_used = frame;
@@ -433,31 +407,17 @@ mod tests {
     // ── stepped_snapshot_step (exact settled scale; debounce lives in the input) ──
 
     #[test]
-    fn step_below_one_floors_at_one_times_dpr() {
-        // Below 1× the snapshot is already oversampled → the 1× step (× dpr).
-        assert_eq!(stepped_snapshot_step(0.3, 1.0), 1.0);
-        assert_eq!(stepped_snapshot_step(0.3, 2.0), 2.0);
-        // A zoomed-far-out 0.05 still floors at the 1× step.
-        assert_eq!(stepped_snapshot_step(0.05, 1.0), 1.0);
-    }
-
-    #[test]
-    fn step_at_or_above_one_is_the_exact_scale() {
-        // At-or-above 1× the EXACT scale is the step; the same anchor tiles
-        // bake at after a settle re-tile, so a settled instance is exactly as
-        // sharp as the tiles around it (the old ladder band left an intra-band
-        // settle soft: 1.4 baked at 1.0 and stretched, the sharpness pulsing).
-        assert_eq!(stepped_snapshot_step(1.0, 1.0), 1.0);
-        assert_eq!(stepped_snapshot_step(1.4, 1.0), 1.4);
-        assert_eq!(stepped_snapshot_step(2.5, 1.0), 2.5);
-        assert_eq!(stepped_snapshot_step(5.0, 1.0), 4.0); // clamped at MAX_RES 4
-        assert_eq!(stepped_snapshot_step(9.0, 1.0), 4.0);
-    }
-
-    #[test]
-    fn step_multiplies_by_dpr() {
-        // The (capped) scale × dpr: 2.5 on a dpr-2 display bakes at 5.
-        assert_eq!(stepped_snapshot_step(2.5, 2.0), 5.0);
+    fn step_is_the_factor_the_view_is_drawn_at() {
+        for (scale, dpr, step) in [
+            (0.05, 1.0, 0.05),
+            (0.3, 2.0, 0.6),
+            (1.0, 1.0, 1.0),
+            (1.4, 1.0, 1.4),
+            (2.5, 2.0, 5.0),
+            (256.0, 1.0, 256.0),
+        ] {
+            assert_eq!(stepped_snapshot_step(scale, dpr), step);
+        }
     }
 
     #[test]

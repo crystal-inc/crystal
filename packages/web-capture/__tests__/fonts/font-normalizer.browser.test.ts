@@ -227,7 +227,7 @@ describe.each<[string, BrowserType]>([
     },
   );
 
-  type InstanceWire = { bytes: string | null } | { error: string };
+  type InstanceWire = { bytes: string } | { error: string };
   const instanceAxes = (
     bytes: Uint8Array,
     pins: Record<string, number>,
@@ -253,7 +253,7 @@ describe.each<[string, BrowserType]>([
     const ttf = fontFixture(VARIABLE_TTF_URL);
     const pins = { opsz: 32 };
     const full = await instanceAxes(ttf, pins, BUDGET, '/harfbuzz-subset.wasm');
-    if (!('bytes' in full) || !full.bytes) throw new Error('instancing failed');
+    if (!('bytes' in full)) throw new Error('instancing failed');
     const size = Buffer.from(full.bytes, 'base64').byteLength;
     await expect(
       instanceAxes(ttf, pins, size, '/harfbuzz-subset.wasm'),
@@ -270,7 +270,7 @@ describe.each<[string, BrowserType]>([
     const url = `/flaky-harfbuzz.wasm?${_name}`;
     flakyRequests = 0;
     await expect(instanceAxes(ttf, { opsz: 32 }, BUDGET, url)).resolves.toEqual(
-      { bytes: null },
+      { error: 'Error' },
     );
     const retried = await instanceAxes(ttf, { opsz: 32 }, BUDGET, url);
     expect('bytes' in retried && retried.bytes).toBeTruthy();

@@ -31,7 +31,12 @@ import {
   type InstanceAttr,
 } from './agentDialect/components';
 
+// Only the window builder opts into reuse. Its reference view always comes
+// from this exact source and its elision/dialect are fixed for the table.
+export const windowTags = Symbol('windowTags');
+export type WindowTags = { bytes: number; values: Map<string, string> };
 export interface PrintOptions {
+  readonly [windowTags]?: WindowTags;
   /** @internal Shared by the window budget calculation and its final render. */
   readonly agentReferences?: AgentReferenceView;
   /** Short agent view; parse with sourceDocuments to retain hidden identities and fallback values. */
@@ -228,6 +233,14 @@ function printSubtreeWithReferences(
     }
     const original = doc.nodes.get(entry.id);
     if (!original) continue;
+    const cache = options[windowTags];
+    const collapsed = options.collapse?.(original) === true;
+    const cacheKey = (collapsed ? '-' : '+') + entry.id;
+    const cached = cache?.values.get(cacheKey);
+    if (cached !== undefined) {
+      out += entry.indent + cached;
+      continue;
+    }
     let node = options.inlineReferences
       ? (options.agentReferences?.node(original) ?? original)
       : original;
@@ -242,7 +255,6 @@ function printSubtreeWithReferences(
           [TEXT_PARAGRAPH_SPACING_ATTR]: paragraphSpacing,
         },
       };
-    const collapsed = options.collapse?.(original) === true;
     const parent =
       original.parentId === null ? undefined : doc.nodes.get(original.parentId);
     const open = `${entry.indent}${printOpenTag(node, {
@@ -264,10 +276,15 @@ function printSubtreeWithReferences(
     }
     const children = childrenOf(doc, parentKey(node.pageId, node.id));
     if (!children.length || collapsed) {
-      out +=
+      const line =
         collapsed && children.length
           ? `${open} />{/* ${children.length} children */}\n`
           : `${open} />\n`;
+      out += line;
+      if (cache && cache.bytes + line.length <= 1_000_000) {
+        cache.bytes += line.length;
+        cache.values.set(cacheKey, line.slice(entry.indent.length));
+      }
       continue;
     }
     out += `${open}>\n`;

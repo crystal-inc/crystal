@@ -745,3 +745,60 @@ fn a_component_edited_while_nothing_used_it_still_renders_its_new_caption() {
          the component was never dropped",
     );
 }
+
+#[test]
+fn placing_a_new_scene_is_not_a_zoom_gesture() {
+    struct Fixed(f64);
+    impl crate::render::Clock for Fixed {
+        fn now_ms(&self) -> f64 {
+            self.0
+        }
+    }
+
+    for placement in 0..=2 {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(256, 256) else {
+            return;
+        };
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                scale: 1.0,
+                dpr: 2.0,
+                surface_w: 256.0,
+                surface_h: 256.0,
+                ..Viewport::default()
+            },
+        );
+        crate::testing::configure_test_background(&mut state);
+        state.set_settle_quiet_ms(100.0);
+        if placement != 0 {
+            state.render(16.0, &Fixed(0.0));
+            if placement == 2 {
+                assert_eq!(
+                    state.apply_deltas(&crate::testing::delta::bulk_header(0)),
+                    0
+                );
+            }
+            state.set_viewport(12.0, 12.0, 0.12, 256.0, 256.0, 2.0);
+            if placement == 1 {
+                assert_eq!(
+                    state.apply_deltas(&crate::testing::delta::bulk_header(0)),
+                    0
+                );
+            }
+        }
+
+        // The text pre-pass may need several frames. A stationary continuation
+        // must never skip the newly eligible instance snapshot as a zoom sweep.
+        for _ in 0..2 {
+            state.render(16.0, &Fixed(10.0));
+        }
+        assert!(!super::snapshot_variants::is_mid_zoom_sweep(&state));
+        assert_eq!(state.settle_due_ms(), None);
+        state.set_viewport(12.0, 12.0, 0.25, 256.0, 256.0, 2.0);
+        state.render(16.0, &Fixed(20.0));
+        assert!(super::snapshot_variants::is_mid_zoom_sweep(&state));
+        assert_eq!(state.settle_due_ms(), Some(120.0));
+    }
+}

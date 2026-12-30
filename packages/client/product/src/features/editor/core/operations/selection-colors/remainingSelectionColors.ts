@@ -11,7 +11,7 @@ import {
   textRangeReferenceForTarget,
 } from '@repo/engine/scene';
 import {
-  selectionColorOccurrenceMatches,
+  pinnedSelectionColorSlots,
   type SelectionColor,
   type SelectionColorOccurrence,
   type SelectionColorScope,
@@ -23,6 +23,7 @@ export function remainingSelectionColors(input: {
   readonly colors: readonly SelectionColor[];
   readonly pinned: SelectionColor;
 }): readonly SelectionColor[] {
+  const pinnedSlot = pinnedSelectionColorSlots(input.pinned);
   const pinnedRanges = new Map<string, TextAbsoluteRange[]>();
   for (const occurrence of input.pinned.occurrences) {
     if (occurrence.kind !== 'text') continue;
@@ -49,11 +50,7 @@ export function remainingSelectionColors(input: {
     const occurrences = entry.occurrences.flatMap<SelectionColorOccurrence>(
       (occurrence) => {
         if (occurrence.kind === 'collection')
-          return input.pinned.occurrences.some((pinned) =>
-            selectionColorOccurrenceMatches(pinned, occurrence),
-          )
-            ? []
-            : [occurrence];
+          return pinnedSlot(occurrence) ? [] : [occurrence];
         const exclusions = pinnedRanges.get(
           JSON.stringify([
             sceneTargetKey(occurrence.target),

@@ -30,7 +30,7 @@ import {
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiChatInput } from '../../ai/AiChatInput';
 import type { AiPromptEditorHandle } from '../../ai/composer/AiPromptEditor';
-import { useAgentChatContext } from '../AgentChatContext';
+import { useAgentChatMessages } from '../AgentChatContext';
 
 type RequestItem = Extract<AgentChatItemView, { kind: 'request' }>;
 
@@ -41,7 +41,7 @@ function OtherAnswer({
   disabled: boolean;
   send(answer: AgentUserAnswer, attachments?: readonly AiAttachmentRef[]): void;
 }) {
-  const { meta } = useAgentChatContext();
+  const { meta } = useAgentChatMessages();
   const id = useId();
   const requestComposer = meta.requestComposer;
   const editorRef = useCallback(
@@ -86,7 +86,7 @@ function OtherAnswer({
 
 /** One pending approval or question, with answers supplied by the session context. */
 export function AgentChatRequestCard({ item }: { item: RequestItem }) {
-  const { actions } = useAgentChatContext();
+  const { actions } = useAgentChatMessages();
   const headingId = useId();
   const firstAnswer = useRef<HTMLButtonElement>(null);
   const restoreChoiceFocus = useRef(false);

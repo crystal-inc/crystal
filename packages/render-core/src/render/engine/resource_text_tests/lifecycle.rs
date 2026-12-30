@@ -53,7 +53,7 @@ fn offscreen_selected_representative_cannot_bake_before_text_ready() {
         .resource_needs
         .text
         .root_ready(owner, &state.text_override_layout));
-    let (_, hashes) = snapshot_variants::snapshot_referenced_variants(&mut state);
+    let (_, hashes) = snapshot_variants::snapshot_referenced_variants(&mut state, || true);
     let key = crate::render::snapshot_cache::SnapshotKey::ResolvedInstance {
         variant_id: 10,
         props_hash: hashes[&owner],
@@ -180,7 +180,7 @@ fn failed_component_is_terminal_fallback_and_new_revision_retries() {
     assert!(!all_required_ready(&state));
     assert!(state.text_override_layout.is_empty());
     let failed = state.resource_needs.text.failed_keys.clone();
-    let (_, hashes) = snapshot_variants::snapshot_referenced_variants(&mut state);
+    let (_, hashes) = snapshot_variants::snapshot_referenced_variants(&mut state, || true);
     let key = crate::render::snapshot_cache::SnapshotKey::ResolvedInstance {
         variant_id: 10,
         props_hash: hashes[&20],
@@ -312,7 +312,7 @@ fn authored_text_without_effective_payload_does_not_create_failed_job() {
     assert!(state.resource_needs.text.required.is_empty());
     assert!(state.resource_needs.text.failed_keys.is_empty());
     assert!(state.resource_needs.text.failed_roots.is_empty());
-    let (_, hashes) = snapshot_variants::snapshot_referenced_variants(&mut state);
+    let (_, hashes) = snapshot_variants::snapshot_referenced_variants(&mut state, || true);
     let key = crate::render::snapshot_cache::SnapshotKey::ResolvedInstance {
         variant_id: 10,
         props_hash: hashes[&20],
@@ -624,4 +624,20 @@ fn text_image_replacement_releases_cached_paints_and_repaints_instances() {
         ),
         "cold text must retain shaping without retaining image paint handles"
     );
+}
+
+#[test]
+fn an_expired_copy_budget_preserves_pixels_and_valid_hits() {
+    let mut state = fixture(3);
+    settle(&mut state);
+    assert_eq!(state.snapshot_pool.variant_count(), 1);
+    let before = state.sample_pixels(0, 0, 128, 128);
+    let (hits, _) = snapshot_variants::snapshot_referenced_variants(&mut state, || false);
+    assert_eq!(hits.len(), 1);
+    state.snapshot_pool.invalidate_variant(10);
+    let (misses, _) = snapshot_variants::snapshot_referenced_variants(&mut state, || false);
+    assert!(misses.is_empty());
+    assert!(state.deferred_bake_ids.is_empty());
+    assert_eq!(state.snapshot_pool.variant_count(), 0);
+    assert_eq!(state.sample_pixels(0, 0, 128, 128), before);
 }

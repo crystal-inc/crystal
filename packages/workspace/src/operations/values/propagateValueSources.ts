@@ -359,6 +359,13 @@ function nodesNamingTokenThemes(
   return [...nodes.values()];
 }
 
+interface TokenThemeScopeRoot {
+  readonly pageId: string;
+  readonly nodeId: string;
+  /** `false`: nothing its descendants inherit moved, so only the node counts. */
+  readonly descendants?: boolean;
+}
+
 /**
  * The consumers whose Token Theme override chain can pass through `roots`:
  * each root's subtree and, when that subtree sits in or holds a component set,
@@ -368,23 +375,21 @@ function nodesNamingTokenThemes(
  */
 export function consumersInTokenThemeScope(
   doc: ValueSourceWorkspace,
-  roots: Iterable<{ readonly pageId: string; readonly nodeId: string }>,
+  roots: Iterable<TokenThemeScopeRoot>,
 ): ConsumerAddress[] {
   const consumers: ConsumerAddress[] = [];
   const queued = new Set<string>();
   const covered = new Set<string>();
   const climbed = new Set<string>();
   const sets = new Set<string>();
-  const queue: { readonly pageId: string; readonly nodeId: string }[] = [];
+  const queue: TokenThemeScopeRoot[] = [];
   const key = (pageId: string, nodeId: string) => `${pageId}\u0000${nodeId}`;
-  const enqueue = (address: {
-    readonly pageId: string;
-    readonly nodeId: string;
-  }) => {
-    const id = key(address.pageId, address.nodeId);
+  const enqueue = (root: TokenThemeScopeRoot) => {
+    const id = key(root.pageId, root.nodeId);
     if (queued.has(id)) return;
-    queued.add(id);
-    queue.push(address);
+    // A node queued for itself alone can still be reached with its subtree.
+    if (root.descendants !== false) queued.add(id);
+    queue.push(root);
   };
   const visitSet = (pageId: string, nodeId: string): void => {
     const id = key(pageId, nodeId);
@@ -401,7 +406,7 @@ export function consumersInTokenThemeScope(
   };
   for (const root of roots) enqueue(root);
   for (let index = 0; index < queue.length; index++) {
-    const { pageId, nodeId } = queue[index]!;
+    const { pageId, nodeId, descendants } = queue[index]!;
     const graph = doc.getPage(pageId)?.sceneGraph;
     const root = graph?.getNode(nodeId);
     if (!graph || !root) continue;
@@ -415,6 +420,14 @@ export function consumersInTokenThemeScope(
       climbed.add(key(pageId, parent.id));
       parent =
         parent.parentId === null ? undefined : graph.getNode(parent.parentId);
+    }
+    if (descendants === false) {
+      if (covered.has(key(pageId, nodeId))) continue;
+      if (root.components.componentSet) visitSet(pageId, nodeId);
+      consumers.push(
+        ...doc.valueSourceIndex.getConsumersForNode(pageId, nodeId),
+      );
+      continue;
     }
     // Collect the subtree, skipping any part an earlier root already collected.
     const stack = [nodeId];
@@ -445,22 +458,25 @@ function resolutionLens(options: ValueSourcePropagationOptions) {
   };
 }
 
-/** Everything a check of a clean binding reads: the scenes and the Tokens. */
-function diagnosticInputs(doc: ValueSourceWorkspace): string | null {
-  const scenes = doc.valueSourceIndex.getResolutionRevision();
-  return scenes === null ? null : `${scenes}:${doc.tokenStore.getVersion()}`;
-}
-
 /**
- * Bring Property diagnostics up to date after an undo or redo. When neither a
- * scene nor a Token changed since every binding was last checked (undoing a
- * move, or the later entries of one rolled-back action), no binding is visited.
+ * Bring Property diagnostics up to date after an undo or redo. Visits the
+ * bindings a scene change since the last check can reach, and those diagnosed
+ * then or since; every binding once a Token or a page changed.
  */
 export function refreshPropertySourceDiagnostics(
   doc: ValueSourceWorkspace,
 ): void {
-  if (doc.propertySourceDiagnostics.holdsFor(diagnosticInputs(doc))) return;
-  reconcileAllPropertySourceDiagnostics(doc);
+  const pending = doc.propertySourceDiagnostics.bindingsToCheck(
+    doc.tokenStore.getVersion(),
+  );
+  const scopes = doc.valueSourceIndex.takeChangedScopes();
+  if (pending === null || scopes === null)
+    checkPropertySources(doc, doc.valueSourceIndex.getAllConsumers());
+  else
+    checkPropertySources(doc, [
+      ...pending,
+      ...consumersInTokenThemeScope(doc, scopes),
+    ]);
 }
 
 /**
@@ -473,10 +489,20 @@ export function refreshPropertySourceDiagnostics(
 export function reconcileAllPropertySourceDiagnostics(
   doc: ValueSourceWorkspace,
 ): void {
+  // Taken first: a page this check loads makes the next one start over.
+  doc.valueSourceIndex.takeChangedScopes();
+  checkPropertySources(doc, doc.valueSourceIndex.getAllConsumers());
+}
+
+/** Check each of `addresses`; no other binding's answer can have moved. */
+function checkPropertySources(
+  doc: ValueSourceWorkspace,
+  addresses: readonly ConsumerAddress[],
+): void {
   const store = doc.tokenStore;
-  // Read first: a page this check loads makes the next one start over.
-  const inputs = diagnosticInputs(doc);
-  for (const address of doc.valueSourceIndex.getAllConsumers()) {
+  const tokenVersion = store.getVersion();
+  doc.propertySourceDiagnostics.checkStarted();
+  for (const address of addresses) {
     const page = doc.getPage(address.pageId);
     const source = doc.valueSourceIndex.getSource(address);
     if (!page || !source) continue;
@@ -573,7 +599,7 @@ export function reconcileAllPropertySourceDiagnostics(
         staleValueDiagnostic(address),
       );
   }
-  doc.propertySourceDiagnostics.markChecked(inputs);
+  doc.propertySourceDiagnostics.checkFinished(tokenVersion);
 }
 
 /**

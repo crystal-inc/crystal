@@ -607,6 +607,69 @@ it('a request made right after the file opened waits for the first mirror instea
   expect(ready).toBe(true);
 });
 
+/** An open editor whose copy waits for `begin`, as while its file is still opening. */
+function openingFile() {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  let begin!: () => void;
+  documents.register(bindLocalAgentTestDocument(doc), host, undefined, {
+    readyWithEditor: true,
+    prepareWhen: (start) => {
+      begin = start;
+      return () => {};
+    },
+  });
+  retain(documents, doc);
+  return { documents, host, begin: () => begin() };
+}
+
+it('lets the AI panel and what it reads by itself wait until the file has opened', async () => {
+  const { documents, host, begin } = openingFile();
+  const release = documents.hold(doc.id);
+  let listed = false;
+  const list = documents
+    .whenReady(doc.id, undefined, { mayWait: true })
+    .then(() => (listed = true));
+  await flush();
+  expect(host.syncDocument).not.toHaveBeenCalled();
+  expect(listed).toBe(false);
+  begin();
+  await list;
+  // Somebody relies on it: the helper must not take it for an unused copy.
+  expect(host.openDocument.mock.calls[0]).toEqual([
+    doc.id,
+    expect.any(Uint8Array),
+    'library',
+    undefined,
+  ]);
+  release();
+});
+
+it('lists the chats of a file whose picture never comes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { documents, host } = openingFile();
+    const list = documents.whenReady(doc.id, undefined, { mayWait: true });
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(host.syncDocument).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    await list;
+    expect(host.openDocument).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('starts the copy at once for a message, also after the panel asked for its chats', async () => {
+  const { documents, host } = openingFile();
+  documents.hold(doc.id);
+  void documents.whenReady(doc.id, undefined, { mayWait: true });
+  await flush();
+  expect(host.syncDocument).not.toHaveBeenCalled();
+  await documents.whenReady(doc.id);
+  expect(host.openDocument).toHaveBeenCalledTimes(1);
+});
+
 it('refuses with the helper’s reason when the document cannot be mirrored', async () => {
   const documents = createLocalAgentDocuments();
   await expect(documents.whenReady('not-open')).rejects.toMatchObject({
@@ -979,4 +1042,255 @@ it('does not infer a library for an unproven document origin', async () => {
   expect(host.openDocument).not.toHaveBeenCalled();
   expect(host.handleEditorRequests).not.toHaveBeenCalled();
   await release();
+});
+
+it.each([false, true])(
+  'keeps a local editor ready without panel activity, view first=%s',
+  async (viewFirst) => {
+    const documents = createLocalAgentDocuments();
+    const host = fakeHost();
+    if (viewFirst) retain(documents, doc);
+    const unregister = documents.register(
+      bindLocalAgentTestDocument(doc),
+      host,
+      undefined,
+      { readyWithEditor: true },
+    );
+    if (!viewFirst) {
+      await flush();
+      expect(host.syncDocument).not.toHaveBeenCalled();
+      retain(documents, doc);
+    }
+    await flush();
+    expect(host.openDocument).toHaveBeenCalledTimes(1);
+    expect(documents.status(doc.id)).toBe('in-sync');
+    await unregister();
+    expect(host.closeDocument).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('retires unanswered preparation and fences the next editor behind the old close receipt', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  let refuse!: (error: Error) => void;
+  let acknowledge!: () => void;
+  const unsubscribe = vi.fn();
+  host.subscribeAgentUpdates.mockReturnValueOnce(unsubscribe);
+  host.syncDocument.mockImplementationOnce(
+    () =>
+      new Promise<Uint8Array>((_, reject) => {
+        refuse = reject;
+      }),
+  );
+  host.closeDocument.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        acknowledge = resolve;
+      }),
+  );
+  const register = (target: WorkspaceDoc) => {
+    retain(documents, target);
+    return documents.register(
+      bindLocalAgentTestDocument(target),
+      host,
+      undefined,
+      { readyWithEditor: true },
+    );
+  };
+  const leave = register(doc);
+  await flush();
+  const listener = host.subscribeAgentUpdates.mock.calls[0]![0];
+  const before = Y.encodeStateVector(doc.ydoc);
+  const closed = vi.fn();
+  const closing = leave().then(closed);
+  await flush();
+  expect(closed).toHaveBeenCalledOnce();
+  expect(unsubscribe).toHaveBeenCalledOnce();
+  const replacement = await WorkspaceTesting.open({ workspaceId: doc.id });
+  const clean = Y.encodeStateVector(replacement.ydoc);
+  const release = register(replacement);
+  const stale = new Y.Doc();
+  stale.getMap('obsolete').set('n', 1);
+  const late = () =>
+    listener({
+      kind: 'update',
+      libraryId: 'library',
+      documentId: doc.id,
+      update: Y.encodeStateAsUpdate(stale),
+    });
+  late();
+  expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
+  refuse(Object.assign(new Error('old reply'), { code: 'NOT_OPEN' }));
+  await flush();
+  expect(host.closeDocument).toHaveBeenCalledOnce();
+  expect(host.openDocument).not.toHaveBeenCalled();
+  expect(host.subscribeAgentUpdates).toHaveBeenCalledOnce();
+  acknowledge();
+  await flush();
+  late();
+  expect(host.subscribeAgentUpdates).toHaveBeenCalledTimes(2);
+  expect(host.openDocument).toHaveBeenCalledOnce();
+  expect(documents.status(doc.id)).toBe('in-sync');
+  expect(Y.encodeStateVector(replacement.ydoc)).toEqual(clean);
+  await Promise.all([closing, release()]);
+  await flush();
+  expect(host.closeDocument).toHaveBeenCalledTimes(2);
+  stale.destroy();
+  await replacement.destroy();
+});
+
+it.each(['request', 'panel', 'write'] as const)(
+  'drains a prepared file after its first %s, even if the last view leaves during sync',
+  async (use) => {
+    const documents = createLocalAgentDocuments();
+    const host = fakeHost();
+    let resolve!: (state: Uint8Array) => void;
+    host.syncDocument.mockImplementationOnce(
+      () =>
+        new Promise<Uint8Array>((r) => {
+          resolve = r;
+        }),
+    );
+    const release = documents.register(
+      bindLocalAgentTestDocument(doc),
+      host,
+      undefined,
+      { readyWithEditor: true },
+    );
+    const leave = retain(documents, doc);
+    await flush();
+    const [notify] = host.subscribeAgentUpdates.mock.calls[0]!;
+    const agent = new Y.Doc();
+    agent.getMap('agent').set('accepted', true);
+    const deliver = () =>
+      notify({
+        kind: 'update',
+        documentId: doc.id,
+        libraryId: 'library',
+        update: Y.encodeStateAsUpdate(agent),
+      });
+    const request =
+      use === 'request'
+        ? documents.whenReady(doc.id).catch((e: unknown) => e)
+        : undefined;
+    if (use === 'panel') documents.hold(doc.id)();
+    if (use === 'write') deliver();
+    leave();
+    const closed = vi.fn();
+    const closing = release().then(closed);
+    await flush();
+    expect(closed).not.toHaveBeenCalled();
+    if (use !== 'write') deliver();
+    resolve(Y.encodeStateVector(doc.ydoc));
+    await closing;
+    await request;
+    expect(doc.ydoc.getMap('agent').get('accepted')).toBe(true);
+    expect(host.closeDocument).toHaveBeenCalledOnce();
+    agent.destroy();
+  },
+);
+
+it('a second unused view cannot release the first view’s outstanding delivery', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  const close = documents.register(
+    bindLocalAgentTestDocument(doc),
+    host,
+    undefined,
+    { readyWithEditor: true },
+  );
+  const first = retain(documents, doc);
+  await documents.whenReady(doc.id);
+  let deliver!: () => void;
+  host.closeDocument.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        deliver = resolve;
+      }),
+  );
+  first();
+  await flush();
+  const again = retain(documents, doc);
+  again();
+  const done = vi.fn();
+  const closing = close().then(done);
+  await flush();
+  expect(done).not.toHaveBeenCalled();
+  deliver();
+  await closing;
+  expect(host.closeDocument).toHaveBeenCalledOnce();
+});
+
+it('a slow opening copy cannot hold Home, a second file or account teardown', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  let finish!: () => void;
+  host.openDocument.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const open = (target: WorkspaceDoc) => {
+    documents.register(bindLocalAgentTestDocument(target), host, undefined, {
+      readyWithEditor: true,
+    });
+    return retain(documents, target);
+  };
+  const home = open(doc);
+  await flush();
+  expect(host.openDocument).toHaveBeenCalledOnce();
+  home();
+  const second = await WorkspaceTesting.open({ workspaceId: 'other' });
+  open(second);
+  await flush();
+  expect(documents.status(second.id)).toBe('in-sync');
+  const back = retain(documents, doc);
+  await flush();
+  back();
+  const done = vi.fn();
+  const quit = documents.closeForHost(host).then(done);
+  await flush();
+  expect(done).toHaveBeenCalledOnce();
+  expect(host.closeDocument).toHaveBeenCalledTimes(1);
+  finish();
+  await quit;
+  await flush();
+  expect(host.closeDocument).toHaveBeenCalledTimes(2);
+  expect(host.openDocument).toHaveBeenCalledTimes(2);
+  expect(documents.status(doc.id)).toBe('unavailable');
+  await second.destroy();
+});
+
+it('a restarted helper catches up an unused open file, then stops retrying after Home', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const documents = createLocalAgentDocuments();
+    const host = fakeHost();
+    host.syncDocument.mockRejectedValueOnce(new Error('dead helper'));
+    const leave = retain(documents, doc);
+    const release = documents.register(
+      bindLocalAgentTestDocument(doc),
+      host,
+      undefined,
+      { readyWithEditor: true },
+    );
+    await flush();
+    expect(documents.status(doc.id)).toBe('recovering');
+    const [notify] = host.subscribeAgentUpdates.mock.calls[0]!;
+    notify({ kind: 'resync', documentId: doc.id, libraryId: 'library' });
+    await flush();
+    expect(host.openDocument).toHaveBeenCalledOnce();
+    expect(documents.status(doc.id)).toBe('in-sync');
+    host.syncDocument.mockRejectedValueOnce(new Error('dead again'));
+    notify({ kind: 'resync', documentId: doc.id, libraryId: 'library' });
+    await flush();
+    expect(documents.status(doc.id)).toBe('recovering');
+    leave();
+    await release();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host.syncDocument).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

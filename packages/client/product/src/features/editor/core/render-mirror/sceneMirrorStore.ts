@@ -1,3 +1,4 @@
+import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneMirrorRecording } from '@repo/renderer/render-core/mirror';
 
 /**
@@ -39,9 +40,35 @@ export interface SceneMirrorFrame {
   readonly height: number;
 }
 
+/**
+ * The canvas as it last stood still: a small picture of what it showed, through
+ * the camera it showed it with. Drawing it needs no renderer, so opening shows
+ * it before anything else, and replays the recording only without a fitting one.
+ */
+export interface StoredSceneStill {
+  readonly pageId: string;
+  /** As in {@link StoredSceneMirror.firstPage}. */
+  readonly firstPage: boolean;
+  readonly savedAt: number;
+  readonly camera: ViewportState;
+  readonly frame: SceneMirrorFrame;
+  /** The canvas the page was drawn on, 0xRRGGBB: it goes on past the picture's edges. */
+  readonly canvasColor: number;
+  readonly width: number;
+  readonly height: number;
+  /** `width * height` unpremultiplied RGBA8888 pixels. */
+  readonly pixels: Uint8Array;
+}
+
 export interface SceneMirrorStore {
   read(workspaceId: string): Promise<StoredSceneMirror | null>;
   write(mirror: StoredSceneMirror): Promise<void>;
+  readStill(workspaceId: string): Promise<StoredSceneStill | null>;
+  /** Replace the still of `workspaceId`; `null` takes it away. */
+  writeStill(
+    workspaceId: string,
+    still: StoredSceneStill | null,
+  ): Promise<void>;
   close(): void;
 }
 
@@ -55,7 +82,13 @@ interface IndexRow {
   readonly key: string;
   readonly accountId: string;
   readonly savedAt: number;
+  /** Beside the recording, so reading it never loads those megabytes. */
+  readonly still?: StoredSceneStill;
 }
+
+const isWholeStill = (still: StoredSceneStill): boolean =>
+  still.pixels.byteLength === still.width * still.height * 4 &&
+  typeof still.canvasColor === 'number';
 
 export function openSceneMirrorStore(input: {
   accountId: string;
@@ -130,6 +163,20 @@ export function openSceneMirrorStore(input: {
     });
   };
 
+  /** Keep the most recent files of this account; drop the rest. */
+  const dropOldest = (mirrors: IDBObjectStore, index: IDBObjectStore) => {
+    const rows = index.getAll();
+    rows.onsuccess = () => {
+      const own = (rows.result as IndexRow[])
+        .filter((row) => row.accountId === input.accountId)
+        .sort((a, b) => b.savedAt - a.savedAt);
+      for (const stale of own.slice(kept)) {
+        mirrors.delete(stale.key);
+        index.delete(stale.key);
+      }
+    };
+  };
+
   return {
     read: (workspaceId) =>
       transact<StoredSceneMirror | null>(
@@ -147,20 +194,59 @@ export function openSceneMirrorStore(input: {
         (mirrors, index) => {
           const id = key(mirror.workspaceId);
           mirrors.put(mirror, id);
-          index.put(
-            { key: id, accountId: input.accountId, savedAt: mirror.savedAt },
-            id,
-          );
-          // Keep the most recent pictures of this account; drop the rest.
-          const rows = index.getAll();
-          rows.onsuccess = () => {
-            const own = (rows.result as IndexRow[])
-              .filter((row) => row.accountId === input.accountId)
-              .sort((a, b) => b.savedAt - a.savedAt);
-            for (const stale of own.slice(kept)) {
-              mirrors.delete(stale.key);
-              index.delete(stale.key);
+          const previous = index.get(id);
+          previous.onsuccess = () => {
+            const still = (previous.result as IndexRow | undefined)?.still;
+            index.put(
+              {
+                key: id,
+                accountId: input.accountId,
+                savedAt: mirror.savedAt,
+                ...(still ? { still } : {}),
+              } satisfies IndexRow,
+              id,
+            );
+            dropOldest(mirrors, index);
+          };
+        },
+        undefined,
+      ),
+    readStill: (workspaceId) =>
+      transact<StoredSceneStill | null>(
+        'readonly',
+        (_mirrors, index, done) => {
+          const request = index.get(key(workspaceId));
+          request.onsuccess = () => {
+            const still = (request.result as IndexRow | undefined)?.still;
+            done(still && isWholeStill(still) ? still : null);
+          };
+        },
+        null,
+      ),
+    writeStill: (workspaceId, still) =>
+      transact<void>(
+        'readwrite',
+        (mirrors, index) => {
+          const id = key(workspaceId);
+          const previous = index.get(id);
+          previous.onsuccess = () => {
+            const row = previous.result as IndexRow | undefined;
+            if (still === null) {
+              if (!row?.still) return;
+              const { still: _still, ...rest } = row;
+              index.put(rest, id);
+              return;
             }
+            index.put(
+              {
+                key: id,
+                accountId: input.accountId,
+                savedAt: Math.max(row?.savedAt ?? 0, still.savedAt),
+                still,
+              } satisfies IndexRow,
+              id,
+            );
+            dropOldest(mirrors, index);
           };
         },
         undefined,

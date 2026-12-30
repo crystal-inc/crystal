@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
+import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import type { AgentModelCatalog } from '@/features/agent/application/agentSessionService';
 import {
   QueryClient,
@@ -228,6 +229,27 @@ it('rekeys mounted model readers and reports an explicit reset only when the own
     finish?.([summary]);
     release();
   }
+});
+
+it('keeps a mounted chat list on the owner the service reads for', async () => {
+  const { client, source, queries } = setup();
+  queriesForHook = queries;
+  const answer = (title: string) =>
+    source.sessions.mockResolvedValue([{ ...summary, title }]);
+  function Chats() {
+    const { data } = useAgentSessions('doc');
+    return createElement('span', null, data?.[0]?.title ?? 'Loading');
+  }
+  answer('First owner');
+  render(createElement(QueryClientProvider, { client }, createElement(Chats)));
+  await screen.findByText('First owner');
+
+  answer('Second owner');
+  act(() => queries.clear());
+  await screen.findByText('Second owner');
+  answer('Renamed');
+  await act(() => queries.invalidateSessions('doc'));
+  await screen.findByText('Renamed');
 });
 
 it('shares one poller per local library while isolating identical document IDs', async () => {

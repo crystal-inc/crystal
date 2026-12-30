@@ -746,6 +746,16 @@ export function createDetachedRenderCoreHost(
               input.viewport.scale,
               input.viewport.contentsOnly,
             );
+            if (!geometry && input.fittedSelection) {
+              // No per-root bake. Selection admission validates the shared window.
+              return {
+                rootId,
+                bounds: {
+                  width: input.viewport.width,
+                  height: input.viewport.height,
+                },
+              };
+            }
             if (!geometry) {
               throw new Error(
                 `Exact export geometry is unavailable for root ${rootId}.`,

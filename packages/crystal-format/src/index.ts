@@ -154,7 +154,10 @@ export {
   type PageFingerprintWorkspace,
 } from './fingerprint/pageFingerprint';
 
-export { packWorkspaceDocument } from './scene/packWorkspaceDocument';
+export {
+  bundleWorkspaceDocument,
+  packWorkspaceDocument,
+} from './scene/packWorkspaceDocument';
 export {
   deriveAssetSize,
   type AssetSize,

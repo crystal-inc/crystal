@@ -64,4 +64,5 @@ export {
   type FontWasmLoaders,
   type NormalizedFont,
   type NormalizeFontRequest,
+  type OnFontLost,
 } from './fonts/font-normalizer';

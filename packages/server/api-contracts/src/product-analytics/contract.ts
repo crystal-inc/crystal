@@ -47,6 +47,15 @@ export const ANALYTICS_FEATURES = [
   'tokens.panel',
   'browser',
 ] as const;
+/** How a new design file was created: a closed vocabulary, never its name or contents. */
+export const DOCUMENT_CREATION_ORIGINS = [
+  'blank',
+  'welcome',
+  'duplicate',
+  ...IMPORT_SOURCES,
+] as const;
+export type DocumentCreationOrigin = (typeof DOCUMENT_CREATION_ORIGINS)[number];
+
 export const AnalyticsDataSchema = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('presence'), usage: AppUsageEventSchema })
@@ -136,6 +145,12 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
         'complete',
       ]),
       status,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('document.created'),
+      origin: z.enum(DOCUMENT_CREATION_ORIGINS),
     })
     .strict(),
   z

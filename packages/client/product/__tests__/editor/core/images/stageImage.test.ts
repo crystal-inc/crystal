@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { computeImageHash } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { stageImage } from '@/features/editor/core/images/stageImage';
+import {
+  prepareRasterImage,
+  stageImage,
+} from '@/features/editor/core/images/stageImage';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { ImageConversionError } from '@/shared/images/convertImage';
 import { HEIC_BYTES, pngHeader } from '@test/shared/images/_imageBytes';
@@ -33,6 +36,16 @@ describe('stageImage', () => {
     );
     expect(doc.getImage(key)).toEqual(bytes);
     await doc.destroy();
+  });
+
+  it('prepares a picture without giving it to a document', async () => {
+    const png = pngHeader(64, 48);
+    expect(await prepareRasterImage(new Blob([png]))).toEqual({
+      key: computeImageHash(png),
+      bytes: png,
+      width: 64,
+      height: 48,
+    });
   });
 
   it('adds nothing for an image no decoder here reads', async () => {

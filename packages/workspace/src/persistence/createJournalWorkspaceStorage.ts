@@ -8,11 +8,16 @@ export function createJournalWorkspaceStorage(
 ): WorkspaceStorageNamespace {
   return {
     libraryId: input.libraryId,
-    forDocument(workspaceId) {
+    forDocument(workspaceId, openingUpdateLimit) {
       return {
         poolKey: JSON.stringify(['library', input.libraryId, workspaceId]),
         create: (_name, doc) =>
-          new JournalPersistence(input.journal, workspaceId, doc),
+          new JournalPersistence(
+            input.journal,
+            workspaceId,
+            doc,
+            openingUpdateLimit,
+          ),
       };
     },
     reserve: (id, attempt) => input.reserve(id, attempt),

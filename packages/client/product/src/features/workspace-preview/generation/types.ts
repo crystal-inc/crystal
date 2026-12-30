@@ -1,5 +1,6 @@
 import type {
   WorkspaceRef,
+  WorkspaceDoc,
   WorkspaceDocumentSnapshot,
   WorkspaceId,
   WorkspacePreviewAsset,
@@ -25,12 +26,15 @@ export interface WorkspacePreviewSource {
 }
 
 /**
- * An immutable render input plus the first-page identity observed with it.
- * Keeping those values together prevents a later page reorder from being
- * committed under the bytes captured for an earlier document state.
+ * A local card names a revision, not a second copy of the file. The generator
+ * owns a lease while rendering and validates the revision before publication.
+ * Detached previews retain the independent immutable snapshot contract.
  */
+type CardIdentity = Pick<WorkspaceDocumentSnapshot, 'workspaceId' | 'revision'>;
 export interface WorkspacePreviewCheckpoint {
-  snapshot: WorkspaceDocumentSnapshot;
+  snapshot:
+    | WorkspaceDocumentSnapshot
+    | (CardIdentity & { readonly localRef: WorkspaceRef });
   firstPageId: string | null;
   /** In-memory capability only; never persisted in the preview manifest. */
   imageReader?: WorkspaceDocumentImageReader;
@@ -42,7 +46,9 @@ export interface WorkspacePreviewRenderer {
 }
 
 export interface WorkspacePreviewRenderInput {
-  snapshot: WorkspaceDocumentSnapshot;
+  snapshot:
+    | WorkspaceDocumentSnapshot
+    | (CardIdentity & { readonly document: WorkspaceDoc });
   imageReader?: WorkspaceDocumentImageReader;
   width: number;
   height: number;

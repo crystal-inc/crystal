@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use super::providers::{DecodedAssets, TextLayouts};
-use super::tiles::update_subtree_tiles;
 use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME};
 use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
 use crate::render::effects::bakes_into_snapshot;
@@ -38,7 +37,7 @@ pub(super) struct VariantFacts {
     /// (the overwhelming common case → every instance of the variant hashes to
     /// 0 = the shared bake).
     referenced_defids: Vec<u32>,
-    /// Whether anything in the subtree paints an effect that reads the content
+    /// Whether coverage or a filter in the subtree depends on the content
     /// BEHIND it, in which case the group must be FORCED INLINE rather than
     /// snapshot-promoted.
     ///
@@ -60,6 +59,9 @@ pub(super) struct VariantFacts {
     /// run until all of them HAVE a layout, because a snapshot is cached and a
     /// blank one would outlive the frame that produced it.
     text_ids: Vec<u32>,
+    // Count unique layers in the existing dependency walk, including nested
+    // masters. A lower bound for repeated occurrences of a nested master.
+    layers: usize,
 }
 
 /// Derive every fact for one variant subtree.
@@ -77,6 +79,7 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
     const MAX_HOPS: usize = 10_000;
     let mut referenced_defids: Vec<u32> = Vec::new();
     let mut needs_live_backdrop = false;
+    let mut has_contour = false;
     let mut text_ids: Vec<u32> = Vec::new();
     let mut visited: HashSet<u32> = HashSet::new();
     // (id, whether this node's def-ids belong to THIS variant's key)
@@ -92,6 +95,17 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
             continue;
         }
         if let Some(s) = pool.get(id) {
+            use crate::scene::shape::Kind;
+            has_contour |= s.corner_radius != [0.; 4]
+                || matches!(
+                    s.kind,
+                    Kind::Path
+                        | Kind::Ellipse
+                        | Kind::Line
+                        | Kind::Arrow
+                        | Kind::Polygon
+                        | Kind::Star
+                );
             if owns_defids {
                 if let Some(node_refs) = s.component_prop_refs {
                     for slot in node_refs.into_iter().flatten() {
@@ -130,13 +144,37 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
                 .map(|&child| (child, owns_defids)),
         );
     }
+    // Coverage at an exposed curve is composited against the tile. Baking
+    // it on transparent black first introduces a second 8-bit rounding,
+    // even at exact scale. A solid square-cornered base can carry its own
+    // backdrop. Otherwise leave the contour in the normal tile walk.
+    if has_contour && !pool.get(variant_id).is_some_and(opaque_base) {
+        needs_live_backdrop = true;
+    }
     referenced_defids.sort_unstable();
     referenced_defids.dedup();
     VariantFacts {
         referenced_defids,
         needs_live_backdrop,
         text_ids,
+        layers: visited.len(),
     }
+}
+
+fn opaque_base(root: &crate::scene::shape::Shape) -> bool {
+    use crate::scene::paint_data::{BlendMode, Paint};
+    use crate::scene::shape::Kind;
+    matches!(root.kind, Kind::Rect | Kind::Frame)
+        && root.clip_content
+        && root.corner_radius == [0.; 4]
+        && root.opacity == 1.
+        && root.blend_mode == BlendMode::Normal
+        && root.fills.iter().any(|fill| {
+            fill.visible
+                && fill.opacity == 1.
+                && fill.blend_mode == BlendMode::Normal
+                && matches!(fill.paint, Paint::Solid {rgba} if rgba & 0xff == 0xff)
+        })
 }
 
 fn normalized_overrides_force_inline(overrides: &[InstanceNodeOverride]) -> bool {
@@ -267,8 +305,8 @@ pub(super) fn group_is_promotable(
 /// Whether one variant's snapshot is worth its VRAM at this bake step.
 ///
 /// Price the resolved footprint at the root's bake scale. If descendant
-/// overflow would reduce that scale, or the surface exceeds its share of
-/// VRAM, the group draws inline.
+/// overflow or the texture limit would reduce that scale (a stretched picture is
+/// never sharp), or the surface exceeds its share of VRAM, the group draws inline.
 fn snapshot_fits_budget(
     pool: &ShapesPool,
     variant_id: u32,
@@ -288,9 +326,12 @@ fn snapshot_fits_budget(
         modifiers,
         layouts,
     );
-    let Some((_, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
+    let Some((factor, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
         return false;
     };
+    if factor < step {
+        return false;
+    }
     let bytes = (surf_w as usize)
         .saturating_mul(surf_h as usize)
         .saturating_mul(4);
@@ -323,13 +364,7 @@ fn variant_blit_rect(
     ))
 }
 
-/// Snapshot bakes performed SO FAR this frame, across BOTH pre-passes (variant
-/// snapshots + effect leaves). Read off the per-frame metrics (each ACTUAL bake
-/// bumps `instance_rebakes` / `effect_rebakes` (a cache hit / blit does not), and
-/// the counters are reset at frame start) so their sum is the live bake tally the
-/// `MAX_SNAPSHOT_BAKES_PER_FRAME` budget gates on. The variant pre-pass runs first,
-/// so by the time `bake_effect_leaves` reads this the variant bakes are already
-/// counted, giving the two pre-passes one SHARED budget.
+/// Count actual offscreen submissions. Valid image hits cost no bake.
 pub(super) fn snapshot_bakes_this_frame() -> u32 {
     let m = crate::metrics::frame_metrics();
     m.instance_rebakes.saturating_add(m.effect_rebakes)
@@ -377,28 +412,15 @@ pub(super) fn node_overlaps_range(
         && node_range.max_row >= range.min_row
 }
 
-/// The DEBOUNCED snapshot bake step: `stepped_snapshot_step` of the EXACT
-/// settled `bake_scale` (the SAME anchor tiles bake at after a settle re-tile),
-/// NOT the live scale and NOT a ladder band. A continuous zoom sweep keeps every
-/// snapshot at its current step (`bake_scale` only moves on settle / the
-/// mid-sweep stretch cap; the blit stretches + the canvas matrix re-projects to
-/// the live scale) and a mass re-bake fires once the zoom settles + the grid
-/// re-tiles, at which point the snapshot is exactly as sharp as the tiles
-/// around it. (The old ladder band left an intra-band settle (e.g. zoom 1.5 on
-/// the [1,2) band) baked at 1.0 and stretched 1.5×: visibly soft against
-/// pixel-exact tiles, snapping sharp only at a band crossing, the reported
-/// instances-1k sharpness pulsing.)
+/// Component pixels must match the tile, including the display density.
 pub(super) fn band_snapshot_step(state: &RenderState) -> f32 {
     stepped_snapshot_step(state.bake_scale, state.viewport.dpr)
 }
 
-/// Whether the zoom is still MOVING: a continuous sweep past the cold first frame.
-/// The bake pre-passes do NOT bake new snapshots while this holds (a fast zoom that
-/// brings many nodes on-screen at once would be a bake storm); they blit the existing
-/// stretched snapshots and re-bake once the zoom SETTLES. Render-driven, shared by
-/// the variant + effect-leaf pre-passes.
+/// A slow pinch can keep the older zoom clock at rest. The exact-scale
+/// clock owns component promotion, including a return to the original scale.
 pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
-    !state.zoom_settled && state.frame_counter > 1
+    !state.scale_rests || (!state.zoom_settled && state.frame_counter > 1)
 }
 
 #[derive(Default)]
@@ -461,7 +483,7 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     // generalized per-GROUP; a zero-override variant is exactly one group, so this
     // is identical to the old per-variant count when nothing overrides).
     let mut group_counts: HashMap<(u32, u64), u32> = HashMap::new();
-    // group → its instance ids (drives the post-bake instance repaint).
+    // Group members supply the representative whose overrides are baked.
     let mut group_instances: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
     let mut inline_only_groups: HashSet<(u32, u64)> = HashSet::new();
     for &iid in &instance_ids {
@@ -521,41 +543,15 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     groups
 }
 
-/// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
-/// `Kind::Instance` nodes and bake any referenced-but-missing/stale VARIANT subtree
-/// into the unified `SnapshotPool` keyed `SnapshotKey::Variant(id)`, SHARED across
-/// every instance of that variant (TS parity: one texture per variant). Runs ONCE
-/// per `render()` before the tile walk (AFTER the image decode pre-pass, so a
-/// variant containing images snapshots them too). Returns the extracted
-/// `variant_id → (Image, local_w, local_h)` map the paint walk's `RenderedInstances`
-/// provider blits: the local `(w, h)` rides alongside because the bake is now
-/// zoom-stepped, so the snapshot's PIXEL size (`box × step`) differs from the box.
-///
-/// ZOOM-STEPPED (8d.3, supersedes the C.7 flat-1.0 bake). The snapshot bakes at
-/// `snapshot_factor_stepped(box, step)` where `step = stepped_snapshot_step` of the
-/// DEBOUNCED tile band, so an instance zoomed to a higher band is SHARP, the step is
-/// constant within a band (no per-band re-bake), and the cap (`MAX_SNAPSHOT_PX`,
-/// 4096) lowers the step for a large variant rather than exceeding the texture limit.
-///
-/// RE-BAKE TRIGGERS: a zoom-STEP crossing (the `step` is part of the pool key, like
-/// effect leaves) bakes sharper; a CONTENT change is invalidated by `apply_deltas`
-/// (`invalidate_variant_snapshots` drops the variant's key when it OR a descendant is
-/// touched); a pure pan/within-band zoom REUSES the snapshot (blitted stretched).
-///
-/// Mirrors `bake_effect_leaves`: an O(1) instance-count short-circuit, a mid-sweep
-/// skip (blit existing stretched, don't bake during a continuous zoom), a
-/// visible-only gate (off-screen variants aren't baked/LRU-stamped), and the same
-/// debounced step. A variant id with no live pool shape (a stale `_reserved` id
-/// whose variant left the scene) is skipped → its instances paint nothing.
-/// P7 promotion threshold: a variant is snapshot-baked (paint once, blit per
-/// instance) only when at least this many VISIBLE instances reference it.
-/// Below it the instances paint the variant subtree inline (see the walk's
-/// INLINE FALLBACK): sharper at zoom and cheaper in VRAM for the common
-/// used-once-or-twice component.
+/// A group below this number of references always paints inline.
 pub(super) const VARIANT_SNAPSHOT_MIN_INSTANCES: u32 = 3;
 
+/// Keep the same resolved override groups as resource discovery. Only
+/// prepare optional copies that can be used at the current tile scale.
+/// Returning no copy asks the tile walk to paint the component directly.
 pub(super) fn snapshot_referenced_variants(
     state: &mut RenderState,
+    mut may_start: impl FnMut() -> bool,
 ) -> (ResolvedSnapshots, InstancePropsHashes) {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(
@@ -575,83 +571,78 @@ pub(super) fn snapshot_referenced_variants(
     let instance_hashes = groups.hashes.clone();
     let variant_facts = &state.variant_facts;
 
-    // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce): derived from the
-    // settled `bake_scale`, not the live scale; a continuous zoom sweep keeps each
-    // snapshot at its current step and the blit stretches it; a mass re-bake fires
-    // on settle, landing the snapshot exactly as sharp as the surrounding tiles.
     let step = band_snapshot_step(state);
     let frame = state.frame_counter;
 
-    // MID-ZOOM-SWEEP SKIP (mirrors the C.7 path): never bake mid-sweep; a fast
-    // zoom bringing many instances on-screen would be a bake storm. Blit whatever
-    // step each promoted group last baked (`peek_any`: soft fallback, never BLANK).
+    // Current tiles and the retained generation keep the previous picture.
+    // A tile painted during a gesture must not embed a stretched snapshot:
+    // the gesture may stop exactly at the scale of that tile.
     if is_mid_zoom_sweep(state) {
         let retained: Vec<_> = state.snapshot_pool.retained_instance_groups().collect();
         for (vid, h) in retained {
-            if !selected_group_fits(state, &groups, (vid, h), step) {
+            let key = SnapshotKey::ResolvedInstance {
+                variant_id: vid,
+                props_hash: h,
+            };
+            if !state.snapshot_pool.is_valid(key, step, 0)
+                || !selected_group_fits(state, &groups, (vid, h), step)
+            {
                 continue;
             }
             let representative = selected_group_representative(group_instances, vid, h);
-            let Some(blit) = variant_blit_rect(
+            if let Some(blit) = variant_blit_rect(
                 &state.pool,
                 vid,
                 representative,
                 &state.modifiers,
                 &state.text_layouts(),
-            ) else {
-                continue;
-            };
-            if let Some(img) = state.snapshot_pool.peek_any(
-                SnapshotKey::ResolvedInstance {
-                    variant_id: vid,
-                    props_hash: h,
-                },
-                frame,
             ) {
-                out.insert((vid, h), (img.clone(), blit));
+                if let Some(img) = state.snapshot_pool.peek_any(key, frame) {
+                    out.insert((vid, h), (img.clone(), blit));
+                }
             }
         }
         return (out, instance_hashes);
     }
 
-    // VISIBLE gate (phase 8b.2): only bake a promoted group with ≥ 1 VISIBLE
-    // instance this frame; an off-screen group's snapshot isn't sampled, so baking
-    // it would just be re-evicted. (Promotion above is camera-INDEPENDENT; this only
-    // decides WHICH promoted groups bake this frame.)
+    // Discovery includes overscan. Allocate only for the actual screen, in
+    // stable order so a narrow time slice serves the most useful copies first.
     let visible_groups =
         selected_visible_groups(state, &groups, step, &state.resource_needs.candidates);
-
-    // Groups whose snapshot ACTUALLY (re)baked this frame: their instances repaint.
-    let mut baked_now: Vec<(u32, u64)> = Vec::new();
-    for ((vid, h), visible_instances) in visible_groups {
+    let mut ranked: Vec<_> = visible_groups
+        .into_iter()
+        .filter_map(|(key, ids)| {
+            let owner = selected_group_representative(group_instances, key.0, key.1);
+            let variant = state.pool.get(key.0)?;
+            let bake = variant_bake_bounds(
+                &state.pool,
+                variant,
+                owner.and_then(|id| state.pool.get(id)),
+                &state.modifiers,
+                &state.text_layouts(),
+            );
+            let blit = snapshot_blit_rect(variant, bake);
+            let priority = copy_priority(state, &ids, blit, step)?;
+            Some((priority, key, ids, bake))
+        })
+        .collect();
+    ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    for (_, (vid, h), visible_instances, bake) in ranked {
         let representative = selected_group_representative(group_instances, vid, h);
         let key = SnapshotKey::ResolvedInstance {
             variant_id: vid,
             props_hash: h,
         };
-        // SETTLE-BAKE BUDGET (shared with `bake_effect_leaves`). Over budget → blit
-        // only an already-valid snapshot (peek_any); defer a needed re-bake.
-        if snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME {
-            let Some(blit) = variant_blit_rect(
-                &state.pool,
-                vid,
-                representative,
-                &state.modifiers,
-                &state.text_layouts(),
-            ) else {
-                continue;
-            };
-            if !state.snapshot_pool.is_valid(key, step, 0) {
-                state.deferred_bake_ids.push(vid);
-            }
-            if let Some(img) = state.snapshot_pool.peek_any(key, frame) {
-                out.insert((vid, h), (img.clone(), blit));
-            }
+        // An uncached instance is already drawn at full quality by the tile
+        // walk. Do not wake the host solely to populate an optional cache.
+        let was_valid = state.snapshot_pool.is_valid(key, step, 0);
+        if !was_valid
+            && (snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME || !may_start())
+        {
             continue;
         }
         // Never retain a placeholder in a reusable snapshot. The same resolved
         // dependencies that drive uploads decide readiness, including overrides.
-        let was_valid = state.snapshot_pool.is_valid(key, step, 0);
         let text_ready = state.resource_needs.complete
             && !state.resource_needs.failed
             && visible_instances
@@ -684,9 +675,7 @@ pub(super) fn snapshot_referenced_variants(
         // landed. The text pre-pass works to a deadline and defers what does not
         // fit, so this is a normal frame, not an error. The bake waits instead,
         // and the pending id keeps the frame Partial so the loop comes back.
-        // Meanwhile the instances show the PREVIOUS snapshot if there is one
-        // (`peek_any`, one frame of an older caption) and paint inline if there
-        // is not, never a card with a hole where the caption goes.
+        // A missing layout, unlike an optional cache miss, still needs a wake.
         // The `text.is_some()` half is the pre-pass's own admission predicate,
         // asked here so the two sides share one definition of "text this frame
         // will measure". A node the pass would never admit must not hold a bake.
@@ -697,42 +686,40 @@ pub(super) fn snapshot_referenced_variants(
             })
         }) {
             state.deferred_bake_ids.push(vid);
-            if let Some((img, blit)) =
-                state
-                    .snapshot_pool
-                    .peek_any(key, frame)
-                    .cloned()
-                    .zip(variant_blit_rect(
-                        &state.pool,
-                        vid,
-                        representative,
-                        &state.modifiers,
-                        &state.text_layouts(),
-                    ))
-            {
-                out.insert((vid, h), (img, blit));
-            }
             continue;
         }
         let Some(variant) = state.pool.get(vid) else {
             continue; // stale variant id: the subtree left the scene
         };
-        // The surface covers the variant's box GROWN by what its effects paint
-        // outside it, and the bake origin moves with it. The blit rect carries
-        // the same offset back, so the variant's own box still lands at the
-        // instance origin and only the margin extends past it.
-        let bake = variant_bake_bounds(
-            &state.pool,
-            variant,
-            representative.and_then(|id| state.pool.get(id)),
-            &state.modifiers,
-            &state.text_layouts(),
-        );
+        // Selection already checked the padded bounds at exactly this step.
         let blit = snapshot_blit_rect(variant, bake);
         let (vx, vy) = (bake.left, bake.top);
         let Some((factor, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
             continue;
         };
+        // Do not allocate a texture larger than the screen to display a
+        // small part of a zoomed-in component. The tile walk clips it.
+        if surf_w as f32 > state.viewport.surface_w || surf_h as f32 > state.viewport.surface_h {
+            continue;
+        }
+        // Leave the tile pool its normal share even with many cheap-to-bake,
+        // large components. A missed allocation is always safe to draw live.
+        let bytes = (surf_w as usize) * (surf_h as usize) * 4;
+        if !was_valid
+            && (state.snapshot_pool.byte_usage().saturating_add(bytes)
+                > state
+                    .budget
+                    .cap_bytes()
+                    .saturating_sub(state.budget.tile_pool_bytes())
+                || !state.budget.admits_gpu_allocation(
+                    state.ctx.resource_cache_usage().resource_bytes,
+                    state.ctx.resource_cache_purgeable_bytes(),
+                    bytes,
+                )
+                || !may_start())
+        {
+            continue;
+        }
         // Borrow the representative only inside the cache's bake closure. A
         // cache hit must not clone component values or normalized paint payloads.
 
@@ -766,8 +753,7 @@ pub(super) fn snapshot_referenced_variants(
         let text = TextLayouts(text_layout, text_override_layout, Some(variant_bounds));
         let image = snapshot_pool
             .get_or_bake(key, step, 0, frame, || {
-                let surface = alloc_render_target(ctx, surf_w, surf_h);
-                let mut surface = surface?;
+                let mut surface = alloc_render_target(ctx, surf_w, surf_h)?;
                 let images = DecodedAssets(assets);
                 // B.1a: apply THIS group's override lens to the bake so the
                 // snapshot honors its hidden children (None = the shared bake).
@@ -797,7 +783,6 @@ pub(super) fn snapshot_referenced_variants(
                 );
                 let snapshot = surface.image_snapshot();
                 crate::metrics::bump_instance_rebakes();
-                let bytes = (surf_w as usize) * (surf_h as usize) * 4;
                 Some((snapshot, bytes))
             })
             .cloned();
@@ -813,23 +798,63 @@ pub(super) fn snapshot_referenced_variants(
 
         if let Some(image) = image {
             out.insert((vid, h), (image, blit));
-            if !was_valid {
-                baked_now.push((vid, h));
-            }
         }
     }
 
-    // A group that JUST (re)baked has NEW pixels its instances must show. The
-    // instances sit elsewhere on the canvas, so dirty them HERE (before `render`
-    // builds the tile schedule) so the SAME frame repaints them (mirrors C.7 #1).
-    for (vid, h) in baked_now {
-        let ids = group_instances.get(&(vid, h)).cloned().unwrap_or_default();
-        for inst in ids {
-            update_subtree_tiles(state, inst);
-        }
-    }
-
+    // Promotion changes no geometry or content. Edits and resource arrivals
+    // already invalidate all affected instances at their source. Reindexing
+    // them here would dirty the sharp tiles just painted by the inline walk.
     (out, instance_hashes)
+}
+
+/// Prefer a large visible body near the pointer, or the centre of the view
+/// when no pointer is present. A shadow alone can be drawn directly.
+fn copy_priority(state: &RenderState, ids: &[u32], blit: Rect, step: f32) -> Option<f32> {
+    let view = super::tile_space::screen_world_rect(&state.viewport);
+    let [x, y] = state
+        .program_pointer_input
+        .world
+        .unwrap_or([view.x + view.w * 0.5, view.y + view.h * 0.5]);
+    let factor = state.viewport.factor();
+    ids.iter()
+        .filter_map(|&id| {
+            let shape = state.pool.get(id)?;
+            let local = state.modifiers.effective_local(shape);
+            let world = state
+                .pool
+                .parent_world_affine(id, &state.modifiers)?
+                .concat(&crate::scene::shapes_pool::local_affine(&local));
+            if world.map_vector(1., 0.) != (1., 0.) || world.map_vector(0., 1.) != (0., 1.) {
+                return None;
+            }
+            let (left, top) = world.map_point(blit.left, blit.top);
+            if !crate::render::instances::aligned_origin(left, top, step) {
+                return None;
+            }
+            let rect = world.map_rect_aabb(local.w, local.h);
+            let l = rect.x.max(view.x);
+            let t = rect.y.max(view.y);
+            let r = (rect.x + rect.w).min(view.x + view.w);
+            let b = (rect.y + rect.h).min(view.y + view.h);
+            if !(l < r && t < b) {
+                return None;
+            }
+            // At high magnification a sliver of a component can fill a tile.
+            // Draw the clipped content there instead of caching its unseen body.
+            if (blit.width().max(blit.height()) * step > crate::tiles::grid::TILE_SIZE)
+                && (left < view.x
+                    || top < view.y
+                    || left + blit.width() > view.x + view.w
+                    || top + blit.height() > view.y + view.h)
+            {
+                return None;
+            }
+            let dx = (x - x.clamp(l, r)) * factor;
+            let dy = (y - y.clamp(t, b)) * factor;
+            let area = (r - l) * (b - t) * factor * factor;
+            Some(area / (1. + (dx * dx + dy * dy) / crate::tiles::grid::TILE_SIZE.powi(2)))
+        })
+        .max_by(f32::total_cmp)
 }
 
 // Shared snapshot selection used by both baking and resource-plan preparation.
@@ -883,7 +908,18 @@ fn selected_visible_groups(
             visible_groups.entry((vid, hash)).or_default().push(id);
         }
     }
-    visible_groups.retain(|&key, _| selected_group_fits(state, groups, key, step));
+    // When all groups compete for more than one frame of cache work,
+    // small repeated bodies go straight into the tile. The count includes
+    // only occurrences in the current interest region, not the whole file.
+    let contested = visible_groups.len() > MAX_SNAPSHOT_BAKES_PER_FRAME as usize;
+    visible_groups.retain(|&key, ids| {
+        let cheap = contested
+            && state.variant_facts.get(&key.0).is_some_and(|facts| {
+                facts.text_ids.is_empty()
+                    && facts.layers.saturating_mul(ids.len().saturating_sub(1)) < 16
+            });
+        !cheap && selected_group_fits(state, groups, key, step)
+    });
     visible_groups
 }
 fn selected_group_representative(
@@ -943,6 +979,31 @@ mod tests {
             radius: 8.0,
             spread: 0.0,
         }
+    }
+
+    #[test]
+    fn exposed_antialiased_edges_use_the_tile_backdrop() {
+        use crate::scene::paint_data::{BlendMode, Fill, Paint};
+        let mut pool = ShapesPool::new();
+        let mut root = node(10, 0);
+        pool.upsert(root.clone());
+        pool.upsert(Shape {
+            kind: Kind::Path,
+            ..node(11, 10)
+        });
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
+        root.clip_content = true;
+        root.fills.push(Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.,
+            paint: Paint::Solid { rgba: 0x123456ff },
+        });
+        pool.upsert(root.clone());
+        assert!(!collect_variant_facts(&pool, 10).needs_live_backdrop);
+        root.corner_radius = [6.; 4];
+        pool.upsert(root);
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
     }
 
     #[test]
@@ -1167,10 +1228,9 @@ mod tests {
             (100., 100_000., false, false),
             (100., 100_000., true, true),
             (100., 400., false, true),
-            // At 2x the root already needs the dimension cap. Keep that
-            // existing factor if possible, or use inline paint.
-            (8000., 400., false, true),
-            (8000., 9000., false, false),
+            // At 2x the root alone is larger than a texture may be, and a
+            // smaller picture of it would be drawn stretched.
+            (8000., 400., false, false),
             (0., 400., false, false),
         ] {
             let mut pool = ShapesPool::new();
@@ -1220,6 +1280,46 @@ mod tests {
         assert!(visible.contains_key(&(10, 0)));
         assert!(state.variant_bounds.borrow().contains(10));
         assert!(!state.variant_bounds.borrow().contains(20));
+    }
+
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[test]
+    fn only_visible_aligned_bodies_compete_and_pointer_breaks_the_tie() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(1024, 1024).unwrap();
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            crate::render::Viewport {
+                scale: 1.,
+                dpr: 1.,
+                surface_w: 1024.,
+                surface_h: 1024.,
+                ..Default::default()
+            },
+        );
+        for (id, x, w) in [
+            (1, 0., 60.),
+            (2, 480., 60.),
+            (3, 1100., 60.),
+            (4, 440.25, 60.),
+            (5, 480., 80.),
+        ] {
+            state.pool.upsert(Shape {
+                x,
+                y: 480.,
+                w,
+                h: w,
+                ..node(id, 0)
+            });
+        }
+        let priority =
+            |state: &RenderState, id| copy_priority(state, &[id], Rect::from_wh(60., 60.), 1.);
+        assert!(priority(&state, 3).is_none());
+        assert!(priority(&state, 4).is_none());
+        assert!(priority(&state, 2).unwrap() > priority(&state, 1).unwrap());
+        assert!(priority(&state, 5).unwrap() > priority(&state, 2).unwrap());
+        state.program_pointer_input.world = Some([0., 510.]);
+        assert!(priority(&state, 1).unwrap() > priority(&state, 2).unwrap());
     }
 
     // ── compute_props_hash: referenced-only, order-stable, zero fast-path ──

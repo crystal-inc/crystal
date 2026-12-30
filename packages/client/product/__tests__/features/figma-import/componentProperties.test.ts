@@ -451,6 +451,24 @@ describe('component-property import: lossy-report (unmappable kinds)', () => {
     expect(byName(nodes, 'Use').components.componentProperties).toBeUndefined();
   });
 
+  it('warns when an instance fills a slot, whose content is not imported', () => {
+    const instance = treeNode('INSTANCE', 'Use', {
+      guid: g(200),
+      componentPropAssignments: [
+        { defID: g(103), varValue: { dataType: 'SLOT_CONTENT_ID' } },
+      ],
+    });
+    const { nodes, warnings } = convert([instance]);
+    const use = byName(nodes, 'Use');
+    expect(cpWarn(warnings)).toEqual([
+      expect.objectContaining({
+        nodeId: use.id,
+        reason: 'A slot override in "Use" was dropped',
+      }),
+    ]);
+    expect(use.components.componentProperties).toBeUndefined();
+  });
+
   it('does not warn for a clean component set with no typed properties', () => {
     const set = treeNode('COMPONENT_SET', 'Clean', { guid: g(10) }, [
       treeNode('COMPONENT', 'Size=Small', { guid: g(1) }),

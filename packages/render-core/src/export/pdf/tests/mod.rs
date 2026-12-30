@@ -15,7 +15,7 @@ use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 mod effects;
 mod paint;
 #[path = "../../../../tests/support/pdf_oracle.rs"]
-mod pdf_oracle;
+pub(crate) mod pdf_oracle;
 mod region;
 mod text;
 mod walk;
