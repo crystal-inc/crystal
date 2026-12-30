@@ -77,6 +77,20 @@ function parseBoundaryVariantName(name: string): Record<string, string> {
 }
 
 /**
+ * The name that spells a variant's values out (`Size=Large, State=Hover`), as
+ * {@link establishVariantIdentityFromNames} reads it. A label only: identity is
+ * the coordinates.
+ */
+export function variantNameFromValues(
+  axes: readonly VariantAxis[],
+  coordinates: Readonly<Record<VariantAxisId, string>>,
+): string {
+  return axes
+    .map((axis) => `${axis.name}=${coordinates[axis.id] ?? axis.defaultValue}`)
+    .join(', ');
+}
+
+/**
  * Establish explicit identity once at an import/create boundary. Runtime code
  * consumes only the returned axes and coordinates and never reparses names.
  */

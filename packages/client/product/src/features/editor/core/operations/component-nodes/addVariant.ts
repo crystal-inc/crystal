@@ -10,6 +10,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
+import { identityForAddedVariant } from './variantProperties';
 
 /**
  * Internal logic for addVariant: pure work, no atomic boundary.
@@ -60,6 +61,16 @@ async function _addVariant(
     const clonedVariant = clones[0]!;
     clonedVariant.name = 'Variant';
     assignNumberedNodeNames(graph, clones);
+    const identity = identityForAddedVariant(graph, input.setId, lastVariantId);
+    if (identity) {
+      clonedVariant.components.componentVariant = {
+        coordinates: identity.coordinates,
+      };
+      if (identity.name !== null) clonedVariant.name = identity.name;
+      scene.updateComponent(input.setId, 'componentSet', {
+        variantAxes: [...identity.axes],
+      });
+    }
 
     const lastVariant = graph.getNode(lastVariantId);
     if (lastVariant) {

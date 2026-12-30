@@ -260,6 +260,7 @@ export {
   type NamedVariantBoundaryValue,
   type VariantAxis,
   type VariantAxisId,
+  variantNameFromValues,
 } from './componentIdentity';
 export {
   componentLayerPathsEqual,

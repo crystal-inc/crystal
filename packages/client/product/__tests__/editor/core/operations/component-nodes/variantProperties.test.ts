@@ -1,0 +1,259 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
+import type { NodeId } from '@repo/engine/nodes';
+import type { VariantAxis } from '@repo/engine/scene';
+import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
+import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { createVariantProperties } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
+import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
+import {
+  addVariantProperty,
+  removeVariantProperty,
+  renameVariantProperty,
+  setVariantPropertyValue,
+} from '@/features/editor/core/operations/component-nodes/variantProperties';
+import { removeNode } from '@/features/editor/core/operations/removeNode';
+import { openEditorDoc } from '../../../../_editorDoc';
+
+/**
+ * A component keeps growing after its variant properties exist: every variant
+ * must stay reachable from an instance's property menus, whatever is added,
+ * and the properties themselves stay editable.
+ */
+
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+  for (const fn of cleanups.splice(0)) fn();
+});
+
+/** A component whose variants carry `names`, with properties read from them. */
+async function componentWithVariants(names: readonly string[]) {
+  const { doc, graph, cleanup } = await openEditorDoc('variant-properties');
+  cleanups.push(cleanup);
+  const frame = createTestNode('frame');
+  graph.addNode(frame);
+  const component = await createComponent({ nodeIds: [frame.id] });
+  const setId = component.data!.setId;
+  for (let i = 1; i < names.length; i++) await addVariant({ setId });
+  const variantIds = [...graph.getChildIds(setId)] as NodeId[];
+  for (const [index, nodeId] of variantIds.entries())
+    await renameComponentNode({ nodeId, name: names[index]! });
+  await createVariantProperties({ pageId: doc.getPages()[0]!.id, setId });
+
+  const axes = (): readonly VariantAxis[] =>
+    graph.getNode(setId)!.components.componentSet!.variantAxes;
+  return {
+    doc,
+    graph,
+    setId,
+    variantIds,
+    axes,
+    axis: (name: string) => axes().find((axis) => axis.name === name)!,
+    /** A variant's values by property name, as a designer reads them. */
+    valuesOf: (id: string) => {
+      const { coordinates } = graph.getNode(id)!.components.componentVariant!;
+      return Object.fromEntries(
+        axes().map((axis) => [axis.name, coordinates[axis.id]]),
+      );
+    },
+    nameOf: (id: string) => graph.getNode(id)!.name,
+  };
+}
+
+describe('addVariant: a component that already has variant properties', () => {
+  it('gives the new variant a value of its own on the last property', async () => {
+    const c = await componentWithVariants([
+      'Size=Small, State=Default',
+      'Size=Small, State=Hover',
+    ]);
+
+    const added = await addVariant({ setId: c.setId });
+    const variantId = added.data!.variantId;
+
+    expect(c.valuesOf(variantId)).toEqual({
+      Size: 'Small',
+      State: 'Variant 3',
+    });
+    expect(c.axis('State').values).toEqual(['Default', 'Hover', 'Variant 3']);
+    expect(c.nameOf(variantId)).toBe('Size=Small, State=Variant 3');
+  });
+
+  it('makes the new variant reachable from an instance menu', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+    const { variantId } = (await addVariant({ setId: c.setId })).data!;
+    const { instanceId } = (
+      await createInstance({
+        componentSetId: c.setId,
+        position: { x: 900, y: 900 },
+      })
+    ).data!;
+
+    await setInstanceProperty({
+      instanceId,
+      defId: c.axis('State').id,
+      value: 'Variant 3',
+    });
+
+    expect(c.graph.getNode(instanceId)!.components.instance!.variantId).toBe(
+      variantId,
+    );
+  });
+
+  it('never repeats a value that is already taken', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Variant 3']);
+
+    const { variantId } = (await addVariant({ setId: c.setId })).data!;
+
+    expect(c.valuesOf(variantId)).toEqual({ State: 'Variant 4' });
+  });
+
+  it('is one undo step', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+    const before = c.doc.undo.undoStackLength;
+
+    await addVariant({ setId: c.setId });
+
+    expect(c.doc.undo.undoStackLength).toBe(before + 1);
+    c.doc.undo.undo();
+    expect(c.axis('State').values).toEqual(['Default', 'Hover']);
+  });
+});
+
+describe('setVariantPropertyValue', () => {
+  it('adds a new value and drops the one no variant uses any more', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+    const { variantId } = (await addVariant({ setId: c.setId })).data!;
+
+    const result = await setVariantPropertyValue({
+      variantId,
+      axisId: c.axis('State').id,
+      value: 'Disabled',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(c.valuesOf(variantId)).toEqual({ State: 'Disabled' });
+    expect(c.axis('State').values).toEqual(['Default', 'Hover', 'Disabled']);
+  });
+
+  it('renames a variant that was named after its values, and no other', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+    const [first, second] = c.variantIds;
+    await renameComponentNode({ nodeId: first!, name: 'Base' });
+    const axisId = c.axis('State').id;
+
+    await setVariantPropertyValue({ variantId: first!, axisId, value: 'Idle' });
+    await setVariantPropertyValue({
+      variantId: second!,
+      axisId,
+      value: 'Focus',
+    });
+
+    expect(c.nameOf(first!)).toBe('Base');
+    expect(c.nameOf(second!)).toBe('State=Focus');
+  });
+
+  it('keeps the default value on the default variant', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+
+    await setVariantPropertyValue({
+      variantId: c.variantIds[0]!,
+      axisId: c.axis('State').id,
+      value: 'Idle',
+    });
+
+    expect(c.axis('State')).toMatchObject({
+      values: ['Hover', 'Idle'],
+      defaultValue: 'Idle',
+    });
+  });
+
+  it('refuses an empty value', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+
+    const result = await setVariantPropertyValue({
+      variantId: c.variantIds[1]!,
+      axisId: c.axis('State').id,
+      value: '  ',
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: 'empty-value' } });
+    expect(c.valuesOf(c.variantIds[1]!)).toEqual({ State: 'Hover' });
+  });
+});
+
+describe('deleting a variant', () => {
+  it('takes a value no other variant has out of the property', async () => {
+    const c = await componentWithVariants([
+      'Size=Small, State=Default',
+      'Size=Small, State=Hover',
+    ]);
+
+    await removeNode({ nodeIds: [c.variantIds[1]!] });
+
+    expect(c.axis('State').values).toEqual(['Default']);
+    expect(c.axis('Size').values).toEqual(['Small']);
+  });
+});
+
+describe('variant properties of a component', () => {
+  it('adds a property that every variant starts with the same value on', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+
+    const result = await addVariantProperty({ setId: c.setId, name: 'Size' });
+
+    expect(result.data!.axisId).toBe(c.axis('Size').id);
+    expect(c.axis('Size')).toMatchObject({
+      values: ['Default'],
+      defaultValue: 'Default',
+    });
+    expect(c.variantIds.map(c.valuesOf)).toEqual([
+      { State: 'Default', Size: 'Default' },
+      { State: 'Hover', Size: 'Default' },
+    ]);
+  });
+
+  it('takes the first property’s values from the variant names, so each stays reachable', async () => {
+    const c = await componentWithVariants(['Default', 'Hover']);
+
+    await addVariantProperty({ setId: c.setId, name: 'State' });
+
+    expect(c.variantIds.map(c.valuesOf)).toEqual([
+      { State: 'Default' },
+      { State: 'Hover' },
+    ]);
+  });
+
+  it('renames a property without touching its identity', async () => {
+    const c = await componentWithVariants(['State=Default', 'State=Hover']);
+    const { id } = c.axis('State');
+
+    await renameVariantProperty({ setId: c.setId, axisId: id, name: 'Mode' });
+
+    expect(c.axes()).toMatchObject([{ id, name: 'Mode' }]);
+    expect(c.nameOf(c.variantIds[1]!)).toBe('Mode=Hover');
+  });
+
+  it('removes a property from the component and from its variants', async () => {
+    const c = await componentWithVariants([
+      'Size=Small, State=Default',
+      'Size=Large, State=Default',
+    ]);
+
+    await removeVariantProperty({ setId: c.setId, axisId: c.axis('State').id });
+
+    expect(c.variantIds.map(c.valuesOf)).toEqual([
+      { Size: 'Small' },
+      { Size: 'Large' },
+    ]);
+    expect(
+      Object.keys(
+        c.graph.getNode(c.variantIds[0]!)!.components.componentVariant!
+          .coordinates,
+      ),
+    ).toEqual([c.axis('Size').id]);
+    expect(c.nameOf(c.variantIds[1]!)).toBe('Size=Large');
+  });
+});

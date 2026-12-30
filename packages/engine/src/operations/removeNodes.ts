@@ -10,6 +10,8 @@ import type {
   SceneGraphsByPage,
 } from '../scene/SceneGraphLike';
 import { getVariantsOf } from '../scene/componentHelpers';
+import type { VariantAxis } from '../scene/componentIdentity';
+import { variantValuesFor } from '../scene/componentProperties';
 import { resolveInstanceLayer } from '../scene/resolvedInstanceTree';
 import { detachInstanceInPlace } from './detachInstance';
 import { withNumberedNodeNames } from './assignNumberedNodeNames';
@@ -75,7 +77,8 @@ function buildRemovalPlan(
 /** A surviving node whose write changes what some slot or instance renders. */
 type NoteSourceChange = (pageId: string, nodeId: string) => void;
 
-function repairSurvivingDefaults(
+/** Keep a set that loses variants whole: its default variant and its values. */
+function repairSurvivingSets(
   graph: SceneGraphLike,
   pageId: string,
   removal: ReadonlySet<string>,
@@ -91,17 +94,59 @@ function repairSurvivingDefaults(
     ) {
       continue;
     }
-    if (!removal.has(node.components.componentSet.defaultVariantId)) continue;
-    const fallback = getVariantsOf(node.id, (id) => graph.getChildren(id)).find(
-      ({ id }) => !removal.has(id),
+    const { defaultVariantId, variantAxes } = node.components.componentSet;
+    const variants = getVariantsOf(node.id, (id) => graph.getChildren(id));
+    const survivors = variants.filter(({ id }) => !removal.has(id));
+    const defaultVariant =
+      survivors.find(({ id }) => id === defaultVariantId) ?? survivors[0];
+    if (!defaultVariant || survivors.length === variants.length) continue;
+    const axes = axesWithoutLostValues(
+      variantAxes,
+      variants.filter(({ id }) => removal.has(id)),
+      survivors,
+      defaultVariant,
     );
-    if (fallback) {
+    if (axes !== variantAxes)
+      graph.updateComponent(node.id, 'componentSet', { variantAxes: axes });
+    if (defaultVariant.id !== defaultVariantId) {
       graph.updateComponent(node.id, 'componentSet', {
-        defaultVariantId: fallback.id,
+        defaultVariantId: defaultVariant.id,
       });
       noteSourceChange(pageId, node.id);
     }
   }
+}
+
+/**
+ * The axes without the values that leave with the removed variants: a value no
+ * variant has would stay in an instance's menu and lead nowhere. Returns the
+ * same array when nothing leaves.
+ */
+function axesWithoutLostValues(
+  axes: VariantAxis[],
+  removed: readonly BaseNode[],
+  survivors: readonly BaseNode[],
+  defaultVariant: BaseNode,
+): VariantAxis[] {
+  let changed = false;
+  const next = axes.map((axis) => {
+    const valueOf = (variant: BaseNode) =>
+      variantValuesFor(variant, [axis])[axis.id] ?? axis.defaultValue;
+    const kept = new Set(survivors.map(valueOf));
+    const lost = new Set(
+      removed.map(valueOf).filter((value) => !kept.has(value)),
+    );
+    if (!axis.values.some((value) => lost.has(value))) return axis;
+    changed = true;
+    return {
+      ...axis,
+      values: axis.values.filter((value) => !lost.has(value)),
+      defaultValue: lost.has(axis.defaultValue)
+        ? valueOf(defaultVariant)
+        : axis.defaultValue,
+    };
+  });
+  return changed ? next : axes;
 }
 
 const COMPONENT_PROPERTY_REF_FIELDS = [
@@ -482,7 +527,7 @@ export function removeNodesPreservingComponentInstances(
     }
   });
 
-  repairSurvivingDefaults(
+  repairSurvivingSets(
     graph,
     input.pageId,
     removal,

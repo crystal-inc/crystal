@@ -344,4 +344,115 @@ describe('ComponentSection: grouped VARIANT axes', () => {
     ).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Size' })).toBeNull();
   });
+
+  it('offers components of other pages as instance swap targets', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, null);
+    const icons = doc.getPage(doc.addPage('Icons'))!;
+    const icon = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'icon-variant', variantAxes: [] },
+    });
+    icon.id = 'icon-set';
+    icon.name = 'Icon';
+    const iconVariant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    iconVariant.id = 'icon-variant';
+    await doc.atomic('Draw an icon component on its own page', () => {
+      icons.sceneGraph.addNode(icon);
+      icons.sceneGraph.addNode(iconVariant, icon.id);
+    });
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Instance swap property' }),
+    );
+
+    await waitFor(() => {
+      const set = doc.getPages()[0]!.sceneGraph.getNode(seeded.setId)!;
+      expect(set.components.componentPropertyDefs?.definitions).toMatchObject([
+        { type: 'instanceSwap', defaultValue: 'icon-set' },
+      ]);
+    });
+  });
+
+  it('gives a variant a new value from its own Component section', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, ['State=Default', 'State=Hover']);
+    const graph = doc.getPages()[0]!.sceneGraph;
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.variantIds[1]!]}
+        component={ComponentSection}
+      />,
+    );
+    const field = await screen.findByRole('textbox', { name: 'State value' });
+    await user.clear(field);
+    await user.type(field, 'Pressed{Enter}');
+
+    await waitFor(() => {
+      expect(
+        graph.getNode(seeded.setId)!.components.componentSet!.variantAxes,
+      ).toMatchObject([{ name: 'State', values: ['Default', 'Pressed'] }]);
+    });
+    expect(field).toHaveProperty('value', 'Pressed');
+  });
+
+  it('says when instances cannot reach a variant because another has the same values', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, ['State=Default', 'State=Hover']);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.variantIds[1]!]}
+        component={ComponentSection}
+      />,
+    );
+    expect(screen.queryByText(/same values/)).toBeNull();
+    await user.click(
+      await screen.findByRole('combobox', { name: 'State values' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'Default' }));
+
+    expect(await screen.findByText(/same values/)).toBeTruthy();
+  });
+
+  it('renames and removes a variant property', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, GRID);
+    const axes = () =>
+      doc
+        .getPages()[0]!
+        .sceneGraph.getNode(seeded.setId)!
+        .components.componentSet!.variantAxes.map(({ name }) => name);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+    const name = await screen.findByRole('textbox', { name: 'State name' });
+    await user.clear(name);
+    await user.type(name, 'Mode{Enter}');
+    await waitFor(() => expect(axes()).toEqual(['Size', 'Mode']));
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Size' }),
+    );
+    await waitFor(() => expect(axes()).toEqual(['Mode']));
+  });
 });

@@ -12,6 +12,7 @@ import {
   resolveComponentPropertyValue,
   resolveVariantId,
   variantValuesFor,
+  type VariantAxisId,
 } from '@repo/engine/scene';
 import {
   createSetPropertyIntent,
@@ -24,6 +25,7 @@ import { setComponentPropertyRef as setComponentPropertyRefRaw } from '@/feature
 import { renameComponentNode as renameComponentNodeRaw } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { switchInstanceVariant as switchInstanceVariantRaw } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
 import { createVariantProperties as createVariantPropertiesRaw } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
+import { setVariantPropertyValue as setVariantPropertyValueRaw } from '@/features/editor/core/operations/component-nodes/variantProperties';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -105,6 +107,9 @@ export function useComponentSection(selection: PropertyPanelSelection) {
   const createVariantProperties = useWorkspaceOperation(
     createVariantPropertiesRaw,
   );
+  const setVariantPropertyValue = useWorkspaceOperation(
+    setVariantPropertyValueRaw,
+  );
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
   const edit = useEditSelection(selection.targets);
@@ -133,6 +138,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
           ? node.parentId
           : null;
       if (setId === null || setId === undefined) return;
+      dependencies.nodes.add(setId);
       dependencies.childLists.add(setId);
       for (const id of current.getChildIds(setId)) dependencies.nodes.add(id);
     },
@@ -410,18 +416,31 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       graphVersion: graph.getVersion(),
     }));
 
-    const variants =
+    const variantNodes =
       parentSet && pageId
-        ? doc.componentRegistry
-            .getVariants({ pageId, nodeId: parentSet.id })
-            .map((variant) => ({ id: variant.id, name: variant.name }))
+        ? doc.componentRegistry.getVariants({ pageId, nodeId: parentSet.id })
         : [];
+    const variants = variantNodes.map(({ id, name }) => ({ id, name }));
+
+    const axes = parentSet?.components.componentSet?.variantAxes ?? [];
+    const own = variantValuesFor(node, axes);
 
     return {
       type: 'component' as const,
       variantName: node.name,
       variantId: nodeId,
       variants,
+      values: own,
+      // An instance's menus pick by values, so of two alike only one is reached.
+      sharesValues:
+        axes.length > 0 &&
+        variantNodes.some((variant) => {
+          if (variant.id === nodeId) return false;
+          const values = variantValuesFor(variant, axes);
+          return axes.every(({ id }) => values[id] === own[id]);
+        }),
+      setValue: (axisId: VariantAxisId, value: string) =>
+        setVariantPropertyValue({ variantId: nodeId, axisId, value }),
       parentSetId: parentSet?.id ?? null,
       addVariant: parentSet ? () => addVariant({ setId: parentSet.id }) : null,
       rename: (name: string) => renameComponentNode({ nodeId, name }),
