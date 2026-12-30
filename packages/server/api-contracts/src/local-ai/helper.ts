@@ -222,7 +222,10 @@ export function exceedsLocalAgentLimit(
       );
     case 'document-open':
       return (
-        base64DecodedBytes(payload.snapshot) > LOCAL_AGENT_LIMITS.documentBytes
+        [payload.snapshot, ...(payload.updates ?? [])].reduce(
+          (bytes, record) => bytes + base64DecodedBytes(record),
+          0,
+        ) > LOCAL_AGENT_LIMITS.documentBytes
       );
     case 'document-update':
     case 'document-agent-update':
@@ -979,6 +982,11 @@ const ProviderControlEnvelopeSchema = z
           documentId: LocalAiIdSchema,
           libraryId: LocalAiIdSchema.optional(),
           snapshot: base64(LOCAL_AGENT_LIMITS.frameBytes),
+          /** What follows the snapshot, in order. The replica is built from all of it at once. */
+          updates: z
+            .array(base64(LOCAL_AGENT_LIMITS.frameBytes).min(1))
+            .min(1)
+            .optional(),
           hosted: z.literal(true).optional(),
           unused: UnusedCopySchema,
         })

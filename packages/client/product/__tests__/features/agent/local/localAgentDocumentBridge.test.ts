@@ -24,11 +24,19 @@ function fakeHost() {
   const host = {
     bindPrincipal: vi.fn(async () => {}),
     fetch: vi.fn(),
-    openDocument: vi.fn(async (id: string, snapshot: Uint8Array) => {
-      calls.push(`open:${id}`);
-      replica = new Y.Doc();
-      Y.applyUpdate(replica, snapshot);
-    }),
+    openDocument: vi.fn(
+      async (
+        id: string,
+        snapshot: Uint8Array,
+        _libraryId?: string,
+        options?: Parameters<LocalAgentHost['openDocument']>[3],
+      ) => {
+        calls.push(`open:${id}`);
+        replica = new Y.Doc();
+        for (const record of [snapshot, ...(options?.updates ?? [])])
+          Y.applyUpdate(replica, record);
+      },
+    ),
     pushEditorUpdate: vi.fn(async (id: string, update: Uint8Array) => {
       calls.push(`push:${id}`);
       if (!replica) throw notOpen();
@@ -669,20 +677,109 @@ it('only the old document receives final accepted delivery and its detached call
   await detachReplacement();
 });
 
-it('hands off verified opening bytes to a cold helper without another capture', async () => {
+it('hands the opening records and the edits since to a cold helper without another capture', async () => {
   const { host, replica } = fakeHost();
-  const bytes = doc.captureSnapshot().update;
+  const opened = doc.captureSnapshot().update;
+  const later: Uint8Array[] = [];
+  doc.ydoc.on('update', (update: Uint8Array) => later.push(update));
+  addRect(doc);
+  addRect(doc);
   const capture = vi.spyOn(doc, 'captureSnapshot');
-  const take = vi.fn(() => bytes);
-  Object.assign(doc, { takeOpeningUpdate: take });
+  const take = vi.fn(() => [opened, ...later]);
+  Object.assign(doc, { takeOpeningRecords: take });
   const detach = attachLocalAgentDocument(doc, host);
   try {
     await flush();
-    expect(replica()).not.toBeNull();
     expect(capture).not.toHaveBeenCalled();
-    expect(host.openDocument.mock.calls[0]?.[1]).toBe(bytes);
+    expect(host.openDocument).toHaveBeenCalledTimes(1);
+    expect(host.openDocument.mock.calls[0]?.[1]).toBe(opened);
+    expect(host.openDocument.mock.calls[0]?.[3]?.updates).toEqual(later);
     expect(take).toHaveBeenCalledTimes(1);
+    expect(Y.encodeStateVector(replica()!)).toEqual(
+      Y.encodeStateVector(doc.ydoc),
+    );
   } finally {
     await detach();
   }
 });
+
+/** A copy nobody asked for, waiting for the moment the test chooses. */
+function preparedLater(host: LocalAgentHost) {
+  let begin: (() => void) | undefined;
+  const statuses: string[] = [];
+  const bridge = attachLocalAgentDocument(doc, host, {
+    prepareOnly: true,
+    prepareWhen: (start) => {
+      begin = start;
+      return () => (begin = undefined);
+    },
+    onStatus: (status) => statuses.push(status),
+  });
+  return { bridge, statuses, begin: () => begin?.(), waiting: () => !!begin };
+}
+
+it('asks nothing of the helper before its moment, then copies the document as it is by then', async () => {
+  const f = fakeHost();
+  const capture = vi.spyOn(doc, 'captureSnapshot');
+  const later = preparedLater(f.host);
+  addRect(doc);
+  await flush();
+  expect(f.calls).toEqual([]);
+  expect(capture).not.toHaveBeenCalled();
+  later.begin();
+  await flush();
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
+  expect(f.host.openDocument.mock.calls[0]?.[3]).toEqual({ unused: true });
+  expect(Y.encodeStateVector(f.replica()!)).toEqual(
+    Y.encodeStateVector(doc.ydoc),
+  );
+  expect(later.statuses).toEqual(['in-sync']);
+  addRect(doc);
+  await flush();
+  expect(f.calls.at(-1)).toBe(`push:${doc.id}`);
+  await later.bridge();
+});
+
+it('starts a waiting copy at once when somebody waits for it, and only once', async () => {
+  const f = fakeHost();
+  const later = preparedLater(f.host);
+  later.bridge.use();
+  later.bridge.start();
+  expect(later.waiting()).toBe(false);
+  await flush();
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
+  expect(f.host.openDocument.mock.calls[0]?.[3]).toBeUndefined();
+  later.bridge.start();
+  await flush();
+  expect(f.calls).toHaveLength(2);
+  await later.bridge();
+});
+
+it('keeps a copy somebody relies on waiting for its moment, and opens it as used', async () => {
+  const f = fakeHost();
+  const later = preparedLater(f.host);
+  later.bridge.use();
+  await flush();
+  expect(f.calls).toEqual([]);
+  later.begin();
+  await flush();
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
+  expect(f.host.openDocument.mock.calls[0]?.[3]).toBeUndefined();
+  await later.bridge();
+  expect(f.calls.at(-1)).toBe(`close:${doc.id}`);
+});
+
+it.each(['nobody', 'the AI panel'] as const)(
+  'leaves the helper alone when the file closes before the copy started, relied on by %s',
+  async (user) => {
+    const f = fakeHost();
+    const later = preparedLater(f.host);
+    if (user === 'the AI panel') later.bridge.use();
+    await later.bridge();
+    expect(later.waiting()).toBe(false);
+    later.bridge.start();
+    await flush();
+    expect(f.calls).toEqual([]);
+    expect(f.listening()).toBe(false);
+  },
+);

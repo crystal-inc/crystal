@@ -91,8 +91,11 @@ export interface WorkspaceCommitPreparation {
   prepare(mode: 'atomic' | 'direct'): Promise<void>;
 }
 export interface WorkspacePersistenceProvider {
-  /** Transfer, at most once, the exact still-current opening update. */
-  takeOpeningUpdate?(): Uint8Array | null;
+  /**
+   * Transfer, at most once, the updates that together are the document as it is
+   * now: the records it was opened from, in order, then what it emitted since.
+   */
+  takeOpeningRecords?(): readonly Uint8Array[] | null;
   setCommitPreparation?(
     preparation: WorkspaceCommitPreparation | undefined,
   ): void;

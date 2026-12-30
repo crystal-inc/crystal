@@ -55,6 +55,7 @@ export const NATIVE_COMMANDS = [
   'host_platform',
   'initialize_native_canvas',
   'local_agent_document',
+  'local_agent_document_open',
   'local_agent_document_subscribe',
   'local_agent_editor_diagnostic',
   'local_agent_editor_response',

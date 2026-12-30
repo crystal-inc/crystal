@@ -1522,11 +1522,11 @@ export class WorkspaceDoc {
   ): Promise<WorkspaceWriteReceipt | null> {
     return (await this.persistence?.finishAtomic(operationId, outcome)) ?? null;
   }
-  /** A verified single-record load can seed one replica of this exact doc. */
-  takeOpeningUpdate(): Uint8Array | null {
+  /** Verified records this doc was opened from can seed one replica of it as it is now. */
+  takeOpeningRecords(): readonly Uint8Array[] | null {
     return this.destroyed || this.backend !== 'yjs'
       ? null
-      : (this.persistence?.takeOpeningUpdate?.() ?? null);
+      : (this.persistence?.takeOpeningRecords?.() ?? null);
   }
   get persistenceDurability(): 'browser' | 'disk' {
     return this.persistence?.durability ?? 'browser';

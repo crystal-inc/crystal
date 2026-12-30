@@ -84,6 +84,12 @@ const LOCAL_AGENT_DOCUMENT_PROCEDURES: ReadonlySet<string> = new Set([
   'events',
   'eventsMany',
 ]);
+/** What the AI panel reads by itself: it can wait until the file's picture is up. */
+const LOCAL_AGENT_PANEL_READS: ReadonlySet<string> = new Set([
+  'listSessions',
+  'events',
+  'eventsMany',
+]);
 export class AgentDocumentOriginUnknownError extends Error {
   readonly code = 'AGENT_DOCUMENT_ORIGIN_UNKNOWN';
   constructor() {
@@ -326,6 +332,9 @@ export function createProductServices(options: {
         await localAgentDocuments.whenReady(
           documentId,
           AbortSignal.any([request.signal, signal]),
+          {
+            mayWait: LOCAL_AGENT_PANEL_READS.has(localAgentProcedure(request)),
+          },
         );
       captured?.assertActive();
     });

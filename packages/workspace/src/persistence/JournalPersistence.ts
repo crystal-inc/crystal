@@ -22,6 +22,10 @@ const MAX_PENDING_BYTES = 64 * 1024 * 1024;
 // An import is published in a single append. Keep headroom under the native
 // transfer ceiling for encoding and rollback. Ordinary edits keep their cap.
 const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+/** Later updates kept with the opening records before the replica is better captured anew. */
+const MAX_LATER_OPENING_BYTES = 4 * 1024 * 1024;
+const byteLengthOf = (records: readonly Uint8Array[]): number =>
+  records.reduce((sum, record) => sum + record.byteLength, 0);
 class PendingWriteLimitError extends LocalMutationDeniedError {
   readonly userMessage: string;
   constructor(limit: number) {
@@ -63,12 +67,15 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
   private readonly journal: WorkspaceJournal;
   private readonly streamId: string;
   private readonly doc: Y.Doc;
-  // One owner, one bounded transfer. Drop on any emitted update, including
-  // a pure delete (invisible to the state vector), handoff, or teardown.
+  // One owner, one bounded transfer: the records this document was replayed
+  // from, followed by every update it emitted since (a pure delete included).
+  // Dropped at handoff, teardown, or once the later updates outgrow their bound.
   private readonly opening = createCacheScope();
-  private readonly updateForReplica = this.opening.slot<Uint8Array | null>(
-    null,
-  );
+  private readonly recordsForReplica = this.opening.slot<{
+    readonly records: Uint8Array[];
+    /** Bytes later updates may still add. */
+    room: number;
+  } | null>(null);
   private readonly openingUpdateLimit: number;
   constructor(
     journal: WorkspaceJournal,
@@ -97,7 +104,7 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
       if (this.destroyed) return;
       // Large journals sometimes already produced an exact combined
       // checkpoint synchronously. Do not trigger compaction for the helper.
-      let opening = replayed.openingUpdate;
+      let opening = replayed.openingRecords;
       this.offerCheckpoint({
         ...replayed,
         encode: () => {
@@ -107,12 +114,19 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
             bytes?.byteLength &&
             bytes.byteLength <= this.openingUpdateLimit
           )
-            opening = bytes;
+            opening = [bytes];
           return bytes;
         },
       });
       // The replay observer is still active across upgrade and offer.
-      if (replayed.isExact()) this.updateForReplica.current = opening;
+      if (replayed.isExact() && opening)
+        this.recordsForReplica.current = {
+          records: opening,
+          room: Math.min(
+            MAX_LATER_OPENING_BYTES,
+            this.openingUpdateLimit - byteLengthOf(opening),
+          ),
+        };
     } finally {
       replayed.release();
     }
@@ -131,24 +145,19 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
     );
     this.doc.on('update', this.capture);
   }
-  /** Only an opted-in, bounded single record can survive replay. */
+  /** Only opted-in, verified and bounded records survive replay. */
   private async replay() {
     const loaded = await this.journal.load(this.streamId);
     if (this.destroyed) return null;
-    const single = loaded.checkpoint
-      ? loaded.updates.length === 0
-        ? loaded.checkpoint
-        : null
-      : loaded.updates.length === 1
-        ? loaded.updates[0]
-        : null;
+    const records = loaded.checkpoint
+      ? [loaded.checkpoint, ...loaded.updates]
+      : [...loaded.updates];
+    const bytes = byteLengthOf(records);
     return {
       verified: loaded.verified,
-      openingUpdate:
-        loaded.verified &&
-        single?.byteLength &&
-        single.byteLength <= this.openingUpdateLimit
-          ? single
+      openingRecords:
+        loaded.verified && bytes > 0 && bytes <= this.openingUpdateLimit
+          ? records
           : null,
       sequence: loaded.sequence,
       ...replayJournalPrefix(this.doc, loaded, this),
@@ -170,25 +179,34 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
       // A checkpoint is optional: the journal that was just read stays complete.
     }
   }
-  takeOpeningUpdate(): Uint8Array | null {
+  takeOpeningRecords(): readonly Uint8Array[] | null {
     if (this.destroyed) return null;
-    const bytes = this.updateForReplica.current;
-    this.updateForReplica.current = null;
+    const opening = this.recordsForReplica.current;
+    this.recordsForReplica.current = null;
     return this.doc.isDestroyed ||
       this.doc.store.pendingStructs ||
       this.doc.store.pendingDs ||
       this.doc._transaction
       ? null
-      : bytes;
+      : (opening?.records ?? null);
+  }
+  /** The records stay the whole document only with everything it emitted since. */
+  private followOpening(update: Uint8Array): void {
+    const opening = this.recordsForReplica.current;
+    if (!opening) return;
+    opening.room -= update.byteLength;
+    if (opening.room < 0) this.recordsForReplica.current = null;
+    else opening.records.push(update);
   }
   private capture = (update: Uint8Array): void => {
     if (this.destroyed) return;
-    this.updateForReplica.current = null;
+    const kept = update.slice();
+    this.followOpening(kept);
     if (this.atomic) {
-      this.atomic.updates.push(update.slice());
+      this.atomic.updates.push(kept);
       this.atomic.bytes += update.byteLength;
     } else {
-      this.direct.push(update.slice());
+      this.direct.push(kept);
       this.directBytes += update.byteLength;
       this.scheduleDirect();
     }

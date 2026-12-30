@@ -1020,6 +1020,8 @@ pub fn run() {
             #[cfg(desktop)]
             local_ai::local_agent_document,
             #[cfg(desktop)]
+            local_ai::local_agent_document_open,
+            #[cfg(desktop)]
             local_ai::local_agent_document_subscribe,
             #[cfg(desktop)]
             local_ai::local_agent_editor_response,

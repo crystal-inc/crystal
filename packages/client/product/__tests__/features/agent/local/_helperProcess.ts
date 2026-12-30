@@ -1,12 +1,13 @@
 import * as Y from 'yjs';
 import { createNativeLocalAgentHost } from '../../../../../../../apps/native/src/host/localAgent';
+import { readDocumentRecords } from '../../../../../../../apps/native/__tests__/host/_documentRecords';
 
 type Channel = { onmessage: (value: unknown) => void };
 type Frame = {
   kind: string;
   documentId: string;
   libraryId?: string;
-  snapshot?: string;
+  records?: readonly Uint8Array[];
   update?: string;
   stateVector?: string;
   preserveTurns?: true;
@@ -83,7 +84,7 @@ export function helperProcess({ startMs = 20 } = {}) {
     }
     if (frame.kind === 'document-open') {
       const next = new Y.Doc();
-      Y.applyUpdate(next, bytes(frame.snapshot!));
+      for (const record of frame.records!) Y.applyUpdate(next, record);
       const had = Y.encodeStateVector(next);
       for (const update of journal.get(key) ?? []) Y.applyUpdate(next, update);
       replicas.set(key, next);
@@ -146,8 +147,18 @@ export function helperProcess({ startMs = 20 } = {}) {
       answer(1, { kind: 'agent-rpc-end' });
       return;
     }
-    if (command !== 'local_agent_document') return;
-    const frame = input.frame as Frame;
+    if (
+      command !== 'local_agent_document' &&
+      command !== 'local_agent_document_open'
+    )
+      return;
+    const frame: Frame =
+      command === 'local_agent_document'
+        ? (input.frame as Frame)
+        : {
+            kind: 'document-open',
+            ...readDocumentRecords(args as Uint8Array),
+          };
     frames.push(
       `${frame.kind} ${frame.documentId}${frame.unused ? ' unused' : ''}`,
     );

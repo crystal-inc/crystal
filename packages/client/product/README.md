@@ -382,8 +382,14 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   next opening. Hosted files still need explicit demand. An unused copy says so
   when it opens or catches up (`unused`), so the helper neither continues nor
   ends a run because of it.
-  The first copy uses the original journal bytes while they still describe the
-  whole document exactly.
+  The copy starts once the canvas has painted the file (`afterOpening`), so the
+  picture never waits for it, with the AI panel showing too. What the panel or a
+  connected agent reads by itself (the list of chats, a chat's events, the
+  tools' description) waits for that moment (`whenReady`'s `mayWait`); a message
+  or a tool call starts the copy at once. It is sent as the verified journal
+  records the document was opened from with every update since
+  (`WorkspaceDoc.takeOpeningRecords`), so the thread the editor needs never
+  encodes a whole document for it.
   `localAgentDocumentBridge` keeps the mirror in sync: editor
   edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
   carry their own origin so the bridge can skip echoing them. A two-way

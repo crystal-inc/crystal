@@ -5,6 +5,8 @@ import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincip
 import { createLocalMcpExecution } from '@/features/mcp-host/application/localMcpExecution';
 import { createLeasedLocalAgentHost } from '@/features/agent/local/leasedLocalAgentHost';
 import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { markOpening } from '@/features/editor/core/opening/openingProgress';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { registerLocalCloseBarrier } from '../../../../../../../apps/native/src/host/localCloseBarrier';
@@ -280,6 +282,36 @@ async function app() {
     },
   };
 }
+
+it.each([
+  'the canvas has painted it',
+  'the canvas has painted it, the AI panel showing',
+  'somebody asks',
+] as const)('copies an opened file only once %s', async (moment) => {
+  const { helper, library, open } = await app();
+  const { doc, close } = await open();
+  cleanup.push(close);
+  const panel = moment.endsWith('the AI panel showing');
+  if (panel) cleanup.push(localAgentDocuments.hold(doc.id));
+  await wait(60);
+  expect(helper.frames).toEqual([]);
+  if (moment === 'somebody asks') await localAgentDocuments.whenReady(doc.id);
+  else {
+    const { key } = workspaceViewIdentity(doc.id, library.ref);
+    markOpening(key, 'engine');
+    markOpening(key, 'engine-ready');
+    await wait(20);
+    expect(helper.frames).toEqual([]);
+    markOpening(key, 'painted');
+  }
+  const mark = panel || moment === 'somebody asks' ? '' : ' unused';
+  await vi.waitFor(() =>
+    expect(helper.frames).toEqual([
+      `document-sync ${doc.id}${mark}`,
+      `document-open ${doc.id}${mark}`,
+    ]),
+  );
+});
 
 it.each([
   'accepted before the quit, sent before the close is answered',
