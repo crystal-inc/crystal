@@ -282,11 +282,12 @@ impl OutputHistory {
     }
 
     /// When a moved picture finds a drawable. Often two refreshes pass until a
-    /// picture is seen, so two have to be on their way to fill every refresh.
-    /// The last drawable is left to the scene. A held one is taken as lost.
-    fn drawable_due(&self) -> Option<Instant> {
+    /// picture is seen, so two have to be on their way to fill every refresh, and
+    /// the last drawable is left to the scene. A display measured to need three
+    /// (`depth`) gets them. A held one is taken as lost.
+    fn drawable_due(&self, depth: usize) -> Option<Instant> {
         self.on_the_way()
-            .nth(MAX_DISPLAY_DEPTH - 2)
+            .nth(depth.clamp(MAX_DISPLAY_DEPTH - 1, MAX_DISPLAY_DEPTH) - 1)
             .map(|submission| submission.at + STALE_DRAWABLE)
     }
 
@@ -619,13 +620,14 @@ impl Shared {
         frames.pace.set_fastest_display(fastest);
     }
 
-    /// How long the next picture waits for its refresh, or `None` when the
-    /// display's rhythm is unknown.
-    fn paced_wait(&self, patient: bool) -> Option<Duration> {
+    /// How long the picture `offered` at that moment waits for its refresh, or
+    /// `None` when the display's rhythm is unknown.
+    fn paced_wait(&self, patient: bool, offered: Instant) -> Option<Duration> {
         let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
         let now = display_now_ms();
-        let due = frames.pace.due(now, patient)?;
-        Some(Duration::from_secs_f64((due - now) / 1000.))
+        let offered = now - offered.elapsed().as_secs_f64() * 1000.;
+        let due = frames.pace.due(offered, patient)?;
+        Some(Duration::from_secs_f64((due - now).max(0.) / 1000.))
     }
 
     fn candidate(&self, allow_preview: bool) -> Option<OutputCandidate> {
@@ -665,7 +667,7 @@ impl Shared {
                 .last_exact
                 .filter(|(exact, _)| exact.scope == scope)
                 .map(|(_, at)| at),
-            drawable_due: frames.output.drawable_due(),
+            drawable_due: frames.output.drawable_due(self.camera.display_depth()),
             moved: source
                 .observer
                 .as_ref()
@@ -1162,8 +1164,57 @@ impl Presentation {
     }
 }
 
+/// The wait of the next picture for its refresh. It chooses one when it is ready
+/// and the display has a place for it. Woken too late for that one, it goes at
+/// once: choosing anew could hold it back for as long as a busy computer wakes the
+/// presenter late.
+#[derive(Default)]
+struct Waiting {
+    /// When the first picture since the last hand-over was ready.
+    offered: Option<Instant>,
+    /// Since when the display has a place.
+    placed: Option<Instant>,
+}
+
+impl Waiting {
+    /// How long `candidate` still waits. `None` once per picture while the rhythm
+    /// of the display is unknown: read its rate and ask again.
+    fn left(&mut self, shared: &Shared, candidate: &OutputCandidate) -> Option<Duration> {
+        let now = Instant::now();
+        let first = self.offered.is_none();
+        let offered = *self.offered.get_or_insert(now);
+        let full = candidate
+            .drawable_due
+            .map(|due| due.saturating_duration_since(now))
+            .filter(|left| !left.is_zero());
+        if full.is_some() {
+            self.placed = None;
+            return full;
+        }
+        let placed = *self.placed.get_or_insert(now);
+        let paced = shared.paced_wait(candidate.patient, offered.max(placed));
+        if candidate.output.kind == OutputKind::Exact {
+            return Some(paced.unwrap_or_default());
+        }
+        if paced.is_none() && first {
+            return None;
+        }
+        Some(paced.unwrap_or_else(|| {
+            let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
+            if let Some(last_exact_at) = candidate.last_exact_at {
+                deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
+            }
+            deadline.saturating_duration_since(now)
+        }))
+    }
+
+    fn restart(&mut self) {
+        self.offered = None;
+    }
+}
+
 fn run(shared: Arc<Shared>, presentation: &Presentation) {
-    let mut pending = None;
+    let mut waiting = Waiting::default();
     let device = presentation.queue.device();
     while !shared.stopped.load(Ordering::Acquire) {
         let retired = {
@@ -1176,32 +1227,13 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         autoreleasepool(|_| shared.prepare_snapshots(&device));
         let pipeline = shared.pipeline.get().and_then(Option::as_deref);
         let Some(candidate) = shared.candidate(pipeline.is_some()) else {
-            pending = None;
+            waiting.restart();
             thread::park();
             continue;
         };
-        let paced = shared.paced_wait(candidate.patient);
-        let wait = match candidate.output.kind {
-            OutputKind::Exact => paced.unwrap_or_default(),
-            OutputKind::Projection { .. } => {
-                if paced.is_none() && pending.is_none() {
-                    pending = Some(Instant::now());
-                    shared.read_display();
-                    continue;
-                }
-                let now = Instant::now();
-                let offered = *pending.get_or_insert(now);
-                let wait = paced.unwrap_or_else(|| {
-                    let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
-                    if let Some(last_exact_at) = candidate.last_exact_at {
-                        deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
-                    }
-                    deadline.saturating_duration_since(now)
-                });
-                candidate
-                    .drawable_due
-                    .map_or(wait, |due| wait.max(due.saturating_duration_since(now)))
-            }
+        let Some(wait) = waiting.left(&shared, &candidate) else {
+            shared.read_display();
+            continue;
         };
         if !wait.is_zero() {
             drop(candidate);
@@ -1228,7 +1260,7 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         match autoreleasepool(|_| {
             presentation.present(&shared, preview_admitted, pipeline, camera_observer)
         }) {
-            PresentResult::Submitted => pending = None,
+            PresentResult::Submitted => waiting.restart(),
             PresentResult::Superseded => continue,
             PresentResult::Unavailable => thread::park_timeout(FRESH_FRAME_HEAD_START),
         }
@@ -2173,24 +2205,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_late_scene_leaves_every_refresh_of_the_gesture_a_moved_picture() {
-        let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
-            return;
-        };
-        let texture = TextureShape {
+    /// A finished scene that waits for the display, painted before the camera moves.
+    fn finished_scene() -> Option<(Shared, Arc<SceneObserver>)> {
+        let device = objc2_metal::MTLCreateSystemDefaultDevice()?;
+        let shape = TextureShape {
             width: 16,
             height: 16,
             format: MTLPixelFormat::BGRA8Unorm,
-        }
-        .allocate(&device)
-        .unwrap();
+        };
         let shared = Shared::default();
         shared.camera.activate(SCOPE.0);
-        // Nobody ever shows this finished scene as it was painted.
         let scene = Arc::new(SceneObserver::new(Box::new(|_| {})));
         shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-            texture,
+            texture: shape.allocate(&device).unwrap(),
             overview: None,
             snapshot: snapshot(1, 1, 0.),
             background: Some(BackgroundState {
@@ -2201,15 +2228,25 @@ mod tests {
             fixed_chrome: false,
             observer: Some(Arc::clone(&scene)),
         }));
-        let offer = |refresh: u64| {
-            let pose = [refresh as f32, 0., 1., 16., 16., 1.];
-            shared.camera.offer(SCOPE.0.unwrap(), refresh + 1, 0, pose);
+        Some((shared, scene))
+    }
+
+    fn move_camera(shared: &Shared, step: u64) {
+        let pose = [step as f32, 0., 1., 16., 16., 1.];
+        shared.camera.offer(SCOPE.0.unwrap(), step + 1, 0, pose);
+    }
+
+    #[test]
+    fn a_late_scene_leaves_every_refresh_of_the_gesture_a_moved_picture() {
+        // Nobody ever shows this finished scene as it was painted.
+        let Some((shared, scene)) = finished_scene() else {
+            return;
         };
 
         // A picture is seen two refreshes after it was handed over.
         let mut on_the_way = std::collections::VecDeque::new();
         for refresh in 1..=30 {
-            offer(refresh);
+            move_camera(&shared, refresh);
             if on_the_way.len() == 2 {
                 let seen = on_the_way.pop_front().unwrap();
                 shared.frames.lock().unwrap().output.complete(seen, true);
@@ -2232,45 +2269,68 @@ mod tests {
         }
 
         // A third one waits for the display, or until the oldest is taken as lost.
-        offer(31);
+        move_camera(&shared, 31);
         let due = on_the_way[0].at + STALE_DRAWABLE;
+        assert_eq!(shared.candidate(true).unwrap().drawable_due, Some(due));
+
+        // Seen three refreshes later, two would leave every third refresh empty.
+        shared.camera.display_available(3);
+        let third = shared.candidate(true).unwrap();
+        assert_eq!(third.drawable_due, None);
+        let _third = shared.frames.lock().unwrap().output.submit(third.output);
+        move_camera(&shared, 32);
         assert_eq!(shared.candidate(true).unwrap().drawable_due, Some(due));
     }
 
     #[test]
     fn a_scene_keeps_its_place_while_its_own_pixels_are_on_their_way() {
-        let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+        let Some((shared, scene)) = finished_scene() else {
             return;
         };
-        let texture = TextureShape {
-            width: 16,
-            height: 16,
-            format: MTLPixelFormat::BGRA8Unorm,
-        }
-        .allocate(&device)
-        .unwrap();
-        let shared = Shared::default();
-        shared.camera.activate(SCOPE.0);
-        let scene = Arc::new(SceneObserver::new(Box::new(|_| {})));
-        shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-            texture,
-            overview: None,
-            snapshot: snapshot(1, 1, 0.),
-            background: Some(BackgroundState {
-                bg_color: 0xffffff,
-                dot_color: 0,
-                pattern: crate::render::background::BackgroundPattern::Plain,
-            }),
-            fixed_chrome: false,
-            observer: Some(Arc::clone(&scene)),
-        }));
         let output = shared.candidate(true).unwrap().output;
         let exact = shared.frames.lock().unwrap().output.submit(output);
-        let pose = [5., 0., 1., 16., 16., 1.];
-        shared.camera.offer(SCOPE.0.unwrap(), 2, 0, pose);
+        move_camera(&shared, 1);
         assert_eq!(shared.candidate(true).unwrap().moved, None);
         shared.frames.lock().unwrap().output.complete(exact, true);
         assert_eq!(shared.candidate(true).unwrap().moved, Some(scene.submitted));
+    }
+
+    /// A busy computer wakes the presenter late, and again late. Each time the
+    /// refresh is missed, so a picture that chose a new one would never leave.
+    #[test]
+    fn a_picture_woken_too_late_for_its_refresh_goes_at_once() {
+        let Some((shared, _scene)) = finished_scene() else {
+            return;
+        };
+        move_camera(&shared, 1);
+        let mut candidate = shared.candidate(true).unwrap();
+        let mut waiting = Waiting::default();
+        assert_eq!(waiting.left(&shared, &candidate), None, "no rhythm known");
+        assert!(waiting.left(&shared, &candidate).is_some());
+
+        // The next refresh is 1.7 ms away, too close for either picture.
+        {
+            let mut frames = shared.frames.lock().unwrap();
+            frames.pace.set_fastest_display(Some(1000. / 60.));
+            frames.pace.shown(display_now_ms() - 15.);
+        }
+        let late = Instant::now().checked_sub(Duration::from_millis(10));
+        let mut waiting = Waiting {
+            offered: late,
+            placed: late,
+        };
+        let old = waiting.left(&shared, &candidate).unwrap();
+        assert_eq!(old, Duration::ZERO);
+        let new = Waiting::default().left(&shared, &candidate).unwrap();
+        assert!(new > Duration::from_millis(5), "{new:?}");
+
+        // Without a place on the display there was no refresh to miss.
+        candidate.drawable_due = Some(Instant::now() + Duration::from_millis(50));
+        let full = waiting.left(&shared, &candidate).unwrap();
+        assert!(full > Duration::from_millis(40), "{full:?}");
+        candidate.drawable_due = None;
+        let placed = waiting.left(&shared, &candidate).unwrap();
+        assert!(placed > Duration::from_millis(5), "{placed:?}");
     }
 
     #[test]
