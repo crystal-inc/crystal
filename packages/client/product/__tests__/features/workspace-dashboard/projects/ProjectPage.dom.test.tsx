@@ -200,7 +200,6 @@ function expectPendingImportMenu(importer: 'Import .fig' | 'Import .crystal') {
     'Import .fig',
     'Import .crystal',
     'Import HTML',
-    'Import Paper',
     'Import from web',
   ]);
   expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
@@ -831,7 +830,6 @@ it('all hosted project import triggers pause while actual parent authority refet
     );
     expect(getImporter('Import .crystal').hasAttribute('disabled')).toBe(true);
     expect(getImporter('Import HTML').hasAttribute('disabled')).toBe(true);
-    expect(getImporter('Import Paper').hasAttribute('disabled')).toBe(true);
     expect(getImporter('Import from web').hasAttribute('disabled')).toBe(true);
   } finally {
     held.resolve();

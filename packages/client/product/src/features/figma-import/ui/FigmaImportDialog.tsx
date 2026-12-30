@@ -1,36 +1,65 @@
-import { useState } from 'react';
+import { useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
-import {
-  DashboardFormDialog,
-  DashboardSubmitButton,
-} from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
-import { FORM_TEXT_AREA_CLASS } from '@/shared/components/form/fields';
+import { X } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { DesignToolDialog } from '@/features/design-connections/ui/DesignToolDialog';
+import type { DesignConnection } from '@/features/design-connections/useDesignConnection';
+import { DASHBOARD_BUTTON_SHAPE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { FORM_FIELD_CLASS } from '@/shared/components/form/fields';
 import type { LinkedFigmaFile } from '../importFigmaLink';
-import { useFigmaLinks } from './useFigmaLinks';
+import { useFigmaLinks, type FigmaLink } from './useFigmaLinks';
 
 interface Props {
+  connection: DesignConnection;
   onClose(): void;
   /** Answers whether an import started; the dialog stays open when none did. */
   onImport(files: readonly LinkedFigmaFile[]): Promise<boolean>;
   onChooseFile(): void;
 }
 
-/** Asks what to import from Figma: links, read through the connected account, or a `.fig` file. */
-export function FigmaImportDialog({ onClose, onImport, onChooseFile }: Props) {
-  const connection = useDesignConnection('figma');
-  const connected = connection.state === 'connected';
-  const pasted = useFigmaLinks(connected);
+/**
+ * Asks what to import from Figma: files and frames by their links, since Figma lists an account's
+ * files to no app like ours, or a `.fig` file.
+ */
+export function FigmaImportDialog({
+  connection,
+  onClose,
+  onImport,
+  onChooseFile,
+}: Props) {
+  const { links, add, remove, checking, ended } = useFigmaLinks(
+    connection.state === 'connected',
+  );
+  const [text, setText] = useState('');
+  /** What was entered has no link in it. */
+  const [unknown, setUnknown] = useState(false);
   const [busy, setBusy] = useState(false);
-  const files = connected
-    ? pasted.links.flatMap(({ file }) => (file ? [file] : []))
-    : [];
-  // Importing closes the window, so it waits for every link.
-  const ready = files.length > 0 && !pasted.checking;
+  const files = links.flatMap(({ file }) => (file ? [file] : []));
 
+  const write = (next: string) => {
+    setText(next);
+    setUnknown(false);
+  };
+  const paste = (event: ClipboardEvent) => {
+    if (!add(event.clipboardData.getData('text/plain'))) return;
+    event.preventDefault();
+    write('');
+  };
+  /** Answers whether there was anything typed to add. */
+  const addTyped = () => {
+    if (!text.trim()) return false;
+    if (add(text)) write('');
+    else setUnknown(true);
+    return true;
+  };
+  // By itself Enter does nothing while the window has nothing to import yet.
+  const enter = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' && addTyped()) event.preventDefault();
+  };
   const submit = async () => {
-    if (busy || !ready) return;
+    if (addTyped()) return;
+    // Importing closes the window, so it waits for every link.
+    if (busy || checking || files.length === 0) return;
     setBusy(true);
     const started = await onImport(files);
     setBusy(false);
@@ -38,96 +67,96 @@ export function FigmaImportDialog({ onClose, onImport, onChooseFile }: Props) {
   };
 
   return (
-    <DashboardFormDialog
-      title='Import from Figma'
+    <DesignToolDialog
+      connection={connection}
+      signedOut={connection.state === 'disconnected' || ended}
       hint={
-        connected
-          ? 'Paste links to Figma files, one per line. A link to a page or a frame imports only that.'
-          : 'Connect your account to import files by their links, or choose a .fig file.'
+        unknown
+          ? 'There is no link to a Figma design file here.'
+          : links.length === 0
+            ? 'Copy a link to a file, page or frame in Figma and paste it here.'
+            : undefined
       }
-      aside={
-        connected ? (
-          <Button
-            variant='ghost'
-            busy={connection.disconnecting}
-            onClick={connection.disconnect}
-          >
-            Disconnect Figma
-          </Button>
-        ) : undefined
-      }
+      count={files.length}
+      waiting={checking}
       busy={busy}
       onClose={onClose}
       onSubmit={() => void submit()}
-      submit={
-        <DashboardSubmitButton disabled={!ready} busy={busy}>
-          {files.length > 1 ? `Import ${files.length} files` : 'Import'}
-        </DashboardSubmitButton>
-      }
     >
-      {connection.problem ? (
-        <InlineNotice appearance='surface' severity='error'>
-          {connection.problem}
-        </InlineNotice>
+      <div className='flex gap-1.5'>
+        <input
+          autoFocus
+          type='text'
+          aria-label='Link to a Figma file'
+          aria-invalid={unknown || undefined}
+          placeholder='Paste a Figma link'
+          className={cn(FORM_FIELD_CLASS, 'flex-1')}
+          spellCheck={false}
+          autoComplete='off'
+          value={text}
+          disabled={busy}
+          onPaste={paste}
+          onKeyDown={enter}
+          onChange={(event) => write(event.target.value)}
+        />
+        <Button
+          disabled={busy}
+          onClick={onChooseFile}
+          className={cn(
+            DASHBOARD_BUTTON_SHAPE_CLASS,
+            'shrink-0 font-normal text-[var(--editor-list-text)]',
+          )}
+        >
+          Import .fig
+        </Button>
+      </div>
+      {links.length > 0 ? (
+        <ul
+          aria-label='Figma files'
+          className='-mx-2 flex max-h-[268px] flex-col gap-px overflow-y-auto overscroll-contain'
+        >
+          {links.map((link) => (
+            <LinkRow
+              key={link.link}
+              link={link}
+              disabled={busy}
+              onRemove={() => remove(link)}
+            />
+          ))}
+        </ul>
       ) : null}
-      {connected ? (
-        <>
-          <textarea
-            autoFocus
-            aria-label='Links to Figma files'
-            placeholder='https://www.figma.com/design/…'
-            className={`${FORM_TEXT_AREA_CLASS} h-24 resize-none`}
-            spellCheck={false}
-            value={pasted.text}
-            disabled={busy}
-            onChange={(event) => pasted.write(event.target.value)}
-          />
-          {pasted.unknown ? (
-            <p className='px-2 text-label text-[var(--dashboard-text-tertiary)]'>
-              There is no link to a Figma design file here.
-            </p>
-          ) : null}
-          {pasted.links.length > 0 ? (
-            <ul
-              aria-label='Figma files'
-              className='flex max-h-40 flex-col overflow-y-auto'
-            >
-              {pasted.links.map(({ link, file, problem }) => (
-                <li
-                  key={link}
-                  className='flex min-h-8 items-center gap-2 px-2 py-1 text-label'
-                >
-                  <span className='min-w-0 flex-1 truncate'>
-                    {file?.name ?? link}
-                  </span>
-                  <span className='max-w-56 text-[var(--dashboard-text-tertiary)]'>
-                    {problem ??
-                      (!file
-                        ? 'Checking…'
-                        : file.nodeId
-                          ? 'Linked part'
-                          : 'Whole file')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </>
-      ) : connection.state === 'disconnected' ? (
-        <>
-          <Button variant='default' onClick={() => connection.connect()}>
-            {connection.waiting ? 'Open Figma again' : 'Connect Figma'}
-          </Button>
-          {connection.waiting ? (
-            <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-              Finish in your browser, then come back here.
-            </p>
-          ) : null}
-        </>
-      ) : null}
-      <Button variant='ghost' disabled={busy} onClick={onChooseFile}>
-        Choose a .fig file
-      </Button>
-    </DashboardFormDialog>
+    </DesignToolDialog>
+  );
+}
+
+function LinkRow({
+  link: { link, file, problem },
+  disabled,
+  onRemove,
+}: {
+  link: FigmaLink;
+  disabled: boolean;
+  onRemove(): void;
+}) {
+  const name = file?.name ?? link;
+  return (
+    <li className='flex shrink-0 items-center gap-2.5 rounded-[8px] py-1.5 pr-1.5 pl-2 text-[13px] leading-5 text-[var(--dashboard-text)] transition-colors hover:bg-[var(--dashboard-hover)]'>
+      <span className='flex min-w-0 flex-1 flex-col'>
+        <span className='truncate'>{name}</span>
+        <span className='truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+          {problem ??
+            (!file ? 'Checking…' : file.nodeId ? 'Linked part' : 'Whole file')}
+        </span>
+      </span>
+      <button
+        type='button'
+        aria-label={`Remove ${name}`}
+        disabled={disabled}
+        onClick={onRemove}
+        className='flex size-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--dashboard-text-tertiary)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+      >
+        <X aria-hidden='true' size={14} strokeWidth={1.5} />
+      </button>
+    </li>
   );
 }

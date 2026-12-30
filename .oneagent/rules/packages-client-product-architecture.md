@@ -953,8 +953,9 @@ connection, fails the import. Each frame is converted on its own
 (`paperFrameToHtml`) and stands where it stood (`joinDesigns`).
 
 **Figma by link** (`figma-import/importFigmaLink`). Where the server can connect Figma
-accounts, the `.fig` row becomes **Import Figma**: a window that connects the
-account and takes links, and still picks a `.fig` file. A link is asked where it
+accounts, an **Import Figma** row stands over the `.fig` one: it opens Figma's sign-in
+as Paper's does (`useDesignToolWindow`, `DesignToolDialog`), then a window that takes links,
+because Figma lists an account's files to no public app. A link is asked where it
 leads before anything is imported, which spends none of the account's file
 reads; the file itself is read once and kept for a retry, and only the pictures
 it uses are fetched. `link/figmaFileToParsedFig` reads Figma's API answer as
@@ -963,8 +964,8 @@ The API gives outlines instead of vector networks and no point count of stars
 and polygons, which come in as paths; a vector whose regions have fills of their
 own comes in as a frame of paths. Variables are not read. A field the reader does
 not know is counted by its name (`link/unreadFields`), so what Figma adds later is too. Masks come in as
-ordinary layers, from both. Without Figma set up on the server the row only
-picks a `.fig`.
+ordinary layers, from both. Without Figma set up on the server there is only the
+`.fig` row.
 
 **What an importer does not support never stops an import.** The layer comes in
 without it, or as plain layers where they stood, and the loss is an `ImportWarning`:

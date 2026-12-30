@@ -1,13 +1,6 @@
 import { useState } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
-import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { cn } from '@repo/ui-kit/utils/cn';
+import { DesignToolDialog } from '@/features/design-connections/ui/DesignToolDialog';
 import type { DesignConnection } from '@/features/design-connections/useDesignConnection';
-import { DASHBOARD_BUTTON_SHAPE_CLASS } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
-import {
-  DashboardFormDialog,
-  DashboardSubmitButton,
-} from '@/shared/app-shell/dashboard-dialog/DashboardFormDialog';
 import { EditorListSearch } from '@/shared/app-shell/sidebar/EditorListSearch';
 import type { PaperFileChoice } from '../paper/importPaperFile';
 import { PaperFileList } from './PaperFileList';
@@ -41,75 +34,36 @@ export function PaperImportDialog({ connection, onClose, onImport }: Props) {
   };
 
   return (
-    <DashboardFormDialog
-      title='Import from Paper'
+    <DesignToolDialog
+      connection={connection}
+      signedOut={signedOut}
       hint={
-        signedOut
-          ? 'Sign in to Paper to pick files from your account.'
-          : more
-            ? 'These are the latest files of the team open in Paper.'
-            : undefined
+        more
+          ? 'These are the latest files of the team open in Paper.'
+          : undefined
       }
-      aside={
-        signedOut ? undefined : (
-          <Button
-            variant='ghost'
-            disabled={busy}
-            onClick={() => connection.connect()}
-            className={cn(
-              DASHBOARD_BUTTON_SHAPE_CLASS,
-              'font-normal text-[var(--dashboard-text-tertiary)]',
-            )}
-          >
-            Change account
-          </Button>
-        )
-      }
+      count={choices.length}
       busy={busy}
       onClose={onClose}
       onSubmit={() => void submit()}
-      submit={
-        signedOut ? (
-          <Button
-            variant='primary'
-            className={DASHBOARD_BUTTON_SHAPE_CLASS}
-            onClick={() => connection.connect()}
-          >
-            Open Paper
-          </Button>
-        ) : (
-          <DashboardSubmitButton disabled={choices.length === 0} busy={busy}>
-            {choices.length > 1 ? `Import ${choices.length} files` : 'Import'}
-          </DashboardSubmitButton>
-        )
-      }
     >
-      {connection.problem ? (
-        <InlineNotice appearance='surface' severity='error'>
-          {connection.problem}
-        </InlineNotice>
-      ) : null}
-      {signedOut ? null : (
-        <>
-          <EditorListSearch
-            label='Search files'
-            query={search}
-            onQueryChange={setSearch}
-            // In a column it would otherwise take the column's free height.
-            className='flex-none'
-          />
-          <PaperFileList
-            files={files}
-            query={search}
-            loading={loading}
-            problem={problem}
-            onRetry={retry}
-            disabled={busy}
-            chosen={chosen}
-            onChoose={setChosen}
-          />
-        </>
-      )}
-    </DashboardFormDialog>
+      <EditorListSearch
+        label='Search files'
+        query={search}
+        onQueryChange={setSearch}
+        // In a column it would otherwise take the column's free height.
+        className='flex-none'
+      />
+      <PaperFileList
+        files={files}
+        query={search}
+        loading={loading}
+        problem={problem}
+        onRetry={retry}
+        disabled={busy}
+        chosen={chosen}
+        onChoose={setChosen}
+      />
+    </DesignToolDialog>
   );
 }

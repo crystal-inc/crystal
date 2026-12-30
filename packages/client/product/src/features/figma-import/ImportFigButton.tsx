@@ -1,10 +1,9 @@
-import { useState } from 'react';
 import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
-import { FileUp } from '@repo/ui-kit/icons';
+import { FileUp, Link } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
-import { useDesignToolStatus } from '@/features/design-connections/useDesignConnection';
+import { useDesignToolWindow } from '@/features/design-connections/useDesignToolWindow';
 import { apiClient } from '@/shared/api/client';
 import { importFigFile } from './importFigFile';
 import { importFigmaLink } from './importFigmaLink';
@@ -18,8 +17,8 @@ interface Props {
 }
 
 /**
- * The import menu's row for Figma: a `.fig` file, or where the server can connect accounts, also
- * files by their links.
+ * The import menu's rows for Figma: a `.fig` file, and where the server can connect accounts, files
+ * by their links.
  */
 export function ImportFigButton({
   onImported,
@@ -35,27 +34,34 @@ export function ImportFigButton({
     accept: { label: 'Figma', extensions: ['fig'] },
     importer: importFigFile,
   });
-  const [open, setOpen] = useState(false);
-  // It changes only with the server's own setup, so the menu does not ask each time it opens.
+  const { connection, open, press, close } = useDesignToolWindow('figma');
+  // Only once the server says so: most have no Figma set up, and the row would come and go.
   const links =
-    useDesignToolStatus('figma', { staleTime: 5 * 60_000 })?.available === true;
+    connection.state === 'connected' || connection.state === 'disconnected';
   return (
     <>
+      {links ? (
+        <MenuRow
+          icon={<Link strokeWidth={1.5} />}
+          disabled={disabled}
+          onClick={press}
+        >
+          Import Figma
+        </MenuRow>
+      ) : null}
       <MenuRow
         icon={<FileUp strokeWidth={1.5} />}
         disabled={disabled}
-        onClick={() => {
-          if (links) setOpen(true);
-          else void importer.pick();
-        }}
+        onClick={() => void importer.pick()}
       >
-        {links ? 'Import Figma' : 'Import .fig'}
+        Import .fig
       </MenuRow>
       {open ? (
         <FigmaImportDialog
-          onClose={() => setOpen(false)}
+          connection={connection}
+          onClose={close}
           onChooseFile={() => {
-            setOpen(false);
+            close();
             void importer.pick();
           }}
           onImport={(files) =>

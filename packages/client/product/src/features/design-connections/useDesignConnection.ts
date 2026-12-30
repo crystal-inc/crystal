@@ -11,31 +11,20 @@ const NAMES = { figma: 'Figma', paper: 'Paper' } satisfies Record<
   string
 >;
 
-const useConnectionStatus = (staleTime = 0) =>
-  // A server without connections, or one out of reach, answers nothing.
-  useQuery({
-    ...orpc.designConnections.status.queryOptions(),
-    retry: false,
-    staleTime,
-  });
-
-/** Whether this server can connect accounts to the tool, and whether this one is. */
-export function useDesignToolStatus(
-  tool: DesignTool,
-  { staleTime }: { readonly staleTime?: number } = {},
-) {
-  return useConnectionStatus(staleTime).data?.[tool];
-}
-
 export type DesignConnection = ReturnType<typeof useDesignConnection>;
 
-/** The signed-in account's connection to a design tool, made and ended here. */
+/** The signed-in account's connection to a design tool, made here. */
 export function useDesignConnection(tool: DesignTool) {
   const name = NAMES[tool];
   const client = useQueryClient();
   const attempt = useRef<AbortController | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const asked = useConnectionStatus();
+  // A server without connections, or one out of reach, answers nothing.
+  const asked = useQuery({
+    ...orpc.designConnections.status.queryOptions(),
+    retry: false,
+    staleTime: 0,
+  });
   const status = asked.data?.[tool];
 
   const refresh = () =>
@@ -77,15 +66,9 @@ export function useDesignConnection(tool: DesignTool) {
     },
     onError: () => setProblem(`Could not connect ${name}. Please try again.`),
   });
-  const disconnecting = useMutation({
-    networkMode: 'always',
-    mutationFn: () => apiClient.designConnections.disconnect({ tool }),
-    onSuccess: refresh,
-    onError: () =>
-      setProblem(`Could not disconnect ${name}. Please try again.`),
-  });
-
   return {
+    /** What the tool is called. */
+    name,
     state: asked.isPending
       ? ('checking' as const)
       : !status?.available
@@ -93,7 +76,6 @@ export function useDesignConnection(tool: DesignTool) {
         : status.connected
           ? ('connected' as const)
           : ('disconnected' as const),
-    waiting: connecting.isPending,
     problem,
     /**
      * Opens the tool's sign-in; for a connected account, to choose another. `onEnd` hears that it
@@ -107,7 +89,5 @@ export function useDesignConnection(tool: DesignTool) {
         onError: () => onEnd?.(),
       }),
     refresh: () => void refresh(),
-    disconnect: () => disconnecting.mutate(),
-    disconnecting: disconnecting.isPending,
   };
 }

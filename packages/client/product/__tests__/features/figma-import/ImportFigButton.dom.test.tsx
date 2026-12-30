@@ -1,6 +1,12 @@
 import { ORPCError } from '@orpc/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
@@ -20,7 +26,6 @@ const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   api: {
     status: vi.fn(),
-    disconnect: vi.fn(),
     figma: { inspect: vi.fn() },
   },
 }));
@@ -79,7 +84,6 @@ beforeEach(() => {
   mocks.pick.mockReset().mockResolvedValue(null);
   mocks.startFile.mockReset();
   mocks.connect.mockReset();
-  mocks.api.disconnect.mockReset();
   mocks.api.figma.inspect
     .mockReset()
     .mockImplementation(async ({ link }: { link: string }) => {
@@ -133,16 +137,16 @@ it.each([
     'does not know the route',
     () => mocks.api.status.mockRejectedValue(new ORPCError('NOT_FOUND')),
   ],
-])('stays the .fig row where the server %s', async (_server, set) => {
+])('has only the .fig row where the server %s', async (_server, set) => {
   set();
   const { user } = renderButton();
   await waitFor(() => expect(mocks.api.status).toHaveBeenCalled());
   await user.click(screen.getByRole('button', { name: 'Import .fig' }));
   expect(mocks.pick).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Import Figma' })).toBeNull();
 });
 
-it('connects the account in its window, and still takes a .fig file', async () => {
+it('opens Figma at once, then the window for links, which still takes a .fig file', async () => {
   figmaIs({ available: true, connected: false });
   mocks.connect.mockImplementation(async () => {
     figmaIs({ available: true, connected: true });
@@ -150,12 +154,10 @@ it('connects the account in its window, and still takes a .fig file', async () =
   });
   const { user } = renderButton();
   await openWindow(user);
-  await user.click(
-    await screen.findByRole('button', { name: 'Connect Figma' }),
-  );
-  await screen.findByLabelText('Links to Figma files');
+  await screen.findByLabelText('Link to a Figma file');
   expect(mocks.connect.mock.calls[0]![0]).toBe('figma');
-  await user.click(screen.getByRole('button', { name: 'Choose a .fig file' }));
+  const window = within(screen.getByRole('dialog'));
+  await user.click(window.getByRole('button', { name: 'Import .fig' }));
   await waitFor(() => expect(mocks.pick).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -170,7 +172,7 @@ it('shows where each link leads and imports those that open, each into its own f
   }));
   const { user, onImported } = renderButton();
   await openWindow(user);
-  await user.click(await screen.findByLabelText('Links to Figma files'));
+  await user.click(await screen.findByLabelText('Link to a Figma file'));
   await user.paste(
     `${base}/First\n${base}/Second?node-id=1-2\n${base}/Locked\n${base}/First`,
   );
@@ -209,7 +211,7 @@ it('waits for every link, takes each place once and reads links whole', async ()
   );
   const { user } = renderButton();
   await openWindow(user);
-  await user.click(await screen.findByLabelText('Links to Figma files'));
+  await user.click(await screen.findByLabelText('Link to a Figma file'));
   const inside = `${base}/A,B?node-id=I1-2;3-4`;
   await user.paste(`${inside}&t=x, ${inside}&t=y;${base}/Slow.`);
   await screen.findByText('Inside');
@@ -233,20 +235,45 @@ it('waits for every link, takes each place once and reads links whole', async ()
   await waitFor(() => expect(mocks.startFile).toHaveBeenCalledTimes(2));
 });
 
-it('says when there is no link, and disconnects', async () => {
+it('says when there is no link in what was entered', async () => {
   figmaIs({ available: true, connected: true });
-  mocks.api.disconnect.mockImplementation(async () => {
-    figmaIs({ available: true, connected: false });
-    return { tool: 'figma' };
-  });
   const { user } = renderButton();
   await openWindow(user);
-  await user.click(await screen.findByLabelText('Links to Figma files'));
-  await user.paste('https://example.com/design/abcdefghij');
-  expect(
-    screen.getByText('There is no link to a Figma design file here.'),
-  ).toBeTruthy();
+  await user.type(
+    await screen.findByLabelText('Link to a Figma file'),
+    'https://example.com/design/abcdefghij{Enter}',
+  );
+  screen.getByText('There is no link to a Figma design file here.');
   expect(mocks.api.figma.inspect).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Disconnect Figma' }));
-  await screen.findByRole('button', { name: 'Connect Figma' });
+});
+
+it('adds typed links one after another and takes one away for good', async () => {
+  figmaIs({ available: true, connected: true });
+  const { user } = renderButton();
+  await openWindow(user);
+  const field = await screen.findByLabelText('Link to a Figma file');
+  // The second leads to the same place as the first.
+  for (const link of ['First', 'First?t=1', 'Second?node-id=1-2'])
+    await user.type(field, `${base}/${link}{Enter}`);
+  expect(field).toHaveProperty('value', '');
+  await screen.findByText('Second');
+  await user.click(await screen.findByRole('button', { name: 'Remove First' }));
+  expect(screen.queryByText('First')).toBeNull();
+  screen.getByText('Second');
+  expect(screen.getByRole('button', { name: 'Import' })).toHaveProperty(
+    'disabled',
+    false,
+  );
+});
+
+it('asks to sign in again when the connection ended in Figma', async () => {
+  figmaIs({ available: true, connected: true });
+  mocks.api.figma.inspect.mockRejectedValue(
+    new ORPCError('DESIGN_TOOL_NOT_CONNECTED'),
+  );
+  const { user } = renderButton();
+  await openWindow(user);
+  await user.click(await screen.findByLabelText('Link to a Figma file'));
+  await user.paste(`${base}/First`);
+  await screen.findByRole('button', { name: 'Open Figma' });
 });
