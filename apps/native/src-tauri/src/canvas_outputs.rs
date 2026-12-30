@@ -100,9 +100,58 @@ pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(
 /// across a UI dispatch or a driver call that may send native window messages.
 #[derive(Default)]
 pub(crate) struct Lifecycle {
+    #[cfg(target_os = "macos")]
+    pub(crate) main_publication: MainPublication,
     serial: Mutex<()>,
     #[cfg(not(target_vendor = "apple"))]
     closing: std::sync::atomic::AtomicBool,
+}
+
+// Exit can run while Metal is still starting. Serialize only publication
+// with retirement, never driver setup, host shutdown or dispatch to the UI.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub(crate) struct MainPublication(Mutex<bool>);
+
+#[cfg(target_os = "macos")]
+impl MainPublication {
+    fn admit(&self) -> Result<std::sync::MutexGuard<'_, bool>, String> {
+        let retired = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if *retired {
+            return Err("main canvas retired".into());
+        }
+        Ok(retired)
+    }
+
+    pub(crate) fn retire(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn exit_rejects_a_main_canvas_that_finished_starting_late() {
+    let publication = MainPublication::default();
+    drop(publication.admit().unwrap());
+    publication.retire();
+    assert!(publication.admit().is_err());
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) struct MainReady(pub tokio::sync::watch::Receiver<Option<Result<(), String>>>);
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn await_main_canvas(ready: tauri::State<'_, MainReady>) -> Result<(), String> {
+    let mut rx = ready.0.clone();
+    loop {
+        if let Some(result) = rx.borrow_and_update().clone() {
+            return result;
+        }
+        rx.changed()
+            .await
+            .map_err(|_| "main render host stopped".to_owned())?;
+    }
 }
 
 pub(crate) struct Prepared {
@@ -176,6 +225,10 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
     } = prepared;
     let main = id == "main-canvas";
     let state = app.state::<AppState>();
+    #[cfg(target_os = "macos")]
+    let lifecycle = app.state::<Lifecycle>();
+    #[cfg(target_os = "macos")]
+    let mut publication = None;
     let result = (|| {
         let generation = if main {
             0
@@ -210,6 +263,12 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
             #[cfg(debug_assertions)]
             runtime,
         )?;
+        // A rejected host drops and joins on this worker. In particular,
+        // never publish the debug trace after the exit hook drained it.
+        #[cfg(target_os = "macos")]
+        if main {
+            publication = Some(lifecycle.main_publication.admit()?);
+        }
         #[cfg(debug_assertions)]
         if let Some((adapter, control, watchdog)) = trace {
             *state.native_trace.lock().unwrap_or_else(|e| e.into_inner()) = Some(control);
@@ -238,6 +297,8 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
         *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
         #[cfg(target_os = "macos")]
         crate::platform::macos::memory_pressure::watch(app.clone());
+        #[cfg(target_os = "macos")]
+        drop(publication);
         #[cfg(any(debug_assertions, feature = "e2e-runtime"))]
         eprintln!("[crystal-native] setup complete: render host spawned");
     } else {
@@ -382,6 +443,16 @@ pub struct CanvasOutputRect {
 
 #[tauri::command]
 pub async fn set_canvas_output_rect(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    rect: CanvasOutputRect,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
+) -> Result<(), String> {
+    let turn = order.turn(&request).await?;
+    crate::request_order::RequestOrder::run_in(turn, place_canvas_output(app, request, rect)).await
+}
+
+async fn place_canvas_output(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
     rect: CanvasOutputRect,
@@ -542,6 +613,7 @@ pub async fn close_canvas_output(app: tauri::AppHandle, id: String) -> Result<()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
+        app.state::<crate::request_order::RequestOrder>().close(&id);
         if let Some(output) = output {
             output.host.shutdown();
             release(&app, output.layer)?;
@@ -647,7 +719,9 @@ pub async fn claim_canvas_resource_budget(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
     owner_generation: u64,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let render = host(&app.state::<AppState>(), output_id(&request)?)?;
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = render
@@ -665,7 +739,9 @@ pub async fn set_canvas_resource_budget(
     owner_generation: u64,
     revision: u64,
     target_bytes: usize,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let render = host(&app.state::<AppState>(), output_id(&request)?)?;
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = render
@@ -681,7 +757,9 @@ pub async fn read_canvas_resource_budget(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
     owner_generation: u64,
+    order: tauri::State<'_, crate::request_order::RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let render = host(&app.state::<AppState>(), output_id(&request)?)?;
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = render

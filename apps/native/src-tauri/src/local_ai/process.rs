@@ -624,6 +624,29 @@ impl LocalAiProcessState {
         self.request_with(payload, true).await
     }
 
+    /// The editor's document for the helper, from the raw body the window sent. The reply is
+    /// the helper's payload as sent, an `error` and its code included.
+    pub async fn open_document(&self, body: &[u8]) -> Result<Value, String> {
+        self.ensure().await?;
+        let request_id = self.request_id();
+        let frame = document_open_frame(&request_id, body)?;
+        let (sender, receiver) = mpsc::channel();
+        lock(&self.inner)
+            .pending
+            .insert(request_id.clone(), Pending::Raw(sender));
+        if let Err(error) = self.write_encoded(frame, None) {
+            lock(&self.inner).pending.remove(&request_id);
+            return Err(error);
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            receiver
+                .recv_timeout(Duration::from_secs(120))
+                .map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())
+        })
+        .await
+        .map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned())??
+    }
+
     /// The editor's answer to `token`, forwarded as the JSON text it sent: a
     /// whole-document snapshot is never rebuilt as a value tree here.
     pub async fn editor_response(
@@ -1034,6 +1057,64 @@ pub(crate) fn editor_response_frame(
     frame.extend_from_slice(error.as_bytes());
     frame.extend_from_slice(b"}}");
     Ok((request_id.to_owned(), frame))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DocumentOpenHead {
+    document_id: String,
+    library_id: Option<String>,
+    #[serde(default)]
+    unused: bool,
+    /// Bytes of each record: the snapshot, then every update after it.
+    records: Vec<usize>,
+}
+
+/// The `document-open` frame for a raw body `[u32 LE head length][head JSON][records]`.
+/// The records become base64 straight into the frame, never a value tree.
+pub(crate) fn document_open_frame(request_id: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    const INVALID: &str = "LOCAL_AGENT_INVALID_DOCUMENT_RECORDS";
+    let (length, rest) = body.split_first_chunk::<4>().ok_or(INVALID)?;
+    let (head, mut bytes) = rest
+        .split_at_checked(u32::from_le_bytes(*length) as usize)
+        .ok_or(INVALID)?;
+    let head: DocumentOpenHead = serde_json::from_slice(head).map_err(|_| INVALID)?;
+    if head.document_id.is_empty() || head.records.is_empty() {
+        return Err(INVALID.into());
+    }
+    let quote = |value: &str| serde_json::to_string(value).unwrap_or_default();
+    let mut frame = String::with_capacity(bytes.len() / 3 * 4 + head.records.len() * 8 + 1024);
+    frame.push_str(&format!(
+        "{{\"version\":1,\"requestId\":{},\"sequence\":0,\"payload\":{{\"kind\":\"document-open\",\"documentId\":{}",
+        quote(request_id),
+        quote(&head.document_id),
+    ));
+    if let Some(library_id) = &head.library_id {
+        frame.push_str(&format!(",\"libraryId\":{}", quote(library_id)));
+    }
+    if head.unused {
+        frame.push_str(",\"unused\":true");
+    }
+    for (index, length) in head.records.iter().enumerate() {
+        let (record, rest) = bytes.split_at_checked(*length).ok_or(INVALID)?;
+        bytes = rest;
+        frame.push_str(match index {
+            0 => ",\"snapshot\":\"",
+            1 => ",\"updates\":[\"",
+            _ => ",\"",
+        });
+        STANDARD.encode_string(record, &mut frame);
+        frame.push('"');
+    }
+    if !bytes.is_empty() {
+        return Err(INVALID.into());
+    }
+    if head.records.len() > 1 {
+        frame.push(']');
+    }
+    frame.push_str("}}");
+    Ok(frame.into_bytes())
 }
 
 #[cfg(all(test, target_os = "macos"))]

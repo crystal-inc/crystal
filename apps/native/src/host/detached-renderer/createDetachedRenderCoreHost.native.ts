@@ -1024,6 +1024,17 @@ export function createDetachedRenderCoreHostNative(
               deadline,
             );
             const geometry = parseDetachedGeometryResponse(rawGeometry);
+            if (geometry === null && input.fittedSelection) {
+              // No per-root bake. Selection admission validates the shared window.
+              rootBounds.push({
+                rootId,
+                bounds: {
+                  width: input.viewport.width,
+                  height: input.viewport.height,
+                },
+              });
+              continue;
+            }
             if (geometry === null) {
               throw new Error(
                 `Exact export geometry is unavailable for root ${rootId}.`,

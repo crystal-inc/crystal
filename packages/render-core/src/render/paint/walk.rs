@@ -13,7 +13,7 @@ use crate::render::effects::{
 };
 use crate::render::geometry::{silhouette, silhouette_min_thickness};
 use crate::render::images::{draw_image, ImageDraw};
-use crate::render::instances::{draw_instance, subtree_painted_outset_per_side};
+use crate::render::instances::{draw_instance, exact_copy, subtree_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{paint_text, paint_text_shadows, text_vertical_offset};
@@ -660,7 +660,9 @@ fn enter_node<'a>(
                     pass.instances
                         .resolved_instance_snapshot(id, pass.instances.props_hash(s.id))
                 })
-                .flatten();
+                .flatten()
+                .filter(|_| body_opacity == 1.)
+                .and_then(|snapshot| exact_copy(snapshot, &world_matrix, pass.factor));
                 if let Some(snapshot) = snapshot {
                     draw_instance(canvas, Some(snapshot), body_opacity);
                 } else if let Some(master) = base.pool.get(id) {

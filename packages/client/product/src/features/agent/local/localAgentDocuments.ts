@@ -19,6 +19,7 @@ import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/work
 import {
   attachLocalAgentDocument,
   type LocalAgentSyncStatus,
+  type PrepareWhen,
 } from './localAgentDocumentBridge';
 import {
   createLocalAgentEditorRequestHandler,
@@ -46,13 +47,20 @@ type Registered = {
   readonly hosted?: HostedDocumentHandler;
   detach?: ReturnType<typeof attachLocalAgentDocument>;
   closing?: Promise<void>;
+  readonly readyWithEditor: boolean;
+  readonly prepareWhen?: PrepareWhen;
   holds: number;
   pinned: boolean;
+  /** Somebody waits for the copy, so it no longer waits for its own moment. */
+  awaited: boolean;
   releaseRequests?: () => void;
   /** The live projection hosted reads answer from, held while editor requests are served. */
   projection?: ReturnType<typeof acquireProjection>;
   status: LocalAgentDocumentStatus;
 };
+
+/** The longest a read of the interface leaves the copy to its own moment. */
+const READ_WAITS_MS = 5_000;
 
 type HostedDocumentHandler = (
   request: HostedDocumentRequest,
@@ -126,6 +134,8 @@ export function createLocalAgentDocuments(
           entry.libraryId !== request.libraryId
         )
           throw localAgentError('NOT_OPEN');
+        entry.detach?.use();
+        entry.detach?.start();
         const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
         const note = (event: LocalAgentEditorWorkObservation) => {
           try {
@@ -391,18 +401,28 @@ export function createLocalAgentDocuments(
   const detach = (entry: Registered): Promise<void> => {
     const release = entry.detach;
     entry.detach = undefined;
-    if (release) entry.closing = release();
+    // An unused copy is dropped at once, but the view before it can still have a write to land.
+    if (release)
+      entry.closing = Promise.all([entry.closing, release()]).then(() => {});
     return entry.closing ?? Promise.resolve();
   };
   const reconcile = (entry: Registered) => {
     if (registered.get(entry.doc.id) !== entry) return;
     if (hasEditor(entry)) retainEditorRequests(entry);
     else entry.releaseRequests?.();
-    if (hasEditor(entry) && (entry.holds > 0 || entry.pinned)) {
-      if (entry.detach) return;
-      setStatus(entry, 'opening');
+    const used = entry.holds > 0 || entry.pinned;
+    if (hasEditor(entry) && (entry.readyWithEditor || used)) {
+      if (entry.detach) {
+        if (used) entry.detach.use();
+        if (entry.awaited) entry.detach.start();
+        return;
+      }
       const release = attachLocalAgentDocument(entry.doc, entry.host, {
         libraryId: entry.libraryId,
+        prepareOnly: entry.readyWithEditor && !used,
+        ...(entry.prepareWhen && !entry.awaited
+          ? { prepareWhen: entry.prepareWhen }
+          : {}),
         ...(entry.hosted ? { hosted: true } : {}),
         onStatus: (status) => {
           if (
@@ -413,6 +433,7 @@ export function createLocalAgentDocuments(
         },
       });
       entry.detach = release;
+      setStatus(entry, 'opening');
     } else {
       void detach(entry);
       setStatus(entry, 'detached');
@@ -423,6 +444,7 @@ export function createLocalAgentDocuments(
     if (registered.get(entry.doc.id) === entry) {
       registered.delete(entry.doc.id);
       entry.pinned = false;
+      entry.awaited = false;
       entry.releaseRequests?.();
       notify(entry.doc.id);
     }
@@ -464,7 +486,10 @@ export function createLocalAgentDocuments(
         else editors.delete(doc);
         const current = registered.get(doc.id);
         if (current?.doc !== doc) return;
-        if (!remaining) current.pinned = false;
+        if (!remaining) {
+          current.pinned = false;
+          current.awaited = false;
+        }
         reconcile(current);
         notify(doc.id);
       };
@@ -477,6 +502,15 @@ export function createLocalAgentDocuments(
       doc: WorkspaceDoc,
       host: LocalAgentHost,
       hosted?: HostedDocumentHandler,
+      {
+        readyWithEditor = false,
+        prepareWhen,
+      }: {
+        /** The copy is made for every editor of the document, before anybody asks for it. */
+        readyWithEditor?: boolean;
+        /** When the copy starts; a request somebody waits for starts it at once. */
+        prepareWhen?: PrepareWhen;
+      } = {},
     ): () => Promise<void> {
       if (retiredHosts.has(host)) return () => Promise.resolve();
       const ref = getWorkspaceDocumentRef(doc);
@@ -497,8 +531,11 @@ export function createLocalAgentDocuments(
         ...(ref.origin.kind === 'hosted' && hosted ? { hosted } : {}),
         lifetime: new AbortController(),
         status: 'detached',
+        readyWithEditor: ref.origin.kind === 'local' && readyWithEditor,
+        ...(prepareWhen ? { prepareWhen } : {}),
         holds: 0,
         pinned: false,
+        awaited: false,
       };
       const replaced = registered.get(doc.id);
       if (replaced) void close(replaced);
@@ -569,17 +606,28 @@ export function createLocalAgentDocuments(
      * is in sync, so an agent request never reaches the helper before the replica it reads.
      * Rejects `NOT_OPEN` (not open here), `TOO_LARGE`, or `UNAVAILABLE` while the helper is
      * failing to catch up (the bridge keeps retrying; a later request waits again).
+     *
+     * `mayWait` marks what the interface or a connected agent reads by itself (the list of
+     * chats, the tools' description): it leaves the copy to its own moment, but not for
+     * longer than `READ_WAITS_MS`, since a canvas that fails never brings that moment.
      */
-    whenReady(documentId: string, signal?: AbortSignal): Promise<void> {
+    whenReady(
+      documentId: string,
+      signal?: AbortSignal,
+      { mayWait = false }: { mayWait?: boolean } = {},
+    ): Promise<void> {
       const requested = registered.get(documentId);
       if (!requested || !hasEditor(requested))
         return Promise.reject(localAgentError('NOT_OPEN'));
       requested.pinned = true;
+      if (!mayWait) requested.awaited = true;
       reconcile(requested);
       return new Promise<void>((resolve, reject) => {
         let stop = () => {};
+        let overdue: ReturnType<typeof setTimeout> | undefined;
         const settle = (error?: Error) => {
           stop();
+          clearTimeout(overdue);
           signal?.removeEventListener('abort', abort);
           if (error) reject(error);
           else resolve();
@@ -606,6 +654,11 @@ export function createLocalAgentDocuments(
         };
         if (signal?.aborted) return abort();
         signal?.addEventListener('abort', abort, { once: true });
+        if (mayWait)
+          overdue = setTimeout(() => {
+            requested.awaited = true;
+            reconcile(requested);
+          }, READ_WAITS_MS);
         stop = subscribe(documentId, check);
         check();
       });

@@ -113,6 +113,8 @@ describe('EditorLoadingSurface', () => {
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -146,6 +148,8 @@ describe('EditorLoadingSurface', () => {
         recording,
       }),
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -180,6 +184,8 @@ describe('EditorLoadingSurface', () => {
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -208,6 +214,8 @@ describe('EditorLoadingSurface', () => {
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(
@@ -235,6 +243,8 @@ describe('EditorLoadingSurface', () => {
         recording,
       }),
       write: async () => {},
+      readStill: async () => null,
+      writeStill: async () => {},
       close: () => {},
     });
     const view = render(

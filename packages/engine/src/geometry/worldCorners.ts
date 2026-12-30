@@ -1,3 +1,4 @@
+import type { BaseNode } from '../nodes';
 import type { SideValues } from '@repo/shared';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import {
@@ -15,7 +16,7 @@ type WorldCorners = readonly [Point, Point, Point, Point];
 /** One authoritative read/validation path for both geometric projections. */
 function projectNodeWorldBox<T, Extra>(
   graph: Pick<SceneGraphLike, 'getNode'>,
-  id: string,
+  input: string | BaseNode,
   project: (
     world: Affine2D,
     width: number,
@@ -25,11 +26,13 @@ function projectNodeWorldBox<T, Extra>(
   extra?: Extra,
   resolveWorld?: (id: string) => Affine2D,
 ): T | null {
-  const node = graph.getNode(id);
+  const node = typeof input === 'string' ? graph.getNode(input) : input;
   if (!node) return null;
   const { width, height } = node.components.transform;
   if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
-  const world = resolveWorld ? resolveWorld(id) : nodeWorldAffine(graph, id);
+  const world = resolveWorld
+    ? resolveWorld(typeof input === 'string' ? input : input.id)
+    : nodeWorldAffine(graph, input);
   if (!isFiniteAffine(world)) return null;
   return project(world, width, height, extra);
 }
@@ -68,7 +71,7 @@ export function getNodeWorldCorners(
 /** The identical corner envelope without materializing intermediate points. */
 export function getNodeWorldCornerBounds(
   graph: Pick<SceneGraphLike, 'getNode'>,
-  id: string,
+  id: string | BaseNode,
   envelope?: AffineBoxEnvelope,
   resolveWorld?: (id: string) => Affine2D,
 ): Bounds | null {

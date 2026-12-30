@@ -23,13 +23,17 @@ self.onmessage = async ({ data }: MessageEvent<FontWorkerRequest>) => {
   let transfer: Transferable[] = [];
   try {
     if (!normalize) throw new Error('the font worker has no wasm yet');
-    const font = await normalize(data.bytes, data.request);
+    let lost: string | undefined;
+    const font = await normalize(data.bytes, data.request, {
+      onLost: (reason) => (lost = reason),
+    });
     // A result may view a larger buffer (wasm output); send exactly its bytes.
     const bytes = font?.bytes.slice();
     reply = {
       id: data.id,
       ok: true,
       font: font && bytes ? { ...font, bytes } : null,
+      lost,
     };
     if (bytes) transfer = [bytes.buffer];
   } catch (error) {
@@ -37,6 +41,7 @@ self.onmessage = async ({ data }: MessageEvent<FontWorkerRequest>) => {
       id: data.id,
       ok: false,
       limit: error instanceof CaptureLimitError,
+      lost: String(error),
     };
   }
   self.postMessage(reply, { transfer });

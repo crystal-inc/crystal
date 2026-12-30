@@ -3,16 +3,6 @@ use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::Viewport;
 use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 
-/// Relative-scale dead-band for "the baked tiles are stale enough to re-tile". The
-/// stale-scale blit STRETCHES tiles baked at `bake_scale` to the live scale; once
-/// the live scale has drifted past this (~1 %), the stretch is a visible softness,
-/// so re-tile at the now-current scale. Replaces the old 2× ZOOM_LADDER band gate
-/// (which left ANY sub-2× zoom permanently stretched: the "small zoom stays
-/// blurry forever" bug). The tiny dead-band keeps a pure pan (no zoom) from
-/// re-tiling. A continuous exact-scale re-tile (`512/scale`) is the same idea
-/// without the dead-band.
-const RETILE_SCALE_EPS: f32 = 0.01;
-
 /// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
 /// `visible_interest_rects`). A small FIXED margin, NOT proportional to the visible
 /// span, so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
@@ -72,18 +62,27 @@ pub(super) fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
     scale.max(floor)
 }
 
-/// Whether the baked tile scale has drifted from the live view enough that a
-/// re-tile would visibly sharpen it. Compares the IDEAL bake scale for the live
-/// view (`clamped_bake_scale`, so a clamped zoom-out already at the floor reports
-/// no drift: re-tiling can't go finer) against the scale tiles are currently baked
-/// at. Returns true past `RETILE_SCALE_EPS` relative drift, so a small in-range
-/// zoom re-tiles to crisp (unlike the old 2× band gate that left it stretched).
+/// Whether tiles are baked at another scale than the one the live view is drawn at,
+/// so that they are only stretched stand-ins and a settle has to bake again. Compares
+/// with the IDEAL bake scale (`clamped_bake_scale`): a zoom-out clamped at the floor
+/// needs nothing, no re-tile can go finer.
+///
+/// The comparison is exact. A stretch of a fraction of a percent already blends
+/// neighbouring pixels in bands across the whole view, for as long as it rests. A pan
+/// does not touch the scale, so it never re-tiles.
 pub(super) fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
     let target = clamped_bake_scale(scale, dpr);
-    if target <= 0.0 || bake_scale <= 0.0 {
-        return false;
-    }
-    (target / bake_scale).ln().abs() > RETILE_SCALE_EPS
+    target > 0.0 && bake_scale > 0.0 && target != bake_scale
+}
+
+/// How far a scale that is still changing may leave the tiles' own behind.
+const MOVING_RETILE_SCALE_EPS: f32 = 0.01;
+
+/// The same while the scale is still changing, too slowly for the zoom settle to see it.
+/// The exact rule would paint the whole view again at every step of such a zoom.
+pub(super) fn retile_due_in_motion(scale: f32, dpr: f32, bake_scale: f32) -> bool {
+    retile_needed(scale, dpr, bake_scale)
+        && (clamped_bake_scale(scale, dpr) / bake_scale).ln().abs() > MOVING_RETILE_SCALE_EPS
 }
 
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
@@ -140,6 +139,59 @@ pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> boo
     !(r.right <= 0.0 || r.bottom <= 0.0 || r.left >= vp.surface_w || r.top >= vp.surface_h)
 }
 
+/// Match Math.round in the viewport store, including negative half pixels.
+/// Otherwise a camera snapped before the host's rest event moves by another
+/// whole pixel when the host publishes the same camera.
+#[inline]
+fn whole_pixel(value: f32) -> f32 {
+    if value.fract() == -0.5 {
+        value.ceil()
+    } else {
+        value.round()
+    }
+}
+
+/// `viewport` with its pan on whole device pixels once tiles are drawn at the scale
+/// they were baked at. A tile between two pixels is a blend of its neighbours: at half
+/// a pixel a one-pixel line loses half its contrast. This is the camera of a view at
+/// rest (`RenderState::rest_camera`): a moving one stays exact, so it does not tremble
+/// around the pointer, and its filter softens the steps of edges painted in motion.
+///
+/// The editor's camera is already whole at rest; this holds for every other host too,
+/// and for a rest the host has not declared yet.
+pub(super) fn on_device_pixels(mut viewport: Viewport, bake_scale: f32) -> Viewport {
+    let factor = viewport.factor();
+    if factor > 0.0 && viewport.scale == bake_scale {
+        viewport.tx = whole_pixel(viewport.tx * factor) / factor;
+        viewport.ty = whole_pixel(viewport.ty * factor) / factor;
+    }
+    viewport
+}
+
+/// Where pixels baked at `bake_factor` have their origin on screen. For pixels at their
+/// own scale a camera on a whole device pixel is exactly there: the pan travels in world
+/// units, and the f32 round trip misses the pixel by more the farther the view is from
+/// the origin. A camera between two pixels stays between them.
+#[inline]
+pub(super) fn device_pan(bake_factor: f32, vp: &Viewport) -> (f32, f32) {
+    let factor = vp.factor();
+    let (x, y) = (vp.tx * factor, vp.ty * factor);
+    if bake_factor != factor {
+        return (x, y);
+    }
+    let undo_round_trip = |pan: f32| {
+        // A division and a multiplication, each off by at most half an ulp.
+        let slack = 2.0 * f32::EPSILON * pan.abs();
+        let whole = whole_pixel(pan);
+        if (pan - whole).abs() <= slack {
+            whole
+        } else {
+            pan
+        }
+    };
+    (undo_round_trip(x), undo_round_trip(y))
+}
+
 /// The device-px destination rect a tile baked at `bake_factor` projects to under
 /// `vp`: its baked world rect (`tile cell × TILE_SIZE / bake_factor`) mapped by the
 /// live factor + pan. The SAME projection `blit_visible` / `tile_on_screen` / the
@@ -153,8 +205,12 @@ pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> boo
 #[inline]
 pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> skia_safe::Rect {
     let factor = vp.factor();
-    let (pan_dx, pan_dy) = (vp.tx * factor, vp.ty * factor);
     let (col, row) = tile;
+    let (pan_dx, pan_dy) = device_pan(bake_factor, vp);
+    if bake_factor == factor {
+        let (x, y) = (col as f32 * TILE_SIZE, row as f32 * TILE_SIZE);
+        return skia_safe::Rect::from_xywh(x + pan_dx, y + pan_dy, TILE_SIZE, TILE_SIZE);
+    }
     let inv_bf = 1.0 / bake_factor;
     let dx0 = (col as f32 * TILE_SIZE * inv_bf) * factor + pan_dx;
     let dy0 = (row as f32 * TILE_SIZE * inv_bf) * factor + pan_dy;
@@ -169,8 +225,8 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
 /// schedule-rebuild in `frame.rs` re-reads each drained tile at
 /// `CANONICAL_INDEX_FACTOR`, projects it to world, then maps that world rect
 /// FORWARD to bake tiles at the live bake factor. A caller holding a BAKE-space
-/// tile (`invalidate_stale_textures`, `update_lod_flags`, the fast-mode settle
-/// falling edge: all keyed off `bake_factors`/the bake viewport) must go through
+/// tile (`invalidate_stale_textures`, `update_lod_flags`, `restore_edges`: all
+/// keyed off `bake_factors`/the bake viewport) must go through
 /// the SAME projection in reverse before calling `TileGrid::mark_tile_dirty`
 /// directly, or the two spaces mix: at `bake_factor != CANONICAL_INDEX_FACTOR`
 /// the schedule reinterprets the mark and dirties an unrelated region (ref
@@ -436,8 +492,8 @@ mod culling_tests {
     //! factor); here we prove that AT ANY ONE factor the two agree by construction.
 
     use super::{
-        bake_space_viewport, clamped_bake_scale, retile_needed, viewport_center_tile,
-        visible_interest_rects, Viewport,
+        bake_space_viewport, clamped_bake_scale, retile_due_in_motion, retile_needed,
+        viewport_center_tile, visible_interest_rects, Viewport,
     };
 
     /// A dirty scene at 8000% schedules only the window it is seen through.
@@ -503,21 +559,25 @@ mod culling_tests {
     };
 
     /// The eager re-tile trigger: a small in-range zoom MUST re-tile (the old 2×
-    /// band gate left a sub-2× zoom permanently stretched), a pure pan must NOT, a
-    /// sub-dead-band drift must NOT (anti-thrash), and a clamped zoom-out already at
-    /// the floor must NOT (re-tiling can't go finer).
+    /// band gate left a sub-2× zoom permanently stretched), a pure pan must NOT, and
+    /// a clamped zoom-out already at the floor must NOT (re-tiling can't go finer).
     #[test]
-    fn retile_needed_fires_on_small_zoom_only() {
+    fn retile_needed_fires_on_any_zoom_and_on_no_pan() {
         let dpr = 1.0;
         // 10% zoom past the baked scale → re-tile (band gate would have skipped it).
         assert!(retile_needed(1.1, dpr, 1.0));
         // No zoom (pure pan) → no re-tile.
         assert!(!retile_needed(1.0, dpr, 1.0));
-        // Sub-1% drift → below the dead-band → no re-tile (anti-thrash).
-        assert!(!retile_needed(1.005, dpr, 1.0));
+        // However small, it is a stretched picture → re-tile.
+        assert!(retile_needed(1.005, dpr, 1.0));
+        assert!(retile_needed(1.00001, dpr, 1.0));
         // Clamped far zoom-out, already baked AT the floor → no finer tile possible.
         let floor = clamped_bake_scale(0.001, dpr);
         assert!(!retile_needed(0.001, dpr, floor));
+        assert!(!retile_due_in_motion(0.001, dpr, floor));
+        // A zoom under way leaves small steps to the stretch.
+        assert!(!retile_due_in_motion(1.005, dpr, 1.0));
+        assert!(retile_due_in_motion(1.02, dpr, 1.0) && retile_due_in_motion(0.98, dpr, 1.0));
     }
 
     fn vp(scale: f32, tx: f32, ty: f32) -> Viewport {
@@ -1034,5 +1094,22 @@ mod interaction_tests {
         let v = vp(1.0, 0.0, 0.0, 1.0);
         assert!(!tile_on_screen((0, 0), 0.0, &v));
         assert!(!tile_on_screen((0, 0), -1.0, &v));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn negative_half_pixels_agree_with_the_host_on_settle() {
+    for dpr in [1., 2.] {
+        let v = Viewport {
+            tx: -390.5 / dpr,
+            ty: 77.5 / dpr,
+            scale: 1.,
+            dpr,
+            ..Default::default()
+        };
+        let snapped = on_device_pixels(v, 1.);
+        assert_eq!(device_pan(dpr, &snapped), (-390., 78.));
+        assert_eq!(device_pan(dpr, &v), (-390.5, 77.5));
     }
 }

@@ -31,6 +31,7 @@ import { CANVAS_PROFILER_BUILD } from '@repo/renderer/render-core/latency';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditorSpace } from './EditorSpaceContext';
 import {
+  canvasPixelSize,
   ClipboardHandler,
   installCanvasDensityWatcher,
   type RenderCoreCanvasEngine,
@@ -79,6 +80,7 @@ import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
 import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
+import { persistSceneStill } from '@/features/editor/core/render-mirror/persistSceneStill';
 import {
   markOpening,
   type OpeningMilestone,
@@ -341,8 +343,7 @@ export function useCanvasEngine(
         maxBytes: SCENE_MIRROR_MAX_BYTES,
       });
       mirrorRelease?.();
-      mirrorRelease = persistSceneMirror({
-        recorder,
+      const shown = {
         store,
         workspaceId: document.id,
         reference: getWorkspaceDocumentRef(document),
@@ -359,7 +360,25 @@ export function useCanvasEngine(
             : null;
         },
         isSettled: () => !showsLocalPreview(engine?.getLocalScene(), presence),
-      });
+      };
+      const releaseRecording = persistSceneMirror({ recorder, ...shown });
+      const readScreenStill = host.readScreenStill?.bind(host);
+      const releaseStill = readScreenStill
+        ? persistSceneStill({
+            ...shown,
+            readScreenStill,
+            subscribeDocument: (listener) =>
+              document.subscribeRevision(listener),
+            subscribeScene: recorder.subscribe,
+            canvasColor: () => recorder.background()?.[0] ?? null,
+            subscribeCamera: (listener) => state.viewport.subscribe(listener),
+            camera: () => state.viewport.getState(),
+          })
+        : undefined;
+      mirrorRelease = () => {
+        releaseRecording();
+        releaseStill?.();
+      };
       return recorder.host;
     }
 
@@ -519,10 +538,8 @@ export function useCanvasEngine(
      * On any failure during the async load it surfaces the typed fatal state.
      */
     function mountRenderCore(): void {
-      const dpr = window.devicePixelRatio || 1;
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(container!.clientWidth * dpr);
-      canvas.height = Math.round(container!.clientHeight * dpr);
+      Object.assign(canvas, canvasPixelSize(container!));
       canvas.style.position = 'absolute';
       canvas.style.inset = '0';
       canvas.style.width = '100%';
@@ -647,10 +664,8 @@ export function useCanvasEngine(
     function mountNative(): void {
       if (cancelled) return;
       if (renderer.kind !== 'native') return;
-      const dpr = window.devicePixelRatio || 1;
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(container!.clientWidth * dpr);
-      canvas.height = Math.round(container!.clientHeight * dpr);
+      Object.assign(canvas, canvasPixelSize(container!));
       canvas.style.position = 'absolute';
       canvas.style.inset = '0';
       canvas.style.width = '100%';
@@ -799,6 +814,8 @@ export function useCanvasEngine(
           stopPlacement?.();
           releaseActive?.();
         };
+        // The output knows its place: its first picture can leave now.
+        renderEngine.paintNow();
         if (CANVAS_PROFILER_BUILD && ownsMain()) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.

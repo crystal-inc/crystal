@@ -668,22 +668,17 @@ impl Program {
             return Some(Body::Live);
         }
         // A program fill's pixels are the program's, evaluated now (its clock,
-        // pointer and state move without an edit): never record it.
-        if s.fills
-            .iter()
-            .any(|f| f.visible && matches!(f.paint, UserPaint::Program { .. }))
-        {
+        // pointer and state move without an edit): never record it. A picture
+        // picks its texture and its filter by its size on the screen, which a
+        // recording does not know.
+        let live = |paint: &UserPaint| {
+            matches!(paint, UserPaint::Program { .. } | UserPaint::Image { .. })
+        };
+        if matches!(s.kind, Kind::Image) || s.fills.iter().any(|f| f.visible && live(&f.paint)) {
             return Some(Body::Live);
         }
-        let simple = s.strokes.is_empty()
-            && !matches!(
-                s.kind,
-                Kind::Text | Kind::Image | Kind::Instance | Kind::Slice
-            )
-            && !s
-                .fills
-                .iter()
-                .any(|f| f.visible && matches!(f.paint, UserPaint::Image { .. }));
+        let simple =
+            s.strokes.is_empty() && !matches!(s.kind, Kind::Text | Kind::Instance | Kind::Slice);
         if simple {
             if matches!(s.kind, Kind::Line | Kind::Arrow) || !s.fills.iter().any(|f| f.visible) {
                 return Some(Body::Empty);
@@ -970,6 +965,23 @@ fn replay_counts(counts: &crate::metrics::FrameMetrics) {
 mod tests {
     use super::*;
 
+    /// With one of these a body is recorded as a picture, not as fills.
+    fn stroke() -> crate::scene::paint_data::Stroke {
+        use crate::scene::paint_data::{BlendMode, Stroke, StrokeCap, StrokePosition};
+        Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Inside,
+            cap: StrokeCap::Butt,
+            opacity: 1.,
+            width: 1.,
+            dash: Vec::new(),
+            dash_phase: 0.,
+            paint: UserPaint::Solid { rgba: 0x112233ff },
+            border_contour: None,
+        }
+    }
+
     fn fixture(
         count: u32,
         pictures: bool,
@@ -980,7 +992,7 @@ mod tests {
     ) {
         use crate::scene::{
             modifiers::Modifiers,
-            paint_data::{BlendMode, Fill, ImageRef, Paint as UserPaint},
+            paint_data::{BlendMode, Fill, Paint as UserPaint},
             shape::{Kind, Shape},
             shapes_pool::ShapesPool,
         };
@@ -1002,11 +1014,7 @@ mod tests {
                 ..Default::default()
             };
             if pictures {
-                shape.kind = Kind::Image;
-                shape.image = Some(ImageRef {
-                    asset_id: 77,
-                    ..Default::default()
-                });
+                shape.strokes.push(stroke());
             }
             pool.upsert(shape);
         }
@@ -1144,20 +1152,8 @@ mod tests {
     /// its own and holds what a fresh compile records for it.
     #[test]
     fn refresh_keeps_picture_metrics_attributed_to_their_bodies() {
-        use crate::scene::paint_data::{ImageRef, Stroke, StrokeCap, StrokePosition};
+        use crate::scene::paint_data::ImageRef;
         let (mut pool, mods, tree) = fixture(6, false);
-        let stroke = || Stroke {
-            visible: true,
-            blend_mode: crate::scene::paint_data::BlendMode::Normal,
-            position: StrokePosition::Inside,
-            cap: StrokeCap::Butt,
-            opacity: 1.,
-            width: 1.,
-            dash: Vec::new(),
-            dash_phase: 0.,
-            paint: UserPaint::Solid { rgba: 0x112233ff },
-            border_contour: None,
-        };
         let image = || UserPaint::Image {
             image: ImageRef {
                 asset_id: 77,

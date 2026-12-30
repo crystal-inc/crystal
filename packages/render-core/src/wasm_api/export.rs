@@ -79,6 +79,10 @@ pub extern "C" fn export_selection(
     quality: u32,
     contents_only: u32,
     text_working_bytes: u32,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
 ) -> u32 {
     if ids_ptr.is_null()
         || ids_ptr.align_offset(std::mem::align_of::<u32>()) != 0
@@ -98,6 +102,8 @@ pub extern "C" fn export_selection(
                     format,
                     quality,
                     contents_only: contents_only != 0,
+                    preview_window: (width != 0 || height != 0)
+                        .then_some([left, top, width, height]),
                 },
                 text_working_bytes as usize,
             )

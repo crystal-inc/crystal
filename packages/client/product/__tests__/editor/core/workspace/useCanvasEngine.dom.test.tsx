@@ -46,6 +46,7 @@ const forkEngine = {
   getLocalScene,
   getExportChannel,
   reapplyAfterRestore: vi.fn(),
+  paintNow: vi.fn(),
   // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
   // by mountRenderCore's `if (import.meta.env.DEV)` block (DEV is true under vitest).
   // `getExportChannel` (above) + `setFrameMetricsSink` are invoked SYNCHRONOUSLY
@@ -99,11 +100,17 @@ vi.mock('@/platform', () => ({
   getClientHost: () => clientHost.get(),
 }));
 
+import { createNode } from '@repo/engine/nodes';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { EngineSystem } from '@repo/renderer';
+import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
+import { RenderCoreCanvasEngine } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
 
 function mountWithContainer(
@@ -382,6 +389,156 @@ describe('useCanvasEngine: one render-core backend', () => {
 
     result.unmount();
     expect(readEditorExportChannel()).toBeNull();
+  });
+
+  it('sends a native output its first picture as soon as its place is known', async () => {
+    const order: string[] = [];
+    forkInit.mockImplementationOnce(() => void order.push('init'));
+    forkEngine.paintNow.mockImplementationOnce(() => void order.push('paint'));
+    const nativeHost = {
+      setCanvasRect: vi.fn(() => void order.push('rect')),
+      setCanvasActive: vi.fn(() => void order.push('active')),
+      teardown: vi.fn(),
+    };
+    clientHost.get.mockReturnValue({
+      renderer: { kind: 'native', createHost: () => nativeHost },
+    });
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    try {
+      const { result } = mountWithContainer();
+      await waitFor(() => expect(order).toContain('paint'));
+      expect(order).toEqual(['init', 'rect', 'active', 'paint']);
+      result.unmount();
+    } finally {
+      frames.mockRestore();
+    }
+  });
+
+  describe('whose first picture fails', () => {
+    const broken = new Error('this grid cannot be laid out');
+
+    /** The real engine over a native output that is ready once it holds the scene. */
+    async function mountNativeCanvas(draw: () => void) {
+      const { createStateProvider } = await vi.importActual<
+        typeof import('@/features/editor/core/engine/stateProvider')
+      >('@/features/editor/core/engine/stateProvider');
+      providerForMount = createStateProvider();
+      const graph = WorkspaceTesting.createStandaloneSceneGraph();
+      graph.addNode(createNode('frame'), null);
+      useSceneStore.setState({ graph });
+      const engines: RenderCoreCanvasEngine[] = [];
+      createRenderCoreEngine.mockImplementationOnce((core, canvas) => {
+        const engine = new RenderCoreCanvasEngine(
+          core as RenderCoreHost,
+          canvas as HTMLCanvasElement,
+        );
+        const drawing: EngineSystem = {
+          name: 'layout',
+          init() {},
+          destroy() {},
+          update: draw,
+        };
+        engine.systems.register(drawing);
+        engines.push(engine);
+        return engine as never;
+      });
+      const nativeHost = {
+        applyDeltas: vi.fn(() => 0),
+        setViewport: vi.fn(),
+        setChrome: vi.fn(),
+        setBackground: vi.fn(),
+        setModifier: vi.fn(),
+        setModifierBox: vi.fn(),
+        setModifierCorner: vi.fn(),
+        cleanModifiers: vi.fn(),
+        registerFont: vi.fn(),
+        registerAsset: vi.fn(),
+        registerAnimationClip: vi.fn(),
+        render: vi.fn(() => 0),
+        isContextLost: () => false,
+        setCanvasActive: vi.fn(),
+        teardown: vi.fn(),
+      };
+      clientHost.get.mockReturnValue({
+        renderer: {
+          kind: 'native',
+          createHost: ({ onReady }: { onReady: () => void }) => {
+            nativeHost.applyDeltas.mockImplementation(() => {
+              onReady();
+              return 0;
+            });
+            return nativeHost;
+          },
+        },
+      });
+      let queue: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) =>
+        queue.push(frame),
+      );
+      vi.stubGlobal('cancelAnimationFrame', () => {});
+      const reported = vi.fn();
+      vi.stubGlobal('reportError', reported);
+      const { result } = mountWithContainer(800, 600);
+      await waitFor(() => expect(draw).toHaveBeenCalledOnce());
+      return {
+        nativeHost,
+        reported,
+        engine: engines[0]!,
+        unmount() {
+          result.unmount();
+          useSceneStore.setState({ graph: null });
+        },
+        nextFrame() {
+          const frames = queue;
+          queue = [];
+          for (const frame of frames) frame(performance.now());
+        },
+      };
+    }
+    const status = () => useRendererStatusStore.getState().status.kind;
+
+    it('becomes ready with the picture of the next frame when it failed once', async () => {
+      const draw = vi.fn().mockImplementationOnce(() => {
+        throw broken;
+      });
+      const canvas = await mountNativeCanvas(draw);
+      try {
+        expect(status()).toBe('pending');
+        expect(canvas.reported.mock.calls).toEqual([[broken]]);
+        expect(canvas.nativeHost.teardown).not.toHaveBeenCalled();
+        canvas.nextFrame();
+        expect(canvas.nativeHost.render).toHaveBeenCalledOnce();
+        expect(status()).toBe('ready');
+      } finally {
+        canvas.unmount();
+      }
+    });
+
+    it('keeps waiting for a picture while every frame fails', async () => {
+      const draw = vi.fn<() => void>(() => {
+        throw broken;
+      });
+      const canvas = await mountNativeCanvas(draw);
+      try {
+        expect(() => canvas.nextFrame()).toThrow(broken);
+        expect(status()).toBe('pending');
+        expect(canvas.nativeHost.teardown).not.toHaveBeenCalled();
+        // A later change of the file can still bring the picture.
+        draw.mockImplementation(() => {});
+        canvas.engine.markDirty();
+        canvas.nextFrame();
+        expect(status()).toBe('ready');
+      } finally {
+        canvas.unmount();
+      }
+    });
+  });
+
+  it('leaves the first picture of a web canvas to its animation frame', async () => {
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(forkInit).toHaveBeenCalledOnce());
+    expect(forkEngine.paintNow).not.toHaveBeenCalled();
+    result.unmount();
   });
 
   it('restores the native pointer after a canvas shortcut, but not while editing text', () => {

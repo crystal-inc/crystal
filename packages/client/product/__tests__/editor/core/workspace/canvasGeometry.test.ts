@@ -75,8 +75,9 @@ it('does not drift across fast fractional resizes or duplicate geometry publicat
     };
     view.publish(rect);
     view.publish(rect);
-    expect(view.screenPoint().x).toBeCloseTo(before.x, 9);
-    expect(view.screenPoint().y).toBeCloseTo(before.y, 9);
+    // The camera rests on whole pixels, so half a pixel off and never more.
+    expect(Math.abs(view.screenPoint().x - before.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(view.screenPoint().y - before.y)).toBeLessThanOrEqual(0.5);
   }
 });
 

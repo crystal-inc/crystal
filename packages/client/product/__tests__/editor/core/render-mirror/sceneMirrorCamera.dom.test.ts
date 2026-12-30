@@ -18,7 +18,7 @@ vi.mock('@/features/editor/core/render-core/loadSceneMirrorViewer', () => ({
   }),
 }));
 vi.mock('@/features/editor/core/render-mirror/sceneMirrorStore', () => ({
-  whenSceneMirrorStore: async () => ({ read }),
+  whenSceneMirrorStore: async () => ({ read, readStill: async () => null }),
 }));
 
 const base = { x: -180, y: 35, scale: 0.5 };

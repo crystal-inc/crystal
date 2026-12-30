@@ -302,6 +302,26 @@ export function createExportChannel(
           },
           EMPTY_REPORT,
         );
+      const previewWindow =
+        opts.previewWindow && ([...opts.previewWindow] as const);
+      if (
+        previewWindow &&
+        (opts.contentsOnly !== false ||
+          opts.format !== 'png' ||
+          previewWindow.length !== 4 ||
+          previewWindow.some(
+            (value) =>
+              !Number.isInteger(value) ||
+              value < -2147483648 ||
+              value > 2147483647,
+          ) ||
+          previewWindow[2] <= 0 ||
+          previewWindow[3] <= 0)
+      )
+        return exportError(
+          { kind: 'failed', detail: 'invalid fitted selection window' },
+          EMPTY_REPORT,
+        );
       const roots = [...nodeIds];
       const sources: ResolvedExportNode[] = [];
       for (const nodeId of roots) {
@@ -336,6 +356,7 @@ export function createExportChannel(
                 format: EXPORT_FORMAT_CODE[opts.format],
                 quality: Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY),
                 contentsOnly: opts.contentsOnly ?? true,
+                ...(previewWindow && { previewWindow }),
               },
               admissionSignal,
               validateSelection,

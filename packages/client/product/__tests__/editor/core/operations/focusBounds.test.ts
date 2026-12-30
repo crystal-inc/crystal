@@ -54,6 +54,18 @@ describe('focusBounds', () => {
     ]);
   });
 
+  it('reports the same camera a fractional destination will show', () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    try {
+      useCanvasViewportSizeStore.getState().setSize(1000, 800);
+      const shown = focusBounds({ x: 10.1, y: 30.2, width: 10, height: 10 });
+      expect(animated[0]).toEqual({ x: 469.8, y: 329.6, scale: 2 });
+      expect(shown).toEqual({ x: 470, y: 329.5, scale: 2 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does nothing while the canvas is unmeasured', () => {
     focusBounds({ x: 0, y: 0, width: 100, height: 100 });
 

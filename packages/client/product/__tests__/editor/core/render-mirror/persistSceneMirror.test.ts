@@ -23,6 +23,7 @@ function fixture() {
   const recorder: SceneMirrorRecorder = {
     host: {} as SceneMirrorRecorder['host'],
     snapshot: () => current,
+    background: () => null,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -31,6 +32,8 @@ function fixture() {
   const written: StoredSceneMirror[] = [];
   const store = {
     read: vi.fn(),
+    readStill: vi.fn(),
+    writeStill: vi.fn(),
     write: vi.fn(async (mirror: StoredSceneMirror) => {
       written.push(mirror);
     }),
@@ -78,6 +81,8 @@ describe('persistSceneMirror', () => {
         recorder: item.recorder,
         store: {
           read: async () => null,
+          readStill: async () => null,
+          writeStill: async () => {},
           write: async (row) => {
             written.push(row);
           },

@@ -39,7 +39,11 @@ export {
   type LocalPose,
   localPositionForWorldBox,
 } from './worldTransform';
-export { getNodeWorldCorners, mapWorldBoxCorners } from './worldCorners';
+export {
+  getNodeWorldCorners,
+  getNodeWorldCornerBounds,
+  mapWorldBoxCorners,
+} from './worldCorners';
 export {
   transformBoxesCoincide,
   type TransformBox,

@@ -158,18 +158,17 @@ describe('font normalizer (node)', () => {
   it("caps the worker's copy-out at the caller's maxBytes", async () => {
     const pins = { opsz: 32 };
     const instance = await loaders.instanceAxes(ttf, pins, BUDGET);
-    expect(instance).not.toBeNull();
     await expect(
-      loaders.instanceAxes(ttf, pins, instance!.byteLength),
+      loaders.instanceAxes(ttf, pins, instance.byteLength),
     ).resolves.toEqual(instance);
     await expect(
-      loaders.instanceAxes(ttf, pins, instance!.byteLength - 1),
+      loaders.instanceAxes(ttf, pins, instance.byteLength - 1),
     ).rejects.toBeInstanceOf(CaptureLimitError);
   });
 
   it('passes the request maxBytes to the loader as the instance cap', async () => {
     const instanceAxes = vi.fn<FontWasmLoaders['instanceAxes']>(
-      async () => null,
+      async () => ttf,
     );
     await createFontNormalizer({ ...loaders, instanceAxes })(ttf, {
       family: 'Inter',
@@ -195,11 +194,11 @@ describe('font normalizer (node)', () => {
       .mockRejectedValueOnce(new Error('EIO'))
       .mockResolvedValue(real);
     const flaky = createNodeFontWasmLoaders({ readSubsetWasm });
-    await expect(
-      flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET),
-    ).resolves.toBeNull();
+    await expect(flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET)).rejects.toThrow(
+      'EIO',
+    );
     const retried = await flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET);
-    expect(retried?.byteLength).toBeGreaterThan(0);
+    expect(retried.byteLength).toBeGreaterThan(0);
     expect(readSubsetWasm).toHaveBeenCalledTimes(2);
     // Once loaded, the module is kept.
     await flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET);
@@ -210,12 +209,28 @@ describe('font normalizer (node)', () => {
     const hasty = createFontNormalizer(
       createNodeFontWasmLoaders({ instanceTimeoutMs: 1 }),
     );
+    const onLost = vi.fn();
     await expect(
-      hasty(ttf, {
-        family: 'Inter',
-        variations: { opsz: 32 },
-        maxBytes: BUDGET,
-      }),
+      hasty(
+        ttf,
+        { family: 'Inter', variations: { opsz: 32 }, maxBytes: BUDGET },
+        { onLost },
+      ),
     ).resolves.toBeNull();
+    expect(onLost.mock.calls).toEqual([
+      ['setting its axes: Error: Font instancing exceeded its deadline'],
+    ]);
+  });
+
+  it('says why a font is unusable', async () => {
+    const onLost = vi.fn();
+    await normalize(
+      new Uint8Array([1, 2, 3, 4, 5]),
+      { family: 'X', variations: {}, maxBytes: BUDGET },
+      { onLost },
+    );
+    expect(onLost).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^reading the font: Error: ./),
+    );
   });
 });

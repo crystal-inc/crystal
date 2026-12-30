@@ -226,3 +226,31 @@ it('rebinds and replays an unserved batch history read once after helper restart
   expect(raw.bindPrincipal).toHaveBeenCalledTimes(2);
   expect(sent).toEqual(['listSessions', 'eventsMany', 'eventsMany']);
 });
+
+it('gives the account back without waiting for the helper to finish, and binds the next one after it', async () => {
+  const h = helper();
+  const lease = createHelperPrincipalLease({ agent: h.host });
+  const session = createLeasedLocalAgentHost({
+    host: h.host,
+    lease,
+    principalId: 'old',
+    assertActive() {},
+  });
+  await session.host.syncDocument('file', new Uint8Array([0]));
+  let finish!: () => void;
+  h.host.bindPrincipal.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await session.release();
+  const next = lease.hold('new');
+  const bound = lease.bindAgent('new');
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  expect(h.host.bindPrincipal).toHaveBeenLastCalledWith(null);
+  finish();
+  await bound;
+  expect(h.host.bindPrincipal).toHaveBeenLastCalledWith('new');
+  await next();
+});

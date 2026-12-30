@@ -304,6 +304,19 @@ pub async fn local_agent_document(
     state.request_raw(frame).await
 }
 
+/// Hands the helper a whole document: `[u32 LE head length][head JSON][records]`, answered
+/// like `local_agent_document`. Raw, so its size never passes through JSON in the window.
+#[tauri::command]
+pub async fn local_agent_document_open(
+    request: tauri::ipc::Request<'_>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
+        return Err("LOCAL_AGENT_INVALID_REQUEST".into());
+    };
+    state.open_document(body).await
+}
+
 /// The agent's writes into open documents, until `document-subscription-end` or `error`.
 /// A newer subscription replaces this one.
 #[tauri::command]
@@ -698,6 +711,57 @@ mod tests {
             assert!(!super::is_document_frame(Some(kind)), "{kind}");
         }
         assert!(!super::is_document_frame(None));
+    }
+
+    #[test]
+    fn a_document_is_opened_from_its_raw_records() {
+        use super::process::document_open_frame;
+        use serde_json::{json, Value};
+        let body = |head: &str, records: &[u8]| {
+            let mut body = (head.len() as u32).to_le_bytes().to_vec();
+            body.extend_from_slice(head.as_bytes());
+            body.extend_from_slice(records);
+            body
+        };
+        let frame = |head: Value, records: &[u8]| {
+            document_open_frame("r", &body(&head.to_string(), records)).map(|bytes| {
+                assert!(!bytes.contains(&b'\n'));
+                serde_json::from_slice::<Value>(&bytes).unwrap()
+            })
+        };
+        let whole = frame(
+            json!({"documentId":"d\"1","libraryId":"lib","unused":true,"records":[3,1,2]}),
+            &[1, 2, 3, 4, 5, 6],
+        )
+        .unwrap();
+        super::protocol::validate_frame(&whole).unwrap();
+        assert_eq!(
+            whole,
+            json!({"version":1,"requestId":"r","sequence":0,"payload":{
+                "kind":"document-open","documentId":"d\"1","libraryId":"lib","unused":true,
+                "snapshot":"AQID","updates":["BA==","BQY="],
+            }}),
+        );
+        // One record is the frame every released helper reads.
+        assert_eq!(
+            frame(json!({"documentId":"d","records":[1]}), &[1]).unwrap()["payload"],
+            json!({"kind":"document-open","documentId":"d","snapshot":"AQ=="}),
+        );
+        for (head, records) in [
+            (json!({"documentId":"d","records":[]}), &[][..]),
+            (json!({"documentId":"d","records":[2]}), &[1][..]),
+            (json!({"documentId":"d","records":[1]}), &[1, 2][..]),
+            (
+                json!({"documentId":"d","records":[usize::MAX, 2]}),
+                &[1][..],
+            ),
+            (json!({"documentId":"","records":[1]}), &[1][..]),
+            (json!({"documentId":"d","records":[1],"kind":"x"}), &[1][..]),
+        ] {
+            assert!(frame(head.clone(), records).is_err(), "{head}");
+        }
+        assert!(document_open_frame("r", &[1, 0]).is_err());
+        assert!(document_open_frame("r", &[255, 0, 0, 0, b'{']).is_err());
     }
 
     #[test]

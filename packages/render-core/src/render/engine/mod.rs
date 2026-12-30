@@ -114,6 +114,7 @@ mod image_detail;
 mod image_hold;
 mod live_drawers;
 mod metrics;
+mod screen_still;
 #[cfg(test)]
 mod region_scratch_tests;
 pub mod resources;
@@ -128,24 +129,8 @@ mod zoom_preview;
 #[cfg(test)]
 mod instance_text_metal_tests;
 
-/// SETTLE-BAKE BUDGET (BUG#5 follow-up: continuous-zoom stutter fix). The mid-sweep
-/// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
-/// deferred work would otherwise hit in ONE frame, on a heavy scene that is THOUSANDS
-/// of effect-leaf and variant bakes (the bench measured 3000 effect bakes at 602 ms in
-/// a single settle frame). To keep the settle (and any first-frame transition)
-/// responsive we cap how many NEW snapshot bakes one `render()` may perform across BOTH
-/// pre-passes combined. The remainder are deferred to the next frame (they paint live,
-/// which is cheap since they are already on-screen, until baked, then a future
-/// re-raster pops to the crisp blit). The loop runs every frame, so the deferred bakes
-/// drain over a few frames: the same timeslice model the tile paint and the settle
-/// reindex already use. Tuned so one frame's bakes stay well under the 16 ms budget on
-/// the heavy-mixed bench (each effect-leaf bake is roughly 0.2 ms, so 64 is a few ms,
-/// leaving headroom for the tile paint and blit in the same frame).
-// Lowered 64 → 12: a settle frame that re-bakes every visible effect leaf at once
-// queues that many offscreen renders, and the GPU FLUSH draining them blocks the
-// frame (the profiler caught a 44-bake settle flushing ~90ms). 12 keeps the
-// per-frame bake flush bounded; the overflow re-dirties + forces Partial, so the
-// settle re-bake spreads across a few frames (each responsive) instead of one spike.
+/// Bound the number of GPU targets submitted even when CPU recording is
+/// cheap. The frame deadline can stop earlier. Uncached groups draw inline.
 pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 
 /// Max TILE textures baked per frame (the count cap in `run_frame`, complementing
@@ -162,6 +147,7 @@ pub use export::{
     MAX_SELECTION_EXPORT_ROOTS,
 };
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
+pub use screen_still::ScreenStill;
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
 /// Tile COUNT is a poor flush-cost proxy for blur-heavy scenes: a single re-bake of
@@ -304,6 +290,14 @@ pub struct RenderState {
     /// Live-scale motion sampled once per `render()` vs `last_render_scale`: the
     /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
     zoom_motion: settle::MotionSettle,
+    /// The live scale of the previous `render()` frame, and its motion: ANY change counts.
+    /// `zoom_motion` tolerates a slow drift, and a slow pinch is no more than that. A new
+    /// scene starts without a sample, as `last_render_scale` does.
+    drawn_scale: Option<f32>,
+    scale_motion: settle::MotionSettle,
+    /// Whether the scale has held still, computed with `zoom_settled`. Only then is the
+    /// camera held on device pixels and the last fraction of a percent baked again.
+    scale_rests: bool,
     /// How every motion channel measures rest: render ticks (the default, a host
     /// rendering in step with its input) or a quiet time (`set_settle_quiet_ms`,
     /// a host whose loop renders on its own thread and wakes at `settle_due_ms`).
@@ -334,6 +328,8 @@ pub struct RenderState {
     /// the live scale: it projects each baked tile's world rect to the current
     /// device rect, stretching the stable bake-scale tiles to the continuous zoom.
     bake_scale: f32,
+    /// The pan as it was last pushed; at rest `viewport` holds it on device pixels.
+    pushed_pan: (f32, f32),
     /// Ids currently indexed in the grid. Lets a re-index detect REMOVALS (an id
     /// that was tracked but is no longer in the pool) so its vacated tiles get
     /// dirtied: the grid has no id iterator of its own.
@@ -475,16 +471,7 @@ pub struct RenderState {
     /// near-statics, and instances/images before any visible tile). Default
     /// (all-zero) on a frame that stayed under the soft target.
     last_eviction: EvictionReport,
-    /// DEFERRED SNAPSHOT BAKES (BUG#5 follow-up). Node/variant ids whose effect-leaf /
-    /// variant snapshot bake the per-frame `MAX_SNAPSHOT_BAKES_PER_FRAME` budget pushed
-    /// past THIS frame (the settle-storm spreader). Collected by the two pre-passes;
-    /// `render` reads only whether it is NON-EMPTY after paint and, if so, reports the
-    /// frame `Partial` so the render-on-demand loop stays awake to drain the bakes over
-    /// the next frames. The tiles are NOT re-dirtied (they were painted live this frame
-    /// (correct, just cache-less) and re-rastering giant settled-zoom tiles would
-    /// cost as much as the storm we're spreading). Empty on a frame that baked
-    /// everything within budget (the common case). The ids are retained (rather than a
-    /// bare count) so a future targeted re-raster could consume them if needed.
+    /// Missing text or captions need another frame. Optional copies do not.
     deferred_bake_ids: Vec<u32>,
     /// BLOK 3.1: text nodes whose (re)layout the per-frame budget pushed past
     /// this frame. Membership means "tiles may hold a TEXTLESS bake". When the
@@ -551,11 +538,8 @@ pub struct RenderState {
     /// explicit signal over the core's inferred one; left `None`, the core's
     /// pan/zoom/presence detector is fully self-driving.
     fast_mode_override: Option<bool>,
-    /// `interacting` from the PREVIOUS `render()` frame (B1). On the FALLING edge
-    /// (true → false: a gesture just settled) the visible tiles painted in fast-mode
-    /// hold shadow/blur/AA-free pixels, so `render` re-dirties them to re-bake at
-    /// full fidelity: WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
-    /// settle reindex) would leave the degraded tiles cached indefinitely.
+    /// `interacting` from the PREVIOUS `render()` frame (B1): the first frame at rest
+    /// is the one that finds it still set (`tiles::restore_edges`).
     was_interacting: bool,
     /// What composing and submitting a frame has recently cost (ms). Tile paint
     /// stops this much before the frame deadline, so the frame, compose
@@ -772,6 +756,9 @@ impl RenderState {
             // the first render. A replacement BULK discards this baseline.
             last_render_scale: Some(viewport.scale),
             zoom_motion: settle::MotionSettle::at_rest(),
+            drawn_scale: Some(viewport.scale),
+            scale_motion: settle::MotionSettle::at_rest(),
+            scale_rests: true,
             settle_clock: settle::SettleClock::Ticks,
             zoom_settled: true,
             baked_step: zoom_step(viewport.scale),
@@ -779,6 +766,7 @@ impl RenderState {
             // `apply_deltas` (BULK), so seed the bake anchor to match. It only
             // moves on a settle reindex / BULK thereafter.
             bake_scale: viewport.scale,
+            pushed_pan: (viewport.tx, viewport.ty),
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
@@ -1030,6 +1018,23 @@ impl RenderState {
     #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub(crate) fn effect_budget(&self) -> VramBudget {
         self.budget
+    }
+
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    pub(crate) fn set_effect_retirement_wake(
+        &mut self,
+        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    ) {
+        if let Some(executor) = &mut self.effect_executor {
+            executor.set_retirement_wake(wake);
+        }
+    }
+
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    pub(crate) fn waiting_for_effect_retirement(&self) -> bool {
+        self.effect_executor
+            .as_ref()
+            .is_some_and(|e| e.waiting_for_retirement())
     }
 
     /// The renderer's program store (definitions, state, diagnostics).

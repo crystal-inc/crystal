@@ -267,6 +267,135 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
     );
 }
 
+/// Compare at the exact same placement. A single reference always draws
+/// directly, including between pixels and across a tile boundary.
+#[test]
+fn repeated_components_match_the_live_walk_at_each_pixel_phase() {
+    for (width, scale, off) in [
+        (100.0, 2.0, 0.3),
+        (100.0, 4.0, 0.3),
+        (100.0, 1.73, 0.3),
+        (100.0, 0.73, 0.3),
+        (100.0, 0.5, 0.3),
+        (1440.0, 4.0, 0.0),
+    ] {
+        // Far enough apart that no view shows two of them.
+        let instances = [
+            (0.0, 4000.0),
+            (500.0 + off, 8000.0 + 2.0 * off),
+            (1000.0 + 3.0 * off, 12_000.0 + off),
+        ];
+        let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
+            eprintln!("instance_snapshot: no system-default Metal device, skipping");
+            return;
+        };
+        let mut scene = bulk_header(24);
+        write_upsert(
+            &mut scene,
+            &core_bytes(
+                10,
+                0,
+                KIND_FRAME,
+                0.0,
+                0.0,
+                width,
+                100.0,
+                SECTION_BIT_FILLS,
+                0,
+            ),
+            &solid_fills(GREEN),
+        );
+        // Two-pixel lines, five apart: what thinning out or stretching breaks first.
+        for line in 0..20 {
+            let x = 3.0 + 5.0 * line as f32;
+            write_upsert(
+                &mut scene,
+                &core_bytes(
+                    30 + line,
+                    10,
+                    KIND_RECT,
+                    x,
+                    10.0,
+                    2.0,
+                    80.0,
+                    SECTION_BIT_FILLS,
+                    0,
+                ),
+                &solid_fills(MAGENTA),
+            );
+        }
+        let mut single = bulk_header(22);
+        single.extend_from_slice(&scene[bulk_header(0).len()..]);
+        for (id, (x, y)) in (60..).zip(instances) {
+            write_upsert(
+                &mut scene,
+                &core_bytes(id, 0, KIND_INSTANCE, x, y, width, 100.0, 0, 10),
+                &[],
+            );
+        }
+        let mut state = RenderState::with_budget(
+            ctx,
+            screen,
+            Viewport {
+                scale,
+                dpr: 1.0,
+                surface_w: SURFACE as f32,
+                surface_h: SURFACE as f32,
+                ..Default::default()
+            },
+            VramBudget::desktop(),
+        );
+        render_core::testing::configure_test_background(&mut state);
+        assert_eq!(state.apply_deltas(&scene), 0);
+        let clock = InstantClock::new();
+        // The component's corner next to (100, 100) on screen, the view on whole pixels.
+        let view_of = |state: &mut RenderState, (x, y): (f32, f32)| {
+            let at = |world: f32| (100.0 - world * scale).round() / scale;
+            for _ in 0..8 {
+                state.set_viewport(at(x), at(y), scale, SURFACE as f32, SURFACE as f32, 1.0);
+                state.render(1000.0, &clock);
+            }
+            state.read_screen_rgba_for_test()
+        };
+        for place in instances {
+            let actual = view_of(&mut state, place);
+            let mut reference_scene = single.clone();
+            write_upsert(
+                &mut reference_scene,
+                &core_bytes(60, 0, KIND_INSTANCE, place.0, place.1, width, 100., 0, 10),
+                &[],
+            );
+            let (ctx, screen) = offscreen_pair(SURFACE, SURFACE).unwrap();
+            let mut direct = RenderState::with_budget(
+                ctx,
+                screen,
+                Viewport {
+                    scale,
+                    dpr: 1.,
+                    surface_w: SURFACE as f32,
+                    surface_h: SURFACE as f32,
+                    ..Default::default()
+                },
+                VramBudget::desktop(),
+            );
+            render_core::testing::configure_test_background(&mut direct);
+            assert_eq!(direct.apply_deltas(&reference_scene), 0);
+            let expected = view_of(&mut direct, place);
+            assert_eq!(direct.vram_report().instance_est, 0);
+            let worst = expected
+                .iter()
+                .zip(&actual)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                worst == 0,
+                "{width} wide at {scale}, copied to {place:?}: {worst} of 255 off its source"
+            );
+        }
+    }
+}
+
 #[test]
 fn instance_snapshot_is_sharper_when_zoomed_in() {
     let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
@@ -1523,5 +1652,235 @@ fn editing_a_component_five_levels_down_repaints_the_instances_on_screen() {
         after.1 > 150 && after.2 > 150 && after.0 < 120,
         "editing the innermost component must reach the instances five levels above it: \
          its child region should be CYAN, got {after:?}",
+    );
+}
+
+/// Even three copies of every one of these masters need no queue of
+/// snapshot bakes. A zoom or an edit paints each directly into its tile.
+#[test]
+fn many_simple_masters_need_no_promotion_or_extra_frame() {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
+        return;
+    };
+    let mut scene = bulk_header(16 * 4);
+    for group in 0..16 {
+        let id = 100 + group * 4;
+        write_upsert(
+            &mut scene,
+            &core_bytes(
+                id,
+                0,
+                KIND_RECT,
+                5000.,
+                5000.,
+                24.,
+                24.,
+                SECTION_BIT_FILLS,
+                0,
+            ),
+            &solid_fills(GREEN),
+        );
+        for n in 1..=3 {
+            write_upsert(
+                &mut scene,
+                &core_bytes(
+                    id + n,
+                    0,
+                    KIND_INSTANCE,
+                    n as f32 * 36.,
+                    group as f32 * 40.,
+                    24.,
+                    24.,
+                    0,
+                    id,
+                ),
+                &[],
+            );
+        }
+    }
+    let mut state = RenderState::with_budget(
+        ctx,
+        screen,
+        Viewport {
+            scale: 1.,
+            dpr: 1.,
+            surface_w: SURFACE as f32,
+            surface_h: SURFACE as f32,
+            ..Default::default()
+        },
+        VramBudget::desktop(),
+    );
+    render_core::testing::configure_test_background(&mut state);
+    assert_eq!(state.apply_deltas(&scene), 0);
+    for scale in [1., 0.5, 1.25] {
+        state.set_viewport(0., 0., scale, SURFACE as f32, SURFACE as f32, 1.);
+        let clock = InstantClock::new();
+        let mut complete = false;
+        for _ in 0..16 {
+            let frame = state.render(1000., &clock);
+            assert_eq!(frame_metrics().instance_rebakes, 0);
+            if frame == render_core::render::FrameType::Full {
+                complete = true;
+                break;
+            }
+        }
+        assert!(complete);
+        let pixels = state.read_screen_rgba_for_test();
+        for row in 0..16 {
+            for n in 1..=3 {
+                assert_eq!(
+                    px(
+                        &pixels,
+                        ((n * 36 + 12) as f32 * scale) as usize,
+                        ((row * 40 + 12) as f32 * scale) as usize
+                    ),
+                    (51, 204, 102, 255)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_new_gesture_and_an_edit_interrupt_promotion() {
+    use render_core::render::Clock;
+    struct At(f64);
+    impl Clock for At {
+        fn now_ms(&self) -> f64 {
+            self.0
+        }
+    }
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
+        return;
+    };
+    let mut state = RenderState::with_budget(
+        ctx,
+        screen,
+        Viewport {
+            scale: 1.,
+            dpr: 1.,
+            surface_w: SURFACE as f32,
+            surface_h: SURFACE as f32,
+            ..Default::default()
+        },
+        VramBudget::desktop(),
+    );
+    render_core::testing::configure_test_background(&mut state);
+    state.set_settle_quiet_ms(100.);
+    assert_eq!(state.apply_deltas(&variant_with_two_instances()), 0);
+    for _ in 0..8 {
+        state.render(1000., &At(0.));
+    }
+    assert_eq!(state.vram_report().instance_est, 40000);
+    for (time, scale) in [(1., 1.0001), (70., 1.25), (150., 0.5)] {
+        state.set_viewport(0., 0., scale, SURFACE as f32, SURFACE as f32, 1.);
+        state.render(1000., &At(time));
+        assert_eq!(frame_metrics().instance_rebakes, 0);
+        if time == 70. {
+            assert_eq!(state.apply_deltas(&recolor_variant_child()), 0);
+        }
+    }
+    for _ in 0..8 {
+        state.render(1000., &At(251.));
+    }
+    let pixels = state.read_screen_rgba_for_test();
+    for at in [135, 235, 335] {
+        assert_eq!(px(&pixels, at, at), (51, 204, 102, 255));
+    }
+    assert_eq!(state.vram_report().instance_est, 10000);
+    assert_eq!(state.settle_due_ms(), None);
+}
+
+/// A group can fit at 16× while 32 of them would take 50 MiB, before
+/// the tile pool or Skia has kept any working space. Continue asking for
+/// frames after Full to expose eviction loops hidden by an early exit.
+#[test]
+fn overlapping_large_snapshots_leave_room_for_tiles() {
+    const CAP: usize = 64 * 1024 * 1024;
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
+        return;
+    };
+    let budget = VramBudget::with_cap_bytes(CAP);
+    let mut scene = bulk_header(32 * 12);
+    for group in 0..32 {
+        let id = 100 + group * 12;
+        write_upsert(
+            &mut scene,
+            &core_bytes(
+                id,
+                0,
+                KIND_FRAME,
+                10000.,
+                10000.,
+                40.,
+                40.,
+                SECTION_BIT_FILLS,
+                0,
+            ),
+            &solid_fills(GREEN),
+        );
+        for n in 1..=8 {
+            write_upsert(
+                &mut scene,
+                &core_bytes(
+                    id + n,
+                    id,
+                    KIND_RECT,
+                    n as f32,
+                    1.,
+                    1.,
+                    1.,
+                    SECTION_BIT_FILLS,
+                    0,
+                ),
+                &solid_fills(MAGENTA),
+            );
+        }
+        for n in 9..=11 {
+            write_upsert(
+                &mut scene,
+                &core_bytes(
+                    id + n,
+                    0,
+                    KIND_INSTANCE,
+                    (n - 9) as f32 * 4.,
+                    0.,
+                    40.,
+                    40.,
+                    0,
+                    id,
+                ),
+                &[],
+            );
+        }
+    }
+    let mut state = RenderState::with_budget(
+        ctx,
+        screen,
+        Viewport {
+            scale: 16.,
+            dpr: 1.,
+            surface_w: SURFACE as f32,
+            surface_h: SURFACE as f32,
+            ..Default::default()
+        },
+        budget,
+    );
+    render_core::testing::configure_test_background(&mut state);
+    assert_eq!(state.apply_deltas(&scene), 0);
+    let clock = InstantClock::new();
+    let mut bakes = 0;
+    for _ in 0..10 {
+        state.render(1000., &clock);
+        bakes += frame_metrics().instance_rebakes;
+        let v = state.vram_report();
+        assert!(v.instance_est <= CAP - budget.tile_pool_bytes());
+        assert!(v.resource_bytes <= CAP);
+    }
+    assert!(bakes > 0);
+    assert_eq!(frame_metrics().instance_rebakes, 0);
+    assert_eq!(
+        px(&state.read_screen_rgba_for_test(), 320, 320),
+        (51, 204, 102, 255)
     );
 }

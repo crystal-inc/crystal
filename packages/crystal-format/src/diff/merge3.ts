@@ -1,3 +1,4 @@
+import { differingKeys } from '@repo/shared';
 import { sameDocumentJson as same } from '../model/canonical';
 import { documentPrograms, parentKey } from '../model/document';
 import type { CrystalAttrs, CrystalDocument } from '../model/types';
@@ -43,7 +44,7 @@ function indexTheirs(
   ops: CrystalPatch,
 ) {
   const removed = new Set<string>();
-  for (const id of base.nodes.keys())
+  for (const id of differingKeys(theirs.nodes, base.nodes))
     if (!theirs.nodes.has(id)) removed.add(id);
   const setAttrs = new Map<string, Set<string>>();
   const text = new Set<string>();
@@ -166,9 +167,41 @@ export function merge3(
   ours: CrystalDocument,
   theirs: CrystalDocument,
   policy: MergePolicy,
+  /** `diff(base, ours)`, for a caller that already has it. */
+  oursOps: CrystalPatch = diff(base, ours),
 ): MergeResult {
-  const oursOps = diff(base, ours);
-  const theirsOps = diff(base, theirs);
+  // Additions consult live parent and id membership directly below. A field
+  // edit against the same immutable node cannot conflict with a changed field.
+  // For a move, destination existence and cycles are checked on the live tree.
+  // A leaf whose identity, kind, value and location agree cannot be a
+  // concurrent subtree edit. Check both child lists so a newly added or
+  // moved-in child can never disappear on remove or retype.
+  const unchanged = (id: string) => {
+    const before = base.nodes.get(id);
+    return (
+      !!before &&
+      (before === theirs.nodes.get(id) || same(before, theirs.nodes.get(id)))
+    );
+  };
+  const sameLeaf = (id: string) =>
+    !base.childOrder.get(`node:${id}`)?.length &&
+    !theirs.childOrder.get(`node:${id}`)?.length &&
+    unchanged(id);
+  const needsIndex = oursOps.some((op) => {
+    switch (op.op) {
+      case 'add':
+        return base.nodes.has(op.node.id) && !sameLeaf(op.node.id);
+      case 'remove':
+        return !sameLeaf(op.id);
+      case 'set':
+      case 'text':
+      case 'move':
+        return !unchanged(op.id);
+      default:
+        return true;
+    }
+  });
+  const theirsOps = needsIndex ? diff(base, theirs) : [];
   const t = indexTheirs(base, theirs, theirsOps);
   const conflicts: MergeConflict[] = [];
   const patch: CrystalPatchOp[] = [];

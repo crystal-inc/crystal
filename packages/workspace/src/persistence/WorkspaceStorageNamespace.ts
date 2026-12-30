@@ -8,7 +8,10 @@ export interface WorkspaceReservation {
 export type WorkspaceReservationState = 'reserved' | 'populated' | 'published';
 export interface WorkspaceStorageNamespace {
   readonly libraryId: string;
-  forDocument(workspaceId: string): WorkspaceStorageBinding;
+  forDocument(
+    workspaceId: string,
+    openingUpdateLimit?: number,
+  ): WorkspaceStorageBinding;
   reserve(
     workspaceId: string,
     attemptId: string,

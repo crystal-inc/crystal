@@ -267,11 +267,17 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "ReadPresentationState" {
             continue; // native drawable presentation receipt; wasm renders in-process
         }
+        if variant == "ScreenStill" {
+            continue; // the screen reduced for a file's still, which a browser host leaves out
+        }
         if variant == "Redraw" {
             continue; // exposed native window damage; a browser keeps its canvas contents
         }
         if variant == "SetResourceActive" {
             continue; // native render-loop lifecycle; wasm is driven in-process by its caller
+        }
+        if variant == "CancelSceneRetirement" {
+            continue; // native idle release of a closed scene; the web host has none
         }
         if variant == "SetMemoryPressure" {
             // The macOS memory-pressure source reaches the native render

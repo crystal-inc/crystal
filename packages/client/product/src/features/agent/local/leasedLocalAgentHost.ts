@@ -107,8 +107,7 @@ export function createLeasedLocalAgentHost(input: {
         ),
       pushEditorUpdate: (documentId, update, libraryId) =>
         run(() => host.pushEditorUpdate(documentId, update, libraryId), true),
-      syncDocument: (documentId, stateVector, libraryId) =>
-        run(() => host.syncDocument(documentId, stateVector, libraryId), true),
+      syncDocument: (...input) => run(() => host.syncDocument(...input), true),
       closeDocument: (documentId, libraryId) =>
         host.closeDocument(documentId, libraryId),
       subscribeAgentUpdates: (listener) => host.subscribeAgentUpdates(listener),
@@ -130,7 +129,9 @@ export function createLeasedLocalAgentHost(input: {
     async release() {
       const release = releasePrincipal;
       releasePrincipal = undefined;
-      await release?.().catch(() => undefined);
+      // Not awaited: the helper ends a session only after its document work, a copy
+      // nobody asked for included. The lease keeps this ahead of the next account.
+      void release?.().catch(() => undefined);
     },
   };
 }

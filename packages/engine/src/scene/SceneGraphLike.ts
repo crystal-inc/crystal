@@ -1,6 +1,7 @@
 import type { CausalAllListener } from './SceneGraph';
 import type { PageComponentSources } from './ComponentIndexReader';
 import type { RecentNodeChange } from './RecentChanges';
+import type { NameUsage } from './NodeNames';
 import type { NodePlacement } from './nodePlacement';
 import type { SceneChangeReader } from './SceneChangeReader';
 import type { SceneTextBodyAccess } from './textBodyAccess';
@@ -134,6 +135,9 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getNodeCount?(): number | undefined;
   /** Live names only, without materializing node components during a write. */
   getNodeNames?(): Iterable<string>;
+  /** Snapshot for one synchronous naming action. Release it in finally.
+   * Undefined means that only the live name stream is authoritative. */
+  acquireNodeNames?(): NameUsage | undefined;
   getVersion(): number;
   /** Whether reads answer exactly what `getVersion` has counted. False while a
    * write is open: reads already see it, and it is counted when it closes.

@@ -9,7 +9,7 @@ import {
 } from '../../src/operations/assignNumberedNodeNames';
 
 describe('automatic node names', () => {
-  it('reserves authored instance names with one page scan and no full-node reads', () => {
+  it('reserves authored instance names without store scans or full-node reads', () => {
     const graph = createStandaloneSceneGraph();
     const authored = {
       ...createNode('frame', {
@@ -36,7 +36,7 @@ describe('automatic node names', () => {
     const copies = [{ ...authored }, { ...authored }];
     assignNumberedNodeNames(graph, copies);
     expect(copies.map((node) => node.name)).toEqual(['Hero 10', 'Hero 11']);
-    expect(names).toHaveBeenCalledTimes(1);
+    expect(names).not.toHaveBeenCalled();
     expect(authored.name).toBe('Card 2');
     expect(
       materializeInstancePropertyOverrides(
@@ -45,6 +45,43 @@ describe('automatic node names', () => {
         authored.components.instanceOverrides!.properties,
       ).name,
     ).toBe('Hero 9');
+  });
+
+  it('checks paste collisions after a rename without another full scan', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = { ...createNode('rect'), name: 'Tile 2' };
+    graph.addNode(source);
+    const scan = vi.spyOn(graph, 'getNodeNames');
+    const paste = (name: string) => {
+      const node = { ...createNode('rect'), name };
+      withNumberedNodeNames((assign) => assign(graph, node), 'collision-only');
+      graph.addNode(node);
+      return node.name;
+    };
+    expect(paste('Tile 2')).toBe('Tile 3');
+    graph.updateNode(source.id, { name: 'Tile 8' });
+    expect(paste('Tile 2')).toBe('Tile 2');
+    expect(paste('Tile 3')).toBe('Tile 9');
+    expect(scan).not.toHaveBeenCalled();
+    graph.destroy();
+  });
+
+  it('retains the initial name snapshot only for the current batch', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('frame'), name: 'Frame 2' });
+    const nodes = [
+      createNode('frame'),
+      createNode('frame'),
+      createNode('frame'),
+    ];
+    withNumberedNodeNames((assign) => {
+      assign(graph, nodes[0]!);
+      graph.addNode({ ...createNode('frame'), name: 'Frame 8' });
+      assign(graph, nodes[1]!);
+    });
+    assignNumberedNodeNames(graph, [nodes[2]!]);
+    expect(nodes.map((n) => n.name)).toEqual(['Frame 3', 'Frame 4', 'Frame 9']);
+    graph.destroy();
   });
 
   it('treats a preset label ending in digits as a literal base', () => {

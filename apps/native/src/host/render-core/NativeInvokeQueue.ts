@@ -48,6 +48,16 @@ export type NativeInvokeArgCoalescer = (
   incomingArgs: unknown,
 ) => unknown;
 
+/** Lets requests leave before the ones ahead of them are answered. */
+export interface NativeInvokeOverlap {
+  mayFollow(
+    next: { readonly command: string; readonly args: unknown },
+    onTheWay: readonly { readonly command: string; readonly args: unknown }[],
+  ): boolean;
+  /** Dispatched at the end of the running task, so equal keys merge first. */
+  gathers(command: string): boolean;
+}
+
 /** Development-only observations; no command arguments or result data are retained. */
 export interface NativeInvokeTimingEvent {
   readonly command: string;
@@ -202,8 +212,8 @@ export class NativeInvokeQueue {
   private readonly invokeHost: NativeInvoke;
   private readonly keyFor: (command: string) => string | null;
   private readonly pending: PendingInvoke[] = [];
-  private active: PendingInvoke | null = null;
-  private running = false;
+  /** Dispatched and unanswered, oldest first. */
+  private readonly onTheWay: PendingInvoke[] = [];
   private closed = false;
   private closedReason: unknown = undefined;
   private readonly onCoalesced: NativeInvokeCoalescedObserver | undefined;
@@ -212,6 +222,8 @@ export class NativeInvokeQueue {
 
   private readonly mergeAdjacentKeys:
     ((queued: string, incoming: string) => string | null) | undefined;
+
+  private readonly overlap: NativeInvokeOverlap | undefined;
 
   declare private readonly diagnostics: NativeInvokeDiagnostics | undefined;
   declare private timingSequence: number;
@@ -226,6 +238,8 @@ export class NativeInvokeQueue {
     groupFor?: (key: string) => string | null,
     /** A combined key for unlike but composable adjacent commands, or null at a barrier. */
     mergeAdjacentKeys?: (queued: string, incoming: string) => string | null,
+    /** Without it one request is on the way at a time. */
+    overlap?: NativeInvokeOverlap,
   ) {
     this.invokeHost = invokeHost;
     this.keyFor = keyFor;
@@ -233,6 +247,7 @@ export class NativeInvokeQueue {
     this.coalesceArgs = coalesceArgs;
     this.groupFor = groupFor;
     this.mergeAdjacentKeys = mergeAdjacentKeys;
+    this.overlap = overlap;
     if (CANVAS_PROFILER_BUILD) {
       this.diagnostics = diagnostics;
       this.timingSequence = 0;
@@ -345,7 +360,7 @@ export class NativeInvokeQueue {
             invocationSeq: ++this.timingSequence,
             enqueuedAt: now,
             survivorAt: now,
-            backlogAtEnqueue: this.pending.length + Number(this.running),
+            backlogAtEnqueue: this.pending.length + this.onTheWay.length,
             pendingAtDispatch: 0,
             coalescedTotal: 0,
             settled: false,
@@ -360,7 +375,9 @@ export class NativeInvokeQueue {
       pending.hasCamera = hasCamera;
       this.observeAdmission(command, false, hasCamera, false);
     }
-    this.drain();
+    // Registrations of one run gather first, so they cross together.
+    if (this.overlap?.gathers(command)) queueMicrotask(() => this.drain());
+    else this.drain();
     return promise;
   }
 
@@ -368,12 +385,10 @@ export class NativeInvokeQueue {
     if (this.closed) return;
     this.closed = true;
     this.closedReason = reason;
-    const active = this.active;
-    this.active = null;
-    if (CANVAS_PROFILER_BUILD && active?.timing)
-      reportTiming(active, 'closed', this.diagnostics, this.pending.length);
-    active?.reject(reason);
-    for (const pending of this.pending.splice(0)) {
+    for (const pending of [
+      ...this.onTheWay.splice(0),
+      ...this.pending.splice(0),
+    ]) {
       if (CANVAS_PROFILER_BUILD && pending.timing)
         reportTiming(pending, 'closed', this.diagnostics, this.pending.length);
       pending.reject(reason);
@@ -389,7 +404,7 @@ export class NativeInvokeQueue {
     try {
       this.diagnostics?.onAdmission?.({
         command,
-        depth: this.pending.length + Number(this.running),
+        depth: this.pending.length + this.onTheWay.length,
         replaced,
         hasCamera,
         replacedCamera,
@@ -400,16 +415,16 @@ export class NativeInvokeQueue {
   }
 
   private drain(): void {
-    if (this.running) return;
-    const next = this.pending.shift();
-    if (!next) return;
-    if (this.closed) {
-      next.reject(this.closedReason);
-      this.drain();
-      return;
-    }
-    this.running = true;
-    this.active = next;
+    while (
+      this.pending.length > 0 &&
+      (this.onTheWay.length === 0 ||
+        this.overlap?.mayFollow(this.pending[0]!, this.onTheWay))
+    )
+      this.dispatch(this.pending.shift()!);
+  }
+
+  private dispatch(next: PendingInvoke): void {
+    this.onTheWay.push(next);
     const causal = next.causal;
     if (next.key !== null && causal?.surviving && causal.supersededTotal > 0) {
       try {
@@ -455,8 +470,8 @@ export class NativeInvokeQueue {
           )
         : request.then(next.resolve, next.reject);
     settlement.finally(() => {
-      if (this.active === next) this.active = null;
-      this.running = false;
+      const index = this.onTheWay.indexOf(next);
+      if (index !== -1) this.onTheWay.splice(index, 1);
       this.drain();
     });
   }

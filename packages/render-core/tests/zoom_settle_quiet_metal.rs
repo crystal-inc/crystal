@@ -86,6 +86,31 @@ fn without_a_quiet_time_stable_frames_settle_as_before() {
     assert_eq!(hold(&mut state, &clock, 1.3, 3), 1300);
 }
 
+/// However small the zoom and however far out: tiles of the scale before are never
+/// left on screen, stretched, once the view is still.
+#[test]
+fn a_zoom_of_less_than_one_percent_ends_on_its_own_pixels() {
+    let clock = ManualClock(Cell::new(0.0));
+    for (from, to) in [(1.0, 1.008), (1.0, 1.0002), (0.06, 0.0605)] {
+        let (Some(mut zoomed), Some(mut fresh)) = (make_state(), make_state()) else {
+            eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+            return;
+        };
+        let settled = |state: &mut RenderState, scales: [f32; 2]| {
+            state.apply_deltas(&render_core::testing::grid_scene_delta_v2(80, 60));
+            for scale in scales {
+                hold(state, &clock, scale, 24);
+            }
+            state.read_screen_rgba_for_test()
+        };
+        let direct = settled(&mut fresh, [2.0 * from, to]);
+        assert!(
+            settled(&mut zoomed, [from, to]) == direct,
+            "a zoom from {from} to {to} ends on another picture than {to} has"
+        );
+    }
+}
+
 /// Render until the schedule drains; returns the last frame type.
 fn drain(state: &mut RenderState, clock: &ManualClock) -> FrameType {
     for _ in 0..64 {
@@ -168,4 +193,27 @@ fn a_tick_clock_host_keeps_partial_frames_and_never_sets_a_due_time() {
     assert_eq!(state.settle_due_ms(), None);
     assert_eq!(drain(&mut state, &clock), FrameType::Full);
     assert!(!state.fast_mode_active_for_test());
+}
+
+#[test]
+fn tiny_continuous_steps_only_retile_once_after_rest() {
+    for quiet_ms in [0., 100.] {
+        let Some(mut state) = make_state() else {
+            return;
+        };
+        let clock = ManualClock(Cell::new(0.));
+        state.set_settle_quiet_ms(quiet_ms);
+        assert_eq!(hold(&mut state, &clock, 1., 8), 1000);
+        for i in 1..=60 {
+            clock.0.set(i as f64 * 16.);
+            let scale = 1. + i as f32 * 0.00005;
+            assert_eq!(hold(&mut state, &clock, scale, 1), 1000);
+        }
+        clock.0.set(1100.);
+        let scale = 1. + 60. * 0.00005;
+        assert_eq!(hold(&mut state, &clock, scale, 12), 1003);
+        assert_eq!(state.settle_due_ms(), None);
+        assert_eq!(drain(&mut state, &clock), FrameType::Full);
+        assert_eq!(frame_metrics().tiles_painted, 0);
+    }
 }

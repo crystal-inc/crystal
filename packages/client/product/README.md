@@ -376,9 +376,24 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   the helper answers unserved (a respawned helper lost its binding), binds
   again and replays the request once if it changes nothing.
 - **Document mirrors.** `localAgentDocuments` mirrors a local document into the
-  helper only while the AI panel shows it (`useLocalAgentDocumentStatus`) or
-  once an agent request needed it (until it closes); opening a file costs the
-  helper nothing. `localAgentDocumentBridge` keeps the mirror in sync: editor
+  helper from the first editor view, even with the AI panel shut. A dashboard
+  borrow alone starts no copy. Closing an unused view releases the document
+  immediately. Its final helper close stays ordered ahead of the next mirror
+  for that library and file. A panel hold, a document request or an incoming
+  write commits that attachment to draining before local storage closes. A
+  write cut short by a close stays in the helper's journal and comes with the
+  next opening. Hosted files still need explicit demand. An unused copy says so
+  when it opens or catches up (`unused`), so the helper neither continues nor
+  ends a run because of it.
+  The copy starts once the canvas has painted the file (`afterOpening`), so the
+  picture never waits for it, with the AI panel showing too. What the panel or a
+  connected agent reads by itself (the list of chats, a chat's events, the
+  tools' description) waits for that moment (`whenReady`'s `mayWait`); a message
+  or a tool call starts the copy at once. It is sent as the verified journal
+  records the document was opened from with every update since
+  (`WorkspaceDoc.takeOpeningRecords`), so the thread the editor needs never
+  encodes a whole document for it.
+  `localAgentDocumentBridge` keeps the mirror in sync: editor
   edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
   carry their own origin so the bridge can skip echoing them. A two-way
   catch-up (`syncDocument`) closes gaps and
@@ -668,6 +683,15 @@ reads from `/rpc/uploads/capabilities` before uploading, is the one enforced.
 
 ## Where a canvas opens
 
+`core/stores/viewport` owns each canvas's camera and rounds it: whole device
+pixels at rest, exact while a zoom runs, with the exact camera kept inside so
+that many small scrolls add up. A caller that moves the camera relative to where
+it is passes `setViewport` a function; reading `x` and `y` back and adding to
+them would build on the rounded ones. A plugin that reads and writes in turn gets
+the exact camera (`getNavigationCamera`). When the window moves to a display of
+another density, `refreshViewportDensity` puts a still camera on its pixels; a
+running zoom or animation goes on and rests on them when it ends.
+
 Main remembers a camera per page: leaving a page keeps where it was, and
 showing it again goes back there (`core/workspace/mainPageCameras`), across
 reloads through the editor space's saved state. A file always opens on its
@@ -681,6 +705,10 @@ more than 100%, or with the origin in the middle on an empty page
 views at once, but a moving camera only once it has been still for a second,
 and at once when the window hides or closes, so saving never costs a frame. A
 camera from before the canvas is measured is never saved.
+
+## Editor code at startup
+
+The web entry statically imports the layout so a direct document link fetches it alongside the shell. Native Home warms the layout in parts after its first paint opportunity. Hover, focus or press requests the complete module at once. The editor route starts acquiring it alongside the document, even when Home never mounted. The acquisition publishes through `editorEntry.tauri.tsx` without suspending a ready document. Both waits use the existing opening surface and editor error boundary.
 
 ## Opening a file shows its last picture first
 
@@ -703,12 +731,22 @@ since) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
 of its own: it is shown through the camera Main will open that page with
 (`resolveMainOpening` over the editor space's saved view, the same rule the
 canvas opens by), and not at all when there is none.
+Beside the recording, a host that can read its own screen (`readScreenStill`)
+keeps a still: `persistSceneStill` asks for the canvas in at most 384 px two
+seconds after the scene and the camera come to rest, of the opening page only,
+and never on leaving. The next change of the document on any page, or of what
+that page draws, takes it away, so none is of an older design than this device
+last had open. Opening through a camera the still covers, enlarged at most
+twice, paints it at once
+(`sceneMirrorPreview`): no renderer is loaded, so the document's bytes never wait
+for one on the thread they share. The placeholder's blur hides everything finer
+than the still. Without a fitting still the recording is drawn as described next.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
 (`loadSceneMirrorViewer`, even on native) and draws it completely within
 600 ms. A local file's document loads meanwhile, from the moment its lease is
-granted. A hosted one waits for that frame to be presented
+granted. A hosted one gives that frame one browser paint opportunity
 (`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. With no
 camera to show the picture through, its store is not read. The picture
 is released once the editor's own canvas has painted. From that moment, or once
@@ -822,6 +860,18 @@ cover, so `useBrowserSurface` hands the host its box, the container's corners it
 reaches and the holes the editor's overlays cut in it. Tabs belong to the open
 file, keep their page loaded while out of sight, and are not saved: a reload
 closes them.
+
+## Home appears whole
+
+Home of a library on this device is drawn once, with its names and pictures.
+`useHomePreparation` reads its lists before `WorkspaceCatalogProvider` publishes the catalog, and
+reads and decodes the pictures of its one row before
+`WorkspacePreviewRuntimeProvider` publishes the runtime. Neither fails the start: a list or a
+picture that cannot be read is left to its own place on Home. Both come from storage, which can be
+slow or stuck, so Home waits 300 ms at most for its lists and then for its pictures (a row takes
+about 40), and leaves a late one to its own place. A hosted catalog answers over the network, so its
+Home shows what is loading, and a start straight into a file prepares nothing. A new list on Home
+belongs there too.
 
 ## The dashboard stands in the editor's frame
 
@@ -1185,6 +1235,9 @@ Organizations and collaborative presence/cursors are outside this feature.
 The catalog owns resource query namespaces, cache invalidation and current resource link proof.
 Feature query and mutation hooks own their data callbacks; rendered UI consumes those hooks.
 Raw catalog query keys stay private to the catalog.
+A change that comes while a list is read for the first time is followed by one more read, however
+many changes come. A hosted catalog marks its queries `meta.remote`, because each read there is a
+request: its first reads are not repeated, and the change shows with the next one.
 
 Catalog mutations also own import attempts: original scope/capture, retry, held completion and
 committed-child recovery are shared across format adapters. Temporary refetch pauses new
@@ -1217,8 +1270,9 @@ Native imports and editor views share the resource owner of the exact pooled
 document. Its storage lease survives catalog closure and import handoff. An
 ordinary reopen keeps the existing lazy resource bootstrap; complete resource
 audits run explicitly before import publication. Preview snapshots carry an
-in-memory reader for their native origin, including after the editor closes;
-their immutable scene checkpoint and the existing render queue stay unchanged.
+in-memory reader for their native origin, including after the editor closes. A
+local file's card is drawn from its live document at one revision (see the
+`workspace-preview` README).
 Font exchange retains subset coverage, axes and fallback metadata. Legacy
 compact storage, future schemas and incomplete resource bundles are refused
 without changing their original databases.

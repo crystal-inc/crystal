@@ -219,6 +219,8 @@ pub(crate) enum Msg {
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
+        /// Zero identifies an unowned bulk. None is an incremental frame.
+        replacement_lease: Option<u128>,
         camera_scene_replacement: Option<(std::sync::Arc<super::CameraPresentation>, u32)>,
         ack: Reply<FrameCommitAck>,
         presented: Reply<FrameCommitReply>,
@@ -296,8 +298,10 @@ pub(crate) enum Msg {
             >,
         >,
     },
+    CancelSceneRetirement,
     SetResourceActive {
         active: bool,
+        retired: Option<u128>,
     },
 
     // ── read-backs (request-reply) ───────────────────────────────────────────
@@ -334,6 +338,10 @@ pub(crate) enum Msg {
         w: i32,
         h: i32,
         reply: Reply<Vec<u8>>,
+    },
+    ScreenStill {
+        max_side: i32,
+        reply: Reply<Option<crate::render::ScreenStill>>,
     },
     MeasureLabel {
         text: String,
@@ -404,7 +412,7 @@ impl Msg {
             Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => {
                 ReadDependency::LastFrame
             }
-            Self::SamplePixels { .. } => ReadDependency::Surface,
+            Self::SamplePixels { .. } | Self::ScreenStill { .. } => ReadDependency::Surface,
             _ => ReadDependency::None,
         }
     }

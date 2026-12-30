@@ -16,6 +16,18 @@ export class PersistentMap<K, V> {
   private changes = new Map<K, Entry<V>>();
   private count = 0;
 
+  /**
+   * Starts from the contents of `from`, sharing them: `from` must not change afterwards. Setting
+   * a few entries and taking a snapshot makes a new version of a large map without copying it.
+   */
+  constructor(from?: ReadonlyMap<K, V>) {
+    if (!from) return;
+    const { base, changes } = partsOf(from);
+    this.base = base;
+    this.changes = new Map(changes);
+    this.count = from.size;
+  }
+
   get size(): number {
     return this.count;
   }
@@ -79,8 +91,8 @@ export class PersistentMap<K, V> {
 
   /** An immutable view of the current contents; later writes never reach it. */
   snapshot(): ReadonlyMap<K, V> {
-    if (this.changes.size > 64 + Math.sqrt(this.count)) {
-      this.base = new Map(iterate(this.base, this.changes));
+    if (outgrown(this.changes.size, this.count)) {
+      this.base = flatten(this.base, this.changes);
       this.changes = new Map();
     }
     if (this.changes.size === 0) return this.base;
@@ -88,9 +100,73 @@ export class PersistentMap<K, V> {
   }
 }
 
+/** Whether this many changes are worth folding into a map of `count` entries. */
+const outgrown = (changes: number, count: number): boolean =>
+  changes > 64 + Math.sqrt(count);
+
+/** What `map` is made of: a snapshot's base and changes, any other map itself. */
+const partsOf = <K, V>(map: ReadonlyMap<K, V>) =>
+  map instanceof MapSnapshot
+    ? (map as MapSnapshot<K, V>)
+    : { base: map, changes: new Map<K, Entry<V>>() };
+
+/**
+ * The keys at which two maps do not hold the same value (by identity), those only one of them has
+ * included: in the order of `to`, then the ones only `from` has. Versions of one map that share
+ * their base compare only the values that changed since; naming several changed in place, or
+ * several gone, in order still walks the keys of the base once.
+ */
+export function differingKeys<K, V>(
+  from: ReadonlyMap<K, V>,
+  to: ReadonlyMap<K, V>,
+): K[] {
+  if (from === to) return [];
+  const a = partsOf(from);
+  const b = partsOf(to);
+  const differs = (key: K) =>
+    from.has(key) !== to.has(key) || from.get(key) !== to.get(key);
+  if (a.base !== b.base) {
+    const keys: K[] = [];
+    for (const [key, value] of to)
+      if (from.get(key) !== value || !from.has(key)) keys.push(key);
+    for (const key of from.keys()) if (!to.has(key)) keys.push(key);
+    return keys;
+  }
+  const inPlace = new Set<K>();
+  const last: K[] = [];
+  const gone = new Set<K>();
+  for (const key of new Set([...a.changes.keys(), ...b.changes.keys()])) {
+    if (!differs(key)) continue;
+    if (!to.has(key)) gone.add(key);
+    else if (!movedIn(b.changes, key)) inPlace.add(key);
+  }
+  for (const key of b.changes.keys())
+    if (movedIn(b.changes, key) && differs(key)) last.push(key);
+  return [...inOrder(b, inPlace), ...last, ...inOrder(a, gone)];
+}
+
+const movedIn = <K, V>(changes: ReadonlyMap<K, Entry<V>>, key: K): boolean => {
+  const entry = changes.get(key);
+  return entry !== undefined && !entry.removed && entry.moved;
+};
+
+/** `keys` in the order the map made of these parts iterates; its base is walked only for several. */
+function inOrder<K, V>(
+  parts: Pick<MapSnapshot<K, V>, 'base' | 'changes'>,
+  keys: ReadonlySet<K>,
+): K[] {
+  if (keys.size < 2) return [...keys];
+  const ordered: K[] = [];
+  for (const key of parts.base.keys())
+    if (keys.has(key) && !movedIn(parts.changes, key)) ordered.push(key);
+  for (const key of parts.changes.keys())
+    if (keys.has(key) && movedIn(parts.changes, key)) ordered.push(key);
+  return ordered;
+}
+
 class MapSnapshot<K, V> implements ReadonlyMap<K, V> {
-  private readonly base: ReadonlyMap<K, V>;
-  private readonly changes: ReadonlyMap<K, Entry<V>>;
+  readonly base: ReadonlyMap<K, V>;
+  readonly changes: ReadonlyMap<K, Entry<V>>;
   readonly size: number;
   /** The snapshot flattened on its first full read: it never changes, so every
    * later iteration is a native one. */
@@ -146,12 +222,7 @@ class MapSnapshot<K, V> implements ReadonlyMap<K, V> {
   private native(): ReadonlyMap<K, V> {
     if (this.changes.size === 0) return this.base;
     if (this.flat) return this.flat;
-    // A native copy of the base, then the changes: a moved key goes last.
-    const flat = new Map(this.base);
-    for (const [key, entry] of this.changes) {
-      if (entry.removed || entry.moved) flat.delete(key);
-      if (!entry.removed) flat.set(key, entry.value);
-    }
+    const flat = flatten(this.base, this.changes);
     this.flat = flat;
     return flat;
   }
@@ -165,6 +236,19 @@ function lookup<K, V>(
   const entry = changes.get(key);
   if (!entry) return base.get(key);
   return entry.removed ? undefined : entry.value;
+}
+
+/** The map these parts make: a native copy of the base, then the changes; a moved key goes last. */
+function flatten<K, V>(
+  base: ReadonlyMap<K, V>,
+  changes: ReadonlyMap<K, Entry<V>>,
+): Map<K, V> {
+  const flat = new Map(base);
+  for (const [key, entry] of changes) {
+    if (entry.removed || entry.moved) flat.delete(key);
+    if (!entry.removed) flat.set(key, entry.value);
+  }
+  return flat;
 }
 
 function* iterate<K, V>(

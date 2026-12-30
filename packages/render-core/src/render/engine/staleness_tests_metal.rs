@@ -218,3 +218,23 @@ fn bulk_scene_replacement_drops_all_previous_diagnostic_metadata() {
     settle(&mut state);
     assert_eq!(count_content_staleness(&mut state).0, 0);
 }
+
+#[test]
+fn reopening_after_idle_disposal_reproduces_the_retained_scene() {
+    let mut state = fixture();
+    let bulk = crate::testing::grid_scene_delta_v2(21, 16);
+    assert_eq!(state.apply_deltas(&bulk), 0);
+    settle(&mut state);
+    let retained = state.sample_pixels(0, 0, 1024, 768);
+    assert_eq!(retained.len(), 1024 * 768 * 4);
+    assert!(retained
+        .chunks_exact(4)
+        .any(|p| p == [0x33, 0x66, 0xcc, 0xff]));
+    assert!(state.retire_closed_scene());
+    state.clear_derived_resources();
+    while state.trim_cache_step(0) {}
+    assert!(state.pool.get(1).is_none());
+    assert_eq!(state.apply_deltas(&bulk), 0);
+    settle(&mut state);
+    assert!(retained == state.sample_pixels(0, 0, 1024, 768));
+}

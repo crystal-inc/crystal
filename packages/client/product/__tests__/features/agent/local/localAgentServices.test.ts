@@ -403,7 +403,7 @@ it('service disposal drains its accepted mirror delivery before principal releas
     () => opened.close(),
   );
   localAgentDocuments.retainEditor(opened.doc, view.signal);
-  await services.agent!.listSessions(opened.doc.id);
+  await localAgentDocuments.whenReady(opened.doc.id);
   let acknowledge!: () => void;
   fake.host.closeDocument.mockImplementationOnce(
     () =>
@@ -495,7 +495,9 @@ it('batch history waits for the exact local document replica before entering the
   );
   try {
     await vi.waitFor(() =>
-      expect(whenReady).toHaveBeenCalledWith(doc.id, expect.any(AbortSignal)),
+      expect(whenReady).toHaveBeenCalledWith(doc.id, expect.any(AbortSignal), {
+        mayWait: true,
+      }),
     );
     expect(fake.order).not.toContain('rpc:eventsMany');
     ready();

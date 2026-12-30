@@ -13,10 +13,10 @@ use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
-    retile_needed, screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile,
-    visible_interest_rects,
+    retile_due_in_motion, retile_needed, screen_world_rect, tile_at_world, tile_on_screen,
+    viewport_center_tile, visible_interest_rects,
 };
-use super::tiles::{drop_tile, projected_paint_bounds, start_settle_retile};
+use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_settle_retile};
 use super::{
     RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
     SETTLE_FRAMES,
@@ -222,10 +222,7 @@ impl RenderState {
                 .is_some_and(|job| job.batch().tiles().any(|tile| visible.contains(tile)))
             && visible.tiles().all(|tile| {
                 self.textures.contains(tile)
-                    && self
-                        .bake_factors
-                        .get(&tile)
-                        .is_some_and(|&baked| (baked - factor).abs() <= 1e-3)
+                    && self.bake_factors.get(&tile) == Some(&factor)
                     && !self.rebake_tiles.contains_key(&tile)
             })
     }
@@ -667,9 +664,7 @@ impl RenderState {
             .animation_player
             .sync_follow(&state.pool, &state.modifiers);
 
-        // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
-        // snapshot pre-passes below fill it with ids the bake budget pushed past this
-        // frame; it is drained AFTER paint (re-dirty + force Partial).
+        // Layout work that could not finish keeps the host awake.
         state.deferred_bake_ids.clear();
 
         // INTERACTION FAST-MODE (B1 + the flicker fix).
@@ -771,15 +766,23 @@ impl RenderState {
         state.zoom_settled = !state
             .zoom_motion
             .active(settle_clock, SETTLE_FRAMES, now_ms);
+        let scale_changed = state
+            .drawn_scale
+            .replace(state.viewport.scale)
+            .is_some_and(|previous| previous != state.viewport.scale);
+        state.scale_motion.observe(scale_changed, now_ms);
+        state.scale_rests = !state
+            .scale_motion
+            .active(settle_clock, SETTLE_FRAMES, now_ms);
 
         // EAGER ZOOM RE-TILING. During a continuous sweep the scale
         // moves every frame so `zoom_motion` never rests → blit-only (~9 ms/
         // frame). The MOMENT the user pauses (≥ SETTLE_FRAMES stable RENDER frames)
-        // AND the baked tiles have drifted from the live scale (`retile_needed`, any
-        // ~1 % zoom, not the old 2× band gate that left a small zoom permanently
-        // soft), the grid is re-tiled at the EXACT current scale. Old (stale-factor)
-        // textures keep filling the screen via the stretch-blit until the fresh tiles
-        // bake in and the ghost-prune drops the superseded ones.
+        // AND the baked tiles are at another scale than the live one
+        // (`retile_needed`, however small the zoom), the grid is re-tiled at the EXACT
+        // current scale. Old (stale-factor) textures keep filling the screen via the
+        // stretch-blit until the fresh tiles bake in and the ghost-prune drops the
+        // superseded ones.
         //
         // The settle is a `bake_scale` bump (`start_settle_retile`), NOT a grid
         // rebuild: the scale-invariant index is already correct at the new scale,
@@ -805,10 +808,20 @@ impl RenderState {
             && (state.viewport.scale / state.bake_scale)
                 .max(state.bake_scale / state.viewport.scale)
                 > MAX_BLIT_STRETCH;
+        let stale = if state.scale_rests {
+            retile_needed
+        } else {
+            retile_due_in_motion
+        };
         if (state.zoom_settled || stretch_over)
-            && retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale)
+            && stale(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
             start_settle_retile(state);
+        }
+        // Before anything of this frame is placed on screen, and after the bake scale it
+        // is compared with is final.
+        if !interacting && state.scale_rests {
+            state.rest_camera();
         }
 
         // C.5 + 8e.1: resolve referenced image assets BEFORE the tile walk, so the
@@ -898,7 +911,9 @@ impl RenderState {
             .get_mut()
             .begin_render(projection_epoch);
         state.program_effect_compose_deferred = false;
-        let (instance_images, instance_hashes) = snapshot_referenced_variants(state);
+        let snapshot_deadline = frame_start_ms + state.admission.snapshot_slice_ms(budget_ms);
+        let (instance_images, instance_hashes) =
+            snapshot_referenced_variants(state, || clock.now_ms() < snapshot_deadline);
         crate::metrics::with_metrics(|m| {
             m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
         });
@@ -953,7 +968,7 @@ impl RenderState {
             // their own bake factor, plus the retained previous generations.
             let mut factors: Vec<f32> = Vec::new();
             for &f in state.bake_factors.values() {
-                if !factors.iter().any(|&g| (g - f).abs() <= 1e-3) {
+                if !factors.contains(&f) {
                     factors.push(f);
                 }
             }
@@ -964,31 +979,14 @@ impl RenderState {
                 retained.covers_point(x, y)
                     || factors.iter().any(|&f| {
                         let tile = tile_at_world(x, y, f);
-                        textures.contains(tile)
-                            && bake_factors
-                                .get(&tile)
-                                .is_some_and(|&bf| (bf - f).abs() <= 1e-3)
+                        textures.contains(tile) && bake_factors.get(&tile) == Some(&f)
                     })
             })
         };
         crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
 
-        // A warm pan can enter fast mode without painting a single pixel.
-        // Restore only tiles actually baked fast. Contextual filters can depend
-        // on the whole group, so keep their original group-wide refresh.
-        // Mark in place to keep coverage until full-quality paint finishes.
-        if state.was_interacting && !interacting {
-            // `visible` is derived from `bake_vp` (BAKE-space): convert each tile
-            // to canonical space before dirtying (see `mark_bake_tile_dirty`).
-            let bake_factor = bake_vp.factor();
-            for tile in visible.tiles() {
-                if state.textures.contains(tile)
-                    && (state.fast_baked_tiles.contains(&tile)
-                        || state.pool.has_backdrop_or_spatial_filter())
-                {
-                    mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
-                }
-            }
+        if !interacting {
+            restore_edges(state, visible, bake_vp.factor());
         }
         state.was_interacting = interacting;
 
@@ -1092,8 +1090,7 @@ impl RenderState {
                 let is_stale_factor = |tile: Tile| -> bool {
                     bake_factors_ref
                         .get(&tile)
-                        .map(|&bf| (bf - current_bake_factor).abs() > 1e-3)
-                        .unwrap_or(false)
+                        .is_some_and(|&bf| bf != current_bake_factor)
                 };
                 // SCHEDULE the visible tiles that need a (re-)bake: uncached (their
                 // region is currently blank) OR stale-factor (a settle just advanced
@@ -1106,14 +1103,22 @@ impl RenderState {
                 // older factor is a stale-factor tile now, scheduled above when
                 // in range and dropped otherwise.
                 for (tile, factor) in state.rebake_tiles.drain() {
-                    if (factor - current_bake_factor).abs() <= 1e-3 {
+                    if factor == current_bake_factor {
                         dirty.insert(tile);
                     }
                 }
-                for tile in visible.tiles() {
-                    if (!state.textures.contains(tile) || is_stale_factor(tile))
+                // The private batch owns its missing or stale pixels until
+                // publication. Rediscovering them on every continuation would
+                // carry the just-completed work into another paint. Keep the
+                // explicit dirties above. Cancellation requeues the batch.
+                let inflight = state.inflight_metatile.as_ref().map(|job| job.batch());
+                let needs_bake = |tile: Tile| {
+                    (!state.textures.contains(tile) || is_stale_factor(tile))
                         && !image_held.contains(&tile)
-                    {
+                        && !inflight.is_some_and(|batch| batch.tiles().any(|t| t == tile))
+                };
+                for tile in visible.tiles() {
+                    if needs_bake(tile) {
                         dirty.insert(tile);
                     }
                 }
@@ -1126,9 +1131,7 @@ impl RenderState {
                 // the margin fills only with spare budget (typically at rest / slow
                 // pan), never stealing a frame from the visible region.
                 for tile in interest.tiles() {
-                    if (!state.textures.contains(tile) || is_stale_factor(tile))
-                        && !image_held.contains(&tile)
-                    {
+                    if needs_bake(tile) {
                         dirty.insert(tile);
                     }
                 }
@@ -1528,9 +1531,7 @@ impl RenderState {
             VisibleRaster::Ready
         } else if !state.visible_raster_ready(&pending, visible, bake_vp.factor()) {
             VisibleRaster::Incomplete
-        } else if pending_remaining == 0
-            || (state.viewport.factor() - bake_vp.factor()).abs() <= 1e-3
-        {
+        } else if pending_remaining == 0 || state.viewport.factor() == bake_vp.factor() {
             VisibleRaster::Ready
         } else {
             VisibleRaster::BakeLevel
@@ -1645,7 +1646,7 @@ impl RenderState {
         let ghosts: Vec<Tile> = state
             .bake_factors
             .iter()
-            .filter(|(_, &bf)| (bf - current_bake_factor).abs() > 1e-3)
+            .filter(|(_, &bf)| bf != current_bake_factor)
             .map(|(&t, _)| t)
             .collect();
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
@@ -1696,10 +1697,7 @@ impl RenderState {
                             if !tile_on_screen(t, cf, &live) {
                                 return true;
                             }
-                            textures.contains(t)
-                                && bake_factors
-                                    .get(&t)
-                                    .is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
+                            textures.contains(t) && bake_factors.get(&t) == Some(&cf)
                         })
                 },
             );
@@ -1728,16 +1726,8 @@ impl RenderState {
             m.retained_tiles = state.retained_prev.snapshot_count() as u32;
         });
 
-        // BUG#5 follow-up: the per-frame bake budget pushed some leaves/instances past
-        // this frame (the settle-storm spreader). Those tiles were already painted
-        // LIVE this frame, so the user sees correct (if cache-less) content. We do
-        // NOT re-dirty them: re-rastering a tile that holds the whole heavy scene at a
-        // settled zoom costs as much as the bake storm we're avoiding. Instead the
-        // snapshots bake opportunistically over the next frames (the pre-pass re-bakes
-        // up to the budget each frame, skipping already-baked leaves), and a tile picks
-        // up its crisp blit only on its NEXT natural re-raster (a pan/zoom/edit). All
-        // we do here is force the frame `Partial` so the render-on-demand loop stays
-        // awake to finish draining the deferred bakes.
+        // Only missing content needs another frame. An instance painted
+        // inline is already complete even if its optional bake did not fit.
         let deferred_bakes = !state.deferred_bake_ids.is_empty();
         state.deferred_bake_ids.clear();
         // A deferred asset upgrade dirtied tiles this frame (post-submit upload):
@@ -1759,8 +1749,10 @@ impl RenderState {
         // Under a quiet-time clock rest is reached by time, not by rendering: the
         // host waits for `settle_due_ms` instead of presenting frames to count.
         let camera_settle_owed = match settle_clock {
-            super::settle::SettleClock::Ticks => retile_owed || fidelity_restore_owed,
-            super::settle::SettleClock::Quiet(_) => retile_owed && state.zoom_settled,
+            super::settle::SettleClock::Ticks => {
+                retile_owed || fidelity_restore_owed || !state.scale_rests
+            }
+            super::settle::SettleClock::Quiet(_) => retile_owed && state.scale_rests,
         };
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
         let scene_work_owed = handoff_bake_owed

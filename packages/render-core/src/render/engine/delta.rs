@@ -204,6 +204,40 @@ impl RenderState {
         }
     }
 
+    /// Keep the shared asset/font revision domain. The next host always
+    /// sends a bulk, even when it opens the very same document.
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    pub(crate) fn retire_closed_scene(&mut self) -> bool {
+        let pins = self.pool.pin_registry();
+        if pins.oldest_revision().is_some() {
+            return false;
+        }
+        // Move only plain scene data off-thread. The device and every Skia
+        // object stay on this thread. If no worker can start, keep the scene.
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        if std::thread::Builder::new()
+            .name("closed-scene".into())
+            .spawn(move || drop(rx.recv()))
+            .is_err()
+        {
+            return false;
+        }
+        let grid = std::mem::take(&mut self.grid);
+        self.apply_scene_edit(|pool| {
+            let previous = std::mem::replace(pool, ShapesPool::with_pin_registry(pins));
+            pool.clear();
+            let _ = tx.send((previous, grid));
+            Ok(AppliedDelta {
+                bulk: true,
+                ..AppliedDelta::default()
+            })
+        })
+        .expect("empty scene contains no wire records");
+        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.note_program_visibility_change();
+        true
+    }
+
     fn validate_translation_after_scene_delta(&mut self) {
         // The edit can place the group inside a newly referenced variant or
         // program effect. Its dependent pixels now need live invalidation.
@@ -345,6 +379,9 @@ impl RenderState {
             self.last_render_scale = None;
             self.zoom_motion.end();
             self.zoom_settled = true;
+            self.drawn_scale = None;
+            self.scale_motion.end();
+            self.scale_rests = true;
             // The usage index and the stamped bleeds first: the grid indexes
             // each node by a reach that includes its program effects' bleed.
             self.program_users.rebuild(&self.pool);
@@ -578,7 +615,7 @@ impl RenderState {
             .bake_factors
             .values()
             .fold(Vec::new(), |mut factors, &bf| {
-                if (bf - factor).abs() > 1e-3 && !factors.iter().any(|&f| (f - bf).abs() <= 1e-3) {
+                if bf != factor && !factors.contains(&bf) {
                     factors.push(bf);
                 }
                 factors
@@ -586,10 +623,7 @@ impl RenderState {
         let tiles = visible
             .tiles()
             .map(|tile| {
-                let current = self
-                    .bake_factors
-                    .get(&tile)
-                    .is_some_and(|&baked| (baked - factor).abs() <= 1e-3);
+                let current = self.bake_factors.get(&tile) == Some(&factor);
                 let shown = if current {
                     ShownPixels::Held(
                         self.textures
@@ -635,11 +669,7 @@ impl RenderState {
         let mut sources: Vec<(skia_safe::Rect, Option<skia_safe::Image>)> = Vec::new();
         for &source_factor in older {
             for source in world_to_tiles(&world, source_factor, 1.0).tiles() {
-                if self
-                    .bake_factors
-                    .get(&source)
-                    .is_some_and(|&bf| (bf - source_factor).abs() <= 1e-3)
-                {
+                if self.bake_factors.get(&source) == Some(&source_factor) {
                     let image = self
                         .textures
                         .get_mut(source)

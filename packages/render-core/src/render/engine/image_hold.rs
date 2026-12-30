@@ -45,7 +45,7 @@ impl ImageHold {
         user_ranges: &[TileRange],
         covered: impl Fn(f32, f32) -> bool,
     ) -> HashSet<Tile> {
-        if (self.factor - factor).abs() > 1e-3 {
+        if self.factor != factor {
             self.factor = factor;
             self.frames = 0;
         }

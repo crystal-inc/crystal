@@ -108,7 +108,10 @@ export interface ExportChannel {
   /** Export up to 32 ordered roots together, rasterizing their union on one device grid. */
   exportSelection(
     nodeIds: readonly string[],
-    opts: RasterExportNodeOptions,
+    opts: RasterExportNodeOptions & {
+      /** Final device window of a fitted preview, in the scene's device coordinates. */
+      readonly previewWindow?: readonly [number, number, number, number];
+    },
   ): Promise<ExportResult>;
   exportRegion(opts: ExportRegionOptions): Promise<ExportResult>;
   dispose(): void;

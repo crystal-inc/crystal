@@ -630,7 +630,15 @@ export interface LocalAgentHost {
     documentId: string,
     snapshot: Uint8Array,
     libraryId?: string,
-    options?: { hosted?: true },
+    /**
+     * `unused`: nobody asked for this copy, so no unfinished run may continue in it.
+     * `updates`: what follows the snapshot, in order; together they are the document.
+     */
+    options?: {
+      hosted?: true;
+      unused?: true;
+      updates?: readonly Uint8Array[];
+    },
   ): Promise<void>;
   /** Any size up to the document bound: the host parts what one frame cannot carry. */
   pushEditorUpdate(
@@ -647,6 +655,7 @@ export interface LocalAgentHost {
     documentId: string,
     stateVector: Uint8Array,
     libraryId?: string,
+    options?: { unused?: true },
   ): Promise<Uint8Array>;
   closeDocument(documentId: string, libraryId?: string): Promise<void>;
   subscribeAgentUpdates(
@@ -826,6 +835,8 @@ export interface ClientHost {
    * control (a browser schedules its own tabs).
    */
   holdBackgroundWork?(): () => void;
+  /** Stop pending cleanup of the previous canvas before loading a file. */
+  cancelCanvasCleanup?(): void;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
   /** Present when the host can sample colors outside the application. */

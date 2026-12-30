@@ -78,6 +78,7 @@ function fixture() {
               : { kind: 'values', loadId, versions },
           );
         }
+        case 'load_group':
         case 'load_part': {
           const bytes = snapshots.get(text('loadId'))![
             Number(header.recordIndex)

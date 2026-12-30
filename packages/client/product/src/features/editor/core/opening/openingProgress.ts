@@ -1,3 +1,5 @@
+import { getOptionalClientHost } from '@/platform/clientHostRegistry';
+
 /**
  * How far opening a file has come, measured rather than guessed.
  *
@@ -132,6 +134,7 @@ function notify(workspaceId: string, progress: OpeningProgress | null): void {
 
 /** A new attempt to open `workspaceId` starts; any earlier one is forgotten. */
 export function beginOpening(workspaceId: string): void {
+  getOptionalClientHost()?.cancelCanvasCleanup?.();
   const at = now();
   const opening: Opening = {
     stretches: measuredStretches(workspaceId),
@@ -210,6 +213,27 @@ export function subscribeOpeningProgress(
     set.delete(listener);
     if (set.size === 0) listeners.delete(workspaceId);
   };
+}
+
+/**
+ * Calls `run` once opening `workspaceId` no longer needs the thread: the canvas
+ * has painted the file, or the attempt ended without it. At once when no
+ * opening is under way. The returned function takes the call back.
+ */
+export function afterOpening(
+  workspaceId: string,
+  run: () => void,
+): () => void {
+  if (!openings.has(workspaceId)) {
+    run();
+    return () => {};
+  }
+  const stop = subscribeOpeningProgress(workspaceId, (progress) => {
+    if (progress && !progress.done) return;
+    stop();
+    run();
+  });
+  return stop;
 }
 
 /**

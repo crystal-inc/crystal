@@ -18,20 +18,22 @@ import {
 } from '@repo/engine/geometry';
 import { SpatialIndexSystem } from '../../../src/systems/SpatialIndexSystem';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
+import type { DirtyFlags } from '../../../src/types';
 import { createStagingHarness } from './_stagingHarness';
 
-function setup() {
+function setup(geometry?: (localScene: LocalScene, flags: DirtyFlags) => void) {
   const graph = createStandaloneSceneGraph();
   const spatialIndex = new SpatialIndex();
   const insertionIndex = new SpatialIndex();
   const components = createTestComponentIndex(graph, 'page');
+  const localScene = new LocalScene(graph);
   const context = {
     state: {
       getGraph: () => graph,
       getActivePageId: () => 'page',
       getComponentIndex: () => components as unknown as ComponentIndexReader,
     },
-    localScene: new LocalScene(graph),
+    localScene,
     spatialIndex,
     insertionIndex,
     insertionIndexGraph: null,
@@ -43,7 +45,10 @@ function setup() {
   const harness = createStagingHarness(graph, {
     threshold: 1000,
     sliceNodes: 20,
-    onSystems: (flags) => system.update(flags),
+    onSystems: (flags) => {
+      geometry?.(localScene, flags);
+      system.update(flags);
+    },
   });
   context.staging = harness.staging;
   system.init(context);
@@ -55,6 +60,7 @@ async function preparedLanding(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   harness: ReturnType<typeof createStagingHarness>,
   addContent?: (parentId: string) => void,
+  parentId: string | null = null,
 ) {
   const scope = harness.staging.beginLanding({
     pageId: 'page',
@@ -65,7 +71,7 @@ async function preparedLanding(
     children: { clipContent: false },
   });
   scope.claim([root.id]);
-  graph.addNode(root, null);
+  graph.addNode(root, parentId);
   const inner = createNode('frame', {
     transform: { x: 50, y: 50, width: 200, height: 200 },
     children: { clipContent: false },
@@ -243,6 +249,74 @@ describe('a landing prepared for the spatial index', () => {
       system.destroy();
       harness.dispose();
     }
+  });
+
+  it('reveals a member at the size geometry settled after its change', async () => {
+    let edited: string | null = null;
+    const owner = Symbol('geometry');
+    const { graph, harness, system, spatialIndex } = setup(
+      (localScene, flags) => {
+        if (edited === null || !flags.nodes.has(edited)) return;
+        // What Scene Geometry does with a text whose content changed.
+        localScene
+          .forOwner(owner, { role: 'derived-background' })
+          .overrideNode(edited, { transform: { width: 65 } });
+        flags.nodeTouches.get(edited)?.add('transform');
+      },
+    );
+    const { scope, inner } = await preparedLanding(graph, harness);
+    const member = graph.getChildIds(inner.id)[0]!;
+    edited = member;
+    graph.updateComponent(member, 'appearance', { opacity: 0.5 });
+    harness.frame();
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    // It starts at 150, 160; a click near its new right edge finds it.
+    const click = { x: 210, y: 162, width: 0, height: 0 };
+    expect(spatialIndex.search(click)).toContain(member);
+    expect(spatialIndex.size).toBe(graph.getAllNodes().size);
+    system.destroy();
+    harness.dispose();
+  });
+
+  it('reveals a landing where geometry moved the frame around it', async () => {
+    const parent = createNode('frame', {
+      transform: { x: 0, y: 0, width: 900, height: 900 },
+      children: { clipContent: false },
+    });
+    let moved = false;
+    const owner = Symbol('geometry');
+    const { graph, harness, system, spatialIndex } = setup(
+      (localScene, flags) => {
+        if (!moved || !flags.nodes.has(parent.id)) return;
+        localScene
+          .forOwner(owner, { role: 'derived-background' })
+          .overrideNode(parent.id, { transform: { y: 500 } });
+        flags.nodeTouches.get(parent.id)?.add('transform');
+      },
+    );
+    graph.addNode(parent, null);
+    harness.frame();
+    const { scope, root } = await preparedLanding(
+      graph,
+      harness,
+      undefined,
+      parent.id,
+    );
+    moved = true;
+    graph.updateComponent(parent.id, 'appearance', { opacity: 0.5 });
+    harness.frame();
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    // The landing's root stands at 100, 100 inside the frame.
+    const at = (y: number) =>
+      spatialIndex.search({ x: 110, y, width: 0, height: 0 });
+    expect(at(610)).toContain(root.id);
+    expect(at(110)).not.toContain(root.id);
+    system.destroy();
+    harness.dispose();
   });
 
   it('derives its instances again only for a change inside a component set', async () => {

@@ -1,5 +1,5 @@
 import { uniformValue } from '@repo/shared';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import {
@@ -129,4 +129,25 @@ describe('getEffectPadding', () => {
     // largest = 10 + 3 + 9 = 22
     expect(getEffectPadding(node)).toBe(22);
   });
+});
+
+it('reads each node once for a nested visual box including its stroke', () => {
+  const graph = createStandaloneSceneGraph();
+  const parent = createNode('frame', {
+    transform: { x: 81, y: 20, width: 200, height: 300, rotation: 17 },
+  });
+  const child = createNode('rect', {
+    transform: { x: 8, y: 4, width: 20, height: 30, rotation: 31 },
+    strokes: {
+      strokes: [makeStroke({ position: 'outside', weight: uniformValue(3) })],
+    },
+  });
+  graph.addNode(parent);
+  graph.addNode(child, parent.id);
+  const expected = getNodeRotatedVisualBounds(graph, child.id);
+  const reads = vi.spyOn(graph, 'getNode');
+  expect(getNodeRotatedVisualBounds(graph, graph.getNode(child.id)!)).toEqual(
+    expected,
+  );
+  expect(reads.mock.calls).toEqual([[child.id], [parent.id]]);
 });

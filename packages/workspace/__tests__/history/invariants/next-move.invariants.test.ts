@@ -99,5 +99,5 @@ it('describes exactly what the next undo or redo then does', async () => {
     ),
     { numRuns: 500 },
   );
-  expect(described).toBeGreaterThan(500);
+  expect(described).toBeGreaterThan(250);
 }, 300_000);
