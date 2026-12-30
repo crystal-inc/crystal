@@ -263,14 +263,14 @@ catalogs:
       version: 1.17.4
   prosemirror:
     prosemirror-commands:
-      specifier: ^1.7.2
-      version: 1.7.2
+      specifier: ^1.7.3
+      version: 1.7.3
     prosemirror-keymap:
       specifier: ^1.2.3
       version: 1.2.3
     prosemirror-model:
-      specifier: ^1.25.13
-      version: 1.25.13
+      specifier: ^1.26.0
+      version: 1.26.0
     prosemirror-schema-list:
       specifier: ^1.6.1
       version: 1.6.1
@@ -278,8 +278,8 @@ catalogs:
       specifier: ^1.4.4
       version: 1.4.4
     prosemirror-view:
-      specifier: ^1.44.4
-      version: 1.44.4
+      specifier: ^1.45.0
+      version: 1.45.0
     y-prosemirror:
       specifier: ^1.3.7
       version: 1.3.7
@@ -1160,7 +1160,7 @@ importers:
         version: 1.458.0(@types/react@19.3.3)(react@19.3.1)
       prosemirror-commands:
         specifier: catalog:prosemirror
-        version: 1.7.2
+        version: 1.7.3
       prosemirror-history:
         specifier: ^1.5.3
         version: 1.5.3
@@ -1169,7 +1169,7 @@ importers:
         version: 1.2.3
       prosemirror-model:
         specifier: catalog:prosemirror
-        version: 1.25.13
+        version: 1.26.0
       prosemirror-schema-list:
         specifier: catalog:prosemirror
         version: 1.6.1
@@ -1178,7 +1178,7 @@ importers:
         version: 1.4.4
       prosemirror-view:
         specifier: catalog:prosemirror
-        version: 1.44.4
+        version: 1.45.0
       react:
         specifier: catalog:react-19
         version: 19.3.1
@@ -1208,7 +1208,7 @@ importers:
         version: 11.0.5
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
         version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
@@ -1518,7 +1518,7 @@ importers:
         version: 0.16.8
       prosemirror-model:
         specifier: catalog:prosemirror
-        version: 1.25.13
+        version: 1.26.0
       prosemirror-schema-list:
         specifier: catalog:prosemirror
         version: 1.6.1
@@ -1536,7 +1536,7 @@ importers:
         version: 5.3.1
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
         version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
@@ -1713,7 +1713,7 @@ importers:
         version: 1.6.4
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
         version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
@@ -2014,7 +2014,7 @@ importers:
         version: 9.0.12(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs:
         specifier: 'catalog:'
         version: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
@@ -8760,8 +8760,8 @@ packages:
   property-information@7.2.0:
     resolution: {integrity: sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg==}
 
-  prosemirror-commands@1.7.2:
-    resolution: {integrity: sha512-q6Q6szxqdu9Xd6EcdKsqXghu5nQdZTpB4Q9yd04WRc7/jt763e/rT60Owh0L1GYY+T46o5rD+9lEN36dZS43tw==}
+  prosemirror-commands@1.7.3:
+    resolution: {integrity: sha512-0qasJJL5b8qa12ofih8FNsEHHGND83CxKHTYqnkyBB0jZXyeoZCnknJW/TjSs9Tv3l5aHWTnCaPeYI8BdpCIJQ==}
 
   prosemirror-history@1.5.3:
     resolution: {integrity: sha512-eVxyydMxDLDud1kfuLjv6TgNeu0gsjoSSZC88gRlZezUblmfhOjPPBI2Xe26619EwlO/0vdeeyio7DQTXj8GrA==}
@@ -8769,8 +8769,8 @@ packages:
   prosemirror-keymap@1.2.3:
     resolution: {integrity: sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==}
 
-  prosemirror-model@1.25.13:
-    resolution: {integrity: sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==}
+  prosemirror-model@1.26.0:
+    resolution: {integrity: sha512-nCbqZZj862Szny6XpxDHRObBxENtGAX598t0bOecSJA0HznoeQ3fDRJAWZ2HYzdydexnnYgJBVBk9h9qLPCz1Q==}
 
   prosemirror-schema-list@1.6.1:
     resolution: {integrity: sha512-QiL/QjgCWr+3Mhukm48E5d3XCC8lVEIanixGkXbWKUyxCUGy4ntVffFapmMwQ4vxhZw+8i7117W2N6FSyqyWfA==}
@@ -8781,8 +8781,8 @@ packages:
   prosemirror-transform@1.13.0:
     resolution: {integrity: sha512-vWI7Z5+bhUhc7Ntx4zLAUKKUMTMBEFtDXLU33fiWqOcyq3TMZhB0TRtQwWVVJPf45rGAB6DRxc26EJa+PaGdAA==}
 
-  prosemirror-view@1.44.4:
-    resolution: {integrity: sha512-en23VTenVnc5O2Mes9akMWcwuzVBSP32RLqRVH9n/aHqiVuz1dkQdDBPuE+S20HLVe7C2n66rrCgFBoHzJ7fOg==}
+  prosemirror-view@1.45.0:
+    resolution: {integrity: sha512-QjM9xIIls7k/76hKTsXowdUw+YiJLWhSkcjrDIJw6EQre/8zpF1Ni3iRBRqP56nI0QemZNlAECucdqtmeglQ1A==}
 
   protobufjs@7.6.6:
     resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
@@ -17897,9 +17897,9 @@ snapshots:
 
   property-information@7.2.0: {}
 
-  prosemirror-commands@1.7.2:
+  prosemirror-commands@1.7.3:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
 
@@ -17907,7 +17907,7 @@ snapshots:
     dependencies:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
-      prosemirror-view: 1.44.4
+      prosemirror-view: 1.45.0
       rope-sequence: 1.3.4
 
   prosemirror-keymap@1.2.3:
@@ -17915,29 +17915,29 @@ snapshots:
       prosemirror-state: 1.4.4
       w3c-keyname: 2.2.8
 
-  prosemirror-model@1.25.13:
+  prosemirror-model@1.26.0:
     dependencies:
       orderedmap: 2.1.1
 
   prosemirror-schema-list@1.6.1:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
 
   prosemirror-state@1.4.4:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-transform: 1.13.0
-      prosemirror-view: 1.44.4
+      prosemirror-view: 1.45.0
 
   prosemirror-transform@1.13.0:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
 
-  prosemirror-view@1.44.4:
+  prosemirror-view@1.45.0:
     dependencies:
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
 
@@ -19829,12 +19829,12 @@ snapshots:
       lib0: 0.2.117
       yjs: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
 
-  y-prosemirror@1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.4)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)):
+  y-prosemirror@1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)))(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)):
     dependencies:
       lib0: 0.2.117
-      prosemirror-model: 1.25.13
+      prosemirror-model: 1.26.0
       prosemirror-state: 1.4.4
-      prosemirror-view: 1.44.4
+      prosemirror-view: 1.45.0
       y-protocols: 1.0.7(yjs@13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c))
       yjs: 13.6.33(patch_hash=82983c6c9ee2eb0c540d79adaf48c1c189a1305d2869fc7bf08e95c2de4d263c)
 

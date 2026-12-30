@@ -41,25 +41,30 @@ The new file takes the `.fig` file's name and opens at once.
 
 ### What a Figma import keeps
 
-| From Figma                                             | In Crystal                                                                                              |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| Pages                                                  | Pages, with the same names, as tabs                                                                     |
-| Frames, groups and sections                            | Frames, groups and sections                                                                             |
-| Auto layout, constraints and layout grids              | The same settings on the same frames; see [Frames and auto layout](/docs/editor/frames-and-auto-layout) |
-| Components, component sets and instances               | Components, component sets and instances; see [Components](/docs/editor/components)                     |
-| Library components the file uses                       | Kept with the file, so you can insert them from the components panel                                    |
-| Rectangles, ellipses, lines and arrows                 | The same shapes                                                                                         |
-| Stars and polygons                                     | Editable stars and polygons, when their point count is in Crystal's range                               |
-| Vectors                                                | Editable paths; see [Vectors](/docs/editor/vectors)                                                     |
-| Text, including mixed styles within one layer          | Text with the same runs of style                                                                        |
-| Solid, gradient and image fills, and strokes           | The same fills and strokes                                                                              |
-| Drop shadow, inner shadow, layer blur, background blur | The same effects                                                                                        |
-| Export settings                                        | Export settings in the **Export** section; see [Export](/docs/files/export)                             |
+| From Figma                                                        | In Crystal                                                                                              |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Pages                                                             | Pages, with the same names, as tabs                                                                     |
+| Frames, groups and sections                                       | Frames, groups and sections                                                                             |
+| Horizontal and vertical auto layout, constraints and layout grids | The same settings on the same frames; see [Frames and auto layout](/docs/editor/frames-and-auto-layout) |
+| Components and component sets                                     | Components and component sets; see [Components](/docs/editor/components)                                |
+| Library components the file uses                                  | Kept with the file, so you can insert them from the components panel                                    |
+| Rectangles, ellipses, lines and arrows                            | The same shapes                                                                                         |
+| Stars and polygons                                                | Editable stars and polygons, when their point count is in Crystal's range                               |
+| Vectors                                                           | Editable paths; see [Vectors](/docs/editor/vectors)                                                     |
+| Text, including mixed styles within one layer                     | Text with the same runs of style                                                                        |
+| Fills and strokes with solid colors or gradients                  | The same fills and strokes                                                                              |
+| Shapes filled with an image                                       | Image layers                                                                                            |
+| Drop shadow, inner shadow, layer blur, background blur            | The same effects                                                                                        |
+| Scale-based export settings                                       | Export settings in the **Export** section; see [Export](/docs/files/export)                             |
 
 ### What a Figma import changes or leaves out
 
 | In Figma                                                       | What happens                                                                    |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Grid auto layout                                               | Becomes a regular frame. Resizing it no longer reflows the layers.              |
+| Component instances                                            | Can become editable layers. Check text overrides and component swaps.           |
+| Image backgrounds on frames and sections                       | Crystal drops the image and keeps the container and its children.               |
+| Exports with a fixed width or height                           | Crystal sets the scale to 1×. Check pixel dimensions before exporting.          |
 | Boolean groups (union, subtract, intersect, exclude)           | Become one path with the combined shape. The operands are not kept.             |
 | Arcs and rings drawn with an ellipse                           | Become paths.                                                                   |
 | Stars and polygons with an unusual point count                 | Become paths.                                                                   |

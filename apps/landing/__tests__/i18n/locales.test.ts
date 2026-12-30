@@ -1,22 +1,42 @@
 import { describe, expect, it } from 'vitest';
 import {
-  localeForCountry,
+  localeForLanguages,
   localizePath,
   splitLocale,
 } from '../../src/i18n/locales';
 
 describe('locales', () => {
-  it('reads a language in the countries that read it, English elsewhere', () => {
-    expect(localeForCountry('JP')).toBe('ja');
-    expect(localeForCountry('br')).toBe('pt');
-    expect(localeForCountry('MX')).toBe('es');
-    expect(localeForCountry('CN')).toBe('zh');
-    expect(localeForCountry('IN')).toBe('hi');
-    // Traditional Chinese is not one of ours.
-    expect(localeForCountry('TW')).toBe('en');
-    expect(localeForCountry('PL')).toBe('en');
-    expect(localeForCountry(null)).toBe('en');
-    expect(localeForCountry('XX')).toBe('en');
+  it('takes the first of our languages a browser lists, else English', () => {
+    expect(localeForLanguages('ja')).toBe('ja');
+    expect(localeForLanguages('es-MX,es;q=0.9,en;q=0.8')).toBe('es');
+    expect(localeForLanguages('pt-PT')).toBe('pt');
+    expect(localeForLanguages('HI-IN')).toBe('hi');
+    expect(localeForLanguages('pl-PL,pl;q=0.9,en-US;q=0.8,es;q=0.7')).toBe(
+      'en',
+    );
+    expect(localeForLanguages('pl,es;q=0.9,en;q=0.8')).toBe('es');
+    // By weight, not by place; a weight of nothing is a refusal.
+    expect(localeForLanguages('en;q=0.5, ja;q=0.9')).toBe('ja');
+    expect(localeForLanguages('es;q=0, pl')).toBe('en');
+    for (const none of ['pl', 'fil', 'eso', '*', '', ';;,,q=', null, undefined])
+      expect(localeForLanguages(none), String(none)).toBe('en');
+  });
+
+  it('gives Simplified Chinese only to who reads it', () => {
+    for (const simplified of [
+      'zh-CN,zh;q=0.9,en;q=0.8',
+      'zh',
+      'zh-SG',
+      'zh-Hans-HK',
+      'zh-TW,zh-CN;q=0.9',
+    ])
+      expect(localeForLanguages(simplified), simplified).toBe('zh');
+    // What Chrome sends in Taiwan: the plain zh is Traditional too.
+    expect(localeForLanguages('zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7')).toBe(
+      'en',
+    );
+    expect(localeForLanguages('zh-HK,zh;q=0.9,ja;q=0.8')).toBe('ja');
+    expect(localeForLanguages('zh-Hant-MO')).toBe('en');
   });
 
   it('prefixes every language but English, and never the legal pages', () => {

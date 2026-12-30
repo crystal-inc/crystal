@@ -193,12 +193,12 @@ export class LayerTreeProjector {
       this.invalidateAll();
     let nonPositionVersion = this.graph.getNonPositionVersion();
     const stopGraph = this.graph.subscribeAll(
-      (dirtyIds: ReadonlySet<string>) => {
+      (dirtyIds, { parentsAffected }) => {
         const complete = this.graph.hasCompleteShadowProjection();
         const next = this.graph.getNonPositionVersion();
         if (complete && next === nonPositionVersion) return;
         nonPositionVersion = next;
-        if (complete) this.invalidateNodes(dirtyIds);
+        if (complete) this.invalidateNodes(dirtyIds, parentsAffected);
         else this.invalidateAll();
         notify();
       },
@@ -224,11 +224,21 @@ export class LayerTreeProjector {
   }
 
   /** Drop the slices of `nodeIds`, their old and current ancestors, and
-   *  their resolved instance trees. */
-  invalidateNodes(nodeIds: Iterable<string>): void {
+   *  their resolved instance trees. `parentIds` are the parents that gained or
+   *  lost a child: a child hidden in a collapsed frame may have no slice, so
+   *  nothing else leads from it to the parent it left. */
+  invalidateNodes(
+    nodeIds: Iterable<string>,
+    parentIds: Iterable<string | null> = [],
+  ): void {
     const visited = new Set<string>();
     for (const id of nodeIds) {
       this.instances.delete(id);
+      this.dropWithAncestors(id, visited);
+    }
+    for (const id of parentIds) {
+      if (id === null || visited.has(id)) continue;
+      visited.add(id);
       this.dropWithAncestors(id, visited);
     }
     this.revision++;

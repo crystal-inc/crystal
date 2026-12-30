@@ -11,6 +11,7 @@ export {
 export {
   IDENTITY_AFFINE,
   isFiniteAffine,
+  isPersistableSkew,
   transformAffine,
   translateAffine,
   rotationAffine,
