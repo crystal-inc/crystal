@@ -364,7 +364,7 @@ describe('validateSourceIR: resource limits', () => {
         via: 'image-node',
       });
     }
-  });
+  }, 60_000);
 });
 
 describe('validateSourceIR: malformed containers', () => {

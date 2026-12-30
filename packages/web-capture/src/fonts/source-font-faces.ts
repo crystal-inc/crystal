@@ -1,6 +1,7 @@
 import type { CaptureHost, LoadedStyleSheet } from '../capture-host';
 
-export const MAX_SOURCE_FONT_FACES = 256;
+/** Google Fonts cuts one Chinese or Japanese family into over a hundred faces a weight. */
+export const MAX_SOURCE_FONT_FACES = 10_000;
 
 export interface SourceFontFace {
   family: string;

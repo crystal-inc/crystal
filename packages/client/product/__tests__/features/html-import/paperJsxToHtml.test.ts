@@ -177,6 +177,18 @@ it.each([
     `const A = () => <p style={{}}>{'x'.repeat(40000000).split('').length}</p>;`,
   ],
   [
+    'a list from a long text',
+    `const A = () => <p style={{}}>{Array.from('x'.repeat(40000000)).length}</p>;`,
+  ],
+  [
+    'a long list copied often',
+    `const l = Array.from({ length: 900000 }); const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => Array.from(l).length)}</p>;`,
+  ],
+  [
+    'a long list of nothing joined often',
+    `const l = Array.from({ length: 900000 }, () => ''); const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => l.join('').length)}</p>;`,
+  ],
+  [
     'long lists made often',
     `const A = () => <p style={{}}>{Array.from({ length: 5000 }, () => Array.from({ length: 900000 }).length)}</p>;`,
   ],
@@ -200,11 +212,15 @@ it.each([
     'long text drawn often',
     `const t = 'x'.repeat(1000000); const A = () => <p style={{}}>{Array.from({ length: 100000 }, () => t)}</p>;`,
   ],
-])('stops at %s', (_name, source) => {
-  expect(() => paperJsxToHtml(source)).toThrow(
-    expect.objectContaining({ code: 'limit-exceeded' }),
-  );
-});
+])(
+  'stops at %s',
+  (_name, source) => {
+    expect(() => paperJsxToHtml(source)).toThrow(
+      expect.objectContaining({ code: 'limit-exceeded' }),
+    );
+  },
+  60_000,
+);
 
 it('writes an image layer painted by its background as a box', () => {
   expect(

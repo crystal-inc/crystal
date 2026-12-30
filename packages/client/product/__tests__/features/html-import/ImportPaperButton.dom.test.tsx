@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -21,6 +22,26 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   catalog: null as unknown,
   host: undefined as unknown,
+  startFile: vi.fn(),
+  connect: vi.fn(),
+  api: {
+    status: vi.fn(),
+    disconnect: vi.fn(),
+    paper: { files: vi.fn() },
+  },
+}));
+vi.mock('@/shared/api/client', () => ({
+  apiClient: { designConnections: mocks.api },
+}));
+vi.mock('@/features/auth/sessionCarrier', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/auth/sessionCarrier')>()),
+  hostSessionCarrier: () => ({ kind: 'cookie' }),
+}));
+vi.mock('@/features/design-connections/connectDesignTool', () => ({
+  connectDesignTool: mocks.connect,
+}));
+vi.mock('@/features/html-import/paper/importPaperFile', () => ({
+  importPaperFile: mocks.startFile,
 }));
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({ captureNavigation: () => () => {} }),
@@ -50,8 +71,25 @@ vi.mock('@/features/html-import/core/importHtmlDesign', () => ({
   importHtmlDesign: mocks.start,
 }));
 
+const paperIs = (paper: { available: boolean; connected: boolean }) =>
+  mocks.api.status.mockResolvedValue({
+    figma: { available: false, connected: false },
+    paper,
+  });
+
 beforeEach(() => {
   mocks.start.mockReset();
+  mocks.startFile.mockReset();
+  mocks.connect.mockReset();
+  paperIs({ available: false, connected: false });
+  mocks.api.disconnect.mockReset();
+  mocks.api.paper.files.mockReset().mockResolvedValue({
+    files: [
+      { id: 'f1', name: 'Landing page', folder: 'Web', updatedAt: null },
+      { id: 'f2', name: 'Mobile app', folder: null, updatedAt: null },
+    ],
+    more: false,
+  });
   mocks.host = undefined;
   mocks.catalog = createFakeWorkspaceCatalog().catalog;
 });
@@ -173,4 +211,120 @@ it('asks the shell for layers its WebView dropped, until the field is edited', a
 
   await waitFor(() => expect(mocks.start).toHaveBeenCalled());
   expect(await importedFile().text()).toBe('typed');
+});
+
+it('keeps what the shell answers too late out of a newer paste', async () => {
+  let answer!: (html: string) => void;
+  mocks.host = {
+    files: {
+      readClipboardHtml: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    },
+  };
+  const { user } = renderButton();
+  await user.click(screen.getByRole('button', { name: 'Import Paper' }));
+  const field = screen.getByLabelText('Design copied from Paper');
+  fireEvent.paste(field, {
+    clipboardData: { getData: () => 'Node IDs: a1, b1' },
+  });
+  await user.clear(field);
+  await user.paste(code);
+  await act(async () => answer(layers));
+  expect(field).toHaveProperty('value', code);
+});
+
+it('connects an account and shows its files', async () => {
+  paperIs({ available: true, connected: false });
+  mocks.connect.mockImplementation(async () => {
+    paperIs({ available: true, connected: true });
+    return 'connected';
+  });
+  const { user } = renderButton();
+  await user.click(screen.getByRole('button', { name: 'Import Paper' }));
+  // Pasting works without an account.
+  screen.getByLabelText('Design copied from Paper');
+  await user.click(
+    await screen.findByRole('button', { name: 'Connect Paper' }),
+  );
+  await screen.findByRole('checkbox', { name: /Landing page/ });
+  expect(screen.queryByRole('button', { name: 'Connect Paper' })).toBeNull();
+
+  mocks.api.disconnect.mockImplementation(async () =>
+    paperIs({ available: true, connected: false }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Disconnect Paper' }));
+  await screen.findByRole('button', { name: 'Connect Paper' });
+});
+
+it('can open the sign-in again after its window was closed', async () => {
+  paperIs({ available: true, connected: false });
+  const signals: AbortSignal[] = [];
+  mocks.connect.mockImplementation(
+    (_tool: string, { signal }: { signal: AbortSignal }) => {
+      signals.push(signal);
+      return new Promise(() => {});
+    },
+  );
+  const { user } = renderButton();
+  await user.click(screen.getByRole('button', { name: 'Import Paper' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Connect Paper' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Open Paper again' }),
+  );
+  await waitFor(() => expect(signals).toHaveLength(2));
+  expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+});
+
+it('imports each chosen file and opens the first', async () => {
+  paperIs({ available: true, connected: true });
+  mocks.startFile.mockImplementation(async ({ file }: { file: string }) => ({
+    workspaceId: `made-${file}`,
+    warnings: [],
+    dispose: () => {},
+  }));
+  const { user, onImported } = renderButton();
+  await user.click(screen.getByRole('button', { name: 'Import Paper' }));
+  await user.click(
+    await screen.findByRole('checkbox', { name: /Landing page/ }),
+  );
+  await user.click(screen.getByRole('checkbox', { name: /Mobile app/ }));
+  await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
+  await waitFor(() => expect(onImported).toHaveBeenCalled());
+  expect(onImported.mock.calls).toEqual([['made-f1']]);
+  expect(mocks.startFile).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('searches files, takes a link, and takes a design pasted there', async () => {
+  paperIs({ available: true, connected: true });
+  mocks.startFile.mockRejectedValue(new Error('offline'));
+  const { user } = renderButton();
+  await user.click(screen.getByRole('button', { name: 'Import Paper' }));
+  const search = await screen.findByLabelText(
+    'Search Paper files or paste a link',
+  );
+  await screen.findByRole('checkbox', { name: /Landing page/ });
+  await user.type(search, 'mobile');
+  expect(screen.queryByRole('checkbox', { name: /Landing page/ })).toBeNull();
+  await user.clear(search);
+  const link = 'https://app.paper.design/file/01ABCDEFGHJK/Pa1';
+  await user.click(search);
+  await user.paste(link);
+  await user.click(screen.getByRole('button', { name: 'Import' }));
+  await waitFor(() => expect(mocks.startFile).toHaveBeenCalled());
+  expect(mocks.startFile.mock.calls[0]![0]).toMatchObject({ file: link });
+
+  fireEvent.paste(screen.getByLabelText('Search Paper files or paste a link'), {
+    clipboardData: {
+      getData: (type: string) => (type === 'text/html' ? layers : ''),
+    },
+  });
+  expect(screen.getByLabelText('Design copied from Paper')).toHaveProperty(
+    'value',
+    'Home, About',
+  );
 });

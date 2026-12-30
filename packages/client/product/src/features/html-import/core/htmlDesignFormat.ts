@@ -41,6 +41,8 @@ export interface HtmlDesign {
   readonly html: string;
   /** The one element that is the design; absent, the whole page is. */
   readonly rootSelector?: string;
+  /** That element only holds several designs where they stood; it is no layer itself. */
+  readonly stage?: true;
   /**
    * Shaders, by the `aria-label` of the element each one draws: a name nothing else can have.
    * A fill takes the place of the element's top background, a gradient; an effect works on what

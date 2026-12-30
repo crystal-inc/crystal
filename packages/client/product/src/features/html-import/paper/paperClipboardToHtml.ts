@@ -52,9 +52,16 @@ export function paperClipboardToHtml(
   const styles = new PaperStyles(clipboard);
   const warnings: ImportWarning[] = [];
   const { values, leftOut } = styles.designTokens();
+  let several = false;
   const design = jsxToHtml(
-    (budget) => new LayerReader(clipboard, styles, warnings, budget).frames(),
+    (budget) => {
+      const reader = new LayerReader(clipboard, styles, warnings, budget);
+      const frames = reader.frames();
+      several = reader.several;
+      return frames;
+    },
     {
+      stage: () => several,
       css: styles.tokenSheet(),
       tokens: { set: 'Paper', values },
       warnings,
@@ -81,6 +88,8 @@ class LayerReader {
   private readonly budget: EvaluationBudget;
   /** The layers drawn so far: each stands in one place, whatever the copied list says. */
   private readonly drawn = new Set<string>();
+  /** Whether `frames` answered several, held by one element. */
+  several = false;
   private readonly library = new Map<string, Component | undefined>();
 
   constructor(
@@ -117,6 +126,7 @@ class LayerReader {
           top: 'auto',
         }),
       );
+    this.several = true;
     const left = Math.min(...frames.map(({ x }) => x));
     const top = Math.min(...frames.map(({ y }) => y));
     return [

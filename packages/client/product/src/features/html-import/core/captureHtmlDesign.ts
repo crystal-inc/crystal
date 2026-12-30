@@ -12,6 +12,7 @@ import {
 } from '@repo/web-capture';
 import { createBrowserFontWasmLoaders } from '@repo/web-capture/fonts/browser';
 import { openHtmlCaptureFrame } from '@repo/web-capture/hosts/iframe';
+import type { WebImportLayerNode } from '@repo/api-contracts';
 import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 import type { CapturedPageSource } from '@/features/web-import/background/convertCapturedPage';
 import { HtmlImportError } from '../HtmlImportError';
@@ -29,7 +30,9 @@ const DESIGN_LIMITS: CaptureLimits = {
   maxEvaluateMs: 2 * 60_000,
   maxSourceFontCaptureMs: 60_000,
   maxPageHeight: 10_000_000,
-  maxLayerNodes: 2_000_000,
+  maxLayerNodes: 1_000_000,
+  // As deep as a browser nests what it parses.
+  maxLayerDepth: 512,
   // The longest text a browser holds is little over this.
   maxSnapshotBytes: 500_000_000,
   maxImageBytes: 100_000_000,
@@ -80,9 +83,13 @@ export async function captureHtmlDesign(
     const painted =
       rootSelector !== undefined &&
       (root.fills.length > 0 || !!root.strokes?.length);
-    if (root.kind !== 'frame' || !(root.children.length || painted))
+    if (root.kind === 'frame' && !(root.children.length || painted))
       throw new HtmlImportError('empty', 'the page paints nothing');
-    return { kind: 'device-capture', layerTree, warnings };
+    return {
+      kind: 'device-capture',
+      layerTree: { ...layerTree, root: framed(root) },
+      warnings,
+    };
   } catch (error) {
     if (error instanceof CaptureLimitError)
       throw new HtmlImportError('limit-exceeded', error.message, {
@@ -92,4 +99,18 @@ export async function captureHtmlDesign(
   } finally {
     dispose();
   }
+}
+
+/** A picture, an icon or a text copied on its own, in the frame a design is. */
+function framed(root: WebImportLayerNode): WebImportLayerNode {
+  if (root.kind === 'frame') return root;
+  return {
+    kind: 'frame',
+    name: root.name,
+    rect: root.rect,
+    opacity: 1,
+    fills: [],
+    cornerRadius: 0,
+    children: [{ ...root, rect: { ...root.rect, x: 0, y: 0 } }],
+  };
 }

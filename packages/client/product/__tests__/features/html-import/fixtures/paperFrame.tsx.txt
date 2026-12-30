@@ -1,0 +1,148 @@
+<div id="a2" layer-name="Components" style={{ backgroundColor: '#FFFFFF', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', fontSize: '12px', fontSynthesis: 'none', gap: '32px', height: 'fit-content', lineHeight: '16px', MozOsxFontSmoothing: 'grayscale', overflow: 'clip', overflowWrap: 'anywhere', padding: '48px', WebkitFontSmoothing: 'antialiased', width: '1280px' }}>
+  <div id="a11" layer-name="Cards" style={{ alignItems: 'start', boxSizing: 'border-box', display: 'flex', gap: '24px' }}>
+    <div id="aY" style={{ backgroundColor: '#FFFFFF', borderRadius: 'var(--radius-card)', boxShadow: '#0E243826 0px 12px 32px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', flexShrink: 0, gap: '16px', padding: '24px', width: '360px' }}>
+      <div id="aY.d" style={{ alignItems: 'center', boxSizing: 'border-box', display: 'flex', justifyContent: 'space-between' }}>
+        <div id="aY.a" style={{ alignItems: 'center', backgroundColor: 'var(--color-tide)', borderRadius: '999px', boxSizing: 'border-box', display: 'flex', gap: '6px', opacity: '0.7', paddingBlock: '6px', paddingInline: '12px' }}>
+          <svg width="8" height="8" viewBox="0 0 8 8" xmlns="http://www.w3.org/2000/svg" id="aY.a.c" style={{ display: 'inline-block', width: '8px', height: '8px', flexShrink: 0 }}>
+            <circle cx="4" cy="4" r="4" fill="rgb(255 255 255)" />
+          </svg>
+          <span id="aY.a.b[slot-children]" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '13px', fontWeight: 600, lineHeight: '16px' }}>
+            Nested
+          </span>
+        </div>
+        <span id="aY.e" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"JetBrains Mono", system-ui', fontSize: '14px', lineHeight: '20px' }}>
+          164 nm
+        </span>
+      </div>
+      <div id="aY.f" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', fontFamily: 'var(--font-display)', fontSize: '28px', lineHeight: '34px' }}>
+        Hel to Visby
+      </div>
+      <div id="aY.g" style={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div id="aY.h@Hel" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="aY.i@Hel" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            1
+          </span>
+          <span id="aY.j@Hel" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Looped
+          </span>
+        </div>
+        <div id="aY.h@Hoburgen" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="aY.i@Hoburgen" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            2
+          </span>
+          <span id="aY.j@Hoburgen" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Hoburgen
+          </span>
+        </div>
+        <div id="aY.h@Visby" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="aY.i@Visby" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            3
+          </span>
+          <span id="aY.j@Visby" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Visby
+          </span>
+        </div>
+      </div>
+    </div>
+    <div id="aZ" style={{ backgroundColor: 'var(--color-ink)', borderRadius: 'var(--radius-card)', boxShadow: '#0E243826 0px 12px 32px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', flexShrink: 0, gap: '16px', padding: '32px', width: '360px' }}>
+      <div id="aZ.d" style={{ alignItems: 'center', boxSizing: 'border-box', display: 'flex', justifyContent: 'space-between' }}>
+        <div id="aZ.a" style={{ alignItems: 'center', backgroundColor: 'var(--color-tide)', borderRadius: '999px', boxSizing: 'border-box', display: 'flex', gap: '6px', paddingBlock: '6px', paddingInline: '12px' }}>
+          <svg width="8" height="8" viewBox="0 0 8 8" xmlns="http://www.w3.org/2000/svg" id="aZ.a.c" style={{ display: 'inline-block', width: '8px', height: '8px', flexShrink: 0 }}>
+            <circle cx="4" cy="4" r="4" fill="rgb(255 255 255)" />
+          </svg>
+          <span id="aZ.a.b[slot-children]" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '13px', fontWeight: 600, lineHeight: '16px' }}>
+            Open water
+          </span>
+        </div>
+        <span id="aZ.e" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', fontFamily: '"JetBrains Mono", system-ui', fontSize: '14px', lineHeight: '20px' }}>
+          188 nm
+        </span>
+      </div>
+      <div id="aZ.f" style={{ boxSizing: 'border-box', color: '#FFFFFF', fontFamily: 'var(--font-display)', fontSize: '28px', lineHeight: '34px' }}>
+        Gdynia to Bornholm
+      </div>
+      <div id="aZ.g" style={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div id="aZ.h@Gdynia" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="aZ.i@Gdynia" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            1
+          </span>
+          <span id="aZ.j@Gdynia" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Gdynia
+          </span>
+        </div>
+        <div id="aZ.h@Łeba" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="aZ.i@Łeba" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            2
+          </span>
+          <span id="aZ.j@Łeba" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Łeba
+          </span>
+        </div>
+        <div id="aZ.h@Ustka" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="aZ.i@Ustka" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            3
+          </span>
+          <span id="aZ.j@Ustka" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Ustka
+          </span>
+        </div>
+        <div id="aZ.h@Rønne" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="aZ.i@Rønne" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            4
+          </span>
+          <span id="aZ.j@Rønne" style={{ boxSizing: 'border-box', color: '#FFFFFF', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Rønne
+          </span>
+        </div>
+      </div>
+      <div id="aZ.k" style={{ backgroundColor: '#FFFFFF33', boxSizing: 'border-box', flexShrink: 0, height: '1px' }} />
+      <div id="aZ.l" style={{ boxSizing: 'border-box', color: '#FFFFFF', fontFamily: '"Inter", system-ui', fontSize: '14px', lineHeight: '20px' }}>
+        Fair wind for 4 stops
+      </div>
+    </div>
+    <div id="a10" style={{ backgroundColor: '#FFFFFF', borderRadius: 'var(--radius-card)', boxShadow: '#0E243826 0px 12px 32px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', flexShrink: 0, gap: '16px', padding: '24px', width: '360px' }}>
+      <div id="a10.d" style={{ alignItems: 'center', boxSizing: 'border-box', display: 'flex', justifyContent: 'space-between' }}>
+        <div id="a12" style={{ alignItems: 'center', backgroundColor: 'var(--color-buoy)', borderRadius: '999px', boxSizing: 'border-box', display: 'flex', gap: '6px', paddingBlock: '6px', paddingInline: '12px' }}>
+          <svg width="8" height="8" viewBox="0 0 8 8" xmlns="http://www.w3.org/2000/svg" id="a12.c" style={{ display: 'inline-block', width: '8px', height: '8px', flexShrink: 0 }}>
+            <circle cx="4" cy="4" r="4" fill="rgb(255 255 255)" />
+          </svg>
+          <span id="a13" style={{ boxSizing: 'border-box', color: '#000000', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '16px', lineHeight: '20px' }}>
+            Short
+          </span>
+        </div>
+        <span id="a10.e" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"JetBrains Mono", system-ui', fontSize: '14px', lineHeight: '20px' }}>
+          12 nm
+        </span>
+      </div>
+      <div id="a10.f" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', fontFamily: 'var(--font-display)', fontSize: '28px', lineHeight: '34px' }}>
+        Harbour loop
+      </div>
+      <div id="a10.g" style={{ boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div id="a10.h@Hel" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="a10.i@Hel" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            1
+          </span>
+          <span id="a10.j@Hel" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Hel
+          </span>
+        </div>
+        <div id="a10.h@Hoburgen" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="a10.i@Hoburgen" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            2
+          </span>
+          <span id="a10.j@Hoburgen" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Hoburgen
+          </span>
+        </div>
+        <div id="a10.h@Visby" style={{ boxSizing: 'border-box', display: 'flex', gap: '10px' }}>
+          <span id="a10.i@Visby" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', flexShrink: '0', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px', opacity: '0.6', width: '16px' }}>
+            3
+          </span>
+          <span id="a10.j@Visby" style={{ boxSizing: 'border-box', color: 'var(--color-ink)', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '15px', lineHeight: '20px' }}>
+            Visby
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

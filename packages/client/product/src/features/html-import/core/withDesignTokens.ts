@@ -142,17 +142,17 @@ function boundNode(
 
   const paints = (
     paint: Paint,
-    found: readonly Use[],
+    value: string,
     target: (stopId?: string) => Target,
   ) => {
     if (paint.type === 'solid') {
-      const use = found.find((one) => showsColor(one, paint.color, values));
+      const use = uses(value).find((one) =>
+        showsColor(one, paint.color, values),
+      );
       if (use) bind(target(), use);
     } else if ('stops' in paint)
-      for (const stop of paint.stops) {
-        const use = found.find((one) => showsColor(one, stop.color, values));
-        if (use) bind(target(stop.id), use);
-      }
+      for (const [at, use] of gradientUses(paint.stops, value, values))
+        bind(target(paint.stops[at]!.id), use);
   };
 
   for (const [property, value] of Object.entries(style)) {
@@ -228,17 +228,16 @@ function boundNode(
         bind({ kind: 'appearance', field: 'opacity' }, use);
     } else if (/^background(Color|Image)?$/.test(property) && !isText)
       for (const { paint, referenceId } of fills?.fills ?? [])
-        paints(paint, uses(value), (stopId) => ({
+        paints(paint, value, (stopId) => ({
           kind: 'fill',
           fillKey: referenceId!,
           field: 'paint',
           ...(stopId === undefined ? {} : { stopId }),
         }));
     else if (/^(border|outline)/.test(property)) {
-      const found = uses(value);
       for (const { paint, weight, referenceId } of strokes?.strokes ?? []) {
         const strokeKey = referenceId!;
-        paints(paint, found, (stopId) => ({
+        paints(paint, value, (stopId) => ({
           kind: 'stroke',
           strokeKey,
           field: 'paint',
@@ -254,7 +253,7 @@ function boundNode(
       // Borders that differ by side are drawn as a strip each.
       if (node.name.endsWith(' border') && !isText)
         for (const { paint, referenceId } of fills?.fills ?? [])
-          paints(paint, found, () => ({
+          paints(paint, value, () => ({
             kind: 'fill',
             fillKey: referenceId!,
             field: 'paint',
@@ -392,6 +391,50 @@ function tokenUses(value: string, values: HtmlDesignTokens['values']): Use[] {
         : [];
     },
   );
+}
+
+/**
+ * The token each stop of a gradient takes its colour from: the one its own place in the CSS
+ * names, since several tokens, or a plain colour beside them, may look the same.
+ */
+function gradientUses(
+  stops: readonly { readonly color: RGBA }[],
+  value: string,
+  values: HtmlDesignTokens['values'],
+): [number, Use][] {
+  let best: [number, Use][] = [];
+  for (const { 0: name, index } of value.matchAll(/gradient\(/g)) {
+    const parts = argumentsAt(value, index + name.length);
+    // The shape and the direction stand before the stops.
+    const written = parts.slice(-stops.length);
+    if (parts.length - written.length > 1 || written.length < stops.length)
+      continue;
+    const found = written.flatMap((part, at): [number, Use][] => {
+      const [use] = tokenUses(part, values);
+      return use && showsColor(use, stops[at]!.color, values)
+        ? [[at, use]]
+        : [];
+    });
+    if (found.length > best.length) best = found;
+  }
+  return best;
+}
+
+/** The arguments of a CSS function whose parenthesis opens before `start`. */
+function argumentsAt(value: string, start: number): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = start;
+  for (let at = start; at < value.length; at += 1) {
+    const letter = value[at];
+    if (letter === '(') depth += 1;
+    else if ((letter === ',' || letter === ')') && depth === 0) {
+      parts.push(value.slice(from, at));
+      from = at + 1;
+      if (letter === ')') break;
+    } else if (letter === ')') depth -= 1;
+  }
+  return parts;
 }
 
 function showsColor(

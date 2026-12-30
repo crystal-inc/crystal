@@ -2,7 +2,7 @@ import { oc } from '@orpc/contract';
 import { z } from 'zod';
 
 /** The design tools an account can be connected to, to import its files. */
-export const DesignToolSchema = z.enum(['figma']);
+export const DesignToolSchema = z.enum(['figma', 'paper']);
 export type DesignTool = z.infer<typeof DesignToolSchema>;
 
 export const DesignConnectionStateSchema = z
@@ -56,13 +56,101 @@ const figmaFilesContract = {
     .output(z.instanceof(Blob)),
 };
 
+const PaperIdSchema = z.string().min(1).max(512);
+const PaperFrameSchema = z
+  .object({
+    id: PaperIdSchema,
+    name: z.string(),
+    /** Its box on the page; `null` where Paper does not say, as on pages nobody has open. */
+    x: z.number().nullable(),
+    y: z.number().nullable(),
+    width: z.number().nullable(),
+    height: z.number().nullable(),
+  })
+  .strict();
+export type PaperFrame = z.infer<typeof PaperFrameSchema>;
+
+/**
+ * Reads the connected account's Paper files one frame at a time, so the app shows how far it is,
+ * can stop, and keeps what it has read when the account's own limit in Paper ends. Failures carry
+ * the codes of `figmaFilesContract` and `DESIGN_FILE_EDIT_ACCESS_REQUIRED`: Paper answers only
+ * accounts that can edit the file.
+ */
+const paperFilesContract = {
+  /** The files of the team the account last used in Paper, latest first. */
+  files: oc.output(
+    z
+      .object({
+        files: z.array(
+          z
+            .object({
+              id: PaperIdSchema,
+              name: z.string(),
+              folder: z.string().nullable(),
+              updatedAt: z.string().nullable(),
+            })
+            .strict(),
+        ),
+        /** Whether there are files this list leaves out; a link still opens them. */
+        more: z.boolean(),
+      })
+      .strict(),
+  ),
+  /** A file by its id or by a link copied in Paper. */
+  open: oc.input(z.object({ file: z.string().max(4096) }).strict()).output(
+    z
+      .object({
+        id: PaperIdSchema,
+        name: z.string(),
+        tokens: z.array(
+          z
+            .object({ name: z.string(), type: z.string(), value: z.string() })
+            .strict(),
+        ),
+        pages: z.array(
+          z
+            .object({
+              id: PaperIdSchema,
+              name: z.string(),
+              /** `null`: ask `page`. */
+              frames: z.array(PaperFrameSchema).nullable(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  ),
+  page: oc
+    .input(z.object({ id: PaperIdSchema, pageId: PaperIdSchema }).strict())
+    .output(
+      z
+        .object({
+          frames: z.array(PaperFrameSchema),
+          /** How many more the page has than Paper is willing to name. */
+          unlisted: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  /** The code Paper writes for one frame, its components drawn out into layers. */
+  frame: oc
+    .input(z.object({ id: PaperIdSchema, nodeId: PaperIdSchema }).strict())
+    .output(z.object({ jsx: z.string() }).strict()),
+};
+
 /**
  * Connecting runs in the user's browser. `start` answers a page of this server that leads to the
  * tool; when the tool lets the user in, that page hands the app a one-time code, which only the
  * holder of the PKCE verifier can finish with, signed in as the account that started.
  */
 export const designConnectionsContract = {
-  status: oc.output(z.object({ figma: DesignConnectionStateSchema }).strict()),
+  status: oc.output(
+    z
+      .object({
+        figma: DesignConnectionStateSchema,
+        paper: DesignConnectionStateSchema,
+      })
+      .strict(),
+  ),
   start: oc
     .input(
       z
@@ -88,7 +176,13 @@ export const designConnectionsContract = {
     .input(z.object({ tool: DesignToolSchema }).strict())
     .output(z.object({ tool: DesignToolSchema }).strict()),
   figma: figmaFilesContract,
+  paper: paperFilesContract,
 };
 
 /** Where the web app hears the one-time code from the page the tool returned to (same origin). */
 export const DESIGN_CONNECTION_CHANNEL = 'crystal-design-connection';
+/** `attempt` is the one in the address `start` answered: the tab that started it finishes it. */
+export const DesignConnectionMessageSchema = z.object({
+  attempt: z.string(),
+  code: z.string(),
+});

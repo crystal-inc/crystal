@@ -287,20 +287,18 @@ function callGlobal(
   if (owner === 'Array' && name === 'from') {
     const [source, callback] = args;
     const length =
-      isValues(source) && typeof source.length === 'number'
+      Array.isArray(source) || typeof source === 'string'
         ? source.length
-        : NaN;
-    if (length >= 0) {
-      fits(length);
-      budget.copyOf([], length);
-    }
+        : isValues(source) && typeof source.length === 'number'
+          ? source.length
+          : NaN;
+    if (!(length >= 0)) return UNKNOWN;
+    fits(length);
+    budget.copyOf([], length);
     const items =
       Array.isArray(source) || typeof source === 'string'
         ? [...source]
-        : length >= 0
-          ? Array.from({ length }, () => undefined)
-          : null;
-    if (!items) return UNKNOWN;
+        : Array.from({ length }, () => undefined);
     return callback === undefined ? items : (each(items, callback) ?? UNKNOWN);
   }
   if (owner === 'Object' && (isValues(args[0]) || Array.isArray(args[0]))) {
@@ -807,9 +805,11 @@ class Interpreter {
       if (Array.isArray(target) || typeof target === 'string') {
         const cost = methodCost(key, target, args);
         if (key === 'concat' || key === 'flat') fits(cost);
-        if (key === 'join') fitsText(cost);
-        // Joining makes text; every other list method reads or makes lists.
-        this.budget.copyOf(key === 'join' ? '' : target, cost);
+        if (key === 'join') {
+          fitsText(cost);
+          this.budget.copyOf(target);
+          this.budget.copy(cost);
+        } else this.budget.copyOf(target, cost);
       }
       const answer = this.copied(methods[key]!(target as never, args));
       return Array.isArray(answer) || typeof answer === 'string'

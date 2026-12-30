@@ -10,10 +10,25 @@ const MARKER = '<paper-paste-start';
 
 const Values = z.record(z.string(), z.unknown());
 
+/** A record without the entries that do not read as `entry`: one odd part loses nothing else. */
+const readable = <T>(entry: z.ZodType<T>) =>
+  Values.catch({}).transform((values): Record<string, T> => {
+    const read: Record<string, T> = {};
+    for (const [key, value] of Object.entries(values)) {
+      const known = entry.safeParse(value);
+      if (known.success) read[key] = known.data;
+    }
+    return read;
+  });
+/** The ids in a list, whatever else it holds. */
+const Ids = z
+  .array(z.unknown())
+  .transform((ids) => ids.filter((id) => typeof id === 'string'));
+
 const PaperRef = z.looseObject({
   id: z.string(),
   props: Values.catch({}),
-  overrides: z.record(z.string(), Values).catch({}),
+  overrides: readable(Values),
   imageIds: Values.catch({}),
 });
 
@@ -38,33 +53,25 @@ const PaperNode = z.looseObject({
 
 const PaperClipboardSchema = z.looseObject({
   fileId: z.string().catch(''),
-  topLevelNodeIds: z.array(z.string()).min(1),
-  nodes: z.record(z.string(), PaperNode),
-  parentToChildrenIndex: z.record(z.string(), z.array(z.string())).catch({}),
-  images: z
-    .record(z.string(), z.looseObject({ extension: z.string() }))
-    .catch({}),
-  positions: z.record(z.string(), z.tuple([z.number(), z.number()])).catch({}),
+  topLevelNodeIds: Ids.refine((ids) => ids.length > 0),
+  nodes: readable(PaperNode),
+  parentToChildrenIndex: readable(Ids),
+  images: readable(z.looseObject({ extension: z.string() })),
+  positions: readable(z.tuple([z.number(), z.number()])),
   /** The prop of its instance a layer fills. */
-  slots: z.record(z.string(), z.string()).catch({}),
-  components: z
-    .record(
-      z.string(),
-      z.looseObject({
-        name: z.string().catch('Component'),
-        source: z.string(),
-        bindings: z
-          .looseObject({ tokens: z.record(z.string(), z.string()).catch({}) })
-          .catch({ tokens: {} }),
-      }),
-    )
-    .catch({}),
-  tokens: z
-    .record(
-      z.string(),
-      z.looseObject({ name: z.string(), type: z.string(), value: z.unknown() }),
-    )
-    .catch({}),
+  slots: readable(z.string()),
+  components: readable(
+    z.looseObject({
+      name: z.string().catch('Component'),
+      source: z.string(),
+      bindings: z
+        .looseObject({ tokens: readable(z.string()) })
+        .catch({ tokens: {} }),
+    }),
+  ),
+  tokens: readable(
+    z.looseObject({ name: z.string(), type: z.string(), value: z.unknown() }),
+  ),
 });
 
 export type PaperClipboard = z.infer<typeof PaperClipboardSchema>;

@@ -62,11 +62,14 @@ export function jsxToHtml(
     tokens,
     warnings = [],
     drawShader,
+    stage,
   }: {
     css?: string;
     tokens?: Pick<HtmlDesignTokens, 'set' | 'values'>;
     warnings?: ImportWarning[];
     drawShader?: DrawShader;
+    /** Whether what was drawn only holds several frames where they stood; asked after drawing. */
+    stage?: () => boolean;
   } = {},
 ): HtmlDesign {
   const budget = new EvaluationBudget();
@@ -92,6 +95,7 @@ export function jsxToHtml(
     html: `<!doctype html><style>*,::before,::after{box-sizing:border-box}body{margin:0}${css ?? ''}</style>${frames.join('')}`,
     // One frame copied is one frame on the canvas, without a page around it.
     ...(frames.length === 1 ? { rootSelector: 'body > :not(style)' } : {}),
+    ...(stage?.() ? { stage: true } : {}),
     ...(writer.programs.size ? { programs: writer.programs } : {}),
     ...(tokens?.values.size
       ? { tokens: { ...tokens, layers: writer.layers } }

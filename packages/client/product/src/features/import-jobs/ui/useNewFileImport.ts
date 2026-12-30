@@ -16,13 +16,21 @@ import type {
   ImportIntoNewFileDeps,
   NewFileImportResult,
 } from '../core/importIntoNewFile';
-import { useNewFileImportMutation } from '../mutations/useNewFileImportMutation';
+import {
+  useNewFileImportMutation,
+  type StartFileImport,
+} from '../mutations/useNewFileImportMutation';
 
 /** Imports a file into a new workspace and opens it; each picked file completes, the latest opens. */
 export interface NewFileImporter {
   pick(): Promise<void>;
   /** Answers the id of the file it opened, or null when none opened. */
   importFile(file: File): Promise<string | null>;
+  /**
+   * Starts an import that reads no file of this device. Several started at once all fill their
+   * files, and the last one started opens.
+   */
+  importWith(start: StartFileImport): Promise<string | null>;
 }
 
 /**
@@ -65,7 +73,7 @@ export function useNewFileImport({
       latest.current += 1;
     };
   });
-  const mutation = useNewFileImportMutation(importer, mutationOptions);
+  const mutation = useNewFileImportMutation(mutationOptions);
   // An attempt lives as long as the account it was started for.
   const live = () => !hosted?.scope.signal.aborted;
   const assertLive = () => {
@@ -119,13 +127,16 @@ export function useNewFileImport({
   };
   const run = async (
     attempt: number,
-    file: File,
+    startImport: StartFileImport,
     options: ImportIntoNewFileDeps,
     navigate: ReturnType<typeof captureNavigation> | null,
     started: () => void,
   ): Promise<string | null> => {
     assertLive();
-    const result = await mutation.mutateAsync({ file, options });
+    const result = await mutation.mutateAsync({
+      start: startImport,
+      options,
+    });
     started();
     if (!live()) {
       result.dispose();
@@ -153,8 +164,9 @@ export function useNewFileImport({
     }
     return result.workspaceId;
   };
+  /** `choose` answers what to start, or null when the gesture was given up. */
   const start = async (
-    choose: () => Promise<File | null>,
+    choose: () => Promise<StartFileImport | null>,
   ): Promise<string | null> => {
     const attempt = begin();
     if (attempt === null) return null;
@@ -162,10 +174,9 @@ export function useNewFileImport({
     try {
       const navigate = hosted?.version === 2 ? captureNavigation() : null;
       const options = capture();
-      const file = await choose();
-      // A later gesture supersedes a pick still choosing its file, not one already importing.
-      if (!file || !live() || !shown(attempt)) return null;
-      return await run(attempt, file, options, navigate, () => {
+      const chosen = await choose();
+      if (!chosen || !live()) return null;
+      return await run(attempt, chosen, options, navigate, () => {
         jobStarted = true;
       });
     } catch (error) {
@@ -174,14 +185,20 @@ export function useNewFileImport({
     }
   };
   return {
-    importFile: (file) => start(async () => file),
+    importWith: (importing) => start(async () => importing),
+    importFile: (file) =>
+      start(async () => (options) => importer(file, options)),
     pick: async () => {
+      const attempt = latest.current + 1;
       await start(async () => {
         const files = await pickFilesWithFeedback({
           selection: 'single',
           filters: [accept],
         });
-        return files ? files[0].toFile() : null;
+        const file = files ? await files[0].toFile() : null;
+        return file && shown(attempt)
+          ? (options) => importer(file, options)
+          : null;
       });
     },
   };

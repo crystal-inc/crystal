@@ -4,9 +4,11 @@ import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Code } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
 import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
+import { apiClient } from '@/shared/api/client';
 import { importHtmlDesign } from '../core/importHtmlDesign';
+import { importPaperFile } from '../paper/importPaperFile';
 import { paperFormat } from '../paper/paperFormat';
-import { PaperPasteDialog } from './PaperPasteDialog';
+import { PaperImportDialog } from './PaperImportDialog';
 
 interface Props {
   onImported(id: string): void;
@@ -15,7 +17,7 @@ interface Props {
   disabled?: boolean;
 }
 
-/** The import menu's row for Paper, which has no file: it asks for the design copied there. */
+/** The import menu's row for Paper: files of a connected account, or a design copied there. */
 export function ImportPaperButton({
   onImported,
   location,
@@ -41,11 +43,28 @@ export function ImportPaperButton({
         Import Paper
       </MenuRow>
       {open ? (
-        <PaperPasteDialog
+        <PaperImportDialog
           onClose={() => setOpen(false)}
-          onImport={async (design) =>
+          onImportDesign={async (design) =>
             (await importer.importFile(design)) !== null
           }
+          onImportFiles={async (files) => {
+            // Each becomes a file of its own; the last one started opens, so the first goes last.
+            const opened = await Promise.all(
+              files
+                .toReversed()
+                .map((file) =>
+                  importer.importWith((options) =>
+                    importPaperFile(
+                      file,
+                      apiClient.designConnections.paper,
+                      options,
+                    ),
+                  ),
+                ),
+            );
+            return opened.some((id) => id !== null);
+          }}
         />
       ) : null}
     </>

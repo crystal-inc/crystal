@@ -245,3 +245,105 @@ it('keeps a shader copied on its own', async () => {
   expect(ir.programs).toHaveLength(1);
   expect(ir.pages[0]!.nodes[0]!.name).toBe('Landing');
 });
+
+const pasted = (payload: object) =>
+  `<!--<paper-paste-start data-embed="${JSON.stringify(payload)}"></paper-paste-start>-->`;
+const box = (label: string, color: string) => ({
+  label,
+  labelIsModified: true,
+  component: 'Frame',
+  styles: { width: '80px', height: '40px' },
+  styleMeta: { fill: [{ type: 'solid', color }] },
+});
+
+it('lands frames copied together as frames of their own, where they stood', async () => {
+  const ir = await convert(
+    paperFormat,
+    pasted({
+      topLevelNodeIds: ['a', 'b'],
+      nodes: { a: box('Home', '#ff0000'), b: box('About', '#00ff00') },
+      positions: { a: [100, 50], b: [400, 90] },
+    }),
+  );
+  const [page] = ir.pages;
+  expect(
+    page!.rootIds.map((id) => {
+      const { name, components } = page!.nodes.find((node) => node.id === id)!;
+      const { x, y, width } = components.transform;
+      return [name, x, y, width];
+    }),
+  ).toEqual([
+    ['Home', 0, 0, 80],
+    ['About', 300, 40, 80],
+  ]);
+});
+
+it('keeps the healthy layers of a copy with damaged parts', async () => {
+  const ir = await convert(
+    paperFormat,
+    pasted({
+      topLevelNodeIds: ['a'],
+      nodes: { a: box('Home', '#ff0000'), b: box('Button', '#0000ff'), c: 7 },
+      parentToChildrenIndex: { a: ['b', 5], c: 'none' },
+    }),
+  );
+  expect(ir.pages[0]!.nodes.map(({ name }) => name)).toContain('Button');
+});
+
+it.each([
+  [
+    'an icon',
+    `<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#f00" /></svg>`,
+  ],
+  ['a text', `<p style={{ color: '#f00' }}>Alone</p>`],
+])('takes %s copied on its own', async (_name, code) => {
+  const ir = await convert(paperFormat, code);
+  expect(ir.pages[0]!.nodes.length).toBeGreaterThan(1);
+  expect(ir.pages[0]!.rootIds).toHaveLength(1);
+});
+
+it('keeps artwork nested deeper than any page made by hand', async () => {
+  const depth = 200;
+  const ir = await convert(
+    plainHtmlFormat,
+    `${'<div style="padding:1px;background:#eee">'.repeat(depth)}<p>Deep</p>${'</div>'.repeat(depth)}`,
+  );
+  expect(ir.pages[0]!.nodes.some(({ type }) => type === 'text')).toBe(true);
+});
+
+it('gives each stop of a gradient the token its own place names', async () => {
+  const token = (name: string) => ({ name, type: 'color', value: '#ff0000' });
+  const ir = await convert(
+    paperFormat,
+    pasted({
+      topLevelNodeIds: ['a'],
+      nodes: {
+        a: {
+          ...box('Sky', '#000'),
+          styleMeta: {},
+          styles: {
+            width: '80px',
+            height: '40px',
+            backgroundImage:
+              'linear-gradient(90deg, #ff0000 0%, t:two 50%, t:one 100%)',
+          },
+        },
+      },
+      tokens: { 't:one': token('one'), 't:two': token('two') },
+    }),
+  );
+  const [node] = ir.pages[0]!.nodes;
+  const paint = node!.components.fills!.fills[0]!.paint;
+  if (!('stops' in paint)) throw new Error('no gradient');
+  const byStop = Object.fromEntries(
+    ir.tokens!.bindings.map(({ target, path }) => [
+      'stopId' in target ? target.stopId : '',
+      path,
+    ]),
+  );
+  expect(paint.stops.map(({ id }) => byStop[id] ?? null)).toEqual([
+    null,
+    'two',
+    'one',
+  ]);
+});
