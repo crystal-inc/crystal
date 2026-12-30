@@ -1386,6 +1386,58 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  it.each([
+    ['one tall page', [{ x: 0, y: 0, width: 1440, height: 3000 }]],
+    [
+      '13 phone screens',
+      Array.from({ length: 13 }, (_, i) => ({
+        x: i * 430,
+        y: 0,
+        width: 390,
+        height: 844,
+      })),
+    ],
+  ])('opens and pans a page with 8 px layout grids: %s', (_, frames) => {
+    const graph = createStandaloneSceneGraph();
+    for (const box of frames)
+      graph.addNode(
+        createNode('frame', {
+          transform: { ...box, rotation: 0 },
+          layoutGrids: {
+            grids: [
+              {
+                pattern: 'grid',
+                visible: true,
+                color: { r: 1, g: 0, b: 0, a: 0.1 },
+                count: 0,
+                size: 8,
+                gutter: 0,
+                margin: 0,
+                alignment: 'stretch',
+              },
+            ],
+          },
+        }),
+      );
+    const { core, calls } = recordingCore();
+    const state = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), state.provider, makePresence());
+    expect(() => flushFrames(2)).not.toThrow();
+    expect(calls.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining(['applyDeltas', 'setChrome', 'render']),
+    );
+
+    calls.length = 0;
+    state.provider.setViewport({ x: 40 });
+    state.fire();
+    expect(() => flushFrames(2)).not.toThrow();
+    expect(calls.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining(['setViewport', 'render']),
+    );
+    engine.destroy();
+  });
+
   it('renders with what the live frame left of its budget', () => {
     let clock = 1_000;
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);

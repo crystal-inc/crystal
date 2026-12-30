@@ -11,6 +11,9 @@
  * grid-relevant `DirtyFlags` change: grids are pan- AND zoom-invariant world
  * rects, so a pure pan / zoom / non-grid edit never re-enters this function.
  *
+ * A uniform grid is a rect a cell while a chrome buffer carries the whole page's
+ * rects. Past that each one is a single rect over its frame.
+ *
  * The band geometry is the engine's single source of truth: `computeGridLines`
  * (also the future snap-target source) returns frame-LOCAL bands, which this
  * collector offsets by the frame's world position into world-space rects. Frame
@@ -25,6 +28,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   computeGridLines,
   computeGridLinesWithSourceSummary,
+  type GridLines,
 } from '@repo/engine/layout';
 import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
@@ -32,7 +36,7 @@ import {
   getEffectiveWorldTransform,
 } from '../../core/effectiveTransform';
 import { packRgbaStraight } from '../delta/encodeSections';
-import type { FlatLayoutGrid } from './encodeChrome';
+import { MAX_CHROME_RECORDS, type FlatLayoutGrid } from './encodeChrome';
 
 export interface CollectLayoutGridsChromeInputs {
   graph: SceneGraphLike;
@@ -46,6 +50,49 @@ export interface LayoutGridsChromeCollection {
   readonly hasGeometrySensitiveSources: boolean;
   /** Nodes carrying at least one layout grid, visible or not. */
   readonly sourceCount: number;
+}
+
+/** One visible grid at its frame's place in the world. */
+interface PlacedGrid {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly lines: GridLines;
+  readonly color: number;
+}
+
+/** Append a grid's rects; `whole` gives the cells of a uniform one as the frame they fill. */
+function appendGrid(
+  out: FlatLayoutGrid[],
+  { x, y, width, height, lines, color }: PlacedGrid,
+  whole: boolean,
+): void {
+  const { axis, bands, crossBands = [] } = lines;
+  if (axis === 'x') {
+    // Columns → vertical bands: offset on x, full frame height.
+    for (const band of bands)
+      out.push({ x: x + band.start, y, w: band.length, h: height, color });
+  } else if (axis === 'y') {
+    // Rows → horizontal bands: offset on y, full frame width.
+    for (const band of bands)
+      out.push({ x, y: y + band.start, w: width, h: band.length, color });
+  } else if (whole) {
+    if (bands.length > 0 && crossBands.length > 0)
+      out.push({ x, y, w: width, h: height, color });
+  } else {
+    // Grid → the cross product of the x-axis cells (`bands`) and y-axis cells
+    // (`crossBands`): one rect per cell.
+    for (const xBand of bands)
+      for (const yBand of crossBands)
+        out.push({
+          x: x + xBand.start,
+          y: y + yBand.start,
+          w: xBand.length,
+          h: yBand.length,
+          color,
+        });
+  }
 }
 
 /**
@@ -65,7 +112,8 @@ export function collectLayoutGridsChrome(
   options?: { includeSourceSummary: true },
 ): FlatLayoutGrid[] | LayoutGridsChromeCollection {
   const { graph, presence, worldTransformCache } = inputs;
-  const out: FlatLayoutGrid[] = [];
+  const placed: PlacedGrid[] = [];
+  let records = 0;
   let sourceCount = 0;
   const sourceSummary = options?.includeSourceSummary
     ? { hasGeometrySensitiveSources: false }
@@ -95,48 +143,23 @@ export function collectLayoutGridsChrome(
         sourceSummary === null
           ? computeGridLines(grid, frameSize)
           : computeGridLinesWithSourceSummary(grid, frameSize, sourceSummary);
-      const color = packRgbaStraight(grid.color);
-
-      if (lines.axis === 'x') {
-        // Columns → vertical bands: offset on x, full frame height.
-        for (const band of lines.bands) {
-          out.push({
-            x: world.x + band.start,
-            y: world.y,
-            w: band.length,
-            h: frameSize.height,
-            color,
-          });
-        }
-      } else if (lines.axis === 'y') {
-        // Rows → horizontal bands: offset on y, full frame width.
-        for (const band of lines.bands) {
-          out.push({
-            x: world.x,
-            y: world.y + band.start,
-            w: frameSize.width,
-            h: band.length,
-            color,
-          });
-        }
-      } else {
-        // Grid → the cross product of the x-axis cells (`bands`) and y-axis cells
-        // (`crossBands`): one rect per cell.
-        const crossBands = lines.crossBands ?? [];
-        for (const xBand of lines.bands) {
-          for (const yBand of crossBands) {
-            out.push({
-              x: world.x + xBand.start,
-              y: world.y + yBand.start,
-              w: xBand.length,
-              h: yBand.length,
-              color,
-            });
-          }
-        }
-      }
+      placed.push({
+        x: world.x,
+        y: world.y,
+        ...frameSize,
+        lines,
+        color: packRgbaStraight(grid.color),
+      });
+      records += lines.bands.length * (lines.crossBands?.length ?? 1);
     }
   }
+
+  // Cells lie edge to edge, so the frame filled at once has their tint. It lacks
+  // only the pattern of their antialiased edges at uneven zooms, which is why a page
+  // keeps its cells while a chrome buffer carries them all.
+  const whole = records > MAX_CHROME_RECORDS;
+  const out: FlatLayoutGrid[] = [];
+  for (const grid of placed) appendGrid(out, grid, whole);
 
   return sourceSummary === null
     ? out

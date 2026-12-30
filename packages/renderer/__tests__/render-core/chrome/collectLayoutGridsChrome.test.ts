@@ -125,6 +125,66 @@ describe('collectLayoutGridsChrome', () => {
   });
 });
 
+describe('collectLayoutGridsChrome: more cells than a chrome buffer carries', () => {
+  const collect = (nodes: BaseNode[]) =>
+    collectLayoutGridsChrome({
+      ...baseInputs(),
+      graph: makeGraph(Object.fromEntries(nodes.map((n) => [n.id, n]))),
+    });
+  const cells = grid({ pattern: 'grid', size: 8, color: { ...RED, a: 0.1 } });
+  const whole = (x: number, y: number, w: number, h: number) => ({
+    x,
+    y,
+    w,
+    h,
+    color: 0xff00001a,
+  });
+  const screens = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      makeFrame(`s${i}`, { x: i * 500, width: 390, height: 844 }, [cells]),
+    );
+
+  it('is a rect a cell while the page fits', () => {
+    const cellsOfOne = 49 * 106;
+    const bands = collect(screens(12));
+    expect(bands).toHaveLength(12 * cellsOfOne);
+    expect(bands[0]).toEqual(whole(0, 0, 8, 8));
+    expect(bands.at(-1)).toEqual(whole(11 * 500 + 384, 840, 6, 4));
+  });
+
+  it('is a rect a frame once the page together has too many', () => {
+    expect(collect(screens(13))).toEqual(
+      Array.from({ length: 13 }, (_, i) => whole(i * 500, 0, 390, 844)),
+    );
+  });
+
+  it.each([
+    [1440, 3000],
+    [1_000_000, 1_000_000],
+  ])('is one rect for one frame of %s × %s', (width, height) => {
+    const frame = makeFrame('page', { x: 40, y: 7, width, height }, [cells]);
+    expect(collect([frame])).toEqual([whole(40, 7, width, height)]);
+  });
+
+  it('keeps the columns of the page and the order of its grids', () => {
+    const columns = grid({});
+    const frame = makeFrame('page', { width: 1440, height: 3000 }, [
+      columns,
+      cells,
+      columns,
+    ]);
+    const bands = collect([
+      makeFrame('page', { width: 1440, height: 3000 }, [columns]),
+    ]);
+    expect(bands.length).toBeGreaterThan(0);
+    expect(collect([frame])).toEqual([
+      ...bands,
+      whole(0, 0, 1440, 3000),
+      ...bands,
+    ]);
+  });
+});
+
 describe('collectLayoutGridsChrome: source summary', () => {
   it('counts source definitions separately from grid geometry on a collapsed frame', () => {
     const nodes = { a: makeFrame('a', { width: 0 }) };

@@ -39,7 +39,12 @@ import type {
   FlatChromeLabel,
 } from './encodeChrome';
 import type { CanvasAnimationSnapshotInstance } from '../animations/types';
-import { serializeChrome } from './encodeChrome';
+import {
+  MAX_CHROME_RECORDS,
+  serializeChrome,
+  type ChromeList,
+  type ChromeOverflow,
+} from './encodeChrome';
 import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
@@ -280,6 +285,15 @@ export class ChromeProducer {
     // One unusually long name must not pin an unbounded blob for this editor.
     if (bytes.length <= 512) this.textBytes.set(text, bytes);
     return bytes;
+  };
+  /** Lists already reported as too long: one line each, not one per frame. */
+  private readonly reportedOverflow = new Set<ChromeList>();
+  private readonly reportOverflow: ChromeOverflow = (list, length) => {
+    if (this.reportedOverflow.has(list)) return;
+    this.reportedOverflow.add(list);
+    console.warn(
+      `[ChromeProducer] ${list}: ${length} records, the first ${MAX_CHROME_RECORDS} are drawn`,
+    );
   };
   private readonly context: SharedEngineContext;
   private readonly measure: (text: string, fontSize: number) => LabelMeasure;
@@ -1130,7 +1144,11 @@ export class ChromeProducer {
       typeof reveals === 'function'
         ? reveals()
         : { sceneReveals: reveals, animations: afterLabels?.() ?? [] };
-    return serializeChrome({ ...chrome, ...presentation }, this.encodeText);
+    return serializeChrome(
+      { ...chrome, ...presentation },
+      this.encodeText,
+      this.reportOverflow,
+    );
   }
 
   /**

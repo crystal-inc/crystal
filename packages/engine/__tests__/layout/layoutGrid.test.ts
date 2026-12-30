@@ -160,6 +160,54 @@ describe('computeGridLines: guards', () => {
     expect(gridZero.crossBands).toEqual([]);
   });
 
+  it('gives cells too many to list as the area they fill', () => {
+    const cells = (width: number, height: number, size: number) =>
+      computeGridLines(grid({ pattern: 'grid', size }), { width, height });
+
+    const listed = cells(65_535, 8, 1);
+    expect(listed.bands).toHaveLength(65_535);
+    expect(listed.crossBands).toHaveLength(8);
+    expect(cells(1440, 900, 1e-9)).toEqual({
+      axis: 'both',
+      bands: [{ start: 0, length: 1440 }],
+      crossBands: [{ start: 0, length: 900 }],
+    });
+    expect(cells(1_000_000, 8, 1)).toEqual({
+      axis: 'both',
+      bands: [{ start: 0, length: 1_000_000 }],
+      crossBands: listed.crossBands,
+    });
+  });
+
+  it.each(['min', 'max', 'center'] as const)(
+    'keeps the bands of an endless count that reach into the frame (%s)',
+    (alignment) => {
+      const frame = { width: 1440, height: 900 };
+      const columns = { size: 60, gutter: 20, margin: 30, alignment };
+      const shown = (count: number) =>
+        computeGridLines(grid({ ...columns, count }), frame)
+          .bands.filter(({ start }) => start > -60 && start < 1440)
+          .map(({ start, length }) => [Math.round(start), length]);
+      // An even count keeps the centred block where the even endless one is.
+      const { bands } = computeGridLines(
+        grid({ ...columns, count: 2 ** 31 }),
+        frame,
+      );
+      expect(shown(2 ** 31)).toEqual(shown(1000));
+      expect(bands.length).toBeLessThanOrEqual(1440 / 80 + 2);
+    },
+  );
+
+  it('stretches an endless count over the area only without gutters', () => {
+    const stretched = (gutter: number) =>
+      computeGridLines(grid({ count: 2 ** 31, gutter, margin: 20 }), {
+        width: 1440,
+        height: 900,
+      }).bands;
+    expect(stretched(0)).toEqual([{ start: 20, length: 1400 }]);
+    expect(stretched(20)).toEqual([]);
+  });
+
   it('stretch clamps a degenerate band length to >= 0 (never negative)', () => {
     // margins + gutters exceed the extent → band length clamps to 0, still count bands.
     const g = grid({
