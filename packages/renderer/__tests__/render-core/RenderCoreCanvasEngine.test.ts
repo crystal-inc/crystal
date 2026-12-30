@@ -11,6 +11,7 @@ import {
   setPlainTextOnYFragment,
 } from '@repo/engine/nodes';
 import type {
+  LocalScene,
   SceneGraph,
   ComponentIndexReader,
   ComponentIndexChangeSource,
@@ -31,6 +32,7 @@ import {
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
 import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
+import { SCENE_STREAM_NODES_PER_FRAME } from '../../src/render-core/delta/sceneStream';
 import {
   InputLatencyProbe,
   installInputLatencyProbe,
@@ -64,7 +66,11 @@ import {
 } from '../../src/render-core/generated/deltaLayoutV2';
 import type { EngineSystem } from '../../src/systems/SystemLayer';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
-import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
+import type {
+  CanvasStateProvider,
+  DirtyFlags,
+  ViewportUpdate,
+} from '../../src/types';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 import type {
   GesturePresence,
@@ -271,8 +277,11 @@ function makeStateProvider(initial: SceneGraph): {
     clearSelection: vi.fn(),
     setHovered: vi.fn(),
     setDropTargetFrame: vi.fn(),
-    setViewport: (v: Partial<typeof viewport>) => {
-      viewport = { ...viewport, ...v };
+    setViewport: (v: ViewportUpdate) => {
+      viewport = {
+        ...viewport,
+        ...(typeof v === 'function' ? v(viewport) : v),
+      };
     },
     setActiveTool: vi.fn(),
     setActiveSubTool: vi.fn(),
@@ -869,9 +878,14 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
     expect(surfaceSizes()).toEqual([
       { kind: 'resizeSurface', width: 800, height: 600 },
     ]);
+    const refresh = vi.fn();
+    sp.provider.refreshViewportDensity = refresh;
     // The monitor move: dpr flips to 2, CSS size unchanged, NO ResizeObserver.
     vi.stubGlobal('devicePixelRatio', 2);
     for (const cb of [...mqListeners]) cb();
+
+    // The view stays where it is; its owner puts it on the new display's pixels.
+    expect(refresh).toHaveBeenCalledTimes(1);
 
     expect(canvas.width).toBe(1600);
     expect(canvas.height).toBe(1200);
@@ -883,6 +897,7 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 
     resizeObserverCallback?.([], {} as ResizeObserver);
     expect(surfaceSizes()).toEqual(expectedSizes);
+    expect(refresh).toHaveBeenCalledTimes(1);
 
     engine.destroy();
   });
@@ -1383,6 +1398,56 @@ describe('RenderCoreCanvasEngine', () => {
     );
     expect(calls).toContainEqual(expect.objectContaining({ kind: 'render' }));
     expect(rafQueue).toHaveLength(0);
+    engine.destroy();
+  });
+
+  it('opens and pans a page with a large layout grid and draws no grid', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 1440, height: 3000, rotation: 0 },
+        layoutGrids: {
+          grids: [
+            {
+              pattern: 'grid',
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.1 },
+              count: 0,
+              size: 8,
+              gutter: 0,
+              margin: 0,
+              alignment: 'stretch',
+            },
+          ],
+        },
+      }),
+    );
+    const { core, calls } = recordingCore();
+    const setChrome = core.setChrome;
+    const drawnGrids: number[] = [];
+    core.setChrome = (bytes) => {
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      drawnGrids.push(
+        view.getUint16(CHROME_HEADER_OFFSETS.layoutGridCount, true),
+      );
+      setChrome(bytes);
+    };
+    const state = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), state.provider, makePresence());
+    flushFrames(2);
+    state.provider.setViewport({ x: 40 });
+    state.fire();
+    flushFrames(2);
+    const kinds = calls.map(({ kind }) => kind);
+    expect(kinds).toEqual(
+      expect.arrayContaining(['applyDeltas', 'setViewport', 'render']),
+    );
+    expect(new Set(drawnGrids)).toEqual(new Set([0]));
     engine.destroy();
   });
 
@@ -2018,6 +2083,70 @@ describe('RenderCoreCanvasEngine', () => {
       expect(pool.get(interned)!.x).toBe(999);
 
       engine.destroy();
+    });
+
+    it('sends, of a list previewed in another order, only the rows that move', () => {
+      const { core, deltas } = bufferRecordingCore();
+      const graph = createStandaloneSceneGraph();
+      const list = createNode('frame', {
+        transform: { width: 300, height: 1000 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      });
+      graph.addNode(list);
+      const rows = Array.from({ length: 40 }, () =>
+        createNode('rect', { transform: { width: 300, height: 20 } }),
+      );
+      for (const row of rows) graph.addNode(row, list.id);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      let localScene: LocalScene | undefined;
+      engine.systems.register(new SceneGeometrySystem());
+      const probe: EngineSystem = {
+        name: 'local-scene-probe',
+        init: (context) => {
+          localScene = context.localScene;
+          // As the host does.
+          localScene.subscribe((change) =>
+            engine.invalidateLocalSceneChange(change),
+          );
+        },
+        update: () => {},
+        destroy: () => {},
+      };
+      engine.systems.register(probe);
+      const sp = makeStateProvider(graph);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      const sentRecords = () => {
+        deltas.length = 0;
+        for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
+        return deltas.reduce(
+          (sum, buffer) => sum + new DataView(buffer).getUint32(6, true),
+          0,
+        );
+      };
+      try {
+        sentRecords();
+        const order = rows.map((row) => row.id);
+        order.splice(5, 0, ...order.splice(3, 1));
+        const preview = localScene!.forOwner(Symbol('drag'));
+        // As a drag does: every row gets a place, moved or not.
+        preview.batch(() =>
+          order.forEach((id, place) =>
+            preview.reorder(id, `a${String(place).padStart(2, '0')}`),
+          ),
+        );
+        // The list, the three rows that change places and the new order.
+        expect(sentRecords()).toBe(5);
+      } finally {
+        engine.destroy();
+        graph.destroy();
+      }
     });
   });
 
@@ -4485,6 +4614,92 @@ describe('shared canvas animation composition', () => {
   });
 });
 
+describe('a page streaming in behind its first frame', () => {
+  /** A page of more roots than one streamed frame carries, one in view. */
+  function mountLargePage(answers: Array<(status: number) => void> | null) {
+    const { core } = recordingCore();
+    const pushed: ArrayBuffer[] = [];
+    core.applyDeltas = (buffer) => {
+      pushed.push(buffer);
+      return answers === null
+        ? 0
+        : new Promise<number>((resolve) => answers.push(resolve));
+    };
+    const graph = createStandaloneSceneGraph();
+    const total = SCENE_STREAM_NODES_PER_FRAME * 2 + 1;
+    for (let i = 0; i < total; i++)
+      graph.addNode(
+        createNode('rect', {
+          transform: { x: i * 10_000, y: 0, width: 10, height: 10 },
+        }),
+      );
+    const canvas = makeCanvas();
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
+    const onWire = () => decodeDeltas(pushed).sortedIds().length;
+    return { engine, graph, pushed, onWire, total };
+  }
+
+  it('sends nothing more until the host has taken the first frame', async () => {
+    const answers: Array<(status: number) => void> = [];
+    const { engine, pushed, onWire, total } = mountLargePage(answers);
+    try {
+      flushFrames(4);
+      expect(pushed).toHaveLength(1);
+      expect(onWire()).toBeLessThan(total);
+
+      answers.shift()!(0);
+      await vi.waitFor(() => expect(rafQueue).not.toHaveLength(0));
+      // The parts after it follow each other without waiting for an answer.
+      flushFrames(4);
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('sends an edit made meanwhile at once', () => {
+    const { engine, graph, pushed } = mountLargePage([]);
+    try {
+      flushFrames(1);
+      const [first] = graph.getAllNodes().keys();
+      graph.updateComponent(first!, 'transform', { width: 25 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(pushed).toHaveLength(2);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('gives a capture the whole page without waiting for the answer', () => {
+    const { engine, onWire, total } = mountLargePage([]);
+    try {
+      flushFrames(1);
+      engine.settleToFull();
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('streams on the next frame on a host that answers in the same turn', () => {
+    const { engine, onWire, total } = mountLargePage(null);
+    try {
+      flushFrames(4);
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+});
+
 describe('first painted frame of a scene binding', () => {
   function mount(codes?: number[]) {
     const { core } = recordingCore(codes);
@@ -4527,6 +4742,141 @@ describe('first painted frame of a scene binding', () => {
     } finally {
       engine.destroy();
     }
+  });
+
+  it('paints in the same turn when the host asks, and leaves nothing to repeat', () => {
+    const { engine, painted } = mount();
+    const render = vi.spyOn(engine['core']!, 'render');
+    try {
+      engine.paintNow();
+      expect(painted).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledTimes(1);
+      flushFrames(2);
+      expect(painted).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledTimes(1);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  describe('asked for in the same turn', () => {
+    const broken = new Error('this frame cannot be drawn');
+
+    /** An engine whose first picture is still owed, and the errors it reports. */
+    function mountEarly() {
+      const { core, calls } = recordingCore();
+      const sp = makeStateProvider(seedGraph());
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      const draw = vi.fn();
+      const drawing: EngineSystem = {
+        name: 'layout',
+        init() {},
+        destroy() {},
+        update: draw,
+      };
+      engine.systems.register(drawing);
+      const painted = vi.fn();
+      engine.subscribeFirstFrame(painted);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      const reported = vi.fn();
+      vi.stubGlobal('reportError', reported);
+      return { core, calls, sp, engine, draw, painted, reported };
+    }
+
+    it.each([
+      'the state',
+      'a system',
+      'applyDeltas',
+      'setViewport',
+      'setChrome',
+      'setBackground',
+      'render',
+    ] as const)(
+      'is drawn whole by the next frame after %s failed once',
+      (stage) => {
+        const { core, calls, sp, engine, draw, painted, reported } =
+          mountEarly();
+        const fail = () => {
+          throw broken;
+        };
+        if (stage === 'the state')
+          vi.spyOn(sp.provider, 'getSelection').mockImplementationOnce(fail);
+        else if (stage === 'a system') draw.mockImplementationOnce(fail);
+        else vi.spyOn(core, stage).mockImplementationOnce(fail);
+        try {
+          engine.paintNow();
+          expect(reported.mock.calls).toEqual([[broken]]);
+          expect(painted).not.toHaveBeenCalled();
+          expect(rafQueue).toHaveLength(1);
+
+          flushFrames(1);
+          expect(painted).toHaveBeenCalledTimes(1);
+          // The recorder sees only what reached the core, in either frame.
+          expect(
+            calls.filter((call) => call.kind === 'applyDeltas' && call.bulk),
+          ).toHaveLength(1);
+          expect(calls.map(({ kind }) => kind)).toEqual(
+            expect.arrayContaining([
+              'setViewport',
+              'setChrome',
+              'setBackground',
+              'render',
+            ]),
+          );
+          expect(draw.mock.lastCall?.[0].nodes).toContain('__all__');
+        } finally {
+          engine.destroy();
+        }
+      },
+    );
+
+    it('fails like a frame of its own while every frame fails, and draws once one can', () => {
+      const early = mountEarly();
+      early.draw.mockImplementation(() => {
+        throw broken;
+      });
+      early.engine.paintNow();
+      expect(() => flushFrames(1)).toThrow(broken);
+      const queuedAfterEarly = rafQueue.length;
+      rafQueue = [];
+
+      const plain = mountEarly();
+      plain.draw.mockImplementation(() => {
+        throw broken;
+      });
+      expect(() => flushFrames(1)).toThrow(broken);
+      try {
+        expect(rafQueue).toHaveLength(queuedAfterEarly);
+        for (const { engine, draw, painted, calls } of [early, plain]) {
+          expect(calls.filter(({ kind }) => kind === 'render')).toEqual([]);
+          expect(painted).not.toHaveBeenCalled();
+          draw.mockReset();
+          engine.markDirty();
+          flushFrames(1);
+          expect(painted).toHaveBeenCalledTimes(1);
+        }
+      } finally {
+        early.engine.destroy();
+        plain.engine.destroy();
+      }
+    });
+
+    it('leaves a failing preview of a move to whoever asked for it', async () => {
+      const { core, sp, engine, reported } = mountEarly();
+      try {
+        flushFrames(1);
+        vi.spyOn(core, 'render').mockImplementationOnce(() => {
+          throw broken;
+        });
+        const [id] = sp.provider.getGraph().getRootIds();
+        await expect(
+          engine.pendingMovePreview.show(new Map([[id!, { x: 110 }]])),
+        ).rejects.toBe(broken);
+        expect(reported).not.toHaveBeenCalled();
+      } finally {
+        engine.destroy();
+      }
+    });
   });
 
   it('does not fire while the bulk seed was rejected', () => {

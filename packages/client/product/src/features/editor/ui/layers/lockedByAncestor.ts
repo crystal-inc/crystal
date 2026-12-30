@@ -8,6 +8,21 @@ import type { SceneTargetKey } from '@repo/engine/scene';
  * A row's ancestors are the rows before it with a smaller depth, so only the
  * outermost open lock matters. A row's own lock is its own state, not this.
  */
+export class AncestorLocks {
+  private depth = -1;
+
+  get holdsChildren(): boolean {
+    return this.depth !== -1;
+  }
+
+  visit(row: { readonly node: BaseNode; readonly depth: number }): boolean {
+    if (row.depth <= this.depth) this.depth = -1;
+    if (this.holdsChildren) return true;
+    if (row.node.components.appearance.locked) this.depth = row.depth;
+    return false;
+  }
+}
+
 export function rowsLockedByAncestor(
   rows: readonly {
     readonly key: SceneTargetKey;
@@ -16,11 +31,7 @@ export function rowsLockedByAncestor(
   }[],
 ): ReadonlySet<SceneTargetKey> {
   const held = new Set<SceneTargetKey>();
-  let lockedDepth = -1;
-  for (const row of rows) {
-    if (lockedDepth !== -1 && row.depth <= lockedDepth) lockedDepth = -1;
-    if (lockedDepth !== -1) held.add(row.key);
-    else if (row.node.components.appearance.locked) lockedDepth = row.depth;
-  }
+  const locks = new AncestorLocks();
+  for (const row of rows) if (locks.visit(row)) held.add(row.key);
   return held;
 }

@@ -624,6 +624,29 @@ impl LocalAiProcessState {
         self.request_with(payload, true).await
     }
 
+    /// The editor's document for the helper, from the raw body the window sent. The reply is
+    /// the helper's payload as sent, an `error` and its code included.
+    pub async fn open_document(&self, body: &[u8]) -> Result<Value, String> {
+        self.ensure().await?;
+        let request_id = self.request_id();
+        let frame = document_open_frame(&request_id, body)?;
+        let (sender, receiver) = mpsc::channel();
+        lock(&self.inner)
+            .pending
+            .insert(request_id.clone(), Pending::Raw(sender));
+        if let Err(error) = self.write_encoded(frame, None) {
+            lock(&self.inner).pending.remove(&request_id);
+            return Err(error);
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            receiver
+                .recv_timeout(Duration::from_secs(120))
+                .map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())
+        })
+        .await
+        .map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned())??
+    }
+
     /// The editor's answer to `token`, forwarded as the JSON text it sent: a
     /// whole-document snapshot is never rebuilt as a value tree here.
     pub async fn editor_response(
@@ -674,8 +697,25 @@ impl LocalAiProcessState {
     }
 
     async fn request_with(&self, payload: Value, raw: bool) -> Result<Value, String> {
-        self.ensure().await?;
-        if payload["kind"] == "document-close" {
+        // Device shutdown can retire the helper before the last document and
+        // principal leases are released. A fresh process owns neither. Still
+        // ask a live owner, which may owe an accepted document delivery.
+        let close = payload["kind"] == "document-close";
+        let unbind =
+            payload["kind"] == "bind-principal" && payload.get("principalId") == Some(&Value::Null);
+        if close || unbind {
+            if lock(&self.inner).child.is_none() {
+                // begin_binding already cleared replay under the binding lock.
+                return if unbind {
+                    Ok(json!({"kind":"ok"}))
+                } else {
+                    Err("LOCAL_AI_UNAVAILABLE".into())
+                };
+            }
+        } else {
+            self.ensure().await?;
+        }
+        if close {
             observe_editor(&self.inner, |diagnostics| {
                 diagnostics.document_closed(&payload)
             });
@@ -1017,6 +1057,64 @@ pub(crate) fn editor_response_frame(
     frame.extend_from_slice(error.as_bytes());
     frame.extend_from_slice(b"}}");
     Ok((request_id.to_owned(), frame))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DocumentOpenHead {
+    document_id: String,
+    library_id: Option<String>,
+    #[serde(default)]
+    unused: bool,
+    /// Bytes of each record: the snapshot, then every update after it.
+    records: Vec<usize>,
+}
+
+/// The `document-open` frame for a raw body `[u32 LE head length][head JSON][records]`.
+/// The records become base64 straight into the frame, never a value tree.
+pub(crate) fn document_open_frame(request_id: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    const INVALID: &str = "LOCAL_AGENT_INVALID_DOCUMENT_RECORDS";
+    let (length, rest) = body.split_first_chunk::<4>().ok_or(INVALID)?;
+    let (head, mut bytes) = rest
+        .split_at_checked(u32::from_le_bytes(*length) as usize)
+        .ok_or(INVALID)?;
+    let head: DocumentOpenHead = serde_json::from_slice(head).map_err(|_| INVALID)?;
+    if head.document_id.is_empty() || head.records.is_empty() {
+        return Err(INVALID.into());
+    }
+    let quote = |value: &str| serde_json::to_string(value).unwrap_or_default();
+    let mut frame = String::with_capacity(bytes.len() / 3 * 4 + head.records.len() * 8 + 1024);
+    frame.push_str(&format!(
+        "{{\"version\":1,\"requestId\":{},\"sequence\":0,\"payload\":{{\"kind\":\"document-open\",\"documentId\":{}",
+        quote(request_id),
+        quote(&head.document_id),
+    ));
+    if let Some(library_id) = &head.library_id {
+        frame.push_str(&format!(",\"libraryId\":{}", quote(library_id)));
+    }
+    if head.unused {
+        frame.push_str(",\"unused\":true");
+    }
+    for (index, length) in head.records.iter().enumerate() {
+        let (record, rest) = bytes.split_at_checked(*length).ok_or(INVALID)?;
+        bytes = rest;
+        frame.push_str(match index {
+            0 => ",\"snapshot\":\"",
+            1 => ",\"updates\":[\"",
+            _ => ",\"",
+        });
+        STANDARD.encode_string(record, &mut frame);
+        frame.push('"');
+    }
+    if !bytes.is_empty() {
+        return Err(INVALID.into());
+    }
+    if head.records.len() > 1 {
+        frame.push(']');
+    }
+    frame.push_str("}}");
+    Ok(frame.into_bytes())
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -1461,6 +1559,46 @@ mod tests {
                 directory.join("cache"),
             ),
         )
+    }
+
+    #[test]
+    fn closing_a_replica_and_unbinding_cannot_resurrect_a_stopped_helper() {
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("calls");
+        let script = r#"#!/bin/sh
+echo started >> 'LOG'
+while IFS= read -r line; do
+  echo "$line" >> 'LOG'
+  id=$(printf '%s' "$line" | sed -e 's/.*"requestId":"\([^"]*\)".*/\1/')
+  printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"ok"}}\n' "$id"
+done
+"#;
+        let helper = catalog_helper(
+            directory.path(),
+            &script.replace("LOG", log.to_str().unwrap()),
+        );
+        tauri::async_runtime::block_on(async {
+            let close = json!({"kind":"document-close","documentId":"d"});
+            let unbind = json!({"kind":"bind-principal","principalId":null});
+            let bind = json!({"kind":"bind-principal","principalId":"old-account"});
+            let ok = json!({"kind":"ok"});
+            assert_eq!(helper.request(bind).await.unwrap(), ok);
+            helper.note_principal(Some("old-account".into()));
+            assert_eq!(helper.request_raw(close.clone()).await.unwrap(), ok);
+            let live = fs::read_to_string(&log).unwrap();
+            assert!(live.contains("document-close"));
+
+            helper.shutdown_async().await.unwrap();
+            let closed = helper.request_raw(close).await;
+            let (_binding, changing) = helper.begin_binding(None).await;
+            assert!(changing);
+            let unbound = helper.request(unbind).await;
+            assert_eq!(fs::read_to_string(&log).unwrap(), live);
+            // No new process can acknowledge a delivery owed by the old one.
+            assert_eq!(closed.unwrap_err(), "LOCAL_AI_UNAVAILABLE");
+            assert_eq!(unbound.unwrap(), ok);
+            assert!(lock(&helper.inner).principal.is_none());
+        });
     }
 
     #[test]

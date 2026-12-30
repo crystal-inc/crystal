@@ -123,19 +123,21 @@ declared value re-resolving: propagation plans with `reevaluation`, so a
 locked bound layer follows its Tokens, Themes and source swaps.
 
 After every undo and redo `refreshPropertySourceDiagnostics` brings diagnostics
-up to date. It visits no binding while nothing is diagnosed and neither the
-scenes nor the Tokens changed since every binding was last checked. A layer's
-own `transform` does not count: resolution never reads it, so undoing a move
-costs the move. The inputs are `ValueSourceIndex.getResolutionRevision()` and
-`TokenStore.getVersion()`; anything new that resolution reads must move one of
-them.
+up to date. It visits the bindings a scene change since the last check can reach
+(`ValueSourceIndex.takeChangedScopes()`, followed through subtrees, component
+sets and the instances that draw them) and those diagnosed then or since, so an
+undo costs what it changed and not every binding in the file. A layer's own
+`transform` does not count: resolution never reads it. Every binding is visited
+once a Token changed (`TokenStore.getVersion()`), a page or a component set went,
+or more changed than is worth following. Anything new that resolution reads must
+be noted by one of the two.
 
-Otherwise `reconcileAllPropertySourceDiagnostics` keeps undo as cheap as
-preparing every consumer: a binding whose layer the restored state no longer
-draws is diagnosed, a clean one stays clean, and a diagnosed one is cleared only
-when the planner (with `reevaluation`, over the target already resolved) would
-write nothing. One that would write is out of date and is diagnosed
-`stale-value`, never with a cause the restored state no longer has.
+A check (`checkPropertySources`) is as cheap as preparing the binding: one whose
+layer the restored state no longer draws is diagnosed, a clean one stays clean,
+and a diagnosed one is cleared only when the planner (with `reevaluation`, over
+the target already resolved) would write nothing. One that would write is out of
+date and is diagnosed `stale-value`, never with a cause the restored state no
+longer has.
 
 Which writes move a source is decided in one place,
 `operations/values/componentSourceScope.ts` (`writesComponentSource`), from
@@ -555,7 +557,7 @@ variable faces stored equally far from a weight, the lighter one is reused.
 Saved fallback faces are chosen per tuple by the same rule
 (`selectDocumentFallbackFonts` / `findDocumentFallbackFonts`).
 
-**Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
+**Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. A store may bound the bytes it has not written yet: `addImage` then refuses an image past the bound, and `addImageWhenRoom` waits for room, so whoever adds images a person picked, dropped or generated uses that one. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
 
 ## Page roles and the library page
 
@@ -599,6 +601,8 @@ Two APIs answer two different questions, and mixing them up is expensive.
 It deliberately does not reuse `computeImageHash` from `@repo/shared`. That digest answers "are these the same bytes", which is a different question with a different migration cost; a document identity must not be pinned to the image registry's key format.
 
 `captureSnapshot()` returns `{ workspaceId, update, revision }`: a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
+
+A writer that captures the same Yjs document for every edit asks `createSnapshotParts()` once and captures from it: the same bytes in parts, where unchanged blocks come from the capture before (`yjsSnapshotParts.ts`). It answers `undefined` while a transaction runs or something is still pending, and the writer takes `captureSnapshot()` then. The blocks are kept until its `clear` or `dispose`, or until the document is destroyed.
 
 ```ts
 // Cheap: fires once per committed Yjs transaction (every keystroke,
@@ -755,6 +759,8 @@ current HistoryManager retain their existing owners.
 A `WorkspaceRef` carries the document id and an explicit `local` or `hosted` origin. A local origin includes its account and library ids; they are part of every pool, navigation and cache key. Native callers inject a `WorkspaceStorageNamespace` and keyed values. Browser IndexedDB remains available for legacy and hosted caches, and is never selected implicitly for a native local file.
 
 `JournalPersistence` captures incremental Yjs updates, including inverse clocks, and serializes exact operation ids through `WorkspaceWriteQueue`. Acknowledgement requires the native writer receipt. Native storage uses SQLite WAL with full synchronization, checksummed ordered entries, verified checkpoints, and independently verified recovery copies. Pending input is bounded. An actual storage failure retains the pending owner, pauses further authored input, and retries that exact operation; normal saving has no button or status announcement.
+
+A caller of `forDocument` may ask to keep the records a document was opened from, up to a size it names. They are kept when the native reader verified the whole journal and the records, or the checkpoint made of them, are exactly the document's state. Every update the document emits afterwards, a deletion too, joins them, so together they stay the document as it is now. `WorkspaceDoc.takeOpeningRecords` hands them over once, so that the agent's copy starts from them instead of a new encoding of the whole document on the editor's thread. Updates past the size, a missing dependency, or closing the document drop them.
 
 Native imports reserve a private stream, populate and flush it, publish catalog metadata, then mark the stream published. Reserved streams cannot be opened by editor URLs. A catalog's shared resource owns both its persistence provider and its keyed-value storage lease until the final facade retires. Required font subsets and image bytes are prepared before a document operation acknowledges. Closing or changing account drains imports, documents and catalog writers before retiring their native handles.
 

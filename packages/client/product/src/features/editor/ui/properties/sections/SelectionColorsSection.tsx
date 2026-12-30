@@ -3,11 +3,9 @@ import { useMountEffect } from '@repo/shared/react';
 import { generateId } from '@repo/shared';
 import { effectiveSolidOpacity } from '@repo/ui-kit/color';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
-import { rgbaToHex } from '@repo/paint';
-import {
-  selectionColorOccurrenceMatches,
-  type SelectionColor,
-} from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
+import { equalPaint, rgbaToHex } from '@repo/paint';
+import type { SelectionColor } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
+import { storedSelectionColor } from '@/features/editor/core/operations/selection-colors/storedSelectionColor';
 import { editOfSelectionColor } from '@/features/editor/core/operations/selection-colors/editOfSelectionColor';
 import { useSelectionColors } from '../hooks/useSelectionColors';
 import { Properties } from '../index';
@@ -33,8 +31,11 @@ const COLORS_PER_ROW = 2;
 interface OpenColor {
   readonly entry: SelectionColor;
   readonly anchor: HTMLElement;
+  /** The last pick, until the document holds it: then the document's color. */
   readonly paint: SelectionColor['paint'];
   readonly opacity: number;
+  /** A drag is running: what it picks is stored when it ends. */
+  readonly dragging: boolean;
   readonly tab: 'paint' | 'tokens';
   readonly key: number;
   readonly rowIndex: number;
@@ -93,30 +94,39 @@ function SelectionColorsContent({
       anchor,
       paint: entry.paint,
       opacity: entry.opacity,
+      dragging: false,
       tab,
       key: ++nextKey.current,
       rowIndex: binding.colors.findIndex((color) => color.key === entry.key),
     });
   };
+  const pinned = open?.entry;
+  const stored = useMemo(
+    () => (pinned ? storedSelectionColor(pinned, binding.colors) : undefined),
+    [pinned, binding.colors],
+  );
+  // Undo, redo and an agent change the color under an open picker too. It is
+  // taken over, so it stays while the rows of a later change are worked out.
+  if (
+    open &&
+    stored &&
+    binding.settled &&
+    !open.dragging &&
+    !(equalPaint(open.paint, stored.paint) && open.opacity === stored.opacity)
+  )
+    setOpen({ ...open, paint: stored.paint, opacity: stored.opacity });
   if (!binding.visible && !open) return null;
   const supportsTokens = open !== null && open.entry.occurrences.length > 0;
   const containsText =
     open?.entry.occurrences.some((occurrence) => occurrence.kind === 'text') ??
     false;
-  const isEdited = (occurrence: SelectionColor['occurrences'][number]) =>
-    open?.entry.occurrences.some((original) =>
-      selectionColorOccurrenceMatches(original, occurrence),
-    ) ?? false;
-  const liveEntry = open
-    ? binding.colors.find((entry) => entry.occurrences.some(isEdited))
-    : undefined;
   const colors = open
     ? binding
         .colorsForPinned(open.entry)
         .toSpliced(Math.max(0, open.rowIndex), 0, {
           ...open.entry,
-          kind: liveEntry?.kind ?? open.entry.kind,
-          boundPath: liveEntry?.boundPath ?? null,
+          kind: stored?.entry.kind ?? open.entry.kind,
+          boundPath: stored?.entry.boundPath ?? null,
           paint: open.paint,
           opacity: open.opacity,
         })
@@ -218,20 +228,25 @@ function SelectionColorsContent({
               paint: open.paint,
               opacity: open.opacity,
             };
+            setOpen((current) =>
+              current ? { ...current, dragging: true } : null,
+            );
             binding.begin(open.entry);
           }}
           onInteractionEnd={() => {
             interactionBase.current = null;
+            setOpen((current) =>
+              current ? { ...current, dragging: false } : null,
+            );
             binding.end();
           }}
           onInteractionCancel={() => {
             binding.cancel();
             const baseline = interactionBase.current;
             interactionBase.current = null;
-            if (baseline)
-              setOpen((current) =>
-                current ? { ...current, ...baseline } : null,
-              );
+            setOpen((current) =>
+              current ? { ...current, ...baseline, dragging: false } : null,
+            );
           }}
           onSampleSource={(source, context) => {
             if (

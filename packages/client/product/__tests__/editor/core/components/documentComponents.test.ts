@@ -136,7 +136,6 @@ describe('buildComponentTree', () => {
     defaultVariantId: 'v',
     variantCount: 1,
     usageCount: 0,
-    revision: 0,
   });
   const entries = [
     entry('Card'),

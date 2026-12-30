@@ -38,6 +38,7 @@ export interface SceneRasterizerPrepareGeometryInputV1 {
 
 export interface SceneRasterizerApplySnapshotInputV1 {
   readonly selection: CandidateRenderRootSelectionV1;
+  readonly fittedSelection?: boolean;
   readonly viewport: SceneRasterizerViewportV1;
   readonly signal: AbortSignal;
   readonly remainingMs: number;

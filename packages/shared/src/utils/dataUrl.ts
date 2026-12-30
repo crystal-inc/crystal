@@ -24,11 +24,14 @@ export function encodeImageDataUrl(bytes: Uint8Array): string {
   return `data:${detectImageMime(bytes)};base64,${bytesToBase64(bytes)}`;
 }
 
+/** How far into a file its `<svg` may start, past a licence comment or a list of entities. */
+const SVG_HEAD_BYTES = 4096;
+
 function detectImageMime(bytes: Uint8Array): string {
   const format = sniffRasterFormat(bytes);
   if (format) return RASTER_MIME_TYPE[format];
-  if (new TextDecoder().decode(bytes.subarray(0, 256)).includes('<svg'))
-    return 'image/svg+xml';
+  const head = new TextDecoder().decode(bytes.subarray(0, SVG_HEAD_BYTES));
+  if (head.includes('<svg')) return 'image/svg+xml';
   return 'image/png';
 }
 

@@ -147,6 +147,21 @@ describe('scene mirror', () => {
     ]);
   });
 
+  it('reports another canvas colour as a change of the picture, and the same one not again', () => {
+    const recorder = recordSceneMirror(fakeHost().host, { maxBytes: 1 << 20 });
+    const changed = vi.fn();
+    recorder.subscribe(changed);
+    expect(recorder.background()).toBeNull();
+    recorder.host.setBackground(0xffffff, 0xcccccc, 1);
+    recorder.host.setBackground(0xffffff, 0xcccccc, 1);
+    expect(changed).toHaveBeenCalledTimes(1);
+    recorder.host.setBackground(0x222222, 0x333333, 1);
+    expect(changed).toHaveBeenCalledTimes(2);
+    // Known without a mirror to replay.
+    expect(recorder.snapshot()).toBeNull();
+    expect(recorder.background()).toEqual([0x222222, 0x333333, 1]);
+  });
+
   it('starts over at every bulk, and has no mirror after a rejected delta until the next bulk', () => {
     let reject = false;
     const source = fakeHost(() => (reject ? -3 : 0));

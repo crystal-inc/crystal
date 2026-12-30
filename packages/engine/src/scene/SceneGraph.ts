@@ -54,6 +54,7 @@ import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
 import {
   activeTransaction,
+  hasUnpublishedTransactions,
   isEngineTransaction,
   isSoleUnpublishedTransaction,
 } from '../crdt/yjsTransactions';
@@ -67,9 +68,9 @@ import type { TextBodyEventEffect } from './textBodyEvents';
 import { placementOfNode, type NodePlacement } from './nodePlacement';
 import {
   affectsHierarchy,
-  preservesCanonicalForest,
+  applyCanonicalMoves,
+  canonicalMoves,
   projectParentLinks,
-  removalOrphansNone,
 } from './hierarchyProjection';
 import {
   readHierarchyIndex,
@@ -598,6 +599,18 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     return node
       ? { ...node, parentId: this.shadow.get(id)?.parentId ?? null }
       : undefined;
+  }
+
+  acquireNodeNames() {
+    const tx = activeTransaction(this.ydoc);
+    if (
+      !this.shadowProjectionComplete ||
+      (tx
+        ? tx.changed.size !== 0 || !isSoleUnpublishedTransaction(this.ydoc, tx)
+        : hasUnpublishedTransactions(this.ydoc))
+    )
+      return undefined;
+    return this.shadow.acquireNodeNames();
   }
 
   *getNodeNames(): IterableIterator<string> {
@@ -1812,15 +1825,21 @@ export class SceneGraph implements SceneGraphCausalSubscription {
                 event.keysChanged,
               )),
         );
-      // A batch whose every hierarchy change lands on a valid link keeps the
-      // forest canonical: only the moved nodes change parent, and only they
-      // are re-indexed. Anything else projects the whole forest.
-      const localMoves =
-        hierarchyChanged && canReuseShadow ? this.canonicalMoves(batch) : null;
-      const previousParents =
+      const moves =
         hierarchyChanged &&
-        localMoves === null &&
-        (!canReuseShadow || !this.canApplyToCanonicalForest(batch))
+        canReuseShadow &&
+        !this.hasProjectedParentLinks &&
+        this.shadowProjectionComplete
+          ? canonicalMoves(
+              batch.nodeChanges,
+              this.shadow,
+              (id) => readHierarchyParent(this.yNodes.get(id)),
+              (id) => this.nodeIndex.childSetOf(id),
+              (id) => this.liveNodeExists(LIVE_READ, id),
+            )
+          : null;
+      const previousParents =
+        hierarchyChanged && moves === null
           ? new Map([...this.shadow].map(([id, node]) => [id, node.parentId]))
           : undefined;
       const shadowSummary = measureDevWork(
@@ -1848,7 +1867,14 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       );
       if (previousParents)
         this.applyHierarchyProjection(batch, previousParents);
-      else if (localMoves) this.applyCanonicalMoves(batch, localMoves);
+      else if (moves)
+        applyCanonicalMoves(
+          batch,
+          moves,
+          this.shadow,
+          this.nodeIndex,
+          this.recentChanges,
+        );
       // Teardown during canonical decoding remains terminal.
       if (this.destroyed) return;
       measureDevWork(
@@ -1898,103 +1924,6 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.recentChanges.clearBatch();
       this.removedShadows.clear();
       this.isNotifying = false;
-    }
-  }
-
-  private canApplyToCanonicalForest(batch: ObserverBatch): boolean {
-    return (
-      !this.hasProjectedParentLinks &&
-      this.shadowProjectionComplete &&
-      preservesCanonicalForest(
-        batch.nodeChanges,
-        this.shadow,
-        (id) => readHierarchyParent(this.yNodes.get(id)),
-        (id) => this.nodeIndex.childSetOf(id),
-        (id) => this.liveNodeExists(LIVE_READ, id),
-      )
-    );
-  }
-
-  /**
-   * The parent each moved node takes, when this batch keeps a complete,
-   * canonical forest canonical, or `null` when it may not (the forest is then
-   * projected whole). A batch qualifies when it only adds below an existing
-   * parent, removes whole subtrees, and moves existing nodes onto a link that is its
-   * own effective link: the new parent exists, survives the batch, and is not
-   * below the node it receives. Such a move changes no other node's parent,
-   * so projecting every node of the scene for it is work proportional to the
-   * document for a change proportional to the edit.
-   */
-  private canonicalMoves(
-    batch: ObserverBatch,
-  ): ReadonlyMap<string, string | null> | null {
-    if (this.hasProjectedParentLinks || !this.shadowProjectionComplete)
-      return null;
-    const moves = new Map<string, string | null>();
-    const rawParent = (id: string): unknown =>
-      readHierarchyParent(this.yNodes.get(id));
-    for (const [id, { op }] of batch.nodeChanges) {
-      if (op === 'recreated') return null;
-      if (op === 'removed') {
-        if (
-          !removalOrphansNone(batch.nodeChanges, this.nodeIndex.childSetOf(id))
-        )
-          return null;
-        continue;
-      }
-      const parentId = rawParent(id);
-      if (op === 'touched') {
-        const previous = this.shadow.get(id);
-        if (!previous) return null;
-        if (parentId === previous.parentId) continue;
-      }
-      if (parentId !== null) {
-        if (
-          typeof parentId !== 'string' ||
-          parentId === id ||
-          !this.shadow.has(parentId) ||
-          batch.nodeChanges.get(parentId)?.op === 'removed'
-        )
-          return null;
-      }
-      if (op !== 'touched') continue;
-      moves.set(id, parentId as string | null);
-    }
-    // Every changed link is in `moves`; every unchanged survivor still has
-    // its committed parent. Check the final forest once per visited ancestor.
-    const visited = new Map<string, string>();
-    for (const start of moves.keys()) {
-      let id: string | null = start;
-      while (id !== null && !visited.has(id)) {
-        visited.set(id, start);
-        const movedParent = moves.get(id);
-        id =
-          movedParent === undefined
-            ? this.shadow.get(id)!.parentId
-            : movedParent;
-      }
-      if (id !== null && visited.get(id) === start) return null;
-    }
-    return moves;
-  }
-
-  /** Re-index exactly the nodes a canonical batch moved (see `canonicalMoves`). */
-  private applyCanonicalMoves(
-    batch: ObserverBatch,
-    moves: ReadonlyMap<string, string | null>,
-  ): void {
-    for (const [id, parentId] of moves) {
-      const node = this.shadow.get(id);
-      if (!node) continue;
-      const previousParentId = node.parentId ?? null;
-      if (previousParentId === parentId) continue;
-      this.nodeIndex.indexMove(id, previousParentId, parentId);
-      this.shadow.set(id, { ...node, parentId });
-      batch.parentChanges.add(id);
-      batch.parentsAffected.add(previousParentId);
-      batch.parentsAffected.add(parentId);
-      batch.reparented.set(id, { previousParentId, parentId });
-      this.recentChanges.recordFullChange(id, node);
     }
   }
 

@@ -1,24 +1,29 @@
 //! Fill / stroke / gradient / clip / image / geometry emit tests + the root-level
 //! hard-error and determinism guards.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 
 use skia_safe::Matrix;
 
 use crate::export::pdf::{
     emit_pdf, DegradationCode, NoEffects, NoImages, PdfExportError, PdfImageResolution,
-    PdfImageResolver, SkiaTypefaceEmbedder,
+    PdfImageResolver, PdfPicture, SkiaTypefaceEmbedder,
 };
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{
-    BlendMode, Fill, FillRule as SceneFillRule, GradientStop, Paint as ScenePaint, PathData,
-    StrokeCap, StrokePosition, SubPath,
+    BlendMode, Fill, FillRule as SceneFillRule, GradientStop, ImageRef, Paint as ScenePaint,
+    PathData, StrokeCap, StrokePosition, SubPath,
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
 
 use super::{base_shape, contains, emit, is_pdf, media_box, page_and_base, solid_fill, BLUE, RED};
+
+/// A picture of `w × h` pixels in one colour.
+fn picture(rgba: [u8; 4], w: u32, h: u32) -> PdfImageResolution {
+    let pixels = rgba.repeat((w * h) as usize).into();
+    PdfImageResolution::Picture(PdfPicture::from_rgba8(pixels, w, h, (w, h)).expect("picture"))
+}
 
 /// A static one-color image resolver for image-node tests.
 struct SolidImage {
@@ -27,34 +32,16 @@ struct SolidImage {
     h: u32,
 }
 
-struct CountingImage {
-    resolves: Cell<usize>,
-}
-
-impl PdfImageResolver for CountingImage {
-    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
-        self.resolves.set(self.resolves.get() + 1);
-        PdfImageResolution::Rgba {
-            pixels: vec![255, 0, 0, 255].into(),
-            width: 1,
-            height: 1,
-        }
-    }
-}
 impl PdfImageResolver for SolidImage {
-    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
-        PdfImageResolution::Rgba {
-            pixels: self.rgba.repeat((self.w * self.h) as usize).into(),
-            width: self.w,
-            height: self.h,
-        }
+    fn resolve(&self, _image: &ImageRef) -> PdfImageResolution {
+        picture(self.rgba, self.w, self.h)
     }
 }
 
 struct BudgetRejectedImage;
 
 impl PdfImageResolver for BudgetRejectedImage {
-    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
+    fn resolve(&self, _image: &ImageRef) -> PdfImageResolution {
         PdfImageResolution::BudgetRejected
     }
 }
@@ -376,41 +363,6 @@ fn image_node_emits_an_image_and_no_degradation_when_resolved() {
     assert!(is_pdf(&bytes));
     assert!(report.degradations.is_empty(), "resolved image is lossless");
     assert!(contains(&bytes, b"Image"), "an image XObject is emitted");
-}
-
-#[test]
-fn repeated_image_asset_is_materialized_once_per_export() {
-    let mut pool = ShapesPool::new();
-    pool.upsert(base_shape(1, Kind::Frame, 0.0, 0.0, 40.0, 20.0));
-    for (id, x) in [(2, 0.0), (3, 20.0)] {
-        let mut image = base_shape(id, Kind::Image, x, 0.0, 20.0, 20.0);
-        image.parent = 1;
-        image.image = Some(crate::scene::paint_data::ImageRef {
-            asset_id: 7,
-            ..Default::default()
-        });
-        pool.upsert(image);
-    }
-
-    let resolver = CountingImage {
-        resolves: Cell::new(0),
-    };
-    let (width, height, base) = page_and_base(&pool, 1);
-    emit_pdf(
-        &pool,
-        &Modifiers::new(),
-        1,
-        width,
-        height,
-        &base,
-        &resolver,
-        &NoEffects,
-        &mut HashMap::new(),
-        &mut SkiaTypefaceEmbedder::new(),
-    )
-    .expect("emit");
-
-    assert_eq!(resolver.resolves.get(), 1);
 }
 
 #[test]

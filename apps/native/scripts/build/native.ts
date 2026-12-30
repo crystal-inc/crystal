@@ -60,6 +60,19 @@ import {
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 
+/**
+ * Node's own heap limit is about 2 GB on a machine with less than 15 GB of memory, such as the
+ * macOS release runners, and type-checking the frontend needs more. A finite limit still stops
+ * a runaway check early. A limit already in NODE_OPTIONS comes last, so it wins.
+ */
+function frontendNodeOptions(
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  return ['--max-old-space-size=4096', env.NODE_OPTIONS]
+    .filter(Boolean)
+    .join(' ');
+}
+
 export interface NativeWorktreeProfile {
   readonly workspaceDigest: string;
   readonly identifier: string;
@@ -530,6 +543,7 @@ export async function runNativeLifecycle(
       args: ['build:frontend'],
       cwd: nativeRoot,
       env: {
+        NODE_OPTIONS: frontendNodeOptions(env),
         NODE_ENV: 'production',
         VITE_API_URL: apiUrl,
         VITE_LOCAL_DOCUMENT_CONNECTION:
@@ -607,15 +621,16 @@ export async function runNativeLifecycle(
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: nativeRoot,
-      ...(env.VITE_API_URL === undefined
-        ? {
-            env: {
+      env: {
+        NODE_OPTIONS: frontendNodeOptions(env),
+        ...(env.VITE_API_URL === undefined
+          ? {
               VITE_API_URL: currentDevStack(env).apiOrigin,
               VITE_PUBLIC_APP_URL:
                 env.VITE_PUBLIC_APP_URL ?? currentDevStack(env).webOrigin,
-            },
-          }
-        : {}),
+            }
+          : {}),
+      },
     });
     remove(releaseBundlePath);
     await runBuildStep('native-app', {

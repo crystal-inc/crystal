@@ -191,7 +191,11 @@ it('uses the settled canvas export for the exact requested document and page', a
     });
     expect(f.exportSelection).toHaveBeenCalledWith(
       ['root'],
-      expect.objectContaining({ format: 'png' }),
+      expect.objectContaining({
+        format: 'png',
+        contentsOnly: false,
+        previewWindow: [0, 0, 2, 2],
+      }),
     );
     expect(f.rasterize).not.toHaveBeenCalled();
   } finally {

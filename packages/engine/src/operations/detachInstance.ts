@@ -434,18 +434,20 @@ export function detachInstanceInPlace(
     );
     const root = materializeInstanceRoot(effectiveOwner, variant, []);
 
-    replaceNodeState(graph, instanceId, root);
-    for (const clones of materializedChildren) {
-      for (const node of clones) assignName(graph, node);
-    }
-    for (const clones of materializedChildren) {
-      if (clones.length === 0) continue;
-      clones[0]!.parentId = null;
-      graph.addNode(clones[0]!, instanceId);
-      for (let index = 1; index < clones.length; index++) {
-        graph.addNode(clones[index]!, clones[index]!.parentId);
+    graph.batchUpdate(() => {
+      replaceNodeState(graph, instanceId, root);
+      for (const clones of materializedChildren) {
+        for (const node of clones) assignName(graph, node);
       }
-    }
+      for (const clones of materializedChildren) {
+        if (clones.length === 0) continue;
+        clones[0]!.parentId = null;
+        graph.addNode(clones[0]!, instanceId);
+        for (let index = 1; index < clones.length; index++) {
+          graph.addNode(clones[index]!, clones[index]!.parentId);
+        }
+      }
+    });
     return null;
   } catch (cause) {
     return {

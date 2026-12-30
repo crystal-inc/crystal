@@ -1,7 +1,7 @@
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
 use super::tile_layers::{source_of, TileLayers};
-use super::tile_space::{screen_world_rect, tile_device_rect};
+use super::tile_space::{device_pan, screen_world_rect, tile_device_rect};
 use super::{alloc_render_target, BleedScratches, RenderState};
 use crate::render::background::{paint_background, paint_pixel_grid_overlay};
 use crate::render::bleed::{
@@ -879,7 +879,7 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
         if r.right <= 0.0 || r.bottom <= 0.0 || r.left >= screen_w || r.top >= screen_h {
             continue;
         }
-        let is_current = (bf - current_bake).abs() <= 1e-3;
+        let is_current = bf == current_bake;
         let mut paint = Paint::default();
         paint.set_anti_alias(false);
         paint.set_style(PaintStyle::Stroke);
@@ -1472,9 +1472,20 @@ pub(super) fn blit_visible(
 
     // Linear sampling so a stretched stale tile is smoothly interpolated rather
     // than blocky during the (brief) window before the crisp re-bake lands.
-    let sampling = SamplingOptions::from(FilterMode::Linear);
+    let stretched = SamplingOptions::from(FilterMode::Linear);
     #[cfg(desktop_zoom_preview)]
-    super::zoom_preview::draw(state, &vp, sampling);
+    super::zoom_preview::draw(state, &vp, stretched);
+    // A tile at its own scale is copied: no filter, one texel per pixel. A camera in
+    // motion or a gesture that carries the tiles by a fraction of a pixel filters them.
+    let (pan_dx, pan_dy) = device_pan(current_factor, &vp);
+    let on_pixels = (pan_dx + gesture_dx).fract() == 0.0 && (pan_dy + gesture_dy).fract() == 0.0;
+    let sampling_at = |factor: f32| {
+        if factor == current_factor && on_pixels {
+            SamplingOptions::from(FilterMode::Nearest)
+        } else {
+            stretched
+        }
+    };
 
     // Newest first. Live tiles whose factor is not the current bake's have no
     // recorded age; the closest one is the sharpest.
@@ -1503,7 +1514,7 @@ pub(super) fn blit_visible(
             continue;
         }
         if let Some(dest) = on_screen(tile, factor) {
-            draw_tile_parts(canvas, image, dest, &layers.take(dest), sampling);
+            draw_tile_parts(canvas, image, dest, &layers.take(dest), sampling_at(factor));
         }
     }
     layers.next_layer();
@@ -1535,9 +1546,9 @@ pub(super) fn blit_visible(
                     surface.image_snapshot()
                 }
             };
-            draw_tile_parts(canvas, &image, dest, &parts, sampling);
+            draw_tile_parts(canvas, &image, dest, &parts, sampling_at(factor));
             blitted_count += 1;
-            if (factor - current_factor).abs() > 1e-3 {
+            if factor != current_factor {
                 stale_blitted_count += 1;
             }
         }
@@ -1557,7 +1568,7 @@ pub(super) fn blit_visible(
             };
             let parts = layers.take(dest);
             if let Some(image) = image {
-                draw_tile_parts(canvas, image, dest, &parts, sampling);
+                draw_tile_parts(canvas, image, dest, &parts, sampling_at(generation.factor));
             }
         }
         layers.next_layer();

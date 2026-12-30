@@ -682,6 +682,10 @@ impl CameraPresenter {
         Arc::clone(&self.shared.camera)
     }
 
+    pub(super) fn finish_private_raster(&mut self) {
+        self.active_frame = None;
+    }
+
     pub(super) fn begin_frame(&mut self) -> bool {
         let Some(scope) = self.shared.camera.ready_output_scope() else {
             self.active_frame = None;
@@ -1336,6 +1340,38 @@ mod tests {
             order: CameraOrder::exact(intent),
             native_frontier_ms: None,
         }
+    }
+
+    #[test]
+    fn private_portions_keep_the_visible_source_and_only_the_latest_camera_can_upgrade_it() {
+        let camera = CameraPresentation::default();
+        let activation = SCOPE.0.unwrap();
+        camera.activate(Some(activation));
+        let mut history = OutputHistory::default();
+        let base = snapshot(1, 1, 0.);
+        let shown = history.submit(FrameOutput::exact(base, None));
+        history.complete(shown, true);
+
+        // Two offers interrupt preparation, followed by a late older offer.
+        // Private portions have no submission and cannot displace the source.
+        for (intent, x) in [(2, 20.), (3, -15.), (2, 20.)] {
+            camera.offer(activation, intent, 0, [x, 0., 1., 16., 16., 1.]);
+            assert!(history.visible_or_pending(SCOPE).unwrap().snapshot == base);
+        }
+        let latest = ProjectionRequest::latest(&camera).unwrap();
+        assert_eq!(latest.pose, pose(-15.));
+        let late = FrameOutput::exact(snapshot(2, 2, 20.), Some(latest));
+        assert!(!history.permits(late, Some(latest), PanAndZoom));
+        let next = FrameOutput::projection(base, latest);
+        assert!(history.permits(next, Some(latest), PanAndZoom));
+        let pending = history.submit(next);
+        let exact = FrameOutput::exact(snapshot(4, 3, -15.), Some(latest));
+        assert!(history.permits(exact, Some(latest), PanAndZoom));
+        let upgrade = history.submit(exact);
+        history.complete(upgrade, true);
+        history.complete(pending, true);
+        assert!(history.visible_or_pending(SCOPE) == Some(exact));
+        assert!(!history.permits(late, Some(latest), PanAndZoom));
     }
 
     #[test]

@@ -17,13 +17,13 @@ use krilla::surface::Surface;
 use crate::render::geometry::silhouette;
 use crate::render::strokes::{set_stroke_geometry, stroke_outline, DashPattern};
 use crate::render::transform::local_matrix;
-use crate::scene::paint_data::{BlendMode, EndpointKind};
+use crate::scene::paint_data::{BlendMode, EndpointKind, ImageRef, Paint};
 use crate::scene::shape::{Kind, Shape};
 
 use super::convert::{matrix_to_krilla, norm, path_to_krilla};
 use super::effects::{effect_disposition, EffectDisposition, EffectSubtreeLimitations};
-use super::image::{image_from_rgba8, PdfImageMaterialization};
-use super::paint::{build_fill, build_stroke, shape_fill_rule};
+use super::image::{draw_picture, image_from_rgba8, PdfImageResolution, PdfPicture};
+use super::paint::{build_fill, build_stroke, image_placeholder, shape_fill_rule};
 use super::report::{DegradationCode, PdfExportError};
 use super::text::emit_text;
 use super::EmitCtx;
@@ -370,6 +370,16 @@ fn report_island_limitations(ctx: &mut EmitCtx<'_>, limitations: &EffectSubtreeL
     }
 }
 
+/// The picture `image` shows, or a note on `id` of why there is none.
+fn resolve_picture(ctx: &mut EmitCtx<'_>, image: &ImageRef, id: u32) -> Option<PdfPicture> {
+    match ctx.images.resolve(image) {
+        PdfImageResolution::Picture(picture) => return Some(picture),
+        PdfImageResolution::Missing => ctx.note(DegradationCode::ImageAssetMissing, id),
+        PdfImageResolution::BudgetRejected => ctx.note(DegradationCode::ImageBudgetRejected, id),
+    }
+    None
+}
+
 /// The node's own painted content, in the raster order: image, then fills
 /// (bottom-to-top), then strokes. Text/instance are recorded as deferred
 /// degradations for this task.
@@ -411,25 +421,6 @@ fn emit_body(
         _ => {}
     }
 
-    // Image body: resolve the asset to RGBA and draw it into the node's local
-    // box (0,0,w,h); the current CTM already places the box in page space.
-    if let Some(image) = shape.image.as_ref() {
-        let materialized = ctx.image_cache.entry(image.asset_id).or_insert_with(|| {
-            PdfImageMaterialization::from_resolution(ctx.images.resolve(image.asset_id))
-        });
-        match materialized {
-            PdfImageMaterialization::Image(image) => {
-                if let Some(box_size) = Size::from_wh(eff.w, eff.h) {
-                    surface.draw_image(image.clone(), box_size);
-                }
-            }
-            PdfImageMaterialization::Missing => ctx.note(DegradationCode::ImageAssetMissing, id),
-            PdfImageMaterialization::BudgetRejected => {
-                ctx.note(DegradationCode::ImageBudgetRejected, id)
-            }
-        }
-    }
-
     // Silhouette in LOCAL space (0,0,w,h): the same contour the raster fill /
     // stroke / clip passes derive.
     let Some(path) = silhouette(shape, eff) else {
@@ -440,9 +431,36 @@ fn emit_body(
     };
     let rule = shape_fill_rule(shape);
 
+    // An image node's body lies under its fills, clipped to its own box.
+    if let Some(image) = shape.image.as_ref() {
+        match resolve_picture(ctx, image, id) {
+            Some(picture) => {
+                let smoothing = shape.corner_smoothing;
+                draw_picture(surface, &picture, image, eff, smoothing, None, 1.0);
+            }
+            None => {
+                surface.set_fill(Some(image_placeholder(1.0, rule)));
+                surface.set_stroke(None);
+                surface.draw_path(&kpath);
+            }
+        }
+    }
+
     for fill in &shape.fills {
         if !fill.visible {
             continue;
+        }
+        if let Paint::Image { image } = &fill.paint {
+            // Without a picture `build_fill` draws the placeholder below.
+            if let Some(picture) = resolve_picture(ctx, image, id) {
+                let clip = Some((&kpath, rule));
+                let smoothing = shape.corner_smoothing;
+                let opacity = fill.opacity.clamp(0.0, 1.0);
+                with_paint_blend(surface, ctx, fill.blend_mode, id, |surface| {
+                    draw_picture(surface, &picture, image, eff, smoothing, clip, opacity);
+                });
+                continue;
+            }
         }
         if let Some(kfill) = build_fill(fill, eff.w, eff.h, rule, ctx.report, id) {
             with_paint_blend(surface, ctx, fill.blend_mode, id, |surface| {

@@ -1,22 +1,17 @@
 import { create } from 'zustand';
 import { observeFeature } from '@/features/product-analytics/core/observe';
 import type { BaseNode } from '@repo/engine/nodes';
+import type { PreparedRasterImage } from '@/features/editor/core/images/stageImage';
 import type { ToolId } from '@/features/editor/core/types/tools';
 import { useEditingStore } from './editing';
 import { useSelectionStore } from './selection';
-
-export interface PendingImage {
-  src: string;
-  naturalWidth: number;
-  naturalHeight: number;
-}
 
 export interface PendingSvg {
   tree: BaseNode;
 }
 
 export type PendingDrop =
-  | { kind: 'image'; payload: PendingImage }
+  | { kind: 'image'; payload: PreparedRasterImage }
   | { kind: 'svg'; payload: PendingSvg };
 
 interface ToolState {

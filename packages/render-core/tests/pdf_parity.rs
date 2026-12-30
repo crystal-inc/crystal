@@ -42,8 +42,8 @@ use render_core::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_OPACITY
 use render_core::export::pdf::{
     effect_subtree_island_geometry, emit_pdf, emit_slice_region_pdf, DegradationCode,
     EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport, NoEffects, NoImages,
-    PdfEffectRasterizer, PdfExportError, PdfImageResolution, PdfImageResolver, RasterIsland,
-    SkiaTypefaceEmbedder,
+    PdfEffectRasterizer, PdfExportError, PdfImageResolution, PdfImageResolver, PdfPicture,
+    RasterIsland, SkiaTypefaceEmbedder,
 };
 use render_core::render::images::{EmptyImageProvider, ImageProvider};
 use render_core::render::instances::EmptyInstanceProvider;
@@ -1784,15 +1784,17 @@ fn oracle_has_teeth_against_a_color_error() {
 
 // ─── image providers (reference side: a 2×2 green Skia raster) ────────────────
 
+/// A PDF picture of `w × h` pixels in one colour.
+fn pdf_picture(rgba: [u8; 4], w: u32, h: u32) -> PdfImageResolution {
+    let pixels = rgba.repeat((w * h) as usize).into();
+    PdfImageResolution::Picture(PdfPicture::from_rgba8(pixels, w, h, (w, h)).expect("picture"))
+}
+
 /// PDF-side resolver: a uniform-green 2×2 RGBA asset.
 struct GreenImage;
 impl PdfImageResolver for GreenImage {
-    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
-        PdfImageResolution::Rgba {
-            pixels: [0, 204, 0, 255].repeat(4).into(),
-            width: 2,
-            height: 2,
-        }
+    fn resolve(&self, _image: &ImageRef) -> PdfImageResolution {
+        pdf_picture([0, 204, 0, 255], 2, 2)
     }
 }
 
@@ -1800,12 +1802,8 @@ const LARGE_IMAGE_RGBA: [u8; 4] = [20, 120, 220, 128];
 
 struct LargeTranslucentImage;
 impl PdfImageResolver for LargeTranslucentImage {
-    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
-        PdfImageResolution::Rgba {
-            pixels: LARGE_IMAGE_RGBA.repeat(257 * 129).into(),
-            width: 257,
-            height: 129,
-        }
+    fn resolve(&self, _image: &ImageRef) -> PdfImageResolution {
+        pdf_picture(LARGE_IMAGE_RGBA, 257, 129)
     }
 }
 

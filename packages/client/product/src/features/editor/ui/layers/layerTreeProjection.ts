@@ -1,3 +1,4 @@
+import { LayerWindow } from './layerWindow';
 import { createCacheScope } from '@repo/shared';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -70,6 +71,8 @@ interface Slice {
   readonly depth: number;
   readonly head: readonly LayerTreeItem[];
   readonly children: readonly Slice[];
+  /** A flat set of ordinary siblings needs no subtree per leaf. */
+  readonly leaves?: readonly BaseNode[];
 }
 
 interface InstanceProjection {
@@ -86,6 +89,7 @@ interface Frame {
   readonly children: readonly BaseNode[];
   readonly head: readonly LayerTreeItem[];
   readonly slices: Slice[];
+  readonly leaves?: readonly BaseNode[];
   next: number;
 }
 
@@ -103,11 +107,12 @@ function groupLogicalChildren(
 }
 
 /** Pre-order flatten of a slice tree; iterative so depth cannot exhaust the stack. */
-function flatten(target: LayerTreeItem[], root: Slice): void {
+function flatten(target: LayerTreeItem[] | LayerWindow, root: Slice): void {
   const stack: Slice[] = [root];
   while (stack.length > 0) {
     const slice = stack.pop()!;
-    for (const row of slice.head) target.push(row);
+    if (target instanceof LayerWindow) target.append(slice.head, slice.leaves);
+    else for (const row of slice.head) target.push(row);
     for (let i = slice.children.length - 1; i >= 0; i--)
       stack.push(slice.children[i]!);
   }
@@ -124,7 +129,9 @@ export class LayerTreeProjector {
   // is invalidated, a collapse key it emitted toggles, or the view
   // disconnects; capacity is bounded by the rows emitted since the last clear.
   private readonly scope = createCacheScope();
-  private readonly slices = this.scope.map<string, Slice>();
+  // Packed leaves only need their previous parent for invalidation after a move.
+  private readonly slices = this.scope.map<string, Slice | string>();
+  private windowed = false;
   private readonly instances = this.scope.map<string, InstanceProjection>();
   /** Emitted row key → node whose slice depends on that key's collapse state. */
   private readonly rowOwners = this.scope.map<SceneTargetKey, string>();
@@ -171,7 +178,11 @@ export class LayerTreeProjector {
   retainedReferences(): number {
     let count = 0;
     for (const slice of this.slices.values())
-      count += slice.head.length + slice.children.length;
+      if (typeof slice !== 'string')
+        count +=
+          slice.head.length +
+          slice.children.length +
+          (slice.leaves?.length ?? 0);
     return count;
   }
 
@@ -247,14 +258,30 @@ export class LayerTreeProjector {
   project(
     rootIds: readonly string[],
     collapsedKeys: ReadonlySet<SceneTargetKey>,
-  ): LayerTreeItem[] {
+  ): LayerTreeItem[];
+  project(
+    rootIds: readonly string[],
+    collapsedKeys: ReadonlySet<SceneTargetKey>,
+    staged: (id: string) => boolean,
+  ): LayerWindow;
+  project(
+    rootIds: readonly string[],
+    collapsedKeys: ReadonlySet<SceneTargetKey>,
+    staged?: (id: string) => boolean,
+  ): LayerTreeItem[] | LayerWindow {
+    if (this.windowed !== !!staged) {
+      this.scope.clear();
+      this.windowed = !!staged;
+    }
     this.applyCollapseChanges(collapsedKeys);
     this.collapsedKeys = collapsedKeys;
     this.collapsedLengths = undefined;
     this.rowsProjected = 0;
     this.instancesResolved = 0;
     this.slicesBuilt = 0;
-    const result: LayerTreeItem[] = [];
+    const result: LayerTreeItem[] | LayerWindow = staged
+      ? new LayerWindow(staged)
+      : [];
     // Topmost layer first: roots and siblings are listed in reverse order.
     for (let i = rootIds.length - 1; i >= 0; i--) {
       const root = this.graph.getNode(rootIds[i]!);
@@ -291,9 +318,9 @@ export class LayerTreeProjector {
     let id: string | null = start;
     while (id !== null) {
       const slice = this.slices.get(id);
-      if (!slice) return;
+      if (slice === undefined) return;
       this.slices.delete(id);
-      id = slice.parentId;
+      id = typeof slice === 'string' ? slice : slice.parentId;
     }
   }
 
@@ -325,6 +352,7 @@ export class LayerTreeProjector {
   private reusable(node: BaseNode, depth: number): Slice | undefined {
     const slice = this.slices.get(node.id);
     return slice &&
+      typeof slice !== 'string' &&
       slice.node === node &&
       slice.depth === depth &&
       slice.parentId === node.parentId &&
@@ -361,6 +389,7 @@ export class LayerTreeProjector {
         childIds: frame.childIds,
         depth: frame.depth,
         head: frame.head,
+        leaves: frame.leaves,
         children: frame.slices,
       };
       this.slices.set(frame.node.id, slice);
@@ -392,6 +421,28 @@ export class LayerTreeProjector {
       children = collapsed ? [] : children.reverse();
     }
     this.rowOwners.set(key, node.id);
+    // Keep an immutable list of the nodes in panel order. A leaf has neither
+    // collapse state nor logical rows. Keep complex siblings on the normal path.
+    if (
+      this.windowed &&
+      children.length > 0 &&
+      children.every(
+        (child) =>
+          !hasComponent(child, 'children') && !hasComponent(child, 'instance'),
+      )
+    ) {
+      for (const child of children) this.slices.set(child.id, node.id);
+      return {
+        node,
+        depth,
+        childIds,
+        children: [],
+        leaves: children,
+        head,
+        slices: [],
+        next: 0,
+      };
+    }
     return { node, depth, childIds, children, head, slices: [], next: 0 };
   }
 

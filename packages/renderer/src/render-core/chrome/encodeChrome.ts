@@ -426,11 +426,8 @@ export interface FlatPenGuide {
 
 /**
  * One layout-grid overlay band (L2b): an axis-aligned WORLD-space band rect
- * (x/y top-left, w/h) plus its fill color. The producer
- * (`collectLayoutGridsChrome`) projects the engine's frame-local
- * `computeGridLines` bands to world by the frame's world offset (rotation is not
- * applied: bands are axis-aligned, the documented v1 limitation), so this rides
- * the wire as a plain world rect. The render-core chrome pass fills each rect at
+ * (x/y top-left, w/h) plus its fill color. The canvas sends none (see
+ * `buildChromeState`). The render-core chrome pass fills each rect at
  * `world_to_device` (zoom-crisp, scales with content). `color` is the grid's own
  * RGBA packed straight (`0xRRGGBBAA`): its own (usually low) alpha carries the
  * translucent overlay look, no extra alpha applied render-side.
@@ -463,6 +460,9 @@ export interface FlatSceneReveal {
   opacity: number;
 }
 
+/** The most records of one kind a chrome buffer carries: its header counts each in a u16. */
+export const MAX_CHROME_RECORDS = 0xffff;
+
 /** The full chrome snapshot for one frame: mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   sceneReveals?: readonly FlatSceneReveal[];
@@ -485,7 +485,7 @@ export interface FlatChromeState {
   remoteSelections: FlatRemoteSelection[];
   /** Pen-creation affordances for the active pen gesture (empty otherwise). */
   penGuides: FlatPenGuide[];
-  /** Layout-grid overlay bands for every frame-with-grids (empty otherwise). */
+  /** Layout-grid overlay bands; the canvas sends none. */
   layoutGrids: FlatLayoutGrid[];
   /** Persistent dashed wrappers for Component Sets with at least two variants. */
   componentSetOutlines: FlatChromeRect[];
@@ -1010,16 +1010,64 @@ export function encodeChrome(
   return blobOff;
 }
 
-/** Allocate + encode a chrome buffer for `state`, returning the bytes. */
-export function serializeChrome(
+/** The record lists that grow with the document, the gesture or the company. */
+const CHROME_LISTS = [
+  'selection',
+  'snapLines',
+  'labels',
+  'cursors',
+  'cornerHandles',
+  'pathVertices',
+  'measureLines',
+  'remoteSelections',
+  'penGuides',
+  'layoutGrids',
+  'autoLayoutMarks',
+] as const satisfies readonly (keyof FlatChromeState)[];
+
+export type ChromeList = (typeof CHROME_LISTS)[number];
+
+/** Told about a list that was longer than a chrome buffer carries. */
+export type ChromeOverflow = (list: ChromeList, length: number) => void;
+
+/**
+ * `state` with no list longer than its count can say. The chrome is encoded
+ * before the frame is drawn, so refusing a long list would stop the picture
+ * under it and keep a file from opening: the marks past the limit are left out.
+ */
+function carriedChrome(
   state: FlatChromeState,
+  onOverflow?: ChromeOverflow,
+): FlatChromeState {
+  let carried = state;
+  for (const list of CHROME_LISTS) {
+    const { length } = state[list];
+    if (length <= MAX_CHROME_RECORDS) continue;
+    carried = { ...carried, [list]: state[list].slice(0, MAX_CHROME_RECORDS) };
+    onOverflow?.(list, length);
+  }
+  return carried;
+}
+
+/** Allocate + encode a chrome buffer for `chrome`, returning the bytes. */
+export function serializeChrome(
+  chrome: FlatChromeState,
   textBytes: ChromeTextBytes = encodeTextBytes,
+  onOverflow?: ChromeOverflow,
 ): Uint8Array {
+  const state = carriedChrome(chrome, onOverflow);
+  const carriedText: ChromeTextBytes = (text) => {
+    const bytes = textBytes(text);
+    // A name's length is a u16 too, and UTF-8 takes up to three bytes a unit.
+    return bytes.length <= 0xffff
+      ? bytes
+      : textBytes(text.slice(0, 0xffff / 3));
+  };
   const growthSize = frameGrowthSize(state);
-  const size = measureChrome(state, textBytes, growthSize);
+  const size = measureChrome(state, carriedText, growthSize);
   const buf = new ArrayBuffer(size);
   const view = new DataView(buf);
-  const end = encodeChrome(view, 0, state, textBytes, growthSize);
+  const end = encodeChrome(view, 0, state, carriedText, growthSize);
   if (end !== size) {
     throw new Error(`chrome encode wrote ${end} bytes, expected ${size}`);
   }

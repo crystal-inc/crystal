@@ -42,6 +42,8 @@ pub struct SelectionExportRequest {
     pub format: u32,
     pub quality: u32,
     pub contents_only: bool,
+    /// Optional final device window for a fitted preview. File exports never supply it.
+    pub preview_window: Option<[i32; 4]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

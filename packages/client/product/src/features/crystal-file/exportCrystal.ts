@@ -1,4 +1,3 @@
-import { fromWorkspace, packWorkspaceDocument } from '@repo/crystal-format';
 import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
@@ -6,6 +5,7 @@ import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/work
 import type { SaveResult } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
 import { safeFileName } from '@/shared/utils/safeFileName';
+import { packCrystalFile } from './packCrystalFile';
 
 export function crystalFileName(workspaceName: string): string {
   return safeFileName(workspaceName, '.crystal', 'Untitled');
@@ -21,7 +21,7 @@ async function packOpenDocument(doc: WorkspaceDoc): Promise<Uint8Array> {
       const session = view.canvasSession?.();
       return session?.document === doc ? [session] : [];
     }) ?? [];
-  return packWorkspaceDocument(doc, fromWorkspace(doc), (key) => {
+  return packCrystalFile(doc, (key) => {
     if (mainCanvasSession.read() !== owner) return undefined;
     for (const session of views) {
       if (!session.binding.isCurrent()) continue;

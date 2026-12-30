@@ -115,6 +115,40 @@ describe('createNativeHost', () => {
     window.history.replaceState(null, '', '/');
   });
 
+  it('lets the shell start and surfaces a failed main Metal host only on first use', async () => {
+    const measurement = nativeTextMeasurement.createNativeTextMeasurementCore;
+    const spy = vi
+      .spyOn(nativeTextMeasurement, 'createNativeTextMeasurementCore')
+      .mockImplementation(() =>
+        measurement(() => new Promise<never>(() => {}), 0),
+      );
+    let fail!: (e: Error) => void;
+    const pending = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    vi.mocked(invoke).mockImplementation(async (command) =>
+      command === 'await_main_canvas' ? pending : undefined,
+    );
+    try {
+      const host = createNativeHost({ platform: 'macos' });
+      expect(invoke).not.toHaveBeenCalledWith('await_main_canvas');
+      if (host.renderer.kind !== 'native')
+        throw new Error('Expected native renderer');
+      const main = host.renderer.createHost({
+        outputId: 'main-canvas',
+        onReady() {},
+        onHostDead() {},
+      });
+      expect(invoke).toHaveBeenCalledWith('await_main_canvas');
+      const ready = main.whenReady?.();
+      fail(new Error('Metal unavailable'));
+      await expect(ready).rejects.toThrow('Metal unavailable');
+      main.teardown();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('keeps a hidden canvas cursor invisible during native refresh and restores the arrow afterwards', () => {
     document.documentElement.classList.add('native-macos');
     vi.mocked(invoke).mockResolvedValue(undefined);
@@ -243,6 +277,56 @@ describe('createNativeHost', () => {
     expect(invoke).toHaveBeenCalledWith('detached_renderer_destroy_session', {
       sessionId: '1',
     });
+  });
+
+  it('cancels cleanup without waiting for the renderer', () => {
+    vi.mocked(invoke).mockImplementation(() => new Promise<never>(() => {}));
+    const host = createNativeHost();
+    expect(host.cancelCanvasCleanup?.()).toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith('cancel_canvas_cleanup');
+  });
+
+  it('retires only the main scene whose frame this host submitted', async () => {
+    const measurement = nativeTextMeasurement.createNativeTextMeasurementCore;
+    const measure = vi
+      .spyOn(nativeTextMeasurement, 'createNativeTextMeasurementCore')
+      .mockImplementation(() =>
+        measurement(() => new Promise<never>(() => {}), 0),
+      );
+    const releases: string[] = [];
+    const submissions: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (command, args, options) => {
+      const lease = new Headers(options?.headers).get('x-crystal-scene-lease');
+      if (command === 'frame_commit') {
+        submissions.push(lease ?? '');
+        return new Promise<never>(() => {});
+      }
+      if (command === 'set_canvas_active') {
+        if ((args as { active: boolean }).active) return '0:1';
+        releases.push(lease ?? '');
+      }
+      return undefined;
+    });
+    try {
+      const { renderer } = createNativeHost();
+      if (renderer.kind !== 'native')
+        throw new Error('Expected native renderer');
+      for (let i = 1; i <= 2; i++) {
+        const main = renderer.createHost({ onReady() {}, onHostDead() {} });
+        main.setCanvasActive(true);
+        main.applyDeltas(new ArrayBuffer(12));
+        main.render(0, 16);
+        await vi.waitFor(() => expect(submissions).toHaveLength(i));
+        main.setCanvasActive(false);
+        main.teardown();
+        await vi.waitFor(() => expect(releases).toHaveLength(i));
+      }
+      expect(releases).toEqual(submissions);
+      expect(releases[0]).toMatch(/^[a-f0-9]{32}$/);
+      expect(releases[0]).not.toBe(releases[1]);
+    } finally {
+      measure.mockRestore();
+    }
   });
 
   it('closes a retired secondary output after its pending creation and recreates the logical slot with a fresh identity', async () => {

@@ -99,6 +99,16 @@ pub trait FrameTarget {
         true
     }
 
+    /// Flush a bounded private pass without a drawable, returning the render
+    /// credit on GPU completion. Unsupported targets keep their normal path.
+    fn finish_private_raster(
+        &mut self,
+        _ctx: &mut DirectContext,
+        _release: Box<dyn FnOnce() + Send>,
+    ) -> bool {
+        false
+    }
+
     /// After `RenderState::render`: acquire capacity
     /// for the frame. On screen, that can be a drawable or a separate scene
     /// texture. If acquisition fails, the loop keeps presentation work armed.

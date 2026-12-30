@@ -38,6 +38,15 @@ fn focus_main_window(handle: &tauri::AppHandle) {
     let Some(window) = handle.get_webview_window("main") else {
         return;
     };
+    // A cold link may precede the page's theme. Let the first reveal
+    // honour its focus request after painting the backing.
+    #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+    if window
+        .state::<crate::platform::macos::start_window::Reveal>()
+        .defer_focus()
+    {
+        return;
+    }
     // `set_focus` only activates a visible, unminimized window.
     if let Err(error) = window
         .unminimize()

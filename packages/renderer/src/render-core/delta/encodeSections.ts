@@ -31,6 +31,7 @@ import {
   FILL_RULES,
   HANDLE_FLAG_IN,
   HANDLE_FLAG_OUT,
+  LONG_COUNT,
   IMAGE_FITS,
   LETTER_SPACING_UNITS,
   LINE_HEIGHT_UNITS,
@@ -118,8 +119,7 @@ function clampByte(normalized: number): number {
 }
 
 /**
- * Guard for every u16 count on the wire (section items, gradient stops,
- * points, sub-paths, vertices). A count above 0xffff would silently truncate
+ * Guard for a u16 count on the wire. A count above 0xffff would silently truncate
  * in `setUint16` and desync the reader: throw at the write site instead.
  * Returns the count so it can wrap the write expression in place.
  */
@@ -128,6 +128,50 @@ export function assertU16Count(count: number, what: string): number {
     throw new Error(`delta v2: ${what} count ${count} exceeds u16 max (65535)`);
   }
   return count;
+}
+
+/** The bytes a list's count takes beyond its header's u16. */
+function longCountSize(count: number): number {
+  return count < LONG_COUNT ? 0 : 4;
+}
+
+/**
+ * Write a list's count into the u16 at `field`. One that does not fit goes to
+ * `headerEnd` as a u32 instead. Returns where the list starts.
+ */
+function writeCount(
+  view: DataView,
+  field: number,
+  headerEnd: number,
+  count: number,
+): number {
+  if (count < LONG_COUNT) {
+    view.setUint16(field, count, true);
+    return headerEnd;
+  }
+  view.setUint16(field, LONG_COUNT, true);
+  view.setUint32(headerEnd, count, true);
+  return headerEnd + 4;
+}
+
+/** The kinds of list already reported as too long: one line each, not one per frame. */
+const reportedLists = new Set<string>();
+
+/**
+ * The part of a layer's list that its u16 count can say. No design holds that
+ * many fills or gradient stops, but a file can, and refusing one layer's list
+ * would stop the whole page: the items past the limit are left out. Measuring and
+ * writing both read a list through here, so they agree on its size.
+ */
+export function carriedList<T>(list: readonly T[], what: string): readonly T[] {
+  if (list.length <= 0xffff) return list;
+  if (!reportedLists.has(what)) {
+    reportedLists.add(what);
+    console.warn(
+      `[encodeSections] a layer has ${list.length} ${what}, the first 65535 are drawn`,
+    );
+  }
+  return list.slice(0, 0xffff);
 }
 
 /**
@@ -196,18 +240,19 @@ function writeGradientTransform(
 const PROGRAM_PAYLOAD_HEADER_SIZE = 8;
 
 function measureProgramPayload(knobs: readonly number[]): number {
-  return PROGRAM_PAYLOAD_HEADER_SIZE + knobs.length * 4;
+  return PROGRAM_PAYLOAD_HEADER_SIZE + carriedList(knobs, 'knobs').length * 4;
 }
 
 function writeProgramPayload(
   view: DataView,
   off: number,
   programId: string,
-  knobs: readonly number[],
+  allKnobs: readonly number[],
   registry: DeltaWireRegistry,
 ): number {
+  const knobs = carriedList(allKnobs, 'knobs');
   view.setUint32(off, registry.programIdFor(programId), true);
-  view.setUint16(off + 4, assertU16Count(knobs.length, 'program knob'), true);
+  view.setUint16(off + 4, knobs.length, true);
   // pad u16 @6 stays zero.
   off += PROGRAM_PAYLOAD_HEADER_SIZE;
   for (const knob of knobs) {
@@ -237,6 +282,12 @@ function paintIsDrawable(paint: Paint, registry: DeltaWireRegistry): boolean {
   return paintProgramKnobs(paint, registry) !== null;
 }
 
+function carriedStops(paint: {
+  readonly stops: readonly ColorStop[];
+}): readonly ColorStop[] {
+  return carriedList(paint.stops, 'gradient stops');
+}
+
 function measurePaint(paint: Paint, registry: DeltaWireRegistry): number {
   switch (paint.type) {
     case 'solid':
@@ -252,7 +303,7 @@ function measurePaint(paint: Paint, registry: DeltaWireRegistry): number {
       return (
         1 +
         2 +
-        paint.stops.length * 8 +
+        carriedStops(paint).length * 8 +
         4 +
         measureGradientTransform(paint.transform)
       ); // + angle + gate
@@ -261,7 +312,7 @@ function measurePaint(paint: Paint, registry: DeltaWireRegistry): number {
       return (
         1 +
         2 +
-        paint.stops.length * 8 +
+        carriedStops(paint).length * 8 +
         16 +
         measureGradientTransform(paint.transform)
       ); // + cx, cy, rx, ry + gate
@@ -269,7 +320,7 @@ function measurePaint(paint: Paint, registry: DeltaWireRegistry): number {
       return (
         1 +
         2 +
-        paint.stops.length * 8 +
+        carriedStops(paint).length * 8 +
         12 +
         measureGradientTransform(paint.transform)
       ); // + cx, cy, angle + gate
@@ -328,12 +379,8 @@ function writePaint(
       );
     case 'linear-gradient': {
       view.setUint8(off, PAINT_TYPES.linear);
-      view.setUint16(
-        off + 1,
-        assertU16Count(paint.stops.length, 'gradient stop'),
-        true,
-      );
-      off = writeStops(view, off + 3, paint.stops);
+      view.setUint16(off + 1, carriedStops(paint).length, true);
+      off = writeStops(view, off + 3, carriedStops(paint));
       setWireF32(view, off, paint.angle, true);
       return writeGradientTransform(view, off + 4, paint.transform);
     }
@@ -345,12 +392,8 @@ function writePaint(
           ? PAINT_TYPES.radial
           : PAINT_TYPES.diamond,
       );
-      view.setUint16(
-        off + 1,
-        assertU16Count(paint.stops.length, 'gradient stop'),
-        true,
-      );
-      off = writeStops(view, off + 3, paint.stops);
+      view.setUint16(off + 1, carriedStops(paint).length, true);
+      off = writeStops(view, off + 3, carriedStops(paint));
       setWireF32(view, off, paint.center.x, true);
       setWireF32(view, off + 4, paint.center.y, true);
       setWireF32(view, off + 8, paint.radius.x, true);
@@ -359,12 +402,8 @@ function writePaint(
     }
     case 'angular-gradient': {
       view.setUint8(off, PAINT_TYPES.angular);
-      view.setUint16(
-        off + 1,
-        assertU16Count(paint.stops.length, 'gradient stop'),
-        true,
-      );
-      off = writeStops(view, off + 3, paint.stops);
+      view.setUint16(off + 1, carriedStops(paint).length, true);
+      off = writeStops(view, off + 3, carriedStops(paint));
       setWireF32(view, off, paint.center.x, true);
       setWireF32(view, off + 4, paint.center.y, true);
       setWireF32(view, off + 8, paint.angle, true);
@@ -423,7 +462,7 @@ export function measureStroke(
   registry: DeltaWireRegistry,
 ): number {
   const { stroke, borderContour } = item;
-  const dashLen = stroke.dashPattern?.length ?? 0;
+  const dashLen = carriedList(stroke.dashPattern ?? [], 'dashes').length;
   let size =
     STROKE_HEADER_SIZE + dashLen * 4 + measurePaint(stroke.paint, registry);
   if (borderContour !== undefined) {
@@ -455,8 +494,8 @@ export function encodeStroke(
   // Dash: phase f32 @12, dashCount u16 @16, then dashCount×f32 intervals. An
   // absent/empty pattern writes dashCount 0 (solid on the reader).
   setWireF32(view, off + 12, stroke.dashOffset ?? 0, true);
-  const dash = stroke.dashPattern ?? [];
-  view.setUint16(off + 16, assertU16Count(dash.length, 'dash interval'), true);
+  const dash = carriedList(stroke.dashPattern ?? [], 'dashes');
+  view.setUint16(off + 16, dash.length, true);
   // Per-side flag @18 (the former _pad byte → a uniform stroke stays
   // byte-identical); _pad u8 @19 stays zero.
   view.setUint8(
@@ -542,7 +581,9 @@ export function encodeEffect(
 // ---------------------------------------------------------------------------
 
 export function measurePoints(points: PointsComponent): number {
-  return 4 + points.points.length * 8; // count u16 + endpoints u8×2 + (x,y) f32 pairs
+  const { length } = points.points;
+  // count u16 + endpoints u8×2 + (x,y) f32 pairs
+  return 4 + longCountSize(length) + length * 8;
 }
 
 export function encodePoints(
@@ -551,10 +592,9 @@ export function encodePoints(
   points: PointsComponent,
   endpoints: EndpointComponent | undefined,
 ): number {
-  view.setUint16(off, assertU16Count(points.points.length, 'point'), true);
   view.setUint8(off + 2, ENDPOINTS[endpoints?.start ?? 'none']);
   view.setUint8(off + 3, ENDPOINTS[endpoints?.end ?? 'none']);
-  off += 4;
+  off = writeCount(view, off, off + 4, points.points.length);
   for (const [x, y] of points.points) {
     setWireF32(view, off, x, true);
     setWireF32(view, off + 4, y, true);
@@ -568,9 +608,11 @@ export function encodePoints(
 // ---------------------------------------------------------------------------
 
 export function measurePath(path: PathComponent): number {
-  let size = 4; // fillRule u8 + pad u8 + subPathCount u16
-  for (const sub of path.subPaths) {
-    size += 4 + sub.vertices.length * PATH_VERTEX_SIZE; // closed u8 + pad u8 + vertexCount u16
+  let size = 4 + longCountSize(path.subPaths.length); // fillRule u8 + pad u8 + subPathCount u16
+  for (const { vertices } of path.subPaths) {
+    // closed u8 + pad u8 + vertexCount u16
+    size +=
+      4 + longCountSize(vertices.length) + vertices.length * PATH_VERTEX_SIZE;
   }
   return size;
 }
@@ -582,21 +624,11 @@ export function encodePath(
 ): number {
   view.setUint8(off, FILL_RULES[path.fillRule]);
   // _pad u8 @1 stays zero.
-  view.setUint16(
-    off + 2,
-    assertU16Count(path.subPaths.length, 'subPath'),
-    true,
-  );
-  off += 4;
+  off = writeCount(view, off + 2, off + 4, path.subPaths.length);
   for (const sub of path.subPaths) {
     view.setUint8(off, sub.closed ? 1 : 0);
     // _pad u8 @1 stays zero.
-    view.setUint16(
-      off + 2,
-      assertU16Count(sub.vertices.length, 'vertex'),
-      true,
-    );
-    off += 4;
+    off = writeCount(view, off + 2, off + 4, sub.vertices.length);
     for (const v of sub.vertices) {
       setWireF32(view, off, v.x, true);
       setWireF32(view, off + 4, v.y, true);
@@ -816,20 +848,29 @@ function utf8ByteLength(text: string): number {
   return utf8Encoder.encode(text).length;
 }
 
+/** A span's own fills: count u16 + the fill records. */
+function measureTextFills(
+  span: FlatTextSpan,
+  registry: DeltaWireRegistry,
+): number {
+  let size = 2;
+  for (const fill of carriedList(span.fills, 'text fills'))
+    size += measureFill(fill, registry);
+  return size;
+}
+
 export function measureText(
   doc: FlatTextDoc,
   registry: DeltaWireRegistry = new DeltaWireRegistry(),
 ): number {
-  let size = TEXT_CONTAINER_HEADER_SIZE;
+  let size = TEXT_CONTAINER_HEADER_SIZE + longCountSize(doc.paragraphs.length);
   for (const paragraph of doc.paragraphs) {
     size +=
       TEXT_PARAGRAPH_HEADER_SIZE +
+      longCountSize(paragraph.spans.length) +
       paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
     for (const span of paragraph.spans)
-      size +=
-        utf8ByteLength(span.text) +
-        2 +
-        span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0);
+      size += utf8ByteLength(span.text) + measureTextFills(span, registry);
   }
   return size;
 }
@@ -861,13 +902,13 @@ export function encodeText(
     normalizeTextMaxLines(doc.maxLines) ?? -1,
     true,
   );
-  view.setUint16(
-    off + TEXT_CONTAINER_OFFSETS.paragraphCount,
-    assertU16Count(doc.paragraphs.length, 'paragraph'),
-    true,
-  );
   // _pad2 u16 @10 stays zero.
-  off += TEXT_CONTAINER_HEADER_SIZE;
+  off = writeCount(
+    view,
+    off + TEXT_CONTAINER_OFFSETS.paragraphCount,
+    off + TEXT_CONTAINER_HEADER_SIZE,
+    doc.paragraphs.length,
+  );
 
   // The trailing blob starts after EVERY paragraph header + span record. Track
   // the running blob offset (relative to `start`) so each span record carries
@@ -879,15 +920,10 @@ export function encodeText(
       (n, p) =>
         n +
         TEXT_PARAGRAPH_HEADER_SIZE +
+        longCountSize(p.spans.length) +
         p.spans.reduce(
           (sum, span) =>
-            sum +
-            TEXT_SPAN_RECORD_SIZE +
-            2 +
-            span.fills.reduce(
-              (size, fill) => size + measureFill(fill, registry),
-              0,
-            ),
+            sum + TEXT_SPAN_RECORD_SIZE + measureTextFills(span, registry),
           0,
         ),
       0,
@@ -895,11 +931,6 @@ export function encodeText(
   blobOff += start; // back to absolute
 
   for (const paragraph of doc.paragraphs) {
-    view.setUint16(
-      off + TEXT_PARAGRAPH_OFFSETS.spanCount,
-      assertU16Count(paragraph.spans.length, 'span'),
-      true,
-    );
     view.setUint8(
       off + TEXT_PARAGRAPH_OFFSETS.textAlign,
       TEXT_ALIGNS[paragraph.textAlign],
@@ -934,7 +965,12 @@ export function encodeText(
           : 0,
       true,
     );
-    off += TEXT_PARAGRAPH_HEADER_SIZE;
+    off = writeCount(
+      view,
+      off + TEXT_PARAGRAPH_OFFSETS.spanCount,
+      off + TEXT_PARAGRAPH_HEADER_SIZE,
+      paragraph.spans.length,
+    );
 
     for (const span of paragraph.spans) {
       const bytes = utf8Encoder.encode(span.text);
@@ -945,7 +981,7 @@ export function encodeText(
       view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
       view.setUint32(
         off + TEXT_SPAN_OFFSETS.fillsByteLength,
-        2 + span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0),
+        measureTextFills(span, registry),
         true,
       );
       setWireF32(
@@ -1005,10 +1041,10 @@ export function encodeText(
         true,
       );
       off += TEXT_SPAN_RECORD_SIZE;
-      view.setUint16(off, assertU16Count(span.fills.length, 'text fill'), true);
+      const fills = carriedList(span.fills, 'text fills');
+      view.setUint16(off, fills.length, true);
       off += 2;
-      for (const fill of span.fills)
-        off = encodeFill(view, off, fill, registry);
+      for (const fill of fills) off = encodeFill(view, off, fill, registry);
 
       // Append the span's UTF-8 bytes into the trailing blob region.
       for (let i = 0; i < bytes.length; i++)
@@ -1073,7 +1109,8 @@ export function measureComponentProps(cp: FlatComponentProps): number {
   if (cp.role === 'refs') return 12; // visible + characters + mainComponent u32×3
   // instance: 12 (refs prefix) + 2 (count) + Σ (defId u32 + kind u8 + payload)
   let size = 12 + 2;
-  for (const { value } of cp.values) size += 4 + 1 + measurePropValue(value);
+  for (const { value } of carriedList(cp.values, 'component properties'))
+    size += 4 + 1 + measurePropValue(value);
   return size;
 }
 
@@ -1097,13 +1134,10 @@ export function encodeComponentProps(
   off = encodeRefs(view, off, cp);
   if (cp.role === 'refs') return off;
   // instance role: the values follow the refs prefix.
-  view.setUint16(
-    off,
-    assertU16Count(cp.values.length, 'componentProp value'),
-    true,
-  );
+  const values = carriedList(cp.values, 'component properties');
+  view.setUint16(off, values.length, true);
   off += 2;
-  for (const { defId, value } of cp.values) {
+  for (const { defId, value } of values) {
     view.setUint32(off, defId >>> 0, true);
     off += 4;
     switch (value.kind) {

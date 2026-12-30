@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Component } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
@@ -25,18 +25,24 @@ export interface ComponentItemActions {
   onRename(entry: DocumentComponentEntry, label: string): void;
 }
 
-export interface ComponentItemProps extends ComponentItemActions {
+export interface ComponentRowActions extends ComponentItemActions {
+  onRenamingChange(entry: DocumentComponentEntry, renaming: boolean): void;
+}
+
+export interface ComponentItemProps extends ComponentRowActions {
   readonly entry: DocumentComponentEntry;
   /** How far the row sits in from the tree's edge, in CSS px. */
   readonly indent: number;
   /** Selected on the canvas: the row takes the active page's capsule. */
   readonly active: boolean;
   readonly renaming: boolean;
-  onRenamingChange(renaming: boolean): void;
 }
 
-/** One component: a row of the Components tree. */
-export function ComponentItem({
+/**
+ * One component: a row of the Components tree. Drawn again only for a change
+ * of its own, so its actions have to stay the same functions.
+ */
+export const ComponentItem = memo(function ComponentItem({
   entry,
   indent,
   active,
@@ -86,10 +92,10 @@ export function ComponentItem({
                 label='Component name'
                 value={entry.label}
                 onCommit={(label) => {
-                  onRenamingChange(false);
+                  onRenamingChange(entry, false);
                   onRename(entry, label);
                 }}
-                onCancel={() => onRenamingChange(false)}
+                onCancel={() => onRenamingChange(entry, false)}
               />
             ) : (
               <>
@@ -113,7 +119,7 @@ export function ComponentItem({
             Insert instance
           </ContextMenu.Item>
           <ContextMenu.Separator />
-          <ContextMenu.Item onSelect={() => onRenamingChange(true)}>
+          <ContextMenu.Item onSelect={() => onRenamingChange(entry, true)}>
             Rename
           </ContextMenu.Item>
         </ContextMenu.Content>
@@ -146,4 +152,4 @@ export function ComponentItem({
         : null}
     </li>
   );
-}
+});

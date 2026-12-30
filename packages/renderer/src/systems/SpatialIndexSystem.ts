@@ -3,6 +3,8 @@ import { beginCanonicalSelectionSpatialFold } from '../core/CanonicalSelectionSp
 // packages/renderer/src/systems/SpatialIndexSystem.ts
 import {
   getNodeRotatedVisualBounds,
+  nodeWorldAffine,
+  type Affine2D,
   type Bounds,
   type SpatialIndex,
 } from '@repo/engine/geometry';
@@ -268,6 +270,8 @@ interface PreparedLanding {
   readonly reads: Map<string, BaseNode | undefined>;
   /** The roots' ancestors outside the landing, as read: they place it. */
   readonly anchors: Map<string, BaseNode | undefined>;
+  /** Where the roots' parents stood, as geometry had settled them. */
+  readonly placement: ReadonlyMap<string, Affine2D>;
   /** Instances: their boxes follow sources anywhere on the page. */
   readonly instances: Set<string>;
   /** Boxes to derive again before the landing is ready. */
@@ -348,6 +352,38 @@ function keepPreparedLanding(
       if (prepared.bounds.has(instance)) prepared.stale.add(instance);
   }
   return true;
+}
+
+/**
+ * Hold a prepared landing to what geometry settled after this frame's changes
+ * were noted: a text whose content changed takes its new size only then.
+ */
+function followSettledMembers(
+  prepared: PreparedLanding,
+  ids: Iterable<string>,
+  graph: SceneGraphLike,
+  settled: SceneGraphLike,
+): void {
+  for (const id of ids)
+    if (
+      prepared.reads.has(id) &&
+      !sameBoxInputs(prepared.reads.get(id), settled.getNode(id))
+    )
+      staleSubtree(prepared, graph, id);
+}
+
+/** Where the parents of `roots` stand: they carry every box under them. */
+function rootPlacement(
+  roots: readonly string[],
+  settled: SceneGraphLike,
+): Map<string, Affine2D> {
+  const placement = new Map<string, Affine2D>();
+  for (const root of roots) {
+    const parentId = settled.getNode(root)?.parentId ?? null;
+    if (parentId !== null && !placement.has(parentId))
+      placement.set(parentId, nodeWorldAffine(settled, parentId));
+  }
+  return placement;
 }
 
 /** Whether a change can reach what an instance draws (set content, or a node gone). */
@@ -520,7 +556,7 @@ export class SpatialIndexSystem implements EngineSystem {
           ),
           memo: context.instanceTrees?.pass(),
         },
-        (id) => getNodeRotatedVisualBounds(graph, id),
+        (id, node) => getNodeRotatedVisualBounds(graph, node ?? id),
       ),
       notStaged,
     );
@@ -604,6 +640,13 @@ export class SpatialIndexSystem implements EngineSystem {
       ? (id: string) => !notStaged(id)
       : undefined;
     const resync = dirty.nodes.has(ALL_SENTINEL);
+    for (const prepared of this.preparedLandings.values())
+      followSettledMembers(
+        prepared,
+        resync ? prepared.order : dirty.nodes,
+        graph,
+        settled,
+      );
     const previous = this.fullBuild.current;
     // A whole-scene resync no edit preceded since the last full build. The
     // selection fold wants every selected box derived: it takes the full path.
@@ -632,7 +675,8 @@ export class SpatialIndexSystem implements EngineSystem {
           projectLayoutNode: instanceLayoutNodeProjector(textProjection),
           memo: this.context.instanceTrees?.pass(),
         },
-        (id) => getNodeRotatedVisualBounds(settled, id, fold?.geometry),
+        (id, node) =>
+          getNodeRotatedVisualBounds(settled, node ?? id, fold?.geometry),
       );
       if (fresh) {
         // Settled boxes differ from the build's only where an overlay
@@ -745,6 +789,10 @@ export class SpatialIndexSystem implements EngineSystem {
         insertion: new Map(),
         reads: new Map(),
         anchors,
+        placement: rootPlacement(
+          roots,
+          settledSceneGraph(graph, this.context.localScene),
+        ),
         instances,
         stale: new Set(),
       };
@@ -794,7 +842,7 @@ export class SpatialIndexSystem implements EngineSystem {
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
         memo,
       },
-      (id) => getNodeRotatedVisualBounds(settled, id),
+      (id, node) => getNodeRotatedVisualBounds(settled, node ?? id),
     );
     return { settled, bounds };
   }
@@ -802,6 +850,7 @@ export class SpatialIndexSystem implements EngineSystem {
   /** A prepared landing whose boxes all stand: inserted one by one. */
   private insertPrepared(rootIds: readonly string[]): boolean {
     const graph = this.context.state.getGraph();
+    const settled = settledSceneGraph(graph, this.context.localScene);
     for (const [landingId, prepared] of this.preparedLandings) {
       if (!rootIds.every((id) => prepared.roots.includes(id))) continue;
       this.preparedLandings.delete(landingId);
@@ -810,7 +859,12 @@ export class SpatialIndexSystem implements EngineSystem {
         prepared.stale.size > 0 ||
         [...prepared.anchors].some(
           ([id, node]) => !sameBoxInputs(node, graph.getNode(id)),
-        )
+        ) ||
+        // Geometry moved what holds the landing without a committed change.
+        [...rootPlacement(prepared.roots, settled)].some(([id, now]) => {
+          const before = prepared.placement.get(id);
+          return before === undefined || !sameFields(before, now);
+        })
       )
         return false;
       const boxes: [string, Bounds][] = [];
@@ -862,7 +916,7 @@ export class SpatialIndexSystem implements EngineSystem {
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
         memo: this.context.instanceTrees?.pass(),
       },
-      (id) => getNodeRotatedVisualBounds(settled, id),
+      (id, node) => getNodeRotatedVisualBounds(settled, node ?? id),
     );
     const roots = new Set(rootIds.filter((id) => graph.getNode(id)));
     this.fullBuild.current = null;

@@ -961,24 +961,6 @@ impl<'a> EffectSubtreeProjection<'a> {
         )
     }
 
-    pub(crate) fn build_owned_with_memory_limit(
-        pool: &dyn ShapeSource,
-        modifiers: &Modifiers,
-        roots: &[u32],
-        memory_limit: usize,
-    ) -> Result<EffectSubtreeProjection<'static>, PdfExportError> {
-        EffectSubtreeProjection::build_inner(
-            pool,
-            modifiers,
-            roots,
-            ProjectionText::Owned {
-                base: HashMap::new(),
-                overrides: HashMap::new(),
-            },
-            memory_limit,
-        )
-    }
-
     fn build_inner(
         pool: &dyn ShapeSource,
         modifiers: &Modifiers,
@@ -1093,15 +1075,6 @@ impl<'a> EffectSubtreeProjection<'a> {
             variant_root.rotation = 0.0;
         }
         Ok(())
-    }
-
-    pub(crate) fn occurrences(
-        &self,
-    ) -> impl Iterator<Item = (u32, u32, Option<OccurrenceTextLayoutKey>, &Shape)> {
-        self.shapes.iter().filter_map(|(&projected, shape)| {
-            let &(source, text_hash) = self.text_keys.get(&projected)?;
-            Some((projected, source, text_hash, shape))
-        })
     }
 
     pub(crate) fn occurrence(

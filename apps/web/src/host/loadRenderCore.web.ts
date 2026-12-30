@@ -264,6 +264,8 @@ export interface RenderCoreModule {
     quality: number,
     contentsOnly: number,
     textWorkingBytes: number,
+    // The final window of a fitted preview.
+    ...window: [] | [left: number, top: number, width: number, height: number]
   ) => number;
   _export_region: (
     viewportX: number,

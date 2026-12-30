@@ -35,8 +35,8 @@
 //! to swallow. `frame_commit` is the one value call whose rejection the TS maps to
 //! render-core's `-100` status (then idles); the void calls just latch.
 //!
-//! The exports and `sample_pixels` are the exception: a failed bake or pixel read
-//! resolves to null TS-side and never latches, because a one-shot user action
+//! The exports, `sample_pixels` and `read_screen_still` are the exception: a failed
+//! bake or pixel read resolves to null TS-side and never latches, because a one-shot user action
 //! failing is not a render fault.
 
 use std::sync::{Arc, Mutex};
@@ -61,6 +61,7 @@ use tauri_plugin_crystal_dev_profile::{TraceLossSource, TraceLossSummary};
 use crate::native_profile_trace::{
     NativeProfileTraceAdapter, NativeProfileTraceError, TraceHeartbeatV2, TraceSessionContextV2,
 };
+use crate::request_order::RequestOrder;
 use crate::AppState;
 
 // ── integration-proof instrument (dev and release-derived E2E) ───────────────
@@ -131,6 +132,19 @@ fn parse_rgba_header(buf: &[u8]) -> Option<(u32, u32, u32, &[u8])> {
     let width = read_u32_le(buf, 4);
     let height = read_u32_le(buf, 8);
     Some((id, width, height, &buf[12..]))
+}
+
+/// Split a `register_resources` body: `[kind, length]` LE `u32`s ++ that many bytes,
+/// repeated. `None` unless the parts are exactly the buffer.
+fn parse_resource_batch(mut buf: &[u8]) -> Option<Vec<(u32, &[u8])>> {
+    let mut parts = Vec::new();
+    while !buf.is_empty() {
+        let (header, rest) = buf.split_at_checked(8)?;
+        let (part, rest) = rest.split_at_checked(read_u32_le(header, 4) as usize)?;
+        parts.push((read_u32_le(header, 0), part));
+        buf = rest;
+    }
+    Some(parts)
 }
 
 // ── shared forwarding helpers ────────────────────────────────────────────────
@@ -451,16 +465,44 @@ async fn with_blocking_output<T: Send + 'static>(
 pub async fn read_presentation_state(
     request: Request<'_>,
     state: State<'_, AppState>,
+    covered_until_ms: Option<u64>,
+    order: State<'_, RequestOrder>,
 ) -> Result<serde_json::Value, String> {
+    let _turn = order.turn(&request).await?;
     let host = clone_output_host(&state, &request)?;
+    // A delayed IPC cannot extend the page's opening cover. The native
+    // scheduler uses a monotonic deadline from here on.
+    let covered_until = covered_until_ms.and_then(|end| {
+        use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+        // Zero is the opening watcher's explicit release on cancellation
+        // or error. Ordinary reads have no hint and leave the cover alone.
+        if end == 0 {
+            return Some(Instant::now());
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        let left = Duration::from_millis(end).checked_sub(now)?;
+        (left <= Duration::from_secs(5)).then(|| Instant::now() + left)
+    });
     tauri::async_runtime::spawn_blocking(move || {
-        let receipt = host.read_presentation_state().map_err(|_| "host dead".to_string())?;
+        let receipt = host.read_presentation_with_cover(covered_until).map_err(|_| "host dead".to_string())?;
         Ok(serde_json::json!({
             "hostInstance": receipt.host_instance.to_string(),
             "sceneGeneration": receipt.scene_generation.to_string(),
             "presentedSceneGeneration": receipt.presented_scene_generation.map(|value| value.to_string()),
         }))
     }).await.map_err(|error| error.to_string())?
+}
+
+fn scene_lease(request: &Request<'_>) -> Option<u128> {
+    let lease = request
+        .headers()
+        .get("x-crystal-scene-lease")?
+        .to_str()
+        .ok()?;
+    if lease.len() != 32 {
+        return None;
+    }
+    u128::from_str_radix(lease, 16).ok().filter(|id| *id != 0)
 }
 
 /// `frame_commit`: ONE engine frame's whole command log, applied indivisibly.
@@ -481,23 +523,28 @@ pub async fn read_presentation_state(
 pub async fn frame_commit(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<Response, String> {
-    log_first_command("frame_commit");
-    let bytes = raw_body(&request)?;
-    let host = clone_output_host(state.inner(), &request)?;
-    let camera_generation = request
-        .headers()
-        .get("x-crystal-camera-generation")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or_default();
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit_presented_in_camera_scope(bytes, camera_generation)
-            .map_err(|_| "host dead".to_string())
-    })
-    .await
-    .map_err(|_| "host dead".to_string())??;
-    Ok(Response::new(bytes))
+    let work = async {
+        log_first_command("frame_commit");
+        let bytes = raw_body(&request)?;
+        let host = clone_output_host(state.inner(), &request)?;
+        let lease = scene_lease(&request);
+        let camera_generation = request
+            .headers()
+            .get("x-crystal-camera-generation")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or_default();
+        let bytes = tauri::async_runtime::spawn_blocking(move || {
+            host.frame_commit_for_scene(bytes, camera_generation, lease)
+                .map_err(|_| "host dead".to_string())
+        })
+        .await
+        .map_err(|_| "host dead".to_string())??;
+        Ok(Response::new(bytes))
+    };
+    order.run(&request, work).await
 }
 
 /// A disposable camera sample for presentation while the renderer is busy.
@@ -574,15 +621,19 @@ pub async fn resize_surface(
     state: State<'_, AppState>,
     width: i32,
     height: i32,
+    order: State<'_, RequestOrder>,
 ) -> Result<i32, String> {
-    log_first_command("resize_surface");
-    let host = clone_output_host(state.inner(), &request)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        host.resize_surface(width, height)
-            .map_err(|_| "host dead".to_string())
-    })
-    .await
-    .map_err(|_| "host dead".to_string())?
+    let work = async {
+        log_first_command("resize_surface");
+        let host = clone_output_host(state.inner(), &request)?;
+        tauri::async_runtime::spawn_blocking(move || {
+            host.resize_surface(width, height)
+                .map_err(|_| "host dead".to_string())
+        })
+        .await
+        .map_err(|_| "host dead".to_string())?
+    };
+    order.run(&request, work).await
 }
 
 /// `set_debug_tiles`: tile-boundary debug overlay toggle. `{ on }`.
@@ -639,18 +690,26 @@ pub fn set_phantom_check(
 
 /// `register_font`: 20-byte header `[family_id, face_id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
-pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> Result<(), String> {
-    log_first_command("register_font");
-    let body = raw_body(&request)?;
-    let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body) else {
-        eprintln!("[crystal-native] register_font: short buffer (< 20B header); ignored");
-        return Ok(());
+pub async fn register_font(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+    order: State<'_, RequestOrder>,
+) -> Result<(), String> {
+    let work = async {
+        log_first_command("register_font");
+        let body = raw_body(&request)?;
+        let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body)
+        else {
+            eprintln!("[crystal-native] register_font: short buffer (< 20B header); ignored");
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_font(family_id, face_id, bytes, weight, style, flags)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_font(family_id, face_id, bytes, weight, style, flags)
-    })
-    .await
+    order.run(&request, work).await
 }
 
 /// `register_asset`: 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
@@ -658,18 +717,22 @@ pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> 
 pub async fn register_asset(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<(), String> {
-    log_first_command("register_asset");
-    let body = raw_body(&request)?;
-    let Some((id, rest)) = parse_asset_header(&body) else {
-        eprintln!("[crystal-native] register_asset: short buffer (< 4B header); ignored");
-        return Ok(());
+    let work = async {
+        log_first_command("register_asset");
+        let body = raw_body(&request)?;
+        let Some((id, rest)) = parse_asset_header(&body) else {
+            eprintln!("[crystal-native] register_asset: short buffer (< 4B header); ignored");
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_asset(id, bytes)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_asset(id, bytes)
-    })
-    .await
+    order.run(&request, work).await
 }
 
 /// `register_animation_clip`: 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
@@ -677,18 +740,24 @@ pub async fn register_asset(
 pub async fn register_animation_clip(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<(), String> {
-    log_first_command("register_animation_clip");
-    let body = raw_body(&request)?;
-    let Some((id, rest)) = parse_asset_header(&body) else {
-        eprintln!("[crystal-native] register_animation_clip: short buffer (< 4B header); ignored");
-        return Ok(());
+    let work = async {
+        log_first_command("register_animation_clip");
+        let body = raw_body(&request)?;
+        let Some((id, rest)) = parse_asset_header(&body) else {
+            eprintln!(
+                "[crystal-native] register_animation_clip: short buffer (< 4B header); ignored"
+            );
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_animation_clip(id, bytes)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_animation_clip(id, bytes)
-    })
-    .await
+    order.run(&request, work).await
 }
 
 /// `register_program`: the raw program-definition registration payload (the
@@ -725,18 +794,65 @@ pub async fn unregister_program(
 pub async fn register_asset_rgba(
     state: State<'_, AppState>,
     request: Request<'_>,
+    order: State<'_, RequestOrder>,
 ) -> Result<(), String> {
-    log_first_command("register_asset_rgba");
-    let body = raw_body(&request)?;
-    let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
-        eprintln!("[crystal-native] register_asset_rgba: short buffer (< 12B header); ignored");
-        return Ok(());
+    let work = async {
+        log_first_command("register_asset_rgba");
+        let body = raw_body(&request)?;
+        let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
+            eprintln!("[crystal-native] register_asset_rgba: short buffer (< 12B header); ignored");
+            return Ok(());
+        };
+        let bytes = rest.to_vec();
+        with_blocking_output(state.inner(), &request, move |host| {
+            host.register_asset_rgba(id, bytes, w, h)
+        })
+        .await
     };
-    let bytes = rest.to_vec();
-    with_blocking_output(state.inner(), &request, move |host| {
-        host.register_asset_rgba(id, bytes, w, h)
+    order.run(&request, work).await
+}
+
+/// `register_resources`: registrations that waited side by side, applied in their order.
+#[tauri::command]
+pub async fn register_resources(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+    order: State<'_, RequestOrder>,
+) -> Result<(), String> {
+    let work = async {
+        log_first_command("register_resources");
+        let body = raw_body(&request)?;
+        if parse_resource_batch(&body).is_none() {
+            return Err("malformed resource batch".into());
+        }
+        with_blocking_output(state.inner(), &request, move |host| {
+            for (kind, part) in parse_resource_batch(&body).unwrap_or_default() {
+                register_resource(host, kind, part)?;
+            }
+            Ok(())
+        })
+        .await
+    };
+    order.run(&request, work).await
+}
+
+/// One part of a batch, as its own command registers it: a short one is ignored.
+fn register_resource(host: &RenderHost, kind: u32, part: &[u8]) -> Result<(), HostDead> {
+    let registered = match kind {
+        0 => parse_font_header(part).map(|(family, face, weight, style, flags, bytes)| {
+            host.register_font(family, face, bytes.to_vec(), weight, style, flags)
+        }),
+        1 => parse_asset_header(part).map(|(id, bytes)| host.register_asset(id, bytes.to_vec())),
+        2 => parse_asset_header(part)
+            .map(|(id, bytes)| host.register_animation_clip(id, bytes.to_vec())),
+        3 => parse_rgba_header(part)
+            .map(|(id, w, h, bytes)| host.register_asset_rgba(id, bytes.to_vec(), w, h)),
+        _ => None,
+    };
+    registered.unwrap_or_else(|| {
+        eprintln!("[crystal-native] register_resources: unreadable part of kind {kind}; ignored");
+        Ok(())
     })
-    .await
 }
 
 // ── value read-backs ─────────────────────────────────────────────────────────
@@ -799,6 +915,35 @@ pub async fn sample_pixels(
     .await
     .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
+}
+
+/// `read_screen_still`: `{ maxSide }` → `[u32 width, u32 height]` LE ++ RGBA bytes
+/// of the settled screen, reduced to at most `maxSide` device pixels a side.
+/// Empty when nothing was painted yet or the read failed.
+#[tauri::command]
+pub async fn read_screen_still(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    max_side: i32,
+) -> Result<Response, String> {
+    log_first_command("read_screen_still");
+    let host = clone_output_host(state.inner(), &request)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        host.screen_still(max_side)
+            .map(|still| still.map_or_else(Vec::new, screen_still_body))
+            .map_err(|_| "host dead".to_string())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
+}
+
+fn screen_still_body(still: render_core::render::ScreenStill) -> Vec<u8> {
+    let mut body = Vec::with_capacity(8 + still.pixels.len());
+    body.extend_from_slice(&still.width.to_le_bytes());
+    body.extend_from_slice(&still.height.to_le_bytes());
+    body.extend_from_slice(&still.pixels);
+    body
 }
 
 trait StoredExportTicket {
@@ -893,6 +1038,7 @@ pub async fn begin_export_selection(
     format: u32,
     quality: u32,
     contents_only: bool,
+    preview_window: Option<[i32; 4]>,
 ) -> Result<u32, String> {
     if node_ids.is_empty()
         || node_ids.len() > render_core::render::engine::MAX_SELECTION_EXPORT_ROOTS
@@ -907,6 +1053,7 @@ pub async fn begin_export_selection(
             format,
             quality,
             contents_only,
+            preview_window,
         })
         .map_err(|_| "host dead".to_string())
     })
@@ -1099,6 +1246,15 @@ fn update_canvas_activity(
     }
 }
 
+/// A file starts opening well before the first bulk or activation arrives.
+/// This only queues a cancellation. The main thread never disposes the scene.
+#[tauri::command]
+pub fn cancel_canvas_cleanup(state: State<'_, AppState>) {
+    if let Ok(render) = crate::canvas_outputs::host(state.inner(), "main-canvas") {
+        let _ = render.cancel_scene_retirement();
+    }
+}
+
 /// Show an independently addressed native canvas and return its ownership ticket
 /// after the main-thread update. A delayed cleanup can only release the matching
 /// output lifetime and activation, including after render-thread death.
@@ -1108,9 +1264,16 @@ pub async fn set_canvas_active(
     request: Request<'_>,
     active: bool,
     owner: Option<String>,
+    order: State<'_, RequestOrder>,
 ) -> Result<Option<String>, String> {
+    let _turn = order.turn(&request).await?;
     let id = crate::canvas_outputs::output_id(&request)?.to_owned();
     log_first_command("set_canvas_active");
+    let retired = if !active && id == "main-canvas" {
+        scene_lease(&request)
+    } else {
+        None
+    };
     let release_owner = if active {
         None
     } else {
@@ -1164,7 +1327,7 @@ pub async fn set_canvas_active(
                     render.set_camera_presentation_owner(
                         ticket.as_deref().map(canvas_owner).transpose()?,
                     );
-                    let _ = render.set_resource_active(active);
+                    let _ = render.set_resource_activity(active, retired);
                 }
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 if let Some(layer) = layer {
@@ -1932,6 +2095,29 @@ mod tests {
         assert_eq!(style, 1);
         assert_eq!(flags, 0b11);
         assert_eq!(rest, &[0xAA, 0xBB]);
+    }
+
+    #[test]
+    fn a_resource_batch_is_read_in_order_and_only_whole() {
+        let part = |kind: u32, bytes: &[u8]| {
+            let mut part = kind.to_le_bytes().to_vec();
+            part.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            part.extend_from_slice(bytes);
+            part
+        };
+        let batch = [part(1, &[7, 0, 0, 0, 9]), part(0, &[]), part(3, &[1; 12])].concat();
+        assert_eq!(
+            parse_resource_batch(&batch),
+            Some(vec![
+                (1, &[7, 0, 0, 0, 9][..]),
+                (0, &[][..]),
+                (3, &[1; 12][..])
+            ])
+        );
+        assert_eq!(parse_resource_batch(&[]), Some(vec![]));
+        for cut in [1, 7, batch.len() - 1] {
+            assert_eq!(parse_resource_batch(&batch[..cut]), None, "{cut}");
+        }
     }
 
     #[test]

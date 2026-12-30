@@ -1,0 +1,39 @@
+diff --git a/dist/chunk-5PQVIDSV.js b/dist/chunk-5PQVIDSV.js
+index f8cfc6d846309822189a827464db9a48a46a7f18..9843f3a649c888195ec522028920948d60b94519 100644
+--- a/dist/chunk-5PQVIDSV.js
++++ b/dist/chunk-5PQVIDSV.js
+@@ -17002,8 +17002,10 @@ function XlsxGrid({
+     if (clientX < scrollerRect.left || clientX > scrollerRect.right || clientY < scrollerRect.top || clientY > scrollerRect.bottom) {
+       return null;
+     }
+-    const pointerOffsetX = clientX - scrollerRect.left;
+-    const pointerOffsetY = clientY - scrollerRect.top;
++    const pointerScaleX = scrollerRect.width / scroller.offsetWidth || 1;
++    const pointerScaleY = scrollerRect.height / scroller.offsetHeight || 1;
++    const pointerOffsetX = (clientX - scrollerRect.left) / pointerScaleX;
++    const pointerOffsetY = (clientY - scrollerRect.top) / pointerScaleY;
+     const localX = pointerOffsetX + (pointerOffsetX >= frozenPaneRight ? scroller.scrollLeft : 0);
+     const localY = pointerOffsetY + (pointerOffsetY >= frozenPaneBottom ? scroller.scrollTop : 0);
+     const rowContentOffset = localY - displayHeaderHeight;
+@@ -17108,15 +17110,17 @@ function XlsxGrid({
+       return null;
+     }
+     const scrollerRect = cachedScrollerRectRef.current ?? scroller.getBoundingClientRect();
+-    const pointerOffsetX = clientX - scrollerRect.left;
+-    const pointerOffsetY = clientY - scrollerRect.top;
++    const pointerScaleX = scrollerRect.width / scroller.offsetWidth || 1;
++    const pointerScaleY = scrollerRect.height / scroller.offsetHeight || 1;
++    const pointerOffsetX = (clientX - scrollerRect.left) / pointerScaleX;
++    const pointerOffsetY = (clientY - scrollerRect.top) / pointerScaleY;
+     const localX = pointerOffsetX + (pointerOffsetX >= frozenPaneRight ? scroller.scrollLeft : 0);
+     const localY = pointerOffsetY + (pointerOffsetY >= frozenPaneBottom ? scroller.scrollTop : 0);
+     const displayWidth = displayEffectiveColWidths[colIndex] ?? displayDefaultColWidth;
+     const displayHeight = displayEffectiveRowHeights[rowIndex] ?? displayDefaultRowHeight;
+     return {
+-      contentScaleX: 1,
+-      contentScaleY: 1,
++      contentScaleX: pointerScaleX,
++      contentScaleY: pointerScaleY,
+       originContentX: (colPrefixSums[colIndex] ?? 0) + clampContentOffset(localX - displayRowHeaderWidth - (colPrefixSums[colIndex] ?? 0), displayWidth),
+       originContentY: (rowPrefixSums[rowIndex] ?? 0) + clampContentOffset(localY - displayHeaderHeight - (rowPrefixSums[rowIndex] ?? 0), displayHeight)
+     };

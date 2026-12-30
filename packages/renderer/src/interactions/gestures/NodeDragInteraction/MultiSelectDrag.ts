@@ -31,6 +31,7 @@ export class MultiSelectDrag {
   private draggedIdSet = new Set<string>();
   private excludedIdSet = new Set<string>();
 
+  /** `rootIds` holds `primaryId` too; the dragged ids keep its order. */
   init(
     primaryId: string,
     cursorStart: Point,
@@ -41,7 +42,6 @@ export class MultiSelectDrag {
     this.cursorStartY = cursorStart.y;
     this.startPositions.clear();
     this.startBoxes.clear();
-    const draggedIds = [primaryId];
 
     let minX = Infinity;
     let minY = Infinity;
@@ -76,12 +76,11 @@ export class MultiSelectDrag {
     for (const id of rootIds) {
       if (id === primaryId) continue;
       this.startPositions.set(id, captureBox(id));
-      draggedIds.push(id);
     }
-    this.draggedIds = draggedIds;
-    this.draggedIdSet = new Set(draggedIds);
+    this.draggedIds = [...rootIds];
+    this.draggedIdSet = new Set(rootIds);
     this.excludedIdSet.clear();
-    for (const id of draggedIds) {
+    for (const id of rootIds) {
       this.excludedIdSet.add(id);
       for (const descendant of graph.getDescendants(id)) {
         this.excludedIdSet.add(descendant.id);
@@ -128,7 +127,7 @@ export class MultiSelectDrag {
     };
   }
 
-  /** All dragged node IDs (primary + others). */
+  /** All dragged node IDs, the primary among them, in the order of `init`. */
   getAllDraggedIds(): readonly string[] {
     return this.draggedIds;
   }

@@ -16,6 +16,7 @@ import {
   buildGeometryDependencyIndex,
   GeometryDependencyForest,
   PackedDependencyEdges,
+  PreparedDependencyRoot,
   geometryRootOf,
   indexedFlowParent,
   planGeometryWorklist,
@@ -379,6 +380,99 @@ describe('geometry quantity dependency graph', () => {
         ]),
       );
     expect(asStrings(forest.index)).toEqual(asStrings(fresh));
+  });
+
+  it('reads each layer once to index a page, however many edges it has', () => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      const frame = createNode('frame', {
+        children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+      });
+      graph.addNode(frame);
+      for (let index = 0; index < 50; index += 1)
+        graph.addNode(
+          createNode(index % 2 === 0 ? 'text' : 'rect', {
+            layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+          }),
+          frame.id,
+        );
+      const read = graphGeometryRead(graph);
+      let reads = 0;
+      const index = buildGeometryDependencyIndex({
+        ...read,
+        getNode: (id) => {
+          reads += 1;
+          return read.getNode(id);
+        },
+        getChildIds: (id) => read.getChildIds(id),
+        getRootIds: () => read.getRootIds(),
+      });
+      expect(index.outgoing.size).toBeGreaterThan(300);
+      expect(reads).toBe(51);
+    } finally {
+      graph.destroy();
+    }
+  });
+
+  it('indexes a whole page exactly as one written layer by layer', () => {
+    const layer = fc.record({
+      type: fc.constantFrom('frame', 'group', 'rect', 'text'),
+      flex: fc.boolean(),
+      hug: fc.boolean(),
+      absolute: fc.boolean(),
+      parent: fc.nat(),
+    });
+    fc.assert(
+      fc.property(fc.array(layer, { maxLength: 40 }), (layers) => {
+        const graph = createStandaloneSceneGraph();
+        try {
+          const root = createNode('frame');
+          root.id = 'root';
+          graph.addNode(root);
+          const containers = ['root'];
+          layers.forEach(({ type, flex, hug, absolute, parent }, index) => {
+            const node = createNode(type as 'frame', {
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                participation: absolute ? 'absolute' : 'flow',
+              },
+              ...(type === 'frame' && flex
+                ? {
+                    children: {
+                      clipContent: false,
+                      flexLayout: {
+                        ...DEFAULT_FLEX_LAYOUT,
+                        sizing: {
+                          horizontal: 'fixed' as const,
+                          vertical: hug ? ('hug' as const) : ('fixed' as const),
+                        },
+                      },
+                    },
+                  }
+                : {}),
+            });
+            node.id = `n${index}`;
+            graph.addNode(node, containers[parent % containers.length]);
+            if (type === 'frame' || type === 'group') containers.push(node.id);
+          });
+          const read = graphGeometryRead(graph);
+          const layerByLayer = new PreparedDependencyRoot('root');
+          while (!layerByLayer.step(read, 0));
+          const outgoing = new PackedDependencyEdges();
+          layerByLayer.install(outgoing);
+          const whole = buildGeometryDependencyIndex(read);
+          expect([...whole.outgoing]).toEqual([...outgoing]);
+          expect([...whole.edgeSignatureByNodeId!]).toEqual([
+            ...layerByLayer.signatures,
+          ]);
+          expect([...whole.depthByNodeId]).toEqual([
+            ...layerByLayer.depthByNodeId,
+          ]);
+        } finally {
+          graph.destroy();
+        }
+      }),
+    );
   });
 
   it('plans the same work from the unsorted index as from the full graph', () => {

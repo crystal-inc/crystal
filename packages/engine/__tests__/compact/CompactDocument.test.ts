@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from '../../src/operations/assignNumberedNodeNames';
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyOps,
@@ -84,6 +85,27 @@ describe('CompactDocument: transactions and the outbox', () => {
     expect(original.has(frame.id)).toBe(false);
     expect(inserted.get(frame.id)).toEqual([child.id]);
   });
+  it('allocates names from committed counts and falls back inside a pending write', () => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    graph.addNode({ ...createTestNode('rect'), name: 'Label 2' });
+    const next = () => {
+      const copy = { ...createTestNode('rect'), name: 'Label' };
+      assignNumberedNodeNames(graph, [copy]);
+      return copy.name;
+    };
+    const scan = vi.spyOn(graph, 'getNodeNames');
+    expect(next()).toBe('Label 3');
+    expect(scan).not.toHaveBeenCalled();
+    graph.batchUpdate(() => {
+      graph.addNode({ ...createTestNode('rect'), name: 'Label 8' });
+      expect(next()).toBe('Label 9');
+    });
+    expect(next()).toBe('Label 9');
+    graph.destroy();
+    doc.destroy();
+  });
+
   it('says that its version has not counted what an open Compact write changed', () => {
     const { doc } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');
@@ -131,6 +153,31 @@ describe('CompactDocument: transactions and the outbox', () => {
       doc.destroy();
     },
   );
+
+  it('does not reproject unrelated roots to wrap an existing layer', () => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    const wrapper = createTestNode('frame');
+    const child = createTestNode('rect');
+    const branch = createTestNode('frame');
+    const unrelated = createTestNode('rect');
+    graph.batchUpdate(() => {
+      graph.addNode(branch);
+      graph.addNode(unrelated, branch.id);
+      graph.addNode(child);
+    });
+    const read = vi.spyOn(doc, 'get');
+    graph.batchUpdate(() => {
+      graph.addNode(wrapper);
+      graph.moveNode(child.id, wrapper.id);
+    });
+    const reads = read.mock.calls.filter(([, id]) => id === unrelated.id);
+    read.mockRestore();
+    expect(graph.getChildIds(wrapper.id)).toEqual([child.id]);
+    expect(reads).toHaveLength(0);
+    graph.destroy();
+    doc.destroy();
+  });
 
   it('keeps a new child rooted when its formerly empty parent leaves in the same batch', () => {
     const { doc } = client(serverState());

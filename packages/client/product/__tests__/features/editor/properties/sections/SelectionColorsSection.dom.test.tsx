@@ -575,6 +575,106 @@ describe('Selection colors inspector', () => {
     ).toBe('#0000FF');
   });
 
+  it('shows in the open picker what undo and redo brought back', async () => {
+    const { doc, user } = await setup();
+    doc.undo.stopCapturing();
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color FF0000' }),
+    );
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    hue.getBoundingClientRect = () => new DOMRect(0, 0, 100, 12);
+    const picked = () =>
+      screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex color' })
+        .value;
+    const row = () =>
+      document
+        .querySelector('[data-selection-color-picker-trigger]')!
+        .getAttribute('aria-label');
+    // One drag, then one typed color: two entries of history.
+    await user.pointer([
+      {
+        target: hue,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 20, clientY: 6 },
+      },
+      { target: hue, coords: { clientX: 50, clientY: 6 } },
+      { keys: '[/MouseLeft]' },
+    ]);
+    expect(picked()).toBe('#00FFFF');
+    await waitFor(() => expect(doc.undo.canUndo()).toBe(true));
+    const hex = screen.getByRole('textbox', { name: 'Hex color' });
+    await user.clear(hex);
+    await user.type(hex, '00FF00{Enter}');
+    expect(picked()).toBe('#00FF00');
+
+    for (const [action, color] of [
+      ['undo', '00FFFF'],
+      ['undo', 'FF0000'],
+      ['redo', '00FFFF'],
+      ['redo', '00FF00'],
+    ] as const) {
+      await act(() => doc.undo[`${action}Async`]());
+      await waitFor(() => expect(picked()).toBe(`#${color}`));
+      expect(row()).toBe(`Edit selection color ${color}`);
+    }
+    // The next pick starts from the color that came back.
+    await act(() => doc.undo.undoAsync());
+    await waitFor(() => expect(picked()).toBe('#00FFFF'));
+    act(() => screen.getByRole('slider', { name: 'Hue' }).focus());
+    await user.keyboard('{ArrowRight}');
+    expect(picked()).toBe('#00FBFF');
+  });
+
+  it('goes from color to color without showing another in between', async () => {
+    const { doc, user } = await setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color FF0000' }),
+    );
+    const row = document.querySelector(
+      '[data-selection-color-picker-trigger]',
+    )!;
+    const label = () => row.getAttribute('aria-label')!.slice(-6);
+    const left: string[] = [];
+    const watch = new MutationObserver((changes) =>
+      left.push(...changes.map(({ oldValue }) => oldValue!.slice(-6))),
+    );
+    watch.observe(row, {
+      attributeFilter: ['aria-label'],
+      attributeOldValue: true,
+    });
+    try {
+      const hex = screen.getByRole('textbox', { name: 'Hex color' });
+      for (const color of ['00FFFF', '00FF00']) {
+        doc.undo.stopCapturing();
+        await user.clear(hex);
+        await user.type(hex, `${color}{Enter}`);
+      }
+      for (const [action, color] of [
+        ['undo', '00FFFF'],
+        ['undo', 'FF0000'],
+        ['redo', '00FFFF'],
+      ] as const) {
+        await act(() => doc.undo[`${action}Async`]());
+        await waitFor(() => expect(label()).toBe(color));
+      }
+      // Somebody else changes another color of the selection.
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const [, item] = graph.getNode('first')!.components.fills!.fills;
+      act(() =>
+        graph.updateCollectionItem('first', 'fills', item!.referenceId!, {
+          paint: { type: 'solid', color: { r: 1, g: 1, b: 0, a: 1 } },
+        }),
+      );
+      await screen.findByRole('button', {
+        name: 'Edit selection color FFFF00',
+      });
+      expect(label()).toBe('00FFFF');
+      expect(left).toEqual(['FF0000', '00FFFF', '00FF00', '00FFFF', 'FF0000']);
+    } finally {
+      watch.disconnect();
+    }
+  });
+
   it('applies and detaches a color token to all matching slots as one action', async () => {
     const { doc, user } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;

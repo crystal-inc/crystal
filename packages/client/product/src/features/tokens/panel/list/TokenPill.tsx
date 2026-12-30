@@ -1,8 +1,7 @@
-import { useId, useRef, type MouseEvent } from 'react';
+import { memo, useId, useRef, type MouseEvent } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
-import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
 import {
   FILE_PANEL_ICON_CLASS,
   FILE_PANEL_TRAILING_CLASS,
@@ -13,8 +12,8 @@ import { resolvePillPress } from '../domain/pillGesture';
 import type { PillPreview } from '../domain/pillPreview';
 import { inactiveReasonText } from '../domain/pillTooltip';
 import { PillLeading, UNRESOLVED_EDGE_STYLE } from './PillPreviewParts';
-import { TokenPillMenu } from './TokenPillMenu';
-import type { TokenPillActions, TokenSetOption } from './types';
+import { TokenListPillMenu } from './TokenPillMenu';
+import type { TokenListPillActions } from './types';
 import { usePillModel } from './usePillModel';
 
 interface TokenPillProps {
@@ -22,10 +21,8 @@ interface TokenPillProps {
   readonly editing?: boolean;
   /** Bound somewhere on the current selection. */
   readonly applied: boolean;
-  readonly hasSelection: boolean;
-  readonly applyMenu: readonly ApplyMenuNode[];
-  readonly moveTargets: readonly TokenSetOption[];
-  readonly actions: TokenPillActions;
+  /** The same object while the selection changes, so the pill is not drawn again for it. */
+  readonly actions: TokenListPillActions;
 }
 
 const FOCUS_RING_CLASS =
@@ -60,13 +57,11 @@ function TokenPreviewIcon({ preview }: { preview: PillPreview }) {
   return <PillLeading preview={preview} />;
 }
 
-export function TokenPill({
+/** One token of the list; drawn again only for its own token, not for every selection. */
+export const TokenPill = memo(function TokenPill({
   entry,
   editing = false,
   applied,
-  hasSelection,
-  applyMenu,
-  moveTargets,
   actions,
 }: TokenPillProps) {
   const { preview, tooltip, unresolved, colorHex } = usePillModel(entry);
@@ -83,7 +78,7 @@ export function TokenPill({
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (event.detail > 1) return;
     const gesture = resolvePillPress({
-      hasSelection,
+      hasSelection: actions.hasSelection(),
       applicable: entry.applicable,
       modifier: event.metaKey || event.ctrlKey,
     });
@@ -163,14 +158,12 @@ export function TokenPill({
           ) : null}
         </span>
       </ContextMenu.Trigger>
-      <TokenPillMenu
+      <TokenListPillMenu
         entry={entry}
-        applyMenu={applyMenu}
-        moveTargets={moveTargets}
         actions={actions}
         anchor={anchor}
         trigger={() => buttonRef.current}
       />
     </ContextMenu>
   );
-}
+});

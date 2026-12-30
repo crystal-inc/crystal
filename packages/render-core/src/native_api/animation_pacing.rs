@@ -11,7 +11,7 @@ pub(crate) use crate::trace::FrameDemand;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     mpsc::Sender,
     Arc, Mutex,
 };
@@ -60,6 +60,8 @@ pub(crate) struct AnimationPacing {
     latest_scene_submission: AtomicU64,
     camera: OnceLock<Arc<CameraPresentation>>,
     credits: Mutex<Credits>,
+    /// Private slices submitted to the GPU and not finished there.
+    private_rasters: AtomicUsize,
     discarded: AtomicBool,
     static_discards: AtomicU32,
     wake: Sender<Msg>,
@@ -69,6 +71,12 @@ pub(crate) struct AnimationPacing {
 /// a drawable's callback past a resize or visibility change; without expiry the
 /// loop would wait on it forever (~6 vsyncs at 60 Hz).
 const STALE_DRAWABLE: Duration = Duration::from_millis(100);
+/// Private slices the GPU may hold when owed work starts another. In view, one:
+/// an input arriving now waits behind a single slice. Under an opening's cover
+/// no frame is due, so the next slice is prepared while the GPU paints the last
+/// and the two never wait for each other.
+const VISIBLE_RASTERS: usize = 1;
+const COVERED_RASTERS: usize = 2;
 /// Unresolved submissions tracked at once; older ones are taken as resolved.
 const MAX_TRACKED_SUBMISSIONS: usize = 16;
 
@@ -201,6 +209,7 @@ impl AnimationPacing {
             latest_scene_submission: AtomicU64::new(0),
             camera: OnceLock::new(),
             credits: Mutex::new(Credits::default()),
+            private_rasters: AtomicUsize::new(0),
             discarded: AtomicBool::new(false),
             static_discards: AtomicU32::new(0),
             wake,
@@ -216,10 +225,40 @@ impl AnimationPacing {
         self.credits().unresolved.len() as u64
     }
 
+    /// One GPU-only credit. Its owner is dropped even if the target
+    /// rejects the slice. It never advances the display clock.
+    pub(crate) fn raster_credit(self: &Arc<Self>) -> Box<dyn FnOnce() + Send> {
+        struct Credit(Arc<AnimationPacing>);
+        impl Drop for Credit {
+            fn drop(&mut self) {
+                self.0.private_rasters.fetch_sub(1, Ordering::AcqRel);
+                let _ = self.0.wake.send(Msg::AnimationDisplayAvailable);
+            }
+        }
+        let held = self.private_rasters.fetch_add(1, Ordering::AcqRel);
+        debug_assert!(held < COVERED_RASTERS);
+        let credit = Credit(Arc::clone(self));
+        Box::new(move || drop(credit))
+    }
+
     /// Decide admission and its possible deadline under the same display-credit lock.
-    pub(crate) fn admission(&self, demand: FrameDemand) -> FrameAdmission {
+    /// `covered`: the picture being painted is still hidden by an opening's cover, so
+    /// new and owed work alike are bounded by the GPU and wait for no display.
+    pub(crate) fn admission(&self, demand: FrameDemand, covered: bool) -> FrameAdmission {
         let mut credits = self.credits();
-        let decision = credits.admission(demand, Instant::now(), STALE_DRAWABLE);
+        let (private, rasters, window) = match demand {
+            FrameDemand::Fresh | FrameDemand::Continuation if covered => {
+                (true, COVERED_RASTERS, FrameDemand::Fresh)
+            }
+            _ => (demand == FrameDemand::Continuation, VISIBLE_RASTERS, demand),
+        };
+        if private && self.private_rasters.load(Ordering::Acquire) >= rasters {
+            return FrameAdmission::Wait;
+        }
+        let decision = match credits.admission(window, Instant::now(), STALE_DRAWABLE) {
+            FrameAdmission::Ready(_) => FrameAdmission::Ready(demand),
+            waiting => waiting,
+        };
         credits.waiting = decision.ready().is_none().then_some(demand);
         decision
     }
@@ -408,7 +447,7 @@ mod tests {
 
     impl AnimationPacing {
         fn admits(&self, demand: FrameDemand) -> bool {
-            self.admission(demand).ready().is_some()
+            self.admission(demand, false).ready().is_some()
         }
     }
 
@@ -555,7 +594,7 @@ mod tests {
         credits.waiting = Some(FrameDemand::Fresh);
         drop(credits);
         assert_eq!(
-            pacing.admission(FrameDemand::Fresh),
+            pacing.admission(FrameDemand::Fresh, false),
             FrameAdmission::Ready(FrameDemand::Fresh)
         );
         assert_eq!(pacing.credits().waiting, None);
@@ -710,4 +749,82 @@ mod tests {
         drop(pending);
         drop(newer);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn private_raster_never_spends_a_display_credit_or_queues_behind_itself() {
+    let (wake, rx) = std::sync::mpsc::channel();
+    let pacing = AnimationPacing::new(wake);
+    for _ in 0..70 {
+        let credit = pacing.raster_credit();
+        assert_eq!(pacing.in_flight(), 0);
+        assert_eq!(
+            pacing.admission(FrameDemand::Continuation, false),
+            FrameAdmission::Wait
+        );
+        for demand in [FrameDemand::Fresh, FrameDemand::Clock] {
+            assert_eq!(
+                pacing.admission(demand, false),
+                FrameAdmission::Ready(demand)
+            );
+        }
+        credit();
+        assert!(matches!(rx.try_recv(), Ok(Msg::AnimationDisplayAvailable)));
+        assert_eq!(
+            pacing.admission(FrameDemand::Continuation, false),
+            FrameAdmission::Ready(FrameDemand::Continuation)
+        );
+    }
+    let display = pacing.observe(None, false);
+    assert!(matches!(
+        pacing.admission(FrameDemand::Continuation, false),
+        FrameAdmission::WaitUntil(_)
+    ));
+    drop(display);
+}
+
+#[cfg(test)]
+#[test]
+fn a_covered_picture_waits_for_no_display() {
+    let (wake, _rx) = std::sync::mpsc::channel();
+    let pacing = AnimationPacing::new(wake);
+    let ready = FrameAdmission::Ready(FrameDemand::Continuation);
+    // One pass went to the display before the page said that it hides the canvas.
+    let shown = pacing.observe(None, false);
+    assert!(pacing.admission(FrameDemand::Continuation, false) != ready);
+    assert_eq!(pacing.admission(FrameDemand::Continuation, true), ready);
+    // New state under the cover shares the bound of owed work.
+    let slices = [pacing.raster_credit(), pacing.raster_credit()];
+    assert_eq!(
+        pacing.admission(FrameDemand::Fresh, true),
+        FrameAdmission::Wait
+    );
+    assert_eq!(
+        pacing.admission(FrameDemand::Fresh, false),
+        FrameAdmission::Ready(FrameDemand::Fresh)
+    );
+    slices.into_iter().for_each(|done| done());
+    shown(1.0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_covered_picture_prepares_one_slice_while_the_gpu_paints_another() {
+    let (wake, rx) = std::sync::mpsc::channel();
+    let pacing = AnimationPacing::new(wake);
+    let ready = FrameAdmission::Ready(FrameDemand::Continuation);
+    let owed = |covered| pacing.admission(FrameDemand::Continuation, covered);
+    let first = pacing.raster_credit();
+    assert_eq!(owed(true), ready, "the CPU waited for the GPU");
+    assert_eq!(owed(false), FrameAdmission::Wait);
+    let second = pacing.raster_credit();
+    assert_eq!(owed(true), FrameAdmission::Wait, "slices piled up");
+    first();
+    assert!(matches!(rx.try_recv(), Ok(Msg::AnimationDisplayAvailable)));
+    assert_eq!(owed(true), ready);
+    // The cover ended with a slice still on the GPU: back to one at a time.
+    assert_eq!(owed(false), FrameAdmission::Wait);
+    second();
+    assert_eq!(owed(false), ready);
 }

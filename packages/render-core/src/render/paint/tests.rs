@@ -474,8 +474,37 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
     );
 }
 
+/// Area coverage, on paper: a black box of 0.9 x 0.9 device px whose corner sits
+/// on the pixel grid covers 81% of one pixel, a half-pixel one 25%.
 #[test]
-fn line_art_keeps_quarter_pixel_parts_while_other_leaves_drop_below_a_pixel() {
+fn a_leaf_smaller_than_a_pixel_leaves_the_tone_it_covers() {
+    for (size, expected) in [(0.9_f32, 207_u8), (0.5, 64)] {
+        for kind in [Kind::Rect, Kind::Ellipse] {
+            let round = matches!(kind, Kind::Ellipse);
+            let mut pool = ShapesPool::new();
+            pool.upsert(Shape {
+                kind,
+                ..rect(1, 0, 10.0, 10.0, size, size, 0x000000FF)
+            });
+            let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+            let covered = if round {
+                (f32::from(expected) * std::f32::consts::FRAC_PI_4) as u8
+            } else {
+                expected
+            };
+            let alpha = read_px(&mut surface, 10, 10)[3];
+            // Skia's CPU rasteriser is itself up to 22 levels off on a box this
+            // small, and 36 on a circle.
+            assert!(
+                alpha.abs_diff(covered) <= if round { 40 } else { 24 },
+                "{size} px, round {round}: alpha {alpha}, covers {covered}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shape_is_dropped_only_below_a_quarter_pixel() {
     let visited = |kind: Kind, size: f32| {
         let mut pool = ShapesPool::new();
         pool.upsert(Shape {
@@ -486,7 +515,13 @@ fn line_art_keeps_quarter_pixel_parts_while_other_leaves_drop_below_a_pixel() {
         paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
         crate::metrics::frame_metrics().paint_walk_nodes
     };
-    for kind in [Kind::Path, Kind::Line, Kind::Arrow] {
+    for kind in [
+        Kind::Path,
+        Kind::Line,
+        Kind::Arrow,
+        Kind::Rect,
+        Kind::Ellipse,
+    ] {
         assert_eq!(
             visited(kind.clone(), 0.5),
             1,
@@ -494,11 +529,6 @@ fn line_art_keeps_quarter_pixel_parts_while_other_leaves_drop_below_a_pixel() {
         );
         assert_eq!(visited(kind, 0.2), 0, "below a quarter pixel it is dropped");
     }
-    assert_eq!(
-        visited(Kind::Rect, 0.5),
-        0,
-        "a half-pixel rect is still dropped"
-    );
     assert_eq!(visited(Kind::Rect, 1.0), 1);
 }
 
@@ -1602,15 +1632,19 @@ fn gradient_stays_live_until_its_shape_is_a_near_dot() {
     );
 
     // At extreme zoom the 200×200 shape shrinks to a few device px (200 × 0.015 =
-    // 3 px < the ~4 px threshold): the ramp is imperceptible, so the gradient
-    // flattens to its FIRST stop (red). A probe INSIDE the 3 px dot reads solid
-    // red, not the live-gradient purple its world position (t = 0.5) would give.
+    // 3 px < the ~4 px threshold): the gradient flattens to its average, the
+    // purple the live ramp has in its middle.
     let vp = Viewport {
         scale: 0.015,
         ..test_viewport()
     };
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
-    assert_eq!(read_px(&mut surface, 1, 1), [255, 0, 0, 255]);
+    assert_px_close(
+        read_px(&mut surface, 1, 1),
+        [128, 0, 128, 255],
+        2,
+        "average of the ramp",
+    );
 }
 
 // ── B.4 stroke pass wiring ───────────────────────────────────────────

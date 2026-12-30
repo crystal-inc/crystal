@@ -91,34 +91,75 @@ const nativeMcpConnectionSchema = z.object({
   clients: z.array(z.object({ client: z.string(), status: z.string() })),
 });
 
-/** Device preparation and the native relay share the admitted product lifetime. */
-export async function startNativeMcpHost(input: {
+/** Publish the authorizer at once. Only callers arriving during launch share its result. */
+export function beginNativeMcpHost(input: {
   invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
   apiOrigin: string;
   hostOrigin: string;
   webOrigin?: string;
-}): Promise<ClientHost['mcp']> {
+}) {
   const { invoke, ...parameters } = input;
-  // Every host registration resolves the relay first, so a start that failed
-  // here (the Node runtime still installing at launch) is retried by the host
-  // session's own backoff instead of leaving MCP off for the whole lifetime.
-  const resolveRelayOrigin = async () =>
-    nativeMcpConnectionSchema.parse(await invoke('local_mcp_start', parameters))
-      .origin;
-  let relayOrigin = MCP_LOCAL_ORIGIN;
-  try {
-    const result = nativeMcpConnectionSchema.parse(
-      await invoke('local_mcp_start', parameters),
-    );
-    for (const client of result.clients) {
-      if (client.status === 'failed' || client.status === 'conflict')
-        console.warn(
-          `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
-        );
+  let retired = false;
+  const starts = new Set<Promise<unknown>>();
+  const assertActive = () => {
+    if (retired)
+      throw new DOMException('Device services stopped', 'AbortError');
+  };
+  const connect = async () => {
+    assertActive();
+    const start = invoke('local_mcp_start', parameters);
+    starts.add(start);
+    try {
+      return nativeMcpConnectionSchema.parse(await start);
+    } finally {
+      starts.delete(start);
     }
-    relayOrigin = result.origin;
-  } catch (error: unknown) {
-    console.warn('[crystal-native] Local MCP not started yet', error);
-  }
-  return createNativeLocalMcpHost(invoke, relayOrigin, resolveRelayOrigin);
+  };
+
+  let pending = true;
+  const opening = connect().then(
+    ({ origin, clients }) => {
+      pending = false;
+      for (const client of clients) {
+        if (client.status === 'failed' || client.status === 'conflict')
+          console.warn(
+            `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
+          );
+      }
+      return origin;
+    },
+    (error: unknown) => {
+      pending = false;
+      console.warn('[crystal-native] Local MCP not started yet', error);
+      return undefined;
+    },
+  );
+
+  const resolveRelayOrigin = async () => {
+    // Registration rediscovers the relay if launch failed or the
+    // process could have restarted. The default port is a valid success.
+    if (pending) {
+      const origin = await opening;
+      if (origin !== undefined) return origin;
+    }
+    return (await connect()).origin;
+  };
+
+  const host = createNativeLocalMcpHost(
+    async (command, args) => {
+      if (command === 'local_mcp_authorize_host') await opening;
+      assertActive();
+      return invoke(command, args);
+    },
+    MCP_LOCAL_ORIGIN,
+    resolveRelayOrigin,
+  );
+  // A retry can itself still be waiting for Node when the last view
+  // leaves. Close admission before draining starts, then native can stop.
+  const retire = async () => {
+    retired = true;
+    await Promise.allSettled(starts);
+    await opening;
+  };
+  return { host, opening, retire };
 }

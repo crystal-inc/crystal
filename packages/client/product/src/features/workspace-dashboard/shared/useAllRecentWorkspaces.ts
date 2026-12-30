@@ -1,4 +1,9 @@
-import type { WorkspaceQuery, WorkspaceSummary } from '@repo/workspace';
+import type {
+  LocalIdentity,
+  TeamId,
+  WorkspaceQuery,
+  WorkspaceSummary,
+} from '@repo/workspace';
 import {
   useWorkspaceCatalog,
   useWorkspaceCollections,
@@ -13,16 +18,10 @@ import { useTeams } from '@/features/teams/queries/useTeams';
 export function useAllRecentWorkspaces() {
   const { identity } = useWorkspaceCatalog();
   const teams = useTeams();
-  const queries: WorkspaceQuery[] = [
-    { kind: 'recent', teamId: null, userId: identity.userId },
-    ...(teams.data ?? []).map((team): WorkspaceQuery => ({
-      kind: 'recent',
-      teamId: team.id,
-      userId: identity.userId,
-    })),
-    { kind: 'shared-with-me', userId: identity.userId },
-  ];
-  const recent = useWorkspaceCollections(queries, openedMostRecentFirst);
+  const recent = useWorkspaceCollections(
+    allRecentQueries(identity, teams.data),
+    openedMostRecentFirst,
+  );
   return {
     data: recent.data,
     isPending: teams.isPending || recent.isPending,
@@ -31,7 +30,24 @@ export function useAllRecentWorkspaces() {
   };
 }
 
-function openedMostRecentFirst(
+/** The scopes `useAllRecentWorkspaces` reads. */
+export function allRecentQueries(
+  { userId }: LocalIdentity,
+  teams: readonly { id: TeamId }[] = [],
+): WorkspaceQuery[] {
+  return [
+    { kind: 'recent', teamId: null, userId },
+    ...teams.map((team): WorkspaceQuery => ({
+      kind: 'recent',
+      teamId: team.id,
+      userId,
+    })),
+    { kind: 'shared-with-me', userId },
+  ];
+}
+
+/** One list out of what those scopes answered. */
+export function openedMostRecentFirst(
   collections: readonly (readonly WorkspaceSummary[] | undefined)[],
 ): WorkspaceSummary[] {
   const byId = new Map<string, WorkspaceSummary>();

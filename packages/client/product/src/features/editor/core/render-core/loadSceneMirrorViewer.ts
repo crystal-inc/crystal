@@ -73,10 +73,13 @@ const FRAME_BUDGET_MS = 12;
  */
 export async function loadSceneMirrorViewer(
   canvas: HTMLCanvasElement,
+  signal: AbortSignal,
 ): Promise<SceneMirrorViewer> {
   const createModule = (await import('@repo/render-core/dist/render_core.js'))
     .default as unknown as () => Promise<SceneMirrorViewerModule>;
+  signal.throwIfAborted();
   const module = await createModule();
+  signal.throwIfAborted();
   const dpr = globalThis.devicePixelRatio || 1;
   const box = canvas.getBoundingClientRect();
   canvas.width = Math.max(1, Math.round(box.width * dpr));
@@ -110,7 +113,7 @@ export async function loadSceneMirrorViewer(
   };
   const settle = (remaining: number) => {
     frame = 0;
-    if (disposed || remaining <= 0) return;
+    if (disposed || signal.aborted || remaining <= 0) return;
     // Full (0) once every tile on screen has been rasterized.
     if (module._render(performance.now(), FRAME_BUDGET_MS) === 0) return;
     frame = requestAnimationFrame(() => settle(remaining - 1));
@@ -134,7 +137,7 @@ export async function loadSceneMirrorViewer(
     setBackground: (bgColor, dotColor, pattern) =>
       module._set_background(bgColor >>> 0, dotColor >>> 0, pattern >>> 0),
     show(camera) {
-      if (disposed) return;
+      if (disposed || signal.aborted) return;
       const box = canvas.getBoundingClientRect();
       const width = Math.max(1, Math.round(box.width * dpr));
       const height = Math.max(1, Math.round(box.height * dpr));

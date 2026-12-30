@@ -40,6 +40,7 @@ import {
   IMAGE_FITS,
   HANDLE_FLAG_IN,
   HANDLE_FLAG_OUT,
+  LONG_COUNT,
   TEXT_ALIGNS,
   TEXT_CASES,
   TEXT_DECORATIONS,
@@ -476,6 +477,11 @@ class Cursor {
     return this.view.getUint32(this.take(4), true);
   }
 
+  /** The length a u16 count field stands for (mirror `Cursor::list_len`). */
+  listLength(field: number): number {
+    return field < LONG_COUNT ? field : this.u32();
+  }
+
   f32(): number {
     return this.view.getFloat32(this.take(4), true);
   }
@@ -674,9 +680,10 @@ function parseComponentProps(
 }
 
 function parsePoints(c: Cursor): DecodedPointsV2 {
-  const count = c.u16();
+  const field = c.u16();
   const start = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
   const end = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
+  const count = c.listLength(field);
   const points: [number, number][] = [];
   for (let i = 0; i < count; i++) {
     points.push([c.f32(), c.f32()]);
@@ -687,12 +694,12 @@ function parsePoints(c: Cursor): DecodedPointsV2 {
 function parsePath(c: Cursor): DecodedPathV2 {
   const fillRule = assertKnown(c.u8(), KNOWN_FILL_RULE_BYTES, 'fill rule');
   c.skip(1); // pad
-  const subPathCount = c.u16();
+  const subPathCount = c.listLength(c.u16());
   const subPaths: DecodedPathV2['subPaths'] = [];
   for (let i = 0; i < subPathCount; i++) {
     const closed = c.u8() !== 0;
     c.skip(1); // pad
-    const vertexCount = c.u16();
+    const vertexCount = c.listLength(c.u16());
     const vertices: DecodedVertexV2[] = [];
     for (let j = 0; j < vertexCount; j++) {
       const x = c.f32();
@@ -787,15 +794,25 @@ function parseText(
   );
   // _pad u8 @3.
   const maxLines = view.getInt32(off + 4, true);
-  const paragraphCount = view.getUint16(off + 8, true);
   // _pad2 u16 @10.
-  off += TEXT_CONTAINER_HEADER_SIZE;
+
+  // The length a count field stands for, moving `off` from its header's end to its list.
+  const listLength = (field: number, headerEnd: number): number => {
+    const header = new Cursor(view, headerEnd, view.byteLength);
+    const length = header.listLength(field);
+    off = header.pos;
+    return length;
+  };
+  const paragraphCount = listLength(
+    view.getUint16(off + 8, true),
+    off + TEXT_CONTAINER_HEADER_SIZE,
+  );
 
   // Collect paragraph + span records first; the blob follows them.
   const paragraphs: DecodedParagraphV2[] = [];
   const spanByteLens: number[] = [];
   for (let p = 0; p < paragraphCount; p++) {
-    const spanCount = view.getUint16(off + 0, true);
+    const spanField = view.getUint16(off + 0, true);
     const textAlign = assertKnown(
       view.getUint8(off + 2),
       KNOWN_TEXT_ALIGN_BYTES,
@@ -813,7 +830,7 @@ function parseText(
     if (wrapFlags > 2) throw new Error('unknown paragraph wrapping flags');
     const textWrapStrategy =
       wrapFlags === 1 ? 'balance' : wrapFlags === 2 ? 'pretty' : undefined;
-    off += TEXT_PARAGRAPH_HEADER_SIZE;
+    const spanCount = listLength(spanField, off + TEXT_PARAGRAPH_HEADER_SIZE);
 
     const spans: DecodedSpanV2[] = [];
     for (let s = 0; s < spanCount; s++) {

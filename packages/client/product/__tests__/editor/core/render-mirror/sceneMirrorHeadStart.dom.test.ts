@@ -2,10 +2,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attachSceneMirrorPreview,
   sceneMirrorHeadStart,
+  type SceneMirrorOpening,
 } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
 
+const { store, show } = vi.hoisted(() => ({
+  store: vi.fn<() => Promise<unknown>>(() => new Promise(() => {})),
+  show: vi.fn(),
+}));
+
+vi.mock('@/features/editor/core/render-core/loadSceneMirrorViewer', () => ({
+  loadSceneMirrorViewer: async () => ({
+    show,
+    teardown() {},
+    applyDeltas: async () => 0,
+  }),
+}));
+
 vi.mock('@/features/editor/core/render-mirror/sceneMirrorStore', () => ({
-  whenSceneMirrorStore: () => new Promise(() => {}),
+  whenSceneMirrorStore: store,
 }));
 
 describe('scene mirror head start', () => {
@@ -25,7 +39,10 @@ describe('scene mirror head start', () => {
     detach = attachSceneMirrorPreview(
       'file',
       document.createElement('div'),
-      () => null,
+      () => ({
+        pageId: 'page',
+        cameras: { page: { x: 0, y: 0, scale: 1 } },
+      }),
     );
   });
   afterEach(() => {
@@ -35,6 +52,72 @@ describe('scene mirror head start', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
+  const unavailable: (SceneMirrorOpening | null)[] = [
+    null,
+    { pageId: undefined, cameras: {} },
+    { pageId: 'other', cameras: { page: { x: 0, y: 0, scale: 1 } } },
+  ];
+  it.each(unavailable)(
+    'does not wait for storage without a usable camera (%o)',
+    async (opening) => {
+      detach();
+      store.mockClear();
+      detach = attachSceneMirrorPreview(
+        'absent',
+        document.createElement('div'),
+        () => opening,
+      );
+      const done = vi.fn();
+      void sceneMirrorHeadStart('absent').then(done);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store).not.toHaveBeenCalled();
+      expect(done).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('releases after one paint opportunity, never inside its RAF', async () => {
+    detach();
+    store.mockResolvedValueOnce({
+      readStill: async () => null,
+      read: async () => ({
+        pageId: 'page',
+        firstPage: true,
+        recording: {
+          wireVersion: 12,
+          bulk: new Uint8Array([1]),
+          deltas: [],
+          fonts: [],
+          assets: [],
+          background: null,
+          byteLength: 1,
+        },
+      }),
+    });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
+      frames.push(cb),
+    );
+    detach = attachSceneMirrorPreview(
+      'visible',
+      document.createElement('div'),
+      () => ({
+        pageId: 'page',
+        cameras: { page: { x: 0, y: 0, scale: 1 } },
+      }),
+    );
+    const done = vi.fn();
+    void sceneMirrorHeadStart('visible').then(done);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).toHaveBeenCalledOnce();
+    expect(done).not.toHaveBeenCalled();
+    frames.shift()!(0);
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toHaveBeenCalledOnce();
+    expect(frames).toHaveLength(0);
+  });
+
   it('lets a hidden file open without waiting for the picture', async () => {
     hidden = true;
     await sceneMirrorHeadStart('file');
