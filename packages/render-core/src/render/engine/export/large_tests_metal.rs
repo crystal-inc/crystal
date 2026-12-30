@@ -209,6 +209,45 @@ fn a_picture_painted_in_parts_is_the_one_painted_in_one_piece() {
     }
 }
 
+/// A clip that starts at a fraction of a pixel, more than 2,048 pixels into a full
+/// surface, around a blended layer: the last column of that surface is not painted.
+#[test]
+fn a_wide_picture_has_no_line_where_two_parts_meet() {
+    let Some(mut state) = crate::testing::offscreen_state(8, 8) else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    let page = Shape {
+        kind: Kind::Frame,
+        ..solid(1, ROOT_PARENT, (0.0, 0.0, 9000.0, 60.0), 0xffff_ffff)
+    };
+    let frame = Shape {
+        kind: Kind::Frame,
+        clip_content: true,
+        ..solid(2, 1, (2638.567, 10.4, 20_000.0, 40.0), 0x4080_c0ff)
+    };
+    let blended = Shape {
+        blend_mode: BlendMode::Multiply,
+        ..solid(3, 2, (0.0, 0.0, 105.0, 40.0), 0x8080_8080)
+    };
+    for shape in [page, frame, blended] {
+        state.pool.upsert(shape);
+    }
+    let id = state.begin_node_export(NodeExportRequest {
+        contents_only: true,
+        ..node(1, 1.0, EXPORT_FORMAT_RGBA)
+    });
+    let picture = artifact(&mut state, id).bytes;
+    assert_eq!(picture.len(), 9000 * 60 * 4);
+    let row = &picture[30 * 9000 * 4..31 * 9000 * 4];
+    let other = (2750..9000).find(|x| {
+        let pixel = &row[x * 4..x * 4 + 4];
+        let frame = [0x40, 0x80, 0xc0, 0xff];
+        pixel.iter().zip(frame).any(|(a, b)| a.abs_diff(b) > 2)
+    });
+    assert_eq!(other, None, "the frame has another colour there");
+}
+
 #[test]
 fn every_row_of_a_long_page_is_in_its_place() {
     let Some(mut state) = crate::testing::offscreen_state(8, 8) else {

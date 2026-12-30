@@ -238,10 +238,11 @@ The detached renderer, whose wire carries no report, refuses such pixels.
 
 A graphics surface holds 4096 px on each side. A picture that fits is painted on
 one and encoded by Skia. A larger one is painted in parts (`engine/export/parts`):
-bands of at most 2048 rows, each cut into columns when the picture is wider than a
-surface. Every part is painted with the same matrix, moved by whole pixels, and its
-surface is larger than what it gives by what the blurs in the document read around
-them, so no part shows where it ends.
+bands of rows, each cut into columns when the picture is wider than a surface. Every
+part is painted with the same matrix, moved by whole pixels, and its surface is
+larger than what it gives by what the blurs in the document read around them. Where
+a part has a neighbour it ends within the first 2048 px of its surface: farther out a
+graphics chip may place edges up to a pixel off. So no part shows where it ends.
 
 A finished band is read back and packed sixteen rows at a time
 (`engine/export/rows`), so an export holds one surface and one band, 64 MiB each at

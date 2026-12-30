@@ -27,8 +27,13 @@ const MAX_EXPORT_PIXELS: i64 = 1 << 30;
 const MAX_JPEG_PX: i32 = 65_535;
 
 const PART_STEP: i32 = 16;
-/// The most rows of a band: a part of a page is painted in one step.
-const MAX_BAND_ROWS: i32 = 2048;
+/// Where on its surface a part ends at the latest. A graphics chip may place an edge
+/// or a clip in 16-bit numbers: beyond 2,048 pixels they are up to a pixel off, and
+/// the last column of a full surface can stay unpainted. A neighbour starts exact, so
+/// the border would show. This also bounds what one step paints.
+const MAX_PART_END_PX: i32 = 2048;
+/// The least a part gives of the picture, whatever its margin.
+const MIN_PART_PX: i32 = 512;
 /// The most memory a band may take before it is encoded.
 const MAX_BAND_BYTES: i32 = 64 * 1024 * 1024;
 /// The widest margin. A wider blur reads the edge of the surface instead, far
@@ -89,7 +94,9 @@ impl ExportParts {
         // An unmeasured reach is an infinite one.
         let reach = reach.min(MAX_MARGIN_PX as f32).max(0.0).ceil() as i32;
         parts.margin = (reach + PART_STEP - 1) / PART_STEP * PART_STEP;
-        let inner = surface_px() - 2 * parts.margin;
+        let inner = (MAX_PART_END_PX - parts.margin)
+            .max(MIN_PART_PX)
+            .min(surface_px() - 2 * parts.margin);
         let rows = (MAX_BAND_BYTES / 4 / picture.0).max(PART_STEP);
         let down = |pixels: i32| pixels / PART_STEP * PART_STEP;
         parts.part = (
@@ -98,7 +105,7 @@ impl ExportParts {
             } else {
                 inner
             },
-            down(inner.min(MAX_BAND_ROWS).min(rows)),
+            down(inner.min(rows)),
         );
         parts
     }
@@ -220,6 +227,9 @@ pub(super) mod tests {
                     assert_eq!((surface.left % PART_STEP, surface.top % PART_STEP), (0, 0));
                     assert!(fits_one_surface((surface.width(), surface.height())));
                     assert!(surface.contains(inner));
+                    assert!(inner.bottom - surface.top <= 2048);
+                    // One column has no neighbour to differ from.
+                    assert!(picture.0 <= 4096 || inner.right - surface.left <= 2048);
                     let room = reach.min(1536.0) as i32;
                     assert!(surface.top == 0 || inner.top - surface.top >= room);
                     assert!(

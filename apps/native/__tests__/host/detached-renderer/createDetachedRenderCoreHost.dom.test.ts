@@ -1780,11 +1780,17 @@ describe('native detached host compile check', () => {
   });
 });
 
-it('defers missing root geometry only for a fitted preview and still requires the final selection', async () => {
+it.each([
+  ['a root without a size', null],
+  [
+    'a root that paints far outside its window',
+    { deviceLeft: 0, deviceTop: 0, deviceWidth: 20_000, deviceHeight: 20 },
+  ],
+])('exports a fitted preview by its window alone: %s', async (_, geometry) => {
   const fakes = setup({
     invoke: async (command, _args, fallback) =>
       command === DETACHED_RENDERER_COMMANDS.nodeExportGeometry
-        ? null
+        ? geometry
         : fallback(),
   });
   const { session } = await readySession(fakes);
@@ -1792,13 +1798,19 @@ it('defers missing root geometry only for a fitted preview and still requires th
     const signal = new AbortController().signal;
     const viewport = { ...VIEWPORT, contentsOnly: false };
     await session.readiness.prepareGeometry({ signal, remainingMs: 1000 });
-    await session.readiness.applySnapshot({
+    const applied = await session.readiness.applySnapshot({
       selection: { rootIds: ['first'] },
       viewport,
       signal,
       remainingMs: 1000,
       fittedSelection: true,
     });
+    expect(applied.rootBounds).toEqual([
+      {
+        rootId: 'first',
+        bounds: { width: viewport.width, height: viewport.height },
+      },
+    ]);
     await session.readiness.settleRender({
       budget: { maxFrames: 4, maxWallTimeMs: 100 },
       signal,
