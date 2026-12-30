@@ -1591,6 +1591,56 @@ mod tests {
         assert!(filled < 24. && empty > 200., "{filled} against {empty}");
     }
 
+    /// One step of a zoom scales the dots of the page with the picture. They
+    /// must sit where the next painted picture has them, and hardly grow.
+    #[test]
+    fn a_zoomed_picture_keeps_the_dots_of_the_page_in_place() {
+        const SCALE: f32 = 0.8;
+        const STEP: f32 = 1.05;
+        let Some(mut stage) = Stage::new(0, 1, 1) else {
+            return;
+        };
+        stage.paint(0., SCALE);
+        let frame = stage.frame(0., SCALE);
+        let moved = stage.moved(&frame, 0., SCALE * STEP);
+        let painted = stage.paint(0., SCALE * STEP);
+
+        // How much of a dot each picture has around the dots of the painted one.
+        let light = |pixels: &[u8], x: usize, y: usize| {
+            u32::from(pixels[(y * Stage::W + x) * 4]).saturating_sub(0x1E)
+        };
+        let mut dots = 0;
+        for y in (300..Stage::H - 4).step_by(1) {
+            for x in 300..Stage::W - 4 {
+                let here = light(&painted, x, y);
+                let brightest = (0..9)
+                    .filter(|&i| i != 4)
+                    .all(|i| light(&painted, x + i % 3 - 1, y + i / 3 - 1) <= here);
+                if here < 0x30 || !brightest {
+                    continue;
+                }
+                dots += 1;
+                let sum = |pixels: &[u8]| -> (f32, f32, f32) {
+                    let mut total = (0., 0., 0.);
+                    for (dx, dy) in (0..49).map(|i| (i % 7, i / 7)) {
+                        let l = light(pixels, x + dx - 3, y + dy - 3) as f32;
+                        total.0 += l;
+                        total.1 += l * dx as f32;
+                        total.2 += l * dy as f32;
+                    }
+                    (total.0, total.1 / total.0, total.2 / total.0)
+                };
+                let (a, b) = (sum(&painted), sum(&moved));
+                assert!(
+                    (a.1 - b.1).abs() < 0.35 && (a.2 - b.2).abs() < 0.35,
+                    "dot at {x},{y}: {a:?} against {b:?}"
+                );
+                assert!((0.8..1.35).contains(&(b.0 / a.0)), "{a:?} against {b:?}");
+            }
+        }
+        assert!(dots > 400, "{dots}");
+    }
+
     fn pose(x: f32) -> CameraPose {
         CameraPose::new([x, 0., 1., 16., 16., 1.]).unwrap()
     }

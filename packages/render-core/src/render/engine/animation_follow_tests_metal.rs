@@ -190,15 +190,11 @@ fn captured_zoom_respects_drawn_world_strokes_and_scalable_fills() {
 }
 
 #[test]
-fn only_visible_background_dots_require_the_exact_zoom() {
+fn the_dots_of_the_page_may_zoom_with_the_scene() {
     let mut rs = scene();
-    for (pattern, dot, fixed) in [
-        (0, 0x777777, true),
-        (0, 0xffffff, false),
-        (1, 0x777777, false),
-    ] {
-        rs.set_background(0xffffff, dot, pattern);
+    for pattern in [0, 1] {
+        rs.set_background(0xffffff, 0x777777, pattern);
         pixels(&mut rs);
-        assert_eq!(rs.screen_capture_camera().2, fixed);
+        assert!(!rs.screen_capture_camera().2);
     }
 }

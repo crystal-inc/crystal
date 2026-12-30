@@ -257,13 +257,10 @@ impl RenderState {
     ) {
         let chrome = &self.chrome;
         let background = self.background.get().copied();
-        let fixed_dots = background.is_some_and(|bg| {
-            bg.pattern == crate::render::background::BackgroundPattern::Dots
-                && bg.bg_color != bg.dot_color
-                && crate::render::background::camera_grid(&bg, &self.viewport).opacity[0] > 0.
-        });
-        let fixed_chrome = fixed_dots
-            || self.debug_tiles
+        // The dots of the page sit on the design's own lattice. Scaled along
+        // with the scene for a refresh they keep their places, and a step of a
+        // zoom changes their radius by a fraction of a pixel.
+        let fixed_chrome = self.debug_tiles
             || (self.lod_flags.show_labels && !chrome.labels.is_empty())
             || !chrome.selection.is_empty()
             || !chrome.snap_lines.is_empty()
