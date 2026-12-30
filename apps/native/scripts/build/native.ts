@@ -122,6 +122,7 @@ interface NativeLifecycleDeps
   }>;
   readonly worktreeLabel?: () => string;
   readonly waitForDevServer?: (origin: string) => Promise<void>;
+  readonly cargoTargetDirectory?: (tauriRoot: string) => string;
   readonly run: (step: NativeProcessStep) => Promise<void>;
 }
 
@@ -236,6 +237,58 @@ export function desktopDevBuildArgs(
     '--config',
     JSON.stringify(config),
   ];
+}
+
+/** Parse the effective Cargo target directory from `cargo metadata` JSON. */
+export function cargoTargetDirectoryFromMetadata(metadataJson: string): string {
+  let metadata: unknown;
+  try {
+    metadata = JSON.parse(metadataJson);
+  } catch {
+    throw new Error('cargo metadata did not return valid JSON');
+  }
+  const targetDirectory =
+    typeof metadata === 'object' && metadata !== null
+      ? (metadata as { target_directory?: unknown }).target_directory
+      : undefined;
+  if (typeof targetDirectory !== 'string' || targetDirectory.length === 0) {
+    throw new Error('cargo metadata did not report target_directory');
+  }
+  return targetDirectory;
+}
+
+/**
+ * Cargo's effective target directory for the native app, honoring
+ * CARGO_TARGET_DIR and Cargo config `build.target-dir`.
+ */
+export function cargoTargetDirectory(
+  tauriRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const metadata = execFileSync(
+    'cargo',
+    ['metadata', '--format-version', '1', '--no-deps'],
+    {
+      cwd: tauriRoot,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  return cargoTargetDirectoryFromMetadata(metadata);
+}
+
+/** Debug executable written by `tauri build --debug --no-bundle`. */
+export function desktopDevBinaryPath(
+  targetDirectory: string,
+  appName: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return join(
+    targetDirectory,
+    'debug',
+    platform === 'win32' ? `${appName}.exe` : appName,
+  );
 }
 
 interface NativeTauriConfig {
@@ -760,11 +813,14 @@ export async function runNativeLifecycle(
       ),
       cwd: tauriRoot,
     });
-    const debugBinary = join(
-      tauriRoot,
-      'target',
-      'debug',
-      process.platform === 'win32' ? `${profile.appName}.exe` : profile.appName,
+    const resolveCargoTargetDirectory =
+      deps.cargoTargetDirectory ??
+      ((root: string) =>
+        cargoTargetDirectory(root, { ...process.env, ...env }));
+    const debugBinary = desktopDevBinaryPath(
+      resolveCargoTargetDirectory(tauriRoot),
+      profile.appName,
+      process.platform,
     );
     if (!exists(debugBinary)) {
       throw new Error(

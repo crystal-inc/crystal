@@ -1,10 +1,13 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { devStack, devStackEnv } from '../../../scripts/dev-stack.ts';
 import {
   assertNativeE2EArtifact,
+  cargoTargetDirectoryFromMetadata,
   createNativeDevProfile,
   createNativeWorktreeProfile,
+  desktopDevBinaryPath,
   desktopDevBuildArgs,
   desktopDevFrontendDist,
   desktopDevTauriConfig,
@@ -100,6 +103,24 @@ describe('native lifecycle', () => {
       '--config',
       JSON.stringify(config),
     ]);
+  });
+
+  it('resolves the desktop development binary from Cargo metadata', () => {
+    expect(
+      cargoTargetDirectoryFromMetadata(
+        JSON.stringify({ target_directory: '/custom/cargo-target' }),
+      ),
+    ).toBe('/custom/cargo-target');
+    expect(() => cargoTargetDirectoryFromMetadata('{')).toThrow(/valid JSON/u);
+    expect(() => cargoTargetDirectoryFromMetadata('{}')).toThrow(
+      /target_directory/u,
+    );
+    expect(
+      desktopDevBinaryPath('/custom/cargo-target', 'Crystal 3011', 'win32'),
+    ).toBe(join('/custom/cargo-target', 'debug', 'Crystal 3011.exe'));
+    expect(
+      desktopDevBinaryPath('/custom/cargo-target', 'Crystal 3011', 'linux'),
+    ).toBe(join('/custom/cargo-target', 'debug', 'Crystal 3011'));
   });
 
   it('registers its own slot scheme against the hosted server, with local AI and MCP bundled, without a Node runtime', async () => {
