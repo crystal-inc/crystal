@@ -25,12 +25,10 @@ export function localAgentProcedure(request: Request): string {
 
 /**
  * The typed `agent` client of the on-device design agent: the same contract the server
- * implements, carried to the helper through the host's `fetch`. `beforeSend` runs before
- * every request, with it (e.g. to wait until the document it names is mirrored).
+ * implements, carried to the helper through the host's `fetch`.
  */
 export function createLocalAgentClient(
   host: Pick<LocalAgentHost, 'fetch'>,
-  beforeSend: (request: Request) => Promise<void> = async () => {},
 ): LocalAgentClient {
   return createORPCClient(
     new RPCLink<{ accessMode?: AgentAccessMode }>({
@@ -39,10 +37,8 @@ export function createLocalAgentClient(
         context.accessMode
           ? { [AGENT_ACCESS_MODE_HEADER]: context.accessMode }
           : {},
-      fetch: async (request, _init, options) => {
-        await beforeSend(request);
-        return takeRawResponseBody(await host.fetch(request), options);
-      },
+      fetch: async (request, _init, options) =>
+        takeRawResponseBody(await host.fetch(request), options),
     }),
   );
 }
