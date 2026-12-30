@@ -1,40 +1,30 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import { Pause } from '@repo/ui-kit/icons';
+import type { AgentFileStatus } from '../domain/agentFileStatus';
 import { hasSessionRun, useAgentCanvasRuns } from '../hooks/useAgentCanvasRuns';
-import { AgentWorkMark } from './AgentWorkMark';
+import { AgentStatusMark } from './AgentStatusMark';
 
-/** Shown for a task whose last turn was stopped and waits to be resumed. */
-export const AGENT_TASK_PAUSED_LABEL = 'Paused';
-
+/** A chat's status in its row. The canvas knows of new work before the list of chats does. */
 export function TaskAgentWorkIndicator({
   document,
   sessionId,
   running,
-  paused = false,
+  status = null,
 }: {
   document: WorkspaceDoc;
   sessionId: string;
+  /** The list has its last turn under way, whatever that turn's status says. */
   running: boolean;
-  paused?: boolean;
+  status?: AgentFileStatus | null;
 }) {
   const runs = useAgentCanvasRuns(document);
-  if (running || hasSessionRun(runs, sessionId))
-    return (
-      <AgentWorkMark
-        data-ai-flow-task-status
-        data-ai-flow-task-loading
-        className='ml-auto'
-      />
-    );
-  if (!paused) return null;
+  const shown = !running && hasSessionRun(runs, sessionId) ? 'working' : status;
+  if (!shown) return null;
   return (
-    <span
+    <AgentStatusMark
+      status={shown}
       data-ai-flow-task-status
-      title={AGENT_TASK_PAUSED_LABEL}
-      className='ml-auto flex shrink-0 items-center text-[var(--dashboard-text-tertiary)]'
-    >
-      <Pause aria-hidden='true' size={14} strokeWidth={1.7} />
-      <span className='sr-only'>{AGENT_TASK_PAUSED_LABEL}</span>
-    </span>
+      {...(shown === 'working' ? { 'data-ai-flow-task-loading': true } : {})}
+      className='ml-auto'
+    />
   );
 }

@@ -28,6 +28,9 @@ import {
   useRenameWorkspaceMutation,
   useTrashWorkspaceMutation,
 } from '@/features/workspace-catalog';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import type { AgentWorkFile } from '@/features/agent/application/agentFileStatuses';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -240,6 +243,61 @@ describe('workspace catalog mutation hooks', () => {
     );
     expectLatestMutationPolicy(harness.queryClient);
   });
+
+  it.each(['local', 'hosted'] as const)(
+    'stops the agent in a %s file on this device before trashing it',
+    async (kind) => {
+      const fake = createFakeWorkspaceCatalog();
+      const id = 'workspace-trash' as WorkspaceId;
+      const order: string[] = [];
+      let stopped!: () => void;
+      const stopFile = vi.fn(async (file: AgentWorkFile) => {
+        order.push(`stop ${file.libraryId}/${file.documentId}`);
+        await new Promise<void>((resolve) => {
+          stopped = resolve;
+        });
+        order.push('stopped');
+      });
+      vi.mocked(fake.catalog.trashWorkspace).mockImplementation(async () => {
+        order.push('trash');
+      });
+      const harness = catalogHarness({
+        ...contextValue(fake.catalog),
+        origin:
+          kind === 'local'
+            ? { kind, accountId: fakeUserId, libraryId: 'library' }
+            : {
+                kind,
+                accountId: fakeUserId,
+                endpoint: 'https://crystal.example',
+                sessionId: 'session',
+              },
+      });
+      const { result } = renderHook(() => useTrashWorkspaceMutation(), {
+        wrapper: ({ children }) => (
+          <AgentSessionProvider
+            service={{ work: { stopFile } } as unknown as AgentSessionService}
+          >
+            <harness.wrapper>{children}</harness.wrapper>
+          </AgentSessionProvider>
+        ),
+      });
+      await act(async () => {
+        const trashing = result.current.mutateAsync(id);
+        if (kind === 'local') {
+          await vi.waitFor(() => expect(stopFile).toHaveBeenCalled());
+          expect(order).toEqual(['stop library/workspace-trash']);
+          stopped();
+        }
+        await trashing;
+      });
+      expect(order).toEqual(
+        kind === 'local'
+          ? ['stop library/workspace-trash', 'stopped', 'trash']
+          : ['trash'],
+      );
+    },
+  );
 
   it('runs with the injected local policy without retrying failures', async () => {
     const fake = createFakeWorkspaceCatalog();

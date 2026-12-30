@@ -389,7 +389,8 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   picture never waits for it, with the AI panel showing too. What the panel or a
   connected agent reads by itself (the list of chats, a chat's events, the
   tools' description) waits for that moment (`whenReady`'s `mayWait`); a message
-  or a tool call starts the copy at once. It is sent as the verified journal
+  or a tool call starts the copy at once, as does a file held for an agent out of
+  sight, which no canvas will paint. It is sent as the verified journal
   records the document was opened from with every update since
   (`WorkspaceDoc.takeOpeningRecords`), so the thread the editor needs never
   encodes a whole document for it.
@@ -399,6 +400,20 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   catch-up (`syncDocument`) closes gaps and
   never replaces the helper's replica. Requests that read or write the
   document wait until its mirror is in sync.
+- **Work goes on out of sight.** The helper interrupts the turns of a file that
+  closes, so `keepAgentWork` borrows a file (`borrowUnseenDocument`) from before
+  a message leaves until no turn runs in it. Four files at most work out of
+  sight; the next one left is paused, unless it waits for an answer or cannot
+  pause. A reload takes the work back; quitting Crystal leaves it paused until
+  its file is opened. Trashing a file stops its agent first.
+- **Statuses.** `domain/agentFileStatus` names them and their order, and
+  `AgentStatusMark` draws them wherever chats or files are listed: one shape,
+  the colour and the words tell which. `agentNews` decides what is still news: a
+  question or the end of a turn calls until its chat was on screen, or, for the
+  lists of files, until its file was. `Paused` stands for as long as it is true.
+  Only turns this device followed can become news. `agentFileStatuses` remembers
+  each file's status, since the chats of a closed file cannot be read. Hosted
+  files have no status in the lists of files.
 - **Look and measured geometry.** The helper never imports the renderer; when
   the agent needs a `look` or the end-of-turn lint needs real text geometry, it
   sends the editor an `editor-request` on the document subscription and the

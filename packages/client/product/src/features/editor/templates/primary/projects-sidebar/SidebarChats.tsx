@@ -148,7 +148,7 @@ function ChatRow({
                 document={document}
                 sessionId={chat.id}
                 running={chat.running}
-                paused={chat.paused}
+                status={chat.status}
               />
             </span>
           )}

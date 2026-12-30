@@ -30,6 +30,7 @@ vi.mock('@/features/editor/core/hooks/useWorkspace', () => ({
 vi.mock('@/features/workspace-catalog', () => ({
   useCatalogNavigation: () => ({ navigate: () => {} }),
   useRenameWorkspaceInPlace: () => () => {},
+  useOptionalWorkspaceCatalog: () => null,
 }));
 vi.mock('@/features/workspace-dashboard/shared/useAllRecentWorkspaces', () => ({
   useAllRecentWorkspaces: () => ({ data: [{ id: 'other', name: 'Comet' }] }),

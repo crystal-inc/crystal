@@ -6,6 +6,7 @@ import {
   partedWorkspaceUpdate,
   trackWorkspaceWrite,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
+import { noteAgentWork } from '@/shared/agent-work/agentWork';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
 export type LocalAgentSyncStatus =
@@ -340,6 +341,7 @@ function connect(
       }
       if (hosted) return;
       use();
+      noteAgentWork();
       receive(message);
     });
 

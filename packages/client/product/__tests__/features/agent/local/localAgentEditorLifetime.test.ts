@@ -9,7 +9,13 @@ import {
 } from '@/platform';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { createMainCanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { noteAgentWork } from '@/shared/agent-work/agentWork';
 import { fakeLocalAgentHost } from './_fakeLocalAgentHost';
+
+vi.mock('@/shared/agent-work/agentWork', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/agent-work/agentWork')>()),
+  noteAgentWork: vi.fn(),
+}));
 
 const cleanups: (() => void | Promise<void>)[] = [];
 beforeEach(() => {
@@ -94,6 +100,119 @@ it('two actual canvas sessions keep work available until the last owning signal 
   expect(host.openDocument).toHaveBeenCalledTimes(1); // The previous pin was cleared.
   await localAgentDocuments.whenReady(doc.id);
   expect(host.openDocument).toHaveBeenCalledTimes(2);
+});
+
+it('a file held unseen answers the agent but is not on screen', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const { host } = fakeLocalAgentHost(doc.id);
+  const held = new AbortController();
+  cleanups.push(() => held.abort());
+  cleanups.push(
+    localAgentDocuments.register(bindLocalAgentTestDocument(doc), host),
+  );
+  localAgentDocuments.retainEditor(doc, held.signal, { unseen: true });
+  await expect(localAgentDocuments.whenReady(doc.id)).resolves.toBeUndefined();
+  expect(localAgentDocuments.isShown(doc.id, 'library')).toBe(false);
+});
+
+it('a file held unseen is copied without waiting for a canvas to paint it', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const { host } = fakeLocalAgentHost(doc.id);
+  const view = new AbortController(),
+    held = new AbortController();
+  cleanups.push(
+    () => view.abort(),
+    () => held.abort(),
+  );
+  const neverPainted = vi.fn(() => () => {});
+  cleanups.push(
+    localAgentDocuments.register(
+      bindLocalAgentTestDocument(doc),
+      host,
+      undefined,
+      { readyWithEditor: true, prepareWhen: neverPainted },
+    ),
+  );
+  createMainCanvasSession(doc, view.signal);
+  await flush();
+  expect(neverPainted).toHaveBeenCalledOnce();
+  expect(host.openDocument).not.toHaveBeenCalled();
+  localAgentDocuments.retainEditor(doc, held.signal, { unseen: true });
+  await vi.waitFor(() => expect(host.openDocument).toHaveBeenCalledOnce());
+});
+
+it('says when the last view of a held file leaves and when one returns', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const { host } = fakeLocalAgentHost(doc.id);
+  const held = new AbortController(),
+    first = new AbortController(),
+    second = new AbortController(),
+    returned = new AbortController();
+  cleanups.push(() => {
+    for (const owner of [held, first, second, returned]) owner.abort();
+  });
+  cleanups.push(
+    localAgentDocuments.register(bindLocalAgentTestDocument(doc), host),
+  );
+  createMainCanvasSession(doc, first.signal);
+  createMainCanvasSession(doc, second.signal);
+  localAgentDocuments.retainEditor(doc, held.signal, { unseen: true });
+  await localAgentDocuments.whenReady(doc.id);
+  const seen: boolean[] = [];
+  cleanups.push(
+    localAgentDocuments.subscribe(doc.id, () =>
+      seen.push(localAgentDocuments.isShown(doc.id, 'library')),
+    ),
+  );
+  expect(localAgentDocuments.isShown(doc.id, 'library')).toBe(true);
+  expect(localAgentDocuments.isShown(doc.id, 'another library')).toBe(false);
+  first.abort();
+  expect(localAgentDocuments.isShown(doc.id, 'library')).toBe(true);
+  second.abort();
+  expect(seen.at(-1)).toBe(false);
+  createMainCanvasSession(doc, returned.signal);
+  expect(seen.at(-1)).toBe(true);
+  await flush();
+  expect(host.closeDocument).not.toHaveBeenCalled();
+});
+
+it('an agent reading or writing a file nobody shows keeps a hidden Crystal at full speed', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const { host } = fakeLocalAgentHost(doc.id);
+  let deliver!: (message: LocalAgentUpdate) => void;
+  vi.spyOn(host, 'subscribeAgentUpdates').mockImplementation(((
+    listener: (message: LocalAgentUpdate) => void,
+  ) => {
+    deliver = listener;
+    return () => undefined;
+  }) as never);
+  const held = new AbortController();
+  cleanups.push(() => held.abort());
+  cleanups.push(
+    localAgentDocuments.register(bindLocalAgentTestDocument(doc), host),
+  );
+  localAgentDocuments.retainEditor(doc, held.signal, { unseen: true });
+  await localAgentDocuments.whenReady(doc.id);
+  vi.mocked(noteAgentWork).mockClear();
+
+  const answer = host.handleEditorRequests.mock.calls.at(-1)![0];
+  await answer(
+    { op: 'hosted-access', documentId: doc.id, libraryId: 'library' } as never,
+    new AbortController().signal,
+  );
+  expect(noteAgentWork).toHaveBeenCalledTimes(1);
+
+  const replica = new Y.Doc();
+  Y.applyUpdate(replica, Y.encodeStateAsUpdate(doc.ydoc));
+  const before = Y.encodeStateVector(replica);
+  replica.getMap('accepted').set('final', true);
+  deliver({
+    kind: 'update',
+    libraryId: 'library',
+    documentId: doc.id,
+    update: Y.encodeStateAsUpdate(replica, before),
+  });
+  expect(noteAgentWork).toHaveBeenCalledTimes(2);
 });
 
 it('an already aborted view signal retains no editor', async () => {

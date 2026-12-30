@@ -54,6 +54,8 @@ import {
   hostedAgentLibraryId,
   localAgentDocuments,
 } from './features/agent/local/localAgentDocuments';
+import { borrowUnseenDocument } from './features/agent/local/borrowUnseenDocument';
+import type { AgentBackgroundFiles } from './features/agent/application/keepAgentWork';
 import { helperPrincipalLeaseFor } from './features/agent/local/helperPrincipalLease';
 import { createAccountApiClient } from './shared/api/client';
 import {
@@ -394,6 +396,23 @@ export function createProductServices(options: {
         }
       : {}),
   });
+  /** A local file stays open for the agent at work in it, whether or not a view shows it. */
+  const background: AgentBackgroundFiles | undefined = localAgent && {
+    borrow: ({ documentId, libraryId }, signal) =>
+      borrowUnseenDocument({
+        documents,
+        agentDocuments: localAgentDocuments,
+        ref: {
+          workspaceId: documentId,
+          origin: { kind: 'local', accountId, libraryId },
+        },
+        signal,
+      }),
+    isShown: ({ documentId, libraryId }) =>
+      localAgentDocuments.isShown(documentId, libraryId),
+    subscribeShown: ({ documentId }, listener) =>
+      localAgentDocuments.subscribe(documentId, listener),
+  };
   const nativeLibraries = new Set<string>();
   const agentAnalyticsLibraries = new Set<string>();
   if (full && localAgent)
@@ -604,6 +623,7 @@ export function createProductServices(options: {
     const agent = createAgentSessionService({
       queryClient: options.queryClient,
       draftAccountId: accountId,
+      background,
       captureRequest: (documentId, libraryId) => {
         assertActive();
         if (documentId && getWorkspaceOriginKind(documentId) === 'hosted')
@@ -626,6 +646,7 @@ export function createProductServices(options: {
       async dispose() {
         lifetime.abort(new ProductCapabilityUnavailableError());
         agent.dispose(lifetime.signal.reason);
+        await agent.work?.dispose();
         await releaseLocalAgent();
         await common.dispose?.();
       },
@@ -720,6 +741,7 @@ export function createProductServices(options: {
   const agent = createAgentSessionService({
     queryClient: options.queryClient,
     draftAccountId: accountId,
+    background,
     waitForDocument: async (documentId) => {
       if (getWorkspaceOriginKind(documentId) === 'hosted')
         await currentDocumentSync?.waitForReady(documentId);
@@ -798,6 +820,7 @@ export function createProductServices(options: {
       stopDocumentSync?.();
       agentOrigin?.scope.destroy();
       agent.dispose(lifetime.signal.reason);
+      await agent.work?.dispose();
       await releaseLocalAgent();
       await aiExecution.dispose();
       await drainLocal();

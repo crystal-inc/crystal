@@ -1,4 +1,6 @@
 import type { RefObject } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { isApplePlatform } from '@/shared/utils/keyboard';
 import type { PanelContextValue, PanelRevealMotion } from '@/shared/panel';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
@@ -21,17 +23,30 @@ export function AgentsChatColumn({
   editorRef: RefObject<AiPromptEditorHandle | null>;
   reveal: PanelRevealMotion;
 }) {
-  const { chatOpen } = useWorkSpace();
+  const { chatOpen, view } = useWorkSpace();
   return (
-    <WorkSpaceColumn
-      label='Chat'
-      open={chatOpen}
-      panel={chatPanel}
-      reveal={reveal}
-    >
-      <AgentsChat editorRef={editorRef} />
-    </WorkSpaceColumn>
+    <>
+      {/* Beside the column, which keeps what it held while it closes. */}
+      {chatOpen && view.kind === 'chat' ? (
+        <ChatOnScreen key={view.sessionId} sessionId={view.sessionId} />
+      ) : null}
+      <WorkSpaceColumn
+        label='Chat'
+        open={chatOpen}
+        panel={chatPanel}
+        reveal={reveal}
+      >
+        <AgentsChat editorRef={editorRef} />
+      </WorkSpaceColumn>
+    </>
   );
+}
+
+/** Mounted for as long as the chat is on screen: what happens there is no news. */
+function ChatOnScreen({ sessionId }: { sessionId: string }) {
+  const { chatNews } = useAgentSessionService();
+  useMountEffect(() => chatNews.view(sessionId));
+  return null;
 }
 
 function AgentsChat({

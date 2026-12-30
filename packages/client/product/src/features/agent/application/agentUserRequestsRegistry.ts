@@ -23,6 +23,9 @@ export interface AgentUserRequestsSource {
   ): Promise<'answered' | 'gone'>;
 }
 
+/** The helper is on this device: it is back at once or it is restarting. The last wait repeats. */
+const RECONNECT_DELAYS_MS: readonly number[] = [1_000, 2_000, 5_000, 30_000];
+
 type Watch = Readonly<{
   source: AgentUserRequestsSource;
   listener(): void;
@@ -38,12 +41,20 @@ type RequestStream = Readonly<{
 interface WatchedScope {
   readonly watches: Map<string, Set<Watch>>;
   stream?: RequestStream;
+  /** Opens the stream again after it was lost under its watches. */
+  retry?: ReturnType<typeof setTimeout>;
+  failures: number;
   reconcileQueued: boolean;
   watchRequested: boolean;
 }
 
-/** The local hub's current pending requests, owned by the agent session service. */
-export function createAgentUserRequestsRegistry() {
+/**
+ * The local hub's current pending requests, owned by the agent session service. A stream lost
+ * while somebody watches is opened again; until it answers, the requests known last still stand.
+ */
+export function createAgentUserRequestsRegistry({
+  reconnectDelaysMs = RECONNECT_DELAYS_MS,
+}: { readonly reconnectDelaysMs?: readonly number[] } = {}) {
   const scopes = new Map<string, WatchedScope>();
   const pending = new Map<string, readonly PendingAgentUserRequest[]>();
   const lifetime = new AbortController();
@@ -77,12 +88,19 @@ export function createAgentUserRequestsRegistry() {
     }
   }
 
-  async function follow(scope: WatchedScope, stream: RequestStream) {
+  async function follow(
+    key: string,
+    scope: WatchedScope,
+    stream: RequestStream,
+  ) {
     const { controller, sessions, source, settled } = stream;
+    let answered = false;
     try {
       const events = await source.open([...sessions], controller.signal);
       for await (const event of events) {
         if (scope.stream !== stream) return;
+        answered = true;
+        scope.failures = 0;
         if (event.kind === 'pending') {
           for (const sessionId of sessions)
             publish(
@@ -115,12 +133,23 @@ export function createAgentUserRequestsRegistry() {
         }
       }
     } catch {
-      // A future watch can reopen this stream after the helper becomes available.
+      // Opened again below, while it is watched.
     } finally {
       if (scope.stream === stream) {
         scope.stream = undefined;
-        for (const sessionId of sessions)
-          publish(scope, sessionId, EMPTY_AGENT_USER_REQUESTS);
+        // No answer at all: the helper, and whatever it was asking, is gone.
+        if (!answered)
+          for (const sessionId of sessions)
+            publish(scope, sessionId, EMPTY_AGENT_USER_REQUESTS);
+        const delay =
+          reconnectDelaysMs[
+            Math.min(scope.failures, reconnectDelaysMs.length - 1)
+          ];
+        scope.failures += 1;
+        scope.retry = setTimeout(() => {
+          scope.retry = undefined;
+          reconcile(key, scope, true);
+        }, delay);
       }
     }
   }
@@ -128,6 +157,8 @@ export function createAgentUserRequestsRegistry() {
   function stop(scope: WatchedScope) {
     const stream = scope.stream;
     scope.stream = undefined;
+    clearTimeout(scope.retry);
+    scope.retry = undefined;
     stream?.controller.abort();
   }
 
@@ -167,7 +198,7 @@ export function createAgentUserRequestsRegistry() {
         settled: new Set<string>(),
       };
       scope.stream = next;
-      void follow(scope, next);
+      void follow(key, scope, next);
     });
   }
 
@@ -191,6 +222,7 @@ export function createAgentUserRequestsRegistry() {
       if (lifetime.signal.aborted) return () => {};
       const scope = scopes.get(source.scope) ?? {
         watches: new Map<string, Set<Watch>>(),
+        failures: 0,
         reconcileQueued: false,
         watchRequested: false,
       };

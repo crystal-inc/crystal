@@ -1,4 +1,6 @@
 import type { WorkspaceSummary } from '@repo/workspace';
+import { useAgentFileStatuses } from '@/features/agent/hooks/useAgentFileStatuses';
+import { AgentStatusMark } from '@/features/agent/ui/AgentStatusMark';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { workspacePreviewBackgroundColor } from '@/features/workspace-preview/workspacePreviewBackground';
@@ -12,6 +14,7 @@ export function WorkspaceListRowContent({
   workspace: WorkspaceSummary;
 }) {
   const theme = useAppThemeStore((state) => state.theme);
+  const status = useAgentFileStatuses()(workspace.id);
   return (
     <>
       <WorkspacePreviewImage
@@ -27,6 +30,7 @@ export function WorkspaceListRowContent({
       >
         {workspace.name}
       </span>
+      {status ? <AgentStatusMark status={status} /> : null}
       <span className='shrink-0 truncate text-[11px] leading-4 text-[var(--editor-list-label)]'>
         {workspaceLocationLabel(workspace)} · {workspaceDateLabel(workspace)}
       </span>

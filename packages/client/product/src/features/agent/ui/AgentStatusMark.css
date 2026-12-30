@@ -1,0 +1,27 @@
+/* The working squares at rest: the middle one full, the others faint around it. */
+.agent-status-squares {
+  display: grid;
+  grid-template-columns: repeat(3, 2px);
+  grid-auto-rows: 2px;
+  gap: 1px;
+}
+.agent-status-squares i {
+  border-radius: 0.5px;
+  background: currentColor;
+  opacity: 0.25;
+}
+.agent-status-squares i:nth-child(5) {
+  opacity: 1;
+}
+[data-agent-status='needs-you'] {
+  color: var(--warning);
+}
+[data-agent-status='failed'] {
+  color: var(--danger);
+}
+[data-agent-status='paused'] {
+  color: var(--app-label-muted);
+}
+[data-agent-status='done'] {
+  color: var(--success);
+}

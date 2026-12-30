@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useAgentFileStatuses } from '@/features/agent/hooks/useAgentFileStatuses';
+import type { AgentFileStatus } from '@/features/agent/domain/agentFileStatus';
+import { AgentStatusMark } from '@/features/agent/ui/AgentStatusMark';
 import { setPendingNewChat } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
@@ -22,6 +25,7 @@ export function OtherFiles({ openId }: { openId: string | null }) {
   const { navigate } = useCatalogNavigation();
   const rename = useRenameWorkspaceInPlace();
   const recent = useAllRecentWorkspaces();
+  const statusOf = useAgentFileStatuses();
   // Held beside the list it renames: closing the field reads the list again at once, where a
   // row of its own would show the old name until the list's queries report the new one.
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -30,12 +34,17 @@ export function OtherFiles({ openId }: { openId: string | null }) {
   const files = recent.data.filter(
     (file) => file.id !== openId && file.name.toLowerCase().includes(search),
   );
+  // A file the agent has something to say about is listed however long ago it was open.
+  const shown = files.filter(
+    (file, index) => index < limit || statusOf(file.id) !== undefined,
+  );
   return (
     <>
-      {files.slice(0, limit).map((file) => (
+      {shown.map((file) => (
         <OtherFileRow
           key={file.id}
           name={file.name}
+          status={statusOf(file.id)}
           renaming={file.id === renamingId}
           onStartRename={() => setRenamingId(file.id)}
           onEndRename={() => setRenamingId(null)}
@@ -47,7 +56,7 @@ export function OtherFiles({ openId }: { openId: string | null }) {
           }}
         />
       ))}
-      {files.length > limit ? (
+      {files.length > shown.length ? (
         <button
           type='button'
           className={SIDEBAR_ROW_CLASS_NAME}
@@ -62,6 +71,7 @@ export function OtherFiles({ openId }: { openId: string | null }) {
 
 function OtherFileRow({
   name,
+  status,
   renaming,
   onStartRename,
   onEndRename,
@@ -70,6 +80,7 @@ function OtherFileRow({
   onNewChat,
 }: {
   name: string;
+  status: AgentFileStatus | undefined;
   renaming: boolean;
   onStartRename: () => void;
   onEndRename: () => void;
@@ -97,6 +108,7 @@ function OtherFileRow({
           className={cn(
             SIDEBAR_ROW_CLASS_NAME,
             'pl-8 group-focus-within/row:pr-8 group-hover/row:pr-8',
+            status && 'pr-8',
           )}
           {...clicks}
         >
@@ -108,6 +120,13 @@ function OtherFileRow({
           >
             {name}
           </OverflowFadeText>
+          {/* Gives its place to the row's button, and still names the row then. */}
+          {status ? (
+            <AgentStatusMark
+              status={status}
+              className='absolute top-[7px] right-2 group-focus-within/row:opacity-0 group-hover/row:opacity-0'
+            />
+          ) : null}
         </button>
       )}
       <ProjectMark className='pointer-events-none absolute top-[7px] left-[var(--sidebar-row-inset)]' />

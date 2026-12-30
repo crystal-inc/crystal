@@ -6,7 +6,7 @@ const chat = (id: string, running = false) => ({
   title: id,
   createdAt: '2026-03-31T16:00:00.000Z',
   running,
-  paused: false,
+  status: null,
 });
 const chats = [
   chat('Intro'),
