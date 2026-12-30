@@ -5,12 +5,18 @@ import type { WorkspacePreviewUrlRegistry } from '../storage/WorkspacePreviewUrl
 import { workspacePreviewQueryKeys } from './queryKeys';
 
 /**
- * Tie object-URL lifetime to the query cache.
+ * Tie object URLs and the query entries that name them to one lifetime.
  *
  * A preview view holds an object URL for as long as something can render it,
  * which is exactly as long as its query entry exists. Without this, the URLs,
  * and the JPEG blobs behind them, accumulate for every workspace scrolled past
  * and are released only when the whole provider unmounts.
+ *
+ * It holds the other way round too. The registry revokes every URL when its
+ * runtime ends, while the query cache outlives the runtime: a reopened catalog
+ * gets a new one under the same keys. An entry left behind would hand the next
+ * card a dead URL, and never refetch it, since a view is stale only once its
+ * manifest moves. Disconnecting therefore drops the entries.
  *
  * Returns a connector rather than subscribing directly, because the registry is
  * created by the effect that owns the runtime's lifetime.
@@ -20,12 +26,17 @@ export function useWorkspacePreviewUrlLifecycle(): (
 ) => () => void {
   const queryClient = useQueryClient();
   return useCallback(
-    (registry) =>
-      queryClient.getQueryCache().subscribe((event) => {
+    (registry) => {
+      const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
         if (event.type !== 'removed') return;
         const consumer = previewDetailConsumer(event.query.queryKey);
         if (consumer) registry.release(consumer);
-      }),
+      });
+      return () => {
+        unsubscribe();
+        queryClient.removeQueries({ queryKey: workspacePreviewQueryKeys.all });
+      };
+    },
     [queryClient],
   );
 }
