@@ -161,6 +161,32 @@ describe('a file an agent works in', () => {
     expect(order).toEqual(['borrow landing']);
   });
 
+  it('is held as soon as it can be, when it could not at first', async () => {
+    const { work, deps, held, order } = setup();
+    deps.borrow.mockRejectedValueOnce(new Error('busy'));
+    work.noteChats(landing, [chat('a', 'running')]);
+    await flush();
+    expect(held.has('landing')).toBe(false);
+    work.noteChats(landing, [chat('a', 'running')]);
+    await flush();
+    expect(held.has('landing')).toBe(true);
+    work.noteChats(landing, [chat('a', 'running')]);
+    work.noteChats(landing, [chat('a', 'completed')]);
+    await flush();
+    expect(deps.borrow).toHaveBeenCalledTimes(2);
+    expect(closes(order)).toEqual(['close landing']);
+  });
+
+  it('has its questions watched anew once the watches were dropped', () => {
+    const { work, deps, requestListeners } = setup();
+    work.noteChats(landing, [chat('a', 'running')]);
+    work.renewRequestWatches();
+    expect(requestListeners.size).toBe(0);
+    work.noteChats(landing, [chat('a', 'running')]);
+    expect(requestListeners.size).toBe(1);
+    expect(deps.watchRequests).toHaveBeenCalledTimes(2);
+  });
+
   it('is given back when the request fails', async () => {
     const { work, order } = setup();
     await expect(

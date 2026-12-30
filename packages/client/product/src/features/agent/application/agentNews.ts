@@ -14,7 +14,9 @@ export type AgentChatStatusReader = (
 
 const PREFIX = 'agent-news:';
 const turnSchema = z.object({
-  turnId: z.string(),
+  sessionId: z.string(),
+  /** A list had it as its chat's last turn; until then it may still wait behind another. */
+  listed: z.boolean(),
   ended: z.boolean(),
   /** Its end was seen there. */
   chat: z.boolean(),
@@ -35,6 +37,7 @@ const SEEN: Seen = { chat: true, file: true };
  */
 export function createAgentNews(accountId?: string) {
   const key = accountId ? PREFIX + accountId : undefined;
+  /** By their own id: a message can wait behind the turn under way. */
   const turns = new Map<string, Turn>(key ? readTurns(key) : []);
   const questions = new Map<string, ReadonlyMap<string, Seen>>();
   const onScreen = new Map<string, number>();
@@ -44,16 +47,12 @@ export function createAgentNews(accountId?: string) {
     (place: AgentNewsPlace): AgentChatStatusReader =>
     ({ sessionId, lastTurn }) => {
       const asked = [...(questions.get(sessionId)?.values() ?? [])];
-      const turn = turns.get(sessionId);
+      const turn = lastTurn ? turns.get(lastTurn.turnId) : undefined;
       return agentChatStatus(lastTurn?.status ?? null, {
         ...(asked.length
           ? { question: asked.every((seen) => seen[place]) ? 'seen' : 'unseen' }
           : {}),
-        endUnseen:
-          turn !== undefined &&
-          turn.turnId === lastTurn?.turnId &&
-          turn.ended &&
-          !turn[place],
+        endUnseen: turn !== undefined && turn.ended && !turn[place],
       });
     };
   /** Another one after every change, so that a reader of it renders again. */
@@ -67,28 +66,49 @@ export function createAgentNews(accountId?: string) {
     for (const listener of [...listeners]) listener();
   }
 
-  function followTurn(sessionId: string, turnId: string): boolean {
-    if (turns.get(sessionId)?.turnId === turnId) return false;
-    turns.set(sessionId, { turnId, ended: false, ...UNSEEN });
+  function followTurn(
+    sessionId: string,
+    turnId: string,
+    listed: boolean,
+  ): boolean {
+    const turn = turns.get(turnId);
+    if (turn && (turn.listed || !listed)) return false;
+    turns.set(
+      turnId,
+      turn
+        ? { ...turn, listed }
+        : { sessionId, listed, ended: false, ...UNSEEN },
+    );
     return true;
   }
 
   function endTurn(sessionId: string, turnId: string): boolean {
-    const turn = turns.get(sessionId);
-    if (turn?.turnId !== turnId) return false;
+    const turn = turns.get(turnId);
+    if (!turn) return false;
     const seen = onScreen.has(sessionId) ? SEEN : turn;
-    if (seen.chat && seen.file) return turns.delete(sessionId);
+    if (seen.chat && seen.file) return turns.delete(turnId);
     if (turn.ended) return false;
-    turns.set(sessionId, { ...turn, ended: true });
+    turns.set(turnId, { ...turn, listed: true, ended: true });
     return true;
+  }
+
+  /** A chat has one last turn: the ones listed as that before have nothing more to say. */
+  function forgetEarlier(sessionId: string, lastTurnId: string): boolean {
+    const earlier = [...turns].filter(
+      ([turnId, turn]) =>
+        turn.sessionId === sessionId && turn.listed && turnId !== lastTurnId,
+    );
+    for (const [turnId] of earlier) turns.delete(turnId);
+    return earlier.length > 0;
   }
 
   /** Whatever the chat has to say now is known in `places`. */
   function see(sessionId: string, places: Partial<Seen>): boolean {
     let changed = false;
-    const turn = turns.get(sessionId);
-    if (turn?.ended && isNewTo(turn, places)) {
-      turns.set(sessionId, { ...turn, ...places });
+    for (const [turnId, turn] of turns) {
+      if (turn.sessionId !== sessionId || !turn.ended) continue;
+      if (!isNewTo(turn, places)) continue;
+      turns.set(turnId, { ...turn, ...places });
       changed = true;
     }
     const asked = questions.get(sessionId);
@@ -115,7 +135,7 @@ export function createAgentNews(accountId?: string) {
     inFile: statusIn('file'),
     /** A turn this device started; a list may only show it once it is over. */
     follow(sessionId: string, turnId: string) {
-      change(() => followTurn(sessionId, turnId));
+      change(() => followTurn(sessionId, turnId, false));
     },
     /** Chats as a list just gave them. */
     noteChats(chats: readonly AgentSessionSummary[]) {
@@ -124,13 +144,14 @@ export function createAgentNews(accountId?: string) {
         for (const { sessionId, lastTurn } of chats) {
           if (!lastTurn) continue;
           const { turnId, status } = lastTurn;
+          changed = forgetEarlier(sessionId, turnId) || changed;
           if (status === 'queued' || status === 'running')
-            changed = followTurn(sessionId, turnId) || changed;
+            changed = followTurn(sessionId, turnId, true) || changed;
           else if (status === 'completed' || status === 'failed')
             changed = endTurn(sessionId, turnId) || changed;
           // Stopped by the person, who needs no telling.
           else if (status === 'cancelled')
-            changed = turns.delete(sessionId) || changed;
+            changed = turns.delete(turnId) || changed;
         }
         return changed;
       });
@@ -174,11 +195,12 @@ export function createAgentNews(accountId?: string) {
       return () => {
         if (released) return;
         released = true;
-        const turn = turns.get(sessionId);
-        if (turn && endedTurn?.() === turn.turnId)
+        const turnId = endedTurn?.();
+        const turn = turnId ? turns.get(turnId) : undefined;
+        if (turnId && turn)
           change(() => {
             // Kept until the list agrees: an older list would start the turn over.
-            turns.set(sessionId, { ...turn, ended: true, ...SEEN });
+            turns.set(turnId, { ...turn, ended: true, ...SEEN });
             return true;
           });
         const views = (onScreen.get(sessionId) ?? 1) - 1;
@@ -200,8 +222,8 @@ function readTurns(key: string): [string, Turn][] {
     .record(z.string(), z.unknown())
     .safeParse(appShellStorage.get<unknown>(key, {}));
   if (!stored.success) return [];
-  return Object.entries(stored.data).flatMap(([sessionId, value]) => {
+  return Object.entries(stored.data).flatMap(([turnId, value]) => {
     const turn = turnSchema.safeParse(value);
-    return turn.success ? [[sessionId, turn.data] as [string, Turn]] : [];
+    return turn.success ? [[turnId, turn.data] as [string, Turn]] : [];
   });
 }

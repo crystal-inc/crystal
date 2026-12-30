@@ -444,6 +444,7 @@ export function createAgentSessionService(
   const clearCaptured = () => {
     sessionRequests.clear();
     userRequests.clear();
+    fileWork?.renewRequestWatches();
     readerRequests.clear();
     pendingSends.clear();
     unresolvedSessions.clear();

@@ -42,6 +42,8 @@ export interface AgentWork {
   noteChats(file: AgentWorkFile, chats: readonly AgentSessionSummary[]): void;
   /** Stop the agent in the file and give the file back. */
   stopFile(file: AgentWorkFile): Promise<void>;
+  /** The questions watched so far are no longer told; every file's next list watches them anew. */
+  renewRequestWatches(): void;
   /** Take back what this window followed before it reloaded. */
   resume(): void;
   /** Give every file back. The statuses stay: quitting Crystal ends here too. */
@@ -53,6 +55,8 @@ interface KeptFile {
   readonly lifetime: AbortController;
   /** Settles once the file is open for the agent, or could not be opened. */
   borrowed: Promise<{ close(): Promise<void> } | undefined>;
+  /** It could not be opened, so only its view keeps it open, if it has one. */
+  unopened: boolean;
   /** Requests under way that may start a turn. */
   requests: number;
   /** A turn may have started since the chats were last read. */
@@ -150,7 +154,7 @@ export function createAgentWork(deps: AgentWorkDeps): AgentWork {
     kept.delete(fileKey(entry.file));
     clearTimeout(entry.leaving);
     for (const step of entry.releases) step();
-    for (const unwatch of entry.requestWatches.values()) unwatch();
+    unwatchRequests(entry);
     entry.lifetime.abort();
     closing.add(closed);
     void closed.then(() => closing.delete(closed));
@@ -210,6 +214,26 @@ export function createAgentWork(deps: AgentWorkDeps): AgentWork {
     }, leaveGraceMs);
   }
 
+  function borrow(entry: KeptFile) {
+    entry.unopened = false;
+    entry.borrowed = deps.borrow(entry.file, entry.lifetime.signal).then(
+      (opened) => {
+        // Only an open file's chats can be read.
+        if (!entry.released) entry.releases.push(deps.watchChats(entry.file));
+        return opened;
+      },
+      () => {
+        entry.unopened = true;
+        return undefined;
+      },
+    );
+  }
+
+  function unwatchRequests(entry: KeptFile) {
+    for (const unwatch of entry.requestWatches.values()) unwatch();
+    entry.requestWatches.clear();
+  }
+
   function keep(file: AgentWorkFile): KeptFile {
     const key = fileKey(file);
     const existing = kept.get(key);
@@ -218,14 +242,8 @@ export function createAgentWork(deps: AgentWorkDeps): AgentWork {
     const entry: KeptFile = {
       file,
       lifetime,
-      borrowed: deps.borrow(file, lifetime.signal).then(
-        (opened) => {
-          // Only an open file's chats can be read.
-          if (!entry.released) entry.releases.push(deps.watchChats(file));
-          return opened;
-        },
-        () => undefined,
-      ),
+      borrowed: Promise.resolve(undefined),
+      unopened: false,
       requests: 0,
       awaitingChats: false,
       chats: [],
@@ -236,6 +254,7 @@ export function createAgentWork(deps: AgentWorkDeps): AgentWork {
       pausing: false,
     };
     kept.set(key, entry);
+    borrow(entry);
     entry.releases.push(deps.subscribeShown(file, () => noteShown(entry)));
     return entry;
   }
@@ -291,6 +310,8 @@ export function createAgentWork(deps: AgentWorkDeps): AgentWork {
       }
       entry.chats = chats;
       entry.awaitingChats = false;
+      // Its chats were read, so it is open after all, and leaving it would cut the work off.
+      if (entry.unopened && chats.some(activeTurn)) borrow(entry);
       watchRequests(entry);
       noteListed(file, chats);
       settle(entry);
@@ -310,6 +331,9 @@ export function createAgentWork(deps: AgentWorkDeps): AgentWork {
       }
       forgetListed(file);
       statuses.set(file, null, false);
+    },
+    renewRequestWatches() {
+      for (const entry of kept.values()) unwatchRequests(entry);
     },
     resume() {
       if (disposal) return;

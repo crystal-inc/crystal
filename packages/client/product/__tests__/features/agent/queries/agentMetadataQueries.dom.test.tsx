@@ -4,6 +4,8 @@ import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import type { AgentModelCatalog } from '@/features/agent/application/agentSessionService';
 import {
+  focusManager,
+  onlineManager,
   QueryClient,
   QueryObserver,
   QueryClientProvider,
@@ -22,6 +24,8 @@ afterEach(() => {
   queriesForHook = null;
   for (const cleanup of cleanups.splice(0)) cleanup();
   vi.useRealTimers();
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
 });
 const summary: AgentSessionSummary = {
   sessionId: 'chat',
@@ -294,3 +298,30 @@ it('shares one poller per local library while isolating identical document IDs',
   await vi.advanceTimersByTimeAsync(30_000);
   expect(source.sessions).toHaveBeenCalledTimes(3);
 });
+
+it.each([
+  ['the window is hidden', () => focusManager.setFocused(false)],
+  ['there is no network', () => onlineManager.setOnline(false)],
+])(
+  'learns of the end of work on this device while %s, and leaves the server alone',
+  async (_, begin) => {
+    vi.useFakeTimers();
+    const { source, queries } = setup();
+    let status: 'running' | 'completed' = 'running';
+    source.sessions.mockImplementation(async () => [
+      { ...summary, lastTurn: { turnId: 'turn', status } },
+    ]);
+    const seen = vi.fn();
+    cleanups.push(
+      queries.observeSessions('doc', seen, undefined, 'library'),
+      queries.observeSessions('hosted', () => {}),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    source.sessions.mockClear();
+    begin();
+    status = 'completed';
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(seen.mock.lastCall![0][0].lastTurn.status).toBe('completed');
+    expect(source.sessions.mock.calls.map(([doc]) => doc)).toEqual(['doc']);
+  },
+);

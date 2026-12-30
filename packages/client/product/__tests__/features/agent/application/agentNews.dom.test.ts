@@ -50,6 +50,38 @@ it('a turn as quick as its message is news too', () => {
   expect(list(news, chat('failed')).chat).toBe('failed');
 });
 
+it.each([
+  ['before', true],
+  ['only after', false],
+])(
+  'a message that waited behind another turn is news when it ends, %s a list had it',
+  (_, listed) => {
+    const news = createAgentNews();
+    news.follow('chat', 'first');
+    news.follow('chat', 'second');
+    // The list still has the turn the second message waits behind.
+    expect(list(news, chat('running', 'first')).chat).toBe('working');
+    if (listed) {
+      expect(list(news, chat('completed', 'first')).chat).toBe('done');
+      expect(list(news, chat('running', 'second')).chat).toBe('working');
+    }
+    expect(list(news, chat('failed', 'second'))).toEqual({
+      chat: 'failed',
+      file: 'failed',
+    });
+  },
+);
+
+it('a message queued on screen is news when it ends after the chat was left', () => {
+  const news = createAgentNews();
+  const leave = news.view('chat');
+  news.noteChats([chat('running', 'first')]);
+  news.follow('chat', 'second');
+  news.noteChats([chat('completed', 'first')]);
+  leave();
+  expect(list(news, chat('completed', 'second')).chat).toBe('done');
+});
+
 it('a chat left while it works is news when it ends', () => {
   const news = createAgentNews();
   const leave = news.view('chat');
@@ -142,12 +174,18 @@ it('keeps nothing of a chat with nothing to say', () => {
   news.view('chat')();
   news.noteChats([chat('completed')]);
   expect(appShellStorage.get('agent-news:person', null)).toEqual({});
+  // Nor of a turn another one followed.
+  news.noteChats([chat('running', 'second')]);
+  news.noteChats([chat('completed', 'second')]);
+  news.noteChats([chat('running', 'third')]);
+  news.noteChats([chat('cancelled', 'third')]);
+  expect(appShellStorage.get('agent-news:person', null)).toEqual({});
 });
 
 it.each([
   ['text that is not JSON', () => localStorage.setItem(raw, '{')],
   ['another shape', () => appShellStorage.set(name, ['turn'])],
-  ['a turn of a newer version', () => appShellStorage.set(name, { chat: 1 })],
+  ['a turn of a newer version', () => appShellStorage.set(name, { turn: 1 })],
 ])('reads what it cannot understand as no news: %s', (_, store) => {
   store();
   const news = createAgentNews('person');
