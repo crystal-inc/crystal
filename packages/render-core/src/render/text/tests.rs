@@ -3611,6 +3611,7 @@ fn image_glyph_fill_reuses_fit_crop_tile_and_tone_in_node_space() {
             crop: Some([0.5, 0., 0.5, 0., 1., 0.]),
             tile_scale: Some(20.),
             adjust: Some([0.2, 0., 0., 0., 0., 0., 0.]),
+            ..Default::default()
         };
         let mut run = span("MMMM", "inter-400-normal", 64., 0);
         run.fills = vec![Fill {

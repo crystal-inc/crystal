@@ -119,7 +119,14 @@ const NEAR_ONE_TO_ONE: f32 = 1.1;
 ///   smaller texture) trilinear when the texture carries mips (unbiased, see
 ///   `canvas_context_options`), so it never shimmers; plain bilinear when it
 ///   carries none, because then it is never drawn below its native size.
-fn image_sampling(mipmapped: bool, texels_per_px: f32) -> SamplingOptions {
+///
+/// `hard_edges` (`keeps_hard_edges`) replaces the first two with the nearest
+/// texel, so every pixel of the source is one solid block. Minified, it is
+/// drawn as any other image: dropping texels would tear pixel art apart.
+fn image_sampling(mipmapped: bool, texels_per_px: f32, hard_edges: bool) -> SamplingOptions {
+    if hard_edges && texels_per_px <= 1.0 + ONE_TO_ONE_SLACK {
+        return SamplingOptions::new(FilterMode::Nearest, MipmapMode::None);
+    }
     if (1.0 / NEAR_ONE_TO_ONE..=NEAR_ONE_TO_ONE).contains(&texels_per_px) {
         return SamplingOptions::from(skia_safe::CubicResampler::catmull_rom());
     }
@@ -129,6 +136,17 @@ fn image_sampling(mipmapped: bool, texels_per_px: f32) -> SamplingOptions {
         MipmapMode::None
     };
     SamplingOptions::new(FilterMode::Linear, mip)
+}
+
+/// Float slack around exactly one texel per device pixel.
+const ONE_TO_ONE_SLACK: f32 = 1e-3;
+
+/// Whether a draw from a texture holding `texels_per_source_px` texels for each
+/// pixel of the source shows hard pixel edges: the image asks for them, and a
+/// texel IS a source pixel. A texture brought down below the source (a stand-in
+/// while a zoom settles) has only blended texels, whose blocks nobody drew.
+fn keeps_hard_edges(image_ref: &ImageRef, texels_per_source_px: f32) -> bool {
+    image_ref.pixelated && texels_per_source_px >= 1.0 - ONE_TO_ONE_SLACK
 }
 
 /// Texels per device pixel when `src` texels of an image are drawn into the
@@ -308,6 +326,11 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
     };
 
     let fit = image_ref.fit;
+    let hard_edges = keeps_hard_edges(
+        image_ref,
+        (image.width() as f32 / native_size.0 as f32)
+            .min(image.height() as f32 / native_size.1 as f32),
+    );
 
     // The mask clips BOTH the cover overflow and any corner cut to the rounded
     // silhouette. Pushed inside a save() so it pops cleanly.
@@ -339,7 +362,8 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
         ImageFit::Tile => {
             let period = tile_period(native_size, image_ref.tile_scale);
             let texels = (image.width() as f32, image.height() as f32);
-            let sampling = image_sampling(mipmapped, texels_per_px(canvas, texels, period));
+            let sampling =
+                image_sampling(mipmapped, texels_per_px(canvas, texels, period), hard_edges);
             if let Some(shader) = tile_shader(image, native_size, image_ref.tile_scale, sampling) {
                 paint.set_shader(shader);
                 canvas.draw_rect(Rect::from_wh(eff.w, eff.h), &paint);
@@ -355,7 +379,7 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
                 detail::draw_from_detail(
                     canvas,
                     provider,
-                    image_ref.asset_id,
+                    image_ref,
                     image,
                     native_size,
                     src,
@@ -370,6 +394,7 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
                     (src.width(), src.height()),
                     (dst.width(), dst.height()),
                 ),
+                hard_edges,
             );
             if !drawn {
                 canvas.draw_image_rect_with_sampling_options(
@@ -396,7 +421,7 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
                 detail::draw_from_detail(
                     canvas,
                     provider,
-                    image_ref.asset_id,
+                    image_ref,
                     image,
                     native_size,
                     whole,
@@ -408,6 +433,7 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
                 let sampling = image_sampling(
                     mipmapped,
                     texels_per_px(canvas, texels, (dst.width(), dst.height())),
+                    hard_edges,
                 );
                 canvas.draw_image_rect_with_sampling_options(image, None, dst, sampling, &paint);
             }

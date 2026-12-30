@@ -1007,6 +1007,7 @@ fn visible_resource_priority_includes_the_tile_touched_by_a_rotated_stroke() {
             adjust: None,
             crop: None,
             tile_scale: None,
+            pixelated: false,
         },
     };
     pool.upsert(image_stroke);

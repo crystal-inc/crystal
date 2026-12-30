@@ -552,7 +552,7 @@ export function ColorPickerPopover({
               />
             ) : (
               <ImagePaintEditor
-                hasImage={displayPaint.type === 'image'}
+                image={displayPaint.type === 'image' ? displayPaint : null}
                 imagePreviewSrc={imagePreviewSrc}
                 onPick={onImagePick}
                 onChange={handleImageChange}

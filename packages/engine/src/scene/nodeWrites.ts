@@ -115,6 +115,7 @@ import {
   IMAGE_FIT,
   IMAGE_SRC,
   IMAGE_TILE_SCALE,
+  IMAGE_SCALING,
   INSTANCE_VARIANT_ID,
   INSTANCE_INTERACTIVE_VARIANTS,
   INSTANCE_COMPONENT_SET_ID,
@@ -460,6 +461,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
         if (p.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, p.tileScale);
         else yNode.delete(IMAGE_TILE_SCALE);
       }
+      if ('scaling' in p) {
+        if (p.scaling !== undefined) yNode.set(IMAGE_SCALING, p.scaling);
+        else yNode.delete(IMAGE_SCALING);
+      }
       return;
     }
     case 'points': {
@@ -733,6 +738,7 @@ export function clearComponent(
       yNode.delete(IMAGE_ADJUSTMENTS);
       yNode.delete(IMAGE_CROP);
       yNode.delete(IMAGE_TILE_SCALE);
+      yNode.delete(IMAGE_SCALING);
       return;
     case 'points':
       yNode.delete(POINTS);
@@ -895,6 +901,8 @@ function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
   else yNode.delete(IMAGE_CROP);
   if (i.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, i.tileScale);
   else yNode.delete(IMAGE_TILE_SCALE);
+  if (i.scaling !== undefined) yNode.set(IMAGE_SCALING, i.scaling);
+  else yNode.delete(IMAGE_SCALING);
 }
 
 function writeEndpoints(yNode: Y.Map<unknown>, a: EndpointComponent): void {

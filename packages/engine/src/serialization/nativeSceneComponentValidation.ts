@@ -27,6 +27,7 @@ import {
   BLEND_MODES,
   EFFECT_TYPES,
   IMAGE_ADJUSTMENT_ORDER,
+  IMAGE_SCALINGS,
   validateProgramUsage,
 } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
@@ -295,7 +296,14 @@ const COMPONENT_FIELD_KEYS: Record<
   layoutGrids: new Set(['grids']),
   points: new Set(['points']),
   endpoints: new Set(['start', 'end']),
-  image: new Set(['src', 'fit', 'adjustments', 'cropTransform', 'tileScale']),
+  image: new Set([
+    'src',
+    'fit',
+    'adjustments',
+    'cropTransform',
+    'tileScale',
+    'scaling',
+  ]),
   path: new Set(['subPaths', 'fillRule']),
   exportSettings: new Set(['settings']),
   behavior: new Set(['entries']),
@@ -364,6 +372,8 @@ function validateImageRasterOptions(
   if (value.tileScale !== undefined)
     if (typeof value.tileScale !== 'number' || value.tileScale <= 0)
       throw new Error(`${label}.tileScale must be positive`);
+  if (value.scaling !== undefined)
+    assertEnum(value.scaling, IMAGE_SCALINGS, `${label}.scaling`);
   if (value.adjustments !== undefined) {
     assertPlainObject(value.adjustments, `${label}.adjustments`);
     const adjustments = value.adjustments;
@@ -423,6 +433,7 @@ function validatePaint(value: unknown, label: string): void {
         'adjustments',
         'cropTransform',
         'tileScale',
+        'scaling',
       ]),
       label,
     );

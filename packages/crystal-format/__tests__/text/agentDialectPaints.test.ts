@@ -149,6 +149,45 @@ describe('agent dialect: fill', () => {
     expect(echo(doc).fill).toEqual([gradient]);
   });
 
+  it('reads and prints a pixelated image layer', () => {
+    const image = 'asset:image/png;sha256=abcabcabcabcabcabcabcabc;bytes=10';
+    const fillOf = (fill: string) =>
+      attrsOf(`<Rect id="n" x={0} y={0} w={1} h={1} fill="${fill}" />`).fill;
+    const layer = (scaleMode: string, rest: object, opacity = 1) => ({
+      paint: { type: 'image', imageHash: image, scaleMode, ...rest },
+      opacity,
+      visible: true,
+    });
+    const pixelated = { scaling: 'pixelated' };
+
+    expect(fillOf(`url(${image}) contain pixelated 50%`)).toEqual([
+      layer('fit', pixelated, 0.5),
+    ]);
+    expect(fillOf(`url(${image}) pixelated`)).toEqual([
+      layer('fill', pixelated),
+    ]);
+    expect(fillOf(`url(${image}) cover`)).toEqual([layer('fill', {})]);
+
+    const doc = docWith({ fill: [layer('fit', pixelated, 0.5)] });
+    expect(agentLine(doc)).toContain(
+      `fill='url(${image}) contain pixelated 50%'`,
+    );
+    expect(echo(doc).fill).toEqual([layer('fit', pixelated, 0.5)]);
+  });
+
+  it('refuses a scaling no image has', () => {
+    const paint = (scaling: string) =>
+      `{"type":"image","imageHash":"abc","scaleMode":"fill","scaling":"${scaling}"}`;
+    const rect = (scaling: string) =>
+      read(
+        `<Rect id="n" x={0} y={0} w={1} h={1} fill={[{"paint":${paint(scaling)},"opacity":1,"visible":true}]} />`,
+      );
+    expect(rect('pixelated').diagnostics).toEqual([]);
+    expect(rect('crisp').diagnostics).toMatchObject([
+      { message: expect.stringContaining('smooth | pixelated') },
+    ]);
+  });
+
   it('reads {token} and url() layers, the token keeping the identity it was read with', () => {
     const attrs = attrsOf(
       `<Rect id="n" x={0} y={0} w={1} h={1} fill="{brand.accent} 50%, url(asset:image/png;sha256=abcabcabcabcabcabcabcabc;bytes=10) contain" />`,

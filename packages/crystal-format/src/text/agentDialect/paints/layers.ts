@@ -17,7 +17,7 @@ import { canonicalModel, printCanonical } from './exact';
 /**
  * Paint layer lists of the agent dialect, shared by `fill` and `stroke`: comma-separated,
  * FIRST LAYER ON TOP as in CSS `background` (the model is bottom first). A layer is a
- * `<color>`, a gradient, `url(<image>) [cover|contain]` or `{token}`, each followed by the
+ * `<color>`, a gradient, `url(<image>) [cover|contain] [pixelated]` or `{token}`, each followed by the
  * optional modifiers `<n>%` (the layer's opacity), a blend mode and `hidden`.
  *
  * Colours and gradients are the `@repo/paint` CSS codecs'. `{token}` and `url()` layers are
@@ -40,7 +40,7 @@ export interface LayerReadContext {
   readonly sourceBind?: Json;
 }
 
-export const EXPECTED_PAINT_LAYER = `${EXPECTED_FILL_LAYER} | url(<image>) [cover|contain] | {token}`;
+export const EXPECTED_PAINT_LAYER = `${EXPECTED_FILL_LAYER} | url(<image>) [cover|contain] [pixelated] | {token}`;
 
 const STAND_IN = '#000000';
 const STAND_IN_PAINT: Paint = {
@@ -49,7 +49,7 @@ const STAND_IN_PAINT: Paint = {
 };
 const TOKEN_LAYER = /^(\{[^{}]*\})(?=\s|$)/;
 const URL_LAYER =
-  /^url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s()'"]*))\s*\)(?:\s+(cover|contain)(?=\s|$))?/i;
+  /^url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s()'"]*))\s*\)(?:\s+(cover|contain)(?=\s|$))?(?:\s+(pixelated)(?=\s|$))?/i;
 /** An image reference that prints bare inside `url()` and splits from nothing around it. */
 const BARE_URL = /^[^\s()'"\\,]+$/;
 const ID_PREFIX: Readonly<Record<PaintKind, string>> = {
@@ -162,7 +162,12 @@ function readLayer(
       ok: true,
       item: {
         ...modifiers.fill,
-        paint: { type: 'image', imageHash, scaleMode },
+        paint: {
+          type: 'image',
+          imageHash,
+          scaleMode,
+          ...(url[5] ? { scaling: 'pixelated' as const } : {}),
+        },
       },
       notes: [],
     };
@@ -364,16 +369,18 @@ function printLayer(
   }
   const paint = item.paint;
   if (paint.type === 'image') {
-    const { type: _type, imageHash, scaleMode, ...rest } = paint;
+    const { type: _type, imageHash, scaleMode, scaling, ...rest } = paint;
     if (
       Object.keys(rest).length > 0 ||
+      (scaling !== undefined && scaling !== 'pixelated') ||
       (scaleMode !== 'fill' && scaleMode !== 'fit') ||
       !BARE_URL.test(imageHash)
     )
       return null;
     const modifiers = modifiersOf(item);
     if (modifiers === null) return null;
-    return `url(${imageHash}) ${scaleMode === 'fit' ? 'contain' : 'cover'}${modifiers}`;
+    const fit = scaleMode === 'fit' ? 'contain' : 'cover';
+    return `url(${imageHash}) ${fit}${scaling ? ` ${scaling}` : ''}${modifiers}`;
   }
   if (paint.type === 'program') return null;
   return printCanonical(paintOnly(item), printCssFillLayer, (text) =>

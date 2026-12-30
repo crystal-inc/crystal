@@ -122,6 +122,7 @@ interface ImagePaint {
   adjustments?: ImageAdjustments;
   cropTransform?: GradientTransform;
   tileScale?: number;
+  scaling?: ImageScaling; // drawn enlarged: 'smooth' (absent) or 'pixelated'
 }
 ```
 
