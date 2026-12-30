@@ -24,6 +24,8 @@ const metadata = z
       .strict(),
   )
   .max(20);
+const code = z.string().max(32);
+const count = z.number().int().safe().nonnegative();
 export function createNativeDiagnosticsHost(
   invoke: (
     command: string,
@@ -35,8 +37,17 @@ export function createNativeDiagnosticsHost(
       return z
         .object({
           eventId: z.string().regex(/^[0-9a-f]{32}$/),
-          timestamp: z.number().int().safe().nonnegative(),
-          memoryLimit: z.boolean(),
+          timestamp: count,
+          reason: code,
+          platform: code,
+          windowState: code.nullable(),
+          memoryPressure: code.nullable(),
+          recovery: code.nullable(),
+          appAgeMs: count,
+          pageAgeMs: count.nullable(),
+          pageMemoryMb: count.nullable(),
+          losses: count,
+          recoveredAfterMs: count,
         })
         .strict()
         .nullable()

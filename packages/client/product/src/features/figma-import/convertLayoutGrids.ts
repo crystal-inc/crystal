@@ -1,4 +1,5 @@
 import type { RGBA } from '@repo/paint';
+import { DEFAULT_LAYOUT_GRID_COLOR } from '@repo/engine/layout';
 import type {
   LayoutGrid,
   LayoutGridAlignment,
@@ -26,9 +27,6 @@ const FIGMA_ALIGNMENT: Record<string, LayoutGridAlignment> = {
   CENTER: 'center',
   STRETCH: 'stretch',
 };
-
-/** Figma's default layout-grid color: red at 10% (used when a grid omits its color). */
-const DEFAULT_GRID_COLOR: RGBA = { r: 1, g: 0, b: 0, a: 0.1 };
 
 /** Both Figma's `FigmaColor` and the engine `RGBA` are `{r,g,b,a}` normalized 0–1: a straight passthrough. */
 function convertColor(c: FigmaColor): RGBA {
@@ -71,7 +69,7 @@ function convertGrid(
     pattern,
     // Figma defaults a grid to visible; only an explicit `false` hides it.
     visible: g.visible !== false,
-    color: g.color ? convertColor(g.color) : DEFAULT_GRID_COLOR,
+    color: g.color ? convertColor(g.color) : { ...DEFAULT_LAYOUT_GRID_COLOR },
     count: g.count ?? 0,
     // Figma's `sectionSize` (band width / cell edge) → our `size`; `offset` → `margin`.
     size: g.sectionSize ?? 0,

@@ -25,6 +25,13 @@ describe('docs pages', () => {
         ).toBe(true);
   });
 
+  it('documents the 1× fallback for fixed-size Figma exports in every language', () => {
+    for (const locale of LOCALES) {
+      const guide = readFileSync(body(locale, 'files', 'import'), 'utf8');
+      expect(guide, locale).toMatch(/^\|.*\|.*1×.*\|$/m);
+    }
+  });
+
   it('keeps every href unique', () => {
     const hrefs = listDocPages().map((entry) => entry.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);

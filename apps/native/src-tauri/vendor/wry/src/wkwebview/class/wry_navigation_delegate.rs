@@ -26,6 +26,8 @@ use crate::{
     },
   },
 };
+#[cfg(target_os = "macos")]
+use crate::wkwebview::navigation::web_content_process_did_terminate_with_reason;
 
 use super::wry_download_delegate::WryDownloadDelegate;
 
@@ -100,6 +102,16 @@ define_class!(
     #[unsafe(method(webViewWebContentProcessDidTerminate:))]
     fn web_content_process_did_terminate(&self, webview: &WKWebView) {
       web_content_process_did_terminate(self, webview);
+    }
+  }
+
+  // Crystal patch: WebKit calls this instead of the method above when both
+  // exist, and it alone says why the process ended. Private, so macOS only.
+  #[cfg(target_os = "macos")]
+  impl WryNavigationDelegate {
+    #[unsafe(method(_webView:webContentProcessDidTerminateWithReason:))]
+    fn web_content_process_did_terminate_with_reason(&self, webview: &WKWebView, reason: isize) {
+      web_content_process_did_terminate_with_reason(self, webview, reason);
     }
   }
 );

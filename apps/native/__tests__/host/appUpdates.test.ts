@@ -10,7 +10,7 @@ const bridge = vi.hoisted(() => ({
     >(),
   unlisten: vi.fn(),
 }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: bridge.invoke }));
+vi.mock('../../src/host/invokeCommand', () => ({ invoke: bridge.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: bridge.listen }));
 
 beforeEach(() => {

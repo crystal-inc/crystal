@@ -30,9 +30,10 @@ vi.mock('@repo/product/styles.css', () => ({}));
 vi.mock('@repo/product/ProductApp', () => ({ ProductApp: () => null }));
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({ Toaster: () => null }));
 vi.mock('../src/productComposition', () => ({ nativeProductComposition: {} }));
-vi.mock('@tauri-apps/api/core', () => ({
+vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: vi.fn() }));
+vi.mock('../src/host/invokeCommand', () => ({
   invoke: vi.fn(async () => 'ios'),
-  convertFileSrc: vi.fn(),
+  rejectedCommand: vi.fn(),
 }));
 vi.mock('@tauri-apps/plugin-deep-link', () => ({
   getCurrent: ports.getCurrent,

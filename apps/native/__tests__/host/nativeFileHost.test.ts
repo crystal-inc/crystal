@@ -23,10 +23,10 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeFile: ports.writeFile,
 }));
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: ports.invoke,
   convertFileSrc: (path: string) =>
     `asset://localhost/${encodeURIComponent(path)}`,
 }));
+vi.mock('../../src/host/invokeCommand', () => ({ invoke: ports.invoke }));
 
 let directory: string;
 beforeEach(async () => {

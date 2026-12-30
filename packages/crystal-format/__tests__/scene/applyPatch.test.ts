@@ -19,6 +19,7 @@ import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 import { packWorkspaceDocument } from '../../src/scene/packWorkspaceDocument';
 import { parse } from '../../src/text/parse';
+import { print } from '../../src/text/print';
 
 let doc: WorkspaceDoc;
 afterEach(async () => {
@@ -86,6 +87,41 @@ async function open(
 }
 
 describe('applyPatch', () => {
+  it.each([undefined, 'agent'] as const)(
+    'stores a grid written without a colour as a complete one (dialect: %s)',
+    async (dialect) => {
+      const { page, model } = await open(`ap-grid-${dialect}`);
+      const written = withNode(
+        model,
+        node('framed', page, null, 'frame', {
+          grids: [{ pattern: 'columns', visible: true, count: 12, gutter: 20 }],
+        }),
+      );
+      const parsed = parse(print(written), { mode: 'strict', dialect });
+      expect(parsed.diagnostics).toEqual([]);
+      const result = await applyPatch(doc, diff(model, parsed.doc), {
+        label: 'write',
+      });
+      expect(result.rejected).toEqual([]);
+      expect(
+        doc.getPage(page)?.sceneGraph.getNode('framed')?.components.layoutGrids,
+      ).toEqual({
+        grids: [
+          {
+            pattern: 'columns',
+            visible: true,
+            color: { r: 1, g: 0, b: 0, a: 0.1 },
+            count: 12,
+            size: 0,
+            gutter: 20,
+            margin: 0,
+            alignment: 'stretch',
+          },
+        ],
+      });
+    },
+  );
+
   it.each(['strict', 'lenient'] as const)(
     'round-trips an existing long layer name through a file and a %s import into Yjs',
     async (mode) => {
