@@ -48,7 +48,8 @@ fn drawing_parts(file: &[u8]) -> Option<Vec<Range<usize>>> {
     if segment(file, 0)?.marker != START {
         return None;
     }
-    let mut parts = vec![0..2];
+    let start = 0..2;
+    let mut parts = vec![start];
     let mut at = 2;
     let (mut components, mut quantized, mut coded, mut scanned) = (0, false, false, false);
     let mut unmixed = false;
