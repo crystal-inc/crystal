@@ -3,7 +3,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { generateId } from '@repo/shared';
 import { effectiveSolidOpacity } from '@repo/ui-kit/color';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
-import { rgbaToHex } from '@repo/paint';
+import { equalPaint, rgbaToHex } from '@repo/paint';
 import type { SelectionColor } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
 import { storedSelectionColor } from '@/features/editor/core/operations/selection-colors/storedSelectionColor';
 import { editOfSelectionColor } from '@/features/editor/core/operations/selection-colors/editOfSelectionColor';
@@ -31,7 +31,7 @@ const COLORS_PER_ROW = 2;
 interface OpenColor {
   readonly entry: SelectionColor;
   readonly anchor: HTMLElement;
-  /** The last pick. It shows until the document holds it or moves past it. */
+  /** The last pick, until the document holds it: then the document's color. */
   readonly paint: SelectionColor['paint'];
   readonly opacity: number;
   /** A drag is running: what it picks is stored when it ends. */
@@ -105,26 +105,32 @@ function SelectionColorsContent({
     () => (pinned ? storedSelectionColor(pinned, binding.colors) : undefined),
     [pinned, binding.colors],
   );
-  // Undo, redo and an agent change the color under an open picker too.
-  const shown =
-    open && stored && binding.settled && !open.dragging ? stored : open;
+  // Undo, redo and an agent change the color under an open picker too. It is
+  // taken over, so it stays while the rows of a later change are worked out.
+  if (
+    open &&
+    stored &&
+    binding.settled &&
+    !open.dragging &&
+    !(equalPaint(open.paint, stored.paint) && open.opacity === stored.opacity)
+  )
+    setOpen({ ...open, paint: stored.paint, opacity: stored.opacity });
   if (!binding.visible && !open) return null;
   const supportsTokens = open !== null && open.entry.occurrences.length > 0;
   const containsText =
     open?.entry.occurrences.some((occurrence) => occurrence.kind === 'text') ??
     false;
-  const colors =
-    open && shown
-      ? binding
-          .colorsForPinned(open.entry)
-          .toSpliced(Math.max(0, open.rowIndex), 0, {
-            ...open.entry,
-            kind: stored?.entry.kind ?? open.entry.kind,
-            boundPath: stored?.entry.boundPath ?? null,
-            paint: shown.paint,
-            opacity: shown.opacity,
-          })
-      : binding.colors;
+  const colors = open
+    ? binding
+        .colorsForPinned(open.entry)
+        .toSpliced(Math.max(0, open.rowIndex), 0, {
+          ...open.entry,
+          kind: stored?.entry.kind ?? open.entry.kind,
+          boundPath: stored?.entry.boundPath ?? null,
+          paint: open.paint,
+          opacity: open.opacity,
+        })
+    : binding.colors;
   const foldable = colors.length > FOLDED_COLORS + COLORS_PER_ROW;
   const shownColors =
     foldable && !showAll ? colors.slice(0, FOLDED_COLORS) : colors;
@@ -184,12 +190,12 @@ function SelectionColorsContent({
             : `Show ${colors.length - FOLDED_COLORS} more`}
         </button>
       )}
-      {open && shown && (
+      {open && (
         <EditorColorPickerPopover
           key={open.key}
           anchorElement={open.anchor}
-          paint={shown.paint}
-          opacity={shown.opacity}
+          paint={open.paint}
+          opacity={open.opacity}
           capabilities={{
             ...FULL_PAINT_PICKER,
             advanced: false,
@@ -218,10 +224,12 @@ function SelectionColorsContent({
             binding.change(open.entry, paint, opacity);
           }}
           onInteractionStart={() => {
-            const { paint, opacity } = shown;
-            interactionBase.current = { paint, opacity };
+            interactionBase.current = {
+              paint: open.paint,
+              opacity: open.opacity,
+            };
             setOpen((current) =>
-              current ? { ...current, paint, opacity, dragging: true } : null,
+              current ? { ...current, dragging: true } : null,
             );
             binding.begin(open.entry);
           }}

@@ -625,6 +625,56 @@ describe('Selection colors inspector', () => {
     expect(picked()).toBe('#00FBFF');
   });
 
+  it('goes from color to color without showing another in between', async () => {
+    const { doc, user } = await setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color FF0000' }),
+    );
+    const row = document.querySelector(
+      '[data-selection-color-picker-trigger]',
+    )!;
+    const label = () => row.getAttribute('aria-label')!.slice(-6);
+    const left: string[] = [];
+    const watch = new MutationObserver((changes) =>
+      left.push(...changes.map(({ oldValue }) => oldValue!.slice(-6))),
+    );
+    watch.observe(row, {
+      attributeFilter: ['aria-label'],
+      attributeOldValue: true,
+    });
+    try {
+      const hex = screen.getByRole('textbox', { name: 'Hex color' });
+      for (const color of ['00FFFF', '00FF00']) {
+        doc.undo.stopCapturing();
+        await user.clear(hex);
+        await user.type(hex, `${color}{Enter}`);
+      }
+      for (const [action, color] of [
+        ['undo', '00FFFF'],
+        ['undo', 'FF0000'],
+        ['redo', '00FFFF'],
+      ] as const) {
+        await act(() => doc.undo[`${action}Async`]());
+        await waitFor(() => expect(label()).toBe(color));
+      }
+      // Somebody else changes another color of the selection.
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const [, item] = graph.getNode('first')!.components.fills!.fills;
+      act(() =>
+        graph.updateCollectionItem('first', 'fills', item!.referenceId!, {
+          paint: { type: 'solid', color: { r: 1, g: 1, b: 0, a: 1 } },
+        }),
+      );
+      await screen.findByRole('button', {
+        name: 'Edit selection color FFFF00',
+      });
+      expect(label()).toBe('00FFFF');
+      expect(left).toEqual(['FF0000', '00FFFF', '00FF00', '00FFFF', 'FF0000']);
+    } finally {
+      watch.disconnect();
+    }
+  });
+
   it('applies and detaches a color token to all matching slots as one action', async () => {
     const { doc, user } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
