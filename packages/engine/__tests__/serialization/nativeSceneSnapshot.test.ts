@@ -642,9 +642,15 @@ describe('NativeSceneSnapshotV4', () => {
   });
 
   it.each([
-    ['a variant with an empty value', '', ['Default'], 'bad'],
-    ['a property without values', 'Default', undefined, 'set'],
-  ])('leaves out only %s', (_, value, values, refused) => {
+    [
+      'a variant with an empty value',
+      { [variantAxisId('state')]: '' },
+      { values: ['Default'], defaultValue: 'Default' },
+      'bad',
+    ],
+    ['a property without values', {}, { defaultValue: 'Default' }, 'set'],
+    ['a property without a default', {}, { values: ['Default'] }, 'set'],
+  ])('leaves out only %s', (_, coordinates, property, refused) => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('frame', 'screen'));
     graph.addNode(node('rect', 'beside'), 'screen');
@@ -656,8 +662,7 @@ describe('NativeSceneSnapshotV4', () => {
             {
               id: variantAxisId('state'),
               name: 'State',
-              defaultValue: 'Default',
-              ...(values && { values }),
+              ...property,
             } as VariantAxis,
           ],
         },
@@ -673,9 +678,7 @@ describe('NativeSceneSnapshotV4', () => {
       'set',
     );
     graph.addNode(
-      node('frame', 'bad', {
-        componentVariant: { coordinates: { [variantAxisId('state')]: value } },
-      }),
+      node('frame', 'bad', { componentVariant: { coordinates } }),
       'set',
     );
 

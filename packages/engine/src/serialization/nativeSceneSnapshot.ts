@@ -7,6 +7,7 @@ import {
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
 import { getVariantsOf } from '../scene/componentHelpers';
+import type { VariantAxis } from '../scene/componentIdentity';
 import { variantValuesFor } from '../scene/componentProperties';
 import { SceneGraph } from '../scene/SceneGraph';
 import { portableTextFillSources } from '../scene/textFillSourceHydration';
@@ -670,8 +671,7 @@ function variantIdentityOf(
 ): Pick<NodeComponents, 'componentSet' | 'componentVariant'> | undefined {
   const { componentSet, componentVariant } = node.components;
   if (componentSet) {
-    if (!componentSet.variantAxes.every(({ values }) => Array.isArray(values)))
-      return undefined;
+    if (!componentSet.variantAxes.every(isReadableAxis)) return undefined;
     const { axes } = readVariantProperties(
       componentSet.variantAxes,
       getVariantsOf(node.id, (id) => graph.getChildren(id)),
@@ -694,9 +694,14 @@ function variantIdentityOf(
     componentVariant && node.parentId !== null
       ? graph.getNode(node.parentId)?.components.componentSet?.variantAxes
       : undefined;
-  return axes
+  return axes?.every(isReadableAxis)
     ? { componentVariant: { coordinates: variantValuesFor(node, axes) } }
     : undefined;
+}
+
+/** Whether a stored axis has what reading a variant's value on it takes. */
+function isReadableAxis({ values, defaultValue }: VariantAxis): boolean {
+  return Array.isArray(values) && typeof defaultValue === 'string';
 }
 
 function runtimeNodeToSnapshot(
