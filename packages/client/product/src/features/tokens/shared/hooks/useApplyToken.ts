@@ -7,6 +7,7 @@ import {
   type TokenType,
   compositePropertySourceTargetForToken,
   isPropertySourceTarget,
+  matchingTargetForToken,
   nodeAcceptsCompositePropertySource,
   type PropertySourceTarget,
 } from '@repo/engine/tokens';
@@ -41,7 +42,9 @@ export interface ApplyOptions {
    * Override the default binding target for atomic token types. Ignored
    * for composite types (typography, border, effect), which fan out to
    * fixed sub-field targets. Use to surface an "Apply as..." submenu where
-   * the user picks a specific fill/stroke/etc. on a node with several.
+   * the user picks a specific fill/stroke/etc. on the first selected node.
+   * Each layer gets its own item in that place, counting those that take the
+   * token; one without it is left alone.
    */
   target?: (node: BaseNode) => BindingTarget | undefined;
   /** Apply several explicit compatible targets in one labeled transaction. */
@@ -77,6 +80,8 @@ export function useApplyToken() {
       // For composite types: the per-type plan must be non-empty (e.g.
       // typography needs a text node, border needs at least one stroke).
       const explicitTarget = opts?.target;
+      // The menu describes the first selected layer, so a choice is one of its.
+      const chosenOn = selectedTargets[0]!.node;
       const applicable: Array<{
         resolved: ResolvedSceneTarget;
         targetOverride:
@@ -111,7 +116,10 @@ export function useApplyToken() {
           continue;
         }
         if (opts?.targets) {
-          const targets = opts.targets;
+          const targets = opts.targets.flatMap(
+            (chosen) =>
+              matchingTargetForToken(node, token.type, chosen, chosenOn) ?? [],
+          );
           if (targets.length > 0) {
             applicable.push({
               resolved,
@@ -122,7 +130,10 @@ export function useApplyToken() {
           }
           continue;
         }
-        const targetOverride = explicitTarget?.(node);
+        const chosen = explicitTarget?.(node);
+        const targetOverride =
+          chosen && matchingTargetForToken(node, token.type, chosen, chosenOn);
+        if (chosen && !targetOverride) continue;
         const targets = targetOverride
           ? [targetOverride]
           : defaultTargetsForToken(node, token.type);

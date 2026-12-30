@@ -4,6 +4,7 @@ import type { BaseNode } from '../nodes/types';
 import {
   FLEX_ITEM_BOUND_BINDING_TARGETS,
   FLEX_LAYOUT_LENGTH_BINDING_TARGETS,
+  bindingTargetKey,
   type BindingTarget,
 } from './binding/targets';
 import { TYPOGRAPHY_FIELDS } from './binding/textFields';
@@ -244,4 +245,39 @@ export function compatibleTargetsForToken(
   return collectAvailableTargets(node).filter((target) =>
     canBindToken({ name: '', type: tokenType, value: {} as never }, target),
   );
+}
+
+/**
+ * What `chosen`, a target picked on `chosenOn`, means on `node`: the item it
+ * names, where the layer has that very item (a copy keeps the ids); otherwise
+ * the same Property of the item in the same place. The place counts only the
+ * items that take the Token, as the menu that offers them numbers them.
+ * Undefined when the layer has none, so a choice made for a whole selection
+ * leaves that layer alone.
+ */
+export function matchingTargetForToken(
+  node: BaseNode,
+  tokenType: TokenType,
+  chosen: BindingTarget,
+  chosenOn: BaseNode,
+): BindingTarget | undefined {
+  const property = propertyTargetForBindingTarget(chosen);
+  const alikeOn = (layer: BaseNode) =>
+    compatibleTargetsForToken(layer, tokenType).filter(
+      (target) => propertyTargetForBindingTarget(target) === property,
+    );
+  const alike = alikeOn(node);
+  const key = bindingTargetKey(chosen);
+  return (
+    alike.find((target) => bindingTargetKey(target) === key) ??
+    alike[
+      alikeOn(chosenOn).findIndex(
+        (target) => itemIndexOf(target) === itemIndexOf(chosen),
+      )
+    ]
+  );
+}
+
+function itemIndexOf(target: BindingTarget): number | undefined {
+  return 'itemIndex' in target ? target.itemIndex : undefined;
 }

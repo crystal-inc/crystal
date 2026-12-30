@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   compatibleTargetsForToken,
   defaultTargetsForToken,
+  matchingTargetForToken,
 } from '../../src/tokens/apply';
 import type { BindingTarget } from '../../src/tokens/binding/targets';
 import { createNode } from '../../src/nodes/factory';
@@ -223,5 +224,153 @@ describe('compatibleTargetsForToken', () => {
       field: 'width',
       itemIndex: 0,
     });
+  });
+});
+
+describe('matchingTargetForToken', () => {
+  const item = (referenceId: string, gradient = false) => ({
+    referenceId,
+    visible: true,
+    opacity: 1,
+    blendMode: 'normal' as const,
+    paint: gradient
+      ? { type: 'linear-gradient' as const, stops: [], angle: 0 }
+      : { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
+  });
+  const rect = (...ids: string[]) =>
+    createNode('rect', {
+      transform,
+      fills: { fills: ids.map((id) => item(id)) },
+    });
+  const fill = (fillKey: string, itemIndex: number): BindingTarget => ({
+    kind: 'fill',
+    fillKey,
+    field: 'paint',
+    itemIndex,
+  });
+
+  it('is the same fill on a copy, wherever it stands now', () => {
+    expect(
+      matchingTargetForToken(
+        rect('b', 'a'),
+        'color',
+        fill('a', 0),
+        rect('a', 'b'),
+      ),
+    ).toEqual(fill('a', 1));
+  });
+
+  it('is the fill in the same place on another layer', () => {
+    expect(
+      matchingTargetForToken(
+        rect('c', 'd'),
+        'color',
+        fill('b', 1),
+        rect('a', 'b'),
+      ),
+    ).toEqual(fill('d', 1));
+  });
+
+  it('is nothing on a layer without such a fill', () => {
+    expect(
+      matchingTargetForToken(rect(), 'color', fill('a', 0), rect('a')),
+    ).toBeUndefined();
+    expect(
+      matchingTargetForToken(rect('c'), 'color', fill('b', 1), rect('a', 'b')),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    {
+      list: 'fills',
+      kind: 'fill',
+      layer: (key: string, below: boolean) =>
+        createNode('rect', {
+          transform,
+          fills: { fills: [...(below ? [item('g', true)] : []), item(key)] },
+        }),
+    },
+    {
+      list: 'strokes',
+      kind: 'stroke',
+      layer: (key: string, below: boolean) =>
+        createNode('rect', {
+          transform,
+          strokes: {
+            strokes: [...(below ? [item('g', true)] : []), item(key)].map(
+              (stroke) => ({
+                ...stroke,
+                weight: uniformValue(1),
+                position: 'center' as const,
+              }),
+            ),
+          },
+        }),
+    },
+    {
+      list: 'shadows',
+      kind: 'effect',
+      layer: (key: string, below: boolean) =>
+        createNode('rect', {
+          transform,
+          effects: {
+            effects: [
+              ...(below
+                ? [
+                    {
+                      referenceId: 'g',
+                      type: 'blur' as const,
+                      visible: true,
+                      radius: 4,
+                    },
+                  ]
+                : []),
+              {
+                referenceId: key,
+                type: 'dropShadow' as const,
+                visible: true,
+                blendMode: 'normal' as const,
+                color: { r: 0, g: 0, b: 0, a: 1 },
+                offset: { x: 0, y: 1 },
+                radius: 1,
+                spread: 0,
+              },
+            ],
+          },
+        }),
+    },
+  ])(
+    'counts only the $list that take the token, as the menu numbers them',
+    ({ kind, layer }) => {
+      const plain = layer('plain', false);
+      const mixed = layer('mixed', true);
+      const [onPlain, onMixed] = [plain, mixed].map((node) =>
+        compatibleTargetsForToken(node, 'color').find(
+          (target) => target.kind === kind,
+        ),
+      );
+      expect([onPlain, onMixed]).toMatchObject([
+        { itemIndex: 0 },
+        { itemIndex: 1 },
+      ]);
+
+      expect(matchingTargetForToken(mixed, 'color', onPlain!, plain)).toEqual(
+        onMixed,
+      );
+      expect(matchingTargetForToken(plain, 'color', onMixed!, mixed)).toEqual(
+        onPlain,
+      );
+    },
+  );
+
+  it('is the same Property where a layer has it once', () => {
+    const corners: BindingTarget = { kind: 'cornerRadius', field: 'topLeft' };
+    const ellipse = createNode('ellipse', { transform });
+    expect(
+      matchingTargetForToken(rect(), 'borderRadius', corners, rect()),
+    ).toEqual(corners);
+    expect(
+      matchingTargetForToken(ellipse, 'borderRadius', corners, rect()),
+    ).toBeUndefined();
   });
 });
