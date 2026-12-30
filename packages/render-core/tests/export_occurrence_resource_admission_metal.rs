@@ -271,14 +271,25 @@ fn state(scene: &[u8]) -> Option<RenderState> {
 }
 
 fn drive(state: &mut RenderState, node_id: u32, format: u32) -> ExportOutcome {
-    let id = state.begin_node_export(NodeExportRequest {
+    drive_within(state, node_id, format, 0)
+}
+
+/// `text_bytes`: the text budget the caller asks for, 0 for the default.
+fn drive_within(
+    state: &mut RenderState,
+    node_id: u32,
+    format: u32,
+    text_bytes: usize,
+) -> ExportOutcome {
+    let request = NodeExportRequest {
         node_id,
         scale: 1.0,
         format,
         quality: 100,
         contents_only: true,
         time_s: 0.0,
-    });
+    };
+    let id = state.begin_node_export_with_text_budget(request, text_bytes);
     let clock = InstantClock::default();
     for _ in 0..1000 {
         match state.export_status(id) {
@@ -431,7 +442,10 @@ fn slice_large_effective_base_text_has_typed_resource_limit() {
         return;
     };
     assert!(
-        matches!(drive(&mut state, 90, PNG), ExportOutcome::ResourceBytes),
+        matches!(
+            drive_within(&mut state, 90, PNG, 32 * 1024 * 1024),
+            ExportOutcome::ResourceBytes
+        ),
         "a large effective base layout must fail with the typed working-set limit"
     );
 }
@@ -443,7 +457,10 @@ fn slice_oversized_override_only_text_has_typed_resource_limit() {
         return;
     };
     assert!(
-        matches!(drive(&mut state, 90, PNG), ExportOutcome::ResourceBytes),
+        matches!(
+            drive_within(&mut state, 90, PNG, 32 * 1024 * 1024),
+            ExportOutcome::ResourceBytes
+        ),
         "an override-only layout above the bounded working set must fail with the typed limit"
     );
 }

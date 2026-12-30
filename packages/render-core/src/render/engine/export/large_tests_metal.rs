@@ -358,6 +358,41 @@ fn a_long_page_of_photos_leaves_none_of_them_out() {
     }
 }
 
+/// 1,500 texts on a page that needs one surface.
+#[test]
+fn a_page_of_many_texts_is_a_file() {
+    let Some(mut state) = crate::testing::offscreen_state(8, 8) else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    state.pool.upsert(shape(
+        1,
+        ROOT_PARENT,
+        Kind::Frame,
+        (0.0, 0.0, 800.0, 3920.0),
+    ));
+    for index in 0..1500u32 {
+        let (column, row) = ((index % 5) as f32, (index / 5) as f32);
+        state.pool.upsert(Shape {
+            id: 10 + index,
+            parent: 1,
+            ..super::tests_metal::text_shape(column * 160.0, row * 13.0, 150.0, 20.0)
+        });
+    }
+    // 32 MiB admit about five hundred of them.
+    let small = state
+        .begin_node_export_with_text_budget(node(1, 1.0, EXPORT_FORMAT_RGBA), 32 * 1024 * 1024);
+    assert!(!matches!(
+        drain(&mut state, small),
+        ExportOutcome::Completed(_)
+    ));
+    let request = state.begin_node_export(node(1, 1.0, EXPORT_FORMAT_RGBA));
+    let artifact = artifact(&mut state, request);
+    // The last text is there.
+    let last = &artifact.bytes[(3887 * 800 * 4)..];
+    assert!(last.chunks_exact(4).any(|px| px[3] > 200));
+}
+
 #[test]
 fn only_a_format_or_the_file_itself_refuses_a_size() {
     let Some(mut state) = crate::testing::offscreen_state(8, 8) else {
