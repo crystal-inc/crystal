@@ -56,6 +56,8 @@ interface Preview {
   camera: ViewportState | null;
   live: ViewportState | null;
   frame: SceneMirrorFrame | null;
+  /** The canvas colour of the picture, 0xRRGGBB. */
+  canvasColor: number | null;
   container: HTMLElement | null;
   resize: ResizeObserver | null;
   releaseTimer: ReturnType<typeof setTimeout> | null;
@@ -125,6 +127,7 @@ function dispose(preview: Preview): void {
   if (preview.releaseTimer !== null) clearTimeout(preview.releaseTimer);
   preview.resize?.disconnect();
   preview.viewer?.teardown();
+  leave(preview);
   preview.canvas.remove();
   if (current === preview) current = null;
 }
@@ -142,6 +145,24 @@ function place(preview: Preview): void {
   canvas.style.top = `${frame.y - box.y}px`;
   canvas.style.width = `${frame.width}px`;
   canvas.style.height = `${frame.height}px`;
+}
+
+/**
+ * Paint the picture's own canvas behind it. A pan uncovers part of the box
+ * and the blur leaves the picture's edges soft: without this, the colour of
+ * the placeholder would show there, plainly light under a dark page.
+ */
+function paintBehind(preview: Preview): void {
+  if (!preview.container || preview.canvasColor === null) return;
+  preview.container.style.backgroundColor = `#${preview.canvasColor
+    .toString(16)
+    .padStart(6, '0')}`;
+}
+
+/** Take the picture's canvas colour out of the placeholder it leaves. */
+function leave(preview: Preview): void {
+  if (preview.container) preview.container.style.backgroundColor = '';
+  preview.container = null;
 }
 
 /** Map the existing pixels to Main without asking the viewer to render again.
@@ -165,6 +186,7 @@ function show(preview: Preview): void {
   if (preview.signal.aborted) return;
   if (preview.viewer && preview.camera && preview.container) {
     place(preview);
+    paintBehind(preview);
     // show measures the backing size from the DOM. A transformed bounding
     // rect would allocate a zoom-sized framebuffer on resize or handoff.
     preview.canvas.style.transform = '';
@@ -225,6 +247,7 @@ async function load(preview: Preview): Promise<void> {
     preview.viewer = viewer;
     preview.camera = camera;
     preview.frame = stored.frame ?? null;
+    preview.canvasColor = stored.recording.background?.[0] ?? null;
     show(preview);
     await afterCanvasPaintOpportunity();
   } finally {
@@ -285,6 +308,7 @@ export function attachSceneMirrorPreview(
       camera: null,
       live: null,
       frame: null,
+      canvasColor: null,
       container: null,
       resize: null,
       releaseTimer: null,
@@ -297,6 +321,7 @@ export function attachSceneMirrorPreview(
   } else {
     if (preview.releaseTimer !== null) clearTimeout(preview.releaseTimer);
     preview.releaseTimer = null;
+    leave(preview);
     container.appendChild(preview.canvas);
     preview.container = container;
   }
@@ -307,7 +332,7 @@ export function attachSceneMirrorPreview(
   show(attached);
   return () => {
     if (attached.container !== container) return;
-    attached.container = null;
+    leave(attached);
     attached.resize?.disconnect();
     attached.resize = null;
     if (attached.signal.aborted) {
