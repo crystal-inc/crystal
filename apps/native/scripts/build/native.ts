@@ -11,7 +11,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  resolve,
+} from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { buildInvocation, desktopTarget } from './desktop.ts';
@@ -96,6 +104,7 @@ export interface NativeProcessStep {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly onStdoutLine?: (line: string) => void;
 }
 
 interface NativeLifecycleDeps
@@ -122,7 +131,6 @@ interface NativeLifecycleDeps
   }>;
   readonly worktreeLabel?: () => string;
   readonly waitForDevServer?: (origin: string) => Promise<void>;
-  readonly cargoTargetDirectory?: (tauriRoot: string) => string;
   readonly run: (step: NativeProcessStep) => Promise<void>;
 }
 
@@ -226,6 +234,7 @@ export function desktopDevTauriConfig(
 export function desktopDevBuildArgs(
   devFeatures: readonly string[],
   config: unknown,
+  cargoBuildTarget?: string,
 ): string[] {
   return [
     'tauri',
@@ -233,62 +242,40 @@ export function desktopDevBuildArgs(
     '--debug',
     '--no-bundle',
     '--no-sign',
+    ...(cargoBuildTarget ? ['--target', cargoBuildTarget] : []),
     ...devFeatures,
     '--config',
     JSON.stringify(config),
+    '--',
+    '--message-format=json-render-diagnostics',
   ];
 }
 
-/** Parse the effective Cargo target directory from `cargo metadata` JSON. */
-export function cargoTargetDirectoryFromMetadata(metadataJson: string): string {
-  let metadata: unknown;
-  try {
-    metadata = JSON.parse(metadataJson);
-  } catch {
-    throw new Error('cargo metadata did not return valid JSON');
-  }
-  const targetDirectory =
-    typeof metadata === 'object' && metadata !== null
-      ? (metadata as { target_directory?: unknown }).target_directory
-      : undefined;
-  if (typeof targetDirectory !== 'string' || targetDirectory.length === 0) {
-    throw new Error('cargo metadata did not report target_directory');
-  }
-  return targetDirectory;
-}
-
-/**
- * Cargo's effective target directory for the native app, honoring
- * CARGO_TARGET_DIR and Cargo config `build.target-dir`.
- */
-export function cargoTargetDirectory(
-  tauriRoot: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
-  const metadata = execFileSync(
-    'cargo',
-    ['metadata', '--format-version', '1', '--no-deps'],
-    {
-      cwd: tauriRoot,
-      env,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  return cargoTargetDirectoryFromMetadata(metadata);
-}
-
-/** Debug executable written by `tauri build --debug --no-bundle`. */
-export function desktopDevBinaryPath(
-  targetDirectory: string,
+/** Tauri renames Cargo's Crystal binary in place to the slot's mainBinaryName. */
+function desktopDevBinaryPath(
+  line: string,
   appName: string,
-  platform: NodeJS.Platform = process.platform,
-): string {
-  return join(
-    targetDirectory,
-    'debug',
-    platform === 'win32' ? `${appName}.exe` : appName,
-  );
+): string | undefined {
+  let artifact: {
+    reason?: unknown;
+    target?: { name?: unknown };
+    executable?: unknown;
+  } | null;
+  try {
+    artifact = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  const executable = artifact?.executable;
+  if (
+    artifact?.reason !== 'compiler-artifact' ||
+    artifact.target?.name !== 'Crystal' ||
+    typeof executable !== 'string' ||
+    !isAbsolute(executable)
+  ) {
+    return undefined;
+  }
+  return join(dirname(executable), `${appName}${extname(executable)}`);
 }
 
 interface NativeTauriConfig {
@@ -793,6 +780,7 @@ export async function runNativeLifecycle(
         stack.nativeOrigin,
       ),
     );
+    let debugBinary: string | undefined;
     await deps.run({
       command: 'cargo',
       env: {
@@ -810,18 +798,21 @@ export async function runNativeLifecycle(
           desktopFrontendDist,
           helpers.resources,
         ),
+        // Older Tauri CLIs need an explicit target to rename Cargo's output
+        // in the correct directory when CARGO_BUILD_TARGET is set.
+        env.CARGO_BUILD_TARGET,
       ),
       cwd: tauriRoot,
+      onStdoutLine(line) {
+        debugBinary =
+          desktopDevBinaryPath(line, profile.appName) ?? debugBinary;
+      },
     });
-    const resolveCargoTargetDirectory =
-      deps.cargoTargetDirectory ??
-      ((root: string) =>
-        cargoTargetDirectory(root, { ...process.env, ...env }));
-    const debugBinary = desktopDevBinaryPath(
-      resolveCargoTargetDirectory(tauriRoot),
-      profile.appName,
-      process.platform,
-    );
+    if (debugBinary === undefined) {
+      throw new Error(
+        'Cargo did not report the desktop development executable.',
+      );
+    }
     if (!exists(debugBinary)) {
       throw new Error(
         `The desktop development app was not built at ${debugBinary}.`,
@@ -993,10 +984,14 @@ export function runNativeProcess(step: NativeProcessStep): Promise<void> {
     const child = spawn(executable, args, {
       cwd: step.cwd,
       env: { ...process.env, ...step.env },
-      stdio: 'inherit',
+      stdio: step.onStdoutLine ? ['inherit', 'pipe', 'inherit'] : 'inherit',
     });
+    if (child.stdout && step.onStdoutLine) {
+      createInterface({ input: child.stdout }).on('line', step.onStdoutLine);
+    }
     child.once('error', rejectStep);
-    child.once('exit', (code, signal) => {
+    // Wait for the piped output to drain before choosing the executable.
+    child.once(step.onStdoutLine ? 'close' : 'exit', (code, signal) => {
       if (signal !== null) {
         rejectStep(new Error(`${step.command} terminated by signal ${signal}`));
         return;

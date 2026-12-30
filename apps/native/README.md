@@ -181,9 +181,9 @@ On Windows and Linux, `native:dev` and `native:dev:hosted` skip Apple signing
 and installation: they stage the development HTML under the ignored
 `apps/native/src-tauri/target/crystal-dev-app-bundles/s<n>/frontend`, run
 `cargo tauri build --debug --no-bundle`, and start the built
-`Crystal <API port>.exe` (`Crystal <API port>` on Linux) from the Cargo target
-directory's `debug` folder, whose name and location come from `mainBinaryName`
-and `cargo metadata` (`CARGO_TARGET_DIR` and `build.target-dir` are honored).
+`Crystal <API port>.exe` (`Crystal <API port>` on Linux) from the artifact
+directory Cargo reports for that build. Tauri sets the executable name through
+`mainBinaryName`, and Cargo applies the configured target and target directory.
 The document keeps its packaged
 origin (`http://tauri.localhost` on Windows, `tauri://localhost` on Linux) while
 Vite serves the modules, so hosted sessions use the bearer carrier, the native
@@ -230,7 +230,7 @@ slot's app is `/Applications/Crystal <API port>.app` with bundle ID
 `com.crystal.design.dev.s<slot>`; its executable and process carry the same
 `Crystal <API port>` name, and the window title adds the branch it was built
 from. On Windows and Linux the running app is
-`<cargo target directory>/debug/Crystal <API port>.exe`
+`target/debug/Crystal <API port>.exe` by default
 (`Crystal <API port>` on Linux) with the same slot label in its window title.
 In desktop automation select that bundle ID or app path, never the bare name
 `Crystal`, which is also the E2E and release executable.

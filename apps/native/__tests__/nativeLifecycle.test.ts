@@ -1,13 +1,13 @@
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { devStack, devStackEnv } from '../../../scripts/dev-stack.ts';
+import * as desktop from '../scripts/build/desktop.ts';
+import * as localMcp from '../scripts/build/localMcp.ts';
 import {
   assertNativeE2EArtifact,
-  cargoTargetDirectoryFromMetadata,
   createNativeDevProfile,
   createNativeWorktreeProfile,
-  desktopDevBinaryPath,
   desktopDevBuildArgs,
   desktopDevFrontendDist,
   desktopDevTauriConfig,
@@ -102,26 +102,114 @@ describe('native lifecycle', () => {
       'dev-account',
       '--config',
       JSON.stringify(config),
+      '--',
+      '--message-format=json-render-diagnostics',
     ]);
   });
 
-  it('resolves the desktop development binary from Cargo metadata', () => {
-    expect(
-      cargoTargetDirectoryFromMetadata(
-        JSON.stringify({ target_directory: '/custom/cargo-target' }),
-      ),
-    ).toBe('/custom/cargo-target');
-    expect(() => cargoTargetDirectoryFromMetadata('{')).toThrow(/valid JSON/u);
-    expect(() => cargoTargetDirectoryFromMetadata('{}')).toThrow(
-      /target_directory/u,
-    );
-    expect(
-      desktopDevBinaryPath('/custom/cargo-target', 'Crystal 3011', 'win32'),
-    ).toBe(join('/custom/cargo-target', 'debug', 'Crystal 3011.exe'));
-    expect(
-      desktopDevBinaryPath('/custom/cargo-target', 'Crystal 3011', 'linux'),
-    ).toBe(join('/custom/cargo-target', 'debug', 'Crystal 3011'));
-  });
+  it.each([
+    {
+      source: 'implicit target',
+      triple: undefined,
+      explicit: false,
+      extension: '',
+    },
+    {
+      source: 'build.target',
+      triple: 'x86_64-unknown-linux-gnu',
+      explicit: false,
+      extension: '',
+    },
+    {
+      source: 'CARGO_BUILD_TARGET',
+      triple: 'x86_64-pc-windows-msvc',
+      explicit: true,
+      extension: '.exe',
+    },
+  ])(
+    'launches the reported desktop build with $source',
+    async ({ triple, explicit, extension }) => {
+      const target = vi
+        .spyOn(desktop, 'desktopTarget')
+        .mockReturnValue(triple ?? 'x86_64-unknown-linux-gnu');
+      const mcp = vi.spyOn(localMcp, 'prepareLocalMcp').mockResolvedValue({
+        resources: {},
+        env: { CRYSTAL_MCP_MANIFEST_SHA256: '' },
+      });
+      onTestFinished(() => {
+        target.mockRestore();
+        mcp.mockRestore();
+      });
+
+      const repoRoot = join(process.cwd(), 'fixture');
+      const customTarget = join(repoRoot, 'custom cargo target');
+      const directory = join(
+        customTarget,
+        ...(triple ? [triple] : []),
+        'debug',
+      );
+      const expected = join(directory, `Crystal 3111${extension}`);
+      const stale = join(
+        repoRoot,
+        'apps',
+        'native',
+        'src-tauri',
+        'target',
+        'debug',
+        `Crystal 3111${extension}`,
+      );
+      const run = vi.fn(async (step: NativeProcessStep) => {
+        if (step.command !== 'cargo') return;
+        step.onStdoutLine?.(
+          JSON.stringify({
+            reason: 'compiler-artifact',
+            target: { name: 'Crystal' },
+            executable: join(directory, `Crystal${extension}`),
+          }),
+        );
+        step.onStdoutLine?.(
+          JSON.stringify({ reason: 'build-finished', success: true }),
+        );
+      });
+      const exists = vi.fn(
+        (path: string) => path === expected || path === stale,
+      );
+      await runNativeLifecycle('dev', {
+        repoRoot,
+        env: {
+          ...devStackEnv(devStack(1)),
+          CARGO_TARGET_DIR: customTarget,
+          CARGO_BUILD_TARGET: explicit ? triple : undefined,
+        },
+        readFile: (path) =>
+          path.endsWith(join('native', 'index.html'))
+            ? nativeIndexHtml
+            : JSON.stringify({ identifier: 'com.crystal.design' }),
+        exists,
+        makeDirectory: () => {},
+        writeFile: () => {},
+        worktreeLabel: () => 'desktop-dev',
+        waitForDevServer: async () => {},
+        run,
+      });
+      const build = run.mock.calls.find(
+        ([step]) => step.command === 'cargo',
+      )?.[0];
+      if (explicit) {
+        expect(build?.args).toEqual(
+          expect.arrayContaining(['--target', triple]),
+        );
+      } else {
+        expect(build?.args).not.toContain('--target');
+      }
+      expect(exists).not.toHaveBeenCalledWith(stale);
+      expect(run).toHaveBeenLastCalledWith({
+        command: expected,
+        args: [],
+        cwd: join(repoRoot, 'apps', 'native', 'src-tauri'),
+      });
+    },
+  );
 
   it('registers its own slot scheme against the hosted server, with local AI and MCP bundled, without a Node runtime', async () => {
     const steps: NativeProcessStep[] = [];
