@@ -35,6 +35,22 @@ afterEach(() => {
 const families = () =>
   screen.getAllByRole('option').map((option) => option.textContent);
 
+const list = () =>
+  screen.getAllByRole('option')[0]!.closest<HTMLElement>('.overflow-y-auto')!;
+
+function scrollListTo(top: number) {
+  vi.useFakeTimers();
+  try {
+    list().scrollTop = top;
+    fireEvent.scroll(list());
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 async function openPicker(onChange = vi.fn()) {
   render(<FontPicker value='Inter' onChange={onChange} />);
   await act(async () => {
@@ -54,17 +70,7 @@ it('mounts only the families in view, and the last ones once scrolled to', async
   expect(first.getAttribute('aria-selected')).toBe('true');
   expect(first.getAttribute('aria-setsize')).toBe(String(FONT_LIST.length));
 
-  const list = first.closest<HTMLElement>('.overflow-y-auto')!;
-  vi.useFakeTimers();
-  try {
-    list.scrollTop = FONT_LIST.length * (FIELD_HEIGHT + 1);
-    fireEvent.scroll(list);
-    act(() => {
-      vi.runOnlyPendingTimers();
-    });
-  } finally {
-    vi.useRealTimers();
-  }
+  scrollListTo(FONT_LIST.length * (FIELD_HEIGHT + 1));
   const lastCategory = FONT_CATEGORIES.at(-1)!;
   const last = FONT_LIST.filter(
     (font) => font.category === lastCategory.value,
@@ -78,17 +84,7 @@ it('keeps a focused family mounted while the list scrolls away from it', async (
   await openPicker();
   const focused = screen.getByRole('option', { name: 'Inter' });
   act(() => focused.focus());
-  const list = focused.closest<HTMLElement>('.overflow-y-auto')!;
-  vi.useFakeTimers();
-  try {
-    list.scrollTop = 10_000;
-    fireEvent.scroll(list);
-    act(() => {
-      vi.runOnlyPendingTimers();
-    });
-  } finally {
-    vi.useRealTimers();
-  }
+  scrollListTo(10_000);
   expect(families()).not.toContain('Roboto');
   expect(document.activeElement).toBe(focused);
 });
@@ -112,4 +108,28 @@ it('lists what the search matches under its category and picks the first on Ente
   });
   expect(onChange).toHaveBeenCalledWith('JetBrains Mono');
   expect(screen.queryByLabelText('Search fonts')).toBeNull();
+});
+
+it('starts at the first match when a search or a category narrows a scrolled list', async () => {
+  await openPicker();
+  scrollListTo(10_000);
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Search fonts'), {
+      target: { value: 'a' },
+    });
+  });
+  const first = FONT_LIST.find(
+    ({ category, family }) =>
+      category === FONT_CATEGORIES[0]!.value &&
+      family.toLowerCase().includes('a'),
+  )!;
+  expect(list().scrollTop).toBe(0);
+  expect(families()[0]).toBe(first.family);
+
+  scrollListTo(1_000);
+  const last = FONT_CATEGORIES.at(-1)!;
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: last.label }));
+  });
+  expect(list().scrollTop).toBe(0);
 });

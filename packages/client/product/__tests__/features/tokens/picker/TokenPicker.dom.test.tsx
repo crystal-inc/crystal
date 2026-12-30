@@ -130,6 +130,20 @@ describe('<TokenPicker>', () => {
     expect(onPick).toHaveBeenCalledWith({ name: 'size.lg', type: 'sizing' });
   });
 
+  it('starts at the first match when a search narrows a scrolled list', async () => {
+    const { user } = await renderPicker();
+    const list = () =>
+      screen
+        .getByRole('button', { name: 'size.lg' })
+        .closest<HTMLElement>('.overflow-y-auto')!;
+    list().scrollTop = 200;
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search tokens' }),
+      'LG',
+    );
+    expect(list().scrollTop).toBe(0);
+  });
+
   it('offers detach whether the bound token still exists or has been deleted', async () => {
     const { user, onDetach, rerenderPicker } = await renderPicker({
       currentPath: 'size.deleted',

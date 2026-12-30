@@ -149,7 +149,9 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
               </div>
 
               {grouped.length > 0 && triggerEl ? (
+                // Another search or category is another list: it starts at its top.
                 <FontList
+                  key={`${activeCategory}:${search}`}
                   groups={grouped}
                   selected={mixed ? null : value}
                   field={triggerEl}

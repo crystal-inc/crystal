@@ -1,6 +1,6 @@
 import { useDefaultTeam } from '@/features/teams/queries/useDefaultTeam';
 import { LoadingStatus } from '@/shared/components/LoadingStatus';
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { File, Folder, Search } from '@repo/ui-kit/icons';
@@ -76,6 +76,7 @@ export function DashboardSearch({
 
 function SearchBody({ onClose, onOpenLocalProject }: DashboardSearchProps) {
   const id = useId();
+  const list = useRef<HTMLDivElement>(null);
   const { navigate } = useCatalogNavigation();
   const files = useTabWorkspaceOptions();
   const { team } = useDefaultTeam();
@@ -141,7 +142,9 @@ function SearchBody({ onClose, onOpenLocalProject }: DashboardSearchProps) {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
+            // Another search is another list: it starts at its top.
             setActiveIndex(0);
+            if (list.current) list.current.scrollTop = 0;
           }}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -169,6 +172,7 @@ function SearchBody({ onClose, onOpenLocalProject }: DashboardSearchProps) {
         className='mx-4 h-px shrink-0 bg-[var(--panel-separator)]'
       />
       <div
+        ref={list}
         role='listbox'
         id={id}
         aria-label='Files and projects'

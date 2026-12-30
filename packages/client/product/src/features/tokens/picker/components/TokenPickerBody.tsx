@@ -55,7 +55,8 @@ export function TokenPickerBody({
         onChange={(event) => setSearch(event.target.value)}
       />
 
-      <div className='mt-1 max-h-[240px] overflow-y-auto'>
+      {/* Another search is another list: it starts at its top. */}
+      <div key={search} className='mt-1 max-h-[240px] overflow-y-auto'>
         {groups.length === 0 ? (
           <p className={cn(MENU_NOTE_CLASS_NAME, 'py-3 text-center')}>
             No matching tokens
