@@ -475,3 +475,38 @@ it.prop([fuzz, fuzz, fuzz, fuzz, fc.constantFrom('strict', 'lenient')], {
   },
   PROPERTY_TIMEOUT_MS,
 );
+
+it.prop([stopsArb, fc.integer({ min: -180, max: 359 })], { numRuns: 120 })(
+  'reusing a gradient spelling never transfers ids between source nodes',
+  (stops, angle) => {
+    const options = { agentSyntax: 'css', inlineReferences: true } as const;
+    for (const prefix of ['first', 'second', 'first']) {
+      const doc = docWith({
+        fill: [
+          {
+            paint: {
+              type: 'linear-gradient',
+              angle,
+              stops: stops.map((stop) => ({
+                ...stop,
+                id: prefix + '-' + stop.id,
+              })),
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      });
+      const back = parse(print(doc, options), {
+        mode: 'strict',
+        dialect: 'agent',
+        sourceDocuments: [doc],
+      });
+      expect(back.diagnostics).toEqual([]);
+      expect(back.doc.nodes.get('n')!.attrs.fill).toEqual(
+        doc.nodes.get('n')!.attrs.fill,
+      );
+    }
+  },
+  PROPERTY_TIMEOUT_MS,
+);

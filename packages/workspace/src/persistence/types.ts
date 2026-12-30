@@ -40,6 +40,8 @@ export interface ReplayedCheckpoint {
 }
 export interface WorkspaceJournal {
   load(streamId: string): Promise<{
+    /** Only the owner that checked the complete durable prefix may opt in. */
+    readonly verified?: true;
     checkpoint: Uint8Array | null;
     updates: readonly Uint8Array[];
     sequence: string;
@@ -89,6 +91,8 @@ export interface WorkspaceCommitPreparation {
   prepare(mode: 'atomic' | 'direct'): Promise<void>;
 }
 export interface WorkspacePersistenceProvider {
+  /** Transfer, at most once, the exact still-current opening update. */
+  takeOpeningUpdate?(): Uint8Array | null;
   setCommitPreparation?(
     preparation: WorkspaceCommitPreparation | undefined,
   ): void;

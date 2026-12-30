@@ -920,6 +920,7 @@ pub async fn begin_export_selection(
     format: u32,
     quality: u32,
     contents_only: bool,
+    preview_window: Option<[i32; 4]>,
 ) -> Result<u32, String> {
     if node_ids.is_empty()
         || node_ids.len() > render_core::render::engine::MAX_SELECTION_EXPORT_ROOTS
@@ -934,6 +935,7 @@ pub async fn begin_export_selection(
             format,
             quality,
             contents_only,
+            preview_window,
         })
         .map_err(|_| "host dead".to_string())
     })

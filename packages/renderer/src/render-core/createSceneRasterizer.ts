@@ -1,3 +1,7 @@
+import {
+  CaptureExportError,
+  reportDiagnostics,
+} from './capture/capturePreparedScene';
 import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
 import {
   EXPORT_DEGRADATION_CODES,
@@ -647,27 +651,6 @@ function snapshotExportResult(
     });
   }
   throw new HostContractError('export result.ok must be boolean');
-}
-
-function reportDiagnostics(
-  report: ExportReport,
-): readonly CandidateRenderDiagnosticV1[] {
-  return Object.freeze(
-    report.outcomes
-      .filter(
-        (
-          outcome,
-        ): outcome is Exclude<ExportElementOutcome, { kind: 'vector' }> =>
-          outcome.kind !== 'vector',
-      )
-      .map((outcome) =>
-        Object.freeze({
-          kind: 'lossy-rendering' as const,
-          feature: outcome.reason.code,
-          nodeId: outcome.nodeId,
-        }),
-      ),
-  );
 }
 
 interface OwnedSession {
@@ -1825,7 +1808,21 @@ function createSceneRasterizerLifecycle(
           stageFailure(beforeApply, 'apply-snapshot', null),
         ]);
       }
+      // A fitted picture already has a final window. Its joint paint keeps overflow
+      // inside that one shared window. A file still requires the exact full bake.
+      const captureGraph = graph;
+      const ordinaryRoots = prepared.selection.rootIds.every(
+        (id) => captureGraph.getNode(id)?.type !== 'slice',
+      );
+      const fittedSelection = Boolean(
+        !file &&
+        prepared.framing &&
+        !viewport.contentsOnly &&
+        ordinaryRoots &&
+        session.exportSelectionPng,
+      );
       const applyInput = Object.freeze({
+        ...(fittedSelection && { fittedSelection }),
         selection: prepared.selection,
         viewport,
         signal: controller.signal,
@@ -2172,12 +2169,9 @@ function createSceneRasterizerLifecycle(
       // One raster owns shared fractional pixels. Hosts without selection capture
       // retain the independently exported, strictly disjoint composition contract.
       // A Slice is a document-region crop, rather than an isolated subtree.
-      const captureGraph = graph;
       const jointCapture =
-        prepared.selection.rootIds.length > 1 &&
-        prepared.selection.rootIds.every(
-          (id) => captureGraph.getNode(id)?.type !== 'slice',
-        )
+        (fittedSelection || prepared.selection.rootIds.length > 1) &&
+        ordinaryRoots
           ? session.exportSelectionPng
           : undefined;
       const individualRoots = jointCapture ? [] : prepared.selection.rootIds;
@@ -2357,6 +2351,19 @@ function createSceneRasterizerLifecycle(
       }
       tracePhase('encode-png', compositionStage.status);
       if (compositionStage.status !== 'value') {
+        if (
+          fittedSelection &&
+          prepared.selection.rootIds.length === 1 &&
+          compositionStage.status === 'rejected' &&
+          compositionStage.error instanceof CaptureExportError
+        ) {
+          return await finishFailure([
+            exportFailure(
+              compositionStage.error.exportError,
+              prepared.selection.rootIds[0]!,
+            ),
+          ]);
+        }
         return await finishFailure([
           stageFailure(
             compositionStage.status,

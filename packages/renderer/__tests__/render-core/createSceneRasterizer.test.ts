@@ -1,3 +1,4 @@
+import { capturePreparedScene } from '../../src/render-core/capture/capturePreparedScene';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import type { ExportResult } from '@repo/engine/export';
@@ -3521,6 +3522,31 @@ it.each([true, false])(
   },
 );
 
+it('requests one fitted selection even for a single overflowing frame', async () => {
+  const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
+  const exportSelectionPng = vi.fn<
+    NonNullable<SceneRasterizerHostSessionV1['capture']['exportSelectionPng']>
+  >((viewport) => ({
+    pngBytes: new Uint8Array([1]),
+    width: Math.ceil(viewport.width * viewport.scale),
+    height: Math.ceil(viewport.height * viewport.scale),
+    diagnostics: [],
+  }));
+  const base = concreteSession({}, { exportNode });
+  const session = { ...base, capture: { ...base.capture, exportSelectionPng } };
+  const input = requestForRoots(['frame']);
+  const result = await createProductionSceneRasterizer({
+    createSession: () => session,
+  }).rasterize({
+    ...input,
+    viewport: { ...input.viewport, contentsOnly: false },
+    framing: { kind: 'fit-selection', maxEdgePx: 500, maxScale: 1 },
+  });
+  expect(result).toMatchObject({ ok: true });
+  expect(exportSelectionPng).toHaveBeenCalledOnce();
+  expect(exportNode).not.toHaveBeenCalled();
+});
+
 it('captures a multi-root selection in one raster job when the host supports it', async () => {
   const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
   const composePng =
@@ -3768,3 +3794,52 @@ describe('exportFile', () => {
     }
   });
 });
+
+it.each([
+  [{ kind: 'cancelled' }, { kind: 'cancelled' }],
+  [
+    { kind: 'resource-limit', limit: 'time' },
+    { operation: 'export-root', code: 'deadline-exceeded', rootId: 'frame' },
+  ],
+  [
+    { kind: 'failed', detail: 'renderer stopped' },
+    { operation: 'export-root', code: 'export-failed', rootId: 'frame' },
+  ],
+] as const)(
+  'keeps the export failure for a fitted root (%j)',
+  async (error, expected) => {
+    const failed = { ok: false as const, error, report: { outcomes: [] } };
+    const base = concreteSession({}, { exportNode: () => failed });
+    const session: SceneRasterizerHostSessionV1 = {
+      ...base,
+      capture: {
+        ...base.capture,
+        async exportSelectionPng(viewport, signal, remainingMs) {
+          await capturePreparedScene({
+            kind: 'selection',
+            rootIds: ['frame'],
+            viewport,
+            signal,
+            remainingMs,
+            channel: { exportSelection: async () => failed },
+            composer: {
+              compose: async () => {
+                throw new Error('unexpected composition');
+              },
+            },
+          });
+          throw new Error('unexpected success');
+        },
+      },
+    };
+    const input = requestForRoots(['frame']);
+    const result = await createProductionSceneRasterizer({
+      createSession: () => session,
+    }).rasterize({
+      ...input,
+      viewport: { ...input.viewport, contentsOnly: false },
+      framing: { kind: 'fit-selection', maxEdgePx: 500, maxScale: 1 },
+    });
+    expect(result).toMatchObject({ ok: false, failures: [expected] });
+  },
+);

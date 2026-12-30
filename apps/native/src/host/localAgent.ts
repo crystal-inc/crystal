@@ -1,3 +1,4 @@
+import { sendDocumentFrame } from './compatibility/local-agent-frames/index';
 import { beginLookDelivery } from './detached-render-worker/lookResponseWire';
 import {
   LOCAL_AGENT_LIMITS,
@@ -693,8 +694,12 @@ export function createNativeLocalAgentHost(
     frame: Record<string, unknown>,
     answer = 'ok',
   ): Promise<Payload> {
-    const reply = (await invoke('local_agent_document', { frame })) as
-      Payload | undefined;
+    const reply = await sendDocumentFrame(
+      async (frame) =>
+        (await invoke('local_agent_document', { frame })) as
+          Payload | undefined,
+      frame,
+    );
     if (reply?.kind === answer) return reply;
     throw agentError(
       reply?.kind === 'error' && typeof reply.code === 'string'
@@ -873,6 +878,7 @@ export function createNativeLocalAgentHost(
         ...(libraryId ? { libraryId } : {}),
         snapshot: encodePayload(snapshot, LOCAL_AGENT_LIMITS.documentBytes),
         ...(options?.hosted ? { hosted: true } : {}),
+        ...(options?.unused ? { unused: true } : {}),
       });
       if (reply.legacyHistoryRetained)
         deliver({
@@ -898,7 +904,7 @@ export function createNativeLocalAgentHost(
         });
     },
 
-    async syncDocument(documentId, stateVector, libraryId) {
+    async syncDocument(documentId, stateVector, libraryId, options) {
       const key = documentKey(documentId, libraryId);
       documentOwners.set(key, {});
       seen.add(key);
@@ -912,6 +918,7 @@ export function createNativeLocalAgentHost(
             stateVector,
             LOCAL_AGENT_LIMITS.stateVectorBytes,
           ),
+          ...(options?.unused ? { unused: true } : {}),
         },
         'document-sync-result',
       );

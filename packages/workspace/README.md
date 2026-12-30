@@ -600,6 +600,8 @@ It deliberately does not reuse `computeImageHash` from `@repo/shared`. That dige
 
 `captureSnapshot()` returns `{ workspaceId, update, revision }`: a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
 
+A writer that captures the same Yjs document for every edit asks `createSnapshotParts()` once and captures from it: the same bytes in parts, where unchanged blocks come from the capture before (`yjsSnapshotParts.ts`). It answers `undefined` while a transaction runs or something is still pending, and the writer takes `captureSnapshot()` then. The blocks are kept until its `clear` or `dispose`, or until the document is destroyed.
+
 ```ts
 // Cheap: fires once per committed Yjs transaction (every keystroke,
 // every layout frame, undo/redo, and applied remote updates).
@@ -755,6 +757,8 @@ current HistoryManager retain their existing owners.
 A `WorkspaceRef` carries the document id and an explicit `local` or `hosted` origin. A local origin includes its account and library ids; they are part of every pool, navigation and cache key. Native callers inject a `WorkspaceStorageNamespace` and keyed values. Browser IndexedDB remains available for legacy and hosted caches, and is never selected implicitly for a native local file.
 
 `JournalPersistence` captures incremental Yjs updates, including inverse clocks, and serializes exact operation ids through `WorkspaceWriteQueue`. Acknowledgement requires the native writer receipt. Native storage uses SQLite WAL with full synchronization, checksummed ordered entries, verified checkpoints, and independently verified recovery copies. Pending input is bounded. An actual storage failure retains the pending owner, pauses further authored input, and retries that exact operation; normal saving has no button or status announcement.
+
+A caller of `forDocument` may ask to keep the bytes a document was opened from, up to a size it names. They are kept when the native reader verified the whole journal and one record, or the checkpoint made of it, is exactly the document's state. `WorkspaceDoc.takeOpeningUpdate` hands them over once, so that the agent's copy starts from them instead of a new encoding. Any update to the document, a deletion too, drops them, and so does closing it.
 
 Native imports reserve a private stream, populate and flush it, publish catalog metadata, then mark the stream published. Reserved streams cannot be opened by editor URLs. A catalog's shared resource owns both its persistence provider and its keyed-value storage lease until the final facade retires. Required font subsets and image bytes are prepared before a document operation acknowledges. Closing or changing account drains imports, documents and catalog writers before retiring their native handles.
 

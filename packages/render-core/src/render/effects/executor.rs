@@ -22,6 +22,14 @@ pub(crate) trait EffectExecutor {
     /// Retarget future admission without releasing submitted or retired resources.
     fn set_budget(&mut self, budget: VramBudget);
     fn begin_frame(&mut self);
+    /// Only an explicitly driven host can sleep between attempts. A backend
+    /// that reports a blocked attempt must wake it when capacity can return.
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    fn set_retirement_wake(&mut self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+    #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
+    fn waiting_for_retirement(&self) -> bool {
+        false
+    }
     /// External textures are not counted by Skia's budgeted-resource counter.
     fn transient_bytes(&self) -> usize {
         0

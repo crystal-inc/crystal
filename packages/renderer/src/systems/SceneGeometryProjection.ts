@@ -89,6 +89,7 @@ import {
   mergeGeometryPlans,
   orderedGeometryIds,
   patchedGeometryRead,
+  resumeGeometryPatch,
   resumeGeometryPlan,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
@@ -1172,19 +1173,22 @@ export class SceneGeometryProjection {
     const sourceRevision = read.getRevision?.();
     // A narrowed projection reads every other node at its settled geometry, so
     // it resumes, and answers, only the nodes it re-solves.
+    const initialPatch =
+      options.initialPatch ??
+      (options.initialPatches &&
+        ((id: string) => options.initialPatches!.get(id)));
     const resumeAffected = (
       plan: SceneGeometryPlan,
       ids: Iterable<string>,
     ): SceneGeometryPlan => {
       let resumed: Map<string, NodeComponentOverride> | undefined;
       for (const id of ids) {
-        const patch = options.initialPatches!.get(id);
-        if (patch && !plan.has(id)) (resumed ??= new Map(plan)).set(id, patch);
+        const patch = plan.has(id) ? undefined : initialPatch!(id);
+        if (patch) (resumed ??= new Map(plan)).set(id, patch);
       }
       return resumed ?? plan;
     };
-    const narrowed =
-      outsideRead !== read && options.initialPatches !== undefined;
+    const narrowed = outsideRead !== read && initialPatch !== undefined;
     let patches: SceneGeometryPlan = narrowed
       ? resumeAffected(new Map(), affectedIds)
       : (options.initialPatches ?? new Map());
@@ -2677,7 +2681,7 @@ export class SceneGeometrySystem implements EngineSystem {
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
     // Consumers whose source changed after this point are owed to a later frame.
-    const sourceChanged = [...this.sourceChangedConsumers];
+    const sourceChanged = new Set(this.sourceChangedConsumers);
     for (const id of sourceChanged) this.sourceChangedConsumers.delete(id);
     const outputs = new GeometryOutputCollector(
       this.inputLedger,
@@ -2685,6 +2689,7 @@ export class SceneGeometrySystem implements EngineSystem {
       (id) =>
         hiddenChildren.has(id) || hasUnprovedInstanceGeometry(readGraph, id),
     );
+    const settledPatches = this.privatePatches.snapshot();
     const result = withInstanceTextDiagnostics(
       readGraph,
       this.projection.project(
@@ -2704,13 +2709,26 @@ export class SceneGeometrySystem implements EngineSystem {
           // Private results are the current geometry, not new authored inputs.
           // Restarting from canonical widths would rewrap the admitted prefix
           // on every frame and starve the deferred tail of its text budget.
-          initialPatches: versionChanged
-            ? undefined
-            : resumeGeometryPlan(
-                canvasRead,
-                withoutIds(this.privatePatches.snapshot(), sourceChanged),
-              ),
-          settledPatches: this.privatePatches.snapshot(),
+          ...(versionChanged
+            ? {}
+            : invalidations === undefined
+              ? {
+                  initialPatches: resumeGeometryPlan(
+                    canvasRead,
+                    withoutIds(settledPatches, [...sourceChanged]),
+                  ),
+                }
+              : {
+                  initialPatch: (id: string) =>
+                    sourceChanged.has(id)
+                      ? undefined
+                      : resumeGeometryPatch(
+                          canvasRead,
+                          id,
+                          settledPatches.get(id),
+                        ),
+                }),
+          settledPatches,
           ...(offLayout ? { offCanvas: offLayout } : {}),
           outputTracking: outputs,
           constraintBaselines: this.pendingConstraints.read(),

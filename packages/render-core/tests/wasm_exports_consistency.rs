@@ -139,6 +139,10 @@ fn addressed_export_adapter_signatures_are_exact() {
                     "quality",
                     "contents_only",
                     "text_working_bytes",
+                    "left",
+                    "top",
+                    "width",
+                    "height",
                 ],
                 "number",
             ),
@@ -385,7 +389,34 @@ fn ts_interface_scalar_signatures_from_source(
     signatures
 }
 
+/// Arguments that come all together or not at all are declared as
+/// `...window: [] | [left: number, top: number]`. Each one is still a parameter
+/// of the export, so the tuple is replaced by its named members.
+fn expand_rest_tuple(tokens: &[String], member: &str) -> Vec<String> {
+    let has = |index: usize, expected: &[&str]| {
+        tokens
+            .get(index..index + expected.len())
+            .is_some_and(|found| found.iter().zip(expected).all(|(a, b)| a == b))
+    };
+    let Some(rest) = (0..tokens.len()).find(|index| has(*index, &[".", ".", "."])) else {
+        return tokens.to_vec();
+    };
+    assert!(
+        has(rest + 4, &[":", "[", "]", "|", "["]),
+        "a rest parameter must be `[] | [named numbers]` in _{member}"
+    );
+    let open = rest + 8;
+    let close = matching_ts_token(tokens, open, "[", "]");
+    [
+        &tokens[..rest],
+        &tokens[open + 1..close],
+        &tokens[close + 1..],
+    ]
+    .concat()
+}
+
 fn parse_ts_parameters(tokens: &[String], member: &str) -> Vec<(String, String)> {
+    let tokens = expand_rest_tuple(tokens, member);
     let mut params = Vec::new();
     let mut start = 0;
     for index in 0..=tokens.len() {
@@ -687,6 +718,25 @@ fn typescript_abi_parser_ignores_interface_and_member_formatting() {
             ],
             "number",
         ))
+    );
+}
+
+#[test]
+fn typescript_abi_parser_counts_the_members_of_an_optional_tuple() {
+    let source = r#"
+        interface Exports {
+            _paint(scale: number, ...window: [] | [left: number, deviceTop: number]): number;
+            _cancel: (id: number, ...at: [] | [x: number]) => void;
+        }
+    "#;
+    let signatures = ts_interface_scalar_signatures_from_source(source, "Exports");
+    assert_eq!(
+        signatures.get("paint"),
+        Some(&signature(&["scale", "left", "device_top"], "number"))
+    );
+    assert_eq!(
+        signatures.get("cancel"),
+        Some(&signature(&["id", "x"], "void"))
     );
 }
 

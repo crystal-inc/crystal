@@ -29,7 +29,7 @@ import type {
   CrystalTokenSet,
   CrystalTheme,
 } from '../model/types';
-import { emptyTextDoc, parseRichText } from './richText';
+import { emptyTextDoc, parseRichText, withTextRunValues } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
 import type { TextDialect } from './values';
 import { isAgentOnlyAttr, readAgentAttrs } from './agentDialect/agentAttrs';
@@ -150,6 +150,9 @@ export interface ParseOptions {
   readonly fragment?: {
     readonly pageId: string;
     readonly parentId: string | null;
+    /** Attribute-only edits act on this existing document. Ordinary fragments
+     * must still provide their own runs to carry literal typography. */
+    readonly attributeText?: CrystalTextDoc | null;
   };
 }
 
@@ -169,6 +172,8 @@ export interface ParseIgnored {
 }
 
 export interface ParseResult {
+  /** Plain fields written on an attribute-only tag, applied to the existing runs. */
+  readonly attributeText?: CrystalTextDoc;
   readonly doc: CrystalDocument;
   readonly diagnostics: readonly ParseDiagnostic[];
   readonly ok: boolean;
@@ -267,6 +272,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const pages: CrystalPage[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
+  let attributeText: CrystalTextDoc | undefined;
   const detached: ParseDetached[] = [];
   /** Plain typography a Text states beside its Text style, applied once the style is lowered. */
   const textOverrides = new Map<string, Record<string, CrystalAttrValue>>();
@@ -412,6 +418,14 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       at.parentId === null
         ? false
         : parent && parent.attrs.layout !== undefined;
+    function starHint(key: string): string {
+      if (type !== 'star' || dialect !== 'agent') return '';
+      if (key === 'pointCount' || key === 'points')
+        return '. Use "sides" on <Star>';
+      if (key === 'innerRadiusRatio' || key === 'innerRadius')
+        return '. Use "innerRatio" on <Star>';
+      return '';
+    }
     const instanceAttrs: InstanceAttr[] = [];
     const overrides: Record<string, CrystalAttrValue> = {};
     for (const [key, value] of Object.entries(tag.attrs)) {
@@ -437,10 +451,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography')
         )
       ) {
-        report('unknown-attr', `unknown attribute "${key}"`, tag.start, {
-          nodeId: id,
-          attr: key,
-        });
+        report(
+          'unknown-attr',
+          `unknown attribute "${key}"` + starHint(key),
+          tag.start,
+          {
+            nodeId: id,
+            attr: key,
+          },
+        );
         continue;
       }
       // A plain value on a Text goes on every run; beside a Text style it takes over that one
@@ -670,7 +689,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (d.code === 'unknown-attr') continue; // already reported above
         if (!reportedAttrs.has(d.attr)) {
           reportedAttrs.add(d.attr);
-          report('invalid-attr', d.message, tag.start, {
+          report('invalid-attr', d.message + starHint(d.attr), tag.start, {
             nodeId: id,
             attr: d.attr,
             ...(d.expected === undefined
@@ -1173,7 +1192,27 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           consumedClose = true;
         }
         if (
+          type === 'text' &&
+          dialect === 'agent' &&
+          tag.kind !== 'open' &&
+          options.fragment?.attributeText &&
           Object.keys(textLiterals).length > 0 &&
+          hasTextRun(options.fragment.attributeText)
+        ) {
+          const updated = withTextRunValues(
+            options.fragment.attributeText,
+            textLiterals,
+            dialect,
+          );
+          for (const problem of updated.problems)
+            report('syntax', problem.message, tag.start, {
+              nodeId: str(tag, 'id'),
+            });
+          attributeText = updated.doc;
+        }
+        if (
+          Object.keys(textLiterals).length > 0 &&
+          !attributeText &&
           !textRefused &&
           (textDoc === null || !hasTextRun(textDoc))
         ) {
@@ -1373,6 +1412,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     doc,
     diagnostics,
     ok,
+    ...(attributeText ? { attributeText } : {}),
     ...(ignored.length > 0 ? { ignored } : {}),
     ...(detached.length > 0 ? { detached } : {}),
   };
