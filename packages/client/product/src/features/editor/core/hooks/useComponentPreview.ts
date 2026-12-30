@@ -1,9 +1,6 @@
 import { useState } from 'react';
 import { hasComponent } from '@repo/engine/nodes';
-import {
-  readVariantProperties,
-  resolveVariantForValue,
-} from '@repo/engine/scene';
+import { readVariantProperties } from '@repo/engine/scene';
 import type { DocumentComponentEntry } from '../components/documentComponents';
 import { useComponentThumbnail } from '../queries/useComponentThumbnail';
 import { usePageRevision } from './useDocumentComponents';
@@ -21,7 +18,7 @@ export function useComponentPreview(entry: DocumentComponentEntry) {
   const variants = source
     ? doc.componentRegistry.getVariants(source.address)
     : [];
-  const { axes, valuesOf } = readVariantProperties(
+  const { axes, valuesOf, variantFor } = readVariantProperties(
     source && hasComponent(source.node, 'componentSet')
       ? source.node.components.componentSet.variantAxes
       : [],
@@ -48,15 +45,7 @@ export function useComponentPreview(entry: DocumentComponentEntry) {
     value: values[axis.id] ?? axis.defaultValue,
     options: axis.values.map((value) => ({ value, label: value })),
     onChange: (value: string) =>
-      setPicked(
-        resolveVariantForValue(
-          axes,
-          values,
-          { axisId: axis.id, value },
-          variants,
-          entry.defaultVariantId,
-        ),
-      ),
+      setPicked(variantFor(variant?.id ?? '', { axisId: axis.id, value })),
   }));
   if (!axes.length && variants.length > 1 && variantId) {
     return {

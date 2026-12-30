@@ -494,6 +494,44 @@ describe('ComponentSection: grouped VARIANT axes', () => {
     ).toEqual(axes);
   });
 
+  it('takes focus for a new name once, not on every return to the component', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const first = await seedSet(doc, GRID);
+    const second = await seedSet(doc, null);
+    const show = (id: string) =>
+      rendered.rerender(
+        <PropertyPanelSelectionHarness
+          ids={[id]}
+          component={ComponentSection}
+        />,
+      );
+    const name = () =>
+      screen.findByRole<HTMLInputElement>('textbox', {
+        name: 'Property 1 name',
+      });
+
+    show(first.setId);
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to component' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Boolean property' }),
+    );
+    const added = await name();
+    await waitFor(() => expect(document.activeElement).toBe(added));
+
+    show(second.setId);
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Property 1 name' })).toBe(
+        null,
+      ),
+    );
+    show(first.setId);
+
+    expect(document.activeElement).not.toBe(await name());
+  });
+
   it('opens a default from its caption, as from the rest of the field', async () => {
     const rendered = await renderWithDoc(<div />);
     const { user, doc } = rendered;

@@ -35,52 +35,50 @@ export interface VariantProperties {
   readonly axes: readonly VariantAxis[];
   /** Total: every axis has a value. `undefined` for a node that is no variant. */
   readonly valuesOf: (variantId: string) => VariantValues | undefined;
+  /**
+   * The variant an instance shows once one of its properties is given a value:
+   * of the variants that have it, the one closest to the variant shown now.
+   * Only when no variant has it does the closest of all answer.
+   */
+  readonly variantFor: (
+    shownVariantId: string,
+    chosen: { readonly axisId: VariantAxisId; readonly value: string },
+  ) => string;
 }
 
 /**
  * Read a set's variant properties. The axes are stored on the set and each
  * value on its variant, so a merge of two people's edits, or the undo of one,
  * can leave them naming different things. The variants decide: whoever shows,
- * writes or encodes the properties reads them here, not from the set alone.
+ * picks or writes the properties reads them here, not from the set alone.
  */
 export function readVariantProperties(
-  axes: readonly VariantAxis[],
+  stored: readonly VariantAxis[],
   variants: readonly BaseNode[],
   defaultVariantId: string,
 ): VariantProperties {
   const values = new Map<string, VariantValues>(
-    variants.map((variant) => [variant.id, variantValuesFor(variant, axes)]),
+    variants.map((variant) => [variant.id, variantValuesFor(variant, stored)]),
   );
   return {
     axes: axesOfVariantValues(
-      axes,
+      stored,
       [...values.values()],
       values.get(defaultVariantId),
     ),
     valuesOf: (variantId) => values.get(variantId),
+    variantFor: (shownVariantId, { axisId, value }) => {
+      const having = variants.filter(
+        ({ id }) => values.get(id)![axisId] === value,
+      );
+      // Against the stored axes, as the values were read: a value a variant
+      // lacks is the default the set stores.
+      return resolveVariantId(
+        stored,
+        { ...values.get(shownVariantId), [axisId]: value },
+        having.length > 0 ? having : variants,
+        defaultVariantId,
+      );
+    },
   };
-}
-
-/**
- * The variant an instance shows once one of its properties is given a value: of
- * the variants that have it, the one closest to what the instance shows now.
- * Only when no variant has it does the closest of all answer.
- */
-export function resolveVariantForValue(
-  axes: readonly VariantAxis[],
-  current: VariantValues,
-  chosen: { readonly axisId: VariantAxisId; readonly value: string },
-  variants: readonly BaseNode[],
-  defaultVariantId: string,
-): string {
-  const having = variants.filter(
-    (variant) =>
-      variantValuesFor(variant, axes)[chosen.axisId] === chosen.value,
-  );
-  return resolveVariantId(
-    axes,
-    { ...current, [chosen.axisId]: chosen.value },
-    having.length > 0 ? having : variants,
-    defaultVariantId,
-  );
 }

@@ -61,7 +61,8 @@ function readSet(
 
 /**
  * A set without properties as its variants' names spell it (`Size=Large,
- * State=Hover`), or as it is when they spell none.
+ * State=Hover`), or as it is unless every name does: a variant read from a name
+ * that says less would share its values with another.
  */
 function withPropertiesFromNames(set: EditedSet): EditedSet {
   if (set.axes.length > 0) return set;
@@ -69,19 +70,22 @@ function withPropertiesFromNames(set: EditedSet): EditedSet {
     set.variants,
     set.defaultVariantId,
   );
-  return {
-    ...set,
-    axes,
-    variants: set.variants.map((variant) => ({
-      ...variant,
-      values: coordinatesByVariantId[variant.id]!,
-    })),
-  };
+  const variants = set.variants.map((variant) => ({
+    ...variant,
+    values: coordinatesByVariantId[variant.id]!,
+  }));
+  return variants.every(({ name, values }) =>
+    isVariantNamedAfterValues(name, axes, values),
+  )
+    ? { ...set, axes, variants }
+    : set;
 }
 
 /**
  * Give a set new axes and its variants new values. A variant named after its
- * values keeps spelling them out; a name the designer chose stays.
+ * values keeps spelling them out, and once the last property is gone its name is
+ * the value alone, so that it names no property the set does not have. A name
+ * the designer chose stays.
  */
 function applyVariantProperties(
   graph: SceneGraph,
@@ -93,10 +97,12 @@ function applyVariantProperties(
     set.variants.map((variant) => [variant.id, valuesOf(variant)]),
   );
   const written = writeVariantProperties(graph, set.id, axes, next);
-  if (written.length === 0) return;
   for (const { id, name, values } of set.variants) {
     if (!isVariantNamedAfterValues(name, set.axes, values)) continue;
-    const spelled = variantNameFromValues(written, next.get(id)!);
+    const spelled =
+      written.length > 0
+        ? variantNameFromValues(written, next.get(id)!)
+        : Object.values(values).join(', ');
     if (spelled !== name) graph.updateNode(id, { name: spelled });
   }
 }
@@ -119,6 +125,8 @@ export function identityForAddedVariant(
   readonly axes: readonly VariantAxis[];
   readonly coordinates: VariantValues;
   readonly name: string;
+  /** What the variants already in the set show. */
+  readonly valuesByVariantId: ReadonlyMap<string, VariantValues>;
 } | null {
   const set = readSet(graph, graph.getNode(input.setId));
   const last = set?.axes[set.axes.length - 1];
@@ -144,7 +152,18 @@ export function identityForAddedVariant(
     axes,
     coordinates,
     name: spelled ? variantNameFromValues(axes, coordinates) : input.name,
+    valuesByVariantId: new Map(
+      set.variants.map(({ id, values }) => [id, values]),
+    ),
   };
+}
+
+/** `name`, or the first `Property N` after it that the set does not use. */
+function freePropertyName(name: string, taken: ReadonlySet<string>): string {
+  const stem = name.replace(/\s*\d+$/, '');
+  let free = name;
+  for (let n = 1; taken.has(free); n += 1) free = `${stem} ${n}`;
+  return free;
 }
 
 function failure(code: string, message: string): OperationResult<never> {
@@ -233,7 +252,8 @@ export async function setVariantPropertyValue(
 /**
  * Add a variant property. Beside others it starts the same on every variant.
  * The first one takes its values from the variants' names, so each stays
- * reachable, unless the names spell out properties: then those come first.
+ * reachable, unless the names spell out properties: then those come first, and
+ * the new one gets a free name beside them.
  */
 export async function addVariantProperty(
   input: { setId: NodeId; name: string },
@@ -247,14 +267,18 @@ export async function addVariantProperty(
       if (stored.variants.length === 0)
         return failure('no-variants', 'component set has no variants');
       const set = withPropertiesFromNames(stored);
+      const typed =
+        graph.getNode(set.id)?.components.componentPropertyDefs?.definitions ??
+        [];
+      const name = freePropertyName(
+        input.name,
+        new Set([...set.axes, ...typed].map((property) => property.name)),
+      );
       const axisId = generateVariantAxisId();
       applyVariantProperties(
         graph,
         set,
-        [
-          ...set.axes,
-          { id: axisId, name: input.name, values: [], defaultValue: '' },
-        ],
+        [...set.axes, { id: axisId, name, values: [], defaultValue: '' }],
         (variant) => ({
           ...variant.values,
           [axisId]:

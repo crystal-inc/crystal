@@ -74,8 +74,8 @@ src/
 │   ├── componentHelpers.ts    # resolveChildrenIds, deepCloneSubtree, …
 │   ├── variantProperties.ts   # readVariantProperties: a set's axes with the values its
 │   │                              variants have (a merge can leave the two apart; the
-│   │                              variants decide), resolveVariantForValue: the variant
-│   │                              an instance shows once a value is picked
+│   │                              variants decide), and the variant an instance shows
+│   │                              once a value is picked
 │   ├── hierarchy.ts           # findInsertionTarget (where a new node goes), top-level filters
 │   ├── shapeHit.ts            # nodeHitContour: THE contour a node draws, or null;
 │   │                              nodeShapeDistance: how far a world point is from

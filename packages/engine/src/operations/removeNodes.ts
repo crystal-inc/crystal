@@ -15,6 +15,7 @@ import { readVariantProperties } from '../scene/variantProperties';
 import { detachInstanceInPlace } from './detachInstance';
 import { withNumberedNodeNames } from './assignNumberedNodeNames';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
+import { writeVariantProperties } from './writeVariantProperties';
 
 function addSubtreeToRemoval(
   graph: SceneGraphLike,
@@ -99,21 +100,23 @@ function repairSurvivingSets(
     const defaultVariant =
       survivors.find(({ id }) => id === defaultVariantId) ?? survivors[0];
     if (!defaultVariant || survivors.length === variants.length) continue;
-    const { axes } = readVariantProperties(
+    const { valuesOf } = readVariantProperties(
       variantAxes,
       survivors,
       defaultVariant.id,
     );
-    if (axes.some((axis, index) => axis !== variantAxes[index]))
-      graph.updateComponent(node.id, 'componentSet', {
-        variantAxes: [...axes],
-      });
     if (defaultVariant.id !== defaultVariantId) {
       graph.updateComponent(node.id, 'componentSet', {
         defaultVariantId: defaultVariant.id,
       });
       noteSourceChange(pageId, node.id);
     }
+    writeVariantProperties(
+      graph,
+      node.id,
+      variantAxes,
+      new Map(survivors.map(({ id }) => [id, valuesOf(id)!])),
+    );
   }
 }
 

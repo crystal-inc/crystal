@@ -354,6 +354,23 @@ describe('removeNodesPreservingComponentInstances', () => {
         defaultValue: 'Hover',
       });
     });
+
+    it('leaves a variant that only shows the default with what it shows', () => {
+      const { graph, variants, state } = setWithStates([
+        'Default',
+        'Hover',
+        'Default',
+      ]);
+      const [first, , third] = variants;
+      graph.updateComponent(third!.id, 'componentVariant', { coordinates: {} });
+
+      removeNodes(graph, [first!.id]);
+
+      expect(state()!.defaultValue).toBe('Hover');
+      expect(
+        graph.getNode(third!.id)!.components.componentVariant!.coordinates,
+      ).toEqual({ [STATE]: 'Default' });
+    });
   });
 
   it('detaches every external instance before deleting its whole ComponentSet', () => {

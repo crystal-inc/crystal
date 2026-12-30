@@ -272,6 +272,7 @@ function ComponentAuthoringSection({
             variantAxes={variantAxes}
             selectedVariant={selectedVariant}
             focusDefId={focusDefId}
+            onNameFocused={() => setFocusDefId(null)}
           />
         )}
       </Properties.Stack>

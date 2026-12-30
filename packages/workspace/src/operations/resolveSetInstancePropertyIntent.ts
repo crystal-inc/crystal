@@ -8,11 +8,7 @@ import {
   createSwitchVariantIntent,
   type EditIntent,
 } from '@repo/engine/operations';
-import {
-  resolveVariantForValue,
-  variantValuesFor,
-  type SceneGraphLike,
-} from '@repo/engine/scene';
+import { readVariantProperties, type SceneGraphLike } from '@repo/engine/scene';
 import type { SetInstancePropertyInput } from './types';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
 
@@ -52,7 +48,6 @@ export function resolveSetInstancePropertyIntent(
   if (!source || !set || !hasComponent(set, 'componentSet')) {
     throw new Error('instance component set not found');
   }
-  const sourcePageId = source.address.pageId;
   const target = { kind: 'node', nodeId: instance.id } as const;
   const axis = set.components.componentSet.variantAxes.find(
     ({ id }) => id === input.defId,
@@ -61,19 +56,15 @@ export function resolveSetInstancePropertyIntent(
     if (typeof input.value !== 'string') {
       throw new Error('variant axis value must be a string');
     }
-    const active = components.getVariant({
-      pageId: sourcePageId,
-      componentSetId: source.address.nodeId,
-      variantId: instance.components.instance.variantId,
-    });
-    const axes = set.components.componentSet.variantAxes;
-    const variantId = resolveVariantForValue(
-      axes,
-      active ? variantValuesFor(active, axes) : {},
-      { axisId: axis.id, value: input.value },
+    const { variantAxes, defaultVariantId } = set.components.componentSet;
+    const variantId = readVariantProperties(
+      variantAxes,
       components.getVariants(source.address),
-      set.components.componentSet.defaultVariantId,
-    );
+      defaultVariantId,
+    ).variantFor(instance.components.instance.variantId, {
+      axisId: axis.id,
+      value: input.value,
+    });
     return createSwitchVariantIntent(target, variantId);
   }
 

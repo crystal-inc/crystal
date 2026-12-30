@@ -24,6 +24,12 @@ const TYPE_ICON: Record<ComponentPropertyType, typeof Eye> = {
 const INPUT_CLASS =
   'min-w-0 flex-1 border-none bg-transparent text-control text-foreground outline-none';
 
+/** Ready to type over. One function, so that React calls it once per focus. */
+function focusAndSelect(input: HTMLInputElement | null): void {
+  input?.focus();
+  input?.select();
+}
+
 /**
  * A text field committed on blur/Enter through `useDraftEditor` rather than on
  * every keystroke: N characters would otherwise be N undo entries.
@@ -32,20 +38,21 @@ function DraftInput({
   ariaLabel,
   value,
   onCommit,
-  autoFocus,
+  onTakeFocus,
 }: {
   ariaLabel: string;
   value: string;
   onCommit: (v: string) => void;
-  autoFocus?: boolean;
+  /** Given while the field is to take focus by itself; called once it has. */
+  onTakeFocus?: () => void;
 }): ReactNode {
   const { bindings } = useDraftEditor<string>({ external: value, onCommit });
   return (
     <input
       aria-label={ariaLabel}
       {...bindings}
-      autoFocus={autoFocus}
-      onFocus={autoFocus ? (e) => e.currentTarget.select() : undefined}
+      ref={onTakeFocus && focusAndSelect}
+      onFocus={onTakeFocus}
       className={INPUT_CLASS}
     />
   );
@@ -82,14 +89,15 @@ function Caption({ children }: { children: string }) {
 function PropertyRow({
   icon: Icon,
   name,
-  focusName,
+  onTakeFocus,
   onRename,
   onRemove,
   children,
 }: {
   icon: typeof Eye;
   name: string;
-  focusName: boolean;
+  /** Given while its name is to take focus; called once it has. */
+  onTakeFocus?: () => void;
   onRename: (name: string) => void;
   onRemove: () => void;
   /** Its `ValueLine`, where it has one. */
@@ -116,12 +124,9 @@ function PropertyRow({
         <InputRow className={LINE_CLASS}>
           <Icon size={14} className='shrink-0 text-app-label-muted' />
           <DraftInput
-            // The row is there before it is known to be the new one, and an
-            // input takes focus only as it mounts.
-            key={focusName ? 'new' : 'known'}
             ariaLabel={`${name} name`}
             value={name}
-            autoFocus={focusName}
+            onTakeFocus={onTakeFocus}
             onCommit={(next) => {
               const trimmed = next.trim();
               if (trimmed && trimmed !== name) onRename(trimmed);
@@ -242,13 +247,15 @@ export function ComponentPropertiesEditor({
   variantAxes,
   selectedVariant,
   focusDefId,
+  onNameFocused,
 }: {
   properties: ComponentProperties;
   variantAxes: readonly VariantAxis[];
   /** Absent while the set itself is selected. */
   selectedVariant?: SelectedVariant;
-  /** The property just created: its name is focused for typing over. */
+  /** The property just created: its name is focused for typing over, once. */
   focusDefId: string | null;
+  onNameFocused: () => void;
 }) {
   if (variantAxes.length === 0 && data.properties.length === 0) return null;
 
@@ -261,7 +268,7 @@ export function ComponentPropertiesEditor({
             key={axis.id}
             icon={Component}
             name={axis.name}
-            focusName={axis.id === focusDefId}
+            onTakeFocus={axis.id === focusDefId ? onNameFocused : undefined}
             onRename={(name) => void data.renameVariantAxis(axis.id, name)}
             onRemove={() => void data.removeVariantAxis(axis.id)}
           >
@@ -291,7 +298,7 @@ export function ComponentPropertiesEditor({
             key={def.id}
             icon={TYPE_ICON[def.type]}
             name={def.name}
-            focusName={def.id === focusDefId}
+            onTakeFocus={def.id === focusDefId ? onNameFocused : undefined}
             onRename={(name) => data.editProperty(def.id, { name })}
             onRemove={() => data.removeProperty(def.id)}
           >

@@ -11,7 +11,6 @@ import {
   componentNodeAddressKey,
   resolveComponentPropertyValue,
   readVariantProperties,
-  resolveVariantForValue,
   type VariantAxisId,
 } from '@repo/engine/scene';
 import {
@@ -204,10 +203,11 @@ export function useComponentSection(selection: PropertyPanelSelection) {
 
     // Variant axes are explicit persisted identity. Empty means the component
     // is intentionally axis-less and uses the flat variant selector.
-    const { axes: axisDefs, valuesOf } = variantPropertiesOf(
-      setNode,
-      variantNodes,
-    );
+    const {
+      axes: axisDefs,
+      valuesOf,
+      variantFor,
+    } = variantPropertiesOf(setNode, variantNodes);
     // The axis default stands in for a dangling variant reference.
     const activeValues = valuesOf(variantId) ?? {};
 
@@ -308,15 +308,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
         void setInstanceProperty({ instanceId: nodeId, defId: axisId, value });
         return;
       }
-      if (!setNode || !hasComponent(setNode, 'componentSet')) return;
-      const nextVariantId = resolveVariantForValue(
-        axisDefs,
-        activeValues,
-        { axisId, value },
-        variantNodes,
-        setNode.components.componentSet.defaultVariantId || variantId,
-      );
-      setVirtualVariant(nextVariantId);
+      setVirtualVariant(variantFor(variantId, { axisId, value }));
     };
     const switchVariant = (nextVariantId: string) => {
       if (nodeId !== null) {

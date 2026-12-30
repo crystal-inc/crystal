@@ -216,7 +216,6 @@ export {
 export {
   axesOfVariantValues,
   readVariantProperties,
-  resolveVariantForValue,
   type VariantProperties,
   type VariantValues,
 } from './variantProperties';

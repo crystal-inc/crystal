@@ -22,10 +22,15 @@ import {
   canonicalizeNativeSceneSnapshot,
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
+  encodeRenderableNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
 } from '../../src/serialization';
-import { componentLayerId, variantAxisId } from '../../src/scene';
+import {
+  componentLayerId,
+  variantAxisId,
+  type VariantAxis,
+} from '../../src/scene';
 
 function node(
   type: Parameters<typeof createNode>[0],
@@ -634,6 +639,52 @@ describe('NativeSceneSnapshotV4', () => {
     expect(components('removed-property').componentVariant).toEqual({
       coordinates: { state: 'Default' },
     });
+  });
+
+  it.each([
+    ['a variant with an empty value', '', ['Default'], 'bad'],
+    ['a property without values', 'Default', undefined, 'set'],
+  ])('leaves out only %s', (_, value, values, refused) => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'screen'));
+    graph.addNode(node('rect', 'beside'), 'screen');
+    graph.addNode(
+      node('frame', 'set', {
+        componentSet: {
+          defaultVariantId: 'base',
+          variantAxes: [
+            {
+              id: variantAxisId('state'),
+              name: 'State',
+              defaultValue: 'Default',
+              ...(values && { values }),
+            } as VariantAxis,
+          ],
+        },
+      }),
+      'screen',
+    );
+    graph.addNode(
+      node('frame', 'base', {
+        componentVariant: {
+          coordinates: { [variantAxisId('state')]: 'Default' },
+        },
+      }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'bad', {
+        componentVariant: { coordinates: { [variantAxisId('state')]: value } },
+      }),
+      'set',
+    );
+
+    const { snapshot } = encodeRenderableNativeSceneSnapshot(graph, ['screen']);
+
+    const drawn = snapshot.nodes.map(({ id }) => id);
+    expect(drawn).toContain('beside');
+    expect(drawn).not.toContain(refused);
+    expect(drawn.includes('base')).toBe(refused !== 'set');
   });
 
   it('round-trips each selected-root role and includes only its exact component owners', () => {

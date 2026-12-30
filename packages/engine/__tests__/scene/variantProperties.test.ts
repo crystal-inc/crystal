@@ -4,10 +4,7 @@ import {
   variantAxisId,
   type VariantAxis,
 } from '../../src/scene/componentIdentity';
-import {
-  readVariantProperties,
-  resolveVariantForValue,
-} from '../../src/scene/variantProperties';
+import { readVariantProperties } from '../../src/scene/variantProperties';
 
 /**
  * A set keeps its variant properties and each variant its values, so the two
@@ -105,50 +102,47 @@ describe('readVariantProperties', () => {
   });
 });
 
-describe('resolveVariantForValue', () => {
-  const axes = [
-    axis(SIZE, ['Small', 'Large']),
-    axis(STATE, ['Default', 'Variant 3']),
-  ];
-  const variants = [
-    variant('small', { size: 'Small', state: 'Default' }),
-    variant('large', { size: 'Large', state: 'Default' }),
-    variant('added', { size: 'Large', state: 'Variant 3' }),
-  ];
+describe('the variant an instance shows once a value is picked', () => {
+  const { variantFor } = readVariantProperties(
+    [axis(SIZE, ['Small', 'Large']), axis(STATE, ['Default', 'Variant 3'])],
+    [
+      variant('small', { size: 'Small', state: 'Default' }),
+      variant('large', { size: 'Large', state: 'Default' }),
+      variant('added', { size: 'Large', state: 'Variant 3' }),
+    ],
+    'small',
+  );
 
-  it('goes to a variant that has the chosen value, even when the current one matches as much', () => {
-    expect(
-      resolveVariantForValue(
-        axes,
-        { [SIZE]: 'Small', [STATE]: 'Default' },
-        { axisId: STATE, value: 'Variant 3' },
-        variants,
-        'small',
-      ),
-    ).toBe('added');
+  it('has the picked value, even when the one shown matches as much', () => {
+    expect(variantFor('small', { axisId: STATE, value: 'Variant 3' })).toBe(
+      'added',
+    );
   });
 
   it('keeps the other properties where a variant has them', () => {
-    expect(
-      resolveVariantForValue(
-        axes,
-        { [SIZE]: 'Large', [STATE]: 'Variant 3' },
-        { axisId: STATE, value: 'Default' },
-        variants,
-        'small',
-      ),
-    ).toBe('large');
+    expect(variantFor('added', { axisId: STATE, value: 'Default' })).toBe(
+      'large',
+    );
   });
 
-  it('falls back to the closest variant when none has the value', () => {
-    expect(
-      resolveVariantForValue(
-        axes,
-        { [SIZE]: 'Large', [STATE]: 'Default' },
-        { axisId: STATE, value: 'Gone' },
-        variants,
-        'small',
-      ),
-    ).toBe('large');
+  it('is the closest one when no variant has the picked value', () => {
+    expect(variantFor('large', { axisId: STATE, value: 'Gone' })).toBe('large');
+  });
+
+  it('has a value that is only read as the default the set stores', () => {
+    const read = readVariantProperties(
+      [axis(STATE, ['Default', 'Hover', 'Focus'], 'Default')],
+      [
+        variant('focus', { state: 'Focus' }),
+        variant('hover', { state: 'Hover' }),
+        variant('without', {}),
+      ],
+      'hover',
+    );
+
+    expect(read.axes[0]!.values).toContain('Default');
+    expect(read.variantFor('focus', { axisId: STATE, value: 'Default' })).toBe(
+      'without',
+    );
   });
 });
