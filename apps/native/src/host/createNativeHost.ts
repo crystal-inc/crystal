@@ -8,7 +8,7 @@ import {
   readNativeClipboardFiles,
   readNativeDroppedFiles,
 } from './nativeFileHost';
-import { registerLocalCloseBarrier } from './localCloseBarrier';
+import { createLocalCloseProtection } from './localCloseBarrier';
 import { createNativeLocalLibrary } from './local-library/nativeLocalLibrary';
 import { publicApplicationOrigin } from './publicApplicationOrigin';
 import { Channel } from '@tauri-apps/api/core';
@@ -226,6 +226,7 @@ export function createNativeHost(
   const queueAdmissionListeners = new Set<
     (sample: NativeQueueAdmission) => void
   >();
+  const { registerLocalCloseBarrier, onWrite } = createLocalCloseProtection();
   let nativeTimingToken: symbol | null = null;
   const trace = import.meta.env.DEV
     ? {
@@ -421,6 +422,7 @@ export function createNativeHost(
       ? {
           ...(() => {
             const localLibrary = createNativeLocalLibrary({
+              onWrite,
               invoke: (command, input) => invoke(command, input),
             });
             return {
