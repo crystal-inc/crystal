@@ -316,7 +316,10 @@ chosen model's name, with an icon for where it runs (this device or AI Crystal).
 
 The chat shows a session only once its history has drained (`useAgentTimeline`
 holds the last settled snapshot while a replay folds), so a finished turn never
-reads as running during a reload. A turn's outcome reads as the agent's closing
+reads as running during a reload. A long conversation opens on its newest
+turns; the older ones are drawn above them right after, a few in each frame
+(`shared/components/RestInSlices`, as in a long list of files), and what is on
+screen stays where it is. A turn's outcome reads as the agent's closing
 line (an alert when it failed); per-turn activity notices and look screenshots
 stay inside the collapsed activity history.
 
