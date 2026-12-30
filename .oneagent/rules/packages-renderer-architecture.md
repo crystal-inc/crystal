@@ -35,6 +35,8 @@ RenderCoreHost
 
 `RenderCoreHost` is the only backend seam. It accepts binary scene deltas and chrome state, viewport and background updates, registered font and asset bytes, render requests, readbacks, and exports. This keeps orchestration and interaction logic independent from the transport and graphics backend.
 
+The canvas has exactly as many pixels as the screen shows it on (`render-core/canvasPixelSize`). At a fractional density (Windows at 125%, a zoomed page) that is not `clientWidth × density`, and one pixel off makes the browser resample the whole canvas. Where the browser reports the number itself (`device-pixel-content-box`), that is the one used, also when the canvas has only moved by a fraction of a pixel. Safari does not report it, and nobody does before the first frame: there it is worked out from the box.
+
 ## Package layout
 
 ```text
@@ -78,6 +80,10 @@ src/
 7. Partial renders re-arm the loop until the render-core tile schedule is drained. An idle engine sleeps until the next wake source fires.
 
 The host owns surface initialization and transport details. The engine owns lifecycle, invalidation, recovery, and ordering of updates.
+
+## The camera
+
+The host's state owns the camera; `getViewport()` answers it as shown. At rest its offset is a whole number of device pixels, so the canvas, chrome, hit testing, native gesture receipts and every DOM overlay stand on the same pixels and the tiles are copied, not blended. The owner keeps the exact camera to itself. A step relative to the current one (`NavigationHandler`: a scroll, a drag, a zoom around the pointer) passes `setViewport` a function, is given the exact camera, and so loses nothing to rounding, however small it is. A step that changes nothing on screen draws no frame. A scale that is still changing is marked `'zooming'` and shown exactly, which keeps the point under the pointer still; once the steps stop, the owner puts the view on whole pixels. A change of display density asks the owner to do so again.
 
 ## Scene delta protocol
 

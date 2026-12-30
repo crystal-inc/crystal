@@ -103,32 +103,38 @@ export class NavigationHandler extends BaseInputHandler {
     this.handleWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = context.canvas.getBoundingClientRect();
-      const viewport = context.state.getViewport();
-      const next = wheelToViewport(
-        viewport,
-        {
-          deltaX: e.deltaX,
-          deltaY: e.deltaY,
-          deltaMode: e.deltaMode,
-          zoom: hasMod(e),
-          horizontal: e.shiftKey,
-        },
-        { x: e.clientX - rect.left, y: e.clientY - rect.top },
+      const wheel = {
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        zoom: hasMod(e),
+        horizontal: e.shiftKey,
+      };
+      const pointer = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      const before = context.state.getViewport();
+      const reservation = reserveGestureInput(
+        context,
+        context.canvas,
+        'camera',
+        e,
       );
-      const moved =
-        (next.x ?? viewport.x) !== viewport.x ||
-        (next.y ?? viewport.y) !== viewport.y ||
-        (next.scale ?? viewport.scale) !== viewport.scale;
-      const reservation = moved
-        ? reserveGestureInput(context, context.canvas, 'camera', e)
-        : null;
       try {
-        context.state.setViewport(next);
+        context.state.setViewport(
+          (camera) => wheelToViewport(camera, wheel, pointer),
+          wheel.zoom ? 'zooming' : undefined,
+        );
       } catch (error) {
         reservation?.cancel();
         throw error;
       }
-      reservation?.bind(context);
+      // A step under a device pixel only adds up; no frame will answer it.
+      const after = context.state.getViewport();
+      const moved =
+        after.x !== before.x ||
+        after.y !== before.y ||
+        after.scale !== before.scale;
+      if (moved) reservation?.bind(context);
+      else reservation?.cancel();
       this.acknowledgeCamera('wheel', e, rect);
     };
 
@@ -172,8 +178,7 @@ export class NavigationHandler extends BaseInputHandler {
     if (dx === 0 && dy === 0) return;
     this.lastPointerX = clientX;
     this.lastPointerY = clientY;
-    const { x, y } = this.context.state.getViewport();
-    this.context.state.setViewport({ x: x + dx, y: y + dy });
+    this.context.state.setViewport(({ x, y }) => ({ x: x + dx, y: y + dy }));
   }
 
   private finishPan(event?: PointerEvent): void {

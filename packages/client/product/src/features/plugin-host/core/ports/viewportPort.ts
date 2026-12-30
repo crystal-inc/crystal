@@ -4,6 +4,7 @@ import type {
   ViewportPort,
   ViewportState,
 } from '@crystal/universal-plugin/session';
+import { zoomAtPoint } from '@/features/editor/core/operations/viewport/zoomAtPoint';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 
@@ -36,7 +37,9 @@ function visibleCenter(): { cx: number; cy: number } {
 
 /** The world point at the canvas center (inverse of `screenToWorld(cx, cy)`). */
 function readViewport(): ViewportState {
-  const { x, y, scale } = useViewportStore.getState();
+  // Plugins animate by reading their previous center and adding a delta.
+  // Reading the rounded drawing position would lose every subpixel step.
+  const { x, y, scale } = useViewportStore.getState().getNavigationCamera();
   const { cx, cy } = visibleCenter();
   return { x: (cx - x) / scale, y: (cy - y) / scale, zoom: scale };
 }
@@ -71,13 +74,8 @@ export function createViewportPort(surface: WorkspaceSurface): ViewportPort {
 
     setZoom(zoom) {
       // Keep the current world center fixed while zooming (figma's `viewport.zoom = z`).
-      const center = readViewport();
       const { cx, cy } = visibleCenter();
-      useViewportStore.getState().setViewport({
-        scale: zoom,
-        x: cx - center.x * zoom,
-        y: cy - center.y * zoom,
-      });
+      zoomAtPoint(useViewportStore.getState(), cx, cy, zoom);
     },
 
     focusBounds(nodeIds) {

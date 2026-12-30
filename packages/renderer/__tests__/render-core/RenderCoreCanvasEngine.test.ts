@@ -65,7 +65,11 @@ import {
 } from '../../src/render-core/generated/deltaLayoutV2';
 import type { EngineSystem } from '../../src/systems/SystemLayer';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
-import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
+import type {
+  CanvasStateProvider,
+  DirtyFlags,
+  ViewportUpdate,
+} from '../../src/types';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 import type {
   GesturePresence,
@@ -272,8 +276,11 @@ function makeStateProvider(initial: SceneGraph): {
     clearSelection: vi.fn(),
     setHovered: vi.fn(),
     setDropTargetFrame: vi.fn(),
-    setViewport: (v: Partial<typeof viewport>) => {
-      viewport = { ...viewport, ...v };
+    setViewport: (v: ViewportUpdate) => {
+      viewport = {
+        ...viewport,
+        ...(typeof v === 'function' ? v(viewport) : v),
+      };
     },
     setActiveTool: vi.fn(),
     setActiveSubTool: vi.fn(),
@@ -870,9 +877,14 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
     expect(surfaceSizes()).toEqual([
       { kind: 'resizeSurface', width: 800, height: 600 },
     ]);
+    const refresh = vi.fn();
+    sp.provider.refreshViewportDensity = refresh;
     // The monitor move: dpr flips to 2, CSS size unchanged, NO ResizeObserver.
     vi.stubGlobal('devicePixelRatio', 2);
     for (const cb of [...mqListeners]) cb();
+
+    // The view stays where it is; its owner puts it on the new display's pixels.
+    expect(refresh).toHaveBeenCalledTimes(1);
 
     expect(canvas.width).toBe(1600);
     expect(canvas.height).toBe(1200);
@@ -884,6 +896,7 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 
     resizeObserverCallback?.([], {} as ResizeObserver);
     expect(surfaceSizes()).toEqual(expectedSizes);
+    expect(refresh).toHaveBeenCalledTimes(1);
 
     engine.destroy();
   });

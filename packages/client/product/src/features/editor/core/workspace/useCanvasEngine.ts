@@ -31,6 +31,7 @@ import { CANVAS_PROFILER_BUILD } from '@repo/renderer/render-core/latency';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditorSpace } from './EditorSpaceContext';
 import {
+  canvasPixelSize,
   ClipboardHandler,
   installCanvasDensityWatcher,
   type RenderCoreCanvasEngine,
@@ -519,10 +520,8 @@ export function useCanvasEngine(
      * On any failure during the async load it surfaces the typed fatal state.
      */
     function mountRenderCore(): void {
-      const dpr = window.devicePixelRatio || 1;
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(container!.clientWidth * dpr);
-      canvas.height = Math.round(container!.clientHeight * dpr);
+      Object.assign(canvas, canvasPixelSize(container!));
       canvas.style.position = 'absolute';
       canvas.style.inset = '0';
       canvas.style.width = '100%';
@@ -647,10 +646,8 @@ export function useCanvasEngine(
     function mountNative(): void {
       if (cancelled) return;
       if (renderer.kind !== 'native') return;
-      const dpr = window.devicePixelRatio || 1;
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(container!.clientWidth * dpr);
-      canvas.height = Math.round(container!.clientHeight * dpr);
+      Object.assign(canvas, canvasPixelSize(container!));
       canvas.style.position = 'absolute';
       canvas.style.inset = '0';
       canvas.style.width = '100%';

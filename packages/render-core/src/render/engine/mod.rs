@@ -304,6 +304,14 @@ pub struct RenderState {
     /// Live-scale motion sampled once per `render()` vs `last_render_scale`: the
     /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
     zoom_motion: settle::MotionSettle,
+    /// The live scale of the previous `render()` frame, and its motion: ANY change counts.
+    /// `zoom_motion` tolerates a slow drift, and a slow pinch is no more than that. A new
+    /// scene starts without a sample, as `last_render_scale` does.
+    drawn_scale: Option<f32>,
+    scale_motion: settle::MotionSettle,
+    /// Whether the scale has held still, computed with `zoom_settled`. Only then is the
+    /// camera held on device pixels and the last fraction of a percent baked again.
+    scale_rests: bool,
     /// How every motion channel measures rest: render ticks (the default, a host
     /// rendering in step with its input) or a quiet time (`set_settle_quiet_ms`,
     /// a host whose loop renders on its own thread and wakes at `settle_due_ms`).
@@ -334,6 +342,8 @@ pub struct RenderState {
     /// the live scale: it projects each baked tile's world rect to the current
     /// device rect, stretching the stable bake-scale tiles to the continuous zoom.
     bake_scale: f32,
+    /// The pan as it was last pushed; at rest `viewport` holds it on device pixels.
+    pushed_pan: (f32, f32),
     /// Ids currently indexed in the grid. Lets a re-index detect REMOVALS (an id
     /// that was tracked but is no longer in the pool) so its vacated tiles get
     /// dirtied: the grid has no id iterator of its own.
@@ -551,11 +561,8 @@ pub struct RenderState {
     /// explicit signal over the core's inferred one; left `None`, the core's
     /// pan/zoom/presence detector is fully self-driving.
     fast_mode_override: Option<bool>,
-    /// `interacting` from the PREVIOUS `render()` frame (B1). On the FALLING edge
-    /// (true → false: a gesture just settled) the visible tiles painted in fast-mode
-    /// hold shadow/blur/AA-free pixels, so `render` re-dirties them to re-bake at
-    /// full fidelity: WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
-    /// settle reindex) would leave the degraded tiles cached indefinitely.
+    /// `interacting` from the PREVIOUS `render()` frame (B1): the first frame at rest
+    /// is the one that finds it still set (`tiles::restore_edges`).
     was_interacting: bool,
     /// What composing and submitting a frame has recently cost (ms). Tile paint
     /// stops this much before the frame deadline, so the frame, compose
@@ -772,6 +779,9 @@ impl RenderState {
             // the first render. A replacement BULK discards this baseline.
             last_render_scale: Some(viewport.scale),
             zoom_motion: settle::MotionSettle::at_rest(),
+            drawn_scale: Some(viewport.scale),
+            scale_motion: settle::MotionSettle::at_rest(),
+            scale_rests: true,
             settle_clock: settle::SettleClock::Ticks,
             zoom_settled: true,
             baked_step: zoom_step(viewport.scale),
@@ -779,6 +789,7 @@ impl RenderState {
             // `apply_deltas` (BULK), so seed the bake anchor to match. It only
             // moves on a settle reindex / BULK thereafter.
             bake_scale: viewport.scale,
+            pushed_pan: (viewport.tx, viewport.ty),
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]

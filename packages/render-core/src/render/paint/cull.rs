@@ -46,9 +46,10 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 // skip rarely fires at normal working zoom.
 const SUB_PX_THRESHOLD: f32 = 1.0;
 
-// Line art (paths, lines, arrows) is drawn from many small strokes and contours
-// that read together as one picture, so a quarter-pixel part still shows.
-const LINE_ART_SUB_PX_THRESHOLD: f32 = 0.25;
+// A drawn shape under a pixel still tints that pixel by the area it covers: a
+// 0.9 px star covers 81% of it. Below a quarter pixel it is at most 6%, the
+// first size that may be dropped.
+const SHAPE_SUB_PX_THRESHOLD: f32 = 0.25;
 
 #[cfg(test)]
 thread_local! {
@@ -64,7 +65,13 @@ fn sub_px_threshold(kind: &Kind) -> f32 {
         return value;
     }
     match kind {
-        Kind::Path | Kind::Line | Kind::Arrow => LINE_ART_SUB_PX_THRESHOLD,
+        Kind::Path
+        | Kind::Line
+        | Kind::Arrow
+        | Kind::Rect
+        | Kind::Ellipse
+        | Kind::Polygon
+        | Kind::Star => SHAPE_SUB_PX_THRESHOLD,
         _ => SUB_PX_THRESHOLD,
     }
 }

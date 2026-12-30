@@ -668,6 +668,15 @@ reads from `/rpc/uploads/capabilities` before uploading, is the one enforced.
 
 ## Where a canvas opens
 
+`core/stores/viewport` owns each canvas's camera and rounds it: whole device
+pixels at rest, exact while a zoom runs, with the exact camera kept inside so
+that many small scrolls add up. A caller that moves the camera relative to where
+it is passes `setViewport` a function; reading `x` and `y` back and adding to
+them would build on the rounded ones. A plugin that reads and writes in turn gets
+the exact camera (`getNavigationCamera`). When the window moves to a display of
+another density, `refreshViewportDensity` puts a still camera on its pixels; a
+running zoom or animation goes on and rests on them when it ends.
+
 Main remembers a camera per page: leaving a page keeps where it was, and
 showing it again goes back there (`core/workspace/mainPageCameras`), across
 reloads through the editor space's saved state. A file always opens on its

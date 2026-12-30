@@ -54,7 +54,7 @@ impl RevealHold {
         factor: f32,
         tiles: impl IntoIterator<Item = (Tile, HeldPixels)>,
     ) {
-        if self.is_active() && (self.factor - factor).abs() > 1e-3 {
+        if self.is_active() && self.factor != factor {
             self.release();
         }
         self.factor = factor;
@@ -66,7 +66,7 @@ impl RevealHold {
     /// The held pixels of `tile`, when it is held at `factor`; `Some(None)`
     /// when it is held empty.
     pub(super) fn image(&self, tile: Tile, factor: f32) -> Option<Option<&Image>> {
-        if (self.factor - factor).abs() > 1e-3 {
+        if self.factor != factor {
             return None;
         }
         self.tiles.get(&tile).map(|held| match held {
@@ -112,7 +112,7 @@ impl RevealHold {
             return;
         }
         self.frames = self.frames.saturating_add(1);
-        if ready || self.frames >= MAX_HELD_FRAMES || (self.factor - bake_factor).abs() > 1e-3 {
+        if ready || self.frames >= MAX_HELD_FRAMES || self.factor != bake_factor {
             self.release();
         }
     }

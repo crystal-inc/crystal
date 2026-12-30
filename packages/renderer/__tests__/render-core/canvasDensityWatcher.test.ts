@@ -48,6 +48,63 @@ describe('installCanvasDensityWatcher window resize', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it('observes changes in device coverage even at a constant CSS width', () => {
+    vi.stubGlobal(
+      'ResizeObserverEntry',
+      class {
+        get devicePixelContentBoxSize() {
+          return [];
+        }
+      },
+    );
+    let fire: ResizeObserverCallback | undefined;
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = observe;
+        disconnect = vi.fn();
+        constructor(callback: ResizeObserverCallback) {
+          fire = callback;
+        }
+      },
+    );
+    const apply = vi.fn();
+    const density = new EventTarget();
+    Object.assign(fakeWindow, { matchMedia: () => density });
+    const box = document.createElement('div');
+    const watcher = installCanvasDensityWatcher(
+      box,
+      apply,
+      'device-pixel-content-box',
+    );
+    expect(observe).toHaveBeenCalledWith(box, {
+      box: 'device-pixel-content-box',
+    });
+    Object.assign(fakeWindow, { devicePixelRatio: 1.25 });
+    for (const width of [800, 801]) {
+      const size = { inlineSize: width, blockSize: 600 };
+      const entry = {
+        devicePixelContentBoxSize: [size],
+        target: box,
+      } as unknown as ResizeObserverEntry;
+      fire?.([entry], {} as ResizeObserver);
+      expect(apply).toHaveBeenLastCalledWith(size);
+    }
+    // A media event arriving after the physical observation must not
+    // replace 801 pixels with the 800-pixel estimate.
+    density.dispatchEvent(new Event('change'));
+    expect(apply).toHaveBeenCalledTimes(2);
+    // When the box stays the same, the media event still updates density.
+    Object.assign(fakeWindow, { devicePixelRatio: 1.5 });
+    density.dispatchEvent(new Event('change'));
+    expect(apply).toHaveBeenCalledTimes(3);
+    expect(apply).toHaveBeenLastCalledWith();
+    fakeWindow.dispatchEvent(new Event('resize'));
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
+    watcher.destroy();
+  });
+
   it('coalesces window resize, gives the observer precedence and tears down pending work', () => {
     const apply = vi.fn();
     const watcher = installCanvasDensityWatcher(
