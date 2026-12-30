@@ -17,7 +17,7 @@
  *
  * Assertions read `doc.scene` directly, never callback spies (Trophy, not Pyramid).
  */
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import { act, screen, cleanup, waitFor } from '@testing-library/react';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -25,6 +25,7 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
+import { createTestNode } from '@repo/engine/testing';
 import { nodeSceneTarget, resolveInstanceSwapTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
@@ -109,6 +110,7 @@ describe('CP-E: instance-swap component property', () => {
     const { user, doc } = rendered;
     const { beta, sourceSetId } = await seed(doc);
     const graph = doc.getPages()[0]!.sceneGraph;
+    const libraryId = doc.addPage('Library');
     rendered.rerender(
       <PropertyPanelSelectionHarness
         ids={[sourceSetId]}
@@ -128,13 +130,55 @@ describe('CP-E: instance-swap component property', () => {
     // Both happen elsewhere while this component stays selected.
     act(() => graph.updateNode(beta.setId, { name: 'Gamma' }));
     await act(() => makeSet('Delta'));
+    // On another page too: drawn there, then given its name.
+    const library = doc.getPage(libraryId)!.sceneGraph;
+    const icon = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'icon-variant', variantAxes: [] },
+    });
+    icon.id = 'icon-set';
+    act(() => void library.addNode(icon, null));
+    act(() => library.updateNode(icon.id, { name: 'Icon' }));
     await user.click(picker);
-    const options = await screen.findAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual([
-      'Alpha',
-      'Gamma',
-      'Delta',
-    ]);
+    const offered = async () =>
+      (await screen.findAllByRole('option')).map((each) => each.textContent);
+    expect(await offered()).toEqual(['Alpha', 'Gamma', 'Delta', 'Icon']);
+
+    await act(async () => void doc.removePage(libraryId));
+    expect(await offered()).toEqual(['Alpha', 'Gamma', 'Delta']);
+  });
+
+  it('reads the components only when one of them changes', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { doc } = rendered;
+    const { alpha, sourceSetId } = await seed(doc);
+    const page = doc.getPages()[0]!;
+    const plain = await insertNode({
+      parentId: null,
+      node: {
+        type: 'frame',
+        name: 'Plain',
+        components: {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        },
+      } as never,
+    });
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[sourceSetId]}
+        component={ComponentSection}
+      />,
+    );
+    await screen.findByRole('button', { name: 'Add to component' });
+    const read = vi.spyOn(doc.componentRegistry, 'getAllComponentSets');
+
+    const move = (id: string, x: number) =>
+      act(() => page.sceneGraph.updateComponent(id, 'transform', { x }));
+    move(plain.data!.nodeId, 40);
+    move(alpha.setId, 40);
+    expect(read).not.toHaveBeenCalled();
+
+    act(() => page.sceneGraph.updateNode(alpha.setId, { name: 'Omega' }));
+    expect(read).toHaveBeenCalled();
   });
 
   it('author on set → apply to nested instance → swap per instance → delete cascades', async () => {

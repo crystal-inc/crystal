@@ -58,7 +58,11 @@ function useSwapTargets(setId: string): readonly ComponentSetOption[] {
   const listed = useSyncExternalStore(
     useCallback(
       (changed: () => void) =>
-        doc.componentRegistry.subscribeComponentIndex(changed),
+        doc.componentRegistry.subscribeComponentIndex((change) => {
+          // It reports every changed layer, also those outside any component.
+          const wholePage = change.nodeIds === undefined;
+          if (wholePage || change.componentSetIds.size > 0) changed();
+        }),
       [doc],
     ),
     () => JSON.stringify(read()),
