@@ -83,9 +83,61 @@ impl MotionSettle {
     }
 }
 
+/// How fast the scale changes. Smoothed over a few refreshes, so that a wheel that
+/// turns in steps counts by its pace and not by one step.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ZoomSpeed {
+    last: Option<(f32, f64)>,
+    /// Change of the scale's logarithm in one millisecond.
+    per_ms: f64,
+}
+
+impl ZoomSpeed {
+    const SMOOTHED_MS: f64 = 50.0;
+
+    pub(crate) fn observe(&mut self, scale: f32, now_ms: f64) {
+        if let Some((last, at)) = self.last.replace((scale, now_ms)) {
+            let passed = now_ms - at;
+            let change = f64::from(scale / last).ln();
+            if passed > 0.0 && change.is_finite() {
+                let weight = 1.0 - (-passed / Self::SMOOTHED_MS).exp();
+                self.per_ms += (change / passed - self.per_ms) * weight;
+            } else {
+                self.last = Some((last, at));
+            }
+        }
+    }
+
+    /// The scale this zoom reaches in that time, as a multiple of the present one.
+    pub(crate) fn factor_in(&self, ms: f64) -> f32 {
+        (self.per_ms * ms).exp() as f32
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zoom_is_expected_to_go_on_at_its_pace() {
+        // Half the scale every 200 ms, smoothly and in steps of 50 ms.
+        for step_ms in [10.0, 50.0] {
+            let mut speed = ZoomSpeed::default();
+            for frame in 0..60 {
+                let now = f64::from(frame) * 10.0;
+                let reached = (now / step_ms).floor() * step_ms;
+                speed.observe(0.5f64.powf(reached / 200.0) as f32, now);
+            }
+            let ahead = speed.factor_in(200.0);
+            assert!((0.4..0.65).contains(&ahead), "{ahead} at {step_ms}");
+        }
+        let mut speed = ZoomSpeed::default();
+        assert_eq!(speed.factor_in(200.0), 1.0, "nothing is known yet");
+        for (scale, now) in [(1.0, 0.0), (0.5, 100.0), (0.5, 100.0), (0.5, 900.0)] {
+            speed.observe(scale, now);
+        }
+        assert!((speed.factor_in(200.0) - 1.0).abs() < 0.01, "at rest");
+    }
 
     #[test]
     fn ticks_rest_after_the_motion_free_frames_whatever_the_time() {

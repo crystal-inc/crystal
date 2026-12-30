@@ -83,7 +83,7 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // Some preview textures may still be shared with a presentation or a
     // retained tile. Credit only what Skia actually releases before sizing
     // the remaining cross-pool eviction.
-    state.invalidate_zoom_preview();
+    state.release_zoom_preview();
     let resident = resident_after_purge(&mut state.ctx);
     if resident <= soft_target {
         return EvictionReport::default();

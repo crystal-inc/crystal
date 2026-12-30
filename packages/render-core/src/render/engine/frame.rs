@@ -12,11 +12,11 @@ use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
-    bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
+    bake_space_viewport, bake_tiles_for_canonical_dirty, blank_visible, mark_bake_tile_dirty,
     retile_due_in_motion, retile_needed, screen_world_rect, tile_at_world, tile_on_screen,
     viewport_center_tile, visible_interest_rects,
 };
-use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_settle_retile};
+use super::tiles::{drop_tile, projected_paint_bounds, restore_edges, start_retile};
 use super::{
     RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
     SETTLE_FRAMES,
@@ -115,6 +115,11 @@ const SCALE_STABLE_EPS: f32 = 0.005;
 /// in-motion re-bake keeps effects; fast-mode only reduces edge AA. The bound
 /// prevents a stale blur from stretching into a larger blob during zoom.
 const MAX_BLIT_STRETCH: f32 = 2.0;
+/// The same for a zoom-out: about where the tiles painted around the view end.
+const MAX_BLIT_SHRINK: f32 = 1.5;
+/// How far ahead of a zoom-out its new tiles are painted, in the time a view of
+/// them takes on a large design.
+const ZOOM_OUT_LEAD_MS: f64 = 150.0;
 
 /// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
 /// Partial): the SAME 0/1 encoding the wasm `render` export already marshals
@@ -763,6 +768,7 @@ impl RenderState {
             *previous = state.viewport.scale;
         }
         state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
+        state.zoom_speed.observe(state.viewport.scale, now_ms);
         state.zoom_settled = !state
             .zoom_motion
             .active(settle_clock, SETTLE_FRAMES, now_ms);
@@ -784,16 +790,16 @@ impl RenderState {
         // stretch-blit until the fresh tiles bake in and the ghost-prune drops the
         // superseded ones.
         //
-        // The settle is a `bake_scale` bump (`start_settle_retile`), NOT a grid
+        // The settle is a `bake_scale` bump (`start_retile`), NOT a grid
         // rebuild: the scale-invariant index is already correct at the new scale,
         // so only the visible tiles re-bake (O(visible)). Combined with the eager
         // trigger this is the "immediate + progressive" sharpening, not a
         // debounced snap.
         // STRETCH BOUND (symmetric: finishes Stage-2's "constant tile count at any
         // zoom"). Force a re-tile mid-sweep once the live scale runs past
-        // MAX_BLIT_STRETCH× the baked scale IN EITHER DIRECTION:
+        // MAX_BLIT_STRETCH× the baked scale, or below it by MAX_BLIT_SHRINK:
         //   • UPSCALE (zoom-in) past 2× → blur/blob territory (the original bound).
-        //   • DOWNSCALE (zoom-out) past 2× → each baked tile covers far less than the
+        //   • DOWNSCALE (zoom-out) → each baked tile covers far less than the
         //     viewport, so the visible BAKE-tile range EXPLODES (measured
         //     `tiles_pending_remaining` ~3470 vs ~30 at a matched scale) and the
         //     schedule starves at `MAX_TILE_BAKES_PER_FRAME` → content pops in
@@ -803,11 +809,13 @@ impl RenderState {
         //     path, a minified tile is sharp") missed this COUNT consequence; the
         //     settle path only fires once the user PAUSES, so a continuous zoom-out
         //     left `bake_scale` frozen high for the whole sweep.
+        // The first one is due where the tiles painted around the view end, and
+        // new ones are for the scale the zoom is about to reach: made for the
+        // present one, they would shrink away from the rim while they are painted.
         let stretch_over = state.bake_scale > 0.0
             && state.viewport.scale > 0.0
-            && (state.viewport.scale / state.bake_scale)
-                .max(state.bake_scale / state.viewport.scale)
-                > MAX_BLIT_STRETCH;
+            && (state.viewport.scale / state.bake_scale > MAX_BLIT_STRETCH
+                || state.bake_scale / state.viewport.scale > MAX_BLIT_SHRINK);
         let stale = if state.scale_rests {
             retile_needed
         } else {
@@ -816,7 +824,13 @@ impl RenderState {
         if (state.zoom_settled || stretch_over)
             && stale(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
-            start_settle_retile(state);
+            let ahead = if state.zoom_settled {
+                1.0
+            } else {
+                let reached = state.zoom_speed.factor_in(ZOOM_OUT_LEAD_MS);
+                reached.clamp(1.0 / MAX_BLIT_STRETCH, 1.0)
+            };
+            start_retile(state, state.viewport.scale * ahead);
         }
         // Before anything of this frame is placed on screen, and after the bake scale it
         // is compared with is final.
@@ -963,7 +977,7 @@ impl RenderState {
         // carried `Partial` settle frames (which reuse the schedule and skip that
         // branch), exactly the frames that blank. Persistently > 0 means content was
         // missing while a frame ran, otherwise invisible in the per-frame counters.
-        let blank_visible = {
+        let blank = {
             // Every source the compose blit draws this frame: live textures at
             // their own bake factor, plus the retained previous generations.
             let mut factors: Vec<f32> = Vec::new();
@@ -975,7 +989,7 @@ impl RenderState {
             let (textures, bake_factors, retained) =
                 (&state.textures, &state.bake_factors, &state.retained_prev);
             let screen = screen_world_rect(&state.content_viewport());
-            count_blank_visible(&visible, bake_vp.factor(), &screen, |x, y| {
+            blank_visible(&visible, bake_vp.factor(), &screen, |x, y| {
                 retained.covers_point(x, y)
                     || factors.iter().any(|&f| {
                         let tile = tile_at_world(x, y, f);
@@ -983,7 +997,7 @@ impl RenderState {
                     })
             })
         };
-        crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
+        crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank.len() as u32);
 
         if !interacting {
             restore_edges(state, visible, bake_vp.factor());
@@ -1073,7 +1087,7 @@ impl RenderState {
                 }
                 // STALE-FACTOR RE-BAKE (the "blank until I pan after a zoom" bug). A
                 // tile is "cached" for the schedule ONLY if it was baked at the
-                // CURRENT bake factor. When `start_settle_retile` advances
+                // CURRENT bake factor. When `start_retile` advances
                 // `bake_scale` to the settled live scale, the OLD-factor textures live
                 // at the SAME (col,row) keys (near the origin the device-tile keys
                 // collide across scales), so a plain `textures.contains` would mistake
@@ -1160,6 +1174,7 @@ impl RenderState {
                     dirty,
                     visible,
                     interest,
+                    |t| blank.contains(&t),
                     move |t| cached_snapshot.contains(&t),
                     center,
                 )
@@ -1209,7 +1224,7 @@ impl RenderState {
         // predicted to fit.
         let admission = state.admission;
         let first_tile_forced = admission.first_tile_forced(
-            blank_visible > 0,
+            !blank.is_empty(),
             clock.now_ms() - frame_start_ms,
             budget_ms,
         );
@@ -1472,6 +1487,10 @@ impl RenderState {
         state
             .admission
             .finish_frame(ran_tile_schedule.get(), items_painted.get());
+        #[cfg(all(desktop_zoom_preview, target_os = "macos"))]
+        if items_painted.get() > 0 {
+            state.zoom_rim.tiles_painted();
+        }
         let effects_complete = deferred_effects.is_empty() && incomplete_effect_bakes.is_empty();
         let frame_type = if effects_complete {
             frame_type

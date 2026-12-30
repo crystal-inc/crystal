@@ -1521,10 +1521,6 @@ pub(super) fn blit_visible(
         crate::diagnostics::functions::Function::ComposeVisible,
     );
 
-    // An incomplete view can draw from multiple bake factors. Visibility is
-    // checked in screen space because each factor projects different tile keys.
-    let vp = state.viewport;
-    let current_factor = vp.factor();
     if state.direct_modifier_paint {
         let _ = paint_direct_scene(
             state,
@@ -1536,6 +1532,32 @@ pub(super) fn blit_visible(
         );
         return;
     }
+    // The same surface through another handle, so that its canvas is no part of `state`.
+    let mut screen = state.screen.clone();
+    let vp = state.viewport;
+    let blitted = blit_tiles(state, screen.canvas(), &vp, false);
+    crate::metrics::with_metrics(|m| {
+        m.tiles_blitted = blitted.all;
+        m.stale_tiles_blitted = blitted.stale;
+    });
+}
+
+pub(super) struct Blitted {
+    all: u32,
+    stale: u32,
+}
+
+/// Put the painted tiles on `canvas` as `vp` sees them: the view itself, or with
+/// `around` more than the view, whose spare pictures the frame did not look at.
+pub(super) fn blit_tiles(
+    state: &mut RenderState,
+    canvas: &Canvas,
+    vp: &Viewport,
+    #[cfg_attr(not(desktop_zoom_preview), allow(unused_variables))] around: bool,
+) -> Blitted {
+    // An incomplete view can draw from multiple bake factors. Visibility is
+    // checked in screen space because each factor projects different tile keys.
+    let current_factor = vp.factor();
     // GHOST DETECTION: count tiles composed + those drawn with a stale bake factor
     // (≠ current band); the latter are the ghosts visible on screen this frame.
     let mut blitted_count = 0u32;
@@ -1555,10 +1577,12 @@ pub(super) fn blit_visible(
     // than blocky during the (brief) window before the crisp re-bake lands.
     let stretched = SamplingOptions::from(FilterMode::Linear);
     #[cfg(desktop_zoom_preview)]
-    super::zoom_preview::draw(state, &vp, stretched);
+    if around || state.zoom_preview.fills_view() {
+        super::zoom_preview::draw(state, canvas, vp, stretched);
+    }
     // A tile at its own scale is copied: no filter, one texel per pixel. A camera in
     // motion or a gesture that carries the tiles by a fraction of a pixel filters them.
-    let (pan_dx, pan_dy) = device_pan(current_factor, &vp);
+    let (pan_dx, pan_dy) = device_pan(current_factor, vp);
     let on_pixels = (pan_dx + gesture_dx).fract() == 0.0 && (pan_dy + gesture_dy).fract() == 0.0;
     let sampling_at = |factor: f32| {
         if factor == current_factor && on_pixels {
@@ -1572,17 +1596,15 @@ pub(super) fn blit_visible(
     // recorded age; the closest one is the sharpest.
     let bake_factor = state.bake_viewport().factor();
     let RenderState {
-        screen,
         textures,
         retained_prev,
         bake_factors,
         reveal_hold,
         ..
     } = &mut *state;
-    let canvas = screen.canvas();
     let on_screen = |tile: Tile, factor: f32| {
         // A garbage factor never happens with a real dpr and scale.
-        let dest = (factor > 0.0).then(|| translated(tile_device_rect(tile, factor, &vp)))?;
+        let dest = (factor > 0.0).then(|| translated(tile_device_rect(tile, factor, vp)))?;
         (dest.right > 0.0 && dest.bottom > 0.0 && dest.left < screen_w && dest.top < screen_h)
             .then_some(dest)
     };
@@ -1655,10 +1677,10 @@ pub(super) fn blit_visible(
         layers.next_layer();
     }
 
-    crate::metrics::with_metrics(|m| {
-        m.tiles_blitted = blitted_count;
-        m.stale_tiles_blitted = stale_blitted_count;
-    });
+    Blitted {
+        all: blitted_count,
+        stale: stale_blitted_count,
+    }
 }
 
 /// Draw `parts` of a tile whose whole image is stretched over `dest`.

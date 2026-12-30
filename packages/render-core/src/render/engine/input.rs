@@ -73,7 +73,7 @@ const MAX_SANE_SCALE: f32 = 1.0e6;
 /// ONLY `max_x`/`max_y` (`max_x = surface_w - pan_dx`), so `min_col` stays
 /// small while `max_col` saturates toward `i32::MAX`; a `TileRange`
 /// genuinely spanning ~2 BILLION tiles, no panic needed to make it dangerous:
-/// `range.tiles()` (or the eager `visible.tiles()` walk `count_blank_visible`
+/// `range.tiles()` (or the eager `visible.tiles()` walk `blank_visible`
 /// does unconditionally at the top of every `render()`) would try to iterate
 /// it. No real backing surface is anywhere near this size, even a
 /// many-monitor 16K canvas is a few tens of thousands of device px.

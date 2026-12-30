@@ -17,16 +17,21 @@
 //   distance equals `r`. This is stable and deterministic; callers depend on it.
 //
 // PRIORITY CLASSES (highest precedence first):
-//   VisibleCached → VisibleUncached → InterestCached → InterestUncached.
+//   VisibleBlank → VisibleCached → VisibleUncached → InterestCached →
+//   InterestUncached.
 //   A dirty tile outside `visible ∪ interest` is NOT scheduled.
 
 use crate::tiles::grid::{Tile, TileRange};
 
-/// The four scheduling priority classes, in precedence order (highest first).
+/// The scheduling priority classes, in precedence order (highest first).
 /// `Ord` is derived so the enum's declaration order IS the precedence: lower
 /// discriminant = higher priority = scheduled earlier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TilePriority {
+    /// Inside the visible rect, where nothing painted earlier covers for it.
+    /// During a zoom-out that is the rim: the tiles of the last scale still fill
+    /// the middle, and sharply.
+    VisibleBlank,
     /// Inside the visible rect AND already cached: repaint these first.
     VisibleCached,
     /// Inside the visible rect, not yet cached.
@@ -162,10 +167,13 @@ fn classify(
     tile: Tile,
     visible: &TileRange,
     interest: &TileRange,
+    is_blank: &impl Fn(Tile) -> bool,
     is_cached: &impl Fn(Tile) -> bool,
 ) -> Option<TilePriority> {
     if visible.contains(tile) {
-        Some(if is_cached(tile) {
+        Some(if is_blank(tile) {
+            TilePriority::VisibleBlank
+        } else if is_cached(tile) {
             TilePriority::VisibleCached
         } else {
             TilePriority::VisibleUncached
@@ -199,6 +207,7 @@ impl PendingTiles {
     /// * `visible`: the viewport's visible tile rect.
     /// * `interest`: the interest tile rect (the ring just outside visible;
     ///   expected to contain `visible`).
+    /// * `is_blank` (predicate): does nothing painted cover this visible tile?
     /// * `is_cached` (predicate): is this tile already cached?
     /// * `center`: the viewport center tile (drives the spiral ordering).
     ///
@@ -207,6 +216,7 @@ impl PendingTiles {
         dirty: impl IntoIterator<Item = Tile>,
         visible: TileRange,
         interest: TileRange,
+        is_blank: impl Fn(Tile) -> bool,
         is_cached: impl Fn(Tile) -> bool,
         center: Tile,
     ) -> Self {
@@ -224,7 +234,7 @@ impl PendingTiles {
             if !seen.insert(tile) {
                 continue;
             }
-            let Some(class) = classify(tile, &visible, &interest, &is_cached) else {
+            let Some(class) = classify(tile, &visible, &interest, &is_blank, &is_cached) else {
                 continue; // outside visible ∪ interest: skip entirely.
             };
             let dist = chebyshev(tile, center);
@@ -301,7 +311,9 @@ impl PendingTiles {
         self.ordered.front().is_some_and(|entry| {
             matches!(
                 entry.priority,
-                TilePriority::VisibleCached | TilePriority::VisibleUncached
+                TilePriority::VisibleBlank
+                    | TilePriority::VisibleCached
+                    | TilePriority::VisibleUncached
             )
         })
     }
@@ -406,6 +418,7 @@ mod tests {
             [(0, 0), (1, 0), (0, 1), (1, 1)],
             rect(0, 0, 1, 1),
             rect(0, 0, 1, 1),
+            |_| false,
             |_| true,
             (0, 0),
         );
@@ -426,6 +439,7 @@ mod tests {
             [(0, 0), (1, 0), (0, 1), (1, 1)],
             rect(0, 0, 1, 1),
             rect(0, 0, 1, 1),
+            |_| false,
             |tile| tile != (1, 1),
             (0, 0),
         );
@@ -438,6 +452,7 @@ mod tests {
             [(0, 0), (1, 0), (0, 1)],
             rect(0, 0, 1, 1),
             rect(0, 0, 1, 1),
+            |_| false,
             |_| true,
             (0, 0),
         );
@@ -498,7 +513,7 @@ mod tests {
             vis_cached,
         ];
 
-        let mut pending = PendingTiles::new(dirty, visible, interest, cached, center);
+        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, cached, center);
 
         assert_eq!(pending.next(), Some(vis_cached), "VisibleCached first");
         assert_eq!(pending.next(), Some(vis_uncached), "VisibleUncached second");
@@ -522,7 +537,7 @@ mod tests {
         let inside = (1, 1); // a control tile that DOES get scheduled
 
         let dirty = vec![far, inside];
-        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, center);
+        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, |_| false, center);
 
         // Only the inside tile is yielded; `far` never appears.
         assert_eq!(pending.next(), Some(inside));
@@ -531,6 +546,19 @@ mod tests {
             None,
             "out-of-bounds tile must never be yielded"
         );
+    }
+
+    /// A zoom-out leaves the middle to the sharp tiles of the last scale, and the
+    /// rim to nobody.
+    #[test]
+    fn what_nothing_covers_comes_before_the_middle() {
+        let view = rect(0, 0, 4, 2);
+        let rim = |tile: Tile| tile.0 == 0 || tile.0 == 4;
+        let order: Vec<Tile> =
+            PendingTiles::new(view.tiles(), view, view, rim, |_| true, (2, 1)).collect();
+        assert_eq!(order.len(), 15);
+        assert!(order[..6].iter().all(|&tile| rim(tile)), "{order:?}");
+        assert_eq!(order[6], (2, 1));
     }
 
     #[test]
@@ -546,7 +574,7 @@ mod tests {
         // Both uncached → both VisibleUncached; order must be near-before-far.
         // Feed far-first to prove ordering isn't input-order.
         let dirty = vec![far, near];
-        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, center);
+        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, |_| false, center);
 
         assert_eq!(pending.next(), Some(near), "nearer-to-center comes first");
         assert_eq!(pending.next(), Some(far));
@@ -560,7 +588,7 @@ mod tests {
         let center = (1, 1);
 
         let dirty = vec![(1, 1), (1, 1), (1, 1)];
-        let mut pending = PendingTiles::new(dirty, visible, interest, |_| true, center);
+        let mut pending = PendingTiles::new(dirty, visible, interest, |_| false, |_| true, center);
 
         assert_eq!(pending.next(), Some((1, 1)));
         assert_eq!(
@@ -588,7 +616,14 @@ mod tests {
         ];
 
         let run = || {
-            let p = PendingTiles::new(dirty, visible, interest, |t| (t.0 + t.1) % 2 == 0, center);
+            let p = PendingTiles::new(
+                dirty,
+                visible,
+                interest,
+                |_| false,
+                |t| (t.0 + t.1) % 2 == 0,
+                center,
+            );
             let mut out = Vec::new();
             for t in p {
                 out.push(t);

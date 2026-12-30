@@ -107,8 +107,19 @@ impl super::RenderState {
         #[cfg(desktop_zoom_preview)]
         {
             self.zoom_preview = Default::default();
+            #[cfg(target_os = "macos")]
+            self.zoom_rim.invalidate();
             self.sync_tile_pool_target();
         }
+    }
+
+    /// The same, and nothing of it stays allocated.
+    pub(super) fn release_zoom_preview(&mut self) {
+        #[cfg(all(desktop_zoom_preview, target_os = "macos"))]
+        {
+            self.zoom_rim = Default::default();
+        }
+        self.invalidate_zoom_preview();
     }
 
     fn invalidate_scene_recording(&mut self) {

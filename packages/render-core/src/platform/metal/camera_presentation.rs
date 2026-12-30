@@ -53,13 +53,28 @@ unsafe impl Sync for Texture {}
 #[derive(Clone)]
 struct ReadyFrame {
     texture: Arc<Texture>,
-    overview: Option<Arc<ZoomOverview>>,
+    around: Surroundings,
     /// What is missing from the texture. `None` while the presenter cannot paint
     /// it yet and the scene holds it.
     overlay: Option<Overlay>,
     snapshot: SceneSnapshot,
     background: Option<BackgroundState>,
     observer: Option<Arc<SceneObserver>>,
+}
+
+/// What a moved picture shows where its own pixels end: the rim first, and the
+/// coarse overview beyond it.
+#[derive(Clone, Default)]
+struct Surroundings {
+    rim: Option<Arc<ZoomOverview>>,
+    overview: Option<Arc<ZoomOverview>>,
+}
+
+/// One of them, painted once the view had come to rest.
+#[derive(Clone)]
+pub(super) enum IdlePicture {
+    Rim(Arc<ZoomOverview>),
+    Overview(Arc<ZoomOverview>),
 }
 
 struct SceneObserver {
@@ -513,7 +528,7 @@ struct Shared {
 
 enum ScenePublication {
     Frame(Arc<ReadyFrame>),
-    IdleOverview(SceneSnapshot, Arc<ZoomOverview>),
+    Idle(SceneSnapshot, IdlePicture),
 }
 
 #[derive(Default)]
@@ -521,6 +536,7 @@ struct PublishedFrames {
     ready: Option<Arc<ReadyFrame>>,
     // The marker and scene-copy callbacks can arrive in either order. While
     // waiting for the copy, the renderer alone decides whether to keep the image.
+    idle_rim: Option<(SceneSnapshot, Weak<ZoomOverview>)>,
     idle_overview: Option<(SceneSnapshot, Weak<ZoomOverview>)>,
     output: OutputHistory,
     pace: OutputPace,
@@ -540,36 +556,42 @@ impl PublishedFrames {
                 }
                 self.ready.replace(Arc::clone(frame))
             }
-            ScenePublication::IdleOverview(snapshot, overview) => {
-                if self
-                    .idle_overview
+            ScenePublication::Idle(snapshot, picture) => {
+                let (waiting, picture) = match picture {
+                    IdlePicture::Rim(rim) => (&mut self.idle_rim, rim),
+                    IdlePicture::Overview(overview) => (&mut self.idle_overview, overview),
+                };
+                if waiting
                     .as_ref()
                     .is_some_and(|(newer, _)| newer.ordinal > snapshot.ordinal)
                 {
                     return None;
                 }
-                self.idle_overview = Some((*snapshot, Arc::downgrade(overview)));
+                *waiting = Some((*snapshot, Arc::downgrade(picture)));
                 None
             }
         };
-        self.attach_idle_overview();
+        self.attach_idle_pictures();
         retired
     }
 
-    fn attach_idle_overview(&mut self) {
+    fn attach_idle_pictures(&mut self) {
         let Some(frame) = &mut self.ready else {
             return;
         };
-        let Some((snapshot, overview)) = self
-            .idle_overview
-            .take_if(|(snapshot, _)| snapshot.ordinal <= frame.snapshot.ordinal)
-        else {
-            return;
+        let scene = frame.snapshot;
+        let due = |waiting: &mut Option<(SceneSnapshot, Weak<ZoomOverview>)>| {
+            let (snapshot, picture) =
+                waiting.take_if(|(snapshot, _)| snapshot.ordinal <= scene.ordinal)?;
+            picture.upgrade().filter(|_| scene == snapshot)
         };
-        if let Some(overview) = overview.upgrade().filter(|_| frame.snapshot == snapshot) {
-            // In-flight drawables keep their original texture leases. The
-            // scene identity, display observer and output history stay intact.
-            Arc::make_mut(frame).overview = Some(overview);
+        // In-flight drawables keep their original texture leases. The
+        // scene identity, display observer and output history stay intact.
+        if let Some(rim) = due(&mut self.idle_rim) {
+            Arc::make_mut(frame).around.rim = Some(rim);
+        }
+        if let Some(overview) = due(&mut self.idle_overview) {
+            Arc::make_mut(frame).around.overview = Some(overview);
         }
     }
 }
@@ -819,6 +841,7 @@ impl CameraPresenter {
         let retired = {
             let mut frames = self.shared.frames.lock().unwrap_or_else(|e| e.into_inner());
             frames.retired_through = self.ordinal;
+            frames.idle_rim = None;
             frames.idle_overview = None;
             frames.ready.take()
         };
@@ -896,13 +919,18 @@ impl CameraPresenter {
         &mut self,
         queue: &ProtocolObject<dyn MTLCommandQueue>,
         source: &ProtocolObject<dyn MTLTexture>,
-        state: &RenderState,
+        state: &mut RenderState,
     ) -> Option<PreparedScene> {
         let (scope, ordinal) = self.active_frame.take()?;
         if self.shared.camera.ready_output_scope() != Some(scope) {
             return None;
         }
         let texture = self.prepare_snapshot(source)?;
+        // Before the copy, whose completion tells that both are painted.
+        let rim = self
+            .paints_overlay()
+            .then(|| state.zoom_rim_of_scene(&queue.device()))
+            .flatten();
         let command = queue.commandBuffer()?;
         if !encode_copy(&command, source, &texture.0) {
             return None;
@@ -912,7 +940,10 @@ impl CameraPresenter {
             command,
             frame: ReadyFrame {
                 texture,
-                overview: state.zoom_overview(),
+                around: Surroundings {
+                    rim,
+                    overview: state.zoom_overview(),
+                },
                 overlay: state.overlay_left_out().cloned(),
                 snapshot: SceneSnapshot::capture(
                     scope,
@@ -938,12 +969,12 @@ impl CameraPresenter {
 
     /// Skia has submitted the idle write on the scene queue. Only a completed
     /// marker on that queue makes the texture safe for the presentation queue.
-    pub(super) fn publish_idle_overview(
+    pub(super) fn publish_idle_picture(
         &self,
         queue: &ProtocolObject<dyn MTLCommandQueue>,
         state: &RenderState,
         pose: CameraPose,
-        overview: Arc<ZoomOverview>,
+        picture: IdlePicture,
     ) {
         let Some(scope) = self.shared.camera.ready_output_scope() else {
             return;
@@ -952,7 +983,7 @@ impl CameraPresenter {
         let Some(command) = queue.commandBuffer() else {
             return;
         };
-        self.publish_on_completion(&command, ScenePublication::IdleOverview(snapshot, overview));
+        self.publish_on_completion(&command, ScenePublication::Idle(snapshot, picture));
     }
 
     fn publish_on_completion(
@@ -962,7 +993,7 @@ impl CameraPresenter {
     ) {
         let snapshot = match &publication {
             ScenePublication::Frame(frame) => frame.snapshot,
-            ScenePublication::IdleOverview(snapshot, _) => *snapshot,
+            ScenePublication::Idle(snapshot, _) => *snapshot,
         };
         let shared = Arc::clone(&self.shared);
         let on_complete = block2::RcBlock::new(
@@ -1047,20 +1078,27 @@ fn encode_projection(
         [channel(16), channel(8), channel(0), 1.]
     };
     let grid = camera_grid(background, &pose.viewport());
-    let overview = frame
-        .overview
-        .as_ref()
-        .and_then(|wide| Some((wide, wide.projection(pose)?)));
+    // What a picture is missing from is told by its last number.
+    let around = |picture: &Option<Arc<ZoomOverview>>| {
+        let (picture, [s, x, y]) = picture
+            .as_ref()
+            .and_then(|picture| Some((picture, picture.projection(pose)?)))?;
+        Some((picture.texture.clone(), [s, x, y, 1.]))
+    };
+    let none = || (frame.texture.0.clone(), [0.; 4]);
+    let (rim, rim_at) = around(&frame.around.rim).unwrap_or_else(none);
+    let (overview, overview_at) = around(&frame.around.overview).unwrap_or_else(none);
     let uniform = [
         [scale, x, y, 0.],
         rgba(background.bg_color),
         rgba(background.dot_color),
         grid.dots,
         [grid.opacity, 0., 0., 0.],
-        overview.map_or([0.; 4], |(_, [s, x, y])| [s, x, y, 1.]),
+        rim_at,
+        overview_at,
     ];
     encoder.setRenderPipelineState(pipeline);
-    // SAFETY: the shader reads six float4s; Metal copies the bytes now.
+    // SAFETY: the shader reads seven float4s; Metal copies the bytes now.
     unsafe {
         encoder.setFragmentBytes_length_atIndex(
             NonNull::from(&uniform).cast(),
@@ -1068,10 +1106,8 @@ fn encode_projection(
             0,
         );
         encoder.setFragmentTexture_atIndex(Some(&frame.texture.0), 0);
-        encoder.setFragmentTexture_atIndex(
-            Some(overview.map_or(&*frame.texture.0, |(wide, _)| &*wide.texture)),
-            1,
-        );
+        encoder.setFragmentTexture_atIndex(Some(&rim), 1);
+        encoder.setFragmentTexture_atIndex(Some(&overview), 2);
         encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
     }
     encoder.endEncoding();
@@ -1299,6 +1335,7 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use crate::render::test_fixtures::FakeClock;
     use ProjectionMode::{PanAndZoom, PanOnly, Unavailable};
@@ -1331,7 +1368,7 @@ mod tests {
             texture: TextureShape::of(&overview.texture)
                 .allocate(&metal.device)
                 .unwrap(),
-            overview: None,
+            around: Default::default(),
             overlay: Some(super::super::overlay_painter::sample()),
             snapshot: scene,
             background: Some(BackgroundState {
@@ -1342,7 +1379,8 @@ mod tests {
             observer: None,
         });
         let copy = ScenePublication::Frame(Arc::clone(&frame));
-        let idle = |stamp| ScenePublication::IdleOverview(stamp, Arc::clone(&overview));
+        let idle =
+            |stamp| ScenePublication::Idle(stamp, IdlePicture::Overview(Arc::clone(&overview)));
         {
             let mut frames = shared.frames.lock().unwrap();
             frames.publish(&copy);
@@ -1366,11 +1404,11 @@ mod tests {
         assert!(projected.projection.is_some());
         assert_eq!(projected.source.snapshot, scene);
         assert!(Arc::ptr_eq(
-            projected.source.overview.as_ref().unwrap(),
+            projected.source.around.overview.as_ref().unwrap(),
             &overview
         ));
         assert!(
-            frame.overview.is_none(),
+            frame.around.overview.is_none(),
             "an existing GPU lease is unchanged"
         );
 
@@ -1379,7 +1417,7 @@ mod tests {
         frames.publish(&idle(scene));
         assert!(frames.ready.is_none());
         frames.publish(&copy);
-        assert!(frames.ready.unwrap().overview.is_some());
+        assert!(frames.ready.unwrap().around.overview.is_some());
         for stale in [
             snapshot(0, 1, 0.),
             snapshot(1, 2, 0.),
@@ -1392,7 +1430,7 @@ mod tests {
             let mut frames = PublishedFrames::default();
             frames.publish(&copy);
             frames.publish(&idle(stale));
-            assert!(frames.ready.unwrap().overview.is_none());
+            assert!(frames.ready.unwrap().around.overview.is_none());
         }
     }
 
@@ -1432,7 +1470,10 @@ mod tests {
                 ..snapshot(1, 1, 0.)
             },
             texture: Arc::new(Texture(narrow.texture.clone())),
-            overview: Some(overview),
+            around: Surroundings {
+                overview: Some(overview),
+                rim: None,
+            },
             overlay: None,
             background: Some(BackgroundState {
                 bg_color: 0xff0000,
@@ -1474,7 +1515,7 @@ mod tests {
             sample(&frame),
             [[0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255]]
         );
-        frame.overview = None;
+        frame.around.overview = None;
         assert_eq!(
             sample(&frame),
             [[0, 0, 255, 255], [255, 0, 0, 255], [255, 0, 0, 255]]
@@ -1573,7 +1614,10 @@ mod tests {
                     ..snapshot(1, 1, 0.)
                 },
                 texture: Arc::new(Texture(self.shown.texture.clone())),
-                overview: self.state.zoom_overview(),
+                around: Surroundings {
+                    rim: self.state.zoom_rim(),
+                    overview: self.state.zoom_overview(),
+                },
                 overlay: self.state.overlay_left_out().cloned(),
                 background,
                 observer: None,
@@ -1631,9 +1675,9 @@ mod tests {
         while stage.state.prepare_idle_zoom_overview(&device) {}
         let tx = -(STRIP as f32) / SCALE;
         let mut frame = stage.frame(0., SCALE);
-        assert!(frame.overview.is_some());
+        assert!(frame.around.overview.is_some());
         let filled = stage.moved(&frame, tx, SCALE);
-        frame.overview = None;
+        frame.around.overview = None;
         let empty = stage.moved(&frame, tx, SCALE);
         let painted = stage.paint(tx, SCALE);
 
@@ -1661,6 +1705,40 @@ mod tests {
         let (filled, empty) = (distance(&filled), distance(&empty));
         // Its blurred edges weigh in where one crosses a block.
         assert!(filled < 24. && empty > 200., "{filled} against {empty}");
+    }
+
+    /// What a moved picture uncovers is as sharp as the rest to the eye, and in
+    /// the same place, in a pan and in a zoom-out.
+    #[test]
+    fn a_moved_picture_is_sharp_beyond_its_edges() {
+        const SCALE: f32 = 0.5;
+        let (w, h) = (Stage::W, Stage::H);
+        let Some(mut stage) = Stage::new(1, 24, 6) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true);
+        stage.paint(0., SCALE);
+        let device = stage.device.clone();
+        while stage.state.prepare_idle_zoom_overview(&device) {}
+        stage.state.idle_zoom_rim(&device).expect("a rim at rest");
+        let mut frame = stage.frame(0., SCALE);
+        let views = [(-150., SCALE), (0., SCALE * 0.85)];
+        let sharp = views.map(|(tx, scale)| stage.moved(&frame, tx, scale));
+        frame.around.rim = None;
+        let coarse = views.map(|(tx, scale)| stage.moved(&frame, tx, scale));
+        for (i, (tx, scale)) in views.into_iter().enumerate() {
+            let painted = stage.paint(tx, scale);
+            // The last 70 columns are uncovered both times.
+            let error = |pixels: &[u8]| {
+                let sum: u64 = (0..h)
+                    .flat_map(|y| (y * w + w - 70) * 4..(y * w + w) * 4)
+                    .map(|i| u64::from(pixels[i].abs_diff(painted[i])))
+                    .sum();
+                sum as f64 / (h * 70 * 4) as f64
+            };
+            let (sharp, coarse) = (error(&sharp[i]), error(&coarse[i]));
+            assert!(sharp * 3. < coarse, "view {i}: {sharp} against {coarse}");
+        }
     }
 
     /// One step of a zoom scales the dots of the page with the picture. They
@@ -2551,7 +2629,7 @@ mod tests {
                         ..snapshot(intent, intent, 0.)
                     },
                     texture: Arc::clone(&texture),
-                    overview: None,
+                    around: Default::default(),
                     overlay: None,
                     background: Some(BackgroundState {
                         bg_color: 0xffffff,
@@ -2598,7 +2676,7 @@ mod tests {
         let scene = Arc::new(SceneObserver::new(Box::new(|_| {})));
         shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
             texture: shape.allocate(&device).unwrap(),
-            overview: None,
+            around: Default::default(),
             overlay: None,
             snapshot: snapshot(1, 1, 0.),
             background: Some(BackgroundState {
@@ -2743,7 +2821,7 @@ mod tests {
                 PreparedScene {
                     command: command.clone(),
                     frame: ReadyFrame {
-                        overview: None,
+                        around: Default::default(),
                         overlay: None,
                         snapshot: snapshot(1, 1, 0.),
                         texture,
@@ -2820,7 +2898,7 @@ mod tests {
                 PreparedScene {
                     command,
                     frame: ReadyFrame {
-                        overview: None,
+                        around: Default::default(),
                         overlay: None,
                         snapshot: snapshot(ordinal, 1, 0.),
                         texture,
@@ -2830,7 +2908,7 @@ mod tests {
                 }
             };
             shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-                overview: None,
+                around: Default::default(),
                 overlay: None,
                 snapshot: snapshot(1, 1, 0.),
                 texture: ready_texture,
@@ -2893,7 +2971,7 @@ mod tests {
                 ..SnapshotPool::default()
             };
             shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
-                overview: None,
+                around: Default::default(),
                 overlay: None,
                 snapshot: snapshot(1, 1, 0.),
                 texture,
@@ -2934,7 +3012,7 @@ mod tests {
                 PreparedScene {
                     command: command.clone(),
                     frame: ReadyFrame {
-                        overview: None,
+                        around: Default::default(),
                         overlay: None,
                         snapshot: snapshot(2, 1, 0.),
                         texture: reused,

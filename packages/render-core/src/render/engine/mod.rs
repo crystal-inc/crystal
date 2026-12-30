@@ -255,7 +255,7 @@ pub struct RenderState {
     tile_content_versions: std::collections::HashMap<Tile, u64>,
     /// PREVIOUS bake generations' tile snapshots, retained across zoom settles so
     /// the re-bake at the new bake factor is never blank (the coverage-aware retain,
-    /// see `retained_tiles`). Each generation is taken in `start_settle_retile`
+    /// see `retained_tiles`). Each generation is taken in `start_retile`
     /// BEFORE the `bake_scale` bump (Skia copy-on-write: the live surface is still
     /// overwritten in place), blitted UNDER the fresh tiles in `blit_visible`, and
     /// drained per-frame once a tile's world region is covered by something newer.
@@ -265,6 +265,8 @@ pub struct RenderState {
     zoom_preview: zoom_preview::ZoomPreview,
     #[cfg(desktop_zoom_preview)]
     zoom_overview_leases: zoom_preview::OverviewLeases,
+    #[cfg(all(desktop_zoom_preview, target_os = "macos"))]
+    zoom_rim: zoom_preview::ZoomRim,
     viewport: Viewport,
     #[cfg(all(feature = "native-driver", not(target_os = "emscripten")))]
     viewport_intent: (u64, u64),
@@ -286,6 +288,8 @@ pub struct RenderState {
     /// pan. Counting stable RENDER frames instead lets the view settle after a zoom
     /// with no further viewport events (the loop is held awake by `retile_owed`).
     last_render_scale: Option<f32>,
+    /// What a zoom-out's new tiles are painted for in advance.
+    zoom_speed: settle::ZoomSpeed,
     /// Live-scale motion sampled once per `render()` vs `last_render_scale`: the
     /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
     zoom_motion: settle::MotionSettle,
@@ -758,10 +762,13 @@ impl RenderState {
             zoom_preview: Default::default(),
             #[cfg(desktop_zoom_preview)]
             zoom_overview_leases: Default::default(),
+            #[cfg(all(desktop_zoom_preview, target_os = "macos"))]
+            zoom_rim: Default::default(),
             zoom_step: zoom_step(viewport.scale),
             // An incremental scene can paint at the supplied viewport before
             // the first render. A replacement BULK discards this baseline.
             last_render_scale: Some(viewport.scale),
+            zoom_speed: Default::default(),
             zoom_motion: settle::MotionSettle::at_rest(),
             drawn_scale: Some(viewport.scale),
             scale_motion: settle::MotionSettle::at_rest(),

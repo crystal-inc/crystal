@@ -752,14 +752,20 @@ impl crate::native_api::FrameTarget for LayerTarget {
             return false;
         }
         autoreleasepool(|_| {
+            use camera_presentation::IdlePicture;
+            let device = self.queue.device();
+            if let Some(rim) = state.idle_zoom_rim(&device) {
+                camera.publish_idle_picture(&self.queue, state, pose, IdlePicture::Rim(rim));
+            }
             let previous = state.zoom_overview();
-            let more = state.prepare_idle_zoom_overview(&self.queue.device());
+            let more = state.prepare_idle_zoom_overview(&device);
             if let Some(overview) = state.zoom_overview().filter(|next| {
                 previous
                     .as_ref()
                     .is_none_or(|old| !std::sync::Arc::ptr_eq(old, next))
             }) {
-                camera.publish_idle_overview(&self.queue, state, pose, overview);
+                let overview = IdlePicture::Overview(overview);
+                camera.publish_idle_picture(&self.queue, state, pose, overview);
             }
             more
         })

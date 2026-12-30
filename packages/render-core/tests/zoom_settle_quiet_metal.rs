@@ -217,3 +217,46 @@ fn tiny_continuous_steps_only_retile_once_after_rest() {
         assert_eq!(frame_metrics().tiles_painted, 0);
     }
 }
+
+/// Tiles painted for the scale a zoom-out has just now shrink away from the rim
+/// while they are painted. They are made for the one it is about to reach, the
+/// sooner it moves the farther, and a view that stops ends on its own.
+#[test]
+fn a_zoom_out_paints_for_the_scale_it_is_about_to_reach() {
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
+        return;
+    };
+    state.set_settle_quiet_ms(120.0);
+    let clock = ManualClock(Cell::new(0.0));
+    // The live scale by the baked one, where each zoom paints new tiles.
+    let mut painted_for = |step: f32| {
+        let mut scale = 1.0;
+        let mut baked = hold(&mut state, &clock, scale, 4);
+        let mut stretches = Vec::new();
+        for _ in 0..40 {
+            clock.0.set(clock.0.get() + 16.0);
+            scale *= step;
+            let now = hold(&mut state, &clock, scale, 1);
+            if now != baked {
+                stretches.push(scale * 1000.0 / now as f32);
+                baked = now;
+            }
+        }
+        clock.0.set(clock.0.get() + 200.0);
+        let rested = hold(&mut state, &clock, scale, 4);
+        assert_eq!(rested, (scale * 1000.0).round() as u32);
+        clock.0.set(clock.0.get() + 200.0);
+        hold(&mut state, &clock, 1.0, 4);
+        clock.0.set(clock.0.get() + 200.0);
+        assert_eq!(hold(&mut state, &clock, 1.0, 4), 1000);
+        assert!(!stretches.is_empty());
+        stretches
+    };
+    let slow = painted_for(0.98);
+    let fast = painted_for(0.95);
+    assert!(slow.iter().all(|s| (1.1..1.3).contains(s)), "{slow:?}");
+    assert!(fast.iter().all(|s| (1.4..1.8).contains(s)), "{fast:?}");
+    let nearer = painted_for(1.03);
+    assert!(nearer.iter().all(|s| (s - 1.0).abs() < 0.01), "{nearer:?}");
+}

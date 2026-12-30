@@ -355,7 +355,7 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     (visible, interest)
 }
 
-/// Count of VISIBLE bake tiles the user currently sees as blank; a visible tile
+/// The VISIBLE bake tiles the user currently sees as blank; a visible tile
 /// whose screen region is not (fully) covered by ANY source the compose blit
 /// draws: a texture at any bake factor (a stale-factor tile still blits
 /// stretched) or a retained previous-generation snapshot. Coverage is sampled at
@@ -368,14 +368,14 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
 /// bumped bake scale as blank while the previous scale's tiles still fill the
 /// screen: the metric would report holes the user does not see, and could not
 /// tell them from the ones the user does.
-pub(super) fn count_blank_visible(
+pub(super) fn blank_visible(
     visible: &TileRange,
     bake_factor: f32,
     screen: &crate::tiles::grid::Bounds,
     covered: impl Fn(f32, f32) -> bool,
-) -> u32 {
+) -> std::collections::HashSet<Tile> {
     if bake_factor <= 0.0 {
-        return 0;
+        return Default::default();
     }
     let side = TILE_SIZE / bake_factor;
     const SAMPLES: [(f32, f32); 5] = [
@@ -398,7 +398,7 @@ pub(super) fn count_blank_visible(
                 shown && !covered(px, py)
             })
         })
-        .count() as u32
+        .collect()
 }
 
 /// The WORLD rect the surface shows under `vp`: the inverse of the blit's
@@ -774,7 +774,7 @@ mod culling_tests {
     /// predicate (so the frame loop can run it EVERY frame, including carried
     /// `Partial` settle frames).
     #[test]
-    fn count_blank_visible_counts_uncovered_visible_tiles() {
+    fn blank_visible_finds_uncovered_visible_tiles() {
         // A 3×2 visible range = 6 tiles at factor 1 (512 world units each).
         let visible = crate::tiles::grid::TileRange {
             min_col: 0,
@@ -793,15 +793,15 @@ mod culling_tests {
             h: 1024.0,
         };
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &screen, |x, y| cached.contains(&at(x, y))),
+            super::blank_visible(&visible, 1.0, &screen, |x, y| cached.contains(&at(x, y))).len(),
             2
         );
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &screen, |_, _| true),
+            super::blank_visible(&visible, 1.0, &screen, |_, _| true).len(),
             0
         );
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &screen, |_, _| false),
+            super::blank_visible(&visible, 1.0, &screen, |_, _| false).len(),
             6
         );
         // A tile the screen shows none of is never blank.
@@ -812,7 +812,7 @@ mod culling_tests {
             h: 400.0,
         };
         assert_eq!(
-            super::count_blank_visible(&visible, 1.0, &half, |_, _| false),
+            super::blank_visible(&visible, 1.0, &half, |_, _| false).len(),
             3
         );
     }
@@ -838,7 +838,7 @@ mod culling_tests {
             h: 512.0,
         };
         assert_eq!(
-            super::count_blank_visible(&visible, 2.0, &screen, old_cover),
+            super::blank_visible(&visible, 2.0, &screen, old_cover).len(),
             2
         );
     }
