@@ -16,12 +16,12 @@ fn pos(id: u32, x: f32, y: f32) -> Vec<u8> {
     v.extend_from_slice(&y.to_le_bytes());
     v
 }
-fn ids(pool: &ShapesPool) -> Vec<u32> {
+pub(super) fn ids(pool: &ShapesPool) -> Vec<u32> {
     let mut ids: Vec<_> = pool.ids().collect();
     ids.sort();
     ids
 }
-fn same(a: &ShapesPool, b: &ShapesPool) {
+pub(super) fn same(a: &ShapesPool, b: &ShapesPool) {
     assert_eq!(
         dump_json_v2(a),
         dump_json_v2(b),

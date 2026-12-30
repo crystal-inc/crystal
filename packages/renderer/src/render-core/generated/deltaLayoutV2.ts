@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 17;
+export const DELTA_V2_VERSION = 18;
 
 export const HEADER_SIZE = 12;
 export const HEADER_OFFSETS = {
@@ -80,6 +80,7 @@ export const OPS = {
   REMOVE: 2,
   REORDER: 3,
   POSITION: 4,
+  FILLS: 5,
 } as const;
 
 export const KINDS_V2 = {

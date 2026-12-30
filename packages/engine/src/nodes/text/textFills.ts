@@ -4,8 +4,13 @@ import { generateId } from '@repo/shared';
 import { EditorState } from 'prosemirror-state';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { textSchema } from './schema';
-import type { BaseNode } from '../types';
-import { cloneTextDocFragment, textFragmentToPmJson } from './textDocFragment';
+import type { BaseNode, TextComponent } from '../types';
+import { textBodyRevision } from './textBody';
+import {
+  cloneTextDocFragment,
+  textFragmentToPmJson,
+  type TextDocJson,
+} from './textDocFragment';
 import { resolveTextRange, type TextRange } from './textRange';
 
 export interface TextFillRun {
@@ -62,6 +67,33 @@ export function readTextFillRuns(
     });
   });
   return runs;
+}
+
+/**
+ * Texts read by `hasTextFillOverrides`. Owner: the text value, held weakly.
+ * Validity: a value's body is edited in place at most until its graph rebuilds
+ * the value, which the body revision tells apart.
+ */
+const textFillOverrides = new WeakMap<
+  TextComponent,
+  { readonly revision: number; readonly present: boolean }
+>();
+
+/** Whether any run of a text has fills of its own instead of its layer's. */
+export function hasTextFillOverrides(text: TextComponent): boolean {
+  const revision = textBodyRevision(text.doc);
+  const known = textFillOverrides.get(text);
+  if (known?.revision === revision) return known.present;
+  const present = hasFillsMark(textFragmentToPmJson(text.doc));
+  textFillOverrides.set(text, { revision, present });
+  return present;
+}
+
+function hasFillsMark(node: TextDocJson): boolean {
+  return (
+    node.marks?.some((mark: { type: string }) => mark.type === 'fills') ===
+      true || node.content?.some(hasFillsMark) === true
+  );
 }
 
 export function readTextRangeFills(

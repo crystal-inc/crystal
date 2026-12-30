@@ -1,5 +1,5 @@
 import { visitSceneHierarchy, type LocalScene } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import { textBodyRevision, type BaseNode } from '@repo/engine/nodes';
 import { OPS } from '../generated/deltaLayoutV2';
 import {
   encodeRecords,
@@ -12,18 +12,47 @@ import { orderedEffectiveChildEntries } from '../preview/mergeLocalScene';
 
 /**
  * What the overlay diff last emitted for one overlay-affected id: its effective
- * parent, non-position content key and XY. Matching all three across frames
- * means the entry is unchanged and is skipped. `key === HIDDEN_KEY`
- * marks an id whose effective node is undefined (hidden).
+ * parent, non-position content and XY. Matching all three across frames means
+ * the entry is unchanged and is skipped.
  */
 export interface OverlayEmitState {
   readonly parent: string | null;
-  readonly key: string;
+  /** `null` for a hidden id, whose effective node is undefined. */
+  readonly content: OverlayContent | null;
   readonly position?: { readonly x: number; readonly y: number };
 }
 
-/** Content-key sentinel for a hidden id (effective node is undefined). */
-const HIDDEN_KEY = '\u0000hidden';
+/**
+ * One effective node as the diff compares it. A node is an immutable read, so
+ * its key waits until something is compared with it. Only a text body can be
+ * edited under the node that holds it: one edited since equals nothing.
+ */
+class OverlayContent {
+  private readonly node: BaseNode;
+  private readonly bodyRevision: number | undefined;
+  private key: string | undefined;
+
+  constructor(node: BaseNode) {
+    this.node = node;
+    this.bodyRevision = bodyRevisionOf(node);
+  }
+
+  equals(other: OverlayContent): boolean {
+    return this.keyOf() === other.keyOf();
+  }
+
+  private keyOf(): string {
+    return (this.key ??=
+      bodyRevisionOf(this.node) === this.bodyRevision
+        ? overlayContentKey(this.node)
+        : uniqueKey(this.node));
+  }
+}
+
+function bodyRevisionOf(node: BaseNode): number | undefined {
+  const text = node.components.text;
+  return text && textBodyRevision(text.doc);
+}
 
 /**
  * A cheap content key for an effective node: the change detector for the
@@ -54,8 +83,13 @@ function overlayContentKey(node: BaseNode): string {
     }
     return JSON.stringify({ type: node.type, components });
   } catch {
-    return `\u0000nonjson:${node.id}:${overlayKeyCounter++}`;
+    return uniqueKey(node);
   }
+}
+
+/** A key equal to no other. */
+function uniqueKey(node: BaseNode): string {
+  return `\u0000nonjson:${node.id}:${overlayKeyCounter++}`;
 }
 
 /** Monotonic counter backing the always-changed content-key fallback. */
@@ -69,8 +103,7 @@ export function overlayActive(localScene: LocalScene): boolean {
 /**
  * Build the current overlay-affected emit snapshot: every ghost + every
  * reparented / overridden / hidden / reordered real id → its effective parent
- * and a content key of the serialized node (`null` key for a hidden id, whose
- * effective node is undefined). O(overlay).
+ * and its content. O(overlay).
  */
 export function snapshotOverlayEmit(
   localScene: LocalScene,
@@ -186,22 +219,28 @@ function addEmitState(
   out.set(
     id,
     node === undefined
-      ? { parent: null, key: HIDDEN_KEY }
+      ? { parent: null, content: null }
       : emitStateOf(node, localScene.getEffectiveParentId(id) ?? null),
   );
 }
 
 function emitStateOf(node: BaseNode, parent: string | null): OverlayEmitState {
   const { x, y } = node.components.transform;
-  return { parent, key: overlayContentKey(node), position: { x, y } };
+  return { parent, content: new OverlayContent(node), position: { x, y } };
+}
+
+function sameContent(a: OverlayEmitState, b: OverlayEmitState): boolean {
+  return a.content === null || b.content === null
+    ? a.content === b.content
+    : a.content.equals(b.content);
 }
 
 function sameEmitState(a: OverlayEmitState, b: OverlayEmitState): boolean {
   return (
     a.parent === b.parent &&
-    a.key === b.key &&
     a.position?.x === b.position?.x &&
-    a.position?.y === b.position?.y
+    a.position?.y === b.position?.y &&
+    sameContent(a, b)
   );
 }
 
@@ -222,6 +261,11 @@ export interface OverlayContext {
    * place in the order at each step, and most of them stay as they are.
    */
   previewOnly?: ReadonlySet<string>;
+  /**
+   * Nodes that were only repainted, as they read now: the mirror holds the
+   * rest of each, so their fills say all. Not among `committedChanged`.
+   */
+  repainted?: ReadonlyMap<string, BaseNode>;
   /** Whether the mirror holds the committed graph as it reads now. */
   holdsCommitted?: boolean;
   /**
@@ -347,8 +391,12 @@ export function serializeOverlayIncremental(
     considered.add(id);
   }
 
+  for (const node of ctx.repainted?.values() ?? [])
+    records.push({ op: OPS.FILLS, node });
+
   // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
   for (const [id, state] of plan.candidates) {
+    if (ctx.repainted?.has(id)) continue;
     if (ctx.isWithheld?.(id)) continue;
     const prev = overlayPrev.get(id);
     if (
@@ -369,10 +417,10 @@ export function serializeOverlayIncremental(
       state.position &&
       prev.parent === null &&
       state.parent === null &&
-      prev.key === state.key &&
       registry.isEmitted(id) &&
       registry.parentOf.get(id) === null &&
-      !ctx.hasForeignRoots()
+      !ctx.hasForeignRoots() &&
+      sameContent(prev, state)
     ) {
       const node = localScene.getEffectiveNode(id);
       if (
@@ -390,6 +438,7 @@ export function serializeOverlayIncremental(
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
   const left = new Set(plan.left);
   for (const id of left) {
+    if (ctx.repainted?.has(id)) continue;
     if (ctx.isWithheld?.(id)) continue;
     considered.add(id);
     const node = ctx.previewOnly?.has(id)
@@ -442,11 +491,16 @@ export function serializeOverlayIncremental(
   // Commit this frame's overlay snapshot + active-state for the next diff.
   const overlayWasActive = overlayActive(localScene);
   const buffer = encodeRecords(records, 0, encodeContext);
+  const emitted = plan.commit();
+  for (const [id, node] of ctx.repainted ?? [])
+    if (isOverlayAffected(localScene, id))
+      emitted.set(id, emitStateOf(node, registry.parentOf.get(id) ?? null));
+    else emitted.delete(id);
   return {
     buffer,
     records,
     affectedIds: considered,
-    overlayPrev: plan.commit(),
+    overlayPrev: emitted,
     overlayWasActive,
   };
 }

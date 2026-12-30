@@ -758,6 +758,14 @@ fn v2_position_retains_untouched_sections() {
 }
 
 #[test]
+fn v2_fills_retain_everything_else() {
+    assert_fixture_v2(
+        &["v2-fills-retained.bulk.bin", "v2-fills-retained.delta.bin"],
+        "v2-fills-retained",
+    );
+}
+
+#[test]
 fn retired_overlay_fixture_matches_current_chrome_without_a_presentation_effect() {
     let current = fs::read(fixtures_dir().join("chrome.bin")).unwrap();
     let legacy = fs::read(fixtures_dir().join("chrome-retired-overlay.bin")).unwrap();

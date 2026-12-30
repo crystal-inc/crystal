@@ -25,7 +25,8 @@ export function rawPoolDump(pool: DecodedPoolV2): {
   };
 }
 
-/** Rewrite a pool dump's interned ids to node ids (`0` stays the root). */
+/** Rewrite a pool dump's interned ids to node ids (`0` stays the root), and add
+ * the overrides the cross-language dump leaves out. */
 export function canonicalDump(
   pool: DecodedPoolV2,
   serializer: Pick<DeltaSerializerV2, 'internedId'>,
@@ -46,10 +47,25 @@ export function canonicalDump(
       parent: name(shape.parent),
       children: shape.children.map(name),
       instance_variant: name(shape.instance_variant),
+      instance_overrides:
+        pool.get(shape.id)?.instanceOverrides?.records.map((record) => ({
+          ...record,
+          sourceId: name(record.sourceId),
+          scope: record.scope.map(name),
+          instanceVariant: name(record.instanceVariant),
+        })) ?? null,
     }))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return renumberResourceIds({ roots: dump.roots.map(name), shapes });
 }
+
+/** Resource ids as the dump and as the decoder name them. */
+const RESOURCE_KEYS: Readonly<Record<string, string>> = {
+  asset_id: 'asset',
+  assetId: 'asset',
+  font_id: 'font',
+  fontId: 'font',
+};
 
 /**
  * Asset and font ids are interned on first sight and never reset, so the two
@@ -64,9 +80,10 @@ function renumberResourceIds(dump: unknown): unknown {
     if (value === null || typeof value !== 'object') return value;
     const out: Record<string, unknown> = {};
     for (const [key, inner] of Object.entries(value)) {
-      if (key === 'asset_id' || key === 'font_id') {
-        let ids = numbering.get(key);
-        if (!ids) numbering.set(key, (ids = new Map()));
+      const resource = RESOURCE_KEYS[key];
+      if (resource !== undefined) {
+        let ids = numbering.get(resource);
+        if (!ids) numbering.set(resource, (ids = new Map()));
         if (!ids.has(inner)) ids.set(inner, ids.size + 1);
         out[key] = ids.get(inner);
       } else out[key] = visit(inner);
