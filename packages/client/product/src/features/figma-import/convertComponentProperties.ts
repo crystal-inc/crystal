@@ -352,7 +352,7 @@ export function applyComponentPropertyAssignments(
       if (assignment.varValue?.dataType === 'SLOT_CONTENT_ID') {
         push(
           'Component property',
-          `the content of a slot in "${node.name}" was dropped; the component's own content is shown instead`,
+          `A slot override in "${node.name}" was dropped`,
           node.id,
         );
         continue;

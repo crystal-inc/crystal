@@ -463,7 +463,7 @@ describe('component-property import: lossy-report (unmappable kinds)', () => {
     expect(cpWarn(warnings)).toEqual([
       expect.objectContaining({
         nodeId: use.id,
-        reason: expect.stringContaining('the content of a slot in "Use"'),
+        reason: 'A slot override in "Use" was dropped',
       }),
     ]);
     expect(use.components.componentProperties).toBeUndefined();
