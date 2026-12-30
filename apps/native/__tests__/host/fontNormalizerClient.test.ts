@@ -129,6 +129,31 @@ describe('worker font normalizer', () => {
     expect(loadWasm).toHaveBeenCalledTimes(2);
   });
 
+  it('goes on with the fonts queued behind a failed load, on a fresh worker', async () => {
+    const fakes = [fakeWorker(), fakeWorker()];
+    let created = 0;
+    const loadWasm = vi
+      .fn<() => Promise<ArrayBuffer>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(new ArrayBuffer(4));
+    const normalize = createWorkerFontNormalizer(
+      () => fakes[created++]!.worker,
+      loadWasm,
+    );
+    const first = normalize(new Uint8Array([1]), REQUEST);
+    const queued = normalize(new Uint8Array([2]), REQUEST);
+    await expect(first).resolves.toBeNull();
+    const [message] = await fakes[1]!.fonts();
+    expect([...message!.bytes]).toEqual([2]);
+    const font = {
+      bytes: new Uint8Array([9]),
+      format: 'ttf' as const,
+      family: 'Inter',
+    };
+    fakes[1]!.reply({ id: message!.id, ok: true, font });
+    await expect(queued).resolves.toEqual(font);
+  });
+
   it('terminates a worker that misses the deadline, answers that font null, and moves on to a fresh worker', async () => {
     vi.useFakeTimers();
     const first = fakeWorker();

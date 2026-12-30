@@ -124,7 +124,7 @@ export function createWorkerFontNormalizer(
  *
  * `loadWasm` fetches harfbuzz-subset's bytes on the main thread, from the document's own
  * origin, once per worker, which receives them before its first font; a failed load answers
- * that worker's fonts `null` and the next font starts over with a fresh worker.
+ * the font it was for `null` and the next font starts over with a fresh worker.
  */
 function createSingleWorkerFontNormalizer(
   createWorker: () => FontWorkerLike,
@@ -196,7 +196,10 @@ function createSingleWorkerFontNormalizer(
         created.postMessage({ type: 'init', wasm }, { transfer: [wasm] });
         return true;
       } catch {
-        if (created === worker) retire();
+        if (created === worker) {
+          retire();
+          pump();
+        }
         return false;
       }
     })();
