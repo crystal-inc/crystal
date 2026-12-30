@@ -206,6 +206,28 @@ impl LibraryCommandState {
         }
         Ok(())
     }
+    /// The page has drained its writers, but a card or a late reader may
+    /// still hold a lease. Fence each writer without closing the reader or
+    /// holding the registry lock across disk work.
+    pub fn flush_open_writers(&self) -> Result<(), LocalLibraryError> {
+        let writers = self
+            .registry
+            .leases
+            .lock()
+            .map_err(|_| LocalLibraryError::Io)?
+            .values()
+            .map(|lease| {
+                (
+                    lease.path.clone(),
+                    (lease.writer.clone(), lease.identity.clone()),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        for (writer, identity) in writers.into_values() {
+            writer.flush(&identity)?;
+        }
+        Ok(())
+    }
     pub fn assert_closed(&self) -> Result<(), LocalLibraryError> {
         if !self
             .registry

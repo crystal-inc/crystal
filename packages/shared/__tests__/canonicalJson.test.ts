@@ -22,6 +22,13 @@ describe('cloneCanonicalJson', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it('keeps a member named __proto__ a member, in its place', () => {
+    const source = JSON.parse('{"a":1,"__proto__":{"polluted":true},"b":2}');
+    const clone = cloneCanonicalJson(source);
+    expect(JSON.stringify(clone)).toBe(JSON.stringify(source));
+    expect(Object.getPrototypeOf(clone)).toBe(Object.prototype);
+  });
+
   it('rejects accessors and reflection traps without invoking a getter', () => {
     const getter = vi.fn(() => 'hidden');
     const accessor = {};

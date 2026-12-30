@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-close-abandon"
+description = "Enables the local_close_abandon command without any pre-configured scope."
+commands.allow = ["local_close_abandon"]
+
+[[permission]]
+identifier = "deny-local-close-abandon"
+description = "Denies the local_close_abandon command without any pre-configured scope."
+commands.deny = ["local_close_abandon"]

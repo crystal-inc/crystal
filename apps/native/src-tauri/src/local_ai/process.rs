@@ -697,8 +697,25 @@ impl LocalAiProcessState {
     }
 
     async fn request_with(&self, payload: Value, raw: bool) -> Result<Value, String> {
-        self.ensure().await?;
-        if payload["kind"] == "document-close" {
+        // Device shutdown can retire the helper before the last document and
+        // principal leases are released. A fresh process owns neither. Still
+        // ask a live owner, which may owe an accepted document delivery.
+        let close = payload["kind"] == "document-close";
+        let unbind =
+            payload["kind"] == "bind-principal" && payload.get("principalId") == Some(&Value::Null);
+        if close || unbind {
+            if lock(&self.inner).child.is_none() {
+                // begin_binding already cleared replay under the binding lock.
+                return if unbind {
+                    Ok(json!({"kind":"ok"}))
+                } else {
+                    Err("LOCAL_AI_UNAVAILABLE".into())
+                };
+            }
+        } else {
+            self.ensure().await?;
+        }
+        if close {
             observe_editor(&self.inner, |diagnostics| {
                 diagnostics.document_closed(&payload)
             });
@@ -1542,6 +1559,46 @@ mod tests {
                 directory.join("cache"),
             ),
         )
+    }
+
+    #[test]
+    fn closing_a_replica_and_unbinding_cannot_resurrect_a_stopped_helper() {
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("calls");
+        let script = r#"#!/bin/sh
+echo started >> 'LOG'
+while IFS= read -r line; do
+  echo "$line" >> 'LOG'
+  id=$(printf '%s' "$line" | sed -e 's/.*"requestId":"\([^"]*\)".*/\1/')
+  printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"ok"}}\n' "$id"
+done
+"#;
+        let helper = catalog_helper(
+            directory.path(),
+            &script.replace("LOG", log.to_str().unwrap()),
+        );
+        tauri::async_runtime::block_on(async {
+            let close = json!({"kind":"document-close","documentId":"d"});
+            let unbind = json!({"kind":"bind-principal","principalId":null});
+            let bind = json!({"kind":"bind-principal","principalId":"old-account"});
+            let ok = json!({"kind":"ok"});
+            assert_eq!(helper.request(bind).await.unwrap(), ok);
+            helper.note_principal(Some("old-account".into()));
+            assert_eq!(helper.request_raw(close.clone()).await.unwrap(), ok);
+            let live = fs::read_to_string(&log).unwrap();
+            assert!(live.contains("document-close"));
+
+            helper.shutdown_async().await.unwrap();
+            let closed = helper.request_raw(close).await;
+            let (_binding, changing) = helper.begin_binding(None).await;
+            assert!(changing);
+            let unbound = helper.request(unbind).await;
+            assert_eq!(fs::read_to_string(&log).unwrap(), live);
+            // No new process can acknowledge a delivery owed by the old one.
+            assert_eq!(closed.unwrap_err(), "LOCAL_AI_UNAVAILABLE");
+            assert_eq!(unbound.unwrap(), ok);
+            assert!(lock(&helper.inner).principal.is_none());
+        });
     }
 
     #[test]

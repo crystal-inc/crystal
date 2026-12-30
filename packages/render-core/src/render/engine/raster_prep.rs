@@ -17,7 +17,10 @@
 //! texture already at the size it draws, like everything else drawn there.
 
 use super::resources::pinned_assets::AssetRegistration;
-use skia_safe::{sampling_options::FilterMode, Data, Image, ImageInfo, SamplingOptions};
+use skia_safe::codec::EncodedOrigin;
+use skia_safe::{
+    sampling_options::FilterMode, Data, EncodedImageFormat, Image, ImageInfo, SamplingOptions,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -176,6 +179,104 @@ pub(super) fn decode(registration: &AssetRegistration) -> Option<Image> {
         .unwrap_or(lazy);
     Some(raster.make_non_texture_image(None).unwrap_or(raster))
 }
+
+/// A decode of a JPEG at an eighth, a quarter or half its size: opened, so that
+/// its size is known, but not run.
+pub(super) struct ReducedDecode {
+    codec: skia_safe::Codec<'static>,
+    /// The pixels it makes, as the file stores them.
+    size: skia_safe::ISize,
+    /// The photo's own size, upright.
+    pub(super) native: (u32, u32),
+    /// The size asked of a photo that large.
+    pub(super) upload: Upload,
+}
+
+impl ReducedDecode {
+    /// The smallest such decode that still leaves `REDUCED_KEEPS` source pixels
+    /// for each pixel of the upload along both axes, so the area average has the
+    /// last word on how it looks. The decoder skips the work of the pixels it
+    /// never makes and the raster is a fraction of the photo's. `upload` answers
+    /// the size wanted of a photo of the upright size it is given. `None` when no
+    /// such decode exists, or for another format.
+    pub(super) fn of(
+        registration: &AssetRegistration,
+        upload: impl FnOnce((u32, u32)) -> Option<Upload>,
+    ) -> Option<Self> {
+        let bytes = registration.encoded_bytes()?;
+        let codec = skia_safe::Codec::from_data(Data::new_copy(bytes))?;
+        let stored = codec.dimensions();
+        if codec.encoded_format() != EncodedImageFormat::JPEG
+            || !decodable(stored.width as u32, stored.height as u32)
+        {
+            return None;
+        }
+        let turned = codec.origin().swaps_width_height();
+        let native = upright(stored, turned);
+        let upload = upload(native)?;
+        let enough = |size: skia_safe::ISize| {
+            let (w, h) = upright(size, turned);
+            w >= upload.0.saturating_mul(REDUCED_KEEPS)
+                && h >= upload.1.saturating_mul(REDUCED_KEEPS)
+        };
+        let size = [0.125, 0.25, 0.5]
+            .into_iter()
+            .map(|scale| codec.get_scaled_dimensions(scale))
+            .find(|&size| size != stored && enough(size))?;
+        Some(Self {
+            codec,
+            size,
+            native,
+            upload,
+        })
+    }
+
+    /// The bytes of its pixels.
+    pub(super) fn pixel_bytes(&self) -> usize {
+        self.size.width.max(0) as usize * self.size.height.max(0) as usize * 4
+    }
+
+    /// The photo upright. `None` when it does not decode as a whole.
+    pub(super) fn run(mut self) -> Option<Image> {
+        let info = self.codec.info().with_dimensions(self.size);
+        let row_bytes = info.min_row_bytes();
+        let mut pixels = vec![0u8; info.compute_byte_size(row_bytes)];
+        let result = self
+            .codec
+            .get_pixels_with_options(&info, &mut pixels, row_bytes, None);
+        if result != skia_safe::codec::Result::Success {
+            return None;
+        }
+        let stored =
+            skia_safe::images::raster_from_data(&info, Data::new_copy(&pixels), row_bytes)?;
+        drop(pixels);
+        let origin = self.codec.origin();
+        if origin == EncodedOrigin::TopLeft {
+            return Some(stored);
+        }
+        let (w, h) = upright(self.size, origin.swaps_width_height());
+        let size = (w as i32, h as i32);
+        let mut surface = skia_safe::surfaces::raster(&info.with_dimensions(size), None, None)?;
+        let canvas = surface.canvas();
+        canvas.concat(&origin.to_matrix(size));
+        canvas.draw_image(&stored, (0, 0), None);
+        Some(surface.image_snapshot())
+    }
+}
+
+fn upright(stored: skia_safe::ISize, turned: bool) -> (u32, u32) {
+    let (w, h) = (stored.width as u32, stored.height as u32);
+    if turned {
+        (h, w)
+    } else {
+        (w, h)
+    }
+}
+
+/// Source pixels a reduced decode leaves along each axis for one pixel of the
+/// upload (`ReducedDecode`). A hard edge falls into the middle of a reduced
+/// pixel; the more of them make one pixel of the upload, the less it shows.
+const REDUCED_KEEPS: u32 = 4;
 
 /// The raster an upload of `src` as `upload` sends: resampled to its size, from
 /// the nearest of its `levels` (`downsample_from`). `None` when that is the

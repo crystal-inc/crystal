@@ -178,6 +178,8 @@ fn library_commands_keep_their_trusted_product_grant_without_test_or_unknown_com
         "local_library_open",
         "local_library_io",
         "local_close_arm",
+        "local_close_progress",
+        "local_close_abandon",
     ] {
         assert!(authority
             .resolve_access(command, "main", "main", &Origin::Local)

@@ -1,3 +1,4 @@
+import { shallow } from 'zustand/shallow';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { hasComponent } from '@repo/engine/nodes';
 
@@ -25,8 +26,6 @@ export interface DocumentComponentEntry {
   readonly variantCount: number;
   /** Instances of this component across the document. */
   readonly usageCount: number;
-  /** The holding page's graph version, so a preview can tell it is stale. */
-  readonly revision: number;
   /** Whether its main component can be opened: only on a page a user works on. */
   readonly revealable: boolean;
 }
@@ -82,10 +81,28 @@ export function listDocumentComponents(
       defaultVariantId: node.components.componentSet.defaultVariantId,
       variantCount: registry.getVariants(address).length,
       usageCount: registry.getInstances(address).length,
-      revision: page.sceneGraph.getVersion(),
     });
   }
   return entries;
+}
+
+/**
+ * `next` with every entry that says what it said in `previous` kept as the same
+ * object, and `previous` itself when nothing changed: most edits of a document
+ * change no component, so the panel has nothing to draw.
+ */
+export function keepUnchangedEntries(
+  previous: readonly DocumentComponentEntry[],
+  next: readonly DocumentComponentEntry[],
+): readonly DocumentComponentEntry[] {
+  const keyOf = (entry: DocumentComponentEntry) =>
+    `${entry.pageId}:${entry.componentSetId}`;
+  const before = new Map(previous.map((entry) => [keyOf(entry), entry]));
+  const kept = next.map((entry) => {
+    const old = before.get(keyOf(entry));
+    return old && shallow(old, entry) ? old : entry;
+  });
+  return shallow(previous, kept) ? previous : kept;
 }
 
 const collator = new Intl.Collator(undefined, {

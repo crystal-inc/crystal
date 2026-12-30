@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from '../../src/operations/assignNumberedNodeNames';
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -1238,6 +1239,36 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     expect(parentReads).toBeLessThanOrEqual(1);
   });
 
+  it('keeps name counts across rename, removal and unpublished changes without scanning other records', () => {
+    const { graph, yNodes, ydoc } = freshGraph();
+    const next = () => {
+      const n = { ...makeRect('copy'), name: 'Tile' };
+      assignNumberedNodeNames(graph, [n]);
+      return n.name;
+    };
+    for (const [id, name] of [
+      ['a', 'Tile 4'],
+      ['b', 'Tile 7'],
+      ['c', 'Tile 7'],
+      ['x', 'Other'],
+    ] as const)
+      graph.addNode({ ...makeRect(id), name });
+    const read = vi.spyOn(yNodes.get('x')!, 'get');
+    expect(next()).toBe('Tile 8');
+    graph.removeNode('b');
+    expect(next()).toBe('Tile 8');
+    yNodes.get('c')!.set(SYS_NAME, 'Another 2');
+    expect(next()).toBe('Tile 5');
+    expect(read.mock.calls.filter(([key]) => key === SYS_NAME)).toHaveLength(0);
+    read.mockRestore();
+    ydoc.transact(() => {
+      yNodes.get('a')!.set(SYS_NAME, 'Tile 9');
+      expect(next()).toBe('Tile 10');
+    });
+    expect(next()).toBe('Tile 10');
+    graph.destroy();
+  });
+
   it('publishes an inserted subtree without reading unrelated parent links', () => {
     const { graph, yNodes } = freshGraph();
     graph.addNode(makeFrame('existing'));
@@ -1253,6 +1284,43 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     read.mockRestore();
     expect(graph.getChildIds('new-root')).toEqual(['new-child']);
     expect(parentReads).toBe(0);
+  });
+
+  it('wraps and unwraps existing layers without reading unrelated links', () => {
+    const { graph, yNodes } = freshGraph();
+    graph.addNode(makeFrame('untouched'));
+    graph.addNode(makeRect('a'));
+    graph.addNode(makeRect('b'));
+    const read = vi.spyOn(yNodes.get('untouched')!, 'get');
+    graph.batchUpdate(() => {
+      graph.addNode(makeFrame('wrapper'));
+      graph.moveNode('b', 'wrapper');
+      graph.moveNode('a', 'wrapper');
+    });
+    expect(graph.getChildIds('wrapper')).toEqual(['b', 'a']);
+    graph.batchUpdate(() => {
+      graph.moveNode('b', null);
+      graph.moveNode('a', null);
+      graph.removeNodeOnly('wrapper');
+    });
+    expect(graph.getNode('b')?.parentId).toBeNull();
+    expect(
+      read.mock.calls.filter(([key]) => key === SYS_PARENT_ID),
+    ).toHaveLength(0);
+    read.mockRestore();
+  });
+
+  it('cuts a cycle through both an inserted wrapper and an unchanged link', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    graph.addNode(makeFrame('b'));
+    graph.addNode(makeFrame('c'), 'b');
+    ydoc.transact(() => {
+      yNodes.set('a', buildNodeYMap(makeFrame('a'), 'c', indexAfter(null)));
+      yNodes.get('b')!.set(SYS_PARENT_ID, 'a');
+    });
+    expect(graph.getNode('a')?.parentId).toBeNull();
+    expect(graph.getNode('b')?.parentId).toBe('a');
+    expect(graph.getNode('c')?.parentId).toBe('b');
   });
 
   it('projects a cycle wholly inside an inserted subtree', () => {

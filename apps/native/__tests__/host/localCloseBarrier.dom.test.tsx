@@ -8,6 +8,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@repo/product/ProductApp';
+import { WorkspaceDoc } from '@repo/workspace';
 import * as platform from '@repo/product/platform';
 import { createProductServices } from '../../../../packages/client/product/src/createProductServices';
 import { useWorkspaceDoc } from '../../../../packages/client/product/src/features/editor/core/workspace/WorkspaceDocContext';
@@ -29,7 +30,15 @@ function LocalEditor() {
   const doc = useWorkspaceDoc();
   return createElement(
     'button',
-    { onClick: () => doc.renamePage(doc.getPages()[0]!.id, 'Edited locally') },
+    {
+      onClick: () => {
+        const page = doc.getPages()[0]!;
+        doc.renamePage(
+          page.id,
+          page.name === 'Edited locally' ? 'Last edit' : 'Edited locally',
+        );
+      },
+    },
     'Edit local file',
   );
 }
@@ -116,6 +125,56 @@ async function openLocalFile() {
   };
 }
 
+it('saves an edit queued behind an earlier receipt before allowing quit', async () => {
+  const { library, complete, requestClose } = await openLocalFile();
+  const workspaceId = library.ref.workspaceId;
+  const reopen = async () => {
+    const doc = await WorkspaceDoc.open({
+      workspaceId,
+      // A fresh reader must not borrow the editor's live pooled document.
+      storage: {
+        ...library.storage.forDocument(workspaceId),
+        poolKey: crypto.randomUUID(),
+      },
+    });
+    try {
+      return doc.getPages()[0]!.name;
+    } finally {
+      await doc.destroy();
+    }
+  };
+  const append = library.journal.append.bind(library.journal);
+  let releaseReceipt!: () => void;
+  let committed = 0;
+  const receipt = new Promise<void>((resolve) => {
+    releaseReceipt = resolve;
+  });
+  library.journal.append = async (input) => {
+    const result = await append(input);
+    if (input.streamId === workspaceId) {
+      committed++;
+      if (committed === 1) await receipt;
+    }
+    return result;
+  };
+  const button = screen.getByRole('button', { name: 'Edit local file' });
+  try {
+    await userEvent.click(button);
+    await waitFor(() => expect(committed).toBe(1));
+    await userEvent.click(button);
+    // Native has committed everything it has seen, yet the page still owns an edit.
+    expect(committed).toBe(1);
+    await act(async () => requestClose());
+    expect(await screen.findByText('Finishing local changes…')).toBeTruthy();
+    expect(complete).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => releaseReceipt());
+  }
+  await waitFor(() => expect(complete).toHaveBeenCalledOnce());
+  expect(committed).toBeGreaterThan(1);
+  expect(await reopen()).toBe('Last edit');
+});
+
 it('waits for local storage to finish before completing a real close request', async () => {
   const { library, complete, requestClose } = await openLocalFile();
   let finishWriting!: () => void;
@@ -153,12 +212,6 @@ it.each(['storage', 'native close'] as const)(
     await act(async () => {
       requestClose();
     });
-    expect(await screen.findByRole('alert')).toBeTruthy();
-    if (failure === 'storage') {
-      expect(screen.getByText('Your disk is full.')).toBeTruthy();
-      expect(complete).not.toHaveBeenCalled();
-    }
-    expect(screen.queryByText('Finishing local changes…')).toBeNull();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
         'local_close_cancel',
@@ -166,6 +219,20 @@ it.each(['storage', 'native close'] as const)(
       ),
     );
     append.mockRestore();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Keep open' }),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith(
+      'local_close_abandon',
+      expect.anything(),
+    );
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByText('Finishing local changes…')).toBeNull();
+    if (failure === 'storage') {
+      expect(screen.getByText('Your disk is full.')).toBeTruthy();
+      expect(complete).not.toHaveBeenCalled();
+    }
     await userEvent.click(
       screen.getByRole('button', { name: 'Retry storage' }),
     );
@@ -175,3 +242,63 @@ it.each(['storage', 'native close'] as const)(
     expect(screen.queryByRole('alert')).toBeNull();
   },
 );
+
+it('lets a person quit without saving once a refused quit has said why', async () => {
+  const { library, complete, invoke, requestClose } = await openLocalFile();
+  vi.spyOn(library.journal, 'append').mockRejectedValue(new Error('DISK_FULL'));
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Edit local file' }),
+  );
+  // Nobody asked to leave yet, so a failed save alone asks nothing.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  const refusals = () =>
+    invoke.mock.calls.filter(([command]) => command === 'local_close_cancel')
+      .length;
+  await act(async () => requestClose());
+  expect(
+    await screen.findByRole('dialog', { name: 'Quit without saving?' }),
+  ).toBeTruthy();
+  await waitFor(() => expect(refusals()).toBe(1));
+  // Asking to quit again tries to save again and never stacks a second question.
+  await act(async () => requestClose());
+  await waitFor(() => expect(refusals()).toBe(2));
+  expect(
+    screen.getAllByRole('dialog', { name: 'Quit without saving?' }),
+  ).toHaveLength(1);
+  expect(invoke).not.toHaveBeenCalledWith(
+    'local_close_abandon',
+    expect.anything(),
+  );
+
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Quit without saving' }),
+  );
+  await waitFor(() =>
+    expect(
+      invoke.mock.calls.filter(
+        ([command]) => command === 'local_close_abandon',
+      ),
+    ).toHaveLength(1),
+  );
+  expect(complete).not.toHaveBeenCalled();
+});
+
+it('asks nothing when a repeated quit can save after all', async () => {
+  const { library, complete, requestClose } = await openLocalFile();
+  const append = vi
+    .spyOn(library.journal, 'append')
+    .mockRejectedValue(new Error('DISK_FULL'));
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Edit local file' }),
+  );
+  await act(async () => requestClose());
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Keep open' }),
+  );
+  append.mockRestore();
+  await act(async () => requestClose());
+  await waitFor(() => expect(complete).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

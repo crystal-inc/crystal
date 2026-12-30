@@ -2407,6 +2407,20 @@ export class WorkspaceDoc {
     if (entry) transact(this.ydoc, this, () => this.yImages.set(hash, entry));
   }
 
+  /**
+   * {@link addImage} for a producer that can wait. Images can arrive faster
+   * than their store writes them, and a store holds only so many unwritten.
+   */
+  async addImageWhenRoom(hash: string, bytes: Uint8Array): Promise<void> {
+    for (
+      let wait = this.imageStore?.room?.(bytes.byteLength);
+      wait;
+      wait = this.imageStore?.room?.(bytes.byteLength)
+    )
+      await wait;
+    this.addImage(hash, bytes);
+  }
+
   /** Restoring a known placeholder leaves a durable body reference so subsequent loss is detected. */
   private imageRegistryEntry(
     key: string,

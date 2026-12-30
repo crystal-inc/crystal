@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use skia_safe::Matrix;
 
 use crate::export::pdf::emitter::{
-    emit_pdf_with_resource_limits, emit_pdf_with_walk_limit, emit_slice_region_pdf_with_walk_limit,
+    emit_pdf_with_walk_limit, emit_slice_region_pdf_with_walk_limit,
+    emit_subtree_pdf_with_resource_limits,
 };
 use crate::export::pdf::{
     DegradationCode, ExportReport, NoEffects, NoImages, PdfExportError, SkiaTypefaceEmbedder,
@@ -150,7 +151,7 @@ fn large_vector_pdf_is_rejected_before_exceeding_export_memory_budget() {
     pool.upsert(path);
 
     assert_eq!(
-        emit_pdf_with_resource_limits(
+        emit_subtree_pdf_with_resource_limits(
             &pool,
             &Modifiers::new(),
             1,
@@ -189,7 +190,7 @@ fn hard_walk_failure_retains_degradations_observed_before_abort() {
     child.parent = 1;
     pool.upsert(child);
 
-    let failure = emit_pdf_with_resource_limits(
+    let failure = emit_subtree_pdf_with_resource_limits(
         &pool,
         &Modifiers::new(),
         1,

@@ -24,135 +24,136 @@ import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/co
 
 /**
  * Internal logic for createComponent: pure work, no atomic boundary.
+ * A failed write throws, so that the workspace action rolls the others back.
  * Use `createComponent` (without underscore) from external callers.
  */
 async function _createComponent(
   input: CreateComponentInput,
   graph: SceneGraph,
 ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {
-  try {
-    const scene = graph;
+  const scene = graph;
 
-    const selectedIds = [...input.nodeIds];
-    if (selectedIds.length === 0) {
+  const selectedIds = [...input.nodeIds];
+  if (selectedIds.length === 0) {
+    return {
+      ok: false,
+      error: { code: 'no-selection', message: 'no nodes selected' },
+    };
+  }
+
+  // Atomic gating: reject the WHOLE op if ANY selected node is ineligible.
+  // Partial component creation (some nodes wrapped, others skipped) would
+  // produce surprising results: better to fail upfront with a clear code.
+  for (const id of selectedIds) {
+    const node = graph.getNode(id);
+    if (!node) continue;
+    if (!getComponentSystemConfig(node).componentable) {
       return {
         ok: false,
-        error: { code: 'no-selection', message: 'no nodes selected' },
+        error: {
+          code: 'not-componentable',
+          message: `Node of type '${node.type}' cannot be a component`,
+        },
       };
     }
-
-    // Atomic gating: reject the WHOLE op if ANY selected node is ineligible.
-    // Partial component creation (some nodes wrapped, others skipped) would
-    // produce surprising results: better to fail upfront with a clear code.
-    for (const id of selectedIds) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      if (!getComponentSystemConfig(node).componentable) {
-        return {
-          ok: false,
-          error: {
-            code: 'not-componentable',
-            message: `Node of type '${node.type}' cannot be a component`,
-          },
-        };
-      }
-      if (
-        hasComponent(node, 'componentVariant') ||
-        hasComponent(node, 'componentSet')
-      ) {
-        return {
-          ok: false,
-          error: {
-            code: 'already-component',
-            message: 'selection contains an existing component node',
-          },
-        };
-      }
-      if (hasComponent(node, 'instance')) {
-        return {
-          ok: false,
-          error: {
-            code: 'is-instance',
-            message: 'selection contains an instance',
-          },
-        };
-      }
-      if (isInsideComponent(graph, id)) {
-        return {
-          ok: false,
-          error: {
-            code: 'inside-component',
-            message: 'selection contains nodes inside a component',
-          },
-        };
-      }
+    if (
+      hasComponent(node, 'componentVariant') ||
+      hasComponent(node, 'componentSet')
+    ) {
+      return {
+        ok: false,
+        error: {
+          code: 'already-component',
+          message: 'selection contains an existing component node',
+        },
+      };
     }
-
-    const topLevel = filterToTopLevel(graph, selectedIds);
-
-    // A single container (frame / group) becomes a component in place: no extra
-    // wrapping. Everything else (primitives, multi-selection) is wrapped in a frame.
-    const singleContainer =
-      topLevel.length === 1 &&
-      hasComponent(graph.getNode(topLevel[0]!)!, 'children');
-
-    // Capture the container's type BEFORE any conversion: `convertNodeType`
-    // flips the type but leaves the name untouched, so naming the set below
-    // compares the name against the ORIGINAL type's default (see the naming
-    // note below).
-    const originalContainerType = singleContainer
-      ? graph.getNode(topLevel[0]!)!.type
-      : 'frame';
-
-    // A componentSet variant must be a FRAME: the set wrapper + instance
-    // snapshot/resize assume frame bounds, and a group is box-less (auto-fit, no
-    // explicit box). So a single group is converted to a frame in place FIRST
-    // (convertNodeType preserves every component, incl. `children.clipContent:false`,
-    // so the resulting component doesn't clip). The Group defaults definition gives a
-    // group `children.clipContent:false`; a frame keeps whatever it's converted from.
-    //
-    // The conversion is a precondition, not a best-effort: if the container's
-    // parent rejects a frame, we cannot legally build a variant from it; bail
-    // out with a typed error rather than proceeding to violate the "a variant
-    // must be a frame" invariant asserted a few lines down.
-    if (singleContainer && graph.getNode(topLevel[0]!)!.type !== 'frame') {
-      if (!convertNodeType(graph, topLevel[0]!, 'frame')) {
-        return {
-          ok: false,
-          error: {
-            code: 'convert-failed',
-            message:
-              'could not convert the container to a frame (parent rejects a frame child)',
-          },
-        };
-      }
+    if (hasComponent(node, 'instance')) {
+      return {
+        ok: false,
+        error: {
+          code: 'is-instance',
+          message: 'selection contains an instance',
+        },
+      };
     }
-
-    const componentNodeId = singleContainer
-      ? topLevel[0]!
-      : wrapInContainer(graph, topLevel, 'frame', 'Default')!;
-    const containerName = graph.getNode(componentNodeId)!.name;
-
-    // An authored label names the set exactly as written; an automatic name
-    // becomes a numbered neutral Component.
-    const authoredName =
-      singleContainer &&
-      !isDefaultNodeName({ type: originalContainerType, name: containerName });
-    if (singleContainer) {
-      const variantName = { type: 'frame' as const, name: 'Default' };
-      assignNumberedNodeNames(graph, [variantName]);
-      scene.updateNode(componentNodeId, { name: variantName.name });
+    if (isInsideComponent(graph, id)) {
+      return {
+        ok: false,
+        error: {
+          code: 'inside-component',
+          message: 'selection contains nodes inside a component',
+        },
+      };
     }
+  }
 
-    // Wrap before setting ComponentSet roles, preserving parenting validation.
-    const setId = wrapInContainer(
-      graph,
-      [componentNodeId],
-      'frame',
-      'Component',
-    )!;
-    if (authoredName) scene.updateNode(setId, { name: containerName });
-    applyComponentSetWrapFlags(scene, setId, componentNodeId);
+  const topLevel = filterToTopLevel(graph, selectedIds);
+
+  // A single container (frame / group) becomes a component in place: no extra
+  // wrapping. Everything else (primitives, multi-selection) is wrapped in a frame.
+  const singleContainer =
+    topLevel.length === 1 &&
+    hasComponent(graph.getNode(topLevel[0]!)!, 'children');
+
+  // Capture the container's type BEFORE any conversion: `convertNodeType`
+  // flips the type but leaves the name untouched, so naming the set below
+  // compares the name against the ORIGINAL type's default (see the naming
+  // note below).
+  const originalContainerType = singleContainer
+    ? graph.getNode(topLevel[0]!)!.type
+    : 'frame';
+
+  // A componentSet variant must be a FRAME: the set wrapper + instance
+  // snapshot/resize assume frame bounds, and a group is box-less (auto-fit, no
+  // explicit box). So a single group is converted to a frame in place FIRST
+  // (convertNodeType preserves every component, incl. `children.clipContent:false`,
+  // so the resulting component doesn't clip). The Group defaults definition gives a
+  // group `children.clipContent:false`; a frame keeps whatever it's converted from.
+  //
+  // The conversion is a precondition, not a best-effort: if the container's
+  // parent rejects a frame, we cannot legally build a variant from it; bail
+  // out with a typed error rather than proceeding to violate the "a variant
+  // must be a frame" invariant asserted a few lines down.
+  if (singleContainer && graph.getNode(topLevel[0]!)!.type !== 'frame') {
+    if (!convertNodeType(graph, topLevel[0]!, 'frame')) {
+      return {
+        ok: false,
+        error: {
+          code: 'convert-failed',
+          message:
+            'could not convert the container to a frame (parent rejects a frame child)',
+        },
+      };
+    }
+  }
+
+  const componentNodeId = singleContainer
+    ? topLevel[0]!
+    : wrapInContainer(graph, topLevel, 'frame', 'Default')!;
+  const containerName = graph.getNode(componentNodeId)!.name;
+
+  // An authored label names the set exactly as written; an automatic name
+  // becomes a numbered neutral Component.
+  const authoredName =
+    singleContainer &&
+    !isDefaultNodeName({ type: originalContainerType, name: containerName });
+  if (singleContainer) {
+    const variantName = { type: 'frame' as const, name: 'Default' };
+    assignNumberedNodeNames(graph, [variantName]);
+    scene.updateNode(componentNodeId, { name: variantName.name });
+  }
+
+  // Wrap before setting ComponentSet roles, preserving parenting validation.
+  const setId = wrapInContainer(
+    graph,
+    [componentNodeId],
+    'frame',
+    'Component',
+  )!;
+  if (authoredName) scene.updateNode(setId, { name: containerName });
+  applyComponentSetWrapFlags(scene, setId, componentNodeId);
+  scene.batchUpdate(() => {
     for (const descendant of graph.getDescendants(componentNodeId)) {
       if (!hasComponent(descendant, 'componentLayer')) {
         scene.updateComponent(descendant.id, 'componentLayer', {
@@ -160,18 +161,10 @@ async function _createComponent(
         });
       }
     }
+  });
 
-    const variantIds = [...graph.getChildIds(setId)] as NodeId[];
-    return { ok: true, data: { setId: setId as NodeId, variantIds } };
-  } catch (e) {
-    return {
-      ok: false,
-      error: {
-        code: 'create-component-failed',
-        message: e instanceof Error ? e.message : String(e),
-      },
-    };
-  }
+  const variantIds = [...graph.getChildIds(setId)] as NodeId[];
+  return { ok: true, data: { setId: setId as NodeId, variantIds } };
 }
 
 export async function createComponent(
@@ -185,9 +178,14 @@ export async function createComponent(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  let graph: SceneGraph;
   try {
-    graph = context?.graph ?? requireGraph();
+    const graph = context?.graph ?? requireGraph();
+    return await executeOperationAction(
+      doc,
+      'Create component',
+      () => _createComponent(input, graph),
+      context,
+    );
   } catch (e) {
     return {
       ok: false,
@@ -197,10 +195,4 @@ export async function createComponent(
       },
     };
   }
-  return executeOperationAction(
-    doc,
-    'Create component',
-    () => _createComponent(input, graph),
-    context,
-  );
 }

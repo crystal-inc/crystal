@@ -8,6 +8,7 @@ import { UnavailableScreen } from '@/shared/app-shell/layouts/UnavailableScreen'
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
+import { useQuitWithoutSaving } from '@/features/local-library/useQuitWithoutSaving';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
 import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
 import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
@@ -660,6 +661,8 @@ function ProductRuntime({ composition }: ProductAppProps) {
   const [closeProtection, setCloseProtection] = useState<
     'ready' | 'pending' | 'failed'
   >(() => (getClientHost().registerCloseBarrier ? 'pending' : 'ready'));
+  const { ask: askToQuitWithoutSaving, element: quitWithoutSaving } =
+    useQuitWithoutSaving();
   useMountEffect(() => {
     if (!transitions) return;
     let disposed = false,
@@ -668,9 +671,12 @@ function ProductRuntime({ composition }: ProductAppProps) {
       .registerCloseBarrier?.({
         beforeClose: () => flushSync(() => transitions.beginLocalChange()),
         drain: () => transitions.drain(),
-        failed: (error) => {
+        failed: (error, quitAnyway) => {
           transitions.report(error);
           transitions.afterChange();
+          void askToQuitWithoutSaving(error, quitAnyway).catch(
+            transitions.report,
+          );
         },
       })
       .then(
@@ -734,6 +740,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
           ) : (
             <LoadingScreen label='Opening Crystal…' />
           )}
+          {quitWithoutSaving}
           {E2EAuthBridge ? (
             <Suspense fallback={null}>
               <E2EAuthBridge />

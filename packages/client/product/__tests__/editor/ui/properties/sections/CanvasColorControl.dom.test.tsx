@@ -1,3 +1,4 @@
+import * as Y from 'yjs';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   act,
@@ -14,7 +15,7 @@ import {
 } from '@/features/editor/core/stores/canvasPreferences';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useAppThemeStore } from '@/shared/stores/theme';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceDoc } from '@repo/workspace';
 
 beforeEach(() => {
   const { preference, setPreference } = useAppThemeStore.getState();
@@ -105,6 +106,63 @@ describe('CanvasColorControl', () => {
 
     await waitFor(() => expect(pageBackground(doc, 1)?.color).toBe('#336699'));
     expect(pageBackground(doc, 0)).toBe(null);
+  });
+
+  it('shows the colour of the page after every change, whoever makes it', async () => {
+    const { doc } = await renderOnFirstPage();
+    const first = doc.getPages()[0]!.id;
+    const shown = () =>
+      screen.getByRole('button', { name: /^Canvas color/ }).textContent;
+    const write = (change: () => void) =>
+      act(() => doc.atomic('Canvas background', change));
+    const paint = (color: string) =>
+      write(() =>
+        doc.setPageCanvasBackground(first, { color, pattern: 'plain' }),
+      );
+
+    expect(shown()).toBe('F8F8F8');
+    await paint('#1e1e1e');
+    expect(shown()).toBe('1E1E1E');
+    await paint('#302040');
+    expect(shown()).toBe('302040');
+    await act(() => doc.undo.undo());
+    expect(shown()).toBe('1E1E1E');
+    await act(() => doc.undo.redo());
+    expect(shown()).toBe('302040');
+
+    // Another person's copy of the document, and what they send back.
+    const theirs = await WorkspaceDoc.createEphemeralFromSnapshot(
+      doc.captureSnapshot(),
+    );
+    theirs.setPageCanvasBackground(first, {
+      color: '#208050',
+      pattern: 'plain',
+    });
+    act(() =>
+      Y.applyUpdate(
+        doc.ydoc,
+        Y.encodeStateAsUpdate(theirs.ydoc, Y.encodeStateVector(doc.ydoc)),
+        'another person',
+      ),
+    );
+    await theirs.destroy();
+    expect(shown()).toBe('208050');
+
+    let second = '';
+    await write(() => {
+      second = doc.addPage('Second');
+    });
+    act(() => useActivePageStore.setState({ activePageId: second }));
+    expect(shown()).toBe('F8F8F8');
+    act(() => useActivePageStore.setState({ activePageId: first }));
+    expect(shown()).toBe('208050');
+
+    act(() => useAppThemeStore.getState().setPreference('dark'));
+    expect(shown()).toBe('242424');
+    await write(() => doc.setPageDarkCanvasColor(first, '#402010'));
+    expect(shown()).toBe('402010');
+    await act(() => doc.undo.undo());
+    expect(shown()).toBe('242424');
   });
 
   it('commits a canvas color drag to the page when the pointer is released', async () => {

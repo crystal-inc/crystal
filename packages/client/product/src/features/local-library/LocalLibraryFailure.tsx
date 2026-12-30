@@ -40,9 +40,7 @@ export function LocalLibraryFailureView({
     try {
       await run();
     } catch {
-      setActionError(
-        'Storage is still unavailable. Keep Crystal open and try again.',
-      );
+      setActionError('Storage is still unavailable.');
     } finally {
       setBusy(false);
     }
@@ -69,8 +67,7 @@ export function LocalLibraryFailureView({
           {localFailureMessage(error)}
         </p>
         <p className='mt-1 text-[13px] leading-5 text-foreground-muted'>
-          Editing is paused. Your pending changes are kept in this window. Keep
-          Crystal open until storage recovers.
+          Editing is paused. Keep Crystal open to keep your changes.
         </p>
         {actionError ? (
           <p className='mt-2 text-[12px] leading-4 text-foreground-subtle'>

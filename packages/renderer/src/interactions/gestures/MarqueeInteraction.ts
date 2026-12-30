@@ -29,6 +29,8 @@ import {
 } from '@repo/engine/nodes';
 import {
   collectTopLevelSceneTargets,
+  inPaintOrder,
+  type SceneGraphLike,
   nodeSceneTargets,
   sceneTargetKey,
   type SceneTarget,
@@ -213,6 +215,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     if (this.deep) {
       const deepHits = collectDeepestMarqueeHits(graph, candidateIds, hitsNode);
       this.publish(
+        graph,
         this.previousSelection.length === 0
           ? deepHits
           : collectTopLevelSceneTargets(
@@ -266,14 +269,38 @@ export class MarqueeInteraction implements CanvasInteraction {
       overlaps,
       selectionMode,
     );
-    this.publish(selected);
+    this.publish(graph, selected);
   }
 
-  private publish(selected: readonly SceneTarget[]): void {
+  private publish(graph: SceneGraphLike, hits: readonly SceneTarget[]): void {
+    // Normalize coverage and parent entry first. Surviving Shift targets are
+    // the original objects, in the original prefix, including virtual paths.
+    // Only the new hits come from the unordered spatial indexes.
+    let prefix = 0;
+    if (this.previousSelection.length) {
+      const previous = new Set(this.previousSelection);
+      while (prefix < hits.length && previous.has(hits[prefix]!)) prefix++;
+    }
+    let selected = hits;
+    if (hits.length - prefix > 1) {
+      const fresh = inPaintOrder(
+        graph,
+        prefix ? hits.slice(prefix) : hits,
+        (target) =>
+          target.kind === 'node' ? target.nodeId : target.instanceId,
+      );
+      selected = prefix ? hits.slice(0, prefix).concat(fresh) : fresh;
+    }
     const current = this.context.state.getSelection();
+    const held = current.targets.values();
     if (
       current.targets.size === selected.length &&
-      selected.every((target) => current.targets.has(sceneTargetKey(target)))
+      selected.every((target) => {
+        const other = held.next().value!;
+        return target.kind === 'node' && other.kind === 'node'
+          ? target.nodeId === other.nodeId
+          : sceneTargetKey(target) === sceneTargetKey(other);
+      })
     ) {
       // Nothing to publish, but the members may have changed since they were
       // selected: creation defaults follow them, as `select` would have.

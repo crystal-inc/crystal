@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { sceneTargetKey } from '@repo/engine/scene';
 import type { Paint } from '@repo/paint';
@@ -84,6 +84,16 @@ export function useSelectionColors() {
         : 'Unable to change selection colors',
       { severity: 'error' },
     );
+  // An edit counts until it is stored: the walk that follows it is `pending`
+  // by then, so the rows are never taken for current in between.
+  const [storing, setStoring] = useState(0);
+  const store = (edit: SelectionColorEditSession) => {
+    setStoring((count) => count + 1);
+    void edit
+      .commit()
+      .catch(report)
+      .finally(() => setStoring((count) => count - 1));
+  };
   const createSession = (entry: SelectionColor) => {
     if (!pageId) throw new Error('The selection is no longer available');
     return new SelectionColorEditSession({
@@ -98,6 +108,8 @@ export function useSelectionColors() {
   return {
     colors,
     pending,
+    /** The rows say what the document holds, every edit made here included. */
+    settled: !pending && storing === 0,
     colorsForPinned(entry: SelectionColor) {
       return graph && pageId
         ? remainingSelectionColors({
@@ -126,7 +138,7 @@ export function useSelectionColors() {
         else {
           const edit = createSession(entry);
           edit.preview(paint, opacity);
-          void edit.commit().catch(report);
+          store(edit);
         }
       } catch (error) {
         report(error);
@@ -135,7 +147,7 @@ export function useSelectionColors() {
     end() {
       const edit = session.current;
       session.current = null;
-      if (edit) void edit.commit().catch(report);
+      if (edit) store(edit);
     },
     cancel() {
       session.current?.cancel();

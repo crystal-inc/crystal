@@ -1,3 +1,4 @@
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { materializeSceneGeometry } from '@repo/renderer';
 import type {
@@ -46,7 +47,7 @@ function affectsAutoLayoutGeometry(target: BindingTarget): boolean {
 
 /** Materialize the geometry affected by successful Property-source writes. */
 export function materializeTokenDrivenGeometry(
-  graph: Parameters<typeof materializeSceneGeometry>[0],
+  graph: SceneGraphLike,
   consumers: readonly ConsumerAddress[],
 ): void {
   const invalidatedIds = new Set<string>();
@@ -61,6 +62,25 @@ export function materializeTokenDrivenGeometry(
   if (invalidatedIds.size > 0) {
     materializeSceneGeometry(graph, [...invalidatedIds]);
   }
+}
+
+/**
+ * Write the Property sources of many layers as one document change, then settle
+ * the geometry they drive once.
+ */
+export function writePropertySources(
+  graph: SceneGraphLike,
+  write: (options: ValueSourcePropagationOptions) => void,
+): void {
+  const resolved: ConsumerAddress[] = [];
+  graph.batchUpdate(() =>
+    write({
+      onConsumersResolved: (_pageId, _graph, consumers) => {
+        resolved.push(...consumers);
+      },
+    }),
+  );
+  materializeTokenDrivenGeometry(graph, resolved);
 }
 
 /** Settle token-driven semantic edits through the canonical Flex reflow seam. */

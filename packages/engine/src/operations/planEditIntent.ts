@@ -658,14 +658,33 @@ function planCollectionIntent(
 
   intent = normalizeEffectTypeChange(current, intent);
   const next = applyCollectionIntent(current, intent);
-  if (next === null || collectionValuesEqual(current, next)) {
+  // An update has already compared the changed item without its reference
+  // id. Insert and remove change the length. Only replacement can still
+  // yield the same list (including a replacement of reference ids alone).
+  if (
+    next === null ||
+    (intent.kind === 'replace-collection' &&
+      collectionValuesEqual(current, next))
+  ) {
     const decision = collectionDecision(context, intent, base);
     return decision.enabled
       ? { ok: true, decision, plan: null }
       : { ok: false, decision };
   }
   const property = COLLECTION_PROPERTIES[intent.collection];
-  return planPropertyValue(context, intent, property, next, resolved, base);
+  // A difference ignoring ids also proves a difference including ids.
+  // Keep the normal policy check, detached write and materialization, but
+  // don't serialize both entire collections again to decide the same thing.
+  return planPropertyValue(
+    context,
+    intent,
+    property,
+    next,
+    resolved,
+    base,
+    undefined,
+    false,
+  );
 }
 
 function collectionDecision(

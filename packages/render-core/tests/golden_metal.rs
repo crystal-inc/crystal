@@ -835,8 +835,7 @@ mod metal_golden {
     /// `paint_chrome` at dpr 2 and compares against the committed golden. Proves:
     /// the bands fill at world→device (scaling with content, not constant-px), a
     /// 2-column grid draws exactly 2 vertical bands, and the gap between them stays
-    /// unpainted. The COMPUTE lives in the engine (`computeGridLines`) + the TS
-    /// producer (`collectLayoutGridsChrome`); this proves the render.
+    /// unpainted.
     #[test]
     fn golden_chrome_layout_grids() {
         let Some(png) = render_offscreen(render_core::testing::draw_chrome_layout_grids) else {

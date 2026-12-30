@@ -22,7 +22,7 @@ const opened = (accountId: string) => ({
   libraryId: `library-${accountId}`,
   accountId,
 });
-function fixture() {
+function fixture(onWrite?: () => void) {
   const invoke = vi.fn(
     async (command: string, input?: unknown): Promise<unknown> => {
       if (command === 'local_library_verify_account') return undefined;
@@ -64,7 +64,7 @@ function fixture() {
       return undefined;
     },
   );
-  return { invoke, host: createNativeLocalLibrary({ invoke }) };
+  return { invoke, host: createNativeLocalLibrary({ invoke, onWrite }) };
 }
 describe('opening a journal with a long suffix', () => {
   it('honours cancellation during a reply that finishes the journal', async () => {
@@ -569,8 +569,9 @@ describe('native local-library handle lifetime', () => {
     await one.close();
     await two.close();
   });
-  it('rejects a receipt for another document', async () => {
-    const { host, invoke } = fixture();
+  it('rejects a receipt for another document without reporting progress', async () => {
+    const onWrite = vi.fn();
+    const { host, invoke } = fixture(onWrite);
     await host.verifyAccount(auth('account-a'));
     const handle = await host.open('account-a');
     invoke.mockResolvedValueOnce(
@@ -594,6 +595,7 @@ describe('native local-library handle lifetime', () => {
       outcome: 'unknown',
       cause: { message: 'INVALID_LIBRARY_RECEIPT' },
     });
+    expect(onWrite).not.toHaveBeenCalled();
     await handle.close();
   });
   it('exposes native values as raw binary and scopes reservations to the opened library', async () => {
@@ -680,4 +682,20 @@ describe('native local-library handle lifetime', () => {
     );
     await handle.close();
   });
+});
+
+it('extends a close deadline on a completed write, never on a read', async () => {
+  const onWrite = vi.fn();
+  const { host } = fixture(onWrite);
+  await host.verifyAccount(auth('account-a'));
+  const handle = await host.open('account-a');
+  await handle.assertCanOpenDocument('doc');
+  expect(onWrite).not.toHaveBeenCalled();
+  await handle.journal.append({
+    streamId: 'doc',
+    operationId: 'edit',
+    update: new Uint8Array([1]),
+  });
+  expect(onWrite).toHaveBeenCalledOnce();
+  await handle.close();
 });

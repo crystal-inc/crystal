@@ -15,7 +15,7 @@ import {
   type PendingDrop,
 } from '@/features/editor/core/stores/tools';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
-import { encodeImageDataUrl } from '@repo/shared';
+import { computeImageHash } from '@repo/shared';
 import {
   convertImage,
   type ConvertedImage,
@@ -29,6 +29,8 @@ import {
   sceneSelectionNodeIds,
 } from '@/features/editor/core/selection/sceneSelection';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
 import type { PickFilesResult } from '@/platform';
 
@@ -80,13 +82,16 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const PLACED_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9]);
+
 function imageDrop(): PendingDrop {
   return {
     kind: 'image',
     payload: {
-      src: 'data:image/png;base64,AA==',
-      naturalWidth: 20,
-      naturalHeight: 10,
+      key: computeImageHash(PLACED_BYTES),
+      bytes: PLACED_BYTES,
+      width: 20,
+      height: 10,
     },
   };
 }
@@ -226,6 +231,45 @@ describe('EditorImagePlacer', () => {
     expect(mockedInsertNodeAtPoint).not.toHaveBeenCalled();
   });
 
+  it('keeps the picture with the document once it is placed, and names it by key on the layer', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'place-image' });
+    setCurrentDoc(doc);
+    try {
+      mockedInsertNodeAtPoint.mockResolvedValue({
+        ok: true,
+        data: { nodeId: 'image-1' },
+      });
+      const image = converted(4, 40, 20);
+      mockedConvertImage.mockResolvedValue(image);
+      const key = computeImageHash(image.bytes);
+      hostPickFiles.mockResolvedValueOnce({
+        status: 'selected',
+        files: [
+          { name: 'photo.png', toFile: async () => new File([], 'photo.png') },
+        ],
+      });
+      const { findByRole } = render(<EditorImagePlacer />);
+
+      openImagePicker();
+      const surface = await findByRole('button', {
+        name: 'Place image on canvas',
+      });
+      expect(doc.hasImage(key)).toBe(false);
+      fireEvent.click(surface, { clientX: 40, clientY: 60 });
+
+      await waitFor(() =>
+        expect(mockedInsertNodeAtPoint).toHaveBeenCalledOnce(),
+      );
+      expect(
+        mockedInsertNodeAtPoint.mock.calls[0]![0].node.components,
+      ).toMatchObject({ image: { src: key } });
+      expect(doc.getImage(key)).toEqual(image.bytes);
+    } finally {
+      setCurrentDoc(null);
+      await doc.destroy();
+    }
+  });
+
   it('Escape invalidates image preparation before placement opens', async () => {
     const image = deferred<ConvertedImage>();
     mockedConvertImage.mockReturnValue(image.promise);
@@ -313,9 +357,10 @@ describe('EditorImagePlacer', () => {
       expect(useToolStore.getState().pendingDrop).toEqual({
         kind: 'image',
         payload: {
-          src: encodeImageDataUrl(image.bytes),
-          naturalWidth: 40,
-          naturalHeight: 20,
+          key: computeImageHash(image.bytes),
+          bytes: image.bytes,
+          width: 40,
+          height: 20,
         },
       }),
     );
@@ -347,9 +392,10 @@ describe('EditorImagePlacer', () => {
       expect(useToolStore.getState().pendingDrop).toEqual({
         kind: 'image',
         payload: {
-          src: encodeImageDataUrl(image.bytes),
-          naturalWidth: 30,
-          naturalHeight: 15,
+          key: computeImageHash(image.bytes),
+          bytes: image.bytes,
+          width: 30,
+          height: 15,
         },
       }),
     );
@@ -394,7 +440,9 @@ describe('EditorImagePlacer', () => {
     const placementSurface = container.querySelector('.absolute.inset-0')!;
     fireEvent.click(placementSurface, { clientX: 40, clientY: 60 });
 
-    expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1),
+    );
     expect(useToolStore.getState().pendingDrop).toBeNull();
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
 
@@ -437,7 +485,9 @@ describe('EditorImagePlacer', () => {
           clientX: 40,
           clientY: 60,
         });
-        expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
+        await waitFor(() =>
+          expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1),
+        );
         expect(useToolStore.getState().pendingDrop).toBeNull();
 
         const escape = new KeyboardEvent('keydown', {

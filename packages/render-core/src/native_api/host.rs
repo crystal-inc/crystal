@@ -720,6 +720,14 @@ impl RenderHost {
         self.send(Msg::SetMemoryPressure { under_pressure })
     }
 
+    /// Tell the canvas whether anyone can see its window. While nobody can,
+    /// animations are not drawn; their time goes on, and the first frame after
+    /// the return shows where they stand then. Edits, reads and exports are
+    /// served as ever.
+    pub fn set_window_seen(&self, seen: bool) -> Result<(), HostDead> {
+        self.send(Msg::SetWindowSeen { seen })
+    }
+
     pub fn set_background(
         &self,
         bg_color: u32,

@@ -4,14 +4,18 @@ import { useMountEffect } from './useMountEffect';
 /**
  * Returns `{ trigger, flush, cancel }` for managing a single debounced
  * timer over a stable callback. The latest callback closure is always
- * invoked (no stale-callback risk), and the pending timer is cleared on
- * unmount.
+ * invoked (no stale-callback risk). Unmount cancels by default. Durable UI
+ * preferences can opt in to flushing only a pending change on unmount.
  *
  *   - `trigger()`: (re)schedule. Each call resets the countdown.
  *   - `flush()`: fire immediately, clearing any pending timer.
  *   - `cancel()`: clear pending timer without firing.
  */
-export function useDebouncedCallback(callback: () => void, delay: number) {
+export function useDebouncedCallback(
+  callback: () => void,
+  delay: number,
+  { flushOnUnmount = false }: { flushOnUnmount?: boolean } = {},
+) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
@@ -33,7 +37,10 @@ export function useDebouncedCallback(callback: () => void, delay: number) {
     timerRef.current = setTimeout(flush, delay);
   }, [cancel, flush, delay]);
 
-  useMountEffect(() => cancel);
+  useMountEffect(() => () => {
+    if (flushOnUnmount && timerRef.current !== null) flush();
+    else cancel();
+  });
 
   return { trigger, flush, cancel };
 }

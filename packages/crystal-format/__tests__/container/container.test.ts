@@ -144,6 +144,38 @@ describe('container', () => {
     expect(result.manifest.images[0]?.byteLength).toBe(3);
   });
 
+  it('stores a picture that is already compressed as it is, and deflates the rest', () => {
+    const noise = Uint8Array.from({ length: 4096 }, (_, i) => i % 7);
+    const starting = (...head: number[]) => {
+      const bytes = noise.slice();
+      bytes.set(head);
+      return bytes;
+    };
+    const text = (value: string) =>
+      [...value].map((char) => char.charCodeAt(0));
+    const images = new Map([
+      ['jpeg', starting(0xff, 0xd8, 0xff)],
+      ['png', starting(0x89, ...text('PNG'))],
+      ['webp', starting(...text('RIFF'), 0, 0, 0, 0, ...text('WEBP'))],
+      ['avif', starting(0, 0, 0, 28, ...text('ftypavif'))],
+      ['bitmap', starting(...text('BM'))],
+    ]);
+    const file = pack({ text: 'design '.repeat(500), images, fonts: [] });
+
+    const stored: string[] = [];
+    unzipSync(file, {
+      filter: ({ name, compression }) => {
+        if (compression === 0) stored.push(name);
+        return false;
+      },
+    });
+    expect(stored).toEqual(
+      ['jpeg', 'png', 'webp', 'avif'].map((key) => `assets/images/${key}`),
+    );
+    const read = unpack(file);
+    expect(read.ok && read.bundle.images).toEqual(images);
+  });
+
   it('rejects a tampered asset, a missing manifest and a foreign entry', () => {
     const good = pack({
       text: 'x',

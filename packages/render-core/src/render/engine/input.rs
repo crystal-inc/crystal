@@ -215,10 +215,12 @@ impl RenderState {
         let [x, y, scale, w, h, dpr] = values;
         let changed = self.set_viewport(x, y, scale, w, h, dpr);
         let view = &self.viewport;
+        // Match the request to what we accepted, before the drawing camera
+        // rounded the pan. A stale stamp can let an older frame win.
         let accepted = values
             == [
-                view.tx,
-                view.ty,
+                self.pushed_pan.0,
+                self.pushed_pan.1,
                 view.scale,
                 view.surface_w,
                 view.surface_h,
@@ -275,7 +277,15 @@ impl RenderState {
             || !chrome.pen_guides.is_empty()
             || !chrome.auto_layout_marks.is_empty()
             || self.animation_player.painted_fixed_pixels;
-        (self.viewport, background, fixed_chrome)
+        // The camera as the host sent it: the presenter compares it with the
+        // host's newest one to tell whether the view has moved since.
+        let (tx, ty) = self.pushed_pan;
+        let camera = crate::render::Viewport {
+            tx,
+            ty,
+            ..self.viewport
+        };
+        (camera, background, fixed_chrome)
     }
 
     /// The persistent screen a presenting target copies from. Its content is the
@@ -364,8 +374,8 @@ impl RenderState {
         }
 
         if (
-            self.viewport.tx,
-            self.viewport.ty,
+            self.pushed_pan.0,
+            self.pushed_pan.1,
             self.viewport.scale,
             self.viewport.surface_w,
             self.viewport.surface_h,
@@ -385,8 +395,8 @@ impl RenderState {
         // units, so the device-px delta is `world_delta · factor` (scale·dpr); a
         // mid-zoom factor is fine here since the threshold is generous.
         let factor = (scale * dpr).max(f32::EPSILON);
-        let pan_device_dx = (x - self.viewport.tx).abs() * factor;
-        let pan_device_dy = (y - self.viewport.ty).abs() * factor;
+        let pan_device_dx = (x - self.pushed_pan.0).abs() * factor;
+        let pan_device_dy = (y - self.pushed_pan.1).abs() * factor;
         let pan_significant =
             pan_device_dx >= FAST_MODE_PAN_DEVICE_PX || pan_device_dy >= FAST_MODE_PAN_DEVICE_PX;
         let zoom_significant = if self.viewport.scale > 0.0 && scale > 0.0 {
@@ -406,6 +416,7 @@ impl RenderState {
         self.viewport.surface_w = w;
         self.viewport.surface_h = h;
         self.viewport.dpr = dpr;
+        self.pushed_pan = (x, y);
         // Live band of the current scale: read (debounced) by `render`.
         self.zoom_step = zoom_step(scale);
 
@@ -947,7 +958,14 @@ impl RenderState {
         let zoom = (!self.zoom_settled)
             .then(|| self.zoom_motion.quiet_until(clock))
             .flatten();
-        fast_mode.into_iter().chain(zoom).reduce(f64::min)
+        let scale = (!self.scale_rests)
+            .then(|| self.scale_motion.quiet_until(clock))
+            .flatten();
+        fast_mode
+            .into_iter()
+            .chain(zoom)
+            .chain(scale)
+            .reduce(f64::min)
     }
 
     /// DEV-TOOLS: toggle the phantom-pixel correctness probe (see the `phantom_check`
@@ -1023,6 +1041,36 @@ mod tests {
         assert!(!state.set_frame_viewport(camera(3.), 7, 43, Some(12.)));
         assert_eq!(state.viewport.tx, 2.);
         assert_eq!(state.screen_capture_camera_stamp(Some((0, 8))), (1, None));
+    }
+
+    #[test]
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    fn rounded_camera_still_advances_the_native_intent() {
+        let target = crate::native_api::OffscreenTarget::build_metal(16, 16).expect("Metal target");
+        let viewport = crate::render::Viewport {
+            scale: 0.83,
+            ..Default::default()
+        };
+        let mut state = super::RenderState::new(target.ctx, target.screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+        let camera = |x| [x, 0., 0.83, 16., 16., 1.];
+        assert!(state.set_frame_viewport(camera(0.), 7, 40, None));
+        // A whole 505 CSS pixels. The host divides in f64 before the
+        // conversion to f32, while the device snaps in f32.
+        let x = (505.0_f64 / 0.83) as f32;
+        assert_ne!(x, 505.0_f32 / 0.83);
+        assert!(state.set_frame_viewport(camera(x), 7, 41, None));
+        state.render(1000., &crate::render::InstantClock::new());
+        // Republishing the same values skips the write and leaves the
+        // rounded drawing camera in place. The new intent must still win.
+        assert!(state.set_frame_viewport(camera(x), 7, 42, Some(11.)));
+        assert_eq!(
+            state.screen_capture_camera_stamp(Some((0, 7))),
+            (42, Some(11.))
+        );
+        assert!(!state.set_frame_viewport(camera(9.), 7, 41, None));
+        assert!(!state.set_frame_viewport(camera(f32::NAN), 7, 43, None));
+        assert_eq!(state.screen_capture_camera_stamp(Some((0, 7))).0, 42);
     }
 
     #[test]

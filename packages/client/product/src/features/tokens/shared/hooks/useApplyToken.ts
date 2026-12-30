@@ -11,7 +11,10 @@ import {
   type PropertySourceTarget,
 } from '@repo/engine/tokens';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
-import { setPropertySource, type ConsumerAddress } from '@repo/workspace';
+import {
+  setPropertySource,
+  type ValueSourcePropagationOptions,
+} from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   applyToken,
@@ -21,10 +24,7 @@ import { useScenePageId } from '@/features/editor/core/hooks';
 import { useTokenTargetSelection } from './useTokenTargetSelection';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import {
-  materializeTokenDrivenGeometry,
-  TOKEN_GEOMETRY_PROPAGATION,
-} from '@/features/editor/core/tokens/tokenGeometryPropagation';
+import { writePropertySources } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import { countNoun } from '@/shared/utils/countNoun';
 import { hasPropertySource } from '../domain/hasPropertySource';
 
@@ -184,79 +184,81 @@ export function useApplyToken() {
       try {
         outcome = await runWorkspaceAction(doc, label, (mutation) => {
           const succeeded = new Set<string>();
-          const resolvedConsumers: ConsumerAddress[] = [];
           const errors: string[] = [];
-          for (const {
-            resolved,
-            targetOverride,
-            targets: explicitTargets,
-            propertyTargets: preparedPropertyTargets,
-          } of applicable) {
-            const { node, target: sceneTarget } = resolved;
-            const targets =
-              explicitTargets ??
-              (targetOverride
-                ? [targetOverride]
-                : defaultTargetsForToken(node, token.type));
-            const propertyTargets =
-              preparedPropertyTargets ?? targets.filter(isPropertySourceTarget);
-            if (propertyTargets.length > 0) {
-              if (!pageId) {
+          const write = (options: ValueSourcePropagationOptions) => {
+            for (const {
+              resolved,
+              targetOverride,
+              targets: explicitTargets,
+              propertyTargets: preparedPropertyTargets,
+            } of applicable) {
+              const { node, target: sceneTarget } = resolved;
+              const targets =
+                explicitTargets ??
+                (targetOverride
+                  ? [targetOverride]
+                  : defaultTargetsForToken(node, token.type));
+              const propertyTargets =
+                preparedPropertyTargets ??
+                targets.filter(isPropertySourceTarget);
+              if (propertyTargets.length > 0) {
+                if (!pageId) {
+                  errors.push(
+                    'Property source target is not in the active workspace',
+                  );
+                  continue;
+                }
+                for (const target of propertyTargets) {
+                  const result = setPropertySource(
+                    doc,
+                    mutation,
+                    {
+                      pageId,
+                      sceneTarget,
+                      bindingTarget: target,
+                      authoredSource: `{${token.name}}`,
+                    },
+                    options,
+                  );
+                  if (result.ok) {
+                    succeeded.add(sceneTargetKey(sceneTarget));
+                  } else {
+                    errors.push(result.error.message);
+                  }
+                }
+                continue;
+              }
+              if (sceneTarget.kind !== 'node') {
                 errors.push(
-                  'Property source target is not in the active workspace',
+                  'Instance Property is not supported by this target',
                 );
                 continue;
               }
-              for (const target of propertyTargets) {
-                const result = setPropertySource(
-                  doc,
-                  mutation,
-                  {
+              const nodeId = sceneTarget.nodeId;
+              const changed = applyToken(
+                nodeId,
+                token,
+                { tokenStore: doc.tokenStore },
+                { target: targetOverride },
+              );
+              if (changed) {
+                succeeded.add(nodeId);
+                if (pageId) {
+                  options.onConsumersResolved?.(
                     pageId,
-                    sceneTarget,
-                    bindingTarget: target,
-                    authoredSource: `{${token.name}}`,
-                  },
-                  TOKEN_GEOMETRY_PROPAGATION,
-                );
-                if (result.ok) {
-                  succeeded.add(sceneTargetKey(sceneTarget));
-                } else {
-                  errors.push(result.error.message);
+                    mutation.scene(pageId),
+                    targets.map((bindingTarget) => ({
+                      pageId,
+                      sceneTarget,
+                      bindingTarget,
+                    })),
+                  );
                 }
               }
-              continue;
             }
-            if (sceneTarget.kind !== 'node') {
-              errors.push('Instance Property is not supported by this target');
-              continue;
-            }
-            const nodeId = sceneTarget.nodeId;
-            const changed = applyToken(
-              nodeId,
-              token,
-              { tokenStore: doc.tokenStore },
-              { target: targetOverride },
-            );
-            if (changed) {
-              succeeded.add(nodeId);
-              if (pageId) {
-                resolvedConsumers.push(
-                  ...targets.map((bindingTarget) => ({
-                    pageId,
-                    sceneTarget,
-                    bindingTarget,
-                  })),
-                );
-              }
-            }
-          }
-          if (pageId) {
-            materializeTokenDrivenGeometry(
-              mutation.scene(pageId),
-              resolvedConsumers,
-            );
-          }
+          };
+          if (pageId) writePropertySources(mutation.scene(pageId), write);
+          else write({});
           return { succeeded, errors };
         });
       } catch (error) {

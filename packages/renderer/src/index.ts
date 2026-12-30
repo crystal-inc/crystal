@@ -18,6 +18,8 @@ export type {
   TextEditingEntrySelection,
   ProgramDefinitionLookup,
   ProgramDefinitionSource,
+  ViewportMotion,
+  ViewportUpdate,
 } from './types';
 export { createCreationPropertiesResolver } from './types';
 export {
@@ -395,6 +397,7 @@ export { createAuthoredLocalScenePublisher } from './core/AuthoredLocalScenePubl
 
 export { createAuthoredDocumentPublisher } from './core/AuthoredDocumentPublisher';
 export { installCanvasDensityWatcher } from './render-core/canvasDensityWatcher';
+export { canvasPixelSize } from './render-core/canvasPixelSize';
 
 export * from './render-core/resource-budget/SharedResourceBudget';
 export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';

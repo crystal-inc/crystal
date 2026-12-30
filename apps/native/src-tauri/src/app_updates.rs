@@ -80,15 +80,14 @@ pub fn restart(app: &AppHandle) -> std::result::Result<(), String> {
     if ready(app).is_none() {
         return Err("No installed update is ready to restart".into());
     }
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        if crate::local_close::emit(app, crate::local_close::CloseKind::Update) {
-            return Ok(());
-        }
-        app.state::<std::sync::Arc<crate::local_library::commands::LibraryCommandState>>()
-            .assert_closed()
-            .map_err(|_| "Local files are still open")?;
+    // Tauri ignores prevent_exit() for RESTART_EXIT_CODE. Drain before
+    // requesting the restart, while the page can still publish queued edits.
+    if crate::local_close::emit(app, crate::local_close::CloseKind::Update) {
+        return Ok(());
     }
+    app.state::<std::sync::Arc<crate::local_library::commands::LibraryCommandState>>()
+        .assert_closed()
+        .map_err(|_| "Local files are still open")?;
     restart_after_close(app)
 }
 

@@ -284,6 +284,9 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
             // thread; a browser reports no system memory pressure to a page.
             continue;
         }
+        if variant == "SetWindowSeen" {
+            continue; // macOS window occlusion; a browser holds a hidden page's frames itself
+        }
         if variant == "WaitUntilFull" {
             // Native-only explicit-drive control: the wasm host renders inside
             // the caller's own tick, so it has nothing to drain. See the

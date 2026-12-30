@@ -35,7 +35,7 @@ export function normalizeSceneSelection(
 }
 
 /**
- * Whether two selections name the same targets, regardless of iteration order.
+ * Whether two selections name the same targets, optionally in iteration order.
  *
  * A selection is rebuilt from scratch on every write, so identity says nothing
  * about whether anything changed. Continuous gestures, a marquee especially,
@@ -46,11 +46,14 @@ export function normalizeSceneSelection(
 export function sceneSelectionEquals(
   left: SceneSelection,
   right: SceneSelection,
+  order: 'membership' | 'ordered' = 'membership',
 ): boolean {
   if (left === right) return true;
   if (left.targets.size !== right.targets.size) return false;
+  const keys = order === 'ordered' ? right.targets.keys() : undefined;
   for (const key of left.targets.keys()) {
-    if (!right.targets.has(key)) return false;
+    if (keys ? keys.next().value !== key : !right.targets.has(key))
+      return false;
   }
   return true;
 }

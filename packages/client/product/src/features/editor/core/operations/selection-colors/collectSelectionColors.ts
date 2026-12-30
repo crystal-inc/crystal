@@ -66,7 +66,7 @@ export interface SelectionColor {
   readonly occurrences: readonly SelectionColorOccurrence[];
 }
 
-export function selectionColorOccurrenceMatches(
+function selectionColorOccurrenceMatches(
   a: SelectionColorOccurrence,
   b: SelectionColorOccurrence,
 ): boolean {
@@ -95,6 +95,28 @@ export function selectionColorOccurrenceMatches(
       a.collectionLength === b.collectionLength &&
       a.itemIndex === b.itemIndex)
   );
+}
+
+/**
+ * Finds which slot of an open row an occurrence is. Indexed by layer: a row
+ * can hold thousands of slots, and every slot of the selection is asked.
+ */
+export function pinnedSelectionColorSlots(
+  pinned: SelectionColor,
+): (
+  occurrence: SelectionColorOccurrence,
+) => SelectionColorOccurrence | undefined {
+  const byTarget = new Map<string, SelectionColorOccurrence[]>();
+  for (const slot of pinned.occurrences) {
+    const key = sceneTargetKey(slot.target);
+    const slots = byTarget.get(key);
+    if (slots) slots.push(slot);
+    else byTarget.set(key, [slot]);
+  }
+  return (occurrence) =>
+    byTarget
+      .get(sceneTargetKey(occurrence.target))
+      ?.find((slot) => selectionColorOccurrenceMatches(slot, occurrence));
 }
 
 /** Ignore occurrence-local gradient stop handles when identifying a paint. */

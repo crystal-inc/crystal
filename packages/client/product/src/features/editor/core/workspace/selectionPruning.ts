@@ -21,7 +21,6 @@ import {
   type SceneTarget,
 } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/workspace';
-import { hasComponent } from '@repo/engine/nodes';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
 import {
@@ -45,11 +44,10 @@ function targetResolves(
   scope: SelectionPruningScope,
   target: SceneTarget,
 ): boolean {
-  if (target.kind === 'node') {
-    const node = scope.sceneGraph.getNode(target.nodeId);
-    if (node === undefined) return false;
-    if (!hasComponent(node, 'instance')) return true;
-  }
+  // A layer of the page is there or not. Only a layer inside an instance has to
+  // be looked up in what the instance draws, which lays that instance out.
+  if (target.kind === 'node')
+    return scope.sceneGraph.getNode(target.nodeId) !== undefined;
   return (
     resolveSceneTarget({
       pageId: scope.pageId,

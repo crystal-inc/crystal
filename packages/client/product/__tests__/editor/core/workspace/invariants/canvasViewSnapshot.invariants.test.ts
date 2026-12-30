@@ -51,10 +51,15 @@ it.prop([camera])(
         pageId: page.id,
         selection: snapshot.selection,
       });
+      // The camera the view shows, on whole device pixels, is the one to come back to.
+      const shown = owned.session.binding.state.viewport.getState();
+      expect(Math.abs(shown.x - viewport.x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(shown.y - viewport.y)).toBeLessThanOrEqual(0.5);
+      expect(shown.scale).toBe(viewport.scale);
       // JSON has no signed zero; camera coordinates preserve numeric (not bitwise) identity.
-      expect(decoded?.camera.x === viewport.x).toBe(true);
-      expect(decoded?.camera.y === viewport.y).toBe(true);
-      expect(decoded?.camera.scale === viewport.scale).toBe(true);
+      expect(decoded?.camera.x === shown.x).toBe(true);
+      expect(decoded?.camera.y === shown.y).toBe(true);
+      expect(decoded?.camera.scale === shown.scale).toBe(true);
       expect(page.sceneGraph.getNode(shape.id)).toEqual(stored);
       expect(stored).toMatchObject(shape);
       expect(

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
   getNodeBoundsRelativeToAncestor,
@@ -108,5 +108,32 @@ describe('createComponent naming', () => {
     expect(result.ok).toBe(true);
     expect(graph.getNode(result.data!.setId)!.name).toBe(set);
     expect(graph.getNode(node.id)!.name).toBe('Default 1');
+  });
+});
+
+describe('createComponent stopped half way', () => {
+  it('leaves the document and its history as they were', async () => {
+    const { doc, graph, cleanup } = await openEditorDoc('component-stopped');
+    cleanups.push(cleanup);
+    const node = createTestNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    graph.addNode(node);
+    doc.undo.stopCapturing();
+    const steps = doc.undo.undoStackLength;
+    const before = JSON.stringify([...graph.getAllNodes().values()]);
+    const update = graph.updateComponent.bind(graph);
+    // The set and its variant are written by then; the layer ids come last.
+    vi.spyOn(graph, 'updateComponent').mockImplementation((id, type, patch) => {
+      if (type === 'componentLayer') throw new Error('no room');
+      update(id, type, patch as never);
+    });
+    const result = await createComponent({ nodeIds: [node.id] });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'create-component-failed' },
+    });
+    expect(JSON.stringify([...graph.getAllNodes().values()])).toBe(before);
+    expect(doc.undo.undoStackLength).toBe(steps);
   });
 });

@@ -693,6 +693,7 @@ export class RenderCoreGraphBinding {
       streamRoots === 'all'
         ? streamRoots
         : streamRoots && this.unansweredBulk === null,
+      dirty?.overlayOnlyNodes,
     );
     if (isEmptyIncrementalDelta(buffer)) return 0;
     const status = applyDeltaWithRecovery(

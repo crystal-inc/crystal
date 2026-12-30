@@ -546,6 +546,7 @@ describe('native lifecycle', () => {
         command: 'pnpm',
         args: ['build:frontend'],
         cwd: '/workspace/crystal/apps/native',
+        env: { NODE_OPTIONS: '--max-old-space-size=4096' },
       },
       {
         command: 'cargo',
@@ -646,9 +647,43 @@ describe('native lifecycle', () => {
       args: ['build:frontend'],
       cwd: '/workspace/crystal/apps/native',
       env: {
+        NODE_OPTIONS: '--max-old-space-size=4096',
         VITE_API_URL: 'http://localhost:3211',
         VITE_PUBLIC_APP_URL: 'http://localhost:5373',
       },
+    });
+  });
+
+  it("lets the caller's Node options override the frontend heap limit", async () => {
+    const steps: NativeProcessStep[] = [];
+    await runNativeLifecycle('release', {
+      repoRoot: '/workspace/crystal',
+      credentialSigning,
+      env: {
+        VITE_API_URL: 'https://api.example.test',
+        NODE_OPTIONS: '--max-old-space-size=8192',
+      },
+      readFile: (path) =>
+        path.endsWith('/Info.plist')
+          ? '<plist><dict><key>CFBundleShortVersionString</key><string>0.1.0</string></dict></plist>'
+          : JSON.stringify({ identifier: 'com.crystal.design' }),
+      writeFile: () => {},
+      readExecutableHeader: () =>
+        new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]),
+      realpath: () => '/canonical/worktree',
+      tmpDirectory: '/tmp',
+      remove: () => {},
+      makeDirectory: () => {},
+      copy: () => {},
+      run: (step) => {
+        steps.push(step);
+        return Promise.resolve();
+      },
+    });
+    expect(
+      steps.find((step) => step.args.includes('build:frontend'))?.env,
+    ).toEqual({
+      NODE_OPTIONS: '--max-old-space-size=4096 --max-old-space-size=8192',
     });
   });
 

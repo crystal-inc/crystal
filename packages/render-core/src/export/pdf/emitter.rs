@@ -99,7 +99,6 @@ fn emit_roots_pdf(
             pool,
             modifiers,
             images,
-            image_cache: HashMap::new(),
             effects,
             text_layouts,
             node_ids,
@@ -315,37 +314,6 @@ pub fn emit_pdf(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn emit_pdf_with_resource_limits(
-    pool: &ShapesPool,
-    modifiers: &Modifiers,
-    root_id: u32,
-    page_w: f32,
-    page_h: f32,
-    base: &Matrix,
-    images: &dyn PdfImageResolver,
-    effects: &dyn PdfEffectRasterizer,
-    text_layouts: &mut HashMap<u32, CachedText>,
-    embedder: &mut dyn PdfFontEmbedder,
-    max_visits: usize,
-    max_memory_bytes: usize,
-) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
-    emit_subtree_pdf_with_resource_limits(
-        pool,
-        modifiers,
-        root_id,
-        page_w,
-        page_h,
-        base,
-        images,
-        effects,
-        text_layouts,
-        embedder,
-        max_visits,
-        max_memory_bytes,
-    )
-}
-
 /// Emits an ordinary node subtree from any retained scene view. Keeping this
 /// seam generic lets queued exports finish from their accepted revision rather
 /// than consulting the mutable live pool at the final serialization boundary.
@@ -404,7 +372,7 @@ pub(super) fn emit_pdf_with_walk_limit(
     embedder: &mut dyn PdfFontEmbedder,
     max_visits: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
-    emit_pdf_with_resource_limits(
+    emit_subtree_pdf_with_resource_limits(
         pool,
         modifiers,
         root_id,
@@ -581,7 +549,7 @@ mod memory_tests {
             ExportFraming::NodeSubtree,
         )
         .expect("bounded scene");
-        let (baseline, _) = emit_pdf_with_resource_limits(
+        let (baseline, _) = emit_subtree_pdf_with_resource_limits(
             &pool,
             &Modifiers::new(),
             1,
@@ -602,7 +570,7 @@ mod memory_tests {
             .expect("test budget");
 
         assert_eq!(
-            emit_pdf_with_resource_limits(
+            emit_subtree_pdf_with_resource_limits(
                 &pool,
                 &Modifiers::new(),
                 1,

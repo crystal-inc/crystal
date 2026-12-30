@@ -14,6 +14,7 @@ import {
   type FlexBoxChange,
   canonicalizeFlexState,
   createRuntimeFlexState,
+  followsParentFlexMode,
   resolveFlexLayout,
 } from '@repo/engine/layout';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
@@ -268,14 +269,16 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   /**
    * Bring into the settlement each child container whose box (as the parent
    * just placed it, or as it entered when the parent places nothing) differs
-   * from the box its children were last laid out for. Hidden and absolute
+   * from the box its children were last laid out for, or whose layout may
+   * differ in the same box (`followsParentFlexMode`). Hidden and absolute
    * children too: a bulk solves every container, whatever places it.
    */
   const reachReallocated = (
-    parentId: string,
+    parent: BaseNode,
     children: readonly BaseNode[],
     reach: (id: string, parent: string) => void,
   ) => {
+    const parentLayout = parent.components.children?.flexLayout;
     for (const { id } of children) {
       if (containerIds.has(id)) continue;
       const child = nodes.get(id)!;
@@ -283,10 +286,14 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       const baseline =
         reflowBaseline?.(id) ?? unsolved.get(id)!.components.transform;
       const next = child.components.transform;
-      if (next.width === baseline.width && next.height === baseline.height)
+      if (
+        next.width === baseline.width &&
+        next.height === baseline.height &&
+        !(parentLayout && followsParentFlexMode(child, parentLayout))
+      )
         continue;
       containerIds.add(id);
-      reach(id, parentId);
+      reach(id, parent.id);
     }
   };
   const settlement = settleNestedFlexLayout(
@@ -310,7 +317,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       if (authored === null) {
         // Nothing here is laid out, but a child container may still owe the
         // mirror its own solve.
-        reachReallocated(container.id, children, reach);
+        reachReallocated(container, children, reach);
         return true;
       }
       const canonical = canonicalizeFlexState(authored);
@@ -363,7 +370,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         }
         refitOccurrence(childId, container.id, changed);
       }
-      reachReallocated(container.id, children, reach);
+      reachReallocated(container, children, reach);
       return true;
     },
   );

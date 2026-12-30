@@ -8,6 +8,7 @@ import {
   type ViewportState,
 } from '@repo/engine/geometry';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
+import { onDevicePixels } from '@/features/editor/core/stores/viewport';
 
 /**
  * Animate the canvas viewport to fit a world-space rectangle at ~80% of the visible canvas.
@@ -35,5 +36,7 @@ export function focusBounds(
   });
   const end = { ...target, x: target.x + visible.x, y: target.y + visible.y };
   ports.viewport.getState().animateTo(end);
-  return end;
+  // A navigation reply describes the visible destination. The animation
+  // still needs the exact target for interpolation and later camera steps.
+  return onDevicePixels(end);
 }

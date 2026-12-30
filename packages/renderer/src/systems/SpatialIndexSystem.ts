@@ -556,7 +556,7 @@ export class SpatialIndexSystem implements EngineSystem {
           ),
           memo: context.instanceTrees?.pass(),
         },
-        (id) => getNodeRotatedVisualBounds(graph, id),
+        (id, node) => getNodeRotatedVisualBounds(graph, node ?? id),
       ),
       notStaged,
     );
@@ -675,7 +675,8 @@ export class SpatialIndexSystem implements EngineSystem {
           projectLayoutNode: instanceLayoutNodeProjector(textProjection),
           memo: this.context.instanceTrees?.pass(),
         },
-        (id) => getNodeRotatedVisualBounds(settled, id, fold?.geometry),
+        (id, node) =>
+          getNodeRotatedVisualBounds(settled, node ?? id, fold?.geometry),
       );
       if (fresh) {
         // Settled boxes differ from the build's only where an overlay
@@ -841,7 +842,7 @@ export class SpatialIndexSystem implements EngineSystem {
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
         memo,
       },
-      (id) => getNodeRotatedVisualBounds(settled, id),
+      (id, node) => getNodeRotatedVisualBounds(settled, node ?? id),
     );
     return { settled, bounds };
   }
@@ -915,7 +916,7 @@ export class SpatialIndexSystem implements EngineSystem {
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
         memo: this.context.instanceTrees?.pass(),
       },
-      (id) => getNodeRotatedVisualBounds(settled, id),
+      (id, node) => getNodeRotatedVisualBounds(settled, node ?? id),
     );
     const roots = new Set(rootIds.filter((id) => graph.getNode(id)));
     this.fullBuild.current = null;
