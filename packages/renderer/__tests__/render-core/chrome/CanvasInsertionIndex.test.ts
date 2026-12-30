@@ -674,6 +674,7 @@ describe('canvas insertion between index updates', () => {
     s.system.update({
       isEmpty: false,
       nodes: new Set([s.frame.id]),
+      nodeTouches: new Map(),
     } as unknown as DirtyFlags);
     expect(s.context.insertionIndexVersion).toBe(s.graph.getVersion());
     expect(s.context.insertionIndexChanges?.()).toEqual(new Set());

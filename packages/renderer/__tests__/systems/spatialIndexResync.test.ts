@@ -13,7 +13,7 @@ import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, type NodeComponents } from '@repo/engine/nodes';
 import { SpatialIndex } from '@repo/engine/geometry';
 import {
   LocalScene,
@@ -185,13 +185,13 @@ function setup() {
     insertionIndex,
     writes,
     reads: () => componentReads,
-    notifyComponents: () => {
+    notifyComponents: (change: Partial<ComponentIndexChange> = {}) => {
       for (const listener of [...listeners])
         listener({
           pageId: PAGE,
           componentSetIds: new Set(['set']),
-          dependentInstances: [],
-        } as unknown as ComponentIndexChange);
+          ...change,
+        });
     },
     resetCounts: () => {
       writes.spatial = 0;
@@ -283,5 +283,65 @@ describe('SpatialIndexSystem resync after init', () => {
     changed.system.update(dirty([ALL_SENTINEL]));
     expect(changed.reads()).toBeGreaterThan(0);
     changed.system.destroy();
+  });
+});
+
+describe('SpatialIndexSystem and repaints', () => {
+  const touching = (id: string, ...components: (keyof NodeComponents)[]) => ({
+    ...dirty([id]),
+    nodeTouches: new Map([[id, new Set(components)]]),
+  });
+
+  it('moves no box for new fills, and every box for anything more', () => {
+    const fixture = setup();
+    fixture.system.update(dirty([ALL_SENTINEL]));
+    fixture.resetCounts();
+    // A layer of a component: its instances keep their boxes too.
+    for (const id of ['variant', 'leaf-a', 'instance'])
+      fixture.system.update(touching(id, 'fills'));
+    expect(fixture.writes).toEqual({ spatial: 0, insertion: 0 });
+    expect(fixture.reads()).toBe(0);
+
+    fixture.graph.updateComponent('card-a', 'transform', { x: 70 });
+    fixture.system.update(touching('card-a', 'fills', 'transform'));
+    fixture.graph.updateComponent('leaf-b', 'transform', { width: 90 });
+    // Without its components, a change can be anything.
+    fixture.system.update(dirty(['leaf-b']));
+    const expected = rebuilt(fixture);
+    expect(contents(fixture.spatialIndex)).toEqual(expected.spatial);
+    expect(contents(fixture.insertionIndex)).toEqual(expected.insertion);
+    fixture.system.destroy();
+  });
+
+  it('keeps the build of init through a component that was only repainted', () => {
+    const resolvedAfter = (change: Partial<ComponentIndexChange>) => {
+      const fixture = setup();
+      fixture.notifyComponents(change);
+      fixture.resetCounts();
+      fixture.system.update(dirty([ALL_SENTINEL]));
+      fixture.system.destroy();
+      return fixture.reads() > 0;
+    };
+    const nodeIds = new Set(['variant']);
+    const touched = (...components: (keyof NodeComponents)[]) =>
+      new Map([['variant', new Set(components)]]);
+    expect(resolvedAfter({ nodeIds, touched: touched('fills') })).toBe(false);
+    expect(
+      resolvedAfter({ nodeIds, touched: touched('fills', 'transform') }),
+    ).toBe(true);
+    expect(resolvedAfter({ nodeIds })).toBe(true);
+    expect(
+      resolvedAfter({
+        nodeIds: new Set(['variant', 'set']),
+        touched: touched('fills'),
+      }),
+    ).toBe(true);
+    expect(
+      resolvedAfter({
+        nodeIds,
+        touched: touched('fills'),
+        dependentInstances: [],
+      }),
+    ).toBe(true);
   });
 });
