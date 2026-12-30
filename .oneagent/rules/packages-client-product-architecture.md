@@ -825,6 +825,9 @@ project names itself there as a tab. A file's card has the prompt's shape
 (`shared/app-shell/workSurfaceCard`): its preview is the white card, and the tray's
 strip carries its name and when it was last open.
 
+The greeting under the mark changes its phrase only while the window is in front, so an open Home
+costs nothing beside another app.
+
 A dialog that asks for something and does it (a name, a place, an address) is a
 `DashboardFormDialog` (`shared/app-shell/dashboard-dialog`), in the same shape: what is asked on
 the white card, Cancel and the confirming action on the tray. One that only shows something is a
