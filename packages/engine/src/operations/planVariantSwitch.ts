@@ -21,6 +21,8 @@ import {
 import type { EditDecision } from '../nodes/propertySchema/types';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import { componentSourceWouldCreateCycle } from '../nodes/typeConfig/wouldCreateComponentCycle';
+import { componentSetsAround } from './componentSetsAround';
 import type { SwitchComponentIntent, SwitchVariantIntent } from './editIntents';
 
 const INSTANCE_COMPONENT_SET_PROPERTY = componentFieldTarget('instance', [
@@ -253,6 +255,25 @@ export function planInstanceSourceSwitch(
   if (incomingSet === undefined || !hasComponent(incomingSet, 'componentSet')) {
     return unsupported();
   }
+  if (
+    input.intent.kind === 'switch-component' &&
+    componentSourceWouldCreateCycle({
+      enclosing: componentSetsAround({
+        pageId: input.pageId,
+        graph: input.graph,
+        components: input.components,
+        resolved: input.resolved,
+        of: 'itself',
+      }),
+      source: {
+        pageId: incomingAddress.pageId,
+        nodeId: incomingAddress.componentSetId,
+      },
+      resolveComponentSet: (reference) =>
+        input.components.resolveComponentSet(reference),
+    })
+  )
+    return unsupported();
   const outgoing = input.components.getVariant({
     pageId: currentSource.address.pageId,
     componentSetId: currentSource.address.nodeId,

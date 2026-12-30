@@ -402,6 +402,26 @@ export class ComponentRegistry
     return result;
   }
 
+  /** Component sets whose definition names `componentSet`: a layer shows it, or
+   * a swap default, value or override does. By id for the latter: a superset. */
+  getReferringComponentSets(
+    componentSet: ComponentNodeAddress,
+  ): readonly ComponentNodeAddress[] {
+    const result = new Map<string, ComponentNodeAddress>();
+    for (const { pageId, nodeId } of [
+      ...this.getInstances(componentSet),
+      ...this.getSwapReferences(componentSet.nodeId),
+    ]) {
+      const graph = this.pages.get(pageId)?.graph;
+      if (!graph) continue;
+      for (const id of componentSetAncestors(graph, graph.getNode(nodeId))) {
+        const address = { pageId, nodeId: id };
+        result.set(componentNodeAddressKey(address), address);
+      }
+    }
+    return [...result.values()];
+  }
+
   /** Nodes whose own Theme override, or one they carry for an instance layer,
    * names `themeId` in any Group, on every page whose graph is bound. */
   getThemeReferences(themeId: string): readonly ComponentNodeAddress[] {
@@ -1006,7 +1026,7 @@ function resolvedPageId(
 }
 
 function componentSetAncestors(
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode'>,
   node: BaseNode | undefined,
 ): Set<string> {
   const result = new Set<string>();
@@ -1017,7 +1037,7 @@ function componentSetAncestors(
 }
 
 function addEnclosingComponentSet(
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode'>,
   parentId: string | null,
   result: Set<string>,
 ): void {

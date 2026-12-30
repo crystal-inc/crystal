@@ -1,5 +1,6 @@
 import { hasComponent } from '../guards';
 import type { BaseNode, NodeComponents, NodeType } from '../types';
+import type { PageComponentSources } from '../../scene/ComponentIndexReader';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
   AUTO_FITTING_COMPONENTS,
@@ -13,6 +14,7 @@ import {
   PARENT_RESTRICTING_COMPONENTS,
 } from './componentRegistry';
 import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
+import { carriesComponentCycle } from './wouldCreateComponentCycle';
 import type {
   CreationPropertiesFor,
   NodeCreationPropertySnapshot,
@@ -461,26 +463,50 @@ export function canAcceptChildInGraph(
     hasChildNodes: () => graph.getChildIds(child.id).length > 0,
     getAncestors: () => graph.getAncestors(parent.id),
     getDescendants: (id) => graph.getDescendants(id),
-    getComponentSources: () => {
-      const sources = graph.getComponentSources?.();
-      if (!sources) return null;
-      const { pageId } = sources;
-      return {
-        pageId,
-        resolveComponentSet(reference) {
-          // Reads on the active page include transaction writes and projections.
-          const node =
-            reference.pageId === pageId && graph.getNode(reference.nodeId);
-          if (node && hasComponent(node, 'componentSet'))
-            return { address: reference, node, scene: graph };
-          const source = sources.resolveComponentSet(reference);
-          return source?.address.pageId === pageId
-            ? { ...source, scene: graph }
-            : source;
-        },
-      };
-    },
+    getComponentSources: () => componentSourcesInGraph(graph),
   });
+}
+
+function componentSourcesInGraph(
+  graph: Pick<
+    SceneGraphLike,
+    | 'getNode'
+    | 'getChildren'
+    | 'getChildIds'
+    | 'getDescendants'
+    | 'getComponentSources'
+  >,
+): PageComponentSources | null {
+  const sources = graph.getComponentSources?.();
+  if (!sources) return null;
+  const { pageId } = sources;
+  return {
+    pageId,
+    resolveComponentSet(reference) {
+      // Reads on the active page include transaction writes and projections.
+      const node =
+        reference.pageId === pageId && graph.getNode(reference.nodeId);
+      if (node && hasComponent(node, 'componentSet'))
+        return { address: reference, node, scene: graph };
+      const source = sources.resolveComponentSet(reference);
+      return source?.address.pageId === pageId
+        ? { ...source, scene: graph }
+        : source;
+    },
+  };
+}
+
+/**
+ * Whether the swaps a node itself carries show a component inside itself: a
+ * set's swap defaults, or what an instance puts into the slots of the component
+ * it shows. The parent is `canAcceptChildInGraph`'s question.
+ */
+export function carriesComponentCycleInGraph(
+  graph: Parameters<typeof componentSourcesInGraph>[0],
+  node: BaseNode,
+): boolean {
+  const sources = componentSourcesInGraph(graph);
+  return sources !== null && carriesComponentCycle(sources, node);
 }
 
 /**

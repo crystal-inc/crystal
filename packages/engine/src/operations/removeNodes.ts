@@ -361,6 +361,28 @@ function newlyMaterializedDependentInstances(
   return dependents;
 }
 
+/** The removed variants a detached copy sits in, innermost first. */
+interface DetachedSources {
+  readonly variantKey: string;
+  readonly outer: DetachedSources | undefined;
+}
+
+interface PendingInstance {
+  readonly pageId: string;
+  readonly nodeId: string;
+  /** Set for a copy that detaching another instance put in the scene. */
+  readonly inside?: DetachedSources;
+}
+
+function isInsideVariant(
+  sources: DetachedSources | undefined,
+  variantKey: string,
+): boolean {
+  for (let source = sources; source; source = source.outer)
+    if (source.variantKey === variantKey) return true;
+  return false;
+}
+
 export interface RemoveNodesPreservingComponentInstancesInput {
   readonly pageId: string;
   readonly scenes: SceneGraphsByPage;
@@ -399,16 +421,13 @@ export function removeNodesPreservingComponentInstances(
   }
   const plan = buildRemovalPlan(graph, input.nodeIds);
   const removal = plan.nodeIds;
-  const pendingInstances: {
-    readonly pageId: string;
-    readonly nodeId: string;
-  }[] = [];
+  const pendingInstances: PendingInstance[] = [];
   const queuedInstanceIds = new Set<string>();
-  const queue = (pageId: string, nodeId: string): void => {
-    const key = `${pageId}\u0000${nodeId}`;
+  const queue = (pending: PendingInstance): void => {
+    const key = `${pending.pageId}\u0000${pending.nodeId}`;
     if (queuedInstanceIds.has(key)) return;
     queuedInstanceIds.add(key);
-    pendingInstances.push({ pageId, nodeId });
+    pendingInstances.push(pending);
   };
   for (const componentSetId of plan.componentSetIds) {
     for (const address of input.components.getInstances({
@@ -425,7 +444,7 @@ export function removeNodesPreservingComponentInstances(
           address.pageId === input.pageId && removal.has(address.nodeId),
         )
       ) {
-        queue(address.pageId, address.nodeId);
+        queue(address);
       }
     }
   }
@@ -452,6 +471,17 @@ export function removeNodesPreservingComponentInstances(
         continue;
       }
 
+      const { componentSetId, variantId } = instance.components.instance!;
+      const variantKey = `${componentSetId}\u0000${variantId}`;
+      if (isInsideVariant(address.inside, variantKey)) {
+        // A component shown inside itself never ends, and the canvas draws
+        // nothing for the repeated copy. It goes, so the detach ends too.
+        const { parentId } = instance;
+        instanceGraph.removeNode(instance.id);
+        pruneEmptyAncestors(instanceGraph, parentId);
+        continue;
+      }
+
       // TODO(product behavior): When only the selected variant is removed, keep
       // the node as an instance, show "Missing variant", and offer "Reset to
       // default" without switching it automatically. When the whole source
@@ -471,13 +501,14 @@ export function removeNodesPreservingComponentInstances(
       if (failure) throw new Error(failure.message, { cause: failure.cause });
       // What it draws is now its own nodes, and so for whatever renders it.
       noteSourceChange(address.pageId, instance.id);
+      const inside = { variantKey, outer: address.inside };
       for (const nested of newlyMaterializedDependentInstances(
         instanceGraph,
         instance.id,
         removal,
         address.pageId === input.pageId,
       )) {
-        queue(address.pageId, nested.id);
+        queue({ pageId: address.pageId, nodeId: nested.id, inside });
       }
     }
   });

@@ -14,6 +14,7 @@ import {
   variantValuesFor,
 } from '@repo/engine/scene';
 import {
+  componentSetsAround,
   createSetPropertyIntent,
   createSwitchComponentIntent,
   createSwitchVariantIntent,
@@ -27,6 +28,7 @@ import { createVariantProperties as createVariantPropertiesRaw } from '@/feature
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { componentSetsThatWouldCycle } from '@repo/workspace/operations';
 import { useEditSelection } from './useEditSelection';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
@@ -243,48 +245,80 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       ? null
       : findEnclosingComponentSet(node, (n) => getParent(n.id));
 
+    // The components this instance, or a slot inside it, would show inside
+    // themselves. The one it shows already is always listed.
+    const refusedSets = (of: 'itself' | 'slots') =>
+      pageId
+        ? componentSetsThatWouldCycle(
+            doc.componentRegistry,
+            componentSetsAround({
+              pageId,
+              graph,
+              components: doc.componentRegistry,
+              resolved,
+              of,
+            }),
+          )
+        : new Set<string>();
+    const swapDefs = enclosing
+      ? []
+      : allDefs.filter((def) => def.type === 'instanceSwap');
+    const refusedInSlots =
+      swapDefs.length > 0 ? refusedSets('slots') : new Set<string>();
+    const refusedHere = refusedSets('itself');
+    const shownSet = source ? componentNodeAddressKey(source.address) : '';
+
     // CP-E: INSTANCE_SWAP value pickers (placed instance): one component picker
     // per swap def, current value = resolved target set (instance value ⊕ default),
-    // options = preferred sets first, then all sets.
-    const swaps = !enclosing
-      ? allDefs
-          .filter((d) => d.type === 'instanceSwap')
-          .map((def) => {
-            const resolved = resolveComponentPropertyValue(
-              node,
-              def.id,
-              allDefs,
-            );
-            return {
-              def: { id: def.id, name: def.name },
-              value:
-                typeof resolved === 'string' && pageId
-                  ? (() => {
-                      const target = doc.componentRegistry.resolveComponentSet({
-                        pageId,
-                        nodeId: resolved,
-                      });
-                      return target
-                        ? componentNodeAddressKey(target.address)
-                        : '';
-                    })()
-                  : '',
-              options: swapOptionsFor(def, componentSets),
-            };
-          })
-      : [];
+    // options = preferred sets first, then all other sets.
+    const swaps = swapDefs.map((def) => {
+      const resolved = resolveComponentPropertyValue(node, def.id, allDefs);
+      const target =
+        typeof resolved === 'string' && pageId
+          ? doc.componentRegistry.resolveComponentSet({
+              pageId,
+              nodeId: resolved,
+            })
+          : undefined;
+      const value = target ? componentNodeAddressKey(target.address) : '';
+      return {
+        def: { id: def.id, name: def.name },
+        value,
+        options: swapOptionsFor(def, componentSets).filter(
+          (option) =>
+            option.value === value || !refusedInSlots.has(option.value),
+        ),
+      };
+    });
 
+    const mainComponentRef = hasComponent(node, 'componentPropertyRefs')
+      ? (node.components.componentPropertyRefs.mainComponent ?? null)
+      : null;
+    const isRefusedDefault = ({ defaultValue }: ComponentPropertyDef) => {
+      const target =
+        typeof defaultValue === 'string' && pageId
+          ? doc.componentRegistry.resolveComponentSet({
+              pageId,
+              nodeId: defaultValue,
+            })
+          : undefined;
+      return (
+        target !== undefined &&
+        refusedHere.has(componentNodeAddressKey(target.address))
+      );
+    };
     // CP-E: "Apply instance-swap property" (nested instance in a definition):
     // bind this nested instance's `mainComponent` to one of the enclosing set's
     // instanceSwap defs.
     const applySwapDefs = enclosing
       ? defsOf(enclosing.set)
-          .filter((d) => d.type === 'instanceSwap')
+          .filter(
+            (d) =>
+              d.type === 'instanceSwap' &&
+              (d.id === mainComponentRef || !isRefusedDefault(d)),
+          )
           .map((d) => ({ id: d.id, name: d.name }))
       : [];
-    const mainComponentRef = hasComponent(node, 'componentPropertyRefs')
-      ? (node.components.componentPropertyRefs.mainComponent ?? null)
-      : null;
     const setTypedProperty = (defId: string, value: string | boolean) => {
       const property = PROPERTY_TARGET.componentProperties.value(defId);
       edit('Set component property', ({ target }) =>
@@ -336,11 +370,13 @@ export function useComponentSection(selection: PropertyPanelSelection) {
     return {
       type: 'instance' as const,
       componentName: setNode?.name ?? 'Unknown',
-      sourceOptions: componentSets.map(({ address, name }) => ({
-        value: componentNodeAddressKey(address),
-        label: name,
-      })),
-      componentSetId: source ? componentNodeAddressKey(source.address) : '',
+      sourceOptions: componentSets
+        .map(({ address, name }) => ({
+          value: componentNodeAddressKey(address),
+          label: name,
+        }))
+        .filter(({ value }) => value === shownSet || !refusedHere.has(value)),
+      componentSetId: shownSet,
       axes,
       booleans,
       texts,

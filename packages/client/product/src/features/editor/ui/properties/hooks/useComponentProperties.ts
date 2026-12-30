@@ -7,6 +7,8 @@ import {
   useScenePageId,
 } from '@/features/editor/core/hooks/useSelectedScene';
 import { hasComponent } from '@repo/engine/nodes';
+import { componentNodeAddressKey } from '@repo/engine/scene';
+import { componentSetsThatWouldCycle } from '@repo/workspace/operations';
 import {
   addComponentProperty as addComponentPropertyRaw,
   editComponentProperty as editComponentPropertyRaw,
@@ -19,9 +21,9 @@ interface ComponentSetOption {
 }
 
 /**
- * Every OTHER component of the page: the pool of instanceSwap targets (a set
- * can't swap to itself). Current while mounted: one added, renamed or removed
- * elsewhere shows at once.
+ * Every component of the page a slot of the set can show: the pool of
+ * instanceSwap targets, without the set and those that show it. Current while
+ * mounted: one added, renamed or removed elsewhere shows at once.
  */
 function useSwapTargets(setId: string): readonly ComponentSetOption[] {
   const doc = useWorkspaceDoc();
@@ -29,9 +31,16 @@ function useSwapTargets(setId: string): readonly ComponentSetOption[] {
   const pageId = useScenePageId();
   const read = (): readonly ComponentSetOption[] => {
     if (!graph || pageId === undefined) return [];
+    const refused = componentSetsThatWouldCycle(doc.componentRegistry, [
+      { pageId, nodeId: setId },
+    ]);
     return [...doc.componentRegistry.getComponentSetIds(pageId)].flatMap(
       (id) => {
-        const node = id === setId ? undefined : graph.getNode(id);
+        const node = refused.has(
+          componentNodeAddressKey({ pageId, nodeId: id }),
+        )
+          ? undefined
+          : graph.getNode(id);
         return node ? [{ id, name: node.name }] : [];
       },
     );

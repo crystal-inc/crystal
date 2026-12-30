@@ -6,6 +6,7 @@ import type {
   DeleteComponentPropertyInput,
 } from '@repo/workspace/operations';
 import {
+  componentSourceWouldCreateCycle,
   hasComponent,
   type ComponentPropertyDef,
   type ComponentPropertyRefsComponent,
@@ -69,6 +70,36 @@ function readDefs(
     : [];
 }
 
+const COMPONENT_CYCLE: OperationResult<never> = {
+  ok: false,
+  error: {
+    code: 'component-cycle',
+    message: 'a component cannot contain itself',
+  },
+};
+
+/** Whether a slot of the set showing `defaultValue` would show the set inside itself. */
+function swapDefaultWouldCreateCycle(
+  doc: WorkspaceDoc,
+  setId: string,
+  type: ComponentPropertyDef['type'],
+  defaultValue: string | boolean | undefined,
+  context?: WorkspaceSceneContext,
+): boolean {
+  const page = findScenePage(doc, context?.graph ?? requireGraph());
+  return (
+    type === 'instanceSwap' &&
+    typeof defaultValue === 'string' &&
+    page !== undefined &&
+    componentSourceWouldCreateCycle({
+      enclosing: [{ pageId: page.id, nodeId: setId }],
+      source: { pageId: page.id, nodeId: defaultValue },
+      resolveComponentSet: (reference) =>
+        doc.componentRegistry.resolveComponentSet(reference),
+    })
+  );
+}
+
 // ── add ──────────────────────────────────────────────────────────────────
 
 /**
@@ -76,6 +107,7 @@ function readDefs(
  * Use `addComponentProperty` (without underscore) from external callers.
  */
 async function _addComponentProperty(
+  doc: WorkspaceDoc,
   input: AddComponentPropertyInput,
   context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ defId: string }>> {
@@ -92,6 +124,16 @@ async function _addComponentProperty(
         },
       };
     }
+    if (
+      swapDefaultWouldCreateCycle(
+        doc,
+        input.setId,
+        input.type,
+        input.defaultValue,
+        context,
+      )
+    )
+      return COMPONENT_CYCLE;
     // Stable generated id: a rename edits `name` only, refs never re-key.
     const def: ComponentPropertyDef = {
       id: generateId(),
@@ -135,7 +177,7 @@ export async function addComponentProperty(
   return executeOperationAction(
     doc,
     'Add component property',
-    () => _addComponentProperty(input, context),
+    () => _addComponentProperty(doc, input, context),
     context,
   );
 }
@@ -143,6 +185,7 @@ export async function addComponentProperty(
 // ── edit ─────────────────────────────────────────────────────────────────
 
 async function _editComponentProperty(
+  doc: WorkspaceDoc,
   input: EditComponentPropertyInput,
   context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
@@ -159,6 +202,16 @@ async function _editComponentProperty(
         },
       };
     }
+    if (
+      swapDefaultWouldCreateCycle(
+        doc,
+        input.setId,
+        defs[idx]!.type,
+        input.patch.defaultValue,
+        context,
+      )
+    )
+      return COMPONENT_CYCLE;
     const next = defs.map((d) =>
       d.id === input.defId
         ? {
@@ -204,7 +257,7 @@ export async function editComponentProperty(
       const before = (context?.graph ?? requireGraph()).getNode(
         input.setId,
       )?.components;
-      const result = await _editComponentProperty(input, context);
+      const result = await _editComponentProperty(doc, input, context);
       if (result.ok)
         settleSetSourceScope(doc, mutation, input.setId, before, context);
       return result;
