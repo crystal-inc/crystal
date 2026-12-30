@@ -44,6 +44,7 @@ const domSetupFiles = [
 // here. These files run in the `dom` project too.
 const compiledInclude = [
   '__tests__/editor/ui/properties/sections/CanvasColorControl.dom.test.tsx',
+  '__tests__/features/comments/CommentLayer.anchors.dom.test.tsx',
 ];
 
 // Every project below inherits this root config: the aliases, the React
