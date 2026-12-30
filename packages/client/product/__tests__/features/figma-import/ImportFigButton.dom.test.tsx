@@ -54,6 +54,7 @@ vi.mock('@/features/workspace-catalog', async (importOriginal) => {
     useWorkspaceCatalog: () => ({
       catalog: mocks.catalog,
       hosted: null,
+      identity: { userId: 'ada' },
       mutationOptions: { networkMode: 'always', retry: false },
     }),
     workspaceReferenceForCatalog: (_context: unknown, workspaceId: string) =>
@@ -181,7 +182,8 @@ it('shows where each link leads and imports those that open, each into its own f
     `${base}/LockedYour Figma account cannot open this file.`,
   ]);
   await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
-  await waitFor(() => expect(onImported).toHaveBeenCalledWith('made-1'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onImported).not.toHaveBeenCalled();
   expect(
     mocks.startFile.mock.calls.map(([file]) => (file as { name: string }).name),
   ).toEqual(['First', 'Second']);

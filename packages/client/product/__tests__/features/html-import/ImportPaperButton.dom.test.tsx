@@ -47,6 +47,7 @@ vi.mock('@/features/workspace-catalog', async (importOriginal) => {
     ...(await importOriginal<typeof import('@/features/workspace-catalog')>()),
     useWorkspaceCatalog: () => ({
       catalog: mocks.catalog,
+      identity: { userId: 'ada' },
       hosted: null,
       mutationOptions: { networkMode: 'always', retry: false },
     }),
@@ -198,16 +199,39 @@ it('asks to sign in again when the connection ended in Paper', async () => {
   expect(screen.queryByLabelText('Search files')).toBeNull();
 });
 
-it('imports all files at once and opens the first', async () => {
+it('opens the only file imported', async () => {
   mocks.startFile.mockImplementation(made);
   const { user, onImported } = renderButton();
   await user.click(await importRow());
-  await user.click(await file(/Select all/));
-  await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
-  await waitFor(() => expect(onImported.mock.calls).toEqual([['made-f1']]));
-  expect(mocks.startFile).toHaveBeenCalledTimes(2);
+  await user.click(await file(/Mobile app/));
+  await user.click(screen.getByRole('button', { name: 'Import' }));
+  await waitFor(() => expect(onImported.mock.calls).toEqual([['made-f2']]));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
+
+it.each([
+  ['every one', null, ['made-f1', 'made-f2']],
+  ['those it could make', 'f1', ['made-f2']],
+])(
+  'puts several files in Recents, %s, opening none',
+  async (_, lost, files) => {
+    mocks.startFile.mockImplementation(async (choice: { file: string }) => {
+      if (choice.file === lost) throw new Error('offline');
+      return made(choice);
+    });
+    const { user, onImported } = renderButton();
+    await user.click(await importRow());
+    await user.click(await file(/Select all/));
+    await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const { recordVisit } = mocks.catalog as {
+      recordVisit: { mock: { calls: [string, string, number][] } };
+    };
+    const visits = [...recordVisit.mock.calls].sort((a, b) => b[2] - a[2]);
+    expect(visits.map(([id]) => id)).toEqual(files);
+    expect(onImported).not.toHaveBeenCalled();
+  },
+);
 
 it('selects all of what the search shows, and keeps what was chosen', async () => {
   mocks.startFile.mockImplementation(made);
@@ -224,19 +248,6 @@ it('selects all of what the search shows, and keeps what was chosen', async () =
   await user.clear(search);
   expect(await file(/Landing page/)).toHaveProperty('checked', true);
   expect(await file(/Mobile app/)).toHaveProperty('checked', false);
-});
-
-it('opens the file it could make when another could not be, and is done', async () => {
-  mocks.startFile.mockImplementation(async (choice: { file: string }) => {
-    if (choice.file === 'f1') throw new Error('offline');
-    return made(choice);
-  });
-  const { user, onImported } = renderButton();
-  await user.click(await importRow());
-  await user.click(await file(/Select all/));
-  await user.click(screen.getByRole('button', { name: 'Import 2 files' }));
-  await waitFor(() => expect(onImported.mock.calls).toEqual([['made-f2']]));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
 it('says when the list cannot be read for the limit, asking once', async () => {

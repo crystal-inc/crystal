@@ -943,7 +943,7 @@ The user signs in at Paper in their browser; the server keeps the tokens and rea
 the files (`designConnections` in `@repo/api-contracts`), and the client only
 ever holds the one-time code of the attempt it started. The row opens
 Paper's sign-in at once, and the window to pick files only once an account is
-connected; **Change account** there asks Paper for its sign-in again and replaces
+connected (one file imported opens, several only join Recents); **Change account** there asks Paper for its sign-in again and replaces
 the connection when it ends. A sign-in outlives the menu it was started from. A
 server without connections, or one out of reach, has no row. Paper counts what an
 account reads, so a file is read frame by frame and what was read is kept for

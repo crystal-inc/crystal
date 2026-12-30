@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { WorkspaceLocation } from '@repo/workspace';
+import type { WorkspaceId, WorkspaceLocation } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
@@ -30,8 +30,8 @@ export interface NewFileImporter {
 }
 
 /**
- * Starts imports that read no file of this device, each into a file of its own, and opens the
- * first that got one. Answers whether any did.
+ * Starts imports that read no file of this device, each into a file of its own. A single one
+ * opens; several open nothing and join Recents, in the order given. Answers whether any got a file.
  */
 type ImportAll = (starts: readonly StartFileImport[]) => Promise<boolean>;
 
@@ -96,7 +96,7 @@ function useImportGesture({
   disabled = false,
 }: Destination) {
   const context = useWorkspaceCatalog();
-  const { catalog, hosted, mutationOptions } = context;
+  const { catalog, hosted, identity, mutationOptions } = context;
   const documents = useOptionalWorkspaceDocumentService();
   const { captureNavigation } = useNavigation();
   const mounted = useRef(true);
@@ -193,6 +193,22 @@ function useImportGesture({
     }
     return result.workspaceId;
   };
+  /**
+   * Leaves the new files closed. They are the user's own work, so they count as visited, or
+   * Recents would not have them.
+   */
+  const list = (made: readonly NewFileImportResult[]) => {
+    const at = Date.now();
+    made.forEach(({ workspaceId, dispose }, index) => {
+      dispose();
+      // The file exists either way: without the visit it only misses its place in Recents.
+      catalog
+        .recordVisit(workspaceId as WorkspaceId, identity.userId, at - index)
+        .catch((error: unknown) =>
+          console.warn('Recording an imported file failed:', error),
+        );
+    });
+  };
   /** `choose` answers what to start, or null when the gesture was given up. */
   const start = async (
     choose: () => Promise<StartFileImport | null>,
@@ -235,11 +251,14 @@ function useImportGesture({
     for (const outcome of outcomes)
       if (outcome.status === 'fulfilled') made.push(outcome.value);
       else failed(outcome.reason, false);
-    const [first, ...others] = made;
-    for (const result of others) result.dispose();
-    if (!first) return false;
+    if (starts.length > 1) {
+      list(made);
+      return made.length > 0;
+    }
+    const [only] = made;
+    if (!only) return false;
     try {
-      show(first, attempt, options, navigate);
+      show(only, attempt, options, navigate);
     } catch (error) {
       failed(error, true);
     }

@@ -58,7 +58,7 @@ export function PaperImportDialog({ connection, onClose, onImport }: Props) {
             onClick={() => connection.connect()}
             className={cn(
               DASHBOARD_BUTTON_SHAPE_CLASS,
-              '-ml-3 font-normal text-[var(--dashboard-text-tertiary)]',
+              'font-normal text-[var(--dashboard-text-tertiary)]',
             )}
           >
             Change account
