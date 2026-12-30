@@ -13,6 +13,7 @@ export {
   documentPrograms,
   withNode,
   withoutNode,
+  withPageFrom,
   documentFingerprint,
   documentEquals,
   pagesRendering,

@@ -91,6 +91,8 @@ async function startNativeApp(): Promise<void> {
     enableAppUpdates:
       desktop && import.meta.env.PROD && import.meta.env.MODE !== 'e2e',
     enableLocalAi,
+    // Its service is a local process that no release ships.
+    enableCodeOpen: isMacOS && import.meta.env.DEV,
   });
   const runtimePlatform = desktop || platform === 'ios' ? platform : undefined;
   if (runtimePlatform) {

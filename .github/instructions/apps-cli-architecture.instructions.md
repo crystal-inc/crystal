@@ -1,0 +1,1 @@
+../../.oneagent/rules/apps-cli-architecture.md

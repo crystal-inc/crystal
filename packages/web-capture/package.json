@@ -6,6 +6,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./css-paints": "./src/css-paints.ts",
     "./fonts/node": "./src/fonts/node-font-loaders.ts",
     "./fonts/browser": "./src/fonts/browser-font-loaders.ts",
     "./hosts/webview": "./src/hosts/webview.ts"

@@ -2,6 +2,7 @@ import type { ResourceOrigin } from '@/features/workspace-catalog';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportCrystalButton } from '@/features/crystal-file';
 import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
+import { OpenCodeProjectButton } from '@/features/code-open';
 import { ImportFigButton } from '@/features/figma-import';
 import {
   ImportFromWebButton,
@@ -46,6 +47,7 @@ export function WorkspaceImportActions({
         disabled={disabled}
       />
       <ImportCrystalButton importer={crystalImport} disabled={disabled} />
+      <OpenCodeProjectButton importer={crystalImport} disabled={disabled} />
       {web ? (
         <ImportFromWebButton
           onImported={onImported}

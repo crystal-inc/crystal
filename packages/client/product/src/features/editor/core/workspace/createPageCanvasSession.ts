@@ -1,5 +1,6 @@
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { showPageCamera } from '../operations/viewport/frameOpeningView';
+import { sourcePageFraming } from '@/features/code-link/application/sourcePageCamera';
 import { createCanvasSession } from './canvasSession';
 import { createSceneStore, attachSceneGraph } from '../stores/scene';
 import { createSelectionStore } from '../stores/selection';
@@ -66,6 +67,7 @@ export function createPageCanvasSession(
     { viewport, viewportSize },
     restoring?.camera,
     () => page.sceneGraph,
+    sourcePageFraming(document, page.id),
   );
   const captureTextProperties = () => {
     const context = getActiveTextEditingContext();

@@ -95,6 +95,33 @@ it('opens a direct MCP preview only after a parsed project result and preserves 
   }
 });
 
+it('ends a project request the caller called off, though the device still works on it', async () => {
+  const invoked = vi.fn();
+  const host = createNativeLocalAiHost(
+    async (command) => {
+      if (command !== 'local_code_project') return null;
+      invoked();
+      // starting a copy of a project takes up to a minute and a half
+      return new Promise(() => {});
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const run = new AbortController();
+  const ended = vi.fn();
+  void host.codeProject!(
+    'workspace',
+    { action: 'start_link_preview', projectId: 'project', files: [] },
+    'operation',
+    run.signal,
+  ).catch(ended);
+  await vi.waitFor(() => expect(invoked).toHaveBeenCalled());
+  run.abort(new Error('Called off.'));
+  await vi.waitFor(() =>
+    expect(ended).toHaveBeenCalledWith(new Error('Called off.')),
+  );
+});
+
 it('opens an in-app preview after verified publication and before yielding the original receipt', async () => {
   const host = createNativeLocalAiHost(
     async (command, args) => {

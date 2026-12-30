@@ -21,6 +21,10 @@ it('shows which panel of the file is open, one at a time', async () => {
   await user.click(components);
   expect(tokens.getAttribute('aria-pressed')).toBe('false');
   expect(components.getAttribute('aria-pressed')).toBe('true');
-  await user.click(components);
+  const code = screen.getByRole('button', { name: 'Code' });
+  await user.click(code);
   expect(components.getAttribute('aria-pressed')).toBe('false');
+  expect(code.getAttribute('aria-pressed')).toBe('true');
+  await user.click(code);
+  expect(code.getAttribute('aria-pressed')).toBe('false');
 });

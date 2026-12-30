@@ -16,6 +16,7 @@ import { useEditorSpace } from './EditorSpaceContext';
 import { followPageCameras } from './mainPageCameras';
 import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
 import { revealAgentFirstContent } from './revealAgentFirstContent';
+import { sourcePageFraming } from '@/features/code-link/application/sourcePageCamera';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
@@ -54,7 +55,9 @@ export function useMainCanvasSession() {
     // Settle the opening page before pages follow their own cameras, so
     // opening it does not record the camera these ports held into another page.
     if (opening.pageId) ports.page.getState().setActivePageId(opening.pageId);
-    const cameras = followPageCameras(doc, ports, opening.cameras);
+    const cameras = followPageCameras(doc, ports, opening.cameras, (pageId) =>
+      sourcePageFraming(doc, pageId),
+    );
     // The page's own camera; compatibility Main ports may still hold another
     // document's.
     const pageId = ports.page.getState().activePageId;

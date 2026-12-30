@@ -56,6 +56,8 @@ export interface ConvertResult {
   warnings: ImportWarning[];
   assets: Map<string, Uint8Array>;
   fonts?: readonly SourceImportFont[];
+  /** `nodeId → file:offset` for nodes whose element declared where it is written in code. */
+  codeRefs: Map<string, string>;
 }
 
 /**
@@ -533,11 +535,18 @@ export async function convertWebLayers(
   if (options.inferAutoLayout !== false)
     applyCapturedAutoLayout(nodes, frameIds, warnings, sourceById);
   placeScrollSceneSets(nodes, scrollScenes);
+  const live = new Set(nodes.map((node) => node.id));
+  const codeRefs = new Map<string, string>();
+  for (const [id, layer] of sourceById) {
+    const ref = layer.interaction?.codeRef;
+    if (ref && live.has(id)) codeRefs.set(id, ref);
+  }
   return {
     nodes,
     rootIds,
     warnings,
     assets: stagedAssets,
+    codeRefs,
     ...(sourceFonts.fonts.length ? { fonts: sourceFonts.fonts } : {}),
   };
 }

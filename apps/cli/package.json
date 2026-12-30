@@ -1,0 +1,29 @@
+{
+  "name": "@crystal/cli",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "crystal": "./bin/crystal.mjs"
+  },
+  "scripts": {
+    "crystal": "node --import tsx src/main.ts",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@repo/code-link": "workspace:*",
+    "@repo/crystal-format": "workspace:*",
+    "playwright": "1.65.2",
+    "tsx": "catalog:"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:eslint-9",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  }
+}

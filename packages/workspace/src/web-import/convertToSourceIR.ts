@@ -52,6 +52,7 @@ export async function convertWebLayersToSourceIR(
     warnings,
     assets: fillAssets,
     fonts,
+    codeRefs,
   } = await convertWebLayers(tree, options);
   // Start from the converter's typed diagnostics; asset-staging failures below
   // append to the SAME list so every loss surfaces through one channel.
@@ -76,7 +77,13 @@ export async function convertWebLayersToSourceIR(
 
   return {
     pages: [
-      { meta: { name: WEB_IMPORT_PAGE_NAME }, nodes, rootIds, imageNodeAssets },
+      {
+        meta: { name: WEB_IMPORT_PAGE_NAME },
+        nodes,
+        rootIds,
+        imageNodeAssets,
+        ...(codeRefs.size ? { codeRefs } : {}),
+      },
     ],
     assets,
     ...(fonts?.length ? { fonts } : {}),

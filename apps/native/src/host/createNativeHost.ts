@@ -39,6 +39,7 @@ import {
   createProviderSignIn,
   type ProviderSignInPorts,
 } from './providerSignIn';
+import { codeOpenHost } from './codeOpenHost';
 import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeLocalAgentHost } from './localAgent';
 import { createNativeBrowserHost } from './browserHost';
@@ -180,6 +181,8 @@ interface CreateNativeHostOptions {
   readonly enableBrowser?: boolean;
   readonly enableLocalLibrary?: boolean;
   readonly enableLocalAi?: boolean;
+  /** Open a code project as a file through the service on this Mac. */
+  readonly enableCodeOpen?: boolean;
   readonly attachmentPicker?: AttachmentPicker;
   readonly enableFileClipboard?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
@@ -438,6 +441,7 @@ export function createNativeHost(
         }
       : {}),
     ...(colorSampler && { colorSampler }),
+    ...(options.enableCodeOpen ? { codeOpen: codeOpenHost } : {}),
     ...(options.enableBackgroundWork
       ? {
           holdBackgroundWork: createNativeBackgroundWork((command, args) =>

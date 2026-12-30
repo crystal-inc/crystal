@@ -1,3 +1,4 @@
+import { sourceProjectPrebundle } from './scripts/source-project-dependencies.ts';
 import {
   documentPreviewAssets,
   documentPreviewDependencies,
@@ -127,6 +128,7 @@ export default defineConfig({
             '@testing-library/user-event',
             'react-dom/client',
             'jszip',
+            ...sourceProjectPrebundle,
             '@streamdown/cjk',
             // The background task worker's own imports.
             'kiwi-schema',

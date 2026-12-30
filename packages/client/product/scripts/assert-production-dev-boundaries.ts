@@ -35,6 +35,8 @@ export const forbiddenMarkers = [
   'crystal:e2e:reset-network-recording',
   'local_library_test_environment',
   'dev_agent_turn',
+  // code link's write into a project's sources (`WRITES_CODE`)
+  'its values were being tried in the code',
   '__CANDIDATE_RENDER_E2E_BRIDGE_V1__',
   'Render candidate capability corpus',
   'Render candidate missing-font readiness',
