@@ -1137,6 +1137,13 @@ prop, no `forwardRef`.
 - **User-visible mutations go through `doc.atomic(label, fn)`** so the action
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
+- **A value read from a live object is part of the subscription.** The document,
+  a page and a scene graph stay the same object while their content changes, and
+  the React Compiler keeps what a render read from them for as long as the object
+  is the same. Subscribing only to be drawn again is therefore not enough: read
+  the value in the snapshot of `useSyncExternalStore`, or key a `useMemo` on the
+  revision the subscription returns (with the `exhaustive-deps` exception that
+  says so, which also makes the compiler leave the hook as written).
 - **Colours come from theme tokens**, never hardcoded values.
 - **Never import `@repo/product/testing` from production code**: the subpath
   export exists so test-only usage stays visible in imports.
@@ -1157,6 +1164,11 @@ DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
 which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
 drive a whole feature the way a user does over isolated component tests; see
 the repo's testing conventions.
+
+The `dom` project runs the sources as written. The `compiled` project runs a few
+of its files again with the React Compiler, as both apps build Product: add a
+file to `compiledInclude` in `vitest.config.ts` when it checks that a view
+follows a live object.
 
 ### Teams and authenticated sharing
 

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
@@ -36,26 +36,36 @@ export function useAgentModels({ includeDisabled = false } = {}) {
     (state) => state.disabledAgents,
   );
   const binding = useOptionalWorkspaceDocumentBinding();
-  const local = binding?.ref.origin.kind === 'local' ? binding.ref : undefined;
+  const workspaceId =
+    binding?.ref.origin.kind === 'local' ? binding.ref.workspaceId : undefined;
+  const libraryId =
+    binding?.ref.origin.kind === 'local'
+      ? binding.ref.origin.libraryId
+      : undefined;
   const subscribe = useCallback(
     (notify: () => void) =>
       service ? service.queries.subscribeOwner(notify) : () => {},
     [service],
   );
-  const revision = () => service?.queries.ownerRevision() ?? 0;
-  useSyncExternalStore(subscribe, revision, revision);
-  return useQuery(
-    {
-      enabled: service !== null,
-      ...(service?.queries.modelsOptions(
-        local?.workspaceId,
-        local?.origin.kind === 'local' ? local.origin.libraryId : undefined,
-      ) ?? {
+  const readRevision = () => service?.queries.ownerRevision() ?? 0;
+  const revision = useSyncExternalStore(subscribe, readRevision, readRevision);
+  const options = useMemo(
+    () =>
+      service?.queries.modelsOptions(workspaceId, libraryId) ?? {
         queryKey: [...agentQueryKeys.models(), 'unavailable'],
         queryFn: async () => {
           throw new ProductCapabilityUnavailableError();
         },
-      }),
+      },
+    // The options carry the owner the service reads for: `revision` says when
+    // that changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [service, workspaceId, libraryId, revision],
+  );
+  return useQuery(
+    {
+      enabled: service !== null,
+      ...options,
       refetchInterval: 60_000,
       refetchOnWindowFocus: true,
       select: (catalog) =>
