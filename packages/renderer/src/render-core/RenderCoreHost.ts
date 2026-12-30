@@ -22,6 +22,14 @@ export type RenderCorePresentedScene = Readonly<{
   sceneGeneration: string;
 }>;
 
+/** A small copy of what the screen shows. */
+export interface ScreenStill {
+  readonly width: number;
+  readonly height: number;
+  /** `width * height` unpremultiplied RGBA8888 pixels. */
+  readonly pixels: Uint8Array;
+}
+
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
  * backend. It is the structural subset of the concrete backend
@@ -309,6 +317,14 @@ export interface RenderCoreHost {
     width: number,
     height: number,
   ): Uint8Array | null | Promise<Uint8Array | null>;
+  /**
+   * The settled screen, chrome included, with its longer side reduced to at most
+   * `maxSide` device pixels: unpremultiplied RGBA8888, top-left first. `null`
+   * before anything was painted or when the read fails. It observes a finished
+   * frame and never holds up the ones after it, so the caller drops an answer
+   * the canvas has moved on from. Absent on a host that cannot reduce it for free.
+   */
+  readScreenStill?(maxSide: number): Promise<ScreenStill | null>;
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
   /**

@@ -94,6 +94,7 @@ it('keeps a second lease if the original opener is cancelled during replay', asy
 
 it('finishes a warm local load without waiting for the preview compositor', async () => {
   store.mockResolvedValueOnce({
+    readStill: async () => null,
     read: async () => ({
       pageId: 'page',
       firstPage: true,

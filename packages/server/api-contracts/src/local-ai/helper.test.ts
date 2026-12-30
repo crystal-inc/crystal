@@ -164,6 +164,12 @@ it.each([
     snapshot: b64(32),
     unused: true,
   },
+  {
+    kind: 'document-open',
+    documentId: 'doc-1',
+    snapshot: b64(32),
+    updates: [b64(8), b64(9)],
+  },
   { kind: 'document-update', documentId: 'doc-1', update: b64(8) },
   { kind: 'document-close', documentId: 'doc-1' },
   { kind: 'document-subscribe' },
@@ -223,6 +229,18 @@ it.each([
     body: 'not base64!',
   },
   { kind: 'document-open', documentId: 'doc-1', snapshot: '' },
+  {
+    kind: 'document-open',
+    documentId: 'doc-1',
+    snapshot: b64(32),
+    updates: [],
+  },
+  {
+    kind: 'document-open',
+    documentId: 'doc-1',
+    snapshot: b64(32),
+    updates: [''],
+  },
   { kind: 'document-update', documentId: 'doc-1', update: 'abc' },
   { kind: 'document-close', documentId: '' },
   { kind: 'agent-rpc-chunk', data: b64(LOCAL_AGENT_LIMITS.chunkBytes + 1) },
@@ -264,6 +282,20 @@ it('measures decoded base64 sizes against the local agent limits', () => {
       update: b64(LOCAL_AGENT_LIMITS.updateBytes),
     }),
   ).toBe(false);
+  // The snapshot and what follows it are one document.
+  const half = b64(LOCAL_AGENT_LIMITS.documentBytes / 2);
+  for (const [updates, exceeds] of [
+    [[half], false],
+    [[half, b64(1)], true],
+  ] as const)
+    expect(
+      exceedsLocalAgentLimit({
+        kind: 'document-open',
+        documentId: 'd',
+        snapshot: half,
+        updates: [...updates],
+      }),
+    ).toBe(exceeds);
   const beyondUpdateLimit = b64(LOCAL_AGENT_LIMITS.updateBytes + 1);
   expect(
     exceedsLocalAgentLimit({

@@ -3,6 +3,7 @@ import {
   OPENING_MILESTONES,
   STRETCH_LEAD,
   abandonOpening,
+  afterOpening,
   beginOpening,
   getOpeningProgress,
   markOpening,
@@ -115,5 +116,36 @@ describe('openingProgress', () => {
     abandonOpening('w');
     expect(getOpeningProgress('w')).toBeNull();
     expect(seen.at(-1)).toBeNull();
+  });
+
+  it('runs what waits for an opening once the canvas has painted, not before', () => {
+    const run = vi.fn();
+    beginOpening('w');
+    markOpening('w', 'document');
+    afterOpening('w', run);
+    for (const milestone of ['document-loaded', 'engine', 'engine-ready'])
+      markOpening('w', milestone as (typeof OPENING_MILESTONES)[number]);
+    expect(run).not.toHaveBeenCalled();
+    markOpening('w', 'painted');
+    openThrough('w', [1, 1, 1, 1, 1]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs it at once with no opening under way, and when an opening is given up', () => {
+    const run = vi.fn();
+    afterOpening('w', run);
+    expect(run).toHaveBeenCalledTimes(1);
+    beginOpening('w');
+    afterOpening('w', run);
+    abandonOpening('w');
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets what no longer waits', () => {
+    const run = vi.fn();
+    beginOpening('w');
+    afterOpening('w', run)();
+    abandonOpening('w');
+    expect(run).not.toHaveBeenCalled();
   });
 });

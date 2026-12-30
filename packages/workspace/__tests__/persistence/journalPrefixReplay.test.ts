@@ -183,61 +183,94 @@ it('opens the document even if its checkpoint cannot be encoded or stored', asyn
 });
 
 it.each([
-  'clean',
-  'delete',
-  'pending',
-  'unverified',
-  'suffix',
-  'expired',
-  'limit',
-  'single-update',
-  'disabled',
+  ['a checkpoint', 'clean', 1],
+  ['a single update', 'single-update', 1],
+  ['a checkpoint and what followed it', 'suffix', 2],
+  ['a later edit', 'edit', 2],
+  ['a later delete', 'delete', 2],
 ] as const)(
-  'hands off only an unchanged verified opening update once (%s)',
-  async (mode) => {
+  'hands over the verified opening records once, with %s',
+  async (_name, mode, records) => {
     const { journal } = journalOf([]);
     const source = new Y.Doc();
     source.getMap('items').set('n', 'x');
-    const bytes = Y.encodeStateAsUpdate(source);
+    const first = Y.encodeStateAsUpdate(source);
+    const before = Y.encodeStateVector(source);
+    source.getMap('items').set('later', 'y');
+    const second = Y.encodeStateAsUpdate(source, before);
     journal.load = async () => ({
       ...load(
-        mode === 'suffix' || mode === 'single-update' ? [bytes] : [],
-        mode === 'single-update' ? null : bytes,
+        mode === 'suffix' ? [second] : mode === 'single-update' ? [first] : [],
+        mode === 'single-update' ? null : first,
       ),
-      verified: mode === 'unverified' ? undefined : (true as const),
+      verified: true as const,
     });
     const target = new Y.Doc();
-    const store = new JournalPersistence(
-      journal,
-      'doc',
-      target,
-      mode === 'disabled'
-        ? undefined
-        : mode === 'limit'
-          ? bytes.length - 1
-          : bytes.length,
-    );
+    const store = new JournalPersistence(journal, 'doc', target, 1024);
     await store.whenSynced();
+    if (mode === 'edit') target.getMap('items').set('m', 'z');
     if (mode === 'delete') target.getMap('items').delete('n');
-    if (mode === 'pending') {
-      const other = new Y.Doc();
-      other.getMap('items').set('x', 1);
-      const sv = Y.encodeStateVector(other);
-      other.getMap('items').set('y', 2);
-      Y.applyUpdate(target, Y.encodeStateAsUpdate(other, sv));
-      expect(target.store.pendingStructs).not.toBeNull();
-      other.destroy();
-    }
-    if (mode === 'expired') await store.destroy();
-    expect(store.takeOpeningUpdate()).toBe(
-      mode === 'clean' || mode === 'single-update' ? bytes : null,
+    const taken = store.takeOpeningRecords();
+    expect(taken).toHaveLength(records);
+    // The journal's own bytes, never a new encoding of them.
+    expect(taken![0]).toBe(first);
+    const replica = new Y.Doc();
+    for (const record of taken!) Y.applyUpdate(replica, record);
+    expect(replica.getMap('items').toJSON()).toEqual(
+      target.getMap('items').toJSON(),
     );
-    expect(store.takeOpeningUpdate()).toBeNull();
+    expect(Y.encodeStateVector(replica)).toEqual(Y.encodeStateVector(target));
+    expect(store.takeOpeningRecords()).toBeNull();
     await store.destroy();
-    source.destroy();
-    target.destroy();
+    for (const doc of [source, target, replica]) doc.destroy();
   },
 );
+
+it.each([
+  'pending',
+  'unverified',
+  'expired',
+  'limit',
+  'edits-past-the-limit',
+  'disabled',
+] as const)('keeps no opening records it cannot vouch for (%s)', async (mode) => {
+  const { journal } = journalOf([]);
+  const source = new Y.Doc();
+  source.getMap('items').set('n', 'x');
+  const bytes = Y.encodeStateAsUpdate(source);
+  journal.load = async () => ({
+    ...load([], bytes),
+    verified: mode === 'unverified' ? undefined : (true as const),
+  });
+  const target = new Y.Doc();
+  const store = new JournalPersistence(
+    journal,
+    'doc',
+    target,
+    mode === 'disabled'
+      ? undefined
+      : mode === 'limit'
+        ? bytes.length - 1
+        : bytes.length + 64,
+  );
+  await store.whenSynced();
+  if (mode === 'edits-past-the-limit')
+    target.getMap('items').set('m', 'z'.repeat(64));
+  if (mode === 'pending') {
+    const other = new Y.Doc();
+    other.getMap('items').set('x', 1);
+    const sv = Y.encodeStateVector(other);
+    other.getMap('items').set('y', 2);
+    Y.applyUpdate(target, Y.encodeStateAsUpdate(other, sv));
+    expect(target.store.pendingStructs).not.toBeNull();
+    other.destroy();
+  }
+  if (mode === 'expired') await store.destroy();
+  expect(store.takeOpeningRecords()).toBeNull();
+  await store.destroy();
+  source.destroy();
+  target.destroy();
+});
 
 it('reuses a verified combined checkpoint only if compaction already took it', async () => {
   const { updates } = history();
@@ -251,7 +284,7 @@ it('reuses a verified combined checkpoint only if compaction already took it', a
   const persistence = new JournalPersistence(journal, 'doc', doc, 1024 * 1024);
   await persistence.whenSynced();
   expect(encoded).not.toBeNull();
-  expect(persistence.takeOpeningUpdate()).toBe(encoded);
+  expect(persistence.takeOpeningRecords()).toEqual([encoded]);
   await persistence.destroy();
   doc.destroy();
 });

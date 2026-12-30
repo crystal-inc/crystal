@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { markOpening } from '@/features/editor/core/opening/openingProgress';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import type { LocalAgentHost } from '@/platform';
 import { localLibraryFixture } from './_library';
@@ -36,6 +38,10 @@ it('can close and reopen a file while an unused local agent is unavailable', asy
   const old = await open();
   const view = new AbortController();
   localAgentDocuments.retainEditor(old.doc, view.signal);
+  // The unasked copy starts once the canvas has painted the file.
+  const { key } = workspaceViewIdentity(old.doc.id, lib.ref);
+  for (const milestone of ['engine', 'engine-ready', 'painted'] as const)
+    markOpening(key, milestone);
   await started;
   expect(localAgentDocuments.status(old.doc.id, lib.ref.origin.libraryId)).toBe(
     'opening',

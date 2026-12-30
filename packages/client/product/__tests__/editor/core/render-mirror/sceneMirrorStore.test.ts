@@ -82,4 +82,58 @@ describe('openSceneMirrorStore', () => {
     expect((await store.read('w3'))?.savedAt).toBe(2);
     store.close();
   });
+
+  const still = {
+    pageId: 'p',
+    firstPage: true,
+    savedAt: 3,
+    camera: { x: 1, y: 2, scale: 0.5 },
+    frame,
+    canvasColor: 0x0b0c10,
+    width: 2,
+    height: 1,
+    pixels: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+  };
+
+  it('keeps a still beside the recording, and either without the other', async () => {
+    const indexedDB = new IDBFactory();
+    const store = openSceneMirrorStore({ accountId: 'a', indexedDB });
+    const theirs = openSceneMirrorStore({ accountId: 'b', indexedDB });
+    const mirror = {
+      workspaceId: 'w',
+      pageId: 'p',
+      savedAt: 4,
+      recording: recording(7),
+      frame,
+    };
+    await store.writeStill('w', still);
+    expect(await store.readStill('w')).toEqual(still);
+    expect(await store.read('w')).toBeNull();
+    expect(await theirs.readStill('w')).toBeNull();
+    // The recording is saved later than the still of the same scene.
+    await store.write(mirror);
+    expect(await store.readStill('w')).toEqual(still);
+    await store.writeStill('w', null);
+    expect(await store.readStill('w')).toBeNull();
+    expect((await store.read('w'))?.recording.bulk).toEqual(
+      new Uint8Array([7]),
+    );
+    store.close();
+    theirs.close();
+  });
+
+  it('counts stills among the files it keeps, and refuses a damaged one', async () => {
+    const indexedDB = new IDBFactory();
+    const store = openSceneMirrorStore({ accountId: 'a', indexedDB, kept: 2 });
+    for (const [savedAt, workspaceId] of ['w1', 'w2', 'w3'].entries())
+      await store.writeStill(workspaceId, { ...still, savedAt });
+    expect(await store.readStill('w1')).toBeNull();
+    expect(await store.readStill('w3')).toEqual({ ...still, savedAt: 2 });
+    await store.writeStill('w3', { ...still, savedAt: 9, width: 3 });
+    expect(await store.readStill('w3')).toBeNull();
+    const { canvasColor: _missing, ...colourless } = still;
+    await store.writeStill('w3', { ...colourless, savedAt: 9 } as typeof still);
+    expect(await store.readStill('w3')).toBeNull();
+    store.close();
+  });
 });

@@ -267,6 +267,9 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "ReadPresentationState" {
             continue; // native drawable presentation receipt; wasm renders in-process
         }
+        if variant == "ScreenStill" {
+            continue; // the screen reduced for a file's still, which a browser host leaves out
+        }
         if variant == "Redraw" {
             continue; // exposed native window damage; a browser keeps its canvas contents
         }

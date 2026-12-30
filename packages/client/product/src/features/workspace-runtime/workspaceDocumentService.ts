@@ -2,9 +2,10 @@ import { LOCAL_AGENT_LIMITS } from '@repo/api-contracts/local-ai/helper';
 import { openLocalWorkspaceDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
 import {
+  abandonOpening,
+  afterOpening,
   beginOpening,
   markOpening,
-  abandonOpening,
 } from '@/features/editor/core/opening/openingProgress';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
@@ -314,6 +315,8 @@ export function createWorkspaceDocumentService(
     const detachAgent = options.localAgent
       ? localAgentDocuments.register(doc, options.localAgent, undefined, {
           readyWithEditor: true,
+          // Copying a large file must not come before its picture.
+          prepareWhen: (start) => afterOpening(openingKey, start),
         })
       : undefined;
     return {

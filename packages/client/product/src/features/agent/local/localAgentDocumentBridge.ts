@@ -47,9 +47,14 @@ const EMPTY_UPDATE_BYTES = 2;
 type AgentWrite = Extract<LocalAgentUpdate, { kind: 'update' }>;
 
 type LocalAgentDocumentBridge = (() => Promise<void>) & {
-  /** Somebody asked for this copy: from now on its close waits for the helper. */
+  /** Somebody relies on this copy: once it has started, its close waits for the helper. */
   use(): void;
+  /** Somebody waits for this copy: it starts now. */
+  start(): void;
 };
+
+/** Calls `start` at a moment that suits the editor; the returned function takes the wish back. */
+export type PrepareWhen = (start: () => void) => () => void;
 
 type Reader = {
   doc: WorkspaceDoc;
@@ -62,7 +67,8 @@ type Reader = {
  * Getting in sync is a CATCH-UP, never a replacement: the editor sends its state vector
  * (`syncDocument`), the helper streams what the editor lacks (agent writes it missed) and
  * answers its own, and the editor pushes what the replica lacks. Only a helper that holds no
- * replica (`NOT_OPEN`: first attach, or a respawned helper) is sent a snapshot. So no agent
+ * replica (`NOT_OPEN`: first attach, or a respawned helper) is sent the document: the journal
+ * records it was opened from with every edit since, or else a new snapshot. So no agent
  * write the helper still holds is ever discarded.
  *
  * Contract: helper calls for one document run serially. Any failure (`UNAVAILABLE`,
@@ -80,8 +86,10 @@ export function attachLocalAgentDocument(
     libraryId?: string;
     hosted?: true;
     onStatus?: (status: LocalAgentSyncStatus) => void;
-    /** Nobody asked for this copy yet, so closing it waits for nobody either. */
+    /** Nobody relies on this copy yet, so closing it waits for nobody either. */
     prepareOnly?: boolean;
+    /** When the copy starts unless `start` is called first; at once without it. */
+    prepareWhen?: PrepareWhen;
   } = {},
 ): LocalAgentDocumentBridge {
   return connect(
@@ -91,6 +99,7 @@ export function attachLocalAgentDocument(
     options.libraryId,
     options.hosted,
     options.hosted || !options.prepareOnly,
+    options.prepareWhen,
   );
 }
 
@@ -103,11 +112,14 @@ function connect(
   libraryId: string | undefined,
   hosted: true | undefined,
   used: boolean,
+  prepareWhen: PrepareWhen | undefined,
 ): LocalAgentDocumentBridge {
   const use = () => {
     used = true;
   };
   const usage = () => (used ? undefined : { unused: true as const });
+  let started = false;
+  let stopWaiting: (() => void) | undefined;
   let detached = false;
   let closed = false;
   let closing: Promise<void> | undefined;
@@ -188,16 +200,17 @@ function connect(
         if (detached) return;
         if (attempt.failure) throw attempt.failure.error;
         // Drain even for a warm helper. Only a cold helper may use the
-        // original bytes, after all incoming catch-up writes have landed.
-        const initial = reader?.doc.takeOpeningUpdate();
-        if (helperState === null)
+        // original records, after all incoming catch-up writes have landed.
+        const records = reader?.doc.takeOpeningRecords();
+        if (helperState === null) {
+          const [first = snapshot(), ...updates] = records ?? [];
           await host.openDocument(
             documentId,
-            initial ?? snapshot(),
+            first,
             libraryId,
-            usage(),
+            updates.length > 0 ? { ...usage(), updates } : usage(),
           );
-        else {
+        } else {
           const missing = Y.encodeStateAsUpdate(reader!.doc.ydoc, helperState);
           if (missing.byteLength > EMPTY_UPDATE_BYTES)
             await host.pushEditorUpdate(documentId, missing, libraryId);
@@ -209,7 +222,7 @@ function connect(
       outOfSync = false;
       report(legacyHistoryRetained ? 'legacy-history-retained' : 'in-sync');
     } catch (error) {
-      if (!hosted) reader?.doc.takeOpeningUpdate();
+      if (!hosted) reader?.doc.takeOpeningRecords();
       fail(error, true);
     } finally {
       catchingUp = undefined;
@@ -330,22 +343,30 @@ function connect(
       receive(message);
     });
 
-  void enqueue(async () => {
-    if (detached) return;
-    unsubscribe = listen();
-    await catchUp();
-  });
+  function start(): void {
+    if (started || detached) return;
+    started = true;
+    stopWaiting?.();
+    void enqueue(async () => {
+      if (detached) return;
+      unsubscribe = listen();
+      await catchUp();
+    });
+  }
+  if (prepareWhen) stopWaiting = prepareWhen(start);
+  else start();
 
   const detach = () => {
     if (closing) return closing;
     detached = true;
-    if (!hosted) reader?.doc.takeOpeningUpdate();
+    stopWaiting?.();
+    if (!hosted) reader?.doc.takeOpeningRecords();
     reader!.doc.ydoc.off('update', onUpdate);
     if (retry !== undefined) clearTimeout(retry);
-    if (!used) {
-      // The editor leaves now. The close keeps its place in the document's queue,
-      // ahead of the next attachment. A write on its way at this moment is in the
-      // helper's journal and comes with the next opening.
+    if (!used || !started) {
+      // The editor leaves now. A copy that started keeps its close's place in the
+      // document's queue, ahead of the next attachment. A write on its way at this
+      // moment is in the helper's journal and comes with the next opening.
       closed = true;
       reader = undefined;
       unpushed = [];
@@ -369,5 +390,5 @@ function connect(
     });
     return closing;
   };
-  return Object.assign(detach, { use });
+  return Object.assign(detach, { use, start });
 }

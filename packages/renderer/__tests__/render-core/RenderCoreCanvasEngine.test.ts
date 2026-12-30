@@ -32,6 +32,7 @@ import {
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
 import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
+import { SCENE_STREAM_NODES_PER_FRAME } from '../../src/render-core/delta/sceneStream';
 import {
   InputLatencyProbe,
   installInputLatencyProbe,
@@ -4613,6 +4614,92 @@ describe('shared canvas animation composition', () => {
   });
 });
 
+describe('a page streaming in behind its first frame', () => {
+  /** A page of more roots than one streamed frame carries, one in view. */
+  function mountLargePage(answers: Array<(status: number) => void> | null) {
+    const { core } = recordingCore();
+    const pushed: ArrayBuffer[] = [];
+    core.applyDeltas = (buffer) => {
+      pushed.push(buffer);
+      return answers === null
+        ? 0
+        : new Promise<number>((resolve) => answers.push(resolve));
+    };
+    const graph = createStandaloneSceneGraph();
+    const total = SCENE_STREAM_NODES_PER_FRAME * 2 + 1;
+    for (let i = 0; i < total; i++)
+      graph.addNode(
+        createNode('rect', {
+          transform: { x: i * 10_000, y: 0, width: 10, height: 10 },
+        }),
+      );
+    const canvas = makeCanvas();
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
+    const onWire = () => decodeDeltas(pushed).sortedIds().length;
+    return { engine, graph, pushed, onWire, total };
+  }
+
+  it('sends nothing more until the host has taken the first frame', async () => {
+    const answers: Array<(status: number) => void> = [];
+    const { engine, pushed, onWire, total } = mountLargePage(answers);
+    try {
+      flushFrames(4);
+      expect(pushed).toHaveLength(1);
+      expect(onWire()).toBeLessThan(total);
+
+      answers.shift()!(0);
+      await vi.waitFor(() => expect(rafQueue).not.toHaveLength(0));
+      // The parts after it follow each other without waiting for an answer.
+      flushFrames(4);
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('sends an edit made meanwhile at once', () => {
+    const { engine, graph, pushed } = mountLargePage([]);
+    try {
+      flushFrames(1);
+      const [first] = graph.getAllNodes().keys();
+      graph.updateComponent(first!, 'transform', { width: 25 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(pushed).toHaveLength(2);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('gives a capture the whole page without waiting for the answer', () => {
+    const { engine, onWire, total } = mountLargePage([]);
+    try {
+      flushFrames(1);
+      engine.settleToFull();
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('streams on the next frame on a host that answers in the same turn', () => {
+    const { engine, onWire, total } = mountLargePage(null);
+    try {
+      flushFrames(4);
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+});
+
 describe('first painted frame of a scene binding', () => {
   function mount(codes?: number[]) {
     const { core } = recordingCore(codes);
@@ -4655,6 +4742,141 @@ describe('first painted frame of a scene binding', () => {
     } finally {
       engine.destroy();
     }
+  });
+
+  it('paints in the same turn when the host asks, and leaves nothing to repeat', () => {
+    const { engine, painted } = mount();
+    const render = vi.spyOn(engine['core']!, 'render');
+    try {
+      engine.paintNow();
+      expect(painted).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledTimes(1);
+      flushFrames(2);
+      expect(painted).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledTimes(1);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  describe('asked for in the same turn', () => {
+    const broken = new Error('this frame cannot be drawn');
+
+    /** An engine whose first picture is still owed, and the errors it reports. */
+    function mountEarly() {
+      const { core, calls } = recordingCore();
+      const sp = makeStateProvider(seedGraph());
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      const draw = vi.fn();
+      const drawing: EngineSystem = {
+        name: 'layout',
+        init() {},
+        destroy() {},
+        update: draw,
+      };
+      engine.systems.register(drawing);
+      const painted = vi.fn();
+      engine.subscribeFirstFrame(painted);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      const reported = vi.fn();
+      vi.stubGlobal('reportError', reported);
+      return { core, calls, sp, engine, draw, painted, reported };
+    }
+
+    it.each([
+      'the state',
+      'a system',
+      'applyDeltas',
+      'setViewport',
+      'setChrome',
+      'setBackground',
+      'render',
+    ] as const)(
+      'is drawn whole by the next frame after %s failed once',
+      (stage) => {
+        const { core, calls, sp, engine, draw, painted, reported } =
+          mountEarly();
+        const fail = () => {
+          throw broken;
+        };
+        if (stage === 'the state')
+          vi.spyOn(sp.provider, 'getSelection').mockImplementationOnce(fail);
+        else if (stage === 'a system') draw.mockImplementationOnce(fail);
+        else vi.spyOn(core, stage).mockImplementationOnce(fail);
+        try {
+          engine.paintNow();
+          expect(reported.mock.calls).toEqual([[broken]]);
+          expect(painted).not.toHaveBeenCalled();
+          expect(rafQueue).toHaveLength(1);
+
+          flushFrames(1);
+          expect(painted).toHaveBeenCalledTimes(1);
+          // The recorder sees only what reached the core, in either frame.
+          expect(
+            calls.filter((call) => call.kind === 'applyDeltas' && call.bulk),
+          ).toHaveLength(1);
+          expect(calls.map(({ kind }) => kind)).toEqual(
+            expect.arrayContaining([
+              'setViewport',
+              'setChrome',
+              'setBackground',
+              'render',
+            ]),
+          );
+          expect(draw.mock.lastCall?.[0].nodes).toContain('__all__');
+        } finally {
+          engine.destroy();
+        }
+      },
+    );
+
+    it('fails like a frame of its own while every frame fails, and draws once one can', () => {
+      const early = mountEarly();
+      early.draw.mockImplementation(() => {
+        throw broken;
+      });
+      early.engine.paintNow();
+      expect(() => flushFrames(1)).toThrow(broken);
+      const queuedAfterEarly = rafQueue.length;
+      rafQueue = [];
+
+      const plain = mountEarly();
+      plain.draw.mockImplementation(() => {
+        throw broken;
+      });
+      expect(() => flushFrames(1)).toThrow(broken);
+      try {
+        expect(rafQueue).toHaveLength(queuedAfterEarly);
+        for (const { engine, draw, painted, calls } of [early, plain]) {
+          expect(calls.filter(({ kind }) => kind === 'render')).toEqual([]);
+          expect(painted).not.toHaveBeenCalled();
+          draw.mockReset();
+          engine.markDirty();
+          flushFrames(1);
+          expect(painted).toHaveBeenCalledTimes(1);
+        }
+      } finally {
+        early.engine.destroy();
+        plain.engine.destroy();
+      }
+    });
+
+    it('leaves a failing preview of a move to whoever asked for it', async () => {
+      const { core, sp, engine, reported } = mountEarly();
+      try {
+        flushFrames(1);
+        vi.spyOn(core, 'render').mockImplementationOnce(() => {
+          throw broken;
+        });
+        const [id] = sp.provider.getGraph().getRootIds();
+        await expect(
+          engine.pendingMovePreview.show(new Map([[id!, { x: 110 }]])),
+        ).rejects.toBe(broken);
+        expect(reported).not.toHaveBeenCalled();
+      } finally {
+        engine.destroy();
+      }
+    });
   });
 
   it('does not fire while the bulk seed was rejected', () => {

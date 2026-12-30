@@ -339,6 +339,10 @@ pub(crate) enum Msg {
         h: i32,
         reply: Reply<Vec<u8>>,
     },
+    ScreenStill {
+        max_side: i32,
+        reply: Reply<Option<crate::render::ScreenStill>>,
+    },
     MeasureLabel {
         text: String,
         font_size: f32,
@@ -408,7 +412,7 @@ impl Msg {
             Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => {
                 ReadDependency::LastFrame
             }
-            Self::SamplePixels { .. } => ReadDependency::Surface,
+            Self::SamplePixels { .. } | Self::ScreenStill { .. } => ReadDependency::Surface,
             _ => ReadDependency::None,
         }
     }

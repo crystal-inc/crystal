@@ -1,4 +1,8 @@
-import { sendDocumentFrame } from './compatibility/local-agent-frames/index';
+import {
+  sendDocumentFrame,
+  sendDocumentRecords,
+} from './compatibility/local-agent-frames/index';
+import { encodeDocumentRecords } from './localAgentDocumentRecords';
 import { beginLookDelivery } from './detached-render-worker/lookResponseWire';
 import {
   LOCAL_AGENT_LIMITS,
@@ -694,12 +698,18 @@ export function createNativeLocalAgentHost(
     frame: Record<string, unknown>,
     answer = 'ok',
   ): Promise<Payload> {
-    const reply = await sendDocumentFrame(
-      async (frame) =>
-        (await invoke('local_agent_document', { frame })) as
-          Payload | undefined,
-      frame,
+    return answered(
+      await sendDocumentFrame(
+        async (frame) =>
+          (await invoke('local_agent_document', { frame })) as
+            Payload | undefined,
+        frame,
+      ),
+      answer,
     );
+  }
+
+  function answered(reply: Payload | undefined, answer = 'ok'): Payload {
     if (reply?.kind === answer) return reply;
     throw agentError(
       reply?.kind === 'error' && typeof reply.code === 'string'
@@ -872,14 +882,35 @@ export function createNativeLocalAgentHost(
       documentOwners.set(key, {});
       seen.add(key);
       owed.delete(key);
-      const reply = await documentFrame({
-        kind: 'document-open',
-        documentId,
-        ...(libraryId ? { libraryId } : {}),
-        snapshot: encodePayload(snapshot, LOCAL_AGENT_LIMITS.documentBytes),
-        ...(options?.hosted ? { hosted: true } : {}),
-        ...(options?.unused ? { unused: true } : {}),
-      });
+      const target = { documentId, ...(libraryId ? { libraryId } : {}) };
+      let reply: Payload;
+      if (options?.hosted)
+        reply = await documentFrame({
+          kind: 'document-open',
+          ...target,
+          snapshot: encodePayload(snapshot, LOCAL_AGENT_LIMITS.documentBytes),
+          hosted: true,
+        });
+      else {
+        const records = [snapshot, ...(options?.updates ?? [])];
+        const bytes = records.reduce((sum, { byteLength }) => sum + byteLength, 0);
+        if (bytes > LOCAL_AGENT_LIMITS.documentBytes)
+          throw agentError('TOO_LARGE');
+        reply = answered(
+          await sendDocumentRecords(
+            async (records, unused) =>
+              (await invoke(
+                'local_agent_document_open',
+                encodeDocumentRecords(
+                  { ...target, ...(unused ? { unused } : {}) },
+                  records,
+                ),
+              )) as Payload | undefined,
+            records,
+            options?.unused,
+          ),
+        );
+      }
       if (reply.legacyHistoryRetained)
         deliver({
           kind: 'legacy-history-retained',

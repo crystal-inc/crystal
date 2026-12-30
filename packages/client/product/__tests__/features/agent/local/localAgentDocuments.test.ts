@@ -607,6 +607,69 @@ it('a request made right after the file opened waits for the first mirror instea
   expect(ready).toBe(true);
 });
 
+/** An open editor whose copy waits for `begin`, as while its file is still opening. */
+function openingFile() {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  let begin!: () => void;
+  documents.register(bindLocalAgentTestDocument(doc), host, undefined, {
+    readyWithEditor: true,
+    prepareWhen: (start) => {
+      begin = start;
+      return () => {};
+    },
+  });
+  retain(documents, doc);
+  return { documents, host, begin: () => begin() };
+}
+
+it('lets the AI panel and what it reads by itself wait until the file has opened', async () => {
+  const { documents, host, begin } = openingFile();
+  const release = documents.hold(doc.id);
+  let listed = false;
+  const list = documents
+    .whenReady(doc.id, undefined, { mayWait: true })
+    .then(() => (listed = true));
+  await flush();
+  expect(host.syncDocument).not.toHaveBeenCalled();
+  expect(listed).toBe(false);
+  begin();
+  await list;
+  // Somebody relies on it: the helper must not take it for an unused copy.
+  expect(host.openDocument.mock.calls[0]).toEqual([
+    doc.id,
+    expect.any(Uint8Array),
+    'library',
+    undefined,
+  ]);
+  release();
+});
+
+it('lists the chats of a file whose picture never comes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { documents, host } = openingFile();
+    const list = documents.whenReady(doc.id, undefined, { mayWait: true });
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(host.syncDocument).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    await list;
+    expect(host.openDocument).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('starts the copy at once for a message, also after the panel asked for its chats', async () => {
+  const { documents, host } = openingFile();
+  documents.hold(doc.id);
+  void documents.whenReady(doc.id, undefined, { mayWait: true });
+  await flush();
+  expect(host.syncDocument).not.toHaveBeenCalled();
+  await documents.whenReady(doc.id);
+  expect(host.openDocument).toHaveBeenCalledTimes(1);
+});
+
 it('refuses with the helper’s reason when the document cannot be mirrored', async () => {
   const documents = createLocalAgentDocuments();
   await expect(documents.whenReady('not-open')).rejects.toMatchObject({

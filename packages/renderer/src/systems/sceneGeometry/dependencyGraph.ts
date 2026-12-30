@@ -143,38 +143,47 @@ export function departureInvalidations(
 function collectNodeOrder(
   read: GeometryReadView,
   rootIds: readonly string[],
+  visit?: (id: string, node: BaseNode) => void,
 ): {
   readonly nodeIds: readonly string[];
   readonly depthByNodeId: ReadonlyMap<string, number>;
   readonly documentOrderByNodeId: ReadonlyMap<string, number>;
+  /** Each node is the child of one parent at most, so its edges are written once. */
+  readonly isForest: boolean;
 } {
   const nodeIds: string[] = [];
   const depthByNodeId = new Map<string, number>();
   const documentOrderByNodeId = new Map<string, number>();
-  const seen = new Set<string>();
-  const pending = [...rootIds].reverse().map((id) => ({ id, depth: 0 }));
+  let isForest = true;
+  const pending = [...rootIds].reverse();
+  const depths = pending.map(() => 0);
   while (pending.length > 0) {
-    const { id, depth } = pending.pop()!;
-    if (seen.has(id) || !read.getNode(id)) continue;
-    seen.add(id);
+    const id = pending.pop()!;
+    const depth = depths.pop()!;
+    if (depthByNodeId.has(id)) {
+      isForest = false;
+      continue;
+    }
+    const node = read.getNode(id);
+    if (!node) continue;
+    visit?.(id, node);
     depthByNodeId.set(id, depth);
     documentOrderByNodeId.set(id, nodeIds.length);
     nodeIds.push(id);
     const childIds = read.getChildIds(id);
     for (let index = childIds.length - 1; index >= 0; index -= 1) {
-      pending.push({ id: childIds[index]!, depth: depth + 1 });
+      pending.push(childIds[index]!);
+      depths.push(depth + 1);
     }
   }
-  return { nodeIds, depthByNodeId, documentOrderByNodeId };
+  return { nodeIds, depthByNodeId, documentOrderByNodeId, isForest };
 }
 
 function axisSizing(
-  read: GeometryReadView,
-  parentId: string,
+  parent: BaseNode,
   axis: 'inline' | 'block',
 ): 'fixed' | 'hug' {
-  const parent = read.getNode(parentId);
-  const flex = parent?.components.children?.flexLayout;
+  const flex = parent.components.children?.flexLayout;
   if (flex) {
     const physical =
       flex.direction === 'horizontal'
@@ -306,20 +315,29 @@ type AddGeometryEdge = (
   backEdge?: boolean,
 ) => void;
 
-/** Write the forest directly into the adjacency index. No edge object survives this walk. */
+/**
+ * Write the forest directly into the adjacency index. `outgoing` holds no
+ * edge of these nodes yet. No edge object survives this walk.
+ */
 function collectGeometryDependencies(
   read: GeometryReadView,
   rootIds: readonly string[],
   outgoing = new PackedDependencyEdges(),
 ) {
-  const { nodeIds, depthByNodeId, documentOrderByNodeId } = collectNodeOrder(
-    read,
-    rootIds,
-  );
   const signatures = new Map<string, string>();
-  outgoing.append((addEdge) =>
-    writeGeometryEdges(read, nodeIds, signatures, addEdge),
-  );
+  const samples = new Map<string, BaseNode>();
+  const { nodeIds, depthByNodeId, documentOrderByNodeId, isForest } =
+    collectNodeOrder(read, rootIds, (id, node) => {
+      const signature = geometryEdgeSignature(node);
+      signatures.set(id, signature);
+      if (!samples.has(signature)) samples.set(signature, node);
+    });
+  if (isForest)
+    outgoing.writeForest(read, nodeIds, signatures, edgeTemplates(samples));
+  else
+    outgoing.append((addEdge) =>
+      writeGeometryEdges(read, nodeIds, signatures, addEdge),
+    );
   return {
     nodeIds,
     depthByNodeId,
@@ -339,143 +357,229 @@ function writeGeometryEdges(
     const parent = read.getNode(parentId);
     if (parent) signatures.set(parentId, geometryEdgeSignature(parent));
     if (!parent?.components.children) continue;
-    for (const axis of ['inline', 'block'] as const) {
+    writeContainerEdges(parentId, parent, addEdge);
+    for (const childId of read.getChildIds(parentId)) {
+      const child = read.getNode(childId);
+      if (child) writeChildEdges(parentId, parent, childId, child, addEdge);
+    }
+  }
+}
+
+/** The edges a container has with itself. */
+function writeContainerEdges(
+  parentId: string,
+  parent: BaseNode,
+  addEdge: AddGeometryEdge,
+): void {
+  for (const axis of ['inline', 'block'] as const) {
+    addEdge(
+      parentId,
+      'final-transform',
+      parentId,
+      `allocated-${axis}`,
+      'container-allocation',
+    );
+    if (axisSizing(parent, axis) === 'hug') {
       addEdge(
         parentId,
+        `intrinsic-${axis}`,
+        parentId,
         'final-transform',
+        'hug-finalization',
+        true,
+      );
+    }
+  }
+}
+
+/** The edges between a container and one child, and those of the child with itself. */
+function writeChildEdges(
+  parentId: string,
+  parent: BaseNode,
+  childId: string,
+  child: BaseNode,
+  addEdge: AddGeometryEdge,
+): void {
+  const readsChildren = containerReadsChildren(parent);
+  const flow = parent.components.children?.flexLayout != null;
+  const absolute = child.components.layoutChild?.participation === 'absolute';
+  if (absolute) {
+    addEdge(
+      parentId,
+      'final-transform',
+      childId,
+      'final-transform',
+      'absolute-constraints',
+    );
+    return;
+  }
+  for (const axis of ['inline', 'block'] as const) {
+    addEdge(
+      childId,
+      `intrinsic-${axis}`,
+      childId,
+      `reservation-${axis}`,
+      'reservation-finalization',
+    );
+    addEdge(
+      parentId,
+      `allocated-${axis}`,
+      childId,
+      `allocated-${axis}`,
+      'container-allocation',
+    );
+    addEdge(
+      parentId,
+      `allocated-${axis}`,
+      childId,
+      `position-${axis}`,
+      'flow-placement',
+    );
+    addEdge(
+      childId,
+      `allocated-${axis}`,
+      childId,
+      'final-transform',
+      'item-finalization',
+    );
+    addEdge(
+      childId,
+      `position-${axis}`,
+      childId,
+      'final-transform',
+      'item-finalization',
+    );
+    addEdge(
+      childId,
+      'final-transform',
+      childId,
+      `reservation-${axis}`,
+      'reservation-finalization',
+    );
+    if (readsChildren)
+      addEdge(
+        childId,
+        `reservation-${axis}`,
         parentId,
         `allocated-${axis}`,
         'container-allocation',
+        true,
       );
-      if (axisSizing(read, parentId, axis) === 'hug') {
-        addEdge(
-          parentId,
-          `intrinsic-${axis}`,
-          parentId,
-          'final-transform',
-          'hug-finalization',
-          true,
-        );
-      }
-    }
-    const readsChildren = containerReadsChildren(parent);
-    const flow = parent.components.children.flexLayout != null;
-    for (const childId of read.getChildIds(parentId)) {
-      const child = read.getNode(childId);
-      if (!child) continue;
-      const absolute =
-        child.components.layoutChild?.participation === 'absolute';
-      if (absolute) {
-        addEdge(
-          parentId,
-          'final-transform',
-          childId,
-          'final-transform',
-          'absolute-constraints',
-        );
-        continue;
-      }
-      for (const axis of ['inline', 'block'] as const) {
-        addEdge(
-          childId,
-          `intrinsic-${axis}`,
-          childId,
-          `reservation-${axis}`,
-          'reservation-finalization',
-        );
-        addEdge(
-          parentId,
-          `allocated-${axis}`,
-          childId,
-          `allocated-${axis}`,
-          'container-allocation',
-        );
-        addEdge(
-          parentId,
-          `allocated-${axis}`,
-          childId,
-          `position-${axis}`,
-          'flow-placement',
-        );
-        addEdge(
-          childId,
-          `allocated-${axis}`,
-          childId,
-          'final-transform',
-          'item-finalization',
-        );
-        addEdge(
-          childId,
-          `position-${axis}`,
-          childId,
-          'final-transform',
-          'item-finalization',
-        );
-        addEdge(
-          childId,
-          'final-transform',
-          childId,
-          `reservation-${axis}`,
-          'reservation-finalization',
-        );
-        if (readsChildren)
-          addEdge(
-            childId,
-            `reservation-${axis}`,
-            parentId,
-            `allocated-${axis}`,
-            'container-allocation',
-            true,
-          );
-        if (axisSizing(read, parentId, axis) === 'hug') {
-          addEdge(
-            childId,
-            `intrinsic-${axis}`,
-            parentId,
-            `intrinsic-${axis}`,
-            'hug-intrinsic',
-            true,
-          );
-          addEdge(
-            childId,
-            `reservation-${axis}`,
-            parentId,
-            `intrinsic-${axis}`,
-            'hug-intrinsic',
-            true,
-          );
-        }
-      }
-      if (hasComponent(child, 'text')) {
-        addEdge(
-          childId,
-          'allocated-inline',
-          childId,
-          'intrinsic-block',
-          'text-inline-measurement',
-          true,
-        );
-        addEdge(
-          childId,
-          'allocated-inline',
-          childId,
-          'baseline',
-          'baseline-measurement',
-          true,
-        );
-        // Baseline alignment belongs to Flex flow.
-        if (flow)
-          addEdge(
-            childId,
-            'baseline',
-            parentId,
-            'allocated-block',
-            'baseline-measurement',
-            true,
-          );
-      }
+    if (axisSizing(parent, axis) === 'hug') {
+      addEdge(
+        childId,
+        `intrinsic-${axis}`,
+        parentId,
+        `intrinsic-${axis}`,
+        'hug-intrinsic',
+        true,
+      );
+      addEdge(
+        childId,
+        `reservation-${axis}`,
+        parentId,
+        `intrinsic-${axis}`,
+        'hug-intrinsic',
+        true,
+      );
     }
   }
+  if (hasComponent(child, 'text')) {
+    addEdge(
+      childId,
+      'allocated-inline',
+      childId,
+      'intrinsic-block',
+      'text-inline-measurement',
+      true,
+    );
+    addEdge(
+      childId,
+      'allocated-inline',
+      childId,
+      'baseline',
+      'baseline-measurement',
+      true,
+    );
+    // Baseline alignment belongs to Flex flow.
+    if (flow)
+      addEdge(
+        childId,
+        'baseline',
+        parentId,
+        'allocated-block',
+        'baseline-measurement',
+        true,
+      );
+  }
+}
+
+/** What one child adds to the index, with the places its two ids go to left open. */
+interface ChildEdgeTemplate {
+  /** Fields of the edges its container has to it. */
+  readonly fromParent: readonly number[];
+  /** Its own record behind its neighbours, and whether its container is one. */
+  readonly own: readonly number[];
+  readonly reachesParent: boolean;
+}
+
+interface EdgeTemplates {
+  /** Fields of a container's edges to itself; `undefined` for a node that holds no children. */
+  container(signature: string): readonly number[] | undefined;
+  child(parentSignature: string, childSignature: string): ChildEdgeTemplate;
+}
+
+/**
+ * Two nodes with the same {@link geometryEdgeSignature} have the same edges,
+ * and a page has a few dozen signatures at most. So the edges of each pair are
+ * derived once, from the first nodes that carry them, and copied for the rest.
+ */
+function edgeTemplates(samples: ReadonlyMap<string, BaseNode>): EdgeTemplates {
+  const containers = new Map<string, readonly number[] | undefined>();
+  const children = new Map<string, Map<string, ChildEdgeTemplate>>();
+  return {
+    container(signature) {
+      if (containers.has(signature)) return containers.get(signature);
+      const node = samples.get(signature)!;
+      let fields: number[] | undefined;
+      if (node.components.children) {
+        const own: number[] = (fields = []);
+        writeContainerEdges('', node, (_from, from, _to, to, reason, back) => {
+          own.push(edgeFields(from, to, reason, back));
+        });
+      }
+      containers.set(signature, fields);
+      return fields;
+    },
+    child(parentSignature, childSignature) {
+      let byChild = children.get(parentSignature);
+      if (!byChild) children.set(parentSignature, (byChild = new Map()));
+      let template = byChild.get(childSignature);
+      if (!template) {
+        const fromParent: number[] = [];
+        const own: number[] = [];
+        let reachesParent = false;
+        writeChildEdges(
+          'parent',
+          samples.get(parentSignature)!,
+          'child',
+          samples.get(childSignature)!,
+          (source, from, target, to, reason, back) => {
+            const fields = edgeFields(from, to, reason, back);
+            if (source === 'parent') fromParent.push(fields);
+            else if (target === 'child') own.push(fields);
+            else {
+              reachesParent = true;
+              own.push(TARGET_STRIDE + fields);
+            }
+          },
+        );
+        template = { fromParent, own, reachesParent };
+        byChild.set(childSignature, template);
+      }
+      return template;
+    },
+  };
 }
 
 const EDGE_REASONS = [
@@ -500,6 +604,21 @@ const reasonOrdinal = new Map<GeometryDependencyEdge['reason'], number>(
 const QUANTITY_BITS = 4;
 const REASON_BITS = 4;
 const TARGET_STRIDE = 2 ** (QUANTITY_BITS * 2 + REASON_BITS + 1);
+
+/** Everything of an edge but its target. */
+function edgeFields(
+  from: GeometryQuantity,
+  to: GeometryQuantity,
+  reason: GeometryDependencyEdge['reason'],
+  backEdge = false,
+): number {
+  return (
+    quantityOrdinal.get(from)! |
+    (quantityOrdinal.get(to)! << QUANTITY_BITS) |
+    (reasonOrdinal.get(reason)! << (QUANTITY_BITS * 2)) |
+    ((backEdge ? 1 : 0) << (QUANTITY_BITS * 2 + REASON_BITS))
+  );
+}
 
 /**
  * The outgoing edges of an index, keyed like a `Map` by `taskKey` and stored
@@ -588,11 +707,7 @@ export class PackedDependencyEdges implements ReadonlyMap<
         entry.targets.push(target);
         entry.slots.set(target, slot);
       }
-      const fields =
-        quantityOrdinal.get(from)! |
-        (quantityOrdinal.get(to)! << QUANTITY_BITS) |
-        (reasonOrdinal.get(reason)! << (QUANTITY_BITS * 2)) |
-        ((backEdge ? 1 : 0) << (QUANTITY_BITS * 2 + REASON_BITS));
+      const fields = edgeFields(from, to, reason, backEdge);
       // Bitwise operators truncate to 32 bits. Keep the target slot in the
       // number's high bits so a container can address every indexed child.
       entry.codes.push(slot * TARGET_STRIDE + fields);
@@ -602,6 +717,52 @@ export class PackedDependencyEdges implements ReadonlyMap<
       for (const target of targets) record.push(target);
       for (const code of codes) record.push(code);
       this.byNode.set(source, record);
+    }
+  }
+
+  /**
+   * Write every record of whole subtrees this index holds nothing of yet:
+   * what {@link append} makes of {@link writeGeometryEdges}, without a lookup
+   * per edge. `nodeIds` has each container before its children.
+   */
+  writeForest(
+    read: GeometryReadView,
+    nodeIds: readonly string[],
+    signatures: ReadonlyMap<string, string>,
+    templates: EdgeTemplates,
+  ): void {
+    this.pendingOrder = null;
+    for (const parentId of nodeIds) {
+      const signature = signatures.get(parentId)!;
+      const container = templates.container(signature);
+      if (container === undefined) continue;
+      // As a child it may have a record already, which its own edges follow.
+      const before = this.byNode.get(parentId);
+      const codesAt = before ? 1 + (before[0] as number) : 0;
+      const record = before ? before.slice(0, codesAt) : [1, parentId];
+      const codes = before ? (before.slice(codesAt) as number[]) : [];
+      this.byNode.set(parentId, record);
+      for (const fields of container) codes.push(fields);
+      for (const childId of read.getChildIds(parentId)) {
+        const childSignature = signatures.get(childId);
+        if (childSignature === undefined) continue;
+        const { fromParent, own, reachesParent } = templates.child(
+          signature,
+          childSignature,
+        );
+        const target = (record.length - 1) * TARGET_STRIDE;
+        record.push(childId);
+        for (const fields of fromParent) codes.push(target + fields);
+        if (own.length > 0)
+          this.byNode.set(
+            childId,
+            reachesParent
+              ? [2, childId, parentId, ...own]
+              : [1, childId, ...own],
+          );
+      }
+      record[0] = record.length - 1;
+      for (const code of codes) record.push(code);
     }
   }
 

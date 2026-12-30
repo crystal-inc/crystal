@@ -216,6 +216,27 @@ export function subscribeOpeningProgress(
 }
 
 /**
+ * Calls `run` once opening `workspaceId` no longer needs the thread: the canvas
+ * has painted the file, or the attempt ended without it. At once when no
+ * opening is under way. The returned function takes the call back.
+ */
+export function afterOpening(
+  workspaceId: string,
+  run: () => void,
+): () => void {
+  if (!openings.has(workspaceId)) {
+    run();
+    return () => {};
+  }
+  const stop = subscribeOpeningProgress(workspaceId, (progress) => {
+    if (progress && !progress.done) return;
+    stop();
+    run();
+  });
+  return stop;
+}
+
+/**
  * Where the bar should be drawn at `at`: the reached milestone plus the share
  * of its stretch the expected pace has covered, never past `STRETCH_LEAD` of
  * it; the bar waits for the milestone rather than run ahead of it.

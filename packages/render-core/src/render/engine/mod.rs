@@ -114,6 +114,7 @@ mod image_detail;
 mod image_hold;
 mod live_drawers;
 mod metrics;
+mod screen_still;
 #[cfg(test)]
 mod region_scratch_tests;
 pub mod resources;
@@ -162,6 +163,7 @@ pub use export::{
     MAX_SELECTION_EXPORT_ROOTS,
 };
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
+pub use screen_still::ScreenStill;
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
 /// Tile COUNT is a poor flush-cost proxy for blur-heavy scenes: a single re-bake of

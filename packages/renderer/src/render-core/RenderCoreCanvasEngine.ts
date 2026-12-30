@@ -294,6 +294,26 @@ export class RenderCoreCanvasEngine {
     this.frameDriver.signalStateChange('state');
   }
 
+  /**
+   * Draw the current state in this turn. For a host that presents without the
+   * page: its picture needs no animation frame, and the browser may first spend
+   * that frame on laying out the interface around the canvas.
+   *
+   * Only a head start on the next frame, so it never fails its caller: the error
+   * is reported as one frame's error is, and the next frame draws everything.
+   */
+  public paintNow(): void {
+    try {
+      this.frameDriver.renderImmediately();
+    } catch (error) {
+      reportError(error);
+      // The failed frame has taken the changes it was to draw, and may have
+      // noted as sent what never left.
+      this.viewportPublisher.reset();
+      this.markDirty('init');
+    }
+  }
+
   private notifyFirstFrameIfPainted(code: number): void {
     if (
       !this.firstFramePending ||

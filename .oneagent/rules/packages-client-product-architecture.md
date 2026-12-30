@@ -394,8 +394,14 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   next opening. Hosted files still need explicit demand. An unused copy says so
   when it opens or catches up (`unused`), so the helper neither continues nor
   ends a run because of it.
-  The first copy uses the original journal bytes while they still describe the
-  whole document exactly.
+  The copy starts once the canvas has painted the file (`afterOpening`), so the
+  picture never waits for it, with the AI panel showing too. What the panel or a
+  connected agent reads by itself (the list of chats, a chat's events, the
+  tools' description) waits for that moment (`whenReady`'s `mayWait`); a message
+  or a tool call starts the copy at once. It is sent as the verified journal
+  records the document was opened from with every update since
+  (`WorkspaceDoc.takeOpeningRecords`), so the thread the editor needs never
+  encodes a whole document for it.
   `localAgentDocumentBridge` keeps the mirror in sync: editor
   edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
   carry their own origin so the bridge can skip echoing them. A two-way
@@ -734,6 +740,16 @@ since) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
 of its own: it is shown through the camera Main will open that page with
 (`resolveMainOpening` over the editor space's saved view, the same rule the
 canvas opens by), and not at all when there is none.
+Beside the recording, a host that can read its own screen (`readScreenStill`)
+keeps a still: `persistSceneStill` asks for the canvas in at most 384 px two
+seconds after the scene and the camera come to rest, of the opening page only,
+and never on leaving. The next change of the document on any page, or of what
+that page draws, takes it away, so none is of an older design than this device
+last had open. Opening through a camera the still covers, enlarged at most
+twice, paints it at once
+(`sceneMirrorPreview`): no renderer is loaded, so the document's bytes never wait
+for one on the thread they share. The placeholder's blur hides everything finer
+than the still. Without a fitting still the recording is drawn as described next.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core

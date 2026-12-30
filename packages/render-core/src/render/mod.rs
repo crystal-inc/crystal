@@ -73,7 +73,7 @@ pub use background::{
 pub use chrome::paint_chrome;
 pub use engine::{
     ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportStatus,
-    RegionExportRequest, RenderState, MAX_IMAGE_UPLOADS_PER_FRAME,
+    RegionExportRequest, RenderState, ScreenStill, MAX_IMAGE_UPLOADS_PER_FRAME,
     MAX_IMAGE_UPLOAD_BYTES_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME, MAX_TEXT_LAYOUTS_PER_FRAME,
     MAX_TILE_BAKES_PER_FRAME,
 };
