@@ -6,6 +6,7 @@ import type { AgentCatalog, AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { renderWithProductData } from '../../_test-utils';
+import { AgentCatalogState, agentCatalogApplied } from './_agentCatalogState';
 
 const connectAgent = vi.fn();
 const connectProvider = vi.fn();
@@ -50,21 +51,20 @@ function Route() {
   );
 }
 
-const renderPicker = (ui: ReactElement) =>
-  renderWithProductData(
-    <>
-      {ui}
-      <Route />
-    </>,
-    { routed: true },
-  );
+const withProbes = (ui: ReactElement) => (
+  <>
+    {ui}
+    <Route />
+    <AgentCatalogState />
+  </>
+);
 
-/** The device catalog the picker mounts has been fetched and applied. */
-async function catalogLoaded() {
-  await waitFor(() => expect(agentCatalog).toHaveBeenCalled());
-  await act(async () => {
-    await agentCatalog.mock.results[0]!.value;
-  });
+async function renderPicker(ui: ReactElement) {
+  const view = await renderWithProductData(withProbes(ui), { routed: true });
+  return {
+    ...view,
+    rerender: (nextUi: ReactElement) => view.rerender(withProbes(nextUi)),
+  };
 }
 
 const dot = (root: ParentNode) =>
@@ -334,6 +334,7 @@ it('offers only the set-up option, with no label and no dot, when no agent exist
   const { user } = await renderPicker(
     <AiModelSelect status='ready' models={[]} value='' onChange={onChange} />,
   );
+  await agentCatalogApplied();
   expect(trigger().textContent).toBe('');
   expect(trigger().getAttribute('aria-disabled')).toBeNull();
   expect(dot(trigger())).toBeNull();
@@ -380,7 +381,7 @@ it('shows the terminal fix of a signed-out agent and checks it again on open', a
       ]}
     />,
   );
-  await catalogLoaded();
+  await agentCatalogApplied();
   await user.click(trigger());
   const list = within(screen.getByRole('listbox'));
   await list.findByText('Gemini');
@@ -500,7 +501,7 @@ it('opens Settings → Agents when the re-check finds a key-capable terminal age
       ]}
     />,
   );
-  await catalogLoaded();
+  await agentCatalogApplied();
   await user.click(trigger());
   await user.click(
     await within(screen.getByRole('listbox')).findByRole('option', {
@@ -583,7 +584,7 @@ it('checks a terminal-only agent once per open, not once per catalog refresh', a
       ]}
     />,
   );
-  await catalogLoaded();
+  await agentCatalogApplied();
   await waitFor(() => expect(dot(trigger())).not.toBeNull());
   await user.click(trigger());
   await waitFor(() => expect(connectAgent).toHaveBeenCalledTimes(1));
@@ -618,7 +619,7 @@ it('keeps today’s 8 px between the icon and the label, with or without the dot
       models={[claudeModel({ availability: 'unavailable' })]}
     />,
   );
-  await catalogLoaded();
+  await agentCatalogApplied();
   const wrapper = within(trigger()).getByLabelText('Claude Code');
   expect(wrapper.querySelector('svg[fill="currentColor"]')).toBeTruthy();
   expect(wrapper.contains(dot(trigger()))).toBe(true);
@@ -674,6 +675,7 @@ it('explains an unavailable conversation model in its provider’s group, with t
       ]}
     />,
   );
+  await agentCatalogApplied();
   await user.click(trigger());
   const list = within(screen.getByRole('listbox'));
   expect(list.getByText('Claude')).toBeTruthy();
@@ -725,7 +727,7 @@ it('explains an unavailable agentless device model on the local section', async 
       models={models}
     />,
   );
-  await catalogLoaded();
+  await agentCatalogApplied();
   await user.click(trigger());
   expect(
     within(screen.getByRole('listbox')).getByText(
@@ -756,7 +758,7 @@ it('never runs Reconnect from a key typed on the closed picker', async () => {
       models={[claudeModel(signedOut)]}
     />,
   );
-  await catalogLoaded();
+  await agentCatalogApplied();
   await waitFor(() => expect(dot(trigger())).not.toBeNull());
   trigger().focus();
   await user.keyboard('r');
@@ -780,7 +782,7 @@ it('never opens Settings from a key typed on the closed no-agent picker', async 
   const { user } = await renderPicker(
     <AiModelSelect status='ready' models={[]} value='' onChange={vi.fn()} />,
   );
-  await catalogLoaded();
+  await agentCatalogApplied();
   const route = () => screen.getByRole('note', { name: 'Route' }).textContent;
   const before = route();
   trigger().focus();
