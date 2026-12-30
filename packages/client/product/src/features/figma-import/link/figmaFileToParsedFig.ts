@@ -28,6 +28,7 @@ import type {
   ApiTransform,
 } from './figmaApiTypes';
 import { gradientTransform } from './gradientTransform';
+import { splitPaintedRegions } from './splitPaintedRegions';
 
 const IDENTITY: FigmaMatrix = {
   m00: 1,
@@ -206,7 +207,7 @@ function propertyValue(type: string, value: unknown): FigmaComponentPropValue {
 }
 
 /** Finds the way from the document to a layer, both included. */
-function pathTo(node: ApiNode, id: string): readonly ApiNode[] | null {
+export function pathTo(node: ApiNode, id: string): readonly ApiNode[] | null {
   if (node.id === id) return [node];
   for (const child of node.children ?? []) {
     const rest = pathTo(child, id);
@@ -398,11 +399,12 @@ export function figmaFileToParsedFig({
   }
 
   function add(
-    node: ApiNode,
+    given: ApiNode,
     parent: FigmaGUID | null,
     index: number,
     place: Place & { readonly local: FigmaMatrix },
   ): void {
+    const node = splitPaintedRegions(given);
     // Layers inside an instance are named by their way there, which is no number.
     const guid = guidOf(node.id) ?? { sessionID: -1, localID: ++unnamed };
     nodeChanges.push({

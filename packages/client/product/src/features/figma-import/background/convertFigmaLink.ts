@@ -9,17 +9,26 @@ import { defineBackgroundTask } from '@/shared/background/backgroundTask';
 import type { SourceIRNodesPart } from '@/shared/background/sourceIRParts';
 import { FigImportError } from '../FigImportError';
 import type { ApiFile, ApiNode } from '../link/figmaApiTypes';
-import { figmaFileToParsedFig } from '../link/figmaFileToParsedFig';
+import { figmaFileToParsedFig, pathTo } from '../link/figmaFileToParsedFig';
 import { convertParsedFig, type ConvertFigFileResult } from './convertFigFile';
 
 export const figmaPictureRefsTask = defineBackgroundTask<
-  Blob,
+  Pick<ConvertFigmaLinkInput, 'file' | 'nodeId'>,
   readonly string[]
 >({
   name: 'figma-import/figma-picture-refs',
-  async run(file) {
+  async run({ file, nodeId }) {
     const refs = new Set<string>();
-    const text = await file.text();
+    let text = await file.text();
+    // For one layer Figma also answers the layers around it and the components it uses.
+    if (nodeId !== null)
+      try {
+        const way = pathTo(readJson(text).document, nodeId);
+        text = JSON.stringify(way?.at(-1) ?? null);
+      } catch {
+        // The conversion reads it next and says what is wrong.
+        return { output: [] };
+      }
     for (const [, ref] of text.matchAll(/"imageRef"\s*:\s*"([^"\\]+)"/g))
       refs.add(ref!);
     return { output: [...refs] };

@@ -49,6 +49,11 @@ import { createWorkspaceMutationContext } from '../mutations/WorkspaceMutationCo
 import { prepareSourceFonts } from '../resources/prepareSourceFonts';
 import { SourceImportValidationError } from './finalizeSourceImport';
 import {
+  claimDefinitions,
+  isProgramUsed,
+  isTokenUsed,
+} from './importedDefinitions';
+import {
   bindSourceTokens,
   writeSourceTokens,
   type WrittenSourceTokens,
@@ -461,14 +466,21 @@ export async function beginPlaceholderImport(
       const added = (source?.programs ?? []).filter(
         ({ id }) => !doc.programs.has(id),
       );
+      let letGo = () => {};
       // Set first: a refusal below still takes back what was written before it.
       removeShared = () => {
-        tokens?.remove();
-        for (const { id } of added) doc.programs.remove(id);
+        letGo();
+        tokens?.remove((path) => isTokenUsed(doc, path));
+        for (const { id } of added)
+          if (!isProgramUsed(doc, id)) doc.programs.remove(id);
       };
       for (const program of added) doc.programs.upsert(program);
       if (source?.tokens)
         tokens = writeSourceTokens(doc.tokenStore, source.tokens);
+      letGo = claimDefinitions(doc, {
+        programs: (source?.programs ?? []).map(({ id }) => id),
+        tokens: [...(tokens?.paths.values() ?? [])],
+      });
     });
     return tokens;
   };

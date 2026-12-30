@@ -1,4 +1,5 @@
 import { ORPCError } from '@orpc/client';
+import { IMPORT_ARCHIVE_LIMITS } from '@repo/shared';
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
   figmaLinkProblem,
@@ -35,9 +36,9 @@ const api = {
   image: vi.fn(),
 };
 const reading = (): FigmaReading => ({ pictures: new Map() });
-const read = (state = reading()) =>
+const read = (state = reading(), nodeId: string | null = null) =>
   readFigmaFile(
-    { key: 'abcdefghij', nodeId: null },
+    { key: 'abcdefghij', nodeId },
     api as unknown as Parameters<typeof readFigmaFile>[1],
     state,
     {
@@ -71,6 +72,48 @@ it('reads the file once and only the pictures it uses', async () => {
   expect(api.read).toHaveBeenCalledTimes(1);
   expect(api.images).toHaveBeenCalledTimes(1);
   expect(api.image).toHaveBeenCalledTimes(2);
+});
+
+it('fetches only the pictures of the layer a link leads to', async () => {
+  const frame = { ...picture('a'), id: '5:1', type: 'FRAME', name: 'Photo' };
+  api.read.mockResolvedValue(
+    answer([{ ...frame, children: [{ ...picture('b'), id: '5:2' }] }]),
+  );
+  await read(reading(), '5:2');
+  expect(api.image.mock.calls.map(([{ ticket }]) => ticket)).toEqual(['tb']);
+});
+
+it('never asks again for a file Figma may have counted', async () => {
+  api.read.mockRejectedValue(new TypeError('connection lost'));
+  await expect(read()).rejects.toMatchObject({ code: 'figma-unavailable' });
+  expect(api.read).toHaveBeenCalledTimes(1);
+});
+
+it('waits for its turn when the server refuses a second file at once', async () => {
+  vi.useFakeTimers();
+  try {
+    api.read.mockRejectedValueOnce(failure('DESIGN_IMPORT_BUSY'));
+    const ir = read();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await ir).pages).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('refuses pictures over the limit, also when tried again', async () => {
+  const half = IMPORT_ARCHIVE_LIMITS.maxTotalExpandedBytes / 2 + 1;
+  api.image.mockImplementation(async () => {
+    const big = new Blob(['x']);
+    Object.defineProperty(big, 'size', { value: half });
+    return big;
+  });
+  const state = reading();
+  for (let tries = 0; tries < 2; tries += 1)
+    await expect(read(state)).rejects.toMatchObject({
+      code: 'figma-too-large',
+    });
+  expect(state.pictures.size).toBe(1);
 });
 
 it('leaves out a picture that cannot be read, and says so', async () => {

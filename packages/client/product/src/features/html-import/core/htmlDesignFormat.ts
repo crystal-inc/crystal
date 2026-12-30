@@ -85,12 +85,18 @@ export const htmlFragmentFormat: HtmlDesignFormat = {
       [...body.childNodes].every(
         (node) => node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim(),
       );
-    return {
-      html: `${head.innerHTML}<style>body{margin:0}</style><div id="crystal-fragment" style="display:flow-root">${body.innerHTML}</div>`,
-      rootSelector: isLone
-        ? `#crystal-fragment > :not(${UNSEEN_HTML})`
-        : '#crystal-fragment',
-      warnings: [],
-    };
+    const start = `${head.innerHTML}<style>body{margin:0}</style>`;
+    // A lone element stays the body's own child, so the piece's styles still find it.
+    return isLone
+      ? {
+          html: `${start}${body.innerHTML}`,
+          rootSelector: `body > :not(${UNSEEN_HTML})`,
+          warnings: [],
+        }
+      : {
+          html: `${start}<div id="crystal-fragment" style="display:flow-root">${body.innerHTML}</div>`,
+          rootSelector: '#crystal-fragment',
+          warnings: [],
+        };
   },
 };

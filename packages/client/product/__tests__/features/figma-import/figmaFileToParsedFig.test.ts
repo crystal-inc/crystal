@@ -192,6 +192,59 @@ describe('layers', () => {
     expect(nodes.some(({ name }) => name === 'Operand')).toBe(false);
   });
 
+  it('keeps the fill each region of a vector has', () => {
+    const solid = (r: number) => [
+      { type: 'SOLID', color: { r, g: 0, b: 0, a: 1 } },
+    ];
+    const region = (overrideID?: number) => ({
+      path: 'M0 0L10 0L10 10Z',
+      windingRule: 'NONZERO',
+      ...(overrideID === undefined ? {} : { overrideID }),
+    });
+    const { nodes, named } = convert(
+      fileOf([
+        layer('VECTOR', {
+          name: 'Logo',
+          relativeTransform: at(30, 40),
+          opacity: 0.5,
+          fills: solid(0),
+          fillGeometry: [region(), region(1), region(1), region(2)],
+          fillOverrideTable: { 1: { fills: solid(1) }, 2: null },
+          strokes: solid(0.5),
+          strokeWeight: 2,
+          strokeGeometry: [region()],
+        }),
+        layer('VECTOR', {
+          name: 'Plain',
+          fillGeometry: [region(), region(3)],
+          fillOverrideTable: { 3: null },
+        }),
+      ]),
+    );
+    expect(named('Plain').type).toBe('path');
+    const own = nodes.filter(({ name }) => name === 'Logo');
+    const logo = own.find(({ type }) => type === 'frame');
+    const parts = own.filter((node) => node !== logo);
+    expect(logo!.components).toMatchObject({
+      transform: { x: 30, y: 40, width: 100, height: 50 },
+      appearance: { opacity: 0.5 },
+      children: { clipContent: false },
+    });
+    expect(
+      parts.map(({ type, components }) => [
+        type,
+        components.path!.subPaths.length,
+        components.fills!.fills.length,
+        components.transform.x,
+      ]),
+    ).toEqual([
+      ['path', 1, 1, 0],
+      ['path', 2, 1, 0],
+      ['path', 1, 1, 0],
+      ['path', 1, 1, 0],
+    ]);
+  });
+
   it('gives a line its arrowheads and a mask its warning', () => {
     const { named, warnings } = convert(
       fileOf([

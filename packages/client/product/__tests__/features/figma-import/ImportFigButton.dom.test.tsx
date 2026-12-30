@@ -188,6 +188,49 @@ it('shows where each link leads and imports those that open, each into its own f
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it('waits for every link, takes each place once and reads links whole', async () => {
+  figmaIs({ available: true, connected: true });
+  mocks.startFile.mockResolvedValue({
+    workspaceId: 'made',
+    warnings: [],
+    dispose: () => {},
+  });
+  let answerSlow = () => {};
+  mocks.api.figma.inspect.mockImplementation(
+    async ({ link }: { link: string }) => {
+      if (link.includes('Slow'))
+        await new Promise<void>((resolve) => (answerSlow = resolve));
+      return link.includes('Slow')
+        ? { key: 'slowslowslow', nodeId: null, name: 'Slow' }
+        : { key: 'abcdefghij', nodeId: 'I1:2;3:4', name: 'Inside' };
+    },
+  );
+  const { user } = renderButton();
+  await openWindow(user);
+  await user.click(await screen.findByLabelText('Links to Figma files'));
+  const inside = `${base}/A,B?node-id=I1-2;3-4`;
+  await user.paste(`${inside}&t=x, ${inside}&t=y;${base}/Slow.`);
+  await screen.findByText('Inside');
+  expect(
+    mocks.api.figma.inspect.mock.calls.map(([{ link }]) =>
+      (link as string).slice(base.length),
+    ),
+  ).toEqual([
+    '/A,B?node-id=I1-2;3-4&t=x',
+    '/A,B?node-id=I1-2;3-4&t=y',
+    '/Slow',
+  ]);
+  const submit = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Import',
+  });
+  expect(submit.disabled).toBe(true);
+  answerSlow();
+  await user.click(
+    await screen.findByRole('button', { name: 'Import 2 files' }),
+  );
+  await waitFor(() => expect(mocks.startFile).toHaveBeenCalledTimes(2));
+});
+
 it('says when there is no link, and disconnects', async () => {
   figmaIs({ available: true, connected: true });
   mocks.api.disconnect.mockImplementation(async () => {

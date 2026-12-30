@@ -16,12 +16,14 @@ export type AskDesignTool = <T>(
 
 /**
  * Reads of a connected design tool: at most `atOnce` of them, each asked again while the tool is
- * only out of reach or asks for a short pause. A failure becomes the importer's own error, by its server code.
+ * only out of reach or asks for a short pause. A failure becomes the importer's own error, by its
+ * server code.
  */
 export function createDesignToolAsk<Code extends string>({
   atOnce,
   errors,
   unavailable,
+  counted = false,
   isImportError,
   importError,
 }: {
@@ -29,6 +31,11 @@ export function createDesignToolAsk<Code extends string>({
   readonly errors: Readonly<Record<string, Code>>;
   /** Out of reach, also what a lost connection is, which carries no code of the server's. */
   readonly unavailable: Code;
+  /**
+   * The tool counts every answer, also one lost on its way here: only an ask refused before it
+   * was answered is asked again.
+   */
+  readonly counted?: boolean;
   isImportError(error: unknown): boolean;
   importError(code: Code, cause: unknown): Error;
 }): AskDesignTool {
@@ -46,8 +53,11 @@ export function createDesignToolAsk<Code extends string>({
             ? errors[known]
             : undefined) ?? unavailable;
         const soon = retryAfterMs(error);
-        if ((code !== unavailable && soon === null) || tries >= waits.length)
-          throw importError(code, error);
+        const askAgain =
+          soon !== null ||
+          (code === unavailable &&
+            (!counted || known === 'DESIGN_IMPORT_BUSY'));
+        if (!askAgain || tries >= waits.length) throw importError(code, error);
         await pause(soon ?? waits[tries]!, signal);
       }
     }

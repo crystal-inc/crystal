@@ -107,6 +107,10 @@ it('lands a piece of HTML as itself, with no page around it', async () => {
   );
   expect(card).toMatchObject({ name: 'HTML', width: 80, height: 40 });
   expect(graph.getNode(card.id)!.components.fills!.fills).toHaveLength(1);
+  const tile = await land(
+    '<style>body > .tile{width:60px;height:30px;background:#f00}</style><div class="tile"></div>',
+  );
+  expect(tile).toMatchObject({ width: 60, height: 30 });
   // Several side by side come in one frame.
   const two = await land(
     '<div style="height:30px;background:#f00"></div><div style="height:20px;background:#0f0"></div>',

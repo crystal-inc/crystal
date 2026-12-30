@@ -26,9 +26,11 @@ export function FigmaImportDialog({ onClose, onImport, onChooseFile }: Props) {
   const files = connected
     ? pasted.links.flatMap(({ file }) => (file ? [file] : []))
     : [];
+  // Importing closes the window, so it waits for every link.
+  const ready = files.length > 0 && !pasted.checking;
 
   const submit = async () => {
-    if (busy || files.length === 0) return;
+    if (busy || !ready) return;
     setBusy(true);
     const started = await onImport(files);
     setBusy(false);
@@ -58,7 +60,7 @@ export function FigmaImportDialog({ onClose, onImport, onChooseFile }: Props) {
       onClose={onClose}
       onSubmit={() => void submit()}
       submit={
-        <DashboardSubmitButton disabled={files.length === 0} busy={busy}>
+        <DashboardSubmitButton disabled={!ready} busy={busy}>
           {files.length > 1 ? `Import ${files.length} files` : 'Import'}
         </DashboardSubmitButton>
       }

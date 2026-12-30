@@ -16,8 +16,8 @@ type SourceToken = SourceImportTokens['tokens'][number];
 export interface WrittenSourceTokens {
   /** The document's path for each imported one. */
   readonly paths: ReadonlyMap<string, string>;
-  /** Takes back what was added. */
-  remove(): void;
+  /** Takes back what was added, except the paths `isUsed` answers for. */
+  remove(isUsed: (path: string) => boolean): void;
 }
 
 /**
@@ -56,6 +56,13 @@ export function writeSourceTokens(
   }
   if (missing.length === 0) return { paths, remove: () => {} };
 
+  const removeUnused = (
+    tokens: readonly (readonly [TokenId, Token])[],
+    isUsed: (path: string) => boolean,
+  ) => {
+    for (const [id, { name }] of tokens)
+      if (!isUsed(name)) store.removeToken(id);
+  };
   const own = sets.find(
     ({ id, name }) => name === set && store.getTokenSetStatus(id) === 'enabled',
   );
@@ -74,9 +81,7 @@ export function writeSourceTokens(
     );
     return {
       paths,
-      remove: () => {
-        for (const [id] of written) store.removeToken(id);
-      },
+      remove: (isUsed) => removeUnused(written, isUsed),
     };
   }
   const taken = new Set(sets.map(({ name }) => name));
@@ -89,7 +94,17 @@ export function writeSourceTokens(
   });
   if (!created.ok)
     throw new Error(`The imported tokens were refused: ${created.reason}`);
-  return { paths, remove: () => store.removeSet(setId) };
+  return {
+    paths,
+    remove: (isUsed) => {
+      // It may hold what another import, or the user, put in it meanwhile.
+      const own = new Set(added.map(([id]) => id));
+      const held = [...(store.getSets().get(setId)?.tokens.values() ?? [])];
+      if (held.every(({ id, path }) => own.has(id) && !isUsed(path)))
+        store.removeSet(setId);
+      else removeUnused(added, isUsed);
+    },
+  };
 }
 
 function isSame(

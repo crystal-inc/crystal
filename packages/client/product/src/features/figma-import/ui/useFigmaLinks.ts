@@ -3,8 +3,9 @@ import { useQueries } from '@tanstack/react-query';
 import { orpc } from '@/shared/api/orpc';
 import { figmaLinkProblem, type LinkedFigmaFile } from '../importFigmaLink';
 
+/** Up to the next space or link: Figma writes `;` inside the address of a layer in an instance. */
 const LINK =
-  /(?:https?:\/\/)?(?:www\.)?figma\.com\/(?:design|file|proto)\/[A-Za-z0-9]{10,}[^\s,;]*/gi;
+  /(?:https?:\/\/)?(?:www\.)?figma\.com\/(?:design|file|proto)\/[A-Za-z0-9]{10,}[^\s<>"]*?(?=[,;.)\]]*(?:[\s<>"]|$|https?:\/\/))/gi;
 
 export interface FigmaLink {
   readonly link: string;
@@ -25,16 +26,26 @@ export function useFigmaLinks(enabled: boolean) {
       staleTime: 60_000,
     })),
   });
+  // Two addresses can lead to one place, and each import of it would spend a read.
+  const places = new Set<string>();
+  const found = links.flatMap((link, index): FigmaLink[] => {
+    const file = answers[index]?.data ?? null;
+    const place = file && `${file.key} ${file.nodeId}`;
+    if (place !== null) {
+      if (places.has(place)) return [];
+      places.add(place);
+    }
+    const problem = answers[index]?.isError
+      ? figmaLinkProblem(answers[index].error)
+      : null;
+    return [{ link, file, problem }];
+  });
   return {
     text,
     write,
-    links: links.map((link, index): FigmaLink => ({
-      link,
-      file: answers[index]?.data ?? null,
-      problem: answers[index]?.isError
-        ? figmaLinkProblem(answers[index].error)
-        : null,
-    })),
+    links: found,
+    /** Figma has not said yet where every link leads. */
+    checking: found.some(({ file, problem }) => !file && !problem),
     /** Text without a single link in it. */
     unknown: text.trim() !== '' && links.length === 0,
   };

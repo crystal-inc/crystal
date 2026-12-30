@@ -789,6 +789,58 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it('leaves the shader and token another import uses when one is taken away', async () => {
+    const { doc, page, graph } = await open();
+    const first = await begin(doc, page.id);
+    await first.place(shared(), slices());
+    await first.write(slices(), { hidden: true });
+    const own = shared();
+    const second = await begin(doc, page.id);
+    const { nodes, rootIds } = own.pages[0]!;
+    const renamed = (id: string) => `second-${id}`;
+    await second.place(
+      {
+        ...own,
+        pages: [
+          {
+            ...own.pages[0]!,
+            rootIds: rootIds.map(renamed),
+            nodes: nodes.map((node) => ({
+              ...node,
+              id: renamed(node.id),
+              parentId: node.parentId && renamed(node.parentId),
+            })),
+          },
+        ],
+        tokens: {
+          set: 'Paper',
+          tokens: [
+            ...own.tokens!.tokens,
+            { path: 'gap', type: 'sizing', source: '8px' },
+          ],
+          bindings: own.tokens!.bindings.map((binding) => ({
+            ...binding,
+            nodeId: renamed(binding.nodeId),
+          })),
+        },
+      },
+      slices(),
+    );
+    await second.write(slices(), { hidden: true });
+    first.cancel();
+    second.reveal();
+    const [set] = doc.tokenStore.getSets().values();
+    expect([...set!.tokens.values()].map(({ path }) => path).sort()).toEqual([
+      'card',
+      'gap',
+    ]);
+    expect(doc.programs.has('shader-1')).toBe(true);
+    expect(
+      graph.getNode('second-rect-0-0')!.components.valueSources?.sources,
+    ).toEqual({ 'transform:width': { source: '{card}' } });
+    await doc.destroy();
+  });
+
   it('leaves no shader or token of an import taken away', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);

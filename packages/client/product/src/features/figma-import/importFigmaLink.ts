@@ -44,9 +44,10 @@ const ERRORS: Readonly<Record<string, FigImportErrorCode>> = {
 const isFigmaError = (error: unknown): error is FigImportError =>
   error instanceof FigImportError;
 
-function createAsk(atOnce: number) {
+function createAsk(atOnce: number, counted = false) {
   return createDesignToolAsk({
     atOnce,
+    counted,
     errors: ERRORS,
     unavailable: 'figma-unavailable',
     isImportError: isFigmaError,
@@ -55,7 +56,7 @@ function createAsk(atOnce: number) {
   });
 }
 /** The server reads one file of an account at a time and refuses a second. */
-const askFile = createAsk(1);
+const askFile = createAsk(1, true);
 const ask = createAsk(6);
 
 /** What was read so far, kept for a retry. */
@@ -123,7 +124,11 @@ export async function readFigmaFile(
     () => api.read({ key, nodeId }, { signal }),
     signal,
   ));
-  const refs = await runner.run(figmaPictureRefsTask, file, { signal });
+  const refs = await runner.run(
+    figmaPictureRefsTask,
+    { file, nodeId },
+    { signal },
+  );
   await readPictures(
     refs.filter((ref) => !reading.pictures.has(ref)),
     key,
@@ -172,13 +177,9 @@ async function readPictures(
       refs.map(async (ref) => {
         const ticket = Object.hasOwn(images, ref) ? images[ref] : undefined;
         if (ticket === undefined) return;
+        let picture: Blob;
         try {
-          const picture = await ask(
-            () => api.image({ ticket }, { signal }),
-            signal,
-          );
-          pictures.set(ref, picture);
-          bytes += picture.size;
+          picture = await ask(() => api.image({ ticket }, { signal }), signal);
         } catch (error) {
           signal.throwIfAborted();
           if (
@@ -188,11 +189,14 @@ async function readPictures(
             return;
           throw error;
         }
+        bytes += picture.size;
+        // Before it is kept, so a retry is refused as well.
         if (bytes > IMPORT_ARCHIVE_LIMITS.maxTotalExpandedBytes)
           throw new FigImportError(
             'figma-too-large',
             'The pictures of the file are over the limit',
           );
+        pictures.set(ref, picture);
       }),
     );
   } catch (error) {

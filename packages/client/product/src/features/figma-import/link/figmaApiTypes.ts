@@ -74,6 +74,8 @@ export interface ApiTextStyle {
 export interface ApiPath {
   readonly path: string;
   readonly windingRule?: string;
+  /** Its paint in the layer's `fillOverrideTable`, when it is not the layer's own. */
+  readonly overrideID?: number;
 }
 
 /** Fields that mean the same, under the same name, in a `.fig` file. */
@@ -132,6 +134,9 @@ export interface ApiNode extends Readonly<SharedFields> {
     readonly vertical?: string;
   };
   readonly fills?: readonly ApiPaint[];
+  readonly fillOverrideTable?: Readonly<
+    Record<string, { readonly fills?: readonly ApiPaint[] } | null>
+  >;
   readonly strokes?: readonly ApiPaint[];
   readonly strokeDashes?: readonly number[];
   readonly fillGeometry?: readonly ApiPath[];

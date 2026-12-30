@@ -957,7 +957,8 @@ reads; the file itself is read once and kept for a retry, and only the pictures
 it uses are fetched. `link/figmaFileToParsedFig` reads Figma's API answer as
 what `parseFigFile` answers for a `.fig`, so both share every conversion rule.
 The API gives outlines instead of vector networks and no point count of stars
-and polygons, which come in as paths; variables are not read. Masks come in as
+and polygons, which come in as paths; a vector whose regions have fills of their
+own comes in as a frame of paths. Variables are not read. Masks come in as
 ordinary layers, from both. Without Figma set up on the server the row only
 picks a `.fig`.
 
