@@ -1,3 +1,4 @@
+export { inPaintOrder } from './inPaintOrder';
 export { createSceneComponentCollector } from './sceneComponentReferences';
 export {
   ComponentSwapDependencies,
