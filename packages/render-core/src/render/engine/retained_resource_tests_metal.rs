@@ -203,7 +203,7 @@ fn retained_owner_deferred_decode_and_text_publication_drop_old_bodies() {
 fn a_held_picture_is_sampled_as_at_rest() {
     const EDGE: u32 = 256;
     let lines = (0..EDGE * EDGE).flat_map(|i| {
-        let v = if (i % EDGE * 7 ^ i / EDGE * 3) & 8 == 0 {
+        let v = if ((i % EDGE * 7) ^ (i / EDGE * 3)) & 8 == 0 {
             20
         } else {
             235
