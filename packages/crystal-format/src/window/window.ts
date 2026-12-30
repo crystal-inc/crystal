@@ -9,6 +9,8 @@ import { nodeProgramIds } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import {
   pageWrapper,
+  windowTags,
+  type WindowTags,
   print,
   printedSubtreeLength,
   printSubtree,
@@ -152,6 +154,15 @@ function printedNodeIds(
   return printed;
 }
 
+// The immutable source owns at most one result per candidate and dialect.
+// No text or references survive the source. Never reuse costs for partial
+// subtrees, cross-page sets or candidates whose context can vary.
+type Price = { amount: number; exact: boolean };
+// Bounded to 1M UTF-16 code units per immutable document and print mode.
+// The normal printer and custom reference views never share these strings.
+const tagsBySource = new WeakMap<CrystalDocument, Map<string, WindowTags>>();
+const windowPrices = new WeakMap<CrystalDocument, Map<string, Price>>();
+
 export function readWindow(
   source: CrystalDocument,
   options: WindowOptions,
@@ -175,6 +186,14 @@ function readWindowWithReferences(
   const syntax = options.agentSyntax
     ? { agentSyntax: options.agentSyntax }
     : {};
+  let prices = windowPrices.get(source);
+  if (!prices) windowPrices.set(source, (prices = new Map()));
+  const mode =
+    (options.inlineData ?? 'keep') + '/' + (options.agentSyntax ?? 'v1') + '/';
+  let modes = tagsBySource.get(source);
+  if (!modes) tagsBySource.set(source, (modes = new Map()));
+  let tags = modes.get(mode);
+  if (!tags) modes.set(mode, (tags = { bytes: 0, values: new Map() }));
   const expanded = new Set<string>();
   const focus = options.focusIds
     .map((id) => doc.nodes.get(id))
@@ -270,14 +289,17 @@ function readWindowWithReferences(
   const marginalCost = (
     added: ReadonlySet<string>,
     remaining: number,
+    wholeSibling: boolean,
   ): number => {
     const after = (node: CrystalNode): boolean =>
       !expanded.has(node.id) && !added.has(node.id);
     let cost = 0;
+    let printable = 0;
     const tops: { id: string; indent: string }[] = [];
     const newPages = new Set<string>();
     for (const id of added) {
       const node = doc.nodes.get(id);
+      if (node) printable++;
       if (!node || (node.parentId !== null && added.has(node.parentId)))
         continue;
       const indent = indentFor(doc, node);
@@ -295,6 +317,17 @@ function readWindowWithReferences(
         if (page) cost += pageWrapperAllowance(page, options.agentSyntax);
       }
     }
+    // A fully expanded sibling prints every member at least once. Even
+    // "    <T id=''>\n" costs 14 characters. Credit the replaced collapsed
+    // line first and decline the bound for a malformed or partial tree.
+    const floor = cost + 14 * printable;
+    if (
+      wholeSibling &&
+      tops.length === 1 &&
+      printable === added.size &&
+      floor > remaining
+    )
+      return floor;
     // Credit every line being replaced first. Only non-negative lengths remain,
     // so an expansion that already exceeds the budget needs no further printing.
     for (const { id, indent } of tops) {
@@ -304,6 +337,7 @@ function readWindowWithReferences(
         id,
         indent,
         {
+          [windowTags]: tags,
           collapse: after,
           inlineReferences: true,
           agentReferences: references,
@@ -349,6 +383,7 @@ function readWindowWithReferences(
       inlineReferences: true,
       agentReferences: references,
       ...syntax,
+      [windowTags]: tags,
       pageIds: pages,
       collapse,
       omitTokens: options.omitTokens,
@@ -377,7 +412,22 @@ function readWindowWithReferences(
         setExpansion(setId, added);
     }
     const remaining = options.maxChars - used;
-    const nodeCost = marginalCost(added, remaining);
+    // A fully added sibling with no additional set expansions always
+    // replaces the same collapsed line and expands the same entire tree.
+    const simple =
+      added.size === members.length &&
+      members.every((id) => added.has(id)) &&
+      pageSeen.has(doc.nodes.get(candidate.id)!.pageId);
+    const key = mode + candidate.id;
+    const saved = simple ? prices.get(key) : undefined;
+    let nodeCost: number;
+    if (saved && (saved.exact || saved.amount > remaining)) {
+      nodeCost = saved.amount;
+    } else {
+      nodeCost = marginalCost(added, remaining, simple);
+      if (simple)
+        prices.set(key, { amount: nodeCost, exact: nodeCost <= remaining });
+    }
     if (nodeCost > remaining) continue;
     // Every line the admission newly prints: the added nodes, and each one's children;
     // the collapsed siblings an expanded set ancestor shows included.

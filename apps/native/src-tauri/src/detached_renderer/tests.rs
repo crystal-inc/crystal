@@ -272,6 +272,7 @@ impl DetachedHost for FakeHost {
         _format: u32,
         _quality: u32,
         _contents_only: bool,
+        _preview_window: Option<[i32; 4]>,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(render_core::render::engine::RasterExportArtifact {

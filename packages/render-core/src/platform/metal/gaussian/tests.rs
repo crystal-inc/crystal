@@ -371,3 +371,43 @@ fn budget_retarget_preserves_submitted_retirement_ownership_and_counters() {
             .all(|(current, original)| std::ptr::eq(&**current, &**original)));
     }
 }
+
+#[test]
+fn detached_effect_retirement_tracks_gpu_pressure_only_and_wakes_on_completion() {
+    use crate::render::effects::executor::{Admission, EffectExecutor};
+    use std::{sync::mpsc, time::Duration};
+
+    let metal = make_context().unwrap();
+    let mut executor = GaussianExecutor::new(metal.queue.clone(), VramBudget::desktop()).unwrap();
+    let (wake, observed) = mpsc::channel();
+    executor.set_retirement_wake(Arc::new(move || {
+        let _ = wake.send(());
+    }));
+
+    // Hold a real marker before commit so the GPU cannot race the assertions.
+    let marker = metal.queue.commandBuffer().unwrap();
+    executor.detached.as_mut().unwrap().observe(&marker);
+    let plan = GaussianPlan::new([31, 129], [14.0; 2]).unwrap();
+    executor.frame_bytes = IN_FLIGHT_BYTES;
+    assert!(matches!(
+        executor.admit(&metal.skia, &plan, 1),
+        Admission::Pending
+    ));
+    assert!(!executor.waiting_for_retirement());
+
+    executor.begin_frame();
+    executor.bytes = IN_FLIGHT_BYTES;
+    assert!(matches!(
+        executor.admit(&metal.skia, &plan, 1),
+        Admission::Pending
+    ));
+    assert!(executor.waiting_for_retirement());
+    marker.commit();
+    observed.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(!executor.waiting_for_retirement());
+    assert_eq!(
+        executor.bytes(),
+        IN_FLIGHT_BYTES,
+        "only poll credits capacity"
+    );
+}

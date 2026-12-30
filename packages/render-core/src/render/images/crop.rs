@@ -1,6 +1,6 @@
 // ── Crop (P3) ────────────────────────────────────────────────────────────────
 
-use skia_safe::{Image, Rect};
+use skia_safe::Rect;
 
 /// The source-pixel sub-rect a `crop` fit samples, derived from the 2×3 affine
 /// crop transform (`None` = identity = full image). The transform maps the box's
@@ -9,9 +9,7 @@ use skia_safe::{Image, Rect};
 /// the sampled rect. This is EXACT for an axis-aligned crop (the common case:
 /// `b == c == 0`) and degrades to the bounding region for a rotated/skewed crop
 /// (a documented v1 limitation: no rotated sub-image sampling yet).
-pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
-    let iw = image.width() as f32;
-    let ih = image.height() as f32;
+pub(super) fn crop_src_rect((iw, ih): (f32, f32), crop: Option<[f32; 6]>) -> Rect {
     let Some((min_x, min_y, max_x, max_y)) = crop_unit_rect(crop) else {
         return Rect::from_wh(iw, ih);
     };
@@ -73,13 +71,6 @@ pub(super) fn crop_unit_rect(crop: Option<[f32; 6]>) -> Option<(f32, f32, f32, f
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skia_safe::surfaces;
-
-    fn image() -> Image {
-        surfaces::raster_n32_premul((10, 8))
-            .unwrap()
-            .image_snapshot()
-    }
 
     #[test]
     fn wholly_outside_and_non_finite_crops_fall_back_to_a_valid_rect() {
@@ -87,7 +78,7 @@ mod tests {
             Some([1.0, 0.0, 2.0, 0.0, 1.0, 2.0]),
             Some([f32::NAN, 0.0, 0.0, 0.0, 1.0, 0.0]),
         ] {
-            let rect = crop_src_rect(&image(), crop);
+            let rect = crop_src_rect((10.0, 8.0), crop);
             assert!(rect.width() > 0.0 && rect.height() > 0.0);
             assert!(rect.is_finite());
         }

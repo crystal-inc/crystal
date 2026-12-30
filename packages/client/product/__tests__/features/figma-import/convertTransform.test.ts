@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { mapAffinePoint, transformAffine } from '@repo/engine/geometry';
+import { parseTransformGeometry } from '@repo/engine/nodes';
 import { convertTransform } from '@/features/figma-import/convertTransform';
 
 describe('convertTransform', () => {
@@ -25,6 +27,64 @@ describe('convertTransform', () => {
       rotation: 0,
     });
     expect(result.flipHorizontal).toBeFalsy();
+  });
+
+  it.each([
+    { m00: 1, m01: 0.6, m02: 25, m10: 0, m11: 0.8, m12: 65 },
+    { m00: -0.8, m01: 0, m02: 375, m10: -0.6, m11: 1, m12: 25 },
+    { m00: 1, m01: -0.6, m02: 0, m10: 0, m11: 0.8, m12: 0 },
+  ])('preserves all four corners of a skewed layer %o', (matrix) => {
+    const size = { x: 120, y: 100 };
+    const imported = transformAffine(convertTransform(matrix, size));
+    for (const x of [0, size.x]) {
+      for (const y of [0, size.y]) {
+        const point = mapAffinePoint(imported, { x, y });
+        expect(point.x).toBeCloseTo(
+          matrix.m00 * x + matrix.m01 * y + matrix.m02,
+          3,
+        );
+        expect(point.y).toBeCloseTo(
+          matrix.m10 * x + matrix.m11 * y + matrix.m12,
+          3,
+        );
+      }
+    }
+  });
+
+  it.each([1, -1])('keeps nearly singular layers (sign %i)', (sign) => {
+    const matrix = {
+      m00: 1,
+      m01: 1,
+      m02: 0,
+      m10: 0,
+      m11: sign * 1e-13,
+      m12: 0,
+    };
+    const size = { x: 120, y: 100 };
+    const near = convertTransform(matrix, size);
+    expect(parseTransformGeometry(near, 'complete').ok).toBe(true);
+    expect(near.skew).toBeUndefined();
+    expect(Boolean(near.flipHorizontal)).toBe(sign < 0);
+
+    const valid = convertTransform({ ...matrix, m11: sign * 1e-9 }, size);
+    expect(parseTransformGeometry(valid, 'complete').ok).toBe(true);
+    expect(valid.skew).toBeCloseTo(sign * 90, 6);
+  });
+
+  it.each([
+    { m00: 1, m01: 1e-8, m02: 0, m10: 0, m11: 1, m12: 0 },
+    // 30 degrees, with m11 one float32 step above m00.
+    {
+      m00: 0.8660253882408142,
+      m01: -0.5,
+      m02: 0,
+      m10: 0.5,
+      m11: 0.866025447845459,
+      m12: 0,
+    },
+  ])('does not import float32 rounding as skew %o', (matrix) => {
+    const result = convertTransform(matrix, { x: 120, y: 100 });
+    expect(result.skew).toBeUndefined();
   });
 
   it('computes ~45 degree rotation', () => {

@@ -23,6 +23,7 @@ describe('SceneGraph causal batches', () => {
     graph.updateComponent(node.id, 'transform', { width: 123 });
     expect(causal.mock.calls[0]?.[1]).toEqual({
       transformOnly: true,
+      parentsAffected: new Set(),
       source: { kind: 'local-authored' },
       facts: [
         {
@@ -34,7 +35,10 @@ describe('SceneGraph causal batches', () => {
         },
       ],
     });
-    expect(ordinary.mock.calls[0]?.[1]).toEqual({ transformOnly: true });
+    expect(ordinary.mock.calls[0]?.[1]).toEqual({
+      transformOnly: true,
+      parentsAffected: new Set(),
+    });
     const changes = graph.getRecentNodeChanges();
     expect(changes.get(node.id)?.touched).toEqual(new Set(['transform']));
     expect(changes.has(node.id)).toBe(true);
@@ -168,6 +172,34 @@ describe('SceneGraph causal batches', () => {
     ]);
   });
 
+  it('names every parent that gained or lost a child to both kinds of subscriber', () => {
+    const doc = new Y.Doc();
+    const graph = new SceneGraph(doc, doc.getMap('nodes'), {});
+    for (const id of ['from', 'to'])
+      graph.addNode({ ...createTestNode('frame'), id });
+    const causal = vi.fn();
+    const ordinary = vi.fn();
+    graph.subscribeAll(causal, { causal: true });
+    graph.subscribeAll(ordinary);
+    const lastParents = () => {
+      const { parentsAffected } = ordinary.mock.lastCall![1];
+      expect(causal.mock.lastCall![1].parentsAffected).toEqual(parentsAffected);
+      return parentsAffected;
+    };
+    graph.addNode({ ...createTestNode('rect'), id: 'child' }, 'from');
+    expect(lastParents()).toEqual(new Set(['from']));
+    graph.moveNode('child', 'to');
+    expect(lastParents()).toEqual(new Set(['from', 'to']));
+    graph.updateNode('child', { name: 'Renamed' });
+    expect(lastParents()).toEqual(new Set());
+    graph.moveNode('child', null);
+    expect(lastParents()).toEqual(new Set(['to', null]));
+    graph.moveNode('child', 'from');
+    graph.removeNode('child');
+    expect(lastParents()).toEqual(new Set(['from']));
+    graph.destroy();
+  });
+
   it('detaches causal collection without altering ordinary subscriber delivery', () => {
     const doc = new Y.Doc();
     const graph = new SceneGraph(doc, doc.getMap('nodes'), {});
@@ -180,7 +212,10 @@ describe('SceneGraph causal batches', () => {
     unsubscribe();
     graph.updateComponent(node.id, 'transform', { width: 123 });
     expect(causal).not.toHaveBeenCalled();
-    expect(ordinary.mock.calls[0]![1]).toEqual({ transformOnly: true });
+    expect(ordinary.mock.calls[0]![1]).toEqual({
+      transformOnly: true,
+      parentsAffected: new Set(),
+    });
     graph.destroy();
     graph.updateComponent(node.id, 'transform', { width: 456 });
     expect(ordinary).toHaveBeenCalledTimes(1);

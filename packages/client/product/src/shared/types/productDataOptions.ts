@@ -4,6 +4,10 @@ export interface ProductQueryOptions {
   staleTime: number;
   refetchOnWindowFocus: boolean;
   retry: boolean | number;
+  meta?: {
+    /** Every read is a request to a server, so none is repeated without need. */
+    readonly remote?: boolean;
+  };
 }
 
 /** Host-supplied write policy for services that expose TanStack mutations. */

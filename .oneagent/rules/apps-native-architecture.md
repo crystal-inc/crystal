@@ -11,6 +11,12 @@ paths:
 
 The independent Tauri composition root for Crystal on macOS and iOS. It installs the native `ClientHost` before rendering the shared `@repo/product` `ProductApp`.
 
+## Startup
+
+The native entry registers the close listener before loading the product. A close that arrived earlier is replayed when the listener arms. The local MCP relay starts alongside Home, and callers share its connection result. A connection failure does not prevent Home from mounting. Stopping refuses new starts and waits for the ones already sent before native stops the service. Background tasks keep the worker readiness handshake while the bundled factory loads. Page capture loads the font normalizer on first use.
+
+On macOS, attach the canvas view on the main thread and construct the render host in the blocking pool. Replay the latest size and scale on the main thread before releasing commands through `await_main_canvas`. A failed construction rejects the renderer's readiness promise without blocking Home. Exit retires the canvas first, so a host that finishes later is dropped on its own worker.
+
 ## Ownership
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.
@@ -18,6 +24,8 @@ The independent Tauri composition root for Crystal on macOS and iOS. It installs
 The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; every dev app uses a separate `crystal-auth-dev-s<slot>://` scheme for its slot and every E2E build `crystal-auth-dev-<digest>://`. The app names its scheme in the provider start URL (`scheme`), and the server returns the code there, so a sign-in always lands in the app holding its PKCE verifier. A bare Vite preview (`pnpm --filter native dev:macos`, `http://localhost:5172` on slot 0) uses browser cookies and talks to its own origin, which proxies `/auth`, `/rpc` and `/realtime` to the slot's API. The same scheme opens the mailed account links an account created in the app receives: `<scheme>://confirm#token=…` and `<scheme>://reset#token=…` open the app's own screens, where the password is chosen (and, on confirm, the session opened) in the app; `src/host/invitationDeepLink.ts` admits only these shapes and `invitations#token=…`. The server's link page hands the token over only for links it mailed to the app (`client=native`), and keeps setting the password in the browser one click away. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
+
+On macOS the page resolves the saved theme before loading styles. It asks the shell to set the opaque window backing and show the window once. Later theme changes update only that backing. If the page never loads or the request fails, a native timer shows the main window after two seconds using the system appearance. A link opened before that focuses the window once, when it is first shown. The E2E runner retains its own ordering policy.
 
 On macOS the shell installs window dragging at document start, independently of
 React and the current screen. The top 42 CSS pixels are always a window drag
@@ -50,13 +58,17 @@ The helper also hosts the design agent for **local documents** (Free and Pro ali
 - `local_agent_document_subscribe`: the agent's writes into open documents, streamed until the helper ends the subscription.
 - `local_agent_editor_response`: the editor's answer to an `editor-request` frame (macOS only). The same subscription also carries these frames: the helper asks the editor for a rendered `look` or for measured text geometry, `localAgent.ts` hands the request to the handler the product registered with `handleEditorRequests` and posts the result (or an error code) under the request's token, as raw JSON bytes with the token and answer kind in headers, so a whole-document answer is never parsed on the app's main thread. With no handler it answers `unavailable` at once; a result for another op than the request is refused as `failed`. The helper times a request out (20 s geometry, 60 s look) if no answer arrives.
 
-A document is mirrored into the helper only while the AI panel shows it or once the agent was used for it (until it closes). Agent writes arrive in the editor under the untracked agent origin, so they are journaled to the local library like any edit but never land on the user's Cmd+Z stack. A Yjs update too large for one frame travels in parts, both ways. When a write may have been missed (a gap in the subscription, an overflow while nobody listened), the editor and the helper catch up two ways with `document-sync`, state vectors in both directions, so the helper's replica is never replaced and no agent write is discarded.
+Opening a local file in an editor starts its mirror even with the AI panel closed. A dashboard borrow alone starts none. The last editor can leave immediately if the mirror has served no request, panel or incoming write. Its listener retires at once. The existing document queue orders its close before a replacement subscribes. Once used, the mirror drains accepted work before storage closes. Agent writes arrive in the editor under the untracked agent origin, so they are journaled to the local library like any edit but never land on the user's Cmd+Z stack. A Yjs update too large for one frame travels in parts, both ways. When a write may have been missed (a gap in the subscription, an overflow while nobody listened), the editor and the helper catch up two ways with `document-sync`, state vectors in both directions, so the helper's replica is never replaced and no agent write is discarded.
 
 The helper serves one principal: the product binds the account before the first agent request, and native records it, so a helper that crashed and was respawned is bound to it again before any other frame reaches the new process; the subscription is reopened and every document caught up. The agent's session journal is a SQLite database (`node:sqlite`, `PRAGMA user_version`-versioned) in the helper's application data, per principal (`<app data>/<sha256(principal)>/local-agent/<sha256(principal)>/journal.sqlite3`), so conversations survive a restart.
 
 Workspace previews are the exception that proves where the rule stops. The ownership rule covers the renderer that draws ON SCREEN; the preview renderer deliberately allocates its own detached canvas, so it never touches that surface. This application therefore bakes previews through the same WebGL/WASM offscreen renderer as the browser: its build already prepares that artifact (`prepare:wasm`).
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives (`Msg::ExportRegion` exists for exactly that), not to leave the application without previews.
+
+## A window nobody sees
+
+`src-tauri/src/platform/macos/window_visibility.rs` tells every canvas when macOS shows nothing of the main window: it is hidden, minimised, on another desktop or covered whole, or the displays sleep. The canvases then draw no animation, and draw the current moment as soon as the window is seen again (`@repo/render-core`, `RenderHost::set_window_seen`). The E2E build does not watch its window, because its tests run behind others. Windows and Linux do not tell their canvases yet.
 
 ## Agents working out of sight
 
@@ -303,7 +315,17 @@ Free and Pro are account capabilities in the same installed application. Pro ret
 
 Local libraries live under the operating system's application-data directory, outside webview caches. Each opaque library directory holds its identity marker, locked SQLite WAL journal and verified recovery copies. Account/library ids and admission are checked by the native command boundary; renderer paths cannot choose arbitrary files. The in-app location action reveals the actual library in Finder. Uninstalling caches, signing out or changing edition does not delete these files. No software can protect against deleting the entire application-data directory or losing the disk; separately exported copies remain useful for that case.
 
-The native writer owns all synchronous disk work off the UI thread. Atomic journal commits use full durability; ordered receipts, integrity checks and verified checkpoints govern replay. Backups retain verified generations rather than replacing the last good copy with unverified data. Close/quit is guarded until every admitted native lease drains. Actual disk errors retain their owners and provide Retry or an emergency export.
+The native writer owns all synchronous disk work off the UI thread. Atomic journal commits use full durability; ordered receipts, integrity checks and verified checkpoints govern replay. Backups retain verified generations rather than replacing the last good copy with unverified data. Actual disk errors retain their owners and provide Retry or an emergency export.
+
+### Closing a local library
+
+Window close, quit and update restart share one ticket for the current page. On macOS, AppKit asks the delegate before termination. The final termination notice is too late to save. Request an update restart only after closing, because Tauri cannot veto a restart once requested.
+
+The page unmounts the editor to save its last view, then drains the document writers and releases the library handles. A second edit may still be in the page while an earlier SQLite receipt is in flight. Native waits for the remaining writer queues. A failed opening has no editor changes to save. A reader drawing a card may release its handle later. A failed drain cancels the request, keeps recovery available and asks whether to quit without saving. Only that answer closes the app without its last changes. The question never appears for a storage error alone. A repeated request joins the same ticket. For macOS application quit, acknowledge before unmount and report each completed write or transfer part. A large paste, page return or document apply can block the page for one to two seconds before it can even receive quit. With no acknowledgement for five seconds or no progress for fifteen seconds after acknowledgement, native retires the ticket and lets macOS quit. A stalled page can lose edits still in memory. An explicit storage error cancels the ticket, including its deadline.
+
+A departing page disarms only after draining its writers. This completes a pending close only if it still owns the ticket. An old page cannot confirm a replacement’s writes. If WebKit dies without disarming, the replacement page can adopt the pending ticket under the original deadline.
+
+Release requests must never start a helper. A live helper still answers document close after delivering accepted writes. If device shutdown already removed the process, unbinding only clears the account kept for replay. A late document close reports unavailable. The editor drains deliveries it already received, and the next open recovers any remaining committed updates from the journal.
 
 Disk and protected-identity tests use temporary directories and an injected
 in-memory protected store. They cover process crashes, lost receipts, recovery

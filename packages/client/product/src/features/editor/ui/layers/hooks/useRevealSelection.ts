@@ -43,7 +43,7 @@ function hierarchyAncestorKeys(
 }
 
 export interface SelectionRevealRequest {
-  readonly key: SceneTargetKey;
+  readonly target: SceneTarget;
   readonly version: number;
   readonly attachment: symbol;
   readonly pending: boolean;
@@ -60,14 +60,15 @@ type SelectionRevealOwner = Pick<
 };
 
 export function createSelectionRevealRequest(
-  key: SceneTargetKey,
+  target: SceneTarget,
   version: number,
   attachment: symbol,
   owner?: SelectionRevealOwner,
 ): SelectionRevealRequest {
+  const key = sceneTargetKey(target);
   let pending = true;
   return {
-    key,
+    target,
     version,
     attachment,
     get pending() {
@@ -116,7 +117,7 @@ export function useRevealSelection(): SelectionRevealRequest | null {
       });
     setRequest(
       createSelectionRevealRequest(
-        sceneTargetKey(target),
+        target,
         state.selectionCommitVersion,
         attachment,
         { ...ports, isCurrent: session?.binding.isCurrent },

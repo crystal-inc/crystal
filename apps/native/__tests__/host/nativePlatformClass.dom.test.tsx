@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
-vi.mock('@tauri-apps/api/core', () => ({
+vi.mock('../../src/host/invokeCommand', () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));
 const stopTracking = vi.fn();

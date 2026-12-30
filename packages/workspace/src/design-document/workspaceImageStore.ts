@@ -21,6 +21,12 @@ export interface WorkspaceImageStore {
    * updates go before any update that references them does.
    */
   put(key: string, bytes: Uint8Array): void;
+  /**
+   * `null` when `put` takes `byteLength` more bytes now, otherwise a promise to
+   * ask again after. For a store that bounds the bytes it has not written yet:
+   * a producer of many images waits here, where `put` would refuse them.
+   */
+  room?(byteLength: number): Promise<void> | null;
   /** A durable store can drain a batch before the next import batch arrives. */
   flush?(): Promise<void>;
   /** Bytes from wherever the store can reach them; `null` when nowhere has them. */

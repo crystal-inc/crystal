@@ -7,8 +7,8 @@ import type { ImageFit } from '@repo/engine/nodes';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
-import { ImageConversionError } from '@/shared/images/convertImage';
-import { imageFileDataUrl } from '@/features/editor/core/images/imageFileDataUrl';
+import { stageImage } from '@/features/editor/core/images/stageImage';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { imagePickerFilter } from '@/shared/images/imageFileExtensions';
 
 /** Fit options (matches the engine's `ImageFit` union). */
@@ -25,6 +25,7 @@ export function ImageInputs({
 }: {
   selection: PropertyPanelSelection;
 }) {
+  const doc = useWorkspaceDoc();
   const {
     exists,
     src,
@@ -49,11 +50,10 @@ export function ImageInputs({
     });
     if (!files) return;
     try {
-      setImage(await imageFileDataUrl(await files[0].toFile()));
+      setImage(await stageImage(doc, await files[0].toFile()));
     } catch (error) {
-      // The current image stays; a format the editor cannot take is named.
-      if (error instanceof ImageConversionError)
-        notifyFailure(error, 'Could not open this image.');
+      // The current image stays, and what is wrong with the new one is named.
+      notifyFailure(error, 'Could not open this image.');
     }
   }
 

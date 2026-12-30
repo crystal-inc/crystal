@@ -27,7 +27,7 @@ import { useScenePageId } from '@/features/editor/core/hooks';
 import { useTokenTargetSelection } from './useTokenTargetSelection';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
+import { writePropertySources } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import { countNoun } from '@/shared/utils/countNoun';
 import { hasPropertySource } from '../domain/hasPropertySource';
 
@@ -152,11 +152,11 @@ export function useUnbindToken() {
   return useCallback(
     async (
       token: { name: string; type: TokenType },
-      options?: UnbindOptions,
+      unbind?: UnbindOptions,
     ): Promise<UnbindResult> => {
       const total = selectedTargets.length;
       if (total === 0 || pageId === undefined) return { removed: 0, total };
-      const steps = planUnbind(doc, pageId, selectedTargets, token, options);
+      const steps = planUnbind(doc, pageId, selectedTargets, token, unbind);
       if (steps.length === 0) return { removed: 0, total };
       let removed: number;
       try {
@@ -165,26 +165,28 @@ export function useUnbindToken() {
           `Unbind ${token.name}`,
           (mutation) => {
             const touched = new Set<string>();
-            for (const step of steps) {
-              if (step.kind === 'property-source') {
-                const result = setPropertySource(
-                  doc,
-                  mutation,
-                  {
-                    pageId,
-                    sceneTarget: step.sceneTarget,
-                    bindingTarget: step.target,
-                    authoredSource: null,
-                  },
-                  TOKEN_GEOMETRY_PROPAGATION,
-                );
-                if (result.ok) touched.add(sceneTargetKey(step.sceneTarget));
-              } else if (
-                removeToken(step.nodeId, token, { target: step.target })
-              ) {
-                touched.add(step.nodeId);
+            writePropertySources(mutation.scene(pageId), (options) => {
+              for (const step of steps) {
+                if (step.kind === 'property-source') {
+                  const result = setPropertySource(
+                    doc,
+                    mutation,
+                    {
+                      pageId,
+                      sceneTarget: step.sceneTarget,
+                      bindingTarget: step.target,
+                      authoredSource: null,
+                    },
+                    options,
+                  );
+                  if (result.ok) touched.add(sceneTargetKey(step.sceneTarget));
+                } else if (
+                  removeToken(step.nodeId, token, { target: step.target })
+                ) {
+                  touched.add(step.nodeId);
+                }
               }
-            }
+            });
             return touched.size;
           },
         );

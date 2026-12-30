@@ -1,0 +1,74 @@
+name: Publish Crystal to MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Confirm the stable Crystal version in server.json
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-crystal-mcp
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the embedded Mac server
+    if: github.repository == 'crystal-inc/crystal' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # Exchange GitHub OIDC for a short-lived MCP Registry token.
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.56
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /server.json
+          sparse-checkout-cone-mode: false
+
+      - name: Confirm the embedded server and version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # GitHub expression comparisons are case-insensitive.
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Select main"; exit 1; }
+          curl -fsSL https://github.com/crystal-inc/crystal-releases/releases/latest/download/latest.json |
+            jq -e --arg version "$VERSION" '.version == $version' ||
+            { echo "::error::Could not confirm the latest stable Crystal version"; exit 1; }
+
+          # The registry grants OIDC publishers access to the owner's entire namespace.
+          jq -e --arg version "$VERSION" '
+            .name == "io.github.crystal-inc/crystal" and
+            .version == $version and
+            .repository.url == "https://github.com/crystal-inc/crystal" and
+            .websiteUrl == "https://crystal.design/docs/agents/connect-your-agent" and
+            .packages == null and .remotes == null
+          ' server.json
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Verify publisher and validate manifest
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/$archive.sigstore.json"
+          echo "77c28e5c57fc342ed075ad46b0403de730732fe44f3b184dec49f83d2887617c  $archive" | sha256sum -c -
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
+          tar xzf "$archive" mcp-publisher
+          ./mcp-publisher validate --offline
+
+      - name: Publish with GitHub OIDC
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

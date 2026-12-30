@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import { requestEditor } from '@/features/editor/templates/editorEntry';
 import type { WorkspaceSummary } from '@repo/workspace';
 import { routeToPath } from '@/navigation/routes';
 import { routeForCatalog } from '@/navigation/workspaceRoutes';
@@ -36,6 +37,9 @@ export function useWorkspaceLink(
 
   return {
     href: routeToPath(editorRoute),
+    onPointerEnter: requestEditor,
+    onPointerDown: requestEditor,
+    onFocus: requestEditor,
     onClick,
     'aria-label': `Open ${workspace.name}, ${workspaceLocationLabel(workspace)}`,
   };

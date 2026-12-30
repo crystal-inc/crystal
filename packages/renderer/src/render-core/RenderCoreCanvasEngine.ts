@@ -1,3 +1,4 @@
+import { afterCanvasPaintOpportunity } from './afterCanvasPaintOpportunity';
 import { SceneGeometryProjection } from '../systems/SceneGeometryProjection';
 import { RemoteSceneProjection } from '../core/RemoteSceneProjection';
 import { autoLayoutCanvasPreviewStore } from '../systems/AutoLayoutCanvasPreviewStore';
@@ -1707,10 +1708,7 @@ export class RenderCoreCanvasEngine {
     this.frameDriver.renderImmediately();
     if (this.core?.awaitSubmittedFrame) await this.core.awaitSubmittedFrame();
     // Painted here: the browser composites it at the end of its next frame.
-    else
-      await new Promise<void>((shown) =>
-        requestAnimationFrame(() => setTimeout(shown)),
-      );
+    else await afterCanvasPaintOpportunity();
   }
 
   destroy(): void {

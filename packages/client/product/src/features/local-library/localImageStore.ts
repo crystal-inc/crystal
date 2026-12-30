@@ -1,4 +1,4 @@
-import { computeImageHash, createCacheScope } from '@repo/shared';
+import { createCacheScope, sha256Async } from '@repo/shared';
 import type { WorkspaceImageStore } from '@repo/workspace';
 import type {
   KeyedValueStore,
@@ -8,7 +8,7 @@ import type {
 const MAX_PENDING_BYTES = 64 * 1024 * 1024;
 const MAX_CACHED_BYTES = 32 * 1024 * 1024;
 interface PendingImage {
-  readonly bytes: Uint8Array;
+  readonly bytes: Uint8Array<ArrayBuffer>;
   writing: Promise<void> | null;
 }
 export type LocalImageStore = WorkspaceImageStore &
@@ -35,10 +35,10 @@ export function createLocalImageStore(
   const assertLive = () => {
     if (disposed) throw new DOMException('Image owner retired', 'AbortError');
   };
-  const validate = (key: string, bytes: Uint8Array) => {
-    if (computeImageHash(bytes) !== key)
-      throw new Error('Local image checksum mismatch');
-  };
+  /** Natively and away from the editor's thread: a photo takes 30 ms in script. */
+  const matches = async (key: string, bytes: Uint8Array<ArrayBuffer>) =>
+    (await sha256Async(bytes)) === key;
+  const mismatch = () => new Error('Local image checksum mismatch');
   const remember = (key: string, bytes: Uint8Array) => {
     if (bytes.byteLength > MAX_CACHED_BYTES) return;
     const previous = loaded.get(key);
@@ -58,18 +58,25 @@ export function createLocalImageStore(
     loaded.set(key, bytes);
     cachedBytes += bytes.byteLength;
   };
+  const settle = (key: string, record: PendingImage) => {
+    if (pending.get(key) !== record) return;
+    pending.delete(key);
+    pendingBytes -= record.bytes.byteLength;
+  };
   const write = (key: string, record: PendingImage): Promise<void> => {
     if (record.writing) return record.writing;
     const token = scope.capture();
     const work = (async () => {
+      if (!(await matches(key, record.bytes))) {
+        // Bytes under a key that is not theirs can never be written.
+        settle(key, record);
+        throw mismatch();
+      }
       await values.put(storageKey(key), record.bytes);
       if (!scope.isCurrent(token))
         throw new DOMException('Image owner retired', 'AbortError');
       remember(key, record.bytes);
-      if (pending.get(key) === record) {
-        pending.delete(key);
-        pendingBytes -= record.bytes.byteLength;
-      }
+      settle(key, record);
     })().finally(() => {
       if (record.writing === work) record.writing = null;
     });
@@ -92,7 +99,6 @@ export function createLocalImageStore(
     },
     put(key, bytes) {
       assertLive();
-      validate(key, bytes);
       if (pending.has(key) || loaded.has(key)) return;
       if (pendingBytes + bytes.byteLength > MAX_PENDING_BYTES)
         throw Object.assign(
@@ -106,18 +112,30 @@ export function createLocalImageStore(
       pendingBytes += bytes.byteLength;
       void write(key, record);
     },
+    room(byteLength) {
+      assertLive();
+      // Bytes that never fit are for `put` to refuse, with the limit it names.
+      if (!pending.size || pendingBytes + byteLength <= MAX_PENDING_BYTES)
+        return null;
+      return Promise.race(
+        [...pending].map(([key, record]) => write(key, record)),
+      );
+    },
     async load(key) {
       assertLive();
       const held = pending.get(key)?.bytes ?? loaded.get(key);
       if (held) return held.slice();
       const token = scope.capture();
-      const bytes = await values.get<Uint8Array>(storageKey(key));
+      const bytes = await values.get<Uint8Array<ArrayBuffer>>(storageKey(key));
       if (!scope.isCurrent(token))
         throw new DOMException('Image owner retired', 'AbortError');
       if (!bytes) return null;
       if (!(bytes instanceof Uint8Array))
         throw new Error('Invalid local image body');
-      validate(key, bytes);
+      const valid = await matches(key, bytes);
+      if (!scope.isCurrent(token))
+        throw new DOMException('Image owner retired', 'AbortError');
+      if (!valid) throw mismatch();
       remember(key, bytes.slice());
       return bytes.slice();
     },

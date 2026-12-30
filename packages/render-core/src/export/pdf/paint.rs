@@ -19,6 +19,15 @@ use crate::scene::shape::{Kind, Shape};
 use super::convert::{alpha_of, line_cap_of, norm, rgb_of};
 use super::report::{DegradationCode, ExportReport};
 
+/// What stands where a picture is missing: the grey the canvas shows there.
+pub(super) fn image_placeholder(opacity: f32, rule: KFillRule) -> KFill {
+    KFill {
+        paint: rgb_of(0xE8E8E8FF).into(),
+        opacity: norm(opacity),
+        rule,
+    }
+}
+
 /// Build a krilla `Fill` from a scene fill. Solid / linear / radial map directly;
 /// angular / diamond flatten to a representative solid (recorded). `None` when the
 /// fill resolves to nothing (an empty gradient with no stops).
@@ -41,11 +50,7 @@ pub(super) fn build_fill(
         // no island could be made it draws nothing here, as an unusable program
         // does on the canvas, and the fills below it remain.
         ScenePaint::Program { .. } => None,
-        ScenePaint::Image { .. } => Some(KFill {
-            paint: rgb_of(0xE8E8E8FF).into(),
-            opacity: norm(opacity),
-            rule,
-        }),
+        ScenePaint::Image { .. } => Some(image_placeholder(opacity, rule)),
         ScenePaint::Linear {
             stops,
             angle,

@@ -16,6 +16,7 @@ import type {
 import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
 import {
   getParentingConfig,
+  hasComponent,
   normalizeTransformForWrite,
   type BaseNode,
   isAutoFittingContainer,
@@ -89,6 +90,7 @@ import {
   mergeGeometryPlans,
   orderedGeometryIds,
   patchedGeometryRead,
+  resumeGeometryPatch,
   resumeGeometryPlan,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
@@ -152,7 +154,6 @@ export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 import {
   blockingCommitDiagnostics,
   EditGeometryRejectedError,
-  isUnsettledLayoutDiagnostic,
   traceUnsettledLayout,
 } from './sceneGeometry/editGeometryResult';
 import {
@@ -528,7 +529,6 @@ export function geometryInvalidationsForDirty(
 /** Pages whose settled geometry {@link SceneGeometrySystem} keeps after leaving them. */
 const SETTLED_PAGE_CAPACITY = 8;
 
-/** The same registered faces, in the same order: the same text measurements. */
 /**
  * The same faces registered, in any order. The registry is an LRU that moves a
  * slot to its tail on every lookup, so its order changes with every text read
@@ -548,6 +548,7 @@ interface SettledPage {
   readonly components: ComponentIndexReader;
   /** The faces text was measured with: render-core holds exactly these. */
   readonly fonts: readonly RegisteredFont[];
+  readonly textResourceVersion: object | null;
   readonly privatePatches: ReadonlyMap<string, LocalSceneComponentPatch>;
   readonly privateSizing: ReadonlyMap<
     string,
@@ -1173,19 +1174,22 @@ export class SceneGeometryProjection {
     const sourceRevision = read.getRevision?.();
     // A narrowed projection reads every other node at its settled geometry, so
     // it resumes, and answers, only the nodes it re-solves.
+    const initialPatch =
+      options.initialPatch ??
+      (options.initialPatches &&
+        ((id: string) => options.initialPatches!.get(id)));
     const resumeAffected = (
       plan: SceneGeometryPlan,
       ids: Iterable<string>,
     ): SceneGeometryPlan => {
       let resumed: Map<string, NodeComponentOverride> | undefined;
       for (const id of ids) {
-        const patch = options.initialPatches!.get(id);
-        if (patch && !plan.has(id)) (resumed ??= new Map(plan)).set(id, patch);
+        const patch = plan.has(id) ? undefined : initialPatch!(id);
+        if (patch) (resumed ??= new Map(plan)).set(id, patch);
       }
       return resumed ?? plan;
     };
-    const narrowed =
-      outsideRead !== read && options.initialPatches !== undefined;
+    const narrowed = outsideRead !== read && initialPatch !== undefined;
     let patches: SceneGeometryPlan = narrowed
       ? resumeAffected(new Map(), affectedIds)
       : (options.initialPatches ?? new Map());
@@ -2072,6 +2076,10 @@ export class SceneGeometrySystem implements EngineSystem {
     SettledPage
   >(SETTLED_PAGE_CAPACITY);
   private settledPagesUnsubscribe: (() => void) | null = null;
+  /** Live editing and staged arrivals can leave the layout incomplete at this revision. */
+  private hasTransientLayout = false;
+  // A face can arrive between the last measurement and leaving this page.
+  private projectedTextResources: object | null = null;
   /** The version a page was restored at by the last rebind, until its first update. */
   private restoredVersion: number | null = null;
   /** One-shot witness for the sizes captured when binding, consumed on the first update. */
@@ -2082,6 +2090,16 @@ export class SceneGeometrySystem implements EngineSystem {
     string,
     ReturnType<typeof privateSizingModes>
   >();
+  /**
+   * One native graph at a time, cleared on rebind and dispose. After a
+   * successful census only subsequently published ids can change the answer.
+   * Discard on a missed revision or a backlog exceeding one page.
+   */
+  private readonly fixedFreeCensus = this.cacheScope.slot<{
+    version: number;
+    readonly changed: Set<string>;
+    readonly capacity: number;
+  } | null>(null);
   /** Owner: this system, capacity1 scalar epoch. Certifies a successful zero-patch
    * default sync of an instance/Flex/auto-fit/auto-text-free native scene. Valid only
    * while its complete native non-position epoch is unchanged. Rebind/full retry
@@ -2361,7 +2379,10 @@ export class SceneGeometrySystem implements EngineSystem {
       restoredVersion !== null &&
       restoredVersion === graph.getVersion() &&
       frameDirty !== undefined &&
-      !frameDirty.editing &&
+      // DirtyTracker.markAll also invalidates editing on every page switch.
+      // Only a live editor contributes editing geometry here. A snapshot made
+      // with one cannot be restored (see rememberSettledPage).
+      this.context.state.getEditingState().nodeId === null &&
       [...frameDirty.nodes].every((id) => id === ALL_SENTINEL)
     ) {
       this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
@@ -2425,6 +2446,8 @@ export class SceneGeometrySystem implements EngineSystem {
       !this.geometryDeferred &&
       owedTextIds.length === 0
     ) {
+      // Staging is reset on rebind. This revision still owes the incoming nodes a layout.
+      this.hasTransientLayout = true;
       this.version = graph.getVersion();
       return;
     }
@@ -2588,7 +2611,7 @@ export class SceneGeometrySystem implements EngineSystem {
       this.containerSizes !== null &&
       dirty !== undefined &&
       !dirty.nodes.has(ALL_SENTINEL);
-    const currentSizes = this.currentContainerSizes(readGraph, dirty);
+    const currentSizes = this.currentContainerSizes(graph, readGraph, dirty);
     const rejectedInstanceId = instanceResolutionRejection(readGraph);
     if (rejectedInstanceId !== undefined) {
       this.diagnostics = [
@@ -2677,8 +2700,14 @@ export class SceneGeometrySystem implements EngineSystem {
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
+    this.hasTransientLayout =
+      editingNodeId !== null ||
+      (dirty?.stagedNodes?.size ?? 0) > 0 ||
+      offLayout !== undefined ||
+      hiddenChildren.size > 0;
+    this.projectedTextResources = this.projection.getTextResourceVersion();
     // Consumers whose source changed after this point are owed to a later frame.
-    const sourceChanged = [...this.sourceChangedConsumers];
+    const sourceChanged = new Set(this.sourceChangedConsumers);
     for (const id of sourceChanged) this.sourceChangedConsumers.delete(id);
     const outputs = new GeometryOutputCollector(
       this.inputLedger,
@@ -2686,6 +2715,7 @@ export class SceneGeometrySystem implements EngineSystem {
       (id) =>
         hiddenChildren.has(id) || hasUnprovedInstanceGeometry(readGraph, id),
     );
+    const settledPatches = this.privatePatches.snapshot();
     const result = withInstanceTextDiagnostics(
       readGraph,
       this.projection.project(
@@ -2705,13 +2735,26 @@ export class SceneGeometrySystem implements EngineSystem {
           // Private results are the current geometry, not new authored inputs.
           // Restarting from canonical widths would rewrap the admitted prefix
           // on every frame and starve the deferred tail of its text budget.
-          initialPatches: versionChanged
-            ? undefined
-            : resumeGeometryPlan(
-                canvasRead,
-                withoutIds(this.privatePatches.snapshot(), sourceChanged),
-              ),
-          settledPatches: this.privatePatches.snapshot(),
+          ...(versionChanged
+            ? {}
+            : invalidations === undefined
+              ? {
+                  initialPatches: resumeGeometryPlan(
+                    canvasRead,
+                    withoutIds(settledPatches, [...sourceChanged]),
+                  ),
+                }
+              : {
+                  initialPatch: (id: string) =>
+                    sourceChanged.has(id)
+                      ? undefined
+                      : resumeGeometryPatch(
+                          canvasRead,
+                          id,
+                          settledPatches.get(id),
+                        ),
+                }),
+          settledPatches,
           ...(offLayout ? { offCanvas: offLayout } : {}),
           outputTracking: outputs,
           constraintBaselines: this.pendingConstraints.read(),
@@ -2838,7 +2881,11 @@ export class SceneGeometrySystem implements EngineSystem {
     this.containerSizes =
       !sizesKnown && graph.getVersion() === readVersion
         ? currentSizes
-        : this.currentContainerSizes(this.geometryReadGraph(graph), frameDirty);
+        : this.currentContainerSizes(
+            graph,
+            this.geometryReadGraph(graph),
+            frameDirty,
+          );
     this.staleSizeIds.clear();
     this.syncPreviousSizes(refreshed);
     this.version = graph.getVersion();
@@ -2855,9 +2902,9 @@ export class SceneGeometrySystem implements EngineSystem {
       SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
       (this.hasSettledCanonicalContext() ||
         previousFixedFreeEpoch === nativeAfter.nonPositionVersion) &&
-      // The whole-scene census last: only a frame that could open the
-      // fixed-free epoch pays for it.
-      this.isFixedFreeScene(this.geometryReadGraph(graph))
+      // Resolve no instance trees for this proof: an instance itself
+      // disqualifies the scene, and non-instances project to themselves.
+      this.certifyFixedFreeScene(graph, nativeAfter.version)
     ) {
       this.fixedFreeTranslationEpoch.current = nativeAfter.nonPositionVersion;
     }
@@ -3559,6 +3606,8 @@ export class SceneGeometrySystem implements EngineSystem {
     this.stagedRuns.clear();
     this.preparedDependencies.clear();
     this.rememberSettledPage();
+    this.hasTransientLayout = false;
+    this.projectedTextResources = this.projection.getTextResourceVersion();
     this.restoredVersion = null;
     this.causalUnsubscribe?.();
     this.inputLedger.clear();
@@ -3573,9 +3622,25 @@ export class SceneGeometrySystem implements EngineSystem {
     const causal = graph as SceneGraphLike &
       Partial<SceneGraphCausalSubscription>;
     this.inputLedger.bind(graph);
+    this.fixedFreeCensus.current = null;
     this.causalUnsubscribe =
       causal.subscribeAll?.(
-        (_ids, info) => {
+        (ids, info) => {
+          // Include derived writes and changes between frames, even if a
+          // different reader drained its own dirty flags. Never read a
+          // possibly in-flight Yjs row during publication.
+          const census = this.fixedFreeCensus.current;
+          if (census) {
+            const version = graph.getVersion();
+            if (version !== census.version + 1)
+              this.fixedFreeCensus.current = null;
+            else {
+              for (const id of ids) census.changed.add(id);
+              if (census.changed.size > census.capacity)
+                this.fixedFreeCensus.current = null;
+              else census.version = version;
+            }
+          }
           if (this.publishing || !info?.facts || !info.source) return;
           const permit =
             this.context.state.getGeometryPublicationPermit?.(info.source) ??
@@ -3606,7 +3671,7 @@ export class SceneGeometrySystem implements EngineSystem {
     );
     this.initialRevision =
       SceneGraph.readNativeRevision(graph)?.version ?? null;
-    this.containerSizes = this.captureContainerSizes(view);
+    this.containerSizes = this.captureContainerSizes(view, graph);
     const components = this.context.state.getComponentIndex?.();
     if (components !== undefined && isComponentIndexChangeSource(components)) {
       this.rebindRead.current = {
@@ -3638,6 +3703,10 @@ export class SceneGeometrySystem implements EngineSystem {
     if (
       graph === null ||
       this.version !== graph.getVersion() ||
+      this.hasTransientLayout ||
+      this.sourceChangedConsumers.size > 0 ||
+      this.projectedTextResources !==
+        this.projection.getTextResourceVersion() ||
       this.geometryDeferred ||
       this.deferredTextIds.size > 0 ||
       this.diagnostics.length > 0 ||
@@ -3655,6 +3724,7 @@ export class SceneGeometrySystem implements EngineSystem {
       version: graph.getVersion(),
       components,
       fonts: getAllRegistered(),
+      textResourceVersion: this.projectedTextResources,
       privatePatches: this.privatePatches.snapshot(),
       privateSizing: new Map(this.privateSizing),
     });
@@ -3676,6 +3746,7 @@ export class SceneGeometrySystem implements EngineSystem {
     if (
       settled.version !== graph.getVersion() ||
       settled.components !== this.context.state.getComponentIndex?.() ||
+      settled.textResourceVersion !== this.projectedTextResources ||
       !sameFonts(settled.fonts, getAllRegistered())
     )
       return;
@@ -3783,10 +3854,21 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private captureContainerSizes(
     graph: SceneGraphLike,
+    source?: SceneGraphLike,
   ): Map<string, GeometrySize> {
     const result = new Map<string, GeometrySize>();
-    for (const [id, node] of graph.getAllNodes()) {
-      const size = containerSize(node);
+    // The instance view changes only instance roots. Visit the native rows
+    // directly and resolve those roots in the same order, with the same
+    // admission ledger. Projected or incomplete sources keep the full read.
+    const direct =
+      source &&
+      source !== graph &&
+      SceneGraph.readNativeRevision(source)?.complete;
+    const nodes = direct ? source.getAllNodes() : graph.getAllNodes();
+    for (const [id, raw] of nodes) {
+      const node =
+        direct && hasComponent(raw, 'instance') ? graph.getNode(id) : raw;
+      const size = node && containerSize(node);
       if (size) result.set(id, size);
     }
     return result;
@@ -3797,6 +3879,7 @@ export class SceneGeometrySystem implements EngineSystem {
    * nodes (no snapshot of the old sizes is read after this).
    */
   private currentContainerSizes(
+    source: SceneGraphLike,
     graph: SceneGraphLike,
     dirty: DirtyFlags | undefined,
   ): Map<string, GeometrySize> {
@@ -3805,7 +3888,7 @@ export class SceneGeometrySystem implements EngineSystem {
       dirty === undefined ||
       dirty.nodes.has(ALL_SENTINEL)
     )
-      return this.captureContainerSizes(graph);
+      return this.captureContainerSizes(graph, source);
     const sizes = this.containerSizes;
     for (const id of this.staleSizeIds) refreshContainerSize(sizes, graph, id);
     for (const id of dirty.nodes) refreshContainerSize(sizes, graph, id);
@@ -3878,22 +3961,53 @@ export class SceneGeometrySystem implements EngineSystem {
     return true;
   }
 
-  /**
-   * No node whose geometry a fixed-free translation could leave stale. While
-   * `opening`, no text either: even a fixed one is still to be measured.
-   */
+  private certifyFixedFreeScene(
+    graph: SceneGraphLike,
+    version: number,
+  ): boolean {
+    const census = this.fixedFreeCensus.current;
+    if (census?.version === version) {
+      for (const id of census.changed) {
+        const node = graph.getNode(id);
+        if (node && !this.isFixedFreeNode(node)) {
+          this.fixedFreeCensus.current = null;
+          return false;
+        }
+      }
+      census.changed.clear();
+      return true;
+    }
+    this.fixedFreeCensus.current = null;
+    if (!this.isFixedFreeScene(graph)) return false;
+    this.fixedFreeCensus.current = {
+      version,
+      changed: new Set(),
+      capacity: graph.getNodeCount?.() ?? 0,
+    };
+    return true;
+  }
+
+  /** At opening even fixed-size text still needs its first measurement. */
   private isFixedFreeScene(graph: SceneGraphLike, opening = false): boolean {
     for (const node of graph.getAllNodes().values())
       if (
-        node.components.instance !== undefined ||
-        node.components.instanceOverrides !== undefined ||
-        node.components.children?.flexLayout !== undefined ||
-        isAutoFittingContainer(node) ||
-        (node.components.text !== undefined &&
-          (opening || node.components.text.autoResize !== 'fixed'))
+        (opening && node.components.text !== undefined) ||
+        !this.isFixedFreeNode(node)
       )
         return false;
     return true;
+  }
+
+  /** No node whose geometry a fixed-free translation could leave stale. */
+  private isFixedFreeNode(node: BaseNode): boolean {
+    return (
+      node.components.instance === undefined &&
+      node.components.instanceOverrides === undefined &&
+      node.components.children?.flexLayout === undefined &&
+      !isAutoFittingContainer(node) &&
+      (node.components.text === undefined ||
+        node.components.text.autoResize === 'fixed')
+    );
   }
 
   private hasSettledCanonicalContext(): boolean {
@@ -4144,11 +4258,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
         source.patches,
         source.affectedNodeIds,
       );
-      if (
-        derived.diagnostics.some(
-          (diagnostic) => !isUnsettledLayoutDiagnostic(diagnostic),
-        )
-      ) {
+      if (blockingCommitDiagnostics(derived, { defersText: true }).length > 0) {
         valid = false;
         return;
       }
@@ -4170,7 +4280,9 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       source.patches,
       source.affectedNodeIds,
     );
-    const blocking = blockingCommitDiagnostics(geometry, { defersText: false });
+    // The commit's own writes invalidate this layout in SceneGeometrySystem,
+    // which measures the text this pass could not admit on later frames.
+    const blocking = blockingCommitDiagnostics(geometry, { defersText: true });
     if (blocking.length > 0) {
       throw new Error(
         `Scene geometry projection did not converge: ${blocking

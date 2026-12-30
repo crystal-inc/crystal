@@ -29,7 +29,7 @@ export function rawPoolDump(pool: DecodedPoolV2): {
 export function canonicalDump(
   pool: DecodedPoolV2,
   serializer: Pick<DeltaSerializerV2, 'internedId'>,
-  graph: SceneGraph,
+  graph: { getAllNodes(): ReadonlyMap<string, unknown> },
 ): unknown {
   const nodeIdOf = new Map<number, string>([[0, 'root']]);
   for (const id of graph.getAllNodes().keys()) {

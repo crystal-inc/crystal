@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 16;
+pub const DELTA_V2_VERSION: u16 = 17;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -483,6 +483,10 @@ pub const CHROME_PEN_GUIDE_FLAG_IS_CONNECT: u8 = 0x04;
 pub const HANDLE_FLAG_IN: u8 = 1;
 pub const HANDLE_FLAG_OUT: u8 = 2;
 
+// In the u16 count of a line's points, a path's outlines, an outline's vertices, a
+// text's paragraphs and a paragraph's spans: the count follows the header as a u32.
+pub const LONG_COUNT: u16 = 65535;
+
 // Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
 pub const HEADER_FLAG_BULK: u16 = 0x01;
 pub const CORE_FLAG_VISIBLE: u8 = 0x01;
@@ -626,7 +630,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 16);
+        assert_eq!(DELTA_V2_VERSION, 17);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer

@@ -52,12 +52,12 @@ describe('scene mirror head start', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
-  const withoutCamera: Array<SceneMirrorOpening | null> = [
+  const unavailable: (SceneMirrorOpening | null)[] = [
     null,
     { pageId: undefined, cameras: {} },
     { pageId: 'other', cameras: { page: { x: 0, y: 0, scale: 1 } } },
   ];
-  it.each(withoutCamera)(
+  it.each(unavailable)(
     'does not wait for storage without a usable camera (%o)',
     async (opening) => {
       detach();
@@ -75,7 +75,7 @@ describe('scene mirror head start', () => {
     },
   );
 
-  it('preserves the hosted presentation wait through both RAFs and a task', async () => {
+  it('releases after one paint opportunity, never inside its RAF', async () => {
     detach();
     store.mockResolvedValueOnce({
       read: async () => ({
@@ -110,9 +110,6 @@ describe('scene mirror head start', () => {
     expect(show).toHaveBeenCalledOnce();
     expect(done).not.toHaveBeenCalled();
     frames.shift()!(0);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(done).not.toHaveBeenCalled();
-    frames.shift()!(0);
     await Promise.resolve();
     expect(done).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(0);
@@ -142,4 +139,27 @@ describe('scene mirror head start', () => {
     await visible;
     expect(done).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    { wait: 'already ended by its budget', budgetMs: 1500 },
+    { wait: 'still pending', budgetMs: 10_000 },
+  ])(
+    'settles without the document when the wait is $wait',
+    async ({ budgetMs }) => {
+      const rejected = vi.fn();
+      process.on('unhandledRejection', rejected);
+      try {
+        const done = vi.fn();
+        void sceneMirrorHeadStart('file', budgetMs).then(done);
+        await vi.advanceTimersByTimeAsync(1500);
+        // Releasing the picture settles its readiness.
+        detach();
+        vi.stubGlobal('document', undefined);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(rejected).not.toHaveBeenCalled();
+        expect(done).toHaveBeenCalledTimes(1);
+      } finally {
+        process.off('unhandledRejection', rejected);
+      }
+    },
+  );
 });

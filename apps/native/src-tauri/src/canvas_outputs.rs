@@ -55,6 +55,19 @@ pub(crate) fn host(state: &AppState, id: &str) -> Result<Arc<RenderHost>, String
         .ok_or_else(|| "canvas output is closed".to_owned())
 }
 
+/// Every canvas there is, the main one first.
+#[cfg(target_os = "macos")]
+pub(crate) fn hosts(state: &AppState) -> Vec<Arc<RenderHost>> {
+    let main = state.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let outputs = state
+        .canvas_outputs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    main.into_iter()
+        .chain(outputs.values().map(|output| Arc::clone(&output.host)))
+        .collect()
+}
+
 pub(crate) fn export_tickets(
     state: &AppState,
     id: &str,
@@ -87,9 +100,58 @@ pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(
 /// across a UI dispatch or a driver call that may send native window messages.
 #[derive(Default)]
 pub(crate) struct Lifecycle {
+    #[cfg(target_os = "macos")]
+    pub(crate) main_publication: MainPublication,
     serial: Mutex<()>,
     #[cfg(not(target_vendor = "apple"))]
     closing: std::sync::atomic::AtomicBool,
+}
+
+// Exit can run while Metal is still starting. Serialize only publication
+// with retirement, never driver setup, host shutdown or dispatch to the UI.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub(crate) struct MainPublication(Mutex<bool>);
+
+#[cfg(target_os = "macos")]
+impl MainPublication {
+    fn admit(&self) -> Result<std::sync::MutexGuard<'_, bool>, String> {
+        let retired = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if *retired {
+            return Err("main canvas retired".into());
+        }
+        Ok(retired)
+    }
+
+    pub(crate) fn retire(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn exit_rejects_a_main_canvas_that_finished_starting_late() {
+    let publication = MainPublication::default();
+    drop(publication.admit().unwrap());
+    publication.retire();
+    assert!(publication.admit().is_err());
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) struct MainReady(pub tokio::sync::watch::Receiver<Option<Result<(), String>>>);
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn await_main_canvas(ready: tauri::State<'_, MainReady>) -> Result<(), String> {
+    let mut rx = ready.0.clone();
+    loop {
+        if let Some(result) = rx.borrow_and_update().clone() {
+            return result;
+        }
+        rx.changed()
+            .await
+            .map_err(|_| "main render host stopped".to_owned())?;
+    }
 }
 
 pub(crate) struct Prepared {
@@ -163,6 +225,10 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
     } = prepared;
     let main = id == "main-canvas";
     let state = app.state::<AppState>();
+    #[cfg(target_os = "macos")]
+    let lifecycle = app.state::<Lifecycle>();
+    #[cfg(target_os = "macos")]
+    let mut publication = None;
     let result = (|| {
         let generation = if main {
             0
@@ -197,6 +263,12 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
             #[cfg(debug_assertions)]
             runtime,
         )?;
+        // A rejected host drops and joins on this worker. In particular,
+        // never publish the debug trace after the exit hook drained it.
+        #[cfg(target_os = "macos")]
+        if main {
+            publication = Some(lifecycle.main_publication.admit()?);
+        }
         #[cfg(debug_assertions)]
         if let Some((adapter, control, watchdog)) = trace {
             *state.native_trace.lock().unwrap_or_else(|e| e.into_inner()) = Some(control);
@@ -225,6 +297,8 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
         *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
         #[cfg(target_os = "macos")]
         crate::platform::macos::memory_pressure::watch(app.clone());
+        #[cfg(target_os = "macos")]
+        drop(publication);
         #[cfg(any(debug_assertions, feature = "e2e-runtime"))]
         eprintln!("[crystal-native] setup complete: render host spawned");
     } else {
@@ -243,6 +317,8 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
                 },
             );
     }
+    #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+    crate::platform::macos::window_visibility::watch(app);
     Ok(())
 }
 
@@ -398,7 +474,9 @@ pub async fn set_canvas_output_rect(
         return Err("invalid canvas output clipping".to_owned());
     }
     let id = output_id(&request)?.to_owned();
-    with_layer(app, id, move |layer, _, _app, id| {
+    #[cfg(not(target_vendor = "apple"))]
+    let (redraw_app, redraw_id) = (app.clone(), id.clone());
+    let resized = with_layer(app, id, move |layer, _, _app, id| {
         let full_window = rect.x == 0.0
             && rect.y == 0.0
             && (rect.height - rect.viewport_height).abs() < 0.5
@@ -450,7 +528,19 @@ pub async fn set_canvas_output_rect(
             Ok(())
         }
     })
-    .await
+    .await;
+    // A resize_surface frame can reach the render thread before this native
+    // child resize, leaving its swapchain at the old window extent. Repaint
+    // once the child has its new bounds so the next acquire replaces that
+    // swapchain even when the scene is idle. Do this after with_layer releases
+    // the canvas-outputs lock that host() also takes for detached outputs.
+    #[cfg(not(target_vendor = "apple"))]
+    if resized.is_ok() {
+        if let Ok(host) = host(redraw_app.state::<AppState>().inner(), &redraw_id) {
+            let _ = host.request_redraw();
+        }
+    }
+    resized
 }
 
 async fn with_layer<T: Send + 'static>(

@@ -1,5 +1,5 @@
 import { isDesktopPlatform } from '@repo/api-contracts';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invokeCommand';
 import {
   releaseWindowControlsReserve,
   trackWindowControlsVisibility,

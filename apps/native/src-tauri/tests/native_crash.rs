@@ -59,6 +59,79 @@ fn report_count_is_bounded() {
     assert_eq!(spool.pending(None).unwrap().len(), 20);
 }
 
+fn flushes(work: impl FnOnce()) -> usize {
+    native_crash::FLUSHES.with(|count| count.set(0));
+    work();
+    native_crash::FLUSHES.with(|count| count.get())
+}
+fn launch_files(root: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(root.join("launches"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+// The app starts the spool before its window and clears the authority on its main thread, where
+// every other native call waits behind it.
+#[test]
+fn starting_and_clearing_a_launch_never_waits_for_the_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().to_owned();
+    assert_eq!(
+        flushes(|| {
+            let started = native_crash::init(path).unwrap();
+            let service = CrashService::new(started.spool.clone(), started.launch, None).unwrap();
+            for _ in 0..3 {
+                service
+                    .set_privacy_policy(NativePrivacyPolicy::default())
+                    .unwrap();
+            }
+            assert_eq!(
+                launch_files(root.path()),
+                [
+                    format!("{}.json", started.launch),
+                    format!("{}.policy.json", started.launch)
+                ]
+            );
+            drop(started);
+        }),
+        0
+    );
+    assert!(launch_files(root.path()).is_empty());
+}
+#[test]
+fn erasing_a_report_still_reaches_the_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let spool = Spool::open(root.path().to_owned()).unwrap();
+    let id = "00000000-0000-4000-8000-000000000001";
+    spool.store_for_test(id, None, b"MDMP").unwrap();
+    let service = CrashService::new(spool.clone(), uuid::Uuid::new_v4(), None).unwrap();
+    let clear = || {
+        service
+            .set_privacy_policy(NativePrivacyPolicy::default())
+            .unwrap()
+    };
+    assert!(flushes(clear) > 0);
+    assert_eq!(
+        std::fs::read_dir(root.path().join("envelopes"))
+            .unwrap()
+            .count(),
+        0
+    );
+    let erased = || {
+        serde_json::from_slice::<serde_json::Value>(
+            &std::fs::read(root.path().join("health.json")).unwrap(),
+        )
+        .unwrap()["privacyErased"]
+            .clone()
+    };
+    assert_eq!(erased(), 1);
+    // Nothing is left to erase or count.
+    assert_eq!(flushes(clear), 0);
+    assert_eq!(erased(), 1);
+}
+
 use crate::native_crash_delivery::{Configuration, CrashService, NativePrivacyPolicy};
 fn test_consent() -> native_crash::NativeConsent {
     native_crash::NativeConsent {

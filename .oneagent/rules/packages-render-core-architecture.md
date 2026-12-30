@@ -100,6 +100,8 @@ golden/                    approved reference images
 
 Records contain a fixed core plus optional component sections. The reader validates magic, protocol version, bounds, IDs, and section lengths before mutating the mirror. A bulk snapshot resets interned IDs and establishes parent-before-child state; incremental records upsert, remove, or reorder changed parts.
 
+Lists carry a u16 count. The ones that grow with what people draw and write (the points of a line, the outlines of a path, the vertices of an outline, the paragraphs of a text, the spans of a paragraph) can outgrow it: `longCount` in that field means that the count follows the header as a u32. The writer cuts every other list of a layer at 65,535 and warns once, so one layer never keeps a page from drawing.
+
 Change the JSON schema first, regenerate both sides with `pnpm gen:delta`, and keep byte fixtures and cross-language round-trip tests in the same change.
 
 ## Rendering pipeline
@@ -135,16 +137,14 @@ The core handles all engine node kinds and the shared paint model, including:
 
 PDF effect/instance islands are planned once from an export-owned effective
 instance projection. Bounds and island paint consume that same projection. One
-island remains capped at 4096×4096 pixels. A shared 192 MiB checked image budget
-covers the complete PDF export: regular assets and islands, effective-instance
-projection payload, vector/chunk/final-output allowance, and embedded-font
-allowance derived from positioned glyph runs and sfnt table sizes. Encoded
-dimensions are probed and reserved before pixel decode; failed decode reservations
-are refunded, and the serialized document is checked before publication. Image
-materialization is cached once per asset. Effectively hidden physical and virtual
-subtrees are pruned before their children, assets, or targets consume work. Rejected
-assets preserve artwork/report honesty through a distinct budget degradation;
-hard scene/projection limits and the byte ceiling fail atomically instead of
+island remains capped at 4096×4096 pixels. A shared 512 MiB checked budget covers
+the complete PDF export: pictures and islands, effective-instance projection
+payload, vector/chunk/final-output allowance, and embedded-font allowance derived
+from positioned glyph runs and sfnt table sizes. A picture is reserved from its
+header before any pixel is decoded, a failed decode is refunded, and the
+serialized document is checked before publication. Effectively hidden physical
+and virtual subtrees are pruned before their children, assets, or targets consume
+work. Hard scene/projection limits and the byte ceiling fail atomically instead of
 returning partial bytes. The public terminal status distinguishes the byte ceiling
 from scene-work exhaustion.
 
@@ -229,12 +229,33 @@ images whose painted reach, including ancestor effect support, meets the
 exported rect.
 
 Each preparation is admitted from the registration's metadata before any
-decode: its peak must fit what is left of the 128 MiB raster resource budget,
-and only the retained raster is charged. An image that cannot fit is painted as
-the placeholder and its node is listed in `RasterExportArtifact::images_omitted`
+decode. Images are prepared one after another, so each may take up to 384 MiB
+while it is decoded and brought down (a large JPEG is decoded at a fraction of its
+size, `raster_prep::ReducedDecode`), and only the raster it leaves is charged to
+the 128 MiB raster resource budget. An image that cannot fit is painted as the
+placeholder and its node is listed in `RasterExportArtifact::images_omitted`
 (`image-budget-rejected` in the report), instead of failing the whole export.
 The detached renderer, whose wire carries no report, refuses such pixels.
-PDF export keeps its own full-resolution image budget.
+
+## Images in PDF exports
+
+A PDF shows an image as the canvas does, on an image node and as a fill: placed by
+the canvas's own fit rules (`render::images::source_rect`, `tile_size`), clipped to
+the shape, with its tones and opacity. A tiled one carries its opacity in its paint,
+because macOS draws a pattern inside a transparency group upside down. The document
+holds each picture once, however often it is drawn (`export/pdf_images`).
+
+A JPEG goes in as the file it is: nothing is decoded and every pixel of the photo
+is there. Only what draws it is kept: no camera data (a place, a date), thumbnail
+or colour profile (`export/pdf/jpeg`). Any other picture goes in as its pixels, and
+so does a JPEG that is damaged or of a kind readers disagree on; a photo with
+adjusted tones is pressed as a JPEG again. When all of them, with their place in the
+finished document, do not fit three quarters of what is left of the budget at their
+own size, all of them go in at the highest one density, in pixels per page unit, at
+which they do, each photo as its file or redrawn, whichever is smaller. A picture that still does not fit is
+painted as the placeholder and reported as `image-budget-rejected`, one without
+readable bytes as `image-asset-missing`. What a raster island shows is prepared for
+the island's scale, as a raster export prepares it.
 
 ## Programs in exports
 
@@ -285,9 +306,11 @@ The per-frame channel is a single message. Scene deltas, viewport, chrome, backg
 
 Canvas animations are sampled for the moment a frame reaches the screen, not the moment it starts rendering. `native_api/present_clock` learns the display's refresh grid from the `presentedTime` of shown drawables. It tolerates missed refreshes, stray or late timestamps and a changed refresh rate. For each frame it predicts the first refresh the frame can still make that no earlier frame has taken, and corrects for frames shown later than predicted. Clip poses, placement transitions, tint fades, frame growth and the acceptance of new instances all use that one time, so an instance's first pose is still the elapsed time it was sent with. Without a trustworthy prediction (no display, the first frames, a display idle for 500 ms, irregular presents) a frame samples at its render start. A frame that loses the prediction holds the last pose rather than moving back in time. The browser host always samples at render start.
 
-Calls that return values use request/reply channels. If a readback arrives while content is dirty, the host drains rendering to `Full` before reading the surface. An export is the one request/reply whose reply is deferred: the loop holds it, steps the job between frames, and answers when the job completes, so a long export does not stop the canvas. An idle host blocks on its message channel and issues no frames.
+Calls that return values use request/reply channels. If a readback arrives while content is dirty, the host drains rendering to `Full` before reading the surface. While it drains, a host without a loop of its own (a detached look) sleeps when only Metal can free the memory its blurs need, until that happens, the time limit passes or the caller cancels; the live canvas never sleeps there. An export is the one request/reply whose reply is deferred: the loop holds it, steps the job between frames, and answers when the job completes, so a long export does not stop the canvas. An idle host blocks on its message channel and issues no frames.
 
 The first time a canvas draws a family it has not drawn before (a drop shadow at a new blur size, a background blur, a clipped or mipmapped image, a glyph run) Metal compiles the pipelines for it inside that frame. With an empty shader cache (a fresh install or update) that cost several hundred milliseconds in the first frame after a large import was revealed. A `LayerTarget` host therefore runs an idle pipeline warm-up once per process (`render/pipeline_warmup`): a private `RenderState` on its own `DirectContext` over the same device renders a probe scene through the real paint code (every effect over a range of radii, loose and inside clipping frames, gradients, images, strokes, group compositing, text, at several zooms and in interaction fast mode) on a utility-priority thread. Metal keeps what it compiled for the whole process and, on disk, for the application. The canvas thread never waits for it: the loop opens a `WarmupGate` only after its first presented frame and only while no frame is owed (no fresh state, animation or continuation), no export is stepping and no read is parked; every warm-up frame asks the gate first. MEASURED on `tests/reveal_stall_metal.rs` with a cold shader cache: the first frame after the reveal fell from 330–650 ms to ~17 ms, the slowest frame of the reveal-zoom-pan script from 330–650 ms to 45–80 ms, and the reveal settles in 0.26–0.4 s instead of 1.2–2.4 s. The warm-up itself takes 6–13 s of idle time and a ~100 MiB transient resource cache when nothing is cached, ~1–2.5 s when the disk cache is warm, and releases everything when it ends. Pipelines it does not probe (program fills and effects, image adjustments, colour glyphs, other blend modes) still compile on first use.
+
+An animation nobody can see is not drawn. The app tells each canvas whether macOS shows any part of its window (`RenderHost::set_window_seen`). While it shows none, `needs_animation_frame` starts no frame and a drawable dropped unshown is not replaced: the display no longer takes pictures, so nothing else would pace them. Edits still draw, once each, so the scene is complete when the window returns, and reads and exports are served as ever. Program and clip time is the clock's and goes on; the first frame after the return shows the current moment. A program that keeps a state of its own takes one step per frame, so its state waits.
 
 `FrameTarget` is the per-frame surface seam:
 
@@ -299,6 +322,8 @@ On macOS a `LayerTarget` hands presentation to a camera presenter (`platform/met
 A pass that has nothing new to show takes no drawable. On a camera-presented target the loop submits it to the GPU privately (`FrameTarget::finish_private_raster`), one at a time, and goes on as soon as the GPU is done rather than at the next refresh; new state, clocks and readbacks keep the ordinary path. Two kinds of `Partial` continuation qualify: one that only carried on a group of tiles still being painted, and, while a file opens, any unfinished frame of a scene that was never presented. For the second the page says until when it hides the canvas (`read_presentation_state` with `coveredUntilMs`, at most 5 s). It asks for a quarter of a second less than it will wait itself, so a scene that takes longer is uncovered on what is drawn of it. Zero ends the permission at once: the page sends it when a read fails and when its wait is cancelled, before another page can ask. Tiles that a hidden pass finished go to the display with the next pass after the permission has ended, also when that pass only carried on a group.
 
 A zoom-out exposes strips no current-factor tile covers yet, so a `LayerTarget` host keeps a zoom preview (`render/engine/zoom_preview`) to fill them. Once a view is fully drained at its bake factor (nothing pending, no animation, modifier, reveal or fast-baked tile) its tiles become candidates, and a candidate whose surface is unchanged when it later retires (a settle or a ghost prune) is kept as an image, closest to each visited view's centre first. While the loop is idle on such a view it also captures one scene-only overview texture of the whole viewport, at most 1024 px on its long side (`platform/metal/zoom_overview`); the camera presenter samples it where its reprojected snapshot has no pixels. Compose draws preview tiles, then the overview, only into what no live tile or retained generation already shows, so each pixel has one source. Any content change, a smaller budget or memory pressure drops the preview. An image resampled after a settled zoom, or given a detail, is the same picture at another resolution (`ResourceChange::Resolution`): it releases recorded paint but keeps the preview, so a zoom back out still finds the views it left. Its pixels are charged to the tile pool: retained preview tiles and overview frames still held by a presentation are capped at a quarter of the pool (at most 48 tiles), never take the room the current interest range needs, and shrink the live pool's target by what they hold, so the two together stay within the pool's budget.
+
+A canvas that has drawn nothing for five seconds and holds more than the desktop budget's Skia cache gives the surplus back, 4 MiB at a time with input served in between, until the live tiles, the zoom preview and four screens' worth remain. It never drops a tile and never waits for the GPU.
 
 A host's GPU budget is fixed unless its caller passes one. The macOS app sizes its main canvas to the device (`platform::metal::device_budget`, `VramBudget::for_device`): a quarter of the Metal device's `recommendedMaxWorkingSetSize`, never below the 512 MiB desktop budget nor above 4 GiB. The tile pool keeps its own 256 MiB ceiling, so the extra room goes to image textures and instance snapshots. Further canvas outputs keep the fixed budget, so several canvases never multiply the device-sized share. While the system reports memory pressure (`RenderHost::set_memory_pressure`, which the app drives from macOS's memory-pressure source), a canvas holds itself to no more than the desktop budget and sheds the rest; the resource owner's quota is unchanged, and applies again once the pressure passes.
 

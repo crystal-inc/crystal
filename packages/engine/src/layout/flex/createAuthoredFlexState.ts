@@ -19,6 +19,42 @@ export function isCurrentFlexFlowChild(child: BaseNode): boolean {
   );
 }
 
+/**
+ * Whether `child`'s parent gives it its size on `axis`: that size is definite
+ * for the child's own layout, whatever it authors. A wrapping parent leaves
+ * the axis across its lines to the child's content.
+ */
+function isAllocatedByParent(
+  child: BaseNode,
+  parentLayout: FlexLayout,
+  axis: 'horizontal' | 'vertical',
+): boolean {
+  return (
+    child.components.layoutChild?.sizing[axis] === 'fill' &&
+    (!parentLayout.wrap || parentLayout.direction === axis)
+  );
+}
+
+/**
+ * Whether the layout of `child`, a Flex container in the flow of a parent laid
+ * out as `parentLayout`, depends on more of that parent than the box it is
+ * given: on an axis it both fills and hugs, the parent says which one counts.
+ * Hugged, its box follows from its content; filled, it breaks its own lines.
+ */
+export function followsParentFlexMode(
+  child: BaseNode,
+  parentLayout: FlexLayout,
+): boolean {
+  const own = child.components.children?.flexLayout;
+  if (!own || !isCurrentFlexFlowChild(child)) return false;
+  return (['horizontal', 'vertical'] as const).some(
+    (axis) =>
+      own.sizing[axis] === 'hug' &&
+      child.components.layoutChild?.sizing[axis] === 'fill' &&
+      (own.wrap || !isAllocatedByParent(child, parentLayout, axis)),
+  );
+}
+
 function createFlexState(
   container: BaseNode,
   children: readonly BaseNode[],
@@ -44,10 +80,7 @@ function createFlexState(
     isCurrentFlexFlowChild(container)
   ) {
     for (const axis of ['horizontal', 'vertical'] as const) {
-      if (
-        container.components.layoutChild?.sizing[axis] === 'fill' &&
-        (!parentLayout.wrap || parentLayout.direction === axis)
-      )
+      if (isAllocatedByParent(container, parentLayout, axis))
         sizing[axis] = 'fixed';
     }
   }

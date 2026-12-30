@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 16;
+export const DELTA_V2_VERSION = 17;
 
 export const HEADER_SIZE = 12;
 export const HEADER_OFFSETS = {
@@ -606,6 +606,10 @@ export const CHROME_PEN_GUIDE_FLAGS = {
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 export const HANDLE_FLAG_IN = 1;
 export const HANDLE_FLAG_OUT = 2;
+
+// In the u16 count of a line's points, a path's outlines, an outline's vertices, a
+// text's paragraphs and a paragraph's spans: the count follows the header as a u32.
+export const LONG_COUNT = 65535;
 
 // Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
 export const HEADER_FLAGS = {

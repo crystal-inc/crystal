@@ -27,10 +27,17 @@ export function getSnapTarget(
     parent = graph.getParent(parent.id)
   )
     if (!parent.components.appearance.visible) return null;
+  // Plain objects offer the same guides at every orientation. Their
+  // corner bounds already measured the world affine. A decomposition is
+  // needed only to admit frame corners or to handle a non-finite box.
+  const bounds = getNodeWorldCornerBounds(graph, id);
+  const frameCorners =
+    getGeometryConfig(node).snapFrameCorners &&
+    !node.components.children?.flexLayout;
+  if (bounds && !frameCorners) return { id, kind: 'object', bounds };
   const world = getWorldTransform(graph, id);
   const isFrame =
-    getGeometryConfig(node).snapFrameCorners &&
-    !node.components.children?.flexLayout &&
+    frameCorners &&
     world.rotation === 0 &&
     world.skew === 0 &&
     Math.abs(world.scaleX) === 1 &&
@@ -38,7 +45,7 @@ export function getSnapTarget(
   return {
     id,
     kind: isFrame ? 'frame' : 'object',
-    bounds: getNodeWorldCornerBounds(graph, id) ?? {
+    bounds: bounds ?? {
       x: world.x,
       y: world.y,
       width: node.components.transform.width,

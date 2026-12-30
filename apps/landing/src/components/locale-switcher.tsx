@@ -1,35 +1,19 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import type { JSX } from 'react';
-import { useCopy, useLocale, usePagePath } from '../i18n/locale-context';
-import {
-  LOCALE_COOKIE,
-  LOCALES,
-  LOCALE_INFO,
-  isLocale,
-  localizePath,
-  type Locale,
-} from '../i18n/locales';
-
-/** A year: the choice stands until the reader makes another. */
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-
-/** Remembers the reader's language, for proxy.ts to read. */
-function remember(locale: Locale) {
-  document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax; secure`;
-}
+import { useChooseLocale } from '../i18n/locale-choice';
+import { useCopy, useLocale } from '../i18n/locale-context';
+import { LOCALES, LOCALE_INFO, isLocale } from '../i18n/locales';
 
 /**
  * The footer's language: each language by its own name. Choosing one opens
  * this page in it and keeps it for the reader's next visits, over the one
- * their country chose (proxy.ts).
+ * their browser chose (proxy.ts).
  */
 export function LocaleSwitcher(): JSX.Element {
   const locale = useLocale();
-  const pagePath = usePagePath();
   const copy = useCopy().common;
-  const router = useRouter();
+  const chooseLocale = useChooseLocale();
 
   return (
     <label className='footer-language'>
@@ -52,11 +36,7 @@ export function LocaleSwitcher(): JSX.Element {
         aria-label={copy.language}
         onChange={(event) => {
           const next = event.target.value;
-          if (!isLocale(next)) return;
-          remember(next);
-          // This page in that language: the same view, at the same place on it.
-          const { search, hash } = window.location;
-          router.push(`${localizePath(next, pagePath)}${search}${hash}`);
+          if (isLocale(next)) chooseLocale(next);
         }}
         value={locale}
       >

@@ -273,10 +273,16 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "SetResourceActive" {
             continue; // native render-loop lifecycle; wasm is driven in-process by its caller
         }
+        if variant == "CancelSceneRetirement" {
+            continue; // native idle release of a closed scene; the web host has none
+        }
         if variant == "SetMemoryPressure" {
             // The macOS memory-pressure source reaches the native render
             // thread; a browser reports no system memory pressure to a page.
             continue;
+        }
+        if variant == "SetWindowSeen" {
+            continue; // macOS window occlusion; a browser holds a hidden page's frames itself
         }
         if variant == "WaitUntilFull" {
             // Native-only explicit-drive control: the wasm host renders inside

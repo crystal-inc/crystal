@@ -181,3 +181,77 @@ it('opens the document even if its checkpoint cannot be encoded or stored', asyn
   });
   await persistence.destroy();
 });
+
+it.each([
+  'clean',
+  'delete',
+  'pending',
+  'unverified',
+  'suffix',
+  'expired',
+  'limit',
+  'single-update',
+  'disabled',
+] as const)(
+  'hands off only an unchanged verified opening update once (%s)',
+  async (mode) => {
+    const { journal } = journalOf([]);
+    const source = new Y.Doc();
+    source.getMap('items').set('n', 'x');
+    const bytes = Y.encodeStateAsUpdate(source);
+    journal.load = async () => ({
+      ...load(
+        mode === 'suffix' || mode === 'single-update' ? [bytes] : [],
+        mode === 'single-update' ? null : bytes,
+      ),
+      verified: mode === 'unverified' ? undefined : (true as const),
+    });
+    const target = new Y.Doc();
+    const store = new JournalPersistence(
+      journal,
+      'doc',
+      target,
+      mode === 'disabled'
+        ? undefined
+        : mode === 'limit'
+          ? bytes.length - 1
+          : bytes.length,
+    );
+    await store.whenSynced();
+    if (mode === 'delete') target.getMap('items').delete('n');
+    if (mode === 'pending') {
+      const other = new Y.Doc();
+      other.getMap('items').set('x', 1);
+      const sv = Y.encodeStateVector(other);
+      other.getMap('items').set('y', 2);
+      Y.applyUpdate(target, Y.encodeStateAsUpdate(other, sv));
+      expect(target.store.pendingStructs).not.toBeNull();
+      other.destroy();
+    }
+    if (mode === 'expired') await store.destroy();
+    expect(store.takeOpeningUpdate()).toBe(
+      mode === 'clean' || mode === 'single-update' ? bytes : null,
+    );
+    expect(store.takeOpeningUpdate()).toBeNull();
+    await store.destroy();
+    source.destroy();
+    target.destroy();
+  },
+);
+
+it('reuses a verified combined checkpoint only if compaction already took it', async () => {
+  const { updates } = history();
+  const { journal } = journalOf(updates);
+  journal.load = async () => ({ ...load(updates), verified: true as const });
+  let encoded: Uint8Array | null = null;
+  journal.offerCheckpoint = (offer) => {
+    encoded = offer.encode();
+  };
+  const doc = new Y.Doc();
+  const persistence = new JournalPersistence(journal, 'doc', doc, 1024 * 1024);
+  await persistence.whenSynced();
+  expect(encoded).not.toBeNull();
+  expect(persistence.takeOpeningUpdate()).toBe(encoded);
+  await persistence.destroy();
+  doc.destroy();
+});

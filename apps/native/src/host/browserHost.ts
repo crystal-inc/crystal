@@ -25,7 +25,6 @@ import {
   createNativeBrowserSession,
   type BrowserChannelFactory,
 } from './browserSession';
-import { createAppFontNormalizer } from './fontNormalizerHost';
 import {
   CaptureTooLargeError,
   createWebViewCaptureHost,
@@ -210,7 +209,14 @@ export function createNativeBrowserHost(
         return answer === 'public' || answer === 'private' ? answer : 'unknown';
       },
     };
-  const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
+  let factory: Promise<CaptureHost['normalizeFont']> | undefined;
+  const loadNormalizer = () =>
+    (factory ??= import('./fontNormalizerHost').then((mod) =>
+      mod.createAppFontNormalizer(),
+    ));
+  const normalizeFont: CaptureHost['normalizeFont'] =
+    options.normalizeFont ??
+    (async (...args) => (await loadNormalizer())(...args));
   let activeCaptures = 0;
   const captureHost = (sessionId: string) =>
     createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
@@ -234,6 +240,11 @@ export function createNativeBrowserHost(
     | BrowserCaptureFailure
   > => {
     let url: string;
+    // Overlap loading with the first capture's page navigation, leaving ordinary file IO alone.
+    if (!options.normalizeFont)
+      void loadNormalizer().catch(() => {
+        factory = undefined;
+      });
     const viewport = {
       width: Math.round(requestViewport.width),
       height: Math.round(requestViewport.height),

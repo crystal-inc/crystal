@@ -8,10 +8,11 @@ import {
   readNativeClipboardFiles,
   readNativeDroppedFiles,
 } from './nativeFileHost';
-import { registerLocalCloseBarrier } from './localCloseBarrier';
+import { createLocalCloseProtection } from './localCloseBarrier';
 import { createNativeLocalLibrary } from './local-library/nativeLocalLibrary';
 import { publicApplicationOrigin } from './publicApplicationOrigin';
-import { Channel, invoke } from '@tauri-apps/api/core';
+import { Channel } from '@tauri-apps/api/core';
+import { invoke } from './invokeCommand';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
@@ -225,6 +226,7 @@ export function createNativeHost(
   const queueAdmissionListeners = new Set<
     (sample: NativeQueueAdmission) => void
   >();
+  const { registerLocalCloseBarrier, onWrite } = createLocalCloseProtection();
   let nativeTimingToken: symbol | null = null;
   const trace = import.meta.env.DEV
     ? {
@@ -259,10 +261,8 @@ export function createNativeHost(
             registerLocalCloseBarrier(
               {
                 invoke: (command, args) => invoke(command, args),
-                listen: (listener) =>
-                  listen('crystal:close-requested', (event) =>
-                    listener(event.payload),
-                  ),
+                listen: async (listener) =>
+                  (await import('../earlyClose')).takeCloseListener(listener),
               },
               handlers,
             ),
@@ -349,8 +349,17 @@ export function createNativeHost(
           viewId === 'main-canvas' ? 'main-canvas' : crypto.randomUUID();
         const preparation =
           outputId === 'main-canvas'
-            ? Promise.resolve()
+            ? options.platform === 'macos'
+              ? invoke<void>('await_main_canvas')
+              : Promise.resolve()
             : invoke('create_canvas_output', { id: outputId });
+        // A new host can upload its scene before activating its layer.
+        // Couple retirement to the owning bulk, even across a reload.
+        const sceneLease =
+          outputId === 'main-canvas'
+            ? crypto.randomUUID().replaceAll('-', '')
+            : null;
+        let retiring = false;
         const host = createTauriRenderCoreHost({
           outputId,
           enableCameraPresentation: options.enableCameraPresentation === true,
@@ -359,9 +368,19 @@ export function createNativeHost(
           invoke: (command, args, headers) => {
             const send = () =>
               invoke(command, args as Parameters<typeof invoke>[1], {
-                headers: { ...headers, 'x-crystal-output': outputId },
+                headers: {
+                  ...headers,
+                  'x-crystal-output': outputId,
+                  ...(sceneLease &&
+                  (command === 'frame_commit' ||
+                    (retiring && command === 'set_canvas_active'))
+                    ? { 'x-crystal-scene-lease': sceneLease }
+                    : {}),
+                },
               });
-            return outputId === 'main-canvas' ? send() : preparation.then(send);
+            return outputId === 'main-canvas' && options.platform !== 'macos'
+              ? send()
+              : preparation.then(send);
           },
           onReady,
           onHostDead,
@@ -403,6 +422,7 @@ export function createNativeHost(
         };
         const teardown = host.teardown;
         host.teardown = () => {
+          retiring = true;
           teardown();
           if (outputId !== 'main-canvas')
             void preparation
@@ -420,6 +440,7 @@ export function createNativeHost(
       ? {
           ...(() => {
             const localLibrary = createNativeLocalLibrary({
+              onWrite,
               invoke: (command, input) => invoke(command, input),
             });
             return {
@@ -443,6 +464,10 @@ export function createNativeHost(
         }
       : {}),
     ...(colorSampler && { colorSampler }),
+    cancelCanvasCleanup() {
+      // Best effort, never await the render thread on the path into a file.
+      void invoke('cancel_canvas_cleanup').catch(() => {});
+    },
     ...(options.enableBackgroundWork
       ? {
           holdBackgroundWork: createNativeBackgroundWork((command, args) =>

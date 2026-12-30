@@ -41,33 +41,38 @@ O arquivo novo recebe o nome do arquivo `.fig` e abre na hora.
 
 ### O que a importação do Figma mantém
 
-| Do Figma                                                    | No Crystal                                                                                                  |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Páginas                                                     | Páginas, com os mesmos nomes, como abas                                                                     |
-| Frames, grupos e seções                                     | Frames, grupos e seções                                                                                     |
-| Auto layout, constraints e layout grids                     | As mesmas configurações nos mesmos frames; veja [Frames e auto layout](/docs/editor/frames-and-auto-layout) |
-| Componentes, conjuntos de componentes e instâncias          | Componentes, conjuntos de componentes e instâncias; veja [Componentes](/docs/editor/components)             |
-| Componentes de biblioteca que o arquivo usa                 | Ficam com o arquivo, para você inseri-los pelo painel de componentes                                        |
-| Retângulos, elipses, linhas e setas                         | As mesmas formas                                                                                            |
-| Estrelas e polígonos                                        | Estrelas e polígonos editáveis, quando o número de pontas está dentro do intervalo do Crystal               |
-| Vetores                                                     | Caminhos editáveis; veja [Vetores](/docs/editor/vectors)                                                    |
-| Texto, inclusive estilos mistos em uma mesma camada         | Texto com os mesmos trechos de estilo                                                                       |
-| Preenchimentos sólidos, em degradê e de imagem, e contornos | Os mesmos preenchimentos e contornos                                                                        |
-| Drop shadow, inner shadow, layer blur, background blur      | Os mesmos efeitos                                                                                           |
-| Configurações de exportação                                 | Configurações de exportação na seção **Export**; veja [Exportação](/docs/files/export)                      |
+| Do Figma                                                      | No Crystal                                                                                                  |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Páginas                                                       | Páginas, com os mesmos nomes, como abas                                                                     |
+| Frames, grupos e seções                                       | Frames, grupos e seções                                                                                     |
+| Auto layout horizontal e vertical, constraints e layout grids | As mesmas configurações nos mesmos frames; veja [Frames e auto layout](/docs/editor/frames-and-auto-layout) |
+| Componentes e conjuntos de componentes                        | Componentes e conjuntos de componentes; veja [Componentes](/docs/editor/components)                         |
+| Componentes de biblioteca que o arquivo usa                   | Ficam com o arquivo, para você inseri-los pelo painel de componentes                                        |
+| Retângulos, elipses, linhas e setas                           | As mesmas formas                                                                                            |
+| Estrelas e polígonos                                          | Estrelas e polígonos editáveis, quando o número de pontas está dentro do intervalo do Crystal               |
+| Vetores                                                       | Caminhos editáveis; veja [Vetores](/docs/editor/vectors)                                                    |
+| Texto, inclusive estilos mistos em uma mesma camada           | Texto com os mesmos trechos de estilo                                                                       |
+| Preenchimentos e contornos com cores sólidas ou degradês      | Os mesmos preenchimentos e contornos                                                                        |
+| Formas com preenchimento de imagem                            | Camadas de imagem                                                                                           |
+| Drop shadow, inner shadow, layer blur, background blur        | Os mesmos efeitos                                                                                           |
+| Configurações de exportação por escala                        | Configurações de exportação na seção **Export**; veja [Exportação](/docs/files/export)                      |
 
 ### O que a importação do Figma muda ou deixa de fora
 
-| No Figma                                                                 | O que acontece                                                                  |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| Grupos booleanos (union, subtract, intersect, exclude)                   | Viram um único caminho com a forma combinada. Os operandos não são mantidos.    |
-| Arcos e anéis desenhados com uma elipse                                  | Viram caminhos.                                                                 |
-| Estrelas e polígonos com um número incomum de pontas                     | Viram caminhos.                                                                 |
-| Conectores                                                               | São ignorados.                                                                  |
-| Efeitos que não são sombras nem desfoques, como ruído ou textura         | São descartados.                                                                |
-| Fontes que o Crystal não tem                                             | São substituídas por Inter.                                                     |
-| Configurações de eixo de fonte variável em partes de uma camada de texto | Não são mantidas.                                                               |
-| Variáveis do Figma                                                       | Não são importadas. Recrie-as como [design tokens](/docs/editor/design-tokens). |
+| No Figma                                                                 | O que acontece                                                                                                   |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Auto layout em grade                                                     | Vira um frame comum. As camadas mantêm a posição, mas deixam de seguir a grade quando você redimensiona o frame. |
+| Instâncias de componentes                                                | Podem virar camadas editáveis. Confira o texto ou os componentes que você alterou na instância.                  |
+| Imagens de fundo de frames e seções                                      | O Crystal descarta a imagem e mantém o contêiner e suas camadas.                                                 |
+| Exportações com largura ou altura fixa                                   | Passam a usar a escala de 1×. Confira as dimensões em pixels antes de exportar.                                  |
+| Grupos booleanos (union, subtract, intersect, exclude)                   | Viram um único caminho com a forma combinada. Os operandos não são mantidos.                                     |
+| Arcos e anéis desenhados com uma elipse                                  | Viram caminhos.                                                                                                  |
+| Estrelas e polígonos com um número incomum de pontas                     | Viram caminhos.                                                                                                  |
+| Conectores                                                               | São ignorados.                                                                                                   |
+| Efeitos que não são sombras nem desfoques, como ruído ou textura         | São descartados.                                                                                                 |
+| Fontes que o Crystal não tem                                             | São substituídas por Inter.                                                                                      |
+| Configurações de eixo de fonte variável em partes de uma camada de texto | Não são mantidas.                                                                                                |
+| Variáveis do Figma                                                       | Não são importadas. Recrie-as como [design tokens](/docs/editor/design-tokens).                                  |
 
 <Callout kind='note' title='Compare o resultado com o original'>
   O Crystal não lista o que mudou durante uma importação. Depois de importar um

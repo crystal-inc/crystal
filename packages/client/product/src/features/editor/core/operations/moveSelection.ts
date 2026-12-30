@@ -57,19 +57,21 @@ export async function _moveSelection(
       break;
     }
   }
-  for (const id of ordered) {
-    const siblings = graph.getChildIds(input.targetParentId ?? null);
-    const anchorAt =
-      anchorBelowId === null ? -1 : siblings.indexOf(anchorBelowId);
-    const index =
-      anchorBelowId === null
-        ? 0
-        : anchorAt === -1
-          ? siblings.length
-          : anchorAt + 1;
-    moveNodePreservingWorldPosition(graph, id, input.targetParentId, index);
-    anchorBelowId = id;
-  }
+  graph.batchUpdate(() => {
+    for (const id of ordered) {
+      const siblings = graph.getChildIds(input.targetParentId ?? null);
+      const anchorAt =
+        anchorBelowId === null ? -1 : siblings.indexOf(anchorBelowId);
+      const index =
+        anchorBelowId === null
+          ? 0
+          : anchorAt === -1
+            ? siblings.length
+            : anchorAt + 1;
+      moveNodePreservingWorldPosition(graph, id, input.targetParentId, index);
+      anchorBelowId = id;
+    }
+  });
   settleAfterReparent(
     graph,
     {

@@ -12,6 +12,7 @@ import {
 } from '@repo/engine/testing';
 import {
   hoveredNodeId,
+  instanceAwareNodeBounds,
   instanceEffectiveHitBox,
   projectSelectedTargets,
   projectSelectionEligibility,
@@ -192,8 +193,30 @@ describe('resolveSelectionEditDecision', () => {
       enabled: false,
       reason: 'locked',
     });
-    expect(resolveSelectionEditDecision(selection, read, false, true)).toEqual(
-      { enabled: true },
-    );
+    expect(resolveSelectionEditDecision(selection, read, false, true)).toEqual({
+      enabled: true,
+    });
   });
+});
+
+it('reuses the instance check row only for an unmodified native reader', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('rect');
+  graph.addNode(node);
+  const input = {
+    pageId: 'page',
+    graph,
+    components: createTestComponentIndex(graph),
+  };
+  const measure = vi.fn(() => ({ x: 0, y: 0, width: 1, height: 1 }));
+  instanceAwareNodeBounds(input, measure)(node.id);
+  expect(measure).toHaveBeenLastCalledWith(node.id, graph.getNode(node.id));
+  const read = vi.spyOn(graph, 'getNode');
+  try {
+    instanceAwareNodeBounds(input, measure)(node.id);
+    expect(measure).toHaveBeenLastCalledWith(node.id, undefined);
+  } finally {
+    read.mockRestore();
+    graph.destroy();
+  }
 });

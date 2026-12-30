@@ -13,6 +13,7 @@ import type {
   StructureListener,
   AllListener,
   CausalAllListener,
+  SceneGraphBatchInfo,
   SceneGraphCausalBatchInfo,
 } from './SceneGraph';
 import type { ObserverBatch } from './observerBatch';
@@ -139,6 +140,7 @@ export class SubscriptionHub {
     if (causal) {
       const info: SceneGraphCausalBatchInfo = {
         transformOnly: batch.transformOnly,
+        parentsAffected: batch.parentsAffected,
         ...causal,
       };
       for (const listener of [...this.causalListeners])
@@ -147,7 +149,10 @@ export class SubscriptionHub {
         );
     }
     if (this.allListeners.size === 0) return;
-    const info = { transformOnly: batch.transformOnly };
+    const info: SceneGraphBatchInfo = {
+      transformOnly: batch.transformOnly,
+      parentsAffected: batch.parentsAffected,
+    };
     for (const listener of [...this.allListeners]) {
       safeCall('[SceneGraph] all-subscriber failed', () =>
         listener(dirty, info),

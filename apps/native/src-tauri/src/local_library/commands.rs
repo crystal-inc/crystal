@@ -62,6 +62,76 @@ struct Load {
     next_offset: usize,
     bytes: usize,
 }
+impl Load {
+    fn part(
+        &mut self,
+        handle: &str,
+        record: usize,
+        offset: usize,
+        grouped: bool,
+    ) -> Result<Vec<u8>, LocalLibraryError> {
+        if self.handle != handle || self.next_record != record || self.next_offset != offset {
+            return Err(LocalLibraryError::FrameInvalid);
+        }
+        // Group only complete records. An oversized record still travels in
+        // ordinary parts, even when the request asked for a group.
+        if grouped && offset == 0 {
+            let remaining = self
+                .records
+                .get(record..)
+                .ok_or(LocalLibraryError::FrameInvalid)?;
+            if let Some((count, frame)) = Self::group(remaining)? {
+                self.next_record += count;
+                return Ok(frame);
+            }
+        }
+        let bytes = self
+            .records
+            .get(record)
+            .ok_or(LocalLibraryError::FrameInvalid)?;
+        let end = bytes.len().min(offset + wire::MAX_BODY);
+        if offset >= end {
+            return Err(LocalLibraryError::FrameInvalid);
+        }
+        let response = encode_frame(
+            &json!({"kind":"part","totalLength":bytes.len().to_string()}),
+            &bytes[offset..end],
+        )?;
+        if end == bytes.len() {
+            self.next_record += 1;
+            self.next_offset = 0;
+        } else {
+            self.next_offset = end;
+        }
+        Ok(response)
+    }
+
+    /// Keep a suffix of small edits in order, without merging Yjs updates.
+    /// Bound both the length table (16 KiB frame header) and scratch copy.
+    fn group(records: &[Vec<u8>]) -> Result<Option<(usize, Vec<u8>)>, LocalLibraryError> {
+        const MAX_RECORDS: usize = 512;
+        const MAX_BYTES: usize = 256 * 1024;
+        let mut size = 0;
+        let mut lengths = Vec::new();
+        for bytes in records.iter().take(MAX_RECORDS) {
+            if bytes.is_empty() || bytes.len() > MAX_BYTES - size {
+                break;
+            }
+            size += bytes.len();
+            lengths.push(bytes.len());
+        }
+        let count = lengths.len();
+        if count < 2 {
+            return Ok(None);
+        }
+        let mut body = Vec::with_capacity(size);
+        for bytes in &records[..count] {
+            body.extend_from_slice(bytes);
+        }
+        let frame = encode_frame(&json!({"kind":"group","lengths":lengths}), &body)?;
+        Ok(Some((count, frame)))
+    }
+}
 #[cfg(feature = "e2e-runtime")]
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,6 +203,28 @@ impl LibraryCommandState {
             .collect::<Vec<_>>();
         for writer in writers {
             writer.test_configure(None)?;
+        }
+        Ok(())
+    }
+    /// The page has drained its writers, but a card or a late reader may
+    /// still hold a lease. Fence each writer without closing the reader or
+    /// holding the registry lock across disk work.
+    pub fn flush_open_writers(&self) -> Result<(), LocalLibraryError> {
+        let writers = self
+            .registry
+            .leases
+            .lock()
+            .map_err(|_| LocalLibraryError::Io)?
+            .values()
+            .map(|lease| {
+                (
+                    lease.path.clone(),
+                    (lease.writer.clone(), lease.identity.clone()),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        for (writer, identity) in writers.into_values() {
+            writer.flush(&identity)?;
         }
         Ok(())
     }
@@ -968,35 +1060,13 @@ impl LibraryCommandState {
                     &[],
                 )
             }
-            "load_part" => {
+            "load_part" | "load_group" => {
                 let id = wire::text(&header, "loadId", 128)?;
                 let record = wire::number(&header, "recordIndex", 1_000_000)?;
                 let offset = wire::number(&header, "offset", MAX_LOAD_BYTES)?;
                 let mut loads = self.loads.lock().map_err(|_| LocalLibraryError::Io)?;
                 let load = loads.get_mut(id).ok_or(LocalLibraryError::NotFound)?;
-                if load.handle != handle || load.next_record != record || load.next_offset != offset
-                {
-                    return Err(LocalLibraryError::FrameInvalid);
-                }
-                let bytes = load
-                    .records
-                    .get(record)
-                    .ok_or(LocalLibraryError::FrameInvalid)?;
-                let end = bytes.len().min(offset + wire::MAX_BODY);
-                if offset >= end {
-                    return Err(LocalLibraryError::FrameInvalid);
-                }
-                let response = encode_frame(
-                    &json!({"kind":"part","totalLength":bytes.len().to_string()}),
-                    &bytes[offset..end],
-                )?;
-                if end == bytes.len() {
-                    load.next_record += 1;
-                    load.next_offset = 0;
-                } else {
-                    load.next_offset = end;
-                }
-                Ok(response)
+                load.part(handle, record, offset, operation == "load_group")
             }
             "load_end" => {
                 let id = wire::text(&header, "loadId", 128)?;
@@ -1279,4 +1349,67 @@ pub async fn local_library_test_cleanup_run(
     tauri::async_runtime::spawn_blocking(move || state.cleanup_test_run(&view))
         .await
         .map_err(|_| LocalLibraryError::WriterClosed)?
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+
+    fn load(records: Vec<Vec<u8>>) -> Load {
+        Load {
+            handle: "reader".into(),
+            bytes: records.iter().map(Vec::len).sum(),
+            records,
+            next_record: 0,
+            next_offset: 0,
+        }
+    }
+
+    #[test]
+    fn only_the_owner_can_read_groups_and_parts_in_order() {
+        let mut stream = load(vec![vec![0], vec![1, 2], vec![3]]);
+        assert!(stream.part("other", 0, 0, true).is_err());
+        assert!(stream.part("reader", 1, 0, true).is_err());
+        assert!(stream.part("reader", 0, 1, true).is_err());
+        let ordinary = stream.part("reader", 0, 0, false).unwrap();
+        let (header, bytes) = decode_frame(&ordinary).unwrap();
+        assert_eq!(header, json!({"kind":"part","totalLength":"1"}));
+        assert_eq!(bytes, [0]);
+        let group = stream.part("reader", 1, 0, true).unwrap();
+        let (header, bytes) = decode_frame(&group).unwrap();
+        assert_eq!(header, json!({"kind":"group","lengths":[2,1]}));
+        assert_eq!(bytes, [1, 2, 3]);
+        assert_eq!(stream.next_record, 3);
+        assert!(stream.part("reader", 1, 0, true).is_err());
+        assert!(stream.part("reader", 3, 0, true).is_err());
+    }
+
+    #[test]
+    fn a_partial_checkpoint_is_never_joined_to_its_suffix() {
+        let mut records = vec![vec![9; wire::MAX_BODY + 1]];
+        records.extend(vec![vec![7; 30]; 257]);
+        let mut stream = load(records);
+        let first = stream.part("reader", 0, 0, true).unwrap();
+        assert_eq!(decode_frame(&first).unwrap().1.len(), wire::MAX_BODY);
+        assert!(stream.part("reader", 1, 0, true).is_err());
+        let tail = stream.part("reader", 0, wire::MAX_BODY, true).unwrap();
+        assert_eq!(decode_frame(&tail).unwrap().1, [9]);
+        let suffix = stream.part("reader", 1, 0, true).unwrap();
+        let (header, bytes) = decode_frame(&suffix).unwrap();
+        assert_eq!(header["lengths"].as_array().unwrap().len(), 257);
+        assert_eq!(bytes, vec![7; 257 * 30]);
+        assert_eq!(stream.next_record, 258);
+    }
+
+    #[test]
+    fn groups_stop_at_both_limits() {
+        let mut stream = load(vec![vec![3]; 513]);
+        stream.part("reader", 0, 0, true).unwrap();
+        assert_eq!(stream.next_record, 512);
+        let last = stream.part("reader", 512, 0, true).unwrap();
+        assert_eq!(decode_frame(&last).unwrap().0["kind"], "part");
+        let mut stream = load(vec![vec![0; 128 * 1024]; 3]);
+        stream.part("reader", 0, 0, true).unwrap();
+        assert_eq!(stream.next_record, 2);
+    }
 }

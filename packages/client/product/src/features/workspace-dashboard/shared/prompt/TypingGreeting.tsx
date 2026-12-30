@@ -57,7 +57,8 @@ type GreetingText = {
  * A greeting whose second half rests, erases itself like a held backspace and types the next
  * phrase letter by letter, each letter easing in. The heading's accessible name is the first
  * phrase and never changes, so a screen reader hears one sentence rather than every keystroke.
- * With reduced motion the first phrase simply stays.
+ * With reduced motion the first phrase simply stays, and so does the one that shows while the
+ * window is not in front.
  *
  * The heading stays centred: the phrase's box eases to the text's width as it changes.
  */
@@ -84,6 +85,14 @@ export function TypingGreeting({
     let length: number = first.length;
     let erased = 0;
 
+    // Behind another window a phrase stays: nobody reads it, and a change costs energy.
+    const rest = () => {
+      timer = setTimeout(() => {
+        if (document.hasFocus()) erase();
+        else window.addEventListener('focus', rest, { once: true });
+      }, GREETING_TIMING.holdMs);
+    };
+
     const erase = () => {
       length -= 1;
       erased += 1;
@@ -103,14 +112,16 @@ export function TypingGreeting({
       const phrase = GREETING_PHRASES[cycle % GREETING_PHRASES.length]!;
       length += 1;
       setGreeting({ text: phrase.slice(0, length), cycle, typed });
-      timer =
-        length < phrase.length
-          ? setTimeout(type, typingDelay(phrase, length))
-          : setTimeout(erase, GREETING_TIMING.holdMs);
+      if (length < phrase.length)
+        timer = setTimeout(type, typingDelay(phrase, length));
+      else rest();
     };
 
-    timer = setTimeout(erase, GREETING_TIMING.holdMs);
-    return () => clearTimeout(timer);
+    rest();
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', rest);
+    };
   });
 
   return (

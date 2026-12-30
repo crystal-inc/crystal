@@ -477,6 +477,18 @@ pub async fn read_presentation_state(
     }).await.map_err(|error| error.to_string())?
 }
 
+fn scene_lease(request: &Request<'_>) -> Option<u128> {
+    let lease = request
+        .headers()
+        .get("x-crystal-scene-lease")?
+        .to_str()
+        .ok()?;
+    if lease.len() != 32 {
+        return None;
+    }
+    u128::from_str_radix(lease, 16).ok().filter(|id| *id != 0)
+}
+
 /// `frame_commit`: ONE engine frame's whole command log, applied indivisibly.
 /// Raw body (the frame wire format; see `render_core::native_api::frame_commit`).
 ///
@@ -499,6 +511,7 @@ pub async fn frame_commit(
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_output_host(state.inner(), &request)?;
+    let lease = scene_lease(&request);
     let camera_generation = request
         .headers()
         .get("x-crystal-camera-generation")
@@ -506,7 +519,7 @@ pub async fn frame_commit(
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or_default();
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit_presented_in_camera_scope(bytes, camera_generation)
+        host.frame_commit_for_scene(bytes, camera_generation, lease)
             .map_err(|_| "host dead".to_string())
     })
     .await
@@ -907,6 +920,7 @@ pub async fn begin_export_selection(
     format: u32,
     quality: u32,
     contents_only: bool,
+    preview_window: Option<[i32; 4]>,
 ) -> Result<u32, String> {
     if node_ids.is_empty()
         || node_ids.len() > render_core::render::engine::MAX_SELECTION_EXPORT_ROOTS
@@ -921,6 +935,7 @@ pub async fn begin_export_selection(
             format,
             quality,
             contents_only,
+            preview_window,
         })
         .map_err(|_| "host dead".to_string())
     })
@@ -1113,6 +1128,15 @@ fn update_canvas_activity(
     }
 }
 
+/// A file starts opening well before the first bulk or activation arrives.
+/// This only queues a cancellation. The main thread never disposes the scene.
+#[tauri::command]
+pub fn cancel_canvas_cleanup(state: State<'_, AppState>) {
+    if let Ok(render) = crate::canvas_outputs::host(state.inner(), "main-canvas") {
+        let _ = render.cancel_scene_retirement();
+    }
+}
+
 /// Show an independently addressed native canvas and return its ownership ticket
 /// after the main-thread update. A delayed cleanup can only release the matching
 /// output lifetime and activation, including after render-thread death.
@@ -1125,6 +1149,11 @@ pub async fn set_canvas_active(
 ) -> Result<Option<String>, String> {
     let id = crate::canvas_outputs::output_id(&request)?.to_owned();
     log_first_command("set_canvas_active");
+    let retired = if !active && id == "main-canvas" {
+        scene_lease(&request)
+    } else {
+        None
+    };
     let release_owner = if active {
         None
     } else {
@@ -1178,7 +1207,7 @@ pub async fn set_canvas_active(
                     render.set_camera_presentation_owner(
                         ticket.as_deref().map(canvas_owner).transpose()?,
                     );
-                    let _ = render.set_resource_active(active);
+                    let _ = render.set_resource_activity(active, retired);
                 }
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 if let Some(layer) = layer {

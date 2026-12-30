@@ -245,9 +245,10 @@ describe('Marquee selection identity and ancestor acceptance', () => {
       search(bounds).sort((a, b) => order.indexOf(a) - order.indexOf(b)),
     );
     const selected = driver.drag({ x: -5, y: -5, width: 320, height: 130 });
+    // In the order they are stacked, not the order the index found them in.
     expect([...selected.targets.values()]).toEqual([
-      nodeSceneTarget('other'),
       nodeSceneTarget('parent'),
+      nodeSceneTarget('other'),
     ]);
   });
 

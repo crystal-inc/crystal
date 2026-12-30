@@ -71,20 +71,22 @@ function _removeComponent(
   }
 
   const variantIds = [...graph.getChildIds(set.id)] as NodeId[];
-  for (const variantId of variantIds) {
-    graph.removeComponent(variantId, 'componentVariant');
-    for (const id of [
-      variantId,
-      ...graph.getDescendants(variantId).map((d) => d.id),
-    ]) {
-      const current = graph.getNode(id);
-      if (!current) continue;
-      if (hasComponent(current, 'componentLayer'))
-        graph.removeComponent(id, 'componentLayer');
-      if (hasComponent(current, 'componentPropertyRefs'))
-        graph.removeComponent(id, 'componentPropertyRefs');
+  graph.batchUpdate(() => {
+    for (const variantId of variantIds) {
+      graph.removeComponent(variantId, 'componentVariant');
+      for (const id of [
+        variantId,
+        ...graph.getDescendants(variantId).map((d) => d.id),
+      ]) {
+        const current = graph.getNode(id);
+        if (!current) continue;
+        if (hasComponent(current, 'componentLayer'))
+          graph.removeComponent(id, 'componentLayer');
+        if (hasComponent(current, 'componentPropertyRefs'))
+          graph.removeComponent(id, 'componentPropertyRefs');
+      }
     }
-  }
+  });
   graph.removeComponent(set.id, 'componentSet');
   if (hasComponent(set, 'componentPropertyDefs'))
     graph.removeComponent(set.id, 'componentPropertyDefs');

@@ -69,6 +69,7 @@ src/
 │   │                              ever mutating it
 │   ├── NodeLifecycleHooks.ts  # per-graph hook contract (index maintenance)
 │   ├── shadow.ts              # POJO rebuild from Y.Map with structural sharing
+│   ├── compatibility/         # stored shapes of earlier releases read into the current model (layoutGrids)
 │   ├── keys.ts                # Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    # resolveChildrenIds, deepCloneSubtree, …
 │   ├── hierarchy.ts           # findInsertionTarget (where a new node goes), top-level filters
@@ -1709,7 +1710,8 @@ keeps from garbage collection what an undo could bring back: removed entities,
 everything removed with them, deleted text (not values overwritten in a live map;
 those are restored from the step), plus, ref-counted, their live ancestors.
 History releases it once the action leaves history; the released content is then
-collected (never inside a transaction), which is what bounds memory.
+collected (never inside a transaction), which is what bounds memory. The document
+then encodes to other bytes, and `onHistoryCollected` tells whoever keeps them.
 
 ## House rules
 

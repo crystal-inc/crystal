@@ -1,12 +1,14 @@
 import {
   hasComponent,
   resolveTargetEditDecision,
+  type BaseNode,
   type EditDecision,
   type EditTargetContext,
 } from '@repo/engine/nodes';
 import { countedResolveSceneTarget } from '../interactions/helpers/countedResolveSceneTarget';
 import type { Bounds } from '@repo/engine/geometry';
 import {
+  SceneGraph,
   isTargetLockedOnCanvas,
   type ComponentIndexReader,
   type EffectiveNodeBox,
@@ -179,8 +181,8 @@ export function resolvedInstanceRootTargets(
 function resolveInstanceRoot(
   input: RendererSceneRead,
   nodeId: string,
+  node = input.graph.getNode(nodeId),
 ): ResolvedSceneTarget | undefined {
-  const node = input.graph.getNode(nodeId);
   if (node === undefined || !hasComponent(node, 'instance')) return undefined;
   const resolved = countedResolveSceneTarget({
     ...input,
@@ -192,12 +194,16 @@ function resolveInstanceRoot(
 /** Add canonical effective instance geometry to any node-bounds consumer. */
 export function instanceAwareNodeBounds(
   input: RendererSceneRead,
-  fallback: (nodeId: string) => Bounds,
+  fallback: (nodeId: string, node: BaseNode | undefined) => Bounds,
 ): (nodeId: string) => Bounds {
+  // Only a native graph guarantees that the instance check and the visual
+  // box read the same row. Keep independent reads on projected readers.
+  const stable = SceneGraph.readNativeRevision(input.graph)?.complete;
   return (nodeId) => {
-    const resolved = resolveInstanceRoot(input, nodeId);
+    const node = input.graph.getNode(nodeId);
+    const resolved = node && resolveInstanceRoot(input, nodeId, node);
     return resolved === undefined
-      ? fallback(nodeId)
+      ? fallback(nodeId, stable ? node : undefined)
       : resolvedTargetVisualBounds(resolved);
   };
 }

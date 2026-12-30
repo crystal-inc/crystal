@@ -148,6 +148,77 @@ function hierarchy(type: NodeType, rotation = 0) {
   });
 }
 
+describe('MarqueeInteraction: paint order', () => {
+  const box = { x: -1, y: -1, width: 580, height: 580 };
+
+  it('orders even duplicate broad-phase hits and keeps the Shift prefix', () => {
+    const { drag, selectedIds, spatialIndex, marquee } = setup();
+    try {
+      const search = vi.spyOn(spatialIndex, 'search');
+      for (const hits of [
+        ['c', 'b', 'a', 's', 'b'],
+        ['s', 'c', 'a', 'b'],
+        ['a', 'b', 'c', 's'],
+      ]) {
+        search.mockReturnValue(hits);
+        expect([...drag(box)]).toEqual(['a', 'b', 'c', 's']);
+        selectedIds.clear();
+        selectedIds.add('s');
+        selectedIds.add('b');
+        expect([...drag(box, true)]).toEqual(['s', 'b', 'a', 'c']);
+      }
+    } finally {
+      marquee.destroy();
+    }
+  });
+
+  it('follows a stacking change mid-drag even when the hit set stays the same', () => {
+    const { graph, marquee, rect, selectedIds, spatialIndex, state } = setup(
+      (g) => {
+        g.addNode({
+          ...createNode('frame', {
+            transform: { x: 800, y: 0, width: 400, height: 400, rotation: 0 },
+            children: {
+              clipContent: false,
+              flexLayout: { ...DEFAULT_FLEX_LAYOUT, stacking: 'first-on-top' },
+            },
+          }),
+          id: 'stack',
+        });
+        for (const id of ['left', 'right']) {
+          g.addNode(
+            {
+              ...createNode('rect', {
+                transform: { x: 30, y: 20, width: 60, height: 60, rotation: 0 },
+              }),
+              id,
+            },
+            'stack',
+          );
+        }
+      },
+    );
+    try {
+      const primary = { metaKey: true, ctrlKey: true } as PointerEvent;
+      const search = vi
+        .spyOn(spatialIndex, 'search')
+        .mockReturnValue(['left', 'right', 'a', 'stack']);
+      marquee.onPointerDown(primary, { x: -1, y: -1 }, rect);
+      marquee.onPointerMove(primary, { x: 900, y: 90 }, rect);
+      expect([...selectedIds]).toEqual(['a', 'right', 'left']);
+      search.mockReturnValue(['stack', 'a', 'right', 'left']);
+      marquee.onPointerMove(primary, { x: 901, y: 90 }, rect);
+      expect(state.select).toHaveBeenCalledTimes(1);
+      graph.reorderChildren('stack', ['right', 'left']);
+      marquee.onPointerMove(primary, { x: 902, y: 90 }, rect);
+      expect([...selectedIds]).toEqual(['a', 'left', 'right']);
+      expect(state.select).toHaveBeenCalledTimes(2);
+    } finally {
+      marquee.destroy();
+    }
+  });
+});
+
 describe('MarqueeInteraction: spatial-index-backed selection', () => {
   it.each(['frame', 'section'] as const)(
     'requires full enclosure of a %s with children',

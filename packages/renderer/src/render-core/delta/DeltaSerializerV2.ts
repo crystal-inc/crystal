@@ -278,6 +278,8 @@ export class DeltaSerializerV2 {
   private overlayPrevCarriable = false;
   /** Canonical source revision represented by the last overlay wire snapshot. */
   private overlaySourceVersion: number | null = null;
+  /** The graph's revision at the last push of any kind. */
+  private pushedGraphVersion: number | null = null;
 
   /**
    * Whether the previous `serialize*` saw an ACTIVE overlay. Drives the
@@ -348,6 +350,7 @@ export class DeltaSerializerV2 {
       this.overlayPrev.clear();
       this.overlayPrevCarriable = false;
       this.overlaySourceVersion = null;
+      this.pushedGraphVersion = null;
       this.needsBulkReseed = false;
       this.overlayWasActive = false;
       this.deferredUnits.clear();
@@ -754,6 +757,7 @@ export class DeltaSerializerV2 {
     // active overlay so the clear transition fires exactly once.
     this.overlayPrev = snapshotOverlayEmit(this.localScene);
     this.overlaySourceVersion = this.graph.getVersion();
+    this.pushedGraphVersion = this.overlaySourceVersion;
     this.overlayPrevCarriable = true;
     this.overlayWasActive = overlayActive(this.localScene);
 
@@ -1394,6 +1398,8 @@ export class DeltaSerializerV2 {
      * settled capture). Roots a change requires are emitted regardless.
      */
     streamRoots: boolean | 'all' = true,
+    /** Those of `changedIds` only a preview changed (`DirtyFlags.overlayOnlyNodes`). */
+    overlayOnlyIds?: ReadonlySet<string>,
   ): ArrayBuffer {
     // Choose reseeding before opening an incremental collector: a nested
     // bulk would publish its deferred tail, then have it overwritten by the
@@ -1437,6 +1443,7 @@ export class DeltaSerializerV2 {
         changed,
         streamRoots,
         stagedSlice,
+        overlayOnlyIds,
       );
       // Progress is the ledger's: a fresh batch admits any request within the
       // per-request limit, an oversized one is never deferred, and an
@@ -1476,6 +1483,7 @@ export class DeltaSerializerV2 {
     changedIds: ReadonlySet<string> | undefined,
     streamRoots: boolean | 'all',
     stagedSlice: readonly string[] = [],
+    overlayOnlyIds?: ReadonlySet<string>,
   ): ArrayBuffer {
     const revealOnly = this.revealOnly;
     this.revealOnly = EMPTY_REVEAL;
@@ -1494,11 +1502,11 @@ export class DeltaSerializerV2 {
         new Set([...committedChanged, ...overlayAffected]),
         committedChanged,
       );
-      // Islands around what changed, in the effective hierarchy. A committed
-      // island's member is a seed only where the preview placed it elsewhere:
-      // it is encoded under that effective parent, which must lay it out. An
-      // island whose solve reallocates a nested container pulls that one in
-      // during the encode.
+      // Containers around what changed, in the effective hierarchy. A committed
+      // container is a seed only where the preview placed it elsewhere: it is
+      // encoded under that effective parent, which must lay it out. One whose
+      // solve reallocates a nested container pulls that one in during the
+      // encode.
       const seeds = new Set([...dependents, ...overlayAffected]);
       for (const id of sources)
         if (
@@ -1533,6 +1541,12 @@ export class DeltaSerializerV2 {
         overlayPrev: this.overlayPrev,
         allowRootPositions,
         committedChanged: effectiveChanged,
+        previewOnly: this.previewOnly(
+          overlayAffected,
+          graphChanged,
+          overlayOnlyIds,
+        ),
+        holdsCommitted: this.pushedGraphVersion === sourceVersion,
         ...(this.overlayPrevCarriable && this.overlayPrev.size > 0
           ? { overlayChanged: effectiveChanged }
           : {}),
@@ -1549,6 +1563,7 @@ export class DeltaSerializerV2 {
       });
       this.overlayPrev = result.overlayPrev;
       this.overlaySourceVersion = sourceVersion;
+      this.pushedGraphVersion = sourceVersion;
       this.overlayPrevCarriable = true;
       this.overlayWasActive = result.overlayWasActive;
       this.invalidatedOverlayIds.clear();
@@ -1591,6 +1606,7 @@ export class DeltaSerializerV2 {
     const committedChanged = withRevealed(
       this.withoutWithheld(streamed.changed),
     );
+    this.pushedGraphVersion = this.graph.getVersion();
     const buffer = this.serializeCommittedIncremental(
       committedChanged,
       dependencyRecords,
@@ -1610,6 +1626,31 @@ export class DeltaSerializerV2 {
       }));
     }
     return buffer;
+  }
+
+  /**
+   * The nodes only a preview changed, and whose record depends on nothing but
+   * themselves: an instance also draws its component, a Flex container is what
+   * lays its children out, and a revealed node goes out for its visibility.
+   */
+  private previewOnly(
+    overlayAffected: ReadonlySet<string>,
+    changedIds: ReadonlySet<string>,
+    overlayOnlyIds: ReadonlySet<string> | undefined,
+  ): ReadonlySet<string> {
+    const only = new Set<string>();
+    for (const id of overlayAffected) {
+      if (changedIds.has(id) && !overlayOnlyIds?.has(id)) continue;
+      if (this.revealing.has(id)) continue;
+      const components = this.localScene.getEffectiveNode(id)?.components;
+      if (
+        components !== undefined &&
+        components.instance === undefined &&
+        components.children?.flexLayout === undefined
+      )
+        only.add(id);
+    }
+    return only;
   }
 
   /** An explicit edit of an orphaned instance may intentionally pick a new source. */
@@ -1676,10 +1717,10 @@ export class DeltaSerializerV2 {
     return expanded;
   }
 
-  /** Re-emit each enclosing Flex island (the container and its direct
-   * children) so sibling positions change in the same frame as the edit. An
-   * island whose solve changes a nested container's allocation pulls that
-   * container's island in during the encode (`projectWireAutoLayout`). */
+  /** Re-emit each enclosing Flex container, so its children are laid out again
+   * in the same frame as the edit. The encode appends the children that solve
+   * moves (`projectWireAutoLayout`); one it leaves in place is not sent, as the
+   * receiver paints every node it is sent again. */
   private withOuterAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
   ): ReadonlySet<string> {
@@ -1687,7 +1728,6 @@ export class DeltaSerializerV2 {
       changedIds,
       (id) => this.graph.getNode(id),
       (_id, node) => node?.parentId,
-      (id) => this.graph.getChildren(id),
     );
   }
 
@@ -1700,8 +1740,6 @@ export class DeltaSerializerV2 {
       changedIds,
       (id) => this.localScene.getEffectiveNode(id),
       (id) => this.localScene.getEffectiveParentId(id),
-      (id) =>
-        this.localScene.getEffectiveChildEntries(id).map(({ node }) => node),
     );
   }
 
@@ -1712,9 +1750,8 @@ export class DeltaSerializerV2 {
       id: string,
       node: BaseNode | undefined,
     ) => string | null | undefined,
-    childrenOf: (id: string) => readonly BaseNode[],
   ): ReadonlySet<string> {
-    const containers = new Map<string, BaseNode>();
+    const containers = new Set<string>();
     // A departing container is off the canvas until its departure ends, which
     // marks its survivors dirty: removing it part by part costs each part only
     // its own nodes, not the islands around them.
@@ -1726,14 +1763,14 @@ export class DeltaSerializerV2 {
         if (containers.has(id) || departing?.(id)) break;
         const parent = getNode(id);
         if (!parent?.components.children?.flexLayout) break;
-        containers.set(id, parent);
+        containers.add(id);
         id = parentOf(id, parent);
       }
     };
     for (const changedId of changedIds) {
       const child = getNode(changedId);
       if (child?.components.children?.flexLayout && !departing?.(changedId))
-        containers.set(child.id, child);
+        containers.add(child.id);
       const parentId = parentOf(changedId, child);
       climb(parentId);
       // A node removed or moved away leaves the layout it was emitted in.
@@ -1742,13 +1779,7 @@ export class DeltaSerializerV2 {
         climb(wireParent);
     }
     if (containers.size === 0) return changedIds;
-
-    const expanded = new Set(changedIds);
-    for (const id of containers.keys()) {
-      expanded.add(id);
-      for (const child of childrenOf(id)) expanded.add(child.id);
-    }
-    return expanded;
+    return new Set([...changedIds, ...containers]);
   }
 
   /** Preview edits to an active-page component source have no persisted index
@@ -1875,37 +1906,15 @@ export class DeltaSerializerV2 {
     for (const unit of streamedUnits)
       this.emitStreamedUnit(unit, records, arrivals, affectedParents);
 
+    const departed: string[] = [];
     for (const nodeId of changedIds) {
       if (arrivals.includes(nodeId)) continue;
       const node = this.graph.getNode(nodeId);
 
-      if (node === undefined) {
-        // Removed from the graph → REMOVE (if it was ever emitted). A direct
-        // removeNode surfaces every descendant too (each Y.Map entry is
-        // deleted), but a subtree that LEAVES the serializable scene (reparent
-        // under a text ancestor) surfaces only its root: the recursive
-        // retirement through our own childOrder mirror covers both paths, so
-        // interned ids never leak and an already-retired id is skipped here.
-        if (!this.registry.isEmitted(nodeId)) continue;
-        const removeId = this.registry.internedId(nodeId);
-        if (removeId === undefined) continue;
-        affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
-        records.push({ op: OPS.REMOVE, removeId });
-        this.textLayoutIdentity.delete(nodeId);
-        this.registry.retireSubtree(nodeId);
-        continue;
-      }
-
-      if (!isSerializable(node)) {
-        // Present but outside the serializable scene (text, or (re)parented
-        // under a text ancestor). If it was ever emitted, leaving the
-        // serializable scene IS a removal for the reader.
-        const staleId = this.registry.internedId(nodeId);
-        if (staleId !== undefined) {
-          affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
-          records.push({ op: OPS.REMOVE, removeId: staleId });
-          this.registry.retireSubtree(nodeId);
-        }
+      // Gone from the graph, or present but outside the serializable scene
+      // (text, or (re)parented under a text ancestor).
+      if (node === undefined || !isSerializable(node)) {
+        departed.push(nodeId);
         continue;
       }
 
@@ -1949,6 +1958,26 @@ export class DeltaSerializerV2 {
       if (this.graph.getChildIds(nodeId).length > 0) {
         affectedParents.add(nodeId);
       }
+    }
+
+    // Departures go last: by then every layer that moved out of a departed
+    // parent has left it on the reader too, so it keeps its id and its
+    // children. A REMOVE ahead of the move would retire ids that records
+    // already in this batch refer to.
+    //
+    // A direct removeNode surfaces every descendant too (each Y.Map entry is
+    // deleted), but a subtree that LEAVES the serializable scene (reparent
+    // under a text ancestor) surfaces only its root: the recursive retirement
+    // through our own childOrder mirror covers both paths, so interned ids
+    // never leak and an already-retired id is skipped here.
+    for (const nodeId of departed) {
+      const removeId = this.registry.internedId(nodeId);
+      if (removeId === undefined || !this.registry.isEmitted(nodeId)) continue;
+      affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
+      records.push({ op: OPS.REMOVE, removeId });
+      if (this.graph.getNode(nodeId) === undefined)
+        this.textLayoutIdentity.delete(nodeId);
+      this.registry.retireSubtree(nodeId);
     }
 
     for (const parent of affectedParents) {

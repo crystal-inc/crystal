@@ -45,6 +45,62 @@ const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 100.0;
 // wait lets submitted work finish without a CPU/GPU fence or polling.
 const SCRATCH_IDLE: Duration = Duration::from_secs(5);
 
+/// Hiding is reversible. Only teardown of the owner of the last bulk can
+/// retire a scene. A fresh bulk cancels even before its layer is visible.
+#[derive(Default)]
+struct SceneRetirement {
+    lease: u128,
+    due: Option<Instant>,
+    step: RetirementStep,
+}
+
+#[derive(Default)]
+enum RetirementStep {
+    #[default]
+    Detach,
+    DiscardDerived,
+    Trim,
+}
+
+impl SceneRetirement {
+    fn replace(&mut self, lease: u128) {
+        *self = Self {
+            lease,
+            ..Self::default()
+        };
+    }
+
+    fn activity(&mut self, active: bool, retired: Option<u128>) {
+        self.step = RetirementStep::Detach;
+        self.due = (!active && self.lease != 0 && retired == Some(self.lease))
+            .then(|| Instant::now() + SCRATCH_IDLE);
+    }
+}
+
+#[test]
+fn only_disposal_of_the_last_bulk_owner_can_retire_a_scene() {
+    let mut scene = SceneRetirement::default();
+    scene.replace(41);
+    scene.activity(false, None);
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(41));
+    assert!(scene.due.is_some());
+    scene.activity(true, None);
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(41));
+    scene.replace(42);
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(41));
+    assert!(scene.due.is_none());
+    scene.activity(false, Some(42));
+    assert!(scene.due.is_some());
+    scene.replace(0);
+    scene.activity(false, Some(42));
+    assert!(scene.due.is_none(), "late close after the next open began");
+    scene.activity(false, Some(0));
+    assert!(scene.due.is_none());
+}
+
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 const MAX_SAFE_FRAME_ID: u64 = 9_007_199_254_740_991;
@@ -1087,15 +1143,37 @@ fn receive_at_rest(
             break;
         }
     }
-    if let Some(deadline) = *scratch_deadline {
-        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+    receive_between_idle_steps(rx, scratch_deadline, || {
+        let Some(_work) = RenderWorkGuard::try_start(control) else {
+            return false;
+        };
+        state.trim_idle_cache_step()
+    })
+}
+
+/// The deadline survives harmless reads. New demand wins even when it races
+/// the timeout. A message arriving during a step waits for that step only.
+/// No guard spans a channel operation and no timer runs once trimming stalls.
+fn receive_between_idle_steps<T>(
+    rx: &Receiver<T>,
+    deadline: &mut Option<Instant>,
+    mut step: impl FnMut() -> bool,
+) -> Option<T> {
+    if let Some(due) = *deadline {
+        match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => return Some(message),
             Err(RecvTimeoutError::Disconnected) => return None,
-            Err(RecvTimeoutError::Timeout) => {
-                *scratch_deadline = None;
-                if let Some(_work) = RenderWorkGuard::try_start(control) {
-                    state.release_idle_scratch();
-                }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        loop {
+            match rx.try_recv() {
+                Ok(message) => return Some(message),
+                Err(mpsc::TryRecvError::Disconnected) => return None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if !step() {
+                *deadline = None;
+                break;
             }
         }
     }
@@ -1127,6 +1205,8 @@ pub(crate) fn run_thread(
         // 50–100 ms apart, so a pause is measured in time, and the loop wakes for
         // it rather than presenting frames to count it.
         state.set_settle_quiet_ms(AUTONOMOUS_SETTLE_QUIET_MS);
+    } else {
+        state.set_effect_retirement_wake(control.effect_retirement_wake());
     }
     let mut present = PresentRecorder::new();
     target.set_camera_presentation_observer(present.camera_display_observer());
@@ -1138,6 +1218,7 @@ pub(crate) fn run_thread(
     // owed work, which waits for display credit (`FrameDemand`).
     let mut fresh = false;
     let mut resource_active = true;
+    let mut window_seen = true;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
     let mut surface_reads = SurfaceReads::default();
@@ -1159,13 +1240,15 @@ pub(crate) fn run_thread(
         .then(|| Arc::new(WarmupGate::new()))
         .filter(|gate| target.start_pipeline_warmup(Arc::clone(gate)));
 
+    let mut retirement = SceneRetirement::default();
     let mut scratch_deadline: Option<Instant> = None;
     while target.terminal_error().is_none() {
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
             // A skipped drawable uses the same interruptible wait as failed acquisition.
             // The terminal pose may have no further animation of its own.
-            dirty = true;
-            retry_after_missing_drawable = true;
+            // A window nobody sees drops every drawable, and its return draws anew.
+            dirty |= window_seen;
+            retry_after_missing_drawable |= window_seen;
         }
         if surface_reads.has_parked() {
             let rest = !resource_active || at_rest(dirty, &state);
@@ -1186,14 +1269,14 @@ pub(crate) fn run_thread(
             }
         }
         let settle_due = state.settle_due_ms();
+        // An animation nobody sees asks for no frame. Its time is the clock's,
+        // so it goes on without one.
+        let animates =
+            |now_ms, state: &RenderState| window_seen && state.needs_animation_frame(now_ms);
         // The demand of the frame the loop may start now, if any.
         let due_demand = |now_ms, state: &RenderState| {
             let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
-            let demand = frame_demand(
-                fresh,
-                || state.needs_animation_frame(now_ms),
-                dirty || settle_owed,
-            );
+            let demand = frame_demand(fresh, || animates(now_ms, state), dirty || settle_owed);
             autonomous_frame(
                 demand,
                 |demand| {
@@ -1233,7 +1316,7 @@ pub(crate) fn run_thread(
             let now_ms = clock.now_ms();
             let demand = frame_demand(
                 fresh,
-                || state.needs_animation_frame(now_ms),
+                || animates(now_ms, &state),
                 dirty || settle_due.is_some_and(|due| now_ms >= due),
             );
             gate.set_idle(warmup_may_run(
@@ -1266,7 +1349,7 @@ pub(crate) fn run_thread(
                     && at_rest(dirty, &state)
                     && render_drive == RenderDrivePolicy::Autonomous
                     && !surface_reads.has_parked()
-                    && !state.needs_animation_frame(demand_checked_ms) =>
+                    && !animates(demand_checked_ms, &state) =>
             {
                 let Some(message) = receive_at_rest(
                     &rx,
@@ -1275,6 +1358,43 @@ pub(crate) fn run_thread(
                     &mut state,
                     &mut scratch_deadline,
                 ) else {
+                    break;
+                };
+                Some(message)
+            }
+            ReceiveStrategy::Block
+                if !resource_active
+                    && retirement.due.is_some()
+                    && !export_replies.has_pending()
+                    && !surface_reads.has_parked() =>
+            {
+                // Recheck the channel between phases, as with open-canvas
+                // scratch trimming. The scene and its presentations must be
+                // invalidated in a single turn, before any read or new bulk.
+                let Some(message) = receive_between_idle_steps(&rx, &mut retirement.due, || {
+                    let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                        return false;
+                    };
+                    match retirement.step {
+                        RetirementStep::Detach => {
+                            if !state.retire_closed_scene() {
+                                return false;
+                            }
+                            target.discard_derived_resources();
+                            presentations.supersede();
+                            presentation.advance();
+                            // Activation marks the next frame fresh and dirty.
+                            retirement.step = RetirementStep::DiscardDerived;
+                            true
+                        }
+                        RetirementStep::DiscardDerived => {
+                            state.clear_derived_resources();
+                            retirement.step = RetirementStep::Trim;
+                            true
+                        }
+                        RetirementStep::Trim => state.trim_cache_step(0),
+                    }
+                }) else {
                     break;
                 };
                 Some(message)
@@ -1354,7 +1474,9 @@ pub(crate) fn run_thread(
                     presentation.snapshot().host_instance,
                 ));
             }
-            Some(Msg::SetResourceActive { active }) => {
+            Some(Msg::CancelSceneRetirement) => retirement.replace(0),
+            Some(Msg::SetResourceActive { active, retired }) => {
+                retirement.activity(active, retired);
                 resource_active = active;
                 retry_after_missing_drawable = false;
                 if active {
@@ -1384,6 +1506,15 @@ pub(crate) fn run_thread(
                     dirty = true;
                 }
                 let _ = reply.send(snapshot);
+            }
+            Some(Msg::SetWindowSeen { seen }) => {
+                if seen && !window_seen {
+                    // The picture in the window is the one it was left with.
+                    dirty = true;
+                    fresh = true;
+                    retry_after_missing_drawable = false;
+                }
+                window_seen = seen;
             }
             Some(Msg::WaitUntilFull {
                 max_frames,
@@ -1445,6 +1576,16 @@ pub(crate) fn run_thread(
                 {
                     surface_reads.park(message, clock.now_ms());
                     continue;
+                }
+                match &message {
+                    Msg::FrameCommitPresented {
+                        replacement_lease: Some(lease),
+                        ..
+                    } => {
+                        retirement.replace(*lease);
+                    }
+                    Msg::FrameCommit { .. } | Msg::ApplyDeltas { .. } => retirement.replace(0),
+                    _ => {}
                 }
                 let claims_input = matches!(&message, Msg::FrameCommitPresented { .. });
                 let changed = handle(
@@ -1603,13 +1744,16 @@ fn handle(
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> bool {
     match message {
-        Msg::ReadPresentationState { .. } | Msg::SetResourceActive { .. } => {
+        Msg::ReadPresentationState { .. }
+        | Msg::SetResourceActive { .. }
+        | Msg::CancelSceneRetirement => {
             unreachable!("loop-owned lifecycle observation")
         }
         Msg::ClaimResourceBudget { .. }
         | Msg::SetResourceBudget { .. }
         | Msg::ReadResourceBudget { .. }
         | Msg::DiscardDerivedResources { .. } => unreachable!("loop-owned resource lifecycle"),
+        Msg::SetWindowSeen { .. } => unreachable!("loop-owned window visibility"),
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
@@ -1630,6 +1774,7 @@ fn handle(
         Msg::FrameCommitPresented {
             buf,
             context,
+            replacement_lease: _,
             camera_scene_replacement,
             ack,
             presented: reply,
@@ -2145,6 +2290,18 @@ fn drain_until_full(
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
         }
+        // A detached worker can spend all 240 attempts before Metal retires
+        // a single batch. Wait only for demonstrated GPU backpressure, under
+        // the same cancellation signal and wall deadline as this drain.
+        if frames < max_frames && state.waiting_for_effect_retirement() {
+            let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
+            if left_ms > 0.0 {
+                control
+                    .wait_for_effect_retirement(Duration::from_secs_f64(left_ms / 1000.0), || {
+                        state.waiting_for_effect_retirement()
+                    });
+            }
+        }
         // A frame presented before the pool answers finds its images still pending.
         while frames < max_frames && !control_state(control).cancel_requested {
             let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
@@ -2166,6 +2323,40 @@ mod owed_work_tests {
         fresh: false,
         retry_after_missing_drawable: false,
     };
+
+    #[test]
+    fn idle_trim_serves_input_before_the_next_step_and_stops_without_progress() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut deadline = Some(std::time::Instant::now());
+        tx.send(1).unwrap();
+        assert_eq!(
+            super::receive_between_idle_steps(&rx, &mut deadline, || panic!("queued demand")),
+            Some(1)
+        );
+        let mut count = 0;
+        let next = super::receive_between_idle_steps(&rx, &mut deadline, || {
+            count += 1;
+            assert_eq!(count, 1, "input arrived during the previous step");
+            tx.send(2).unwrap();
+            true
+        });
+        assert_eq!(next, Some(2));
+        assert!(deadline.is_some());
+        assert_eq!(
+            super::receive_between_idle_steps(&rx, &mut deadline, || {
+                tx.send(3).unwrap();
+                false
+            }),
+            Some(3)
+        );
+        assert!(deadline.is_none());
+        drop(tx);
+        let mut due = Some(std::time::Instant::now());
+        assert_eq!(
+            super::receive_between_idle_steps(&rx, &mut due, || panic!("disconnected")),
+            None
+        );
+    }
 
     #[test]
     fn covered_opening_spends_one_display_credit_for_seventy_slices_and_full() {

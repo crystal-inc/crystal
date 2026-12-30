@@ -79,6 +79,92 @@ describe('convertPath', () => {
     expect(result.subPaths[0].vertices[1].handleIn).toEqual({ x: -2, y: 0 });
   });
 
+  it('closes a contour across reversed curves and keeps handles on their vertices', () => {
+    const vertices = [
+      { x: 0, y: 156 },
+      { x: 110, y: 0 },
+      { x: 220, y: 156 },
+    ];
+    const tangentStart = { x: 0, y: -70 };
+    const tangentEnd = { x: 55, y: 0 };
+    const { subPaths } = convertPath({
+      vertices,
+      segments: [
+        { start: 0, end: 1 },
+        { start: 2, end: 1, tangentStart, tangentEnd },
+        { start: 2, end: 0 },
+      ],
+    });
+    expect(subPaths).toHaveLength(1);
+    expect(subPaths[0].closed).toBe(true);
+    expect(subPaths[0].vertices).toMatchObject([
+      { ...vertices[0], handleIn: null, handleOut: null },
+      { ...vertices[1], handleIn: null, handleOut: tangentEnd },
+      { ...vertices[2], handleIn: tangentStart, handleOut: null },
+    ]);
+  });
+
+  it('uses the correct handle when the closing edge also runs backwards', () => {
+    const tangentStart = { x: 2, y: 3 };
+    const { subPaths } = convertPath({
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 0, y: 10 },
+      ],
+      segments: [
+        { start: 0, end: 1 },
+        { start: 2, end: 1 },
+        { start: 0, end: 2, tangentStart },
+      ],
+    });
+    expect(subPaths).toHaveLength(1);
+    expect(subPaths[0].closed).toBe(true);
+    expect(subPaths[0].vertices[0].handleIn).toEqual(tangentStart);
+  });
+
+  it('does not guess which incoming edge to reverse at a branch', () => {
+    const { subPaths } = convertPath({
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 2, y: 0 },
+        { x: 1, y: 1 },
+      ],
+      segments: [
+        { start: 0, end: 1 },
+        { start: 2, end: 1 },
+        { start: 3, end: 1 },
+      ],
+    });
+    expect(subPaths.map((path) => path.vertices.length)).toEqual([2, 2, 2]);
+  });
+
+  it('keeps a reversed spur from consuming the loop at a branch', () => {
+    const vertices = [
+      { x: 0, y: 20 },
+      { x: 10, y: 50 },
+      { x: 100, y: 50 },
+      { x: 120, y: 0 },
+      { x: 120, y: 100 },
+    ];
+    const { subPaths } = convertPath({
+      vertices,
+      segments: [
+        { start: 0, end: 1 },
+        { start: 2, end: 1 },
+        { start: 2, end: 3 },
+        { start: 3, end: 4 },
+        { start: 4, end: 2 },
+      ],
+    });
+    expect(subPaths).toMatchObject([
+      { closed: false, vertices: [vertices[0], vertices[1]] },
+      { closed: false, vertices: [vertices[2], vertices[1]] },
+      { closed: true, vertices: vertices.slice(2) },
+    ]);
+  });
+
   it('maps EVENODD windingRule to evenodd fillRule', () => {
     const vd: FigmaVectorData = {
       vertices: [{ x: 0, y: 0 }],
