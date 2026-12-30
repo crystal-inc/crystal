@@ -12,6 +12,7 @@ import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { useDeviceAgentPreferences } from '@/features/ai-agent/core/stores/deviceAgentPreferences';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { renderWithProductData } from '../../_test-utils';
+import { AgentCatalogState, agentCatalogApplied } from './_agentCatalogState';
 
 const connectAgent = vi.fn();
 const connectProvider = vi.fn();
@@ -105,6 +106,7 @@ const pickerElement = (
       disabled={disabled}
     />
     <Route />
+    <AgentCatalogState />
   </>
 );
 
@@ -117,15 +119,9 @@ async function renderPicker(
     pickerElement(models, value, onChange),
     { routed: true },
   );
-  await waitFor(() => expect(agentCatalog).toHaveBeenCalled());
-  await act(async () => {
-    await agentCatalog.mock.results[0]!.value;
-  });
-  // The catalog has been applied: the picker is the rail (or, below the threshold, the list).
-  await waitFor(() =>
-    expect(trigger().getAttribute('aria-haspopup')).toBe(
-      expectRail ? 'dialog' : 'listbox',
-    ),
+  await agentCatalogApplied();
+  expect(trigger().getAttribute('aria-haspopup')).toBe(
+    expectRail ? 'dialog' : 'listbox',
   );
   return { ...rendered, onChange };
 }
