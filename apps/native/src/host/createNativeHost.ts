@@ -181,6 +181,8 @@ interface CreateNativeHostOptions {
   readonly enableLocalAi?: boolean;
   readonly attachmentPicker?: AttachmentPicker;
   readonly enableFileClipboard?: boolean;
+  /** The shell can read the clipboard's HTML, which its WebView sanitizes on paste. */
+  readonly enableHtmlClipboard?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
@@ -294,6 +296,9 @@ export function createNativeHost(
       ...createNativeFileHost(options.attachmentPicker),
       ...(options.enableFileClipboard && {
         readClipboardFiles: readNativeClipboardFiles,
+      }),
+      ...(options.enableHtmlClipboard && {
+        readClipboardHtml: () => invoke<string | null>('read_clipboard_html'),
       }),
       exposesLocalFileReferences: true,
       subscribeLocalFileDrag: (listener) =>

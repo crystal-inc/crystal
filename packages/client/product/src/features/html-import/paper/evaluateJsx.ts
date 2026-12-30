@@ -1,0 +1,748 @@
+/**
+ * Works out what a module of React code draws, without running it: its syntax tree is walked by
+ * this interpreter, which knows values, a component's props and the handful of array, text and
+ * number operations design code uses. It reaches nothing outside the module: no global, no
+ * prototype, no import. What it cannot answer is `UNKNOWN`, and the caller reports it.
+ */
+import type { Syntax } from './parseReactCode';
+
+/** A value only running the code could give. */
+export const UNKNOWN = Symbol('unknown');
+
+export class JsxElement {
+  /** An HTML tag, a component of the module, or the name of one it only imports. */
+  readonly type: string | Component;
+  readonly name: string;
+  readonly props: Readonly<Record<string, unknown>>;
+  constructor(
+    type: string | Component,
+    name: string,
+    props: Readonly<Record<string, unknown>>,
+  ) {
+    this.type = type;
+    this.name = name;
+    this.props = props;
+  }
+}
+
+/** A function of the module: a component, a helper or a callback. */
+export class Component {
+  readonly name: string;
+  readonly invoke: (args: readonly unknown[]) => unknown;
+  constructor(invoke: (args: readonly unknown[]) => unknown, name: string) {
+    this.invoke = invoke;
+    this.name = name;
+  }
+  /** What the component draws for these props. */
+  render(props: Readonly<Record<string, unknown>>): unknown {
+    return this.invoke([props]);
+  }
+}
+
+/** The code asked for more work than any copied design needs. */
+export class EvaluationLimitError extends Error {}
+/** A statement the interpreter has no answer for: its component stays undrawn. */
+class Unanswerable extends Error {}
+
+const MAX_STEPS = 2_000_000;
+const MAX_DEPTH = 200;
+const MAX_LENGTH = 1_000_000;
+
+type Scope = { readonly names: Map<string, unknown>; readonly parent?: Scope };
+type Values = Record<string, unknown>;
+type Method = (target: never, args: readonly unknown[]) => unknown;
+/** What a statement answers when it does not return. */
+const NEXT = Symbol('next');
+
+const record = (entries: Iterable<readonly [string, unknown]> = []): Values => {
+  const values = Object.create(null) as Values;
+  for (const [key, value] of entries) values[key] = value;
+  return values;
+};
+
+function isValues(value: unknown): value is Values {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof JsxElement) &&
+    !(value instanceof Component)
+  );
+}
+
+function isPlain(value: unknown): value is string | number | boolean | null {
+  return (
+    value === null || ['string', 'number', 'boolean'].includes(typeof value)
+  );
+}
+
+function bounded<T extends string | readonly unknown[]>(value: T): T {
+  if (value.length > MAX_LENGTH) throw new EvaluationLimitError('value size');
+  return value;
+}
+
+/** Text as a template or `+` writes it, or null for a value with no plain text. */
+function asText(value: unknown): string | null {
+  return isPlain(value) || value === undefined ? String(value) : null;
+}
+
+const each = (
+  items: readonly unknown[],
+  callback: unknown,
+): unknown[] | null =>
+  callback instanceof Component
+    ? items.map((item, index) => callback.invoke([item, index, items]))
+    : null;
+
+/** The items whose callback answers as asked, or null when one of the answers is unknown. */
+function pick(items: readonly unknown[], callback: unknown): unknown[] | null {
+  const answers = each(items, callback);
+  if (!answers || answers.includes(UNKNOWN)) return null;
+  return items.filter((_, index) => answers[index]);
+}
+
+const ARRAY_METHODS: Readonly<Record<string, Method>> = {
+  map: (items: unknown[], [callback]) => each(items, callback) ?? UNKNOWN,
+  flatMap: (items: unknown[], [callback]) =>
+    bounded(each(items, callback)?.flat() ?? []) ?? UNKNOWN,
+  filter: (items: unknown[], [callback]) => pick(items, callback) ?? UNKNOWN,
+  find: (items: unknown[], [callback]) => {
+    const found = pick(items, callback);
+    return found ? found[0] : UNKNOWN;
+  },
+  some: (items: unknown[], [callback]) => {
+    const found = pick(items, callback);
+    return found ? found.length > 0 : UNKNOWN;
+  },
+  every: (items: unknown[], [callback]) => {
+    const found = pick(items, callback);
+    return found ? found.length === items.length : UNKNOWN;
+  },
+  reduce: (items: unknown[], [callback, ...start]) => {
+    if (!(callback instanceof Component)) return UNKNOWN;
+    const run = (total: unknown, item: unknown, index: number) =>
+      callback.invoke([total, item, index]);
+    return start.length ? items.reduce(run, start[0]) : UNKNOWN;
+  },
+  slice: (items: unknown[], [from, to]) =>
+    items.slice(from as number, to as number),
+  concat: (items: unknown[], args) => bounded(items.concat(...args)),
+  reverse: (items: unknown[]) => [...items].reverse(),
+  flat: (items: unknown[]) => bounded(items.flat()),
+  includes: (items: unknown[], [item]) => items.includes(item),
+  indexOf: (items: unknown[], [item]) => items.indexOf(item),
+  join: (items: unknown[], [separator]) => {
+    const texts = items.map((item) => asText(item ?? ''));
+    return texts.includes(null)
+      ? UNKNOWN
+      : bounded(texts.join(separator === undefined ? ',' : String(separator)));
+  },
+};
+
+const TEXT_METHODS: Readonly<Record<string, Method>> = {
+  ...Object.fromEntries(
+    (
+      [
+        'toUpperCase',
+        'toLowerCase',
+        'trim',
+        'slice',
+        'charAt',
+        'includes',
+        'startsWith',
+        'endsWith',
+        'indexOf',
+        'split',
+        'toString',
+      ] as const
+    ).map((name): [string, Method] => [
+      name,
+      (text: string, args) =>
+        (text[name] as (...args: unknown[]) => unknown)(...args),
+    ]),
+  ),
+  repeat: (text: string, [count]) => {
+    const times = Number(count);
+    if (!(times >= 0)) return UNKNOWN;
+    if (text.length * times > MAX_LENGTH)
+      throw new EvaluationLimitError('repeat');
+    return text.repeat(times);
+  },
+  padStart: (text: string, [length, fill]) =>
+    Number(length) > MAX_LENGTH
+      ? UNKNOWN
+      : text.padStart(Number(length), String(fill ?? ' ')),
+};
+
+const NUMBER_METHODS: Readonly<Record<string, Method>> = {
+  toFixed: (value: number, [digits]) => {
+    const count = Number(digits ?? 0);
+    return count >= 0 && count <= 100 ? value.toFixed(count) : UNKNOWN;
+  },
+  toString: (value: number) => String(value),
+};
+
+const MATH_METHODS = new Set(
+  'abs ceil cos floor hypot max min pow round sign sin sqrt tan trunc'.split(
+    ' ',
+  ),
+);
+
+/** `Math.round(…)`, `Array.from(…)`, `Object.entries(…)`: the globals design code computes with. */
+function callGlobal(
+  owner: string,
+  name: string,
+  args: readonly unknown[],
+): unknown {
+  if (args.includes(UNKNOWN)) return UNKNOWN;
+  if (owner === 'Math' && MATH_METHODS.has(name))
+    return (Math as unknown as Record<string, (...args: number[]) => number>)[
+      name
+    ]!(...args.map(Number));
+  if (owner === 'Array' && name === 'from') {
+    const [source, callback] = args;
+    const length = isValues(source) ? Number(source.length) : NaN;
+    if (length > MAX_LENGTH) throw new EvaluationLimitError('Array.from');
+    const items =
+      Array.isArray(source) || typeof source === 'string'
+        ? [...source]
+        : length >= 0
+          ? Array.from({ length }, () => undefined)
+          : null;
+    if (!items) return UNKNOWN;
+    return callback === undefined ? items : (each(items, callback) ?? UNKNOWN);
+  }
+  if (owner === 'Object' && (isValues(args[0]) || Array.isArray(args[0]))) {
+    if (name === 'keys') return Object.keys(args[0]);
+    if (name === 'values') return Object.values(args[0]);
+    if (name === 'entries') return Object.entries(args[0]);
+  }
+  return UNKNOWN;
+}
+
+function binary(operator: string, left: unknown, right: unknown): unknown {
+  if (left === UNKNOWN || right === UNKNOWN) return UNKNOWN;
+  if (operator === '===') return left === right;
+  if (operator === '!==') return left !== right;
+  if (operator === '==')
+    return left === right || (left ?? null) === (right ?? null);
+  if (operator === '!=') return !binary('==', left, right);
+  if (
+    operator === '+' &&
+    (typeof left === 'string' || typeof right === 'string')
+  ) {
+    const [a, b] = [asText(left), asText(right)];
+    return a === null || b === null ? UNKNOWN : bounded(a + b);
+  }
+  if (typeof left !== typeof right || !isPlain(left) || !isPlain(right))
+    return UNKNOWN;
+  if (operator === '<') return left! < right!;
+  if (operator === '>') return left! > right!;
+  if (operator === '<=') return left! <= right!;
+  if (operator === '>=') return left! >= right!;
+  const [a, b] = [Number(left), Number(right)];
+  switch (operator) {
+    case '+':
+      return a + b;
+    case '-':
+      return a - b;
+    case '*':
+      return a * b;
+    case '/':
+      return a / b;
+    case '%':
+      return a % b;
+    case '**':
+      return a ** b;
+    default:
+      return UNKNOWN;
+  }
+}
+
+/** JSX text as React keeps it: lines trimmed and joined by a space, blank ones dropped. */
+function jsxText(raw: string): string {
+  const lines = raw.split(/\r\n|\n|\r/);
+  return lines
+    .map((line, index) => {
+      let text = line.replace(/\t/g, ' ');
+      if (index > 0) text = text.replace(/^ +/, '');
+      if (index < lines.length - 1) text = text.replace(/ +$/, '');
+      return text;
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+const TYPE_ONLY = new Set([
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+  'TSInstantiationExpression',
+  'ParenthesizedExpression',
+  'ChainExpression',
+]);
+
+/** Answers what a parsed module draws: one value per frame, in order. */
+export function evaluateModule(program: Syntax): unknown[] {
+  const interpreter = new Interpreter();
+  return interpreter.module(program.body as Syntax[]);
+}
+
+/**
+ * The component a module exports. `resolve` answers the components it imports by their module
+ * name; an import it does not know stays a name.
+ */
+export function evaluateComponent(
+  program: Syntax,
+  resolve: (source: string) => Component | undefined,
+): Component | undefined {
+  return new Interpreter().component(program.body as Syntax[], resolve);
+}
+
+class Interpreter {
+  private steps = 0;
+  private depth = 0;
+
+  component(
+    statements: readonly Syntax[],
+    resolve: (source: string) => Component | undefined,
+  ): Component | undefined {
+    const names = new Map<string, unknown>();
+    for (const statement of statements) {
+      if (statement.type !== 'ImportDeclaration') continue;
+      const imported = resolve((statement.source as Syntax).value as string);
+      for (const specifier of statement.specifiers as Syntax[])
+        if (imported)
+          names.set((specifier.local as Syntax).name as string, imported);
+    }
+    return this.exported(statements, { names }).find(
+      (value) => value instanceof Component,
+    );
+  }
+
+  module(statements: readonly Syntax[]): unknown[] {
+    return this.exported(statements, { names: new Map() }).map((root) =>
+      root instanceof Component ? root.render(record()) : root,
+    );
+  }
+
+  /** What the module gives out: its default export and bare JSX, or else its last component. */
+  private exported(statements: readonly Syntax[], scope: Scope): unknown[] {
+    const drawn: unknown[] = [];
+    let last: Component | undefined;
+    for (const statement of statements) {
+      if (statement.type === 'ExpressionStatement') {
+        drawn.push(this.value(statement.expression as Syntax, scope));
+        continue;
+      }
+      if (statement.type === 'ExportDefaultDeclaration') {
+        const declared = statement.declaration as Syntax;
+        const value = declared.type.startsWith('Function')
+          ? this.closure(declared, scope)
+          : this.value(declared, scope);
+        // Drawn after the whole module is read: it may use a component written below it.
+        drawn.push(value);
+        continue;
+      }
+      const declaration = (
+        statement.type === 'ExportNamedDeclaration'
+          ? statement.declaration
+          : statement
+      ) as Syntax | null;
+      if (
+        declaration?.type !== 'FunctionDeclaration' &&
+        declaration?.type !== 'VariableDeclaration'
+      )
+        continue;
+      this.statement(declaration, scope);
+      const value = [...scope.names.values()].at(-1);
+      if (value instanceof Component) last = value;
+    }
+    return drawn.length > 0 ? drawn : last ? [last] : [];
+  }
+
+  private step(): void {
+    if (++this.steps > MAX_STEPS) throw new EvaluationLimitError('steps');
+  }
+
+  private closure(node: Syntax, scope: Scope, name = ''): Component {
+    const own = (node.id as { name?: string } | null | undefined)?.name ?? name;
+    return new Component((args) => {
+      this.step();
+      if (this.depth >= MAX_DEPTH) throw new EvaluationLimitError('depth');
+      this.depth += 1;
+      try {
+        const local: Scope = { names: new Map(), parent: scope };
+        (node.params as Syntax[]).forEach((parameter, index) =>
+          parameter.type === 'RestElement'
+            ? this.bind(parameter.argument as Syntax, args.slice(index), local)
+            : this.bind(parameter, args[index], local),
+        );
+        const body = node.body as Syntax;
+        if (body.type !== 'BlockStatement') return this.value(body, local);
+        const result = this.block(body.body as Syntax[], local);
+        return result === NEXT ? undefined : result;
+      } catch (error) {
+        if (error instanceof Unanswerable) return UNKNOWN;
+        throw error;
+      } finally {
+        this.depth -= 1;
+      }
+    }, own);
+  }
+
+  private block(statements: readonly Syntax[], scope: Scope): unknown {
+    // A function may be used above the line that declares it.
+    for (const statement of statements)
+      if (statement.type === 'FunctionDeclaration')
+        this.statement(statement, scope);
+    for (const statement of statements) {
+      const result = this.statement(statement, scope);
+      if (result !== NEXT) return result;
+    }
+    return NEXT;
+  }
+
+  private statement(node: Syntax, scope: Scope): unknown {
+    this.step();
+    switch (node.type) {
+      case 'FunctionDeclaration': {
+        const closure = this.closure(node, scope);
+        scope.names.set(closure.name, closure);
+        return NEXT;
+      }
+      case 'VariableDeclaration':
+        for (const declarator of node.declarations as Syntax[]) {
+          const target = declarator.id as Syntax;
+          const init = declarator.init as Syntax | null;
+          this.bind(
+            target,
+            init
+              ? this.value(init, scope, target.name as string | undefined)
+              : undefined,
+            scope,
+          );
+        }
+        return NEXT;
+      case 'ReturnStatement':
+        return node.argument
+          ? this.value(node.argument as Syntax, scope)
+          : undefined;
+      case 'BlockStatement':
+        return this.block(node.body as Syntax[], {
+          names: new Map(),
+          parent: scope,
+        });
+      case 'IfStatement': {
+        const test = this.value(node.test as Syntax, scope);
+        if (test === UNKNOWN) throw new Unanswerable();
+        const branch = (
+          test ? node.consequent : node.alternate
+        ) as Syntax | null;
+        return branch ? this.statement(branch, scope) : NEXT;
+      }
+      case 'EmptyStatement':
+      case 'TSTypeAliasDeclaration':
+      case 'TSInterfaceDeclaration':
+        return NEXT;
+      default:
+        throw new Unanswerable();
+    }
+  }
+
+  /** Gives a parameter or declaration pattern its values. */
+  private bind(pattern: Syntax, value: unknown, scope: Scope): void {
+    switch (pattern.type) {
+      case 'Identifier':
+        scope.names.set(pattern.name as string, value);
+        return;
+      case 'AssignmentPattern':
+        this.bind(
+          pattern.left as Syntax,
+          value === undefined
+            ? this.value(pattern.right as Syntax, scope)
+            : value,
+          scope,
+        );
+        return;
+      case 'ObjectPattern': {
+        const taken = new Set<string>();
+        for (const property of pattern.properties as Syntax[]) {
+          if (property.type === 'RestElement') {
+            const rest = isValues(value)
+              ? Object.entries(value).filter(([key]) => !taken.has(key))
+              : [];
+            this.bind(property.argument as Syntax, record(rest), scope);
+            continue;
+          }
+          const key = this.key(property, scope);
+          if (key === null) throw new Unanswerable();
+          taken.add(key);
+          this.bind(property.value as Syntax, this.member(value, key), scope);
+        }
+        return;
+      }
+      case 'ArrayPattern':
+        (pattern.elements as (Syntax | null)[]).forEach((element, index) => {
+          if (element?.type === 'RestElement')
+            this.bind(
+              element.argument as Syntax,
+              Array.isArray(value) ? value.slice(index) : UNKNOWN,
+              scope,
+            );
+          else if (element)
+            this.bind(element, this.member(value, String(index)), scope);
+        });
+        return;
+      default:
+        throw new Unanswerable();
+    }
+  }
+
+  /** A property's name, or null when it is computed from something unknown. */
+  private key(property: Syntax, scope: Scope): string | null {
+    const node = (property.key ?? property.property) as Syntax;
+    if (!property.computed)
+      return node.type === 'Identifier'
+        ? (node.name as string)
+        : String(node.value);
+    return asText(this.value(node, scope));
+  }
+
+  /** An own property only: nothing here reaches a prototype. */
+  private member(target: unknown, key: string): unknown {
+    if (typeof target === 'string' || Array.isArray(target)) {
+      if (key === 'length') return target.length;
+      return /^\d+$/.test(key) ? target[Number(key)] : UNKNOWN;
+    }
+    if (isValues(target))
+      return Object.hasOwn(target, key) ? target[key] : undefined;
+    return UNKNOWN;
+  }
+
+  private value(node: Syntax, scope: Scope, name?: string): unknown {
+    this.step();
+    if (TYPE_ONLY.has(node.type))
+      return this.value(node.expression as Syntax, scope, name);
+    switch (node.type) {
+      case 'Literal':
+        return isPlain(node.value) ? node.value : UNKNOWN;
+      case 'Identifier':
+        return this.lookup(node.name as string, scope);
+      case 'TemplateLiteral': {
+        const quasis = node.quasis as { value: { cooked: string } }[];
+        const values = (node.expressions as Syntax[]).map((expression) =>
+          asText(this.value(expression, scope)),
+        );
+        if (values.includes(null)) return UNKNOWN;
+        return bounded(
+          quasis
+            .map((quasi, index) => quasi.value.cooked + (values[index] ?? ''))
+            .join(''),
+        );
+      }
+      case 'ArrayExpression':
+        return bounded(this.list(node.elements as (Syntax | null)[], scope));
+      case 'ObjectExpression':
+        return this.object(node.properties as Syntax[], scope);
+      case 'ArrowFunctionExpression':
+      case 'FunctionExpression':
+        return this.closure(node, scope, name);
+      case 'UnaryExpression':
+        return this.unary(node, scope);
+      case 'BinaryExpression':
+        return binary(
+          node.operator as string,
+          this.value(node.left as Syntax, scope),
+          this.value(node.right as Syntax, scope),
+        );
+      case 'LogicalExpression': {
+        const left = this.value(node.left as Syntax, scope);
+        if (left === UNKNOWN) return UNKNOWN;
+        const answered =
+          node.operator === '&&'
+            ? !left
+            : node.operator === '||'
+              ? Boolean(left)
+              : left !== null && left !== undefined;
+        return answered ? left : this.value(node.right as Syntax, scope);
+      }
+      case 'ConditionalExpression': {
+        const test = this.value(node.test as Syntax, scope);
+        if (test === UNKNOWN) return UNKNOWN;
+        return this.value(
+          (test ? node.consequent : node.alternate) as Syntax,
+          scope,
+        );
+      }
+      case 'MemberExpression': {
+        const target = this.value(node.object as Syntax, scope);
+        if (node.optional && (target === null || target === undefined))
+          return undefined;
+        const key = this.key(node, scope);
+        return key === null ? UNKNOWN : this.member(target, key);
+      }
+      case 'CallExpression':
+        return this.call(node, scope);
+      case 'JSXElement':
+        return this.element(node, scope);
+      case 'JSXFragment':
+        return this.children(node.children as Syntax[], scope);
+      default:
+        return UNKNOWN;
+    }
+  }
+
+  private lookup(name: string, scope: Scope): unknown {
+    for (let at: Scope | undefined = scope; at; at = at.parent)
+      if (at.names.has(name)) return at.names.get(name);
+    if (name === 'undefined') return undefined;
+    return UNKNOWN;
+  }
+
+  private list(nodes: readonly (Syntax | null)[], scope: Scope): unknown[] {
+    return nodes.flatMap((node) => {
+      if (!node) return [undefined];
+      if (node.type !== 'SpreadElement') return [this.value(node, scope)];
+      const spread = this.value(node.argument as Syntax, scope);
+      return Array.isArray(spread) || typeof spread === 'string'
+        ? [...spread]
+        : [UNKNOWN];
+    });
+  }
+
+  private object(properties: readonly Syntax[], scope: Scope): unknown {
+    const values = record();
+    for (const property of properties) {
+      if (property.type === 'SpreadElement') {
+        const spread = this.value(property.argument as Syntax, scope);
+        if (spread === UNKNOWN) values['...'] = UNKNOWN;
+        else if (isValues(spread)) Object.assign(values, spread);
+        continue;
+      }
+      const key = this.key(property, scope);
+      if (key === null) return UNKNOWN;
+      values[key] = this.value(property.value as Syntax, scope, key);
+    }
+    return values;
+  }
+
+  private unary(node: Syntax, scope: Scope): unknown {
+    const value = this.value(node.argument as Syntax, scope);
+    if (value === UNKNOWN) return UNKNOWN;
+    if (node.operator === '!') return !value;
+    if (node.operator === 'typeof')
+      return value instanceof Component ? 'function' : typeof value;
+    if (!isPlain(value)) return UNKNOWN;
+    if (node.operator === '-') return -Number(value);
+    return node.operator === '+' ? Number(value) : UNKNOWN;
+  }
+
+  private call(node: Syntax, scope: Scope): unknown {
+    const callee = node.callee as Syntax;
+    if (callee.type !== 'MemberExpression') {
+      const target = this.value(callee, scope);
+      const args = this.list(node.arguments as Syntax[], scope);
+      if (target instanceof Component) return target.invoke(args);
+      if (target !== UNKNOWN || args.includes(UNKNOWN)) return UNKNOWN;
+      if (callee.name === 'String') return asText(args[0] ?? '') ?? UNKNOWN;
+      if (callee.name === 'Number' && isPlain(args[0])) return Number(args[0]);
+      return callee.name === 'Boolean' ? Boolean(args[0]) : UNKNOWN;
+    }
+    const target = this.value(callee.object as Syntax, scope);
+    const key = this.key(callee, scope);
+    if (key === null) return UNKNOWN;
+    if (
+      (node.optional || callee.optional) &&
+      (target === null || target === undefined)
+    )
+      return undefined;
+    const args = this.list(node.arguments as Syntax[], scope);
+    if (target === UNKNOWN)
+      return callGlobal(String((callee.object as Syntax).name), key, args);
+    const methods = Array.isArray(target)
+      ? ARRAY_METHODS
+      : typeof target === 'string'
+        ? TEXT_METHODS
+        : typeof target === 'number'
+          ? NUMBER_METHODS
+          : null;
+    if (methods && Object.hasOwn(methods, key)) {
+      const answer = methods[key]!(target as never, args);
+      return Array.isArray(answer) || typeof answer === 'string'
+        ? bounded(answer)
+        : answer;
+    }
+    const own = this.member(target, key);
+    return own instanceof Component ? own.invoke(args) : UNKNOWN;
+  }
+
+  private element(node: Syntax, scope: Scope): unknown {
+    const opening = node.openingElement as Syntax;
+    const tag = opening.name as Syntax;
+    const name = tagName(tag);
+    const children = this.children(node.children as Syntax[], scope);
+    if (name === 'Fragment') return children;
+    const props = record();
+    for (const attribute of opening.attributes as Syntax[]) {
+      if (attribute.type === 'JSXSpreadAttribute') {
+        const spread = this.value(attribute.argument as Syntax, scope);
+        if (isValues(spread)) Object.assign(props, spread);
+        else if (spread === UNKNOWN) props['...'] = UNKNOWN;
+        continue;
+      }
+      const key = attributeName(attribute.name as Syntax);
+      // Handlers are never drawn.
+      if (/^on[A-Z]/.test(key)) continue;
+      const value = attribute.value as Syntax | null;
+      props[key] =
+        value === null
+          ? true
+          : this.value(
+              value.type === 'JSXExpressionContainer'
+                ? (value.expression as Syntax)
+                : value,
+              scope,
+            );
+    }
+    if (children.length > 0)
+      props.children = children.length === 1 ? children[0] : children;
+    const known =
+      tag.type === 'JSXIdentifier' && /^[A-Z_$]/.test(name)
+        ? this.lookup(name, scope)
+        : UNKNOWN;
+    return new JsxElement(
+      known instanceof Component ? known : name,
+      name,
+      props,
+    );
+  }
+
+  private children(nodes: readonly Syntax[], scope: Scope): unknown[] {
+    return nodes.flatMap((node) => {
+      // acorn has already decoded the entities in `value`.
+      if (node.type === 'JSXText') return jsxText(node.value as string) || [];
+      if (node.type !== 'JSXExpressionContainer')
+        return [this.value(node, scope)];
+      const expression = node.expression as Syntax;
+      return expression.type === 'JSXEmptyExpression'
+        ? []
+        : [this.value(expression, scope)];
+    });
+  }
+}
+
+function tagName(node: Syntax): string {
+  if (node.type === 'JSXMemberExpression')
+    return tagName(node.property as Syntax);
+  if (node.type === 'JSXNamespacedName')
+    return tagName(node.name as unknown as Syntax);
+  return node.name as string;
+}
+
+function attributeName(node: Syntax): string {
+  return node.type === 'JSXNamespacedName'
+    ? `${tagName(node.namespace as Syntax)}:${tagName(node.name as unknown as Syntax)}`
+    : (node.name as string);
+}

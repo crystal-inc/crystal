@@ -28,6 +28,57 @@ function ir(user: string, library: string): SourceImportIR {
   };
 }
 
+it('writes the shaders an import brings with its nodes, in one step', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-programs' });
+  const program = {
+    id: 'shader-1',
+    name: 'Sky',
+    role: 'fill' as const,
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [],
+  };
+  await finalizeSourceImport(
+    doc,
+    { ...ir('a', 'lib-a'), programs: [program] },
+    { label: 'Import' },
+  );
+  expect(doc.programs.get('shader-1')).toEqual(program);
+  doc.undo.undo();
+  expect(doc.getUserPages()[0]!.sceneGraph.getNode('a')).toBeUndefined();
+  await doc.destroy();
+});
+
+it('writes the tokens an import brings and binds its nodes to them, in one step', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-tokens' });
+  const width = { kind: 'transform', field: 'width' } as const;
+  await finalizeSourceImport(
+    doc,
+    {
+      ...ir('a', 'lib-a'),
+      tokens: {
+        set: 'Paper',
+        tokens: [{ path: 'card', type: 'sizing', source: '50px' }],
+        bindings: [
+          { nodeId: 'a', target: width, path: 'card' },
+          { nodeId: 'gone', target: width, path: 'card' },
+        ],
+      },
+    },
+    { label: 'Import' },
+  );
+  const node = () => doc.getUserPages()[0]!.sceneGraph.getNode('a');
+  expect([...doc.tokenStore.getSets().values()]).toMatchObject([
+    { name: 'Paper' },
+  ]);
+  expect(node()!.components.valueSources?.sources).toEqual({
+    'transform:width': { source: '{card}' },
+  });
+  doc.undo.undo();
+  expect(node()).toBeUndefined();
+  expect(doc.tokenStore.getSets().size).toBe(0);
+  await doc.destroy();
+});
+
 describe('finalizeSourceImport library pages', () => {
   it("writes a library IR page to the document's library page and never onto a user page", async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib' });

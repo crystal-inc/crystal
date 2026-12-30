@@ -232,6 +232,7 @@ workspace-preview     # offscreen preview baking (has its own README)
 workspace-surface     # the WorkspaceSurface implementation
 figma-import          # .fig file import
 crystal-file          # .crystal export and import
+html-import           # HTML files, and tools whose designs are HTML (Paper): one path, a small format each
 web-import            # the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
 import-jobs           # the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
@@ -844,7 +845,7 @@ for authenticated authority; the helper never guesses a document store from
 an ID.
 
 **Importing a file into a new one.** Every importer (a web page, `.fig`,
-`.penpot`, `.crystal`) runs through one path (`features/import-jobs`,
+`.penpot`, `.crystal`, HTML, Paper) runs through one path (`features/import-jobs`,
 `startImportJob`): it creates the file, starts its job, reports a failure once
 as a closed code and keeps the file for a retry; an importer brings only how
 it fills the file. A foreign format is a small spec (`convertedFileImport`):
@@ -904,6 +905,38 @@ to a node on it does not navigate.
 pages beside any page the user already worked on. A `.penpot` archive is
 parsed in the background and converted on the editor's thread inside the job
 (its text is measured with a DOM canvas); the file is named after the archive.
+
+**HTML and tools whose designs are HTML** (`features/html-import`). One path
+imports them all: `importHtmlDesign(format, file)` reads the text, measures it
+in a sandboxed frame (`@repo/web-capture/hosts/iframe`), and converts it with
+the task a captured web page uses. A tool brings only an `HtmlDesignFormat`: its
+analytics source and `read(text)`, which answers HTML, the one element that is
+the design (or none for a page) and what it had to drop. Nothing of the input
+ever runs. Paper has no file, so its row asks for what Paper copies, in either
+of two forms. Copy (⌘C) carries the layers themselves, with their names, their
+tokens' values and their components' source (`paperClipboard`, an undocumented
+format: whatever is not recognised is left out, never refused).
+`paperClipboardToHtml` writes each layer as the element Paper exports for it.
+WebKit removes that data from a page's paste, so the macOS app reads it through
+`ClientHost.files.readClipboardHtml`, only while handling the paste. Copy as
+React CSS (⌥R) is a module that only names its tokens and drops the layers'
+names; it is the way in where the layers cannot be read. Both draw components
+with `evaluateJsx`, an interpreter with no access to anything outside the
+design, so each instance is drawn with its own props; what it cannot answer is
+left out and reported. `paperShaderProgram`
+turns a shader into a fill program with its settings as inputs: Paper's own
+package works out the uniforms, and `shaders/glslToSksl` converts any GLSL
+shader by the rules of the two languages, never by its name. A shader over a
+picture is an effect program on a layer with that picture; one that prepares its
+picture first cannot be drawn and leaves the picture. A shader's random grain is of the same kind as Paper's, not the same pixels.
+`HtmlDesign.programs` carries the shaders past the capture
+(`withDesignPrograms`). `HtmlDesign.tokens` does the same for tokens
+(`withDesignTokens`): the CSS uses them as custom properties, they land as one
+token set, and a layer's property is bound to a token only where it holds the
+token's value, so what Crystal draws another way stays a plain value. Text whose font the document does not bring is measured in the
+catalog family Crystal then draws it in (`loadCatalogFonts`), or its boxes would
+come out the wrong width. A picture on a relative path, or whose server allows no other
+origin, cannot be read and is imported without its pixels.
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls

@@ -35,7 +35,12 @@ import {
 import { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 import { releaseCaptureState } from './in-page/release-state';
 import { scrollCaptureViewport } from './in-page/scroll-viewport';
-import { parseBackground, parseBoxShadows, splitCssList } from './css-paints';
+import {
+  parseBackground,
+  parseBoxShadows,
+  parseFilterEffects,
+  splitCssList,
+} from './css-paints';
 import { cssToRgba } from '@repo/paint';
 import { imageAssetCharacterLimit, type CaptureLimits } from './capture-limits';
 import { nodeWorld, paintsInViewport } from './pipeline/clip-editable-layers';
@@ -154,6 +159,7 @@ export async function extractPageLayers(
         ...(deps.rootKey ? { rootKey: deps.rootKey } : {}),
         ...(deps.identityKey ? { identityKey: deps.identityKey } : {}),
         ...(deps.viewport ? { viewport: deps.viewport } : {}),
+        ...(host.capturesPixels === false ? { withoutPixels: true } : {}),
       },
       limits.maxCaptureMs,
       limits.maxEvaluateMs,
@@ -557,6 +563,7 @@ export async function extractPageLayers(
         layer.backgroundSize,
         rect.width,
         rect.height,
+        { withoutPixels: host.capturesPixels === false },
       );
       const positionsX = splitCssList(layer.backgroundPositionX ?? '0%');
       const positionsY = splitCssList(layer.backgroundPositionY ?? '0%');
@@ -584,7 +591,20 @@ export async function extractPageLayers(
         ...(color && color.a > 0 ? [{ type: 'solid' as const, color }] : []),
         ...paints.fills,
       ];
-      const effects = parseBoxShadows(layer.boxShadow);
+      const effects = [
+        ...parseBoxShadows(layer.boxShadow),
+        ...(
+          [
+            ['layer-blur', layer.filter],
+            ['background-blur', layer.backdropFilter],
+          ] as const
+        ).flatMap(([type, value]) =>
+          // Where a photograph is possible, any other filter is in its pixels.
+          host.capturesPixels === false || /^blur\([\d.]+px\)$/.test(value)
+            ? parseFilterEffects(value, type)
+            : [],
+        ),
+      ];
       for (const effect of effects) {
         const scale = layer.paintScale ?? 1;
         effect.blur *= scale;
@@ -593,17 +613,6 @@ export async function extractPageLayers(
           effect.offset.y *= scale;
           effect.spread *= scale;
         }
-      }
-      for (const [type, value] of [
-        ['layer-blur', layer.filter],
-        ['background-blur', layer.backdropFilter],
-      ] as const) {
-        const blur = value.match(/^blur\(([\d.]+)px\)$/);
-        if (blur)
-          effects.push({
-            type,
-            blur: Number(blur[1]) * (layer.paintScale ?? 1),
-          });
       }
       const base = {
         name: layer.name,
@@ -622,6 +631,12 @@ export async function extractPageLayers(
         effects,
       };
       let node: WebImportLayerNode;
+      if (layer.droppedEffect)
+        warn(
+          'STYLE_UNSUPPORTED',
+          `${layer.droppedEffect} dropped; the layer stays editable`,
+          layer.name,
+        );
       const rasterReason = layer.rasterReason;
       if (rasterReason) {
         let assetId = `missing:${index}`;
@@ -697,6 +712,15 @@ export async function extractPageLayers(
             ...(text.textAlign ? { textAlign: text.textAlign } : {}),
           },
         };
+        const strokeColor = text.stroke && cssToRgba(text.stroke.color);
+        if (text.stroke && strokeColor)
+          node.strokes = [
+            {
+              color: strokeColor,
+              weight: text.stroke.width,
+              position: 'center',
+            },
+          ];
       } else if (layer.kind === 'svg')
         node = { ...base, kind: 'svg', svg: layer.svg ?? '' };
       else if (layer.kind === 'image') {
@@ -803,12 +827,16 @@ export async function extractPageLayers(
             });
           }
         }
-        node.fills = assetId
-          ? [{ type: 'image', assetId, scaleMode: 'fill' }]
-          : [];
+        // A host without pixels keeps the paint it can express.
+        if (assetId || host.capturesPixels !== false)
+          node.fills = assetId
+            ? [{ type: 'image', assetId, scaleMode: 'fill' }]
+            : [];
         warn(
           'STYLE_UNSUPPORTED',
-          `Background paint imported as pixels; foreground layers stay editable`,
+          host.capturesPixels === false
+            ? `Background paint partly dropped; the layer stays editable`
+            : `Background paint imported as pixels; foreground layers stay editable`,
           layer.name,
         );
       }
@@ -888,7 +916,9 @@ export async function extractPageLayers(
         });
         graphicChildCount += 1;
       }
-      const borderCount = rasterReason ? 0 : appendBorders(node, layer);
+      const borderCount = rasterReason
+        ? 0
+        : appendBorders(node, layer, host.capturesPixels === false);
       outputNodes += 1 + borderCount + graphicChildCount;
       if (outputNodes > limits.maxLayerNodes)
         throw new CaptureLimitError(
@@ -1030,8 +1060,31 @@ function clipInOwnBox(
   };
 }
 
-function appendBorders(node: WebImportLayerNode, layer: DomLayer): number {
+/** A CSS line style as a stroke's; any other than these two is drawn solid. */
+function strokeStyle(style: string): { style?: 'dashed' | 'dotted' } {
+  return style === 'dashed' || style === 'dotted' ? { style } : {};
+}
+
+/**
+ * The borders as a stroke, or as one strip a side when they differ. `styled`: also carry the
+ * outline and a dashed or dotted line, which only the hosts without pixels report.
+ */
+function appendBorders(
+  node: WebImportLayerNode,
+  layer: DomLayer,
+  styled: boolean,
+): number {
   const borders = layer.borders;
+  const outlineColor = layer.outline && cssToRgba(layer.outline.color);
+  if (layer.outline && outlineColor)
+    node.strokes = [
+      {
+        color: outlineColor,
+        weight: layer.outline.width,
+        position: 'outside',
+        ...strokeStyle(layer.outline.style),
+      },
+    ];
   if (!borders.some((b) => b.width > 0 && b.style !== 'none')) return 0;
   if (
     borders.length === 4 &&
@@ -1039,11 +1092,21 @@ function appendBorders(node: WebImportLayerNode, layer: DomLayer): number {
       (b) =>
         b.width === borders[0]!.width &&
         b.color === borders[0]!.color &&
-        b.style === 'solid',
+        b.style === borders[0]!.style &&
+        (b.style === 'solid' ||
+          (styled && ['dashed', 'dotted'].includes(b.style))),
     )
   ) {
     const color = cssToRgba(borders[0]!.color);
-    if (color) node.strokes = [{ color, weight: borders[0]!.width }];
+    if (color)
+      node.strokes = [
+        ...(node.strokes ?? []),
+        {
+          color,
+          weight: borders[0]!.width,
+          ...strokeStyle(borders[0]!.style),
+        },
+      ];
     return 0;
   }
   if (node.kind !== 'frame') return 0;

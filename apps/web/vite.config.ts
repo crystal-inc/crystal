@@ -81,9 +81,18 @@ export default defineConfig({
   ],
   optimizeDeps: {
     // Product owns these dependencies; apps only depend on the product package.
-    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
-      (dependency) => `@repo/product > ${dependency}`,
-    ),
+    include: [
+      'kiwi-schema',
+      'pako',
+      'jszip',
+      // Found only once an import starts; a late find reloads the page mid-import.
+      'acorn',
+      '@sveltejs/acorn-typescript',
+      '@paper-design/shaders-react',
+      'react-dom/server',
+      '@repo/web-capture > wawoff2/decompress.js',
+      ...documentPreviewPrebundle,
+    ].map((dependency) => `@repo/product > ${dependency}`),
     // Keep the module beside its WASM, which it resolves using import.meta.url.
     exclude: ['harfbuzzjs', ...documentPreviewDependencies],
   },

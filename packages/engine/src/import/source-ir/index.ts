@@ -1,6 +1,8 @@
 export type {
   SourceImportIR,
   SourceImportFont,
+  SourceImportTokenBinding,
+  SourceImportTokens,
   SourceImportPage,
   SourceImportPageMeta,
   ImportWarning,

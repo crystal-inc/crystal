@@ -1,0 +1,99 @@
+import { expect, it } from 'vitest';
+import * as library from '@paper-design/shaders-react';
+import { PROGRAM_LIMITS } from '@repo/paint';
+import { SKSL_WORDS } from '@/features/html-import/shaders/glslToSksl';
+import { paperShaderProgram } from '@/features/html-import/paper/paperShaders';
+
+/** Every shader of the package but those that draw over a picture. */
+const DRAWN =
+  `ColorPanels Dithering DotGrid DotOrbit GemSmoke GodRays GrainGradient LiquidMetal
+  MeshGradient Metaballs NeuroNoise PaperTexture PerlinNoise PulsingBorder SimplexNoise SmokeRing
+  Spiral StaticMeshGradient StaticRadialGradient Swirl Voronoi Warp Waves`.split(
+    /\s+/,
+  );
+const PICTURE =
+  'FlutedGlass HalftoneCmyk HalftoneDots Heatmap ImageDithering LensDistortion Water'.split(
+    ' ',
+  );
+
+it('knows every shader of the package', () => {
+  const shaders = Object.entries(library)
+    .filter(([name, value]) => /^[A-Z]/.test(name) && 'type' in Object(value))
+    .map(([name]) => name);
+  expect(shaders.sort()).toEqual([...DRAWN, ...PICTURE].sort());
+});
+
+it.each(DRAWN)('converts %s with its settings', (name) => {
+  const program = paperShaderProgram(name, name, {});
+  expect(program?.inputs.length).toBeGreaterThan(0);
+  expect(program!.inputs.length).toBeLessThanOrEqual(PROGRAM_LIMITS.inputs);
+  for (const input of program!.inputs)
+    expect(SKSL_WORDS.has(input.name), input.name).toBe(false);
+  // Nothing of GLSL ES 3.00 that SkSL refuses is left.
+  expect(program!.source).not.toMatch(
+    /\bu_\w+|\btexture\w*\(|(?<!_)\b(?:fwidth|dFdx|dFdy)\(|%|#|sampler|\bswitch\b/,
+  );
+});
+
+const image = 'https://a.b/c.png';
+
+it.each(['PaperTexture', ...PICTURE.filter((name) => name !== 'Heatmap')])(
+  'converts %s to an effect on the picture it draws over',
+  (name) => {
+    const program = paperShaderProgram(name, name, { image });
+    expect(program?.role).toBe('effect');
+    expect(program!.source).toContain('content.eval(');
+    expect(program!.source).not.toMatch(/\bu_\w+|\btexture\w*\(|sampler|a\.b/);
+  },
+);
+
+it.each(['Heatmap', 'LiquidMetal', 'GemSmoke'])(
+  'leaves %s, which prepares its picture first, to its stand-in',
+  (name) => {
+    expect(paperShaderProgram(name, name, { image })).toBeNull();
+  },
+);
+
+it('has nothing to draw for a picture shader without a picture', () => {
+  for (const name of PICTURE)
+    expect(paperShaderProgram(name, name, {})?.role, name).not.toBe('effect');
+});
+
+it('takes the settings a layer has, and offers them for editing', () => {
+  const program = paperShaderProgram('MeshGradient', 'Sky', {
+    colors: ['#ff0000', '#0000ff80'],
+    distortion: 0.3,
+    speed: 0.5,
+  });
+  expect(program).toMatchObject({ name: 'Sky', role: 'fill' });
+  expect(program!.inputs).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        name: 'colors1',
+        label: 'Color 1',
+        type: 'color',
+        default: [1, 0, 0, 1],
+      }),
+      expect.objectContaining({ name: 'distortion', default: 0.3 }),
+      expect.objectContaining({ name: 'speed', default: 0.5 }),
+    ]),
+  );
+  expect(program!.source).toMatch(/\btime\b/);
+});
+
+it('never reads the clock for a still shader', () => {
+  const program = paperShaderProgram('MeshGradient', 'Sky', {
+    speed: 0,
+    frame: 4000,
+  });
+  expect(program!.source).not.toMatch(/\btime\b/);
+});
+
+it('names the same shader the same, and answers null for what is none', () => {
+  const id = (distortion: number) =>
+    paperShaderProgram('Warp', 'A', { distortion })?.id;
+  expect(id(0.2)).toBe(id(0.2));
+  expect(id(0.2)).not.toBe(id(0.4));
+  expect(paperShaderProgram('Card', 'Card', {})).toBeNull();
+  expect(paperShaderProgram('toString', 'x', {})).toBeNull();
+});

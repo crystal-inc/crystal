@@ -51,7 +51,7 @@ export function convertFills(
 /**
  * Convert captured borders to engine `Stroke[]`. A CSS border paints inside the
  * element's bounding box (which `rect` already measures), so it maps to an
- * `inside` stroke. The captured color is normalized RGBA.
+ * `inside` stroke unless the capture says otherwise (an outline, a text's stroke). The captured color is normalized RGBA.
  */
 export function convertStrokes(
   strokes: readonly WebStroke[] | undefined,
@@ -61,9 +61,14 @@ export function convertStrokes(
     paint: { type: 'solid', color: s.color },
     weight: uniformValue(s.weight),
     opacity: 1,
-    position: 'inside',
+    position: s.position ?? 'inside',
     visible: true,
     blendMode: 'normal',
+    ...(s.style === 'dashed'
+      ? { dashPattern: [s.weight * 2, s.weight] }
+      : s.style === 'dotted'
+        ? { dashPattern: [0, s.weight * 2], dashCap: 'round' as const }
+        : {}),
   }));
 }
 

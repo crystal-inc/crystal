@@ -69,6 +69,14 @@ describe('CSS backgrounds', () => {
       radius: { x: 0.25, y: 0.5 },
     });
     expect(
+      parseBackground(
+        'radial-gradient(60% 40% at 70% 20%, white, black)',
+        'auto',
+        200,
+        100,
+      ).fills[0],
+    ).toMatchObject({ radius: { x: 0.6, y: 0.4 } });
+    expect(
       parseBackground('conic-gradient(red, blue)', 'auto', 100, 100)
         .unsupported,
     ).toHaveLength(1);

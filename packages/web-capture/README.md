@@ -191,6 +191,22 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   page again. Readable live CSSOM is authoritative: its old loaded response
   must not append stale faces after script edits. Protected sheets still use
   loaded response bodies. Metadata is bounded to 256 faces across all scenes.
+- A page's canvas takes the root element's background, or the body's when the root
+  has none, so a body shorter than the page leaves no white band.
+- A host that cannot photograph the page says `capturesPixels: false`. The capture
+  then drops an effect it cannot draw (a mask, a clip path, a skew, a filter
+  other than a blur or a drop shadow) with a warning and keeps the element and everything in it editable, where another host
+  would import the region as a picture. Text painted by its background takes that
+  background's first colour, and a complex SVG is drawn from its own markup. It also
+  reports what other hosts photograph or never carried: a gradient mixed in another
+  colour space keeps its stops, a conic one becomes linear, and an outline, a dashed
+  or dotted border and a text stroke arrive as strokes.
+- `openHtmlCaptureFrame(html, options)` (`./hosts/iframe`) is that host: HTML
+  nobody vouches for, in an iframe with an opaque origin. The document's scripts,
+  handlers, nested frames, redirects and policies are removed or refused by a nonce
+  CSP; only the capture's closures run, sent over a private `MessagePort`. Relative
+  references resolve to an address that answers nothing, never to the app. The
+  caller disposes the frame, which rejects whatever is still pending.
 - Everything that needs a browser driver goes through the `CaptureHost` port
   (`src/capture-host.ts`), whose contracts every host keeps:
   - `evaluate(fn, arg)` runs a self-contained closure in the page and awaits its
@@ -237,10 +253,11 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     their already settled pose during session screenshots. Hosts without
     this capability keep the standalone method's immediate restoration contract.
   - `newStateKey()` and `imageSize(dataUrl, maxPixels)` complete it.
-- Two hosts implement the port, and `capturePage` is the only pipeline either
+- Three hosts implement the port, and `capturePage` is the only pipeline any
   runs:
   - the server (`apps/server`, Playwright Chromium, a CDP reader of the
     responses the page loaded) for **Import from web**;
+  - the sandboxed iframe above, in the app itself, for imported HTML and Paper designs;
   - the native app's hidden capture session (an off-screen WKWebView on the
     capture profile) for the device agent's `browser` tool and **Import
     from web** on the device, through `createWebViewCaptureHost` (`./hosts/webview`). That host is

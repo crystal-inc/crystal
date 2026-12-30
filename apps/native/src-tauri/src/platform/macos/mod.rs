@@ -10,6 +10,7 @@ pub mod color_sampler;
 pub mod cursor;
 pub(crate) mod file_clipboard;
 pub mod file_picker;
+pub mod html_clipboard;
 pub(crate) mod memory_pressure;
 pub mod sandbox;
 pub mod traffic_lights;

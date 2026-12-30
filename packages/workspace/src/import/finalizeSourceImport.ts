@@ -19,8 +19,11 @@
  *      `ir.assets` lands in the doc's image registry via `WorkspaceDoc.addImage`,
  *      skipping a hash already present (identical bytes across imports, or across
  *      nodes within one import, collapse to a single registry entry).
+ *      Then the shader definitions (`ir.programs`), by their own ids, and the
+ *      tokens (`ir.tokens`), as a set of their own.
  *   3. **Insert each page's nodes.** Parents-first ordering is a validated IR
  *      invariant, so `insertNodeForest` runs the nodes as-is (no re-sort).
+ *      Then the properties the tokens drive are bound to them.
  *
  * Steps 2 + 3 (and the per-page rename) run inside ONE labeled action opened
  * through `WorkspaceActionRunner`, the single sanctioned document-write
@@ -66,6 +69,7 @@ import { runStepsInSlices } from '../operations/writeInSlices';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
+import { bindSourceTokens, writeSourceTokens } from './writeSourceTokens';
 import { prepareSourceFonts } from '../resources/prepareSourceFonts';
 
 /**
@@ -184,6 +188,9 @@ export async function finalizeSourceImport(
       options.slices,
     );
 
+    for (const program of ir.programs ?? []) doc.programs.upsert(program);
+    if (ir.tokens) writeSourceTokens(mutation, ir.tokens);
+
     // 3. Insert each page's nodes (parents-first is a validated invariant → no
     //    re-sort) and name the page after its IR meta.
     for (let i = 0; i < ir.pages.length; i += 1) {
@@ -206,6 +213,17 @@ export async function finalizeSourceImport(
       if (options.renamePages !== false && irPage.meta.role !== 'library')
         doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
+    }
+
+    if (ir.tokens) {
+      const pageOf = new Map(
+        ir.pages.flatMap(({ nodes }, index) =>
+          nodes.map(({ id }): [string, string] => [id, pageIds[index]!]),
+        ),
+      );
+      const steps = bindSourceTokens(doc, mutation, ir.tokens, pageOf);
+      if (options.slices) await runStepsInSlices(steps, options.slices);
+      else for (const _ of steps);
     }
   });
 

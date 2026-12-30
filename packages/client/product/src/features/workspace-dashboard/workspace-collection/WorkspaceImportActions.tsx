@@ -3,6 +3,7 @@ import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportCrystalButton } from '@/features/crystal-file';
 import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
 import { ImportFigButton } from '@/features/figma-import';
+import { ImportHtmlButton, ImportPaperButton } from '@/features/html-import';
 import {
   ImportFromWebButton,
   type WebImportTriggerProps,
@@ -46,6 +47,18 @@ export function WorkspaceImportActions({
         disabled={disabled}
       />
       <ImportCrystalButton importer={crystalImport} disabled={disabled} />
+      <ImportHtmlButton
+        onImported={onImported}
+        location={location}
+        origin={origin}
+        disabled={disabled}
+      />
+      <ImportPaperButton
+        onImported={onImported}
+        location={location}
+        origin={origin}
+        disabled={disabled}
+      />
       {web ? (
         <ImportFromWebButton
           onImported={onImported}

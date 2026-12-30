@@ -1,0 +1,41 @@
+function Badge({ tone = 'tide', children = <span>Open water</span>, style }: { tone?: 'tide' | 'buoy'; children?: JSX.Element } & { style?: React.CSSProperties }) {
+  const background = tone === 'buoy' ? 'var(--color-buoy)' : 'var(--color-tide)';
+  return <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingInline: 12, paddingBlock: 6, borderRadius: 999, background, color: '#FFFFFF', fontFamily: 'Inter', fontSize: 13, lineHeight: '16px', fontWeight: 600, ...style }}>
+    <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="currentColor" /></svg>
+    {children}
+  </div>;
+}
+
+function RouteCard({ title = 'Hel to Visby', miles = 164, stops = ['Hel', 'Hoburgen', 'Visby'], featured = false, badge = <Badge><span>Open water</span></Badge>, style }: { title?: string; miles?: number; stops?: string[]; featured?: boolean; badge?: JSX.Element } & { style?: React.CSSProperties }) {
+  const pad = featured ? 32 : 24;
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: 360, padding: pad, borderRadius: 'var(--radius-card)', backgroundColor: featured ? 'var(--color-ink)' : '#FFFFFF', color: featured ? '#FFFFFF' : 'var(--color-ink)', boxShadow: '0px 12px 32px #0E243826', ...style }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>{badge}<span style={{ fontFamily: 'JetBrains Mono', fontSize: 14, lineHeight: '20px' }}>{miles} nm</span></div>
+    <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, lineHeight: '34px' }}>{title}</div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {stops.map((stop, i) => <div key={stop} style={{ display: 'flex', gap: 10, fontFamily: 'Inter', fontSize: 15, lineHeight: '20px' }}><span style={{ width: 16, flexShrink: 0, opacity: 0.6 }}>{i + 1}</span><span>{stop}</span></div>)}
+    </div>
+    {featured && <div style={{ height: 1, backgroundColor: '#FFFFFF33' }} />}
+    {featured && <div style={{ fontFamily: 'Inter', fontSize: 14, lineHeight: '20px' }}>{`Fair wind for ${stops.length} stops`}</div>}
+  </div>;
+}
+
+/**
+ * from Paper
+ * https://app.paper.design/file/F/P/a
+ * on Dec 29, 2026
+ */
+export default function () {
+  return (
+    <div style={{ backgroundColor: '#FFFFFF', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', fontSize: '12px', fontSynthesis: 'none', gap: '32px', height: 'fit-content', lineHeight: '16px', MozOsxFontSmoothing: 'grayscale', overflow: 'clip', overflowWrap: 'anywhere', padding: '48px', WebkitFontSmoothing: 'antialiased', width: '1280px' }}>
+      <div style={{ alignItems: 'start', boxSizing: 'border-box', display: 'flex', gap: '24px' }}>
+        <RouteCard />
+        <RouteCard title="Gdynia to Bornholm" miles={188} stops={['Gdynia', 'Łeba', 'Ustka', 'Rønne']} featured={true} />
+        <RouteCard title="Harbour loop" miles={12} badge={<Badge tone="buoy">
+            <span style={{ boxSizing: 'border-box', color: '#000000', display: 'inline-block', fontFamily: '"Inter", system-ui', fontSize: '16px', lineHeight: '20px' }}>
+              Short
+            </span>
+          </Badge>} />
+      </div>
+    </div>
+  );
+}

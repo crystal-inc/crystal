@@ -1,0 +1,88 @@
+/**
+ * Import an HTML design (a `.html` file, or what another tool gives out as HTML) into a brand-new
+ * workspace through the shared import path (`convertedFileImport`). The text is read by its
+ * format, measured in a sandboxed frame on this thread's document, and converted in the
+ * background by the same task a captured web page goes through.
+ */
+import type { SourceImportIR } from '@repo/engine/import';
+import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
+import {
+  importIntoNewFile,
+  type ImportIntoNewFileDeps,
+  type NewFileImportResult,
+} from '@/features/import-jobs/core/importIntoNewFile';
+import { convertedFileImport } from '@/features/import-jobs/core/convertedFileImport';
+import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
+import { HtmlImportError } from '../HtmlImportError';
+import type { HtmlDesignFormat } from './htmlDesignFormat';
+import { withDesignPrograms } from './withDesignPrograms';
+import { withDesignTokens } from './withDesignTokens';
+
+/** The capture refuses a page long before this; a larger file is not worth reading. */
+export const MAX_HTML_BYTES = 50_000_000;
+
+export function importHtmlDesign(
+  format: HtmlDesignFormat,
+  file: File,
+  options: ImportIntoNewFileDeps,
+): Promise<NewFileImportResult> {
+  const name = file.name.replace(/\.html?$/i, '');
+  return importIntoNewFile(
+    convertedFileImport({
+      source: format.source,
+      workspaceName: name,
+      admit: () => {
+        if (file.size > MAX_HTML_BYTES)
+          throw new HtmlImportError('limit-exceeded', `${file.size} bytes`);
+      },
+      convert: (signal) => convertHtmlDesign(format, file, name, signal),
+      label: 'Import HTML',
+      isImportError: (error) => error instanceof HtmlImportError,
+      invalidDesign: (error) =>
+        new HtmlImportError('invalid-design', error.message, { cause: error }),
+    }),
+    options,
+  );
+}
+
+export async function convertHtmlDesign(
+  format: HtmlDesignFormat,
+  file: File,
+  rootName: string,
+  signal: AbortSignal,
+): Promise<SourceImportIR> {
+  const text = await file.text();
+  if (!text.trim()) throw new HtmlImportError('empty', 'no text');
+  const design = await format.read(text);
+  signal.throwIfAborted();
+  const { captureHtmlDesign } = await import('./captureHtmlDesign');
+  const source = await captureHtmlDesign(design, signal);
+  const converted = await convertCapturedPageInBackground(
+    { source },
+    { slices: abortableWriteSlices(signal), signal },
+  );
+  if (!converted.ok)
+    throw new HtmlImportError('invalid-design', converted.problem);
+  const drawn = design.programs
+    ? withDesignPrograms(converted.ir, design.programs)
+    : converted.ir;
+  const ir = design.tokens ? withDesignTokens(drawn, design.tokens) : drawn;
+  return {
+    ...ir,
+    // Last: until then a root may be known only by the name its element was marked with.
+    pages: ir.pages.map((page) => ({
+      ...page,
+      nodes: page.nodes.map((node) =>
+        node.parentId === null ? { ...node, name: rootName } : node,
+      ),
+    })),
+    warnings: [
+      ...design.warnings,
+      ...converted.warnings.map(({ code, message }) => ({
+        feature: code ?? 'capture',
+        reason: message,
+      })),
+      ...converted.ir.warnings,
+    ],
+  };
+}

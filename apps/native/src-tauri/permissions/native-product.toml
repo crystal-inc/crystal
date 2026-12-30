@@ -71,6 +71,7 @@ commands.allow = [
   "preview_runtime_load",
   "pick_file_entries",
   "read_clipboard_file_entries",
+  "read_clipboard_html",
   "describe_dropped_file_entries",
   "restore_canvas_cursor",
   "set_canvas_cursor",

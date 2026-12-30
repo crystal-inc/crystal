@@ -47,10 +47,17 @@ export const FillSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-/** A solid border. Vendor-neutral: CSS borders and inside-aligned strokes both map here. */
+/**
+ * A border in one colour. Vendor-neutral: CSS borders and inside-aligned strokes both map here.
+ * `position` and `style` came later: a reader that ignores them draws a solid inside stroke.
+ */
 export const StrokeSchema = z.object({
   color: ColorSchema,
   weight: z.number().nonnegative(),
+  /** Omitted for `inside`. */
+  position: z.enum(['outside', 'center']).optional(),
+  /** Omitted for `solid`. */
+  style: z.enum(['dashed', 'dotted']).optional(),
 });
 
 /** A drop/inner shadow (CSS `box-shadow`). Blur radius + spread in px; offset in px. */

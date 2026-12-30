@@ -1,0 +1,173 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { paperJsxToHtml } from '@/features/html-import/paper/paperJsxToHtml';
+
+const code = (jsx: string) => {
+  const { html, ...rest } = paperJsxToHtml(jsx);
+  return { ...rest, body: html.slice(html.indexOf('</style>') + 8) };
+};
+
+it('writes style objects as React would', () => {
+  expect(
+    code(
+      `<div style={{ boxSizing: 'border-box', width: 1440, flexGrow: 1, lineHeight: 1.2, left: -4, WebkitFontSmoothing: 'antialiased', '--gap': 8, margin: 0 }} />`,
+    ).body,
+  ).toBe(
+    '<div style="box-sizing:border-box;width:1440px;flex-grow:1;line-height:1.2;left:-4px;-webkit-font-smoothing:antialiased;--gap:8;margin:0"></div>',
+  );
+});
+
+it.each([
+  ['bare', `<div style={{ width: 1 }}>x</div>`],
+  [
+    'exported',
+    `import x from 'y';\nexport default function Frame() {\n  return (\n    <div style={{ width: 1 }}>x</div>\n  );\n}`,
+  ],
+  ['an arrow', `const Frame = () => <div style={{ width: 1 }}>x</div>;`],
+  ['commented', `/** From Paper */\n(<div style={{ width: 1 }}>x</div>)`],
+])('finds the frame when the code is %s', (_name, source) => {
+  expect(code(source)).toEqual({
+    body: '<div style="width:1px">x</div>',
+    rootSelector: 'body > :not(style)',
+    warnings: [],
+  });
+});
+
+it('keeps several frames copied together as one page', () => {
+  const read = code(
+    `<div style={{ width: 1 }} />\n<div style={{ width: 2 }} />`,
+  );
+  expect(read.body.match(/<div/g)).toHaveLength(2);
+  expect(read.rootSelector).toBeUndefined();
+});
+
+it('keeps text as React would and escapes it', () => {
+  expect(
+    code(`<p style={{}}>
+      Tom &amp; Jerry <b>go</b>{' '}
+      {"<home>"}{/* note */}
+    </p>`).body,
+  ).toBe('<p>Tom &amp; Jerry <b>go</b> &lt;home&gt;</p>');
+});
+
+it('writes SVG attributes in the case SVG reads', () => {
+  expect(
+    code(
+      `<svg viewBox="0 0 4 4" className="i" style={{ width: 4 }}><linearGradient gradientUnits="userSpaceOnUse"><stop stopColor="#fff" /></linearGradient><path strokeWidth="2" fillRule="evenodd" clipPath="url(#a)" d="M0 0" onClick={go} /></svg>`,
+    ).body,
+  ).toBe(
+    '<svg viewBox="0 0 4 4" class="i" style="width:4px"><linearGradient gradientUnits="userSpaceOnUse"><stop stop-color="#fff"></stop></linearGradient><path stroke-width="2" fill-rule="evenodd" clip-path="url(#a)" d="M0 0"></path></svg>',
+  );
+});
+
+it('stands a shader in with its own colours and says so', () => {
+  const read = code(
+    `<div style={{}}><MeshGradient colors={['#e0eaff', '#241d9a']} speed={1} style={{ width: 300, height: 200 }} /></div>`,
+  );
+  expect(read.body).toBe(
+    '<div><div aria-label="Mesh Gradient" style="width:300px;height:200px;background-image:linear-gradient(135deg, #e0eaff, #241d9a)"></div></div>',
+  );
+  expect(read.warnings).toEqual([
+    {
+      feature: 'Effect',
+      reason: 'Shader "Mesh Gradient" was replaced by its colors',
+    },
+  ]);
+});
+
+it('draws the components Paper copies along, each with its own props', () => {
+  const { html, warnings, rootSelector } = paperJsxToHtml(
+    readFileSync(
+      new URL('./fixtures/paperComponents.tsx.txt', import.meta.url),
+      'utf8',
+    ),
+  );
+  const texts = [
+    ...html.replace(/<style>.*?<\/style>/, '').matchAll(/>([^<]+)/g),
+  ]
+    .map(([, text]) => text!.trim())
+    .filter(Boolean);
+  expect(texts.join('|')).toBe(
+    'Open water|164 nm|Hel to Visby|1|Hel|2|Hoburgen|3|Visby|' +
+      'Open water|188 nm|Gdynia to Bornholm|1|Gdynia|2|Łeba|3|Ustka|4|Rønne|Fair wind for 4 stops|' +
+      'Short|12 nm|Harbour loop|1|Hel|2|Hoburgen|3|Visby',
+  );
+  expect(html.match(/aria-label="Route Card"/g)).toHaveLength(3);
+  expect(html).toContain('padding:32px;');
+  expect(rootSelector).toBeDefined();
+  // Paper leaves the values of tokens out of the code; nothing else is lost.
+  expect(warnings).toEqual([
+    {
+      feature: 'Token',
+      reason:
+        'Paper copies the names of tokens without their values: --radius-card, --color-ink, --color-tide, --font-display, --color-buoy',
+    },
+  ]);
+});
+
+it.each([
+  ['a helper', `const px = (n: number) => n * 2;`, `{px(4)}`, '8'],
+  ['a list of a length', '', `{Array.from({ length: 3 }, (_, i) => i)}`, '012'],
+  ['a filter', '', `{['a', '', 'b'].filter((x) => x !== '').join('-')}`, 'a-b'],
+  ['a fallback', `const t: { a?: string } = {};`, `{t.a ?? 'none'}`, 'none'],
+  ['a cast', '', `{('x' as string)!}`, 'x'],
+  ['what draws nothing', '', `{false}{null}{undefined}{0}`, '0'],
+])('works out %s', (_name, before, inside, expected) => {
+  const read = code(
+    `${before}\nexport default function () { return <p style={{}}>${inside}</p>; }`,
+  );
+  expect(read.body).toBe(`<p>${expected}</p>`);
+  expect(read.warnings).toEqual([]);
+});
+
+it.each([
+  `{''.constructor.constructor('return 1')()}`,
+  `{[].__proto__.x}`,
+  `{globalThis.document.title}`,
+  `{fetch('https://example.invalid')}`,
+])('reaches nothing outside the module: %s', (inside) => {
+  const read = code(`<p style={{}}>${inside}</p>`);
+  expect(read.body).toBe('<p></p>');
+  expect(read.warnings).toHaveLength(1);
+});
+
+it.each([
+  ['a component drawing itself', `const A = () => <A />;`],
+  [
+    'a function calling itself',
+    `const f = (n) => f(n + 1); const A = () => <p style={{}}>{f(0)}</p>;`,
+  ],
+  [
+    'text without end',
+    `const A = () => <p style={{}}>{'xxxxxxxxxx'.repeat(9999999)}</p>;`,
+  ],
+])('stops at %s', (_name, source) => {
+  expect(() => paperJsxToHtml(source)).toThrow(
+    expect.objectContaining({ code: 'limit-exceeded' }),
+  );
+});
+
+it('writes an image layer painted by its background as a box', () => {
+  expect(
+    code(`<img style={{ backgroundImage: 'url(https://a.test/b.png)' }} />`)
+      .body,
+  ).toBe('<div style="background-image:url(https://a.test/b.png)"></div>');
+});
+
+it('never runs the code: what is computed is left out and reported', () => {
+  const read = code(
+    `<div style={{ width: size }}>{items.map((i) => <p style={{}}>{i}</p>)}{title}</div>`,
+  );
+  expect(read.body).toBe('<div></div>');
+  expect(read.warnings.length).toBeGreaterThanOrEqual(2);
+});
+
+it.each([
+  ['hello there', 'paper-unreadable'],
+  ['const a = 1;', 'paper-unreadable'],
+  ['<div className="flex p-4">x</div>', 'paper-without-styles'],
+])('refuses %s', (source, expected) => {
+  expect(() => paperJsxToHtml(source)).toThrow(
+    expect.objectContaining({ code: expected }),
+  );
+});

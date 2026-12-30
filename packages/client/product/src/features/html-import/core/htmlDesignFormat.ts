@@ -1,0 +1,69 @@
+import type { ImportSource } from '@repo/api-contracts';
+import type { ImportWarning } from '@repo/engine/import';
+import type { AtomicTokenType } from '@repo/engine/tokens';
+import type { ProgramDefinition } from '@repo/paint';
+
+/** A shader the HTML cannot hold, converted to a program for one layer. */
+export interface HtmlDesignProgram {
+  /** The layer's own name. */
+  readonly name: string;
+  readonly definition: ProgramDefinition;
+}
+
+export interface HtmlDesignToken {
+  readonly path: string;
+  readonly type: AtomicTokenType;
+  readonly source: string;
+}
+
+/** The design's tokens, which its CSS uses as custom properties. */
+export interface HtmlDesignTokens {
+  /** The name of the set they come in. */
+  readonly set: string;
+  /** By custom property (`--color-ink`); one token may stand under several. */
+  readonly values: ReadonlyMap<string, HtmlDesignToken>;
+  /**
+   * The elements that use them, by their `aria-label` (`tokens-<uuid>`): the layer's own name,
+   * and the styles that name a token, inherited text styles included.
+   */
+  readonly layers: ReadonlyMap<
+    string,
+    {
+      readonly name: string;
+      readonly style: Readonly<Record<string, string>>;
+    }
+  >;
+}
+
+/** A design as HTML the capture can measure. */
+export interface HtmlDesign {
+  /** A document or a fragment, with its styles in it. */
+  readonly html: string;
+  /** The one element that is the design; absent, the whole page is. */
+  readonly rootSelector?: string;
+  /**
+   * Shaders, by the `aria-label` of the element each one draws: a name nothing else can have.
+   * A fill takes the place of the element's top background, a gradient; an effect works on what
+   * the element shows.
+   */
+  readonly programs?: ReadonlyMap<string, HtmlDesignProgram>;
+  readonly tokens?: HtmlDesignTokens;
+  /** What the format's own reading had to drop or replace. */
+  readonly warnings: readonly ImportWarning[];
+}
+
+/**
+ * A tool whose designs are HTML, or nearly. This is all a tool brings: everything after `read`
+ * (measuring, layout, text, images, landing in a file) is shared by every format.
+ */
+export interface HtmlDesignFormat {
+  readonly source: ImportSource;
+  /** Turns the tool's own text into HTML; never runs any of it. Throws `HtmlImportError`. */
+  read(text: string): Promise<HtmlDesign>;
+}
+
+/** HTML itself: nothing to translate. */
+export const plainHtmlFormat: HtmlDesignFormat = {
+  source: 'html',
+  read: async (html) => ({ html, warnings: [] }),
+};
