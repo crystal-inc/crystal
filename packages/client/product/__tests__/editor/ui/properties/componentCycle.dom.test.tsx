@@ -171,6 +171,56 @@ describe('component pickers', () => {
 });
 
 describe('swap property operations', () => {
+  it('leave out and refuse a component of another page that shows this one', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { doc, user } = rendered;
+    await seed(doc, NESTED);
+    const library = doc.getPage(doc.addPage('Library'))!.sceneGraph;
+    await doc.atomic('Seed library', () => {
+      for (const id of ['Far board', 'Far tag']) {
+        const set = createTestNode('frame', {
+          componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
+        });
+        set.id = set.name = id;
+        library.addNode(set);
+        const variant = createTestNode('frame', {
+          componentVariant: { coordinates: {} },
+        });
+        variant.id = `${id}-v`;
+        library.addNode(variant, id);
+      }
+      const card = createTestNode('frame', {
+        instance: { componentSetId: 'Card', variantId: 'Card-v' },
+        instanceOverrides: { properties: [] },
+      });
+      library.addNode(card, 'Far board-v');
+    });
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={['Card']}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Swap default' }),
+    );
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Icon',
+      'Tag',
+      'Far tag',
+    ]);
+
+    const edit = (defaultValue: string) =>
+      editComponentProperty({
+        setId: 'Card',
+        defId: 'swap',
+        patch: { defaultValue },
+      });
+    expect((await edit('Far board')).error?.code).toBe('component-cycle');
+    expect((await edit('Far tag')).ok).toBe(true);
+  });
+
   it.each(['Card', 'Board'])(
     'refuse %s as a default of Card, and change nothing',
     async (target) => {

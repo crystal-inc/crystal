@@ -11,9 +11,11 @@ import type {
 } from '../scene/SceneGraphLike';
 import { getVariantsOf } from '../scene/componentHelpers';
 import { resolveInstanceLayer } from '../scene/resolvedInstanceTree';
+import { readVariantProperties } from '../scene/variantProperties';
 import { detachInstanceInPlace } from './detachInstance';
 import { withNumberedNodeNames } from './assignNumberedNodeNames';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
+import { writeVariantProperties } from './writeVariantProperties';
 
 function addSubtreeToRemoval(
   graph: SceneGraphLike,
@@ -75,7 +77,8 @@ function buildRemovalPlan(
 /** A surviving node whose write changes what some slot or instance renders. */
 type NoteSourceChange = (pageId: string, nodeId: string) => void;
 
-function repairSurvivingDefaults(
+/** Keep a set that loses variants whole: its default variant and its values. */
+function repairSurvivingSets(
   graph: SceneGraphLike,
   pageId: string,
   removal: ReadonlySet<string>,
@@ -91,16 +94,29 @@ function repairSurvivingDefaults(
     ) {
       continue;
     }
-    if (!removal.has(node.components.componentSet.defaultVariantId)) continue;
-    const fallback = getVariantsOf(node.id, (id) => graph.getChildren(id)).find(
-      ({ id }) => !removal.has(id),
+    const { defaultVariantId, variantAxes } = node.components.componentSet;
+    const variants = getVariantsOf(node.id, (id) => graph.getChildren(id));
+    const survivors = variants.filter(({ id }) => !removal.has(id));
+    const defaultVariant =
+      survivors.find(({ id }) => id === defaultVariantId) ?? survivors[0];
+    if (!defaultVariant || survivors.length === variants.length) continue;
+    const { valuesOf } = readVariantProperties(
+      variantAxes,
+      survivors,
+      defaultVariant.id,
     );
-    if (fallback) {
+    if (defaultVariant.id !== defaultVariantId) {
       graph.updateComponent(node.id, 'componentSet', {
-        defaultVariantId: fallback.id,
+        defaultVariantId: defaultVariant.id,
       });
       noteSourceChange(pageId, node.id);
     }
+    writeVariantProperties(
+      graph,
+      node.id,
+      variantAxes,
+      new Map(survivors.map(({ id }) => [id, valuesOf(id)!])),
+    );
   }
 }
 
@@ -513,7 +529,7 @@ export function removeNodesPreservingComponentInstances(
     }
   });
 
-  repairSurvivingDefaults(
+  repairSurvivingSets(
     graph,
     input.pageId,
     removal,

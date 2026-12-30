@@ -81,6 +81,10 @@ src/
 │   ├── compatibility/         # stored shapes of earlier releases read into the current model (layoutGrids)
 │   ├── keys.ts                # Y.Map key constants (sys:*, transform:*, fills, …)
 │   ├── componentHelpers.ts    # resolveChildrenIds, deepCloneSubtree, …
+│   ├── variantProperties.ts   # readVariantProperties: a set's axes with the values its
+│   │                              variants have (a merge can leave the two apart; the
+│   │                              variants decide), and the variant an instance shows
+│   │                              once a value is picked
 │   ├── hierarchy.ts           # findInsertionTarget (where a new node goes), top-level filters
 │   ├── shapeHit.ts            # nodeHitContour: THE contour a node draws, or null;
 │   │                              nodeShapeDistance: how far a world point is from
@@ -154,6 +158,7 @@ src/
 │   ├── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
 │   ├── resolveAlignmentSet.ts # the layers align / distribute move: the selection
 │   │                            without layers whose ancestor is also selected
+│   ├── writeVariantProperties.ts # a set's axes and its variants' values, written together
 │   └── shiftAlongAxis.ts      # visual world bounds + world offset → local x/y,
 │                                shared by align and distribute
 ├── compact/               # the compact document model's client core (see "Compact store")
