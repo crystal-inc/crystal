@@ -49,6 +49,10 @@ Workspace previews are the exception that proves where the rule stops. The owner
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives (`Msg::ExportRegion` exists for exactly that), not to leave the application without previews.
 
+## A window nobody sees
+
+`src-tauri/src/platform/macos/window_visibility.rs` tells every canvas when macOS shows nothing of the main window: it is hidden, minimised, on another desktop or covered whole, or the displays sleep. The canvases then draw no animation, and draw the current moment as soon as the window is seen again (`@repo/render-core`, `RenderHost::set_window_seen`). The E2E build does not watch its window, because its tests run behind others. Windows and Linux do not tell their canvases yet.
+
 ## Agents working out of sight
 
 When nothing of the window is visible (covered, minimised, hidden), macOS and WebKit move the page and the app into the background CPU band, where an agent's edit or look takes about ten times longer. The product calls `ClientHost.holdBackgroundWork` while an agent uses Crystal and for a short while after; `src-tauri/src/platform/macos/background_work.rs` then lifts the three mechanisms behind that (listed there) and gives all of them back on release, on a reload and when the page's process dies. An idle hidden app keeps saving energy, and the display and the computer sleep as they would.

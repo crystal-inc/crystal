@@ -55,6 +55,19 @@ pub(crate) fn host(state: &AppState, id: &str) -> Result<Arc<RenderHost>, String
         .ok_or_else(|| "canvas output is closed".to_owned())
 }
 
+/// Every canvas there is, the main one first.
+#[cfg(target_os = "macos")]
+pub(crate) fn hosts(state: &AppState) -> Vec<Arc<RenderHost>> {
+    let main = state.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let outputs = state
+        .canvas_outputs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    main.into_iter()
+        .chain(outputs.values().map(|output| Arc::clone(&output.host)))
+        .collect()
+}
+
 pub(crate) fn export_tickets(
     state: &AppState,
     id: &str,
@@ -243,6 +256,8 @@ pub(crate) fn start(app: &tauri::AppHandle, id: String, prepared: Prepared) -> R
                 },
             );
     }
+    #[cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+    crate::platform::macos::window_visibility::watch(app);
     Ok(())
 }
 

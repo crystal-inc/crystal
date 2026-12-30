@@ -67,24 +67,7 @@ fn notify(app: &AppHandle, under_pressure: bool) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    let mut hosts = Vec::new();
-    if let Some(host) = state
-        .host
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .clone()
-    {
-        hosts.push(host);
-    }
-    hosts.extend(
-        state
-            .canvas_outputs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .values()
-            .map(|output| output.host.clone()),
-    );
-    for host in hosts {
+    for host in crate::canvas_outputs::hosts(state.inner()) {
         // A host that already shut down has nothing to shed.
         let _ = host.set_memory_pressure(under_pressure);
     }
