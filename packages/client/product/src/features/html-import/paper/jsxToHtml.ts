@@ -44,7 +44,13 @@ export type DrawShader = (
   name: string,
   title: string,
   props: Readonly<Record<string, unknown>>,
-) => ProgramDefinition | null;
+) => DrawnShader | null;
+
+export interface DrawnShader {
+  readonly definition: ProgramDefinition;
+  /** The picture an effect works on, over the whole box, when it is not the shader's own. */
+  readonly picture?: string;
+}
 
 /** Deepest nesting of components: one that draws itself without end is refused. */
 const MAX_COMPONENT_DEPTH = 100;
@@ -290,9 +296,10 @@ class HtmlWriter {
     const drawn = children
       ? null
       : (this.drawShader?.(name, title, props) ?? null);
-    if (drawn?.role === 'effect' && address)
+    if (drawn?.definition.role === 'effect' && address)
       return this.pictured(drawn, title, props, size, address);
-    const definition = drawn?.role === 'fill' ? drawn : null;
+    const definition =
+      drawn?.definition.role === 'fill' ? drawn.definition : null;
     // A shader that cannot be drawn still shows the picture it draws over.
     const picture = definition ? null : address;
     const background = children
@@ -302,7 +309,7 @@ class HtmlWriter {
     const css = [
       this.css({ ...size, ...(isRecord(props.style) ? props.style : {}) }),
       picture
-        ? `background:${picture}`
+        ? pictureStyle(picture)
         : background
           ? `background-image:${background}`
           : '',
@@ -327,11 +334,11 @@ class HtmlWriter {
 
   /** A shader over a picture: a box with the picture, which the shader is an effect on. */
   private pictured(
-    definition: ProgramDefinition,
+    { definition, picture: prepared }: DrawnShader,
     title: string,
     props: Readonly<Record<string, unknown>>,
     size: Readonly<Record<string, unknown>>,
-    picture: string,
+    address: Picture,
   ): string {
     const mark = `shader-${crypto.randomUUID()}`;
     this.programs.set(mark, { name: title, definition });
@@ -343,7 +350,11 @@ class HtmlWriter {
       ...style,
       overflow: 'hidden',
     });
-    return `<div aria-label="${escapeHtml(title)}" style="${escapeHtml(css)}"><div aria-label="${mark}" style="position:absolute;inset:0;background:${escapeHtml(picture)}"></div></div>`;
+    const whole = 'position:absolute;inset:0';
+    const picture = prepared
+      ? `<img aria-label="${mark}" src="${escapeHtml(prepared)}" style="${whole};width:100%;height:100%">`
+      : `<div aria-label="${mark}" style="${whole};${escapeHtml(pictureStyle(address))}"></div>`;
+    return `<div aria-label="${escapeHtml(title)}" style="${escapeHtml(css)}">${picture}</div>`;
   }
 
   private attributes(props: Readonly<Record<string, unknown>>): string {
@@ -415,16 +426,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+interface Picture {
+  readonly url: string;
+  readonly size: 'contain' | 'cover';
+}
+
 /** The picture a shader draws over, placed in its box, or null when it has none. */
 function pictureBackground({
   image,
   fit,
-}: Readonly<Record<string, unknown>>): string | null {
+}: Readonly<Record<string, unknown>>): Picture | null {
   if (typeof image !== 'string' || !/^(?:https:|data:image\/)/.test(image))
     return null;
   const url = image.replace(
     /["\\\n\r\f]/g,
     (character) => `\\${character.charCodeAt(0).toString(16)} `,
   );
-  return `url("${url}") center/${fit === 'contain' ? 'contain' : 'cover'} no-repeat`;
+  return { url, size: fit === 'contain' ? 'contain' : 'cover' };
 }
+
+/** The layer's own background colour stays under it. */
+const pictureStyle = ({ url, size }: Picture) =>
+  `background-image:url("${url}");background-position:center;background-size:${size};background-repeat:no-repeat`;

@@ -17,6 +17,7 @@ import { createTaskLimit } from '@/shared/createTaskLimit';
 import { HtmlImportError, type HtmlImportErrorCode } from '../HtmlImportError';
 import { convertDesign } from '../core/importHtmlDesign';
 import { joinDesigns, type PlacedDesign } from '../core/joinDesigns';
+import { drawPaperShaders } from './drawPaperShaders';
 import { paperFileTokens, paperFrameToHtml } from './paperFrameToHtml';
 
 type PaperApi = ApiClient['designConnections']['paper'];
@@ -201,13 +202,15 @@ async function readPages(
         ).then((answer) => answer?.jsx));
       if (jsx === undefined) return lost(ended);
       reading.code.set(frame.id, jsx);
-      const drawShader = /paper(?:-design\/|:)shaders/.test(jsx)
-        ? (await import('./paperShaders')).paperShaderProgram
-        : undefined;
       const ir = await convertLimit(
-        () =>
+        async () =>
           convertDesign(
-            paperFrameToHtml({ ...frame, jsx }, tokens, drawShader),
+            await drawPaperShaders(
+              jsx,
+              (drawShader) =>
+                paperFrameToHtml({ ...frame, jsx }, tokens, drawShader),
+              signal,
+            ),
             frame.name || 'Frame',
             signal,
           ),

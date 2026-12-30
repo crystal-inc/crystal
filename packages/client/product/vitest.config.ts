@@ -135,6 +135,7 @@ export default defineConfig({
             // An HTML import's own, loaded once one starts.
             'acorn',
             '@sveltejs/acorn-typescript',
+            '@paper-design/shaders',
             '@paper-design/shaders-react',
             'react-dom/server',
             '@repo/web-capture > wawoff2/decompress.js',

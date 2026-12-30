@@ -16,6 +16,7 @@ import { programSourceHash } from '@repo/engine/programs';
 import { glslToSksl, SKSL_WORDS } from '../shaders/glslToSksl';
 import { ShaderUnsupportedError } from '../shaders/glslSyntax';
 import { paperVertexShader } from './paperVertexShader';
+import type { PreparedPicture } from './preparePaperPicture';
 
 type Props = Readonly<Record<string, unknown>>;
 
@@ -37,21 +38,24 @@ const MAX_COLOR_INPUTS = 10;
 
 /**
  * A Paper shader as a program, or null when it is not one Crystal can draw: a fill, or an effect
- * on the layer that holds the picture (`props.image`) when it draws over one.
+ * on the layer that holds the picture (`props.image`) when it draws over one. A shader that works
+ * another picture out of it needs that one, `prepared`, stretched over the layer.
  */
 export function paperShaderProgram(
   name: string,
   title: string,
   props: Props,
+  prepared?: PreparedPicture,
 ): ProgramDefinition | null {
   const image = typeof props.image === 'string' ? props.image : '';
   const mount = mounted(name, props, image);
   // A shader that prepares its picture first hands the canvas another one than it was given.
-  if (!mount || (image && mount.uniforms.u_image !== image)) return null;
+  if (!mount || (image && !prepared && mount.uniforms.u_image !== image))
+    return null;
   // Every setting stays editable where the source has room for that, else only the colors.
   return (
-    program(title, mount, { image, numbers: true }) ??
-    program(title, mount, { image, numbers: false })
+    program(title, mount, { image, prepared, numbers: true }) ??
+    program(title, mount, { image, prepared, numbers: false })
   );
 }
 
@@ -124,14 +128,23 @@ const PLACEMENT = /^u_(?:fit|origin[XY]|world(?:Width|Height))$/;
 function program(
   title: string,
   { fragmentShader, uniforms, speed = 0, frame = 0 }: Mount,
-  { image, numbers }: { image: string; numbers: boolean },
+  {
+    image,
+    prepared,
+    numbers,
+  }: { image: string; prepared?: PreparedPicture; numbers: boolean },
 ): ProgramDefinition | null {
   const inputs: ProgramInputSpec[] = [];
   const values: Record<string, string | string[]> = {
     u_resolution: 'size*pixelScale',
     u_pixelRatio: 'pixelScale',
-    // The layer already holds the picture placed in its box.
-    u_imageAspectRatio: image ? '(size.x/size.y)' : '1.',
+    // The layer already holds the picture placed in its box; a prepared one is stretched over
+    // it and placed by the shader.
+    u_imageAspectRatio: prepared
+      ? glsl(prepared.width / prepared.height)
+      : image
+        ? '(size.x/size.y)'
+        : '1.',
   };
   const colorInput = (name: string, value: readonly number[]): string => {
     if (
@@ -201,6 +214,9 @@ function program(
       hostNames: [...HOST_NAMES, ...inputs.map(({ name }) => name)],
       noiseSamplers: ['u_noiseTexture'],
       ...(image ? { pictureSampler: 'u_image' } : {}),
+      ...(prepared
+        ? { pictureSize: [prepared.width, prepared.height] as const }
+        : {}),
     });
   } catch (error) {
     if (error instanceof ShaderUnsupportedError) return null;

@@ -37,6 +37,8 @@ export interface ShaderSource {
   readonly noiseSamplers: readonly string[];
   /** The sampler of the picture the shader is an effect on: the host's `content`. */
   readonly pictureSampler?: string;
+  /** The size it is read at, in pixels, when not the layer's own. */
+  readonly pictureSize?: readonly [width: number, height: number];
 }
 
 const DERIVATIVE = /^(?:fwidth|dFdx|dFdy)$/;
@@ -415,7 +417,9 @@ function bindUniforms(
       if (!/^texture/.test(e.f) || sampler?.k !== 'id') return e;
       if (sampler.n === source.pictureSampler)
         return e.f === 'textureSize'
-          ? call('_pictureSize')
+          ? source.pictureSize
+            ? call('ivec2', ...source.pictureSize.map((side) => num(`${side}`)))
+            : call('_pictureSize')
           : call('_picture', at!);
       return source.noiseSamplers.includes(sampler.n) ? call('_noise', at!) : e;
     };
@@ -424,7 +428,7 @@ function bindUniforms(
       e.k === 'bin' && e.op.endsWith('=') && e.a.k === 'at'
         ? { ...e, b: mapExpr(e.b, change) }
         : mapExpr(e, change);
-    return { ...func, body: mapBody(func.body, whole) };
+    return { ...func, body: mapBody(withFilledArrays(func.body), whole) };
   };
   const bound = functions.map(bind);
   return {
@@ -432,6 +436,36 @@ function bindUniforms(
     // What a function calls stands before it; a table's elements call nothing.
     functions: [...added.values(), ...bound],
   };
+}
+
+/** SkSL declares an array empty: the values it starts with are assigned after it. */
+function withFilledArrays(body: readonly Stmt[]): Stmt[] {
+  return body.flatMap((s): Stmt[] => {
+    switch (s.k) {
+      case 'let':
+        return s.e?.k === 'call' && s.e.f.endsWith('[]')
+          ? [
+              {
+                ...s,
+                constant: false,
+                size: s.size ?? num(String(s.e.a.length)),
+                e: undefined,
+              },
+              ...s.e.a.map((value, i): Stmt => ({
+                k: 'do',
+                e: bin('=', { k: 'at', e: id(s.n), i: num(String(i)) }, value),
+              })),
+            ]
+          : [s];
+      case 'when':
+        return [{ ...s, a: withFilledArrays(s.a), b: withFilledArrays(s.b) }];
+      case 'for':
+      case 'block':
+        return [{ ...s, b: withFilledArrays(s.b) }];
+      default:
+        return [s];
+    }
+  });
 }
 
 /** `t name(t a[n], int i)`, for an array of the shader's own. */

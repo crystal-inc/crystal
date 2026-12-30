@@ -48,9 +48,20 @@ it.each(['PaperTexture', ...PICTURE.filter((name) => name !== 'Heatmap')])(
 );
 
 it.each(['Heatmap', 'LiquidMetal', 'GemSmoke'])(
-  'leaves %s, which prepares its picture first, to its stand-in',
+  'draws %s over the picture it prepares, and never over the one it was given',
   (name) => {
     expect(paperShaderProgram(name, name, { image })).toBeNull();
+    const program = paperShaderProgram(
+      name,
+      name,
+      { image },
+      { url: 'data:image/png;base64,', width: 1750, height: 1250 },
+    );
+    expect(program?.role).toBe('effect');
+    expect(program!.source).toContain('content.eval(');
+    // Its texels are the prepared picture's, whatever the layer's size.
+    expect(program!.source).toContain('1750');
+    expect(program!.source).not.toMatch(/\bu_\w+|\btexture\w*\(|sampler/);
   },
 );
 

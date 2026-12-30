@@ -927,8 +927,10 @@ left out and reported. `paperShaderProgram`
 turns a shader into a fill program with its settings as inputs: Paper's own
 package works out the uniforms, and `shaders/glslToSksl` converts any GLSL
 shader by the rules of the two languages, never by its name. A shader over a
-picture is an effect program on a layer with that picture; one that prepares its
-picture first cannot be drawn and leaves the picture. A shader's random grain is of the same kind as Paper's, not the same pixels.
+picture is an effect program on a layer with that picture; for one that prepares
+its picture first (Heatmap, Liquid Metal, Gem Smoke), `drawPaperShaders` has Paper's
+package prepare it and the layer holds the result, stretched, which only the shader
+places. A picture that cannot be read leaves the shader out. A shader's random grain is of the same kind as Paper's, not the same pixels.
 `HtmlDesign.programs` carries the shaders past the capture
 (`withDesignPrograms`). `HtmlDesign.tokens` does the same for tokens
 (`withDesignTokens`): the CSS uses them as custom properties, they land as one

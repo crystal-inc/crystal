@@ -76,6 +76,15 @@ it('reads tables and arrays at a computed index through a function', () => {
   expect(source).toMatch(/return 7;\}return 9;/);
 });
 
+it('fills an array after declaring it, as SkSL takes no values there', () => {
+  const source = convert(
+    'const float a[3] = float[3](1., 2., 1.); float s = 0.; for (int i = -1; i <= 1; ++i) s += a[i + 1]; fragColor = vec4(s);',
+  );
+  expect(source).toMatch(
+    /float (\w+)\[3\];\1\[0\]=1\.;\1\[1\]=2\.;\1\[2\]=1\.;/,
+  );
+});
+
 it('counts a loop whose end is computed, and keeps one whose end is not', () => {
   const source = convert(
     `float a = 0.;

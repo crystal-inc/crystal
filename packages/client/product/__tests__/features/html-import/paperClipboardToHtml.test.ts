@@ -403,7 +403,7 @@ it('shows the picture of a shader that cannot be drawn over it', async () => {
     }),
   );
   expect(programs).toBeUndefined();
-  expect(html).toContain('background:url(&quot;https://a.b/c.png&quot;)');
+  expect(html).toContain('background-image:url(&quot;https://a.b/c.png&quot;)');
   expect(warnings).toMatchObject([
     { reason: 'Shader "Heatmap" was replaced by its picture' },
   ]);

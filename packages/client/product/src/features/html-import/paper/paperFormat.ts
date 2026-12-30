@@ -1,8 +1,6 @@
 import type { HtmlDesignFormat } from '../core/htmlDesignFormat';
+import { drawPaperShaders } from './drawPaperShaders';
 import { isPaperClipboard } from './paperClipboard';
-
-/** A layer that is a shader, or code that imports one; the package is loaded only for them. */
-const SHADER = /"component":"Shader|paper(?:-design\/|:)shaders/;
 
 /**
  * Paper (paper.design): the layers its Copy puts on the clipboard, or the React code its Copy as
@@ -11,14 +9,9 @@ const SHADER = /"component":"Shader|paper(?:-design\/|:)shaders/;
 export const paperFormat: HtmlDesignFormat = {
   source: 'paper',
   read: async (text) => {
-    const drawShader = SHADER.test(text)
-      ? (await import('./paperShaders')).paperShaderProgram
-      : undefined;
-    return isPaperClipboard(text)
-      ? (await import('./paperClipboardToHtml')).paperClipboardToHtml(
-          text,
-          drawShader,
-        )
-      : (await import('./paperJsxToHtml')).paperJsxToHtml(text, drawShader);
+    const toHtml = isPaperClipboard(text)
+      ? (await import('./paperClipboardToHtml')).paperClipboardToHtml
+      : (await import('./paperJsxToHtml')).paperJsxToHtml;
+    return drawPaperShaders(text, (drawShader) => toHtml(text, drawShader));
   },
 };
