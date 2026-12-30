@@ -82,9 +82,13 @@ export function insertAtWorldPoint(
     }
     assignNumberedNodeNames(graph, named);
   }
-  graph.addNode(node, parentId ?? undefined);
-  if (!opts.skipTransientChildren)
-    attachTransientChildren(graph, node, node.id);
+  // One write for the whole tree. A write per layer sorts the layers already
+  // in the parent again for each new one, seconds for a drawing of thousands.
+  graph.batchUpdate(() => {
+    graph.addNode(node, parentId ?? undefined);
+    if (!opts.skipTransientChildren)
+      attachTransientChildren(graph, node, node.id);
+  });
   if (!opts.skipAbsorb) {
     maybeAbsorbAfterPlace(graph, node.id);
   }
