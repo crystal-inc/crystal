@@ -26,11 +26,59 @@ export interface NewFileImporter {
   pick(): Promise<void>;
   /** Answers the id of the file it opened, or null when none opened. */
   importFile(file: File): Promise<string | null>;
-  /**
-   * Starts imports that read no file of this device, each into a file of its own, and opens the
-   * first that got one. Answers whether any did.
-   */
-  importAll(starts: readonly StartFileImport[]): Promise<boolean>;
+  importAll: ImportAll;
+}
+
+/**
+ * Starts imports that read no file of this device, each into a file of its own, and opens the
+ * first that got one. Answers whether any did.
+ */
+type ImportAll = (starts: readonly StartFileImport[]) => Promise<boolean>;
+
+interface Destination {
+  readonly location: WorkspaceLocation;
+  readonly origin?: ResourceOrigin;
+  onImported(workspaceId: string): void;
+  /** While set, no gesture starts (the server still checks a started one). */
+  readonly disabled?: boolean;
+}
+
+/** Imports from a tool that has no files on this device to pick. */
+export function useNewFilesImport(destination: Destination): ImportAll {
+  return useImportGesture(destination).importAll;
+}
+
+/** Imports picked or dropped files of one format. */
+export function useNewFileImport({
+  accept,
+  importer,
+  ...destination
+}: Destination & {
+  readonly accept: { readonly label: string; readonly extensions: string[] };
+  importer(
+    file: File,
+    options: ImportIntoNewFileDeps,
+  ): Promise<NewFileImportResult>;
+}): NewFileImporter {
+  const { importAll, start, latest, shown } = useImportGesture(destination);
+  return {
+    importAll,
+    importFile: (file) =>
+      start(async () => (options) => importer(file, options)),
+    pick: async () => {
+      const attempt = latest.current + 1;
+      await start(async () => {
+        const files = await pickFilesWithFeedback({
+          selection: 'single',
+          filters: [accept],
+        });
+        const file = files ? await files[0].toFile() : null;
+        return file && shown(attempt)
+          ? (options) => importer(file, options)
+          : null;
+      });
+    },
+  };
 }
 
 /**
@@ -41,25 +89,12 @@ export interface NewFileImporter {
  * outlives the page that started it: an earlier file keeps importing and
  * stays in its project when a later one is opened instead.
  */
-export function useNewFileImport({
+function useImportGesture({
   location,
   origin,
   onImported,
   disabled = false,
-  accept,
-  importer,
-}: {
-  readonly location: WorkspaceLocation;
-  readonly origin?: ResourceOrigin;
-  onImported(workspaceId: string): void;
-  /** While set, no gesture starts (the server still checks a started one). */
-  readonly disabled?: boolean;
-  readonly accept: { readonly label: string; readonly extensions: string[] };
-  importer(
-    file: File,
-    options: ImportIntoNewFileDeps,
-  ): Promise<NewFileImportResult>;
-}): NewFileImporter {
+}: Destination) {
   const context = useWorkspaceCatalog();
   const { catalog, hosted, mutationOptions } = context;
   const documents = useOptionalWorkspaceDocumentService();
@@ -179,7 +214,7 @@ export function useNewFileImport({
       return null;
     }
   };
-  const importAll = async (starts: readonly StartFileImport[]) => {
+  const importAll: ImportAll = async (starts) => {
     const attempt = begin();
     if (attempt === null) return false;
     let options: ImportIntoNewFileDeps;
@@ -210,22 +245,5 @@ export function useNewFileImport({
     }
     return true;
   };
-  return {
-    importAll,
-    importFile: (file) =>
-      start(async () => (options) => importer(file, options)),
-    pick: async () => {
-      const attempt = latest.current + 1;
-      await start(async () => {
-        const files = await pickFilesWithFeedback({
-          selection: 'single',
-          filters: [accept],
-        });
-        const file = files ? await files[0].toFile() : null;
-        return file && shown(attempt)
-          ? (options) => importer(file, options)
-          : null;
-      });
-    },
-  };
+  return { importAll, start, latest, shown };
 }

@@ -115,7 +115,7 @@ export function FigmaImportDialog({ onClose, onImport, onChooseFile }: Props) {
         </>
       ) : connection.state === 'disconnected' ? (
         <>
-          <Button variant='default' onClick={connection.connect}>
+          <Button variant='default' onClick={() => connection.connect()}>
             {connection.waiting ? 'Open Figma again' : 'Connect Figma'}
           </Button>
           {connection.waiting ? (

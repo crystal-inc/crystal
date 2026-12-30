@@ -3,11 +3,10 @@ import type { WorkspaceLocation } from '@repo/workspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Code } from '@repo/ui-kit/icons';
 import { MenuRow } from '@repo/ui-kit/overlays';
-import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
+import { useDesignConnection } from '@/features/design-connections/useDesignConnection';
+import { useNewFilesImport } from '@/features/import-jobs/ui/useNewFileImport';
 import { apiClient } from '@/shared/api/client';
-import { importHtmlDesign } from '../core/importHtmlDesign';
 import { importPaperFile } from '../paper/importPaperFile';
-import { paperFormat } from '../paper/paperFormat';
 import { PaperImportDialog } from './PaperImportDialog';
 
 interface Props {
@@ -17,7 +16,10 @@ interface Props {
   disabled?: boolean;
 }
 
-/** The import menu's row for Paper: files of a connected account, or a design copied there. */
+/**
+ * The import menu's row for Paper: opens Paper's sign-in at once, and the account's files as soon
+ * as one is connected.
+ */
 export function ImportPaperButton({
   onImported,
   location,
@@ -25,31 +27,33 @@ export function ImportPaperButton({
   disabled = false,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const importer = useNewFileImport({
+  const connection = useDesignConnection('paper');
+  const importAll = useNewFilesImport({
     location,
     origin,
     onImported,
     disabled,
-    accept: { label: 'Paper', extensions: ['jsx', 'tsx'] },
-    importer: (file, options) => importHtmlDesign(paperFormat, file, options),
   });
+  const show = () => setOpen(true);
+  if (connection.state === 'unavailable' && !open) return null;
   return (
     <>
       <MenuRow
         icon={<Code strokeWidth={1.5} />}
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (connection.state === 'disconnected') connection.connect(show);
+          else show();
+        }}
       >
         Import Paper
       </MenuRow>
       {open ? (
         <PaperImportDialog
+          connection={connection}
           onClose={() => setOpen(false)}
-          onImportDesign={async (design) =>
-            (await importer.importFile(design)) !== null
-          }
-          onImportFiles={(files) =>
-            importer.importAll(
+          onImport={(files) =>
+            importAll(
               files.map(
                 (file) => (options) =>
                   importPaperFile(

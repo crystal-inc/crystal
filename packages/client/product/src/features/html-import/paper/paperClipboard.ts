@@ -119,9 +119,3 @@ export function readPaperClipboard({
     () => null,
   );
 }
-
-/** The names of the copied frames, as Paper's layer list shows them. */
-export function paperClipboardNames(html: string): string[] {
-  const { topLevelNodeIds, nodes } = parsePaperClipboard(html);
-  return topLevelNodeIds.flatMap((id) => nodes[id]?.label || []);
-}
