@@ -64,3 +64,34 @@ fn reused_target_reserves_lazy_stencil_before_opacity_change() {
         "fallback must preserve opacity"
     );
 }
+
+/// Every size of a mask costs an allocation, and one that ends with its region on
+/// one axis another shader as well.
+#[test]
+fn a_zoom_keeps_its_mask_and_a_far_smaller_region_gets_its_own() {
+    let view = (3000, 1800);
+    let region = |w: f32, h: f32| {
+        let path = Path::rect(Rect::from_wh(w, h), None);
+        CoverageRegion::for_strokes(&[StrokeBatch::new(path, Color::BLUE, 3.0)], view).unwrap()
+    };
+    let (mut held, mut sizes) = (None, 0);
+    for step in 0..=100 {
+        let grown = 1.0 + step as f32 / 100.0;
+        let (w, h) = (1500.0 * grown, 900.0 * grown);
+        let size = region(w, h).mask_size(held);
+        assert!(size.0 > w as i32 * SUPERSAMPLE && size.1 > h as i32 * SUPERSAMPLE);
+        sizes += usize::from(held != Some(size));
+        held = Some(size);
+    }
+    assert!(sizes <= 3, "{sizes} masks for one zoom");
+    let whole = region(3000.0, 1800.0);
+    assert_eq!(
+        whole.mask_size(held),
+        whole.allocation,
+        "more than the view"
+    );
+
+    assert_eq!(region(2000.0, 1200.0).mask_size(held), whole.allocation);
+    let small = region(400.0, 300.0);
+    assert_eq!(small.mask_size(held), small.allocation);
+}
