@@ -47,8 +47,12 @@ export function crystalWorkspaceName(fileName: string): string {
 export function importCrystalFile(
   file: File,
   options: ImportCrystalFileOptions,
+  creationOrigin?: 'welcome',
 ): Promise<CrystalImportResult> {
-  return importIntoNewFile(crystalFileImport(file), options);
+  return importIntoNewFile(
+    { ...crystalFileImport(file), creationOrigin },
+    options,
+  );
 }
 
 /**

@@ -27,10 +27,11 @@ export type ImportIntoNewFileDeps = ImportJobDeps;
 export type CreateFileDeps = Omit<
   ImportIntoNewFileDeps,
   'documents' | 'reference'
->;
+> & { readonly creationOrigin?: 'duplicate' };
 
 export interface NewFileImport<Prepared> {
   readonly source: ImportSource;
+  readonly creationOrigin?: 'welcome';
   readonly workspaceName: string;
   /** Refuses, before any file exists, what is known without reading the input. */
   admit?(): void;
@@ -69,6 +70,7 @@ export async function importIntoNewFile<Prepared>(
   const started = await startImportJob(
     {
       source: spec.source,
+      creationOrigin: spec.creationOrigin,
       workspaceName: spec.workspaceName,
       admit: spec.admit,
       holdsFile: true,
@@ -149,6 +151,7 @@ export async function createFileWithImport<Prepared>(
     generateId: deps.generateId,
     now: deps.now,
     workspaceName: spec.workspaceName,
+    creationOrigin: deps.creationOrigin,
     populate: async (doc) => {
       warnings = await spec.write(doc, prepared, never, {
         untouchedPages: doc.getUserPages().map((page) => page.id),

@@ -98,6 +98,7 @@ export function useWorkspaceActions(
           catalog,
           location: { kind: 'draft', userId: identity.userId },
           hosted: target,
+          creationOrigin: 'duplicate',
           beforeRegister: async () => {
             hosted.scope.assertActive();
             if (!alive.current) throw new Error('Copy ended');

@@ -124,6 +124,7 @@ function OpenStarterCanvas({ userId }: { userId: string }) {
     },
     target.origin,
     target.disabled,
+    'welcome',
   );
   const open = async () => {
     if (!claimStarterCanvas(userId)) return;

@@ -4,6 +4,8 @@ import {
   generateId as defaultGenerateId,
 } from '@repo/shared';
 import { LocalMutationDeniedError } from '@repo/engine/scene';
+import type { DocumentCreationOrigin } from '@repo/api-contracts';
+import { bindDocumentCreation } from '@/features/product-analytics/core/observeDocumentCreation';
 import type {
   Workspace,
   WorkspaceCatalog,
@@ -57,6 +59,8 @@ export class CommittedWorkspaceError extends Error {
 export interface RegisterImportedWorkspaceOptions {
   catalog: WorkspaceCatalog;
   workspaceName: string;
+  /** Product analytics classification; absent for infrastructure/test creation. */
+  creationOrigin?: DocumentCreationOrigin;
   workspaceId?: string;
   attemptId?: string;
   location: WorkspaceLocation;
@@ -77,6 +81,7 @@ export async function materializeImportedWorkspace(
   options: RegisterImportedWorkspaceOptions,
 ): Promise<MaterializedWorkspace & { committed?: CommittedWorkspace }> {
   let committed: CommittedWorkspace | undefined;
+  const recordCreated = bindDocumentCreation(options.creationOrigin);
   const attempt = devTraceId('create');
   const trace = (step: string) =>
     devTrace(`workspace.create.${step}`, () => ({
@@ -128,6 +133,7 @@ export async function materializeImportedWorkspace(
       committed = { runtime, origin: child, phase: 'metadata' };
       runtime.scope.assertActive();
       options.assertCurrent?.();
+      recordCreated();
       if (child.linkId)
         runtime.links.remember(
           new URL(
@@ -205,6 +211,9 @@ export async function materializeImportedWorkspace(
       options.hosted?.runtime.scope.assertActive();
       options.assertCurrent?.();
       trace('done');
+      // Local creation has persisted and registered the file. Hosted creation
+      // already reported its authoritative receipt.
+      recordCreated();
       return { ...result, committed };
     } catch (error) {
       result.handoff.dispose();
