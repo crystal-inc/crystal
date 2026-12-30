@@ -382,8 +382,8 @@ overrides:
 pnpmfileChecksum: sha256-iyot+kBKAvbNa0v/dM6cWL0tsKCi/gDtjl9sCJW0t10=
 
 patchedDependencies:
-  '@extend-ai/react-docx@0.15.5': 3720b495ab46506225f99cf75a1568a57e431fdb415c46e7e8eced834fddc2be
-  '@extend-ai/react-xlsx@0.26.1': c4982818e7578c6f44c048ff72fceccc71a8cc0dae93a7d3f18437dcb973e97c
+  '@extend-ai/react-docx@0.16.0': d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa
+  '@extend-ai/react-xlsx@0.27.0': 15ae3915f377389d5b55cdf752bd4d4f139d30d758375e579d9473b5d84ff9ec
   wawoff2@2.0.1: 48f287c566ae18707c317ddac4d46f9d8122623a34890f62c7e5970f1daef94f
   yjs@13.6.33: ce8d2274347a174e0805574b1f7eccb3a8d6b547ef10145cdfce478217b045b4
 
@@ -1067,13 +1067,13 @@ importers:
         version: 3.9.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-docx':
         specifier: 0.16.0
-        version: 0.16.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.16.0(patch_hash=d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-pptx':
         specifier: 0.8.0
         version: 0.8.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@extend-ai/react-xlsx':
         specifier: 0.27.0
-        version: 0.27.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.27.0(patch_hash=15ae3915f377389d5b55cdf752bd4d4f139d30d758375e579d9473b5d84ff9ec)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@orpc/client':
         specifier: catalog:orpc
         version: 1.17.4
@@ -11450,7 +11450,7 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.5.0
 
-  '@extend-ai/react-docx@0.16.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-docx@0.16.0(patch_hash=d84943a90d24561a0f3b0b1467e594689f5c1b48649bbeb0bf964e8dd4d422fa)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@chenglou/pretext': 1.0.0
       csstype: 3.2.3
@@ -11465,7 +11465,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@extend-ai/react-xlsx@0.27.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@extend-ai/react-xlsx@0.27.0(patch_hash=15ae3915f377389d5b55cdf752bd4d4f139d30d758375e579d9473b5d84ff9ec)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       csstype: 3.2.3
       fflate: 0.8.4
