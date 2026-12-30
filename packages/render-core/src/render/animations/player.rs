@@ -109,6 +109,9 @@ impl AnimationPlayer {
     pub fn phase(&self, id: u32, clip: &AnimationClip, now_ms: f64) -> Option<f32> {
         self.elapsed(id, now_ms).map(|elapsed| phase(clip, elapsed))
     }
+    pub(crate) fn is_playing(&self) -> bool {
+        !self.instances.is_empty()
+    }
     /// The previous paint establishes visible, drawable demand. Keep the terminal
     /// finite frame pending even if the caller wakes after its exact end time.
     pub fn needs_frame(&self, _now_ms: f64) -> bool {

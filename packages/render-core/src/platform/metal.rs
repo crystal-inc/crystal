@@ -29,6 +29,8 @@ use crate::native_api::{GpuFrameSpan, GpuTimingDrain};
 #[cfg(target_os = "macos")]
 mod camera_presentation;
 #[cfg(target_os = "macos")]
+mod chrome_painter;
+#[cfg(target_os = "macos")]
 mod output_pace;
 #[cfg(target_os = "macos")]
 pub(crate) mod zoom_overview;
@@ -812,16 +814,17 @@ impl crate::native_api::FrameTarget for LayerTarget {
     fn begin_frame(
         &mut self,
         _ctx: &mut gpu::DirectContext,
-        _state: &mut crate::render::RenderState,
+        state: &mut crate::render::RenderState,
     ) -> bool {
         #[cfg(target_os = "macos")]
-        if self
-            .camera
-            .as_mut()
-            .is_some_and(|camera| !camera.begin_frame())
-        {
-            return false;
+        if let Some(camera) = &mut self.camera {
+            if !camera.begin_frame() {
+                return false;
+            }
+            state.leave_chrome_out(camera.paints_chrome());
         }
+        #[cfg(not(target_os = "macos"))]
+        let _ = state;
         // Nothing waits here: the screen is persistent and current.
         self.timer.open_frame(&self.queue);
         true

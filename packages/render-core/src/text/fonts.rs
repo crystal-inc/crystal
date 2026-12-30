@@ -440,6 +440,14 @@ impl FontStore {
         store
     }
 
+    /// A store that only paints chrome labels, which are set in the bundled Inter.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn for_labels() -> Self {
+        let mut store = Self::new();
+        store.inter_typeface = store.decoder.new_from_bytes(BUNDLED_INTER, None);
+        store
+    }
+
     /// The bundled Inter regular `Typeface`, if `with_bundled` seeded it. Used by
     /// `measure_label` to build a one-off `SkFont` for single-line width measuring.
     pub fn inter_typeface(&self) -> Option<&Typeface> {

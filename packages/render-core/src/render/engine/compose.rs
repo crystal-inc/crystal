@@ -17,6 +17,7 @@ use crate::render::paint::{
 use crate::render::programs::ProgramProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::render::{paint_tile, LodFlags, Viewport};
+use crate::scene::chrome_state::{ChromeSelection, ChromeState};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
@@ -27,6 +28,7 @@ use skia_safe::{
     canvas::SrcRectConstraint, gpu, sampling_options::FilterMode, Canvas, Color, Image, Paint,
     PictureRecorder, Rect, SamplingOptions, Surface,
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 thread_local! {
@@ -1005,7 +1007,10 @@ pub(super) fn time_compose_passes(
     blit_pixel_grid_overlay(state);
 
     let t = crate::metrics::now();
-    blit_chrome(state);
+    state.chrome_left_out = chrome_for_target(state);
+    if state.chrome_left_out.is_none() {
+        blit_chrome(state);
+    }
     state.animation_player.paint(
         state.screen.canvas(),
         &state.viewport,
@@ -1042,6 +1047,35 @@ fn blit_pixel_grid_overlay(state: &mut RenderState) {
         .get()
         .expect("render host must supply background before composition");
     paint_pixel_grid_overlay(state.screen.canvas(), background, &state.viewport);
+}
+
+/// The chrome of a frame whose target paints it over the moved scene: nothing on
+/// top of it in this frame, and no outlines that need the renderer's own scratch.
+fn chrome_for_target(state: &mut RenderState) -> Option<Arc<ChromeState>> {
+    let leaves_out = state.target_paints_chrome
+        && !state.scale_rests
+        && !state.debug_tiles
+        && state.chrome.animations.is_empty()
+        && !state.animation_player.is_playing();
+    if !leaves_out {
+        return None;
+    }
+    if state.shared_chrome.is_none() {
+        let outlined = |selection: &ChromeSelection| !selection.contour.is_empty();
+        if state.chrome.selection.iter().any(outlined) {
+            return None;
+        }
+        state.shared_chrome = Some(Arc::new(state.chrome.clone()));
+    }
+    state.shared_chrome.clone()
+}
+
+/// Put the chrome a frame left out onto the screen after all, for a reader that
+/// wants what the display shows.
+pub(super) fn add_chrome_left_out(state: &mut RenderState) {
+    if state.chrome_left_out.take().is_some() {
+        blit_chrome(state);
+    }
 }
 
 fn blit_chrome(state: &mut RenderState) {

@@ -436,6 +436,13 @@ pub struct RenderState {
     /// chrome pass projects + draws it as a screen-space pass. `Default` = empty
     /// chrome (nothing to draw).
     chrome: ChromeState,
+    /// Whether the target paints the chrome itself while the scale changes, over
+    /// the scene as it moves it (see `leave_chrome_out`).
+    target_paints_chrome: bool,
+    /// The chrome the last frame left out, `None` when that frame painted it.
+    chrome_left_out: Option<std::sync::Arc<ChromeState>>,
+    /// The current chrome as it is handed out, dropped when a new one arrives.
+    shared_chrome: Option<std::sync::Arc<ChromeState>>,
     /// PRODUCTION canvas-background mirror (9b.5): the document's
     /// `canvasBackground` (page color + dot/grid color + pattern), pushed via
     /// `set_background`. Drives the screen-space background pass inside
@@ -809,6 +816,9 @@ impl RenderState {
             animation_frame_start_ms: 0.,
             animation_clips: std::collections::HashMap::new(),
             chrome: ChromeState::default(),
+            target_paints_chrome: false,
+            chrome_left_out: None,
+            shared_chrome: None,
             background: BackgroundSlot::default(),
             effect_executor: None,
             budget,
