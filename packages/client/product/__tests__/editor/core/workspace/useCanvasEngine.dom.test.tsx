@@ -46,6 +46,7 @@ const forkEngine = {
   getLocalScene,
   getExportChannel,
   reapplyAfterRestore: vi.fn(),
+  paintNow: vi.fn(),
   // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
   // by mountRenderCore's `if (import.meta.env.DEV)` block (DEV is true under vitest).
   // `getExportChannel` (above) + `setFrameMetricsSink` are invoked SYNCHRONOUSLY
@@ -382,6 +383,36 @@ describe('useCanvasEngine: one render-core backend', () => {
 
     result.unmount();
     expect(readEditorExportChannel()).toBeNull();
+  });
+
+  it('sends a native output its first picture as soon as its place is known', async () => {
+    const order: string[] = [];
+    forkInit.mockImplementationOnce(() => void order.push('init'));
+    forkEngine.paintNow.mockImplementationOnce(() => void order.push('paint'));
+    const nativeHost = {
+      setCanvasRect: vi.fn(() => void order.push('rect')),
+      setCanvasActive: vi.fn(() => void order.push('active')),
+      teardown: vi.fn(),
+    };
+    clientHost.get.mockReturnValue({
+      renderer: { kind: 'native', createHost: () => nativeHost },
+    });
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    try {
+      const { result } = mountWithContainer();
+      await waitFor(() => expect(order).toContain('paint'));
+      expect(order).toEqual(['init', 'rect', 'active', 'paint']);
+      result.unmount();
+    } finally {
+      frames.mockRestore();
+    }
+  });
+
+  it('leaves the first picture of a web canvas to its animation frame', async () => {
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(forkInit).toHaveBeenCalledOnce());
+    expect(forkEngine.paintNow).not.toHaveBeenCalled();
+    result.unmount();
   });
 
   it('restores the native pointer after a canvas shortcut, but not while editing text', () => {

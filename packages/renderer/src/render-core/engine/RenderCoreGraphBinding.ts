@@ -201,6 +201,8 @@ export class RenderCoreGraphBinding {
   private disposeAssetPush: (() => void) | null = null;
   private disposeProgramPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
+  /** The bulk an answering host has not taken yet: it goes ahead of the stream. */
+  private unansweredBulk: object | null = null;
   private sourceGeneration: object = {};
   private resourceGeneration: object = {};
 
@@ -637,8 +639,31 @@ export class RenderCoreGraphBinding {
       const owed = serializer.pendingInstanceTextIds();
       if (owed.length > 0) this.host.markNodesDirty(owed, 'request-render');
       // A page streaming in owes its remaining roots: the next frame streams more.
-      if (serializer.hasDeferredScene()) this.host.requestSceneStreamFrame();
+      this.continueSceneStream();
     }
+  }
+
+  /** Ask for the frame that streams more, unless the bulk is still under way. */
+  private continueSceneStream(): void {
+    if (this.unansweredBulk === null && this.hasDeferredScene())
+      this.host.requestSceneStreamFrame();
+  }
+
+  /**
+   * Hold the stream until the host has answered the bulk just pushed. A host
+   * behind a transport takes the resources and the frame of the first picture
+   * in calls of their own, each answered on this thread, and the parts of a
+   * large page would take that thread between them.
+   */
+  private holdSceneStreamForBulk(): void {
+    this.unansweredBulk = null;
+    if (this.pendingDeltaApplications.size === 0) return;
+    const bulk = (this.unansweredBulk = {});
+    void Promise.all(this.pendingDeltaApplications).then(() => {
+      if (this.unansweredBulk !== bulk) return;
+      this.unansweredBulk = null;
+      if (!this.host.isDestroyed()) this.continueSceneStream();
+    });
   }
 
   private pushDeltaOnce(
@@ -657,6 +682,7 @@ export class RenderCoreGraphBinding {
         bulk,
       );
       this.needsBulk = status !== DELTA_APPLY_OK;
+      this.holdSceneStreamForBulk();
       return deltaRecordCount(bulk);
     }
 
@@ -664,7 +690,9 @@ export class RenderCoreGraphBinding {
     const buffer = serializer.serializeIncremental(
       changedNodeIds,
       precision,
-      streamRoots,
+      streamRoots === 'all'
+        ? streamRoots
+        : streamRoots && this.unansweredBulk === null,
     );
     if (isEmptyIncrementalDelta(buffer)) return 0;
     const status = applyDeltaWithRecovery(

@@ -293,6 +293,15 @@ export class RenderCoreCanvasEngine {
     this.frameDriver.signalStateChange('state');
   }
 
+  /**
+   * Draw the current state in this turn. For a host that presents without the
+   * page: its picture needs no animation frame, and the browser may first spend
+   * that frame on laying out the interface around the canvas.
+   */
+  public paintNow(): void {
+    this.frameDriver.renderImmediately();
+  }
+
   private notifyFirstFrameIfPainted(code: number): void {
     if (
       !this.firstFramePending ||
@@ -1696,7 +1705,7 @@ export class RenderCoreCanvasEngine {
 
   /** Draw the current state, and resolve once it shows without this thread. */
   private async showFrameNow(): Promise<void> {
-    this.frameDriver.renderImmediately();
+    this.paintNow();
     if (this.core?.awaitSubmittedFrame) await this.core.awaitSubmittedFrame();
     // Painted here: the browser composites it at the end of its next frame.
     else await afterCanvasPaintOpportunity();

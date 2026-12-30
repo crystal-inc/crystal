@@ -31,6 +31,7 @@ import {
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
 import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
+import { SCENE_STREAM_NODES_PER_FRAME } from '../../src/render-core/delta/sceneStream';
 import {
   InputLatencyProbe,
   installInputLatencyProbe,
@@ -4485,6 +4486,92 @@ describe('shared canvas animation composition', () => {
   });
 });
 
+describe('a page streaming in behind its first frame', () => {
+  /** A page of more roots than one streamed frame carries, one in view. */
+  function mountLargePage(answers: Array<(status: number) => void> | null) {
+    const { core } = recordingCore();
+    const pushed: ArrayBuffer[] = [];
+    core.applyDeltas = (buffer) => {
+      pushed.push(buffer);
+      return answers === null
+        ? 0
+        : new Promise<number>((resolve) => answers.push(resolve));
+    };
+    const graph = createStandaloneSceneGraph();
+    const total = SCENE_STREAM_NODES_PER_FRAME * 2 + 1;
+    for (let i = 0; i < total; i++)
+      graph.addNode(
+        createNode('rect', {
+          transform: { x: i * 10_000, y: 0, width: 10, height: 10 },
+        }),
+      );
+    const canvas = makeCanvas();
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
+    const onWire = () => decodeDeltas(pushed).sortedIds().length;
+    return { engine, graph, pushed, onWire, total };
+  }
+
+  it('sends nothing more until the host has taken the first frame', async () => {
+    const answers: Array<(status: number) => void> = [];
+    const { engine, pushed, onWire, total } = mountLargePage(answers);
+    try {
+      flushFrames(4);
+      expect(pushed).toHaveLength(1);
+      expect(onWire()).toBeLessThan(total);
+
+      answers.shift()!(0);
+      await vi.waitFor(() => expect(rafQueue).not.toHaveLength(0));
+      // The parts after it follow each other without waiting for an answer.
+      flushFrames(4);
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('sends an edit made meanwhile at once', () => {
+    const { engine, graph, pushed } = mountLargePage([]);
+    try {
+      flushFrames(1);
+      const [first] = graph.getAllNodes().keys();
+      graph.updateComponent(first!, 'transform', { width: 25 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(pushed).toHaveLength(2);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('gives a capture the whole page without waiting for the answer', () => {
+    const { engine, onWire, total } = mountLargePage([]);
+    try {
+      flushFrames(1);
+      engine.settleToFull();
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('streams on the next frame on a host that answers in the same turn', () => {
+    const { engine, onWire, total } = mountLargePage(null);
+    try {
+      flushFrames(4);
+      expect(onWire()).toBe(total);
+    } finally {
+      engine.destroy();
+    }
+  });
+});
+
 describe('first painted frame of a scene binding', () => {
   function mount(codes?: number[]) {
     const { core } = recordingCore(codes);
@@ -4524,6 +4611,21 @@ describe('first painted frame of a scene binding', () => {
       flushFrames(1);
       expect(painted).toHaveBeenCalledTimes(2);
       expect(removed).not.toHaveBeenCalled();
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('paints in the same turn when the host asks, and leaves nothing to repeat', () => {
+    const { engine, painted } = mount();
+    const render = vi.spyOn(engine['core']!, 'render');
+    try {
+      engine.paintNow();
+      expect(painted).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledTimes(1);
+      flushFrames(2);
+      expect(painted).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledTimes(1);
     } finally {
       engine.destroy();
     }

@@ -817,6 +817,8 @@ export function useCanvasEngine(
           stopPlacement?.();
           releaseActive?.();
         };
+        // The output knows its place: its first picture can leave now.
+        renderEngine.paintNow();
         if (CANVAS_PROFILER_BUILD && ownsMain()) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
