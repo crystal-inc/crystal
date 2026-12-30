@@ -193,7 +193,8 @@ describe('hosted account consumers', () => {
           </WorkspaceCatalogProvider>
         </QueryClientProvider>,
       );
-      await screen.findByText('loading');
+      // The list is drawn as loading before its read starts.
+      await waitFor(() => expect(listWorkspaces).toHaveBeenCalledTimes(1));
       changed();
       answer.resolve([]);
       await waitFor(() =>
