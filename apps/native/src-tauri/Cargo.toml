@@ -80,6 +80,8 @@ tauri-plugin-fs = "2.8.0"
 tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-opener = "2.7.3"
 raw-window-handle = "0.6"
+# The canvas requests wait for their turn on every platform (`request_order.rs`).
+tokio = { version = "1", features = ["sync", "time"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 futures-util = { version = "0.3", features = ["sink"] }
@@ -88,7 +90,7 @@ rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
 rusqlite_migration = "=2.6.0"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["rt", "time", "sync", "macros", "process", "io-util", "net"] }
+tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "net"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
 dirs = "7"

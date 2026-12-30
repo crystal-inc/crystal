@@ -152,6 +152,7 @@ export const NATIVE_COMMANDS = [
   'register_asset_rgba',
   'register_font',
   'register_program',
+  'register_resources',
   'release_background_work',
   'resize_surface',
   'restore_canvas_cursor',
