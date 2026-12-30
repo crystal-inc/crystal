@@ -253,7 +253,11 @@ export {
   allocateDuplicateGroupPrefix,
   type DuplicateGroupPrefixAllocation,
 } from './pathAllocation';
-export { defaultTargetsForToken, compatibleTargetsForToken } from './apply';
+export {
+  defaultTargetsForToken,
+  compatibleTargetsForToken,
+  matchingTargetForToken,
+} from './apply';
 export { hasSource, hasParts } from './predicates';
 export { forEachSource, mapSources } from './walk';
 

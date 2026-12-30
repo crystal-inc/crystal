@@ -109,7 +109,7 @@ src/
 │   ├── binding/               # BindingTarget + canBindToken + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
 │   ├── serialization/         # valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
 │   ├── rename.ts              # rewriteRefsInTokenValue / rewriteExpression + RemapReport
-│   ├── apply.ts               # defaultTargetsForToken / compatibleTargetsForToken (single source of truth for left-click apply fan-out)
+│   ├── apply.ts               # defaultTargetsForToken / compatibleTargetsForToken / matchingTargetForToken (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
 │   └── index.ts               # the one public subpath surface
 ├── selection/             # one affine per selection scope, per gesture frame
