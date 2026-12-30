@@ -56,6 +56,7 @@ import {
   type WriteSlices,
 } from '../writeInSlices';
 import { setPropertySource } from './setPropertySource';
+import { createAlikePaintSettler } from './settleAlikePaints';
 import {
   getNodeAwareResolutionSnapshot,
   toPropertySourceTokenSnapshot,
@@ -218,6 +219,7 @@ function prepareConsumerPropagation(
   }
 
   const results: PropertySourceResult[] = [];
+  const settlePaint = createAlikePaintSettler(doc);
   function* pageWriters(): Generator<SliceWriter, void, void> {
     for (const [pageId, page] of consumersByPage) {
       if (!doc.getPage(pageId)) continue;
@@ -240,6 +242,7 @@ function prepareConsumerPropagation(
               graph,
               address,
               preparedComposites,
+              settlePaint,
               options,
               declaredKeys.has(consumerAddressKey(address)) ? refusals : null,
             );
@@ -618,6 +621,7 @@ function resolveAndWriteConsumer(
   graph: SceneGraphLike,
   address: ConsumerAddress,
   preparedComposites: Set<string>,
+  settlePaint: ReturnType<typeof createAlikePaintSettler>,
   options: ValueSourcePropagationOptions,
   /** Where a binding the write declared reports its refusal; `null` when carried. */
   refusals: DeclaredValueSourceRefusal[] | null,
@@ -684,17 +688,21 @@ function resolveAndWriteConsumer(
     return propertySourceResults;
   }
   if (propertyTarget && compositeTarget === null) {
-    const result = settleUnlessUnwritable(doc, address, entry, refusals, () =>
-      setPropertySource(doc, mutation, {
-        pageId,
-        sceneTarget: address.sceneTarget,
-        bindingTarget: propertyTarget,
-        authoredSource: entry.source,
-        reevaluation: !declared,
-        tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
-        ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
-      }),
-    );
+    const settle = () =>
+      settleUnlessUnwritable(doc, address, entry, refusals, () =>
+        setPropertySource(doc, mutation, {
+          pageId,
+          sceneTarget: address.sceneTarget,
+          bindingTarget: propertyTarget,
+          authoredSource: entry.source,
+          reevaluation: !declared,
+          tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
+          ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
+        }),
+      );
+    const result = declared
+      ? settle()
+      : settlePaint(graph, node, { address, source: entry }, snapshot, settle);
     if (result) propertySourceResults.push(result);
     return propertySourceResults;
   }

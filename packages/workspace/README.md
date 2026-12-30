@@ -105,6 +105,14 @@ and requires no active renderer. Product-owned geometry can enrich those patches
 with its available metrics before publication; missing text metrics preserve the
 previous box.
 
+A Token colours many layers alike. Layers of equal `paintContent` (type,
+components, paints and sources, each paint named by its position) that resolve
+in the same Theme context get equal paints, so one of them is planned and the
+others take its paints under their own item ids. A commit settles its bindings
+the same way (`settleAlikePaints`), except for the stops of a gradient. An
+instance, a range of a text, a composite Token and a binding that has a
+diagnostic are always resolved for themselves.
+
 ## Settling bindings
 
 Propagation (`propagateConsumerValueSources` and everything built on it: Token
