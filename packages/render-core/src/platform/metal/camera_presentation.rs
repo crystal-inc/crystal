@@ -21,8 +21,9 @@ use objc2_metal::{
 use objc2_quartz_core::CAMetalDrawable;
 
 use crate::native_api::{
-    CameraActivation, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, CameraOrder,
-    CameraPose, CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS,
+    CameraActivation, CameraAdmission, CameraDisplayObserver, CameraOrder, CameraPose,
+    CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS, MAX_DISPLAY_DEPTH,
+    STALE_DRAWABLE,
 };
 use crate::render::background::{camera_grid, pixel_grid_presence};
 use crate::render::{BackgroundState, RenderState};
@@ -55,11 +56,24 @@ struct ReadyFrame {
     observer: Option<Arc<SceneObserver>>,
 }
 
-struct SceneObserver(Mutex<Option<PresentedFrameCallback>>);
+struct SceneObserver {
+    submitted: Instant,
+    callback: Mutex<Option<PresentedFrameCallback>>,
+}
 
 impl SceneObserver {
+    fn new(callback: PresentedFrameCallback) -> Self {
+        Self {
+            submitted: Instant::now(),
+            callback: Mutex::new(Some(callback)),
+        }
+    }
+
     fn take(&self) -> Option<PresentedFrameCallback> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.callback
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 }
 
@@ -215,6 +229,7 @@ struct Submission {
     output: FrameOutput,
     ordinal: u64,
     retried: bool,
+    at: Instant,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -244,6 +259,24 @@ impl OutputHistory {
             .or(self.last_shown)
             .filter(|output| output.output.snapshot.scope == scope)
             .map(|submission| submission.output)
+    }
+
+    /// Pictures handed to the display and not seen there yet, newest first.
+    fn on_the_way(&self) -> impl Iterator<Item = &Submission> {
+        self.last_submission
+            .iter()
+            .filter(|(_, status)| *status == SubmissionStatus::Pending)
+            .map(|(submission, _)| submission)
+            .chain(self.earlier_pending.iter().rev())
+    }
+
+    /// When a moved picture finds a drawable. Often two refreshes pass until a
+    /// picture is seen, so two have to be on their way to fill every refresh.
+    /// The last drawable is left to the scene. A held one is taken as lost.
+    fn drawable_due(&self) -> Option<Instant> {
+        self.on_the_way()
+            .nth(MAX_DISPLAY_DEPTH - 2)
+            .map(|submission| submission.at + STALE_DRAWABLE)
     }
 
     fn permits(
@@ -355,10 +388,12 @@ impl OutputHistory {
             previous.output == output && status == SubmissionStatus::Skipped
         });
         self.next_submission += 1;
+        let at = Instant::now();
         let submission = Submission {
             output,
             ordinal: self.next_submission,
             retried,
+            at,
         };
         if let Some((previous, status)) = self.last_submission {
             if previous.output.snapshot.scope != output.snapshot.scope {
@@ -369,7 +404,7 @@ impl OutputHistory {
         }
         self.last_submission = Some((submission, SubmissionStatus::Pending));
         if output.kind == OutputKind::Exact {
-            self.last_exact = Some((output.snapshot, Instant::now()));
+            self.last_exact = Some((output.snapshot, at));
         }
         submission
     }
@@ -530,6 +565,9 @@ struct OutputCandidate {
     output: FrameOutput,
     projection: Option<[f32; 3]>,
     last_exact_at: Option<Instant>,
+    drawable_due: Option<Instant>,
+    /// When the moved scene was submitted, unless its own pixels are still on their way.
+    moved: Option<Instant>,
 }
 
 impl Shared {
@@ -575,10 +613,16 @@ impl Shared {
                 output: exact,
                 projection: None,
                 last_exact_at: None,
+                drawable_due: None,
+                moved: None,
             });
         }
         let latest = latest?;
         let transform = frames.output.projection(source.snapshot, latest, mode)?;
+        let own_pixels_coming = frames.output.on_the_way().any(|submission| {
+            submission.output.kind == OutputKind::Exact
+                && submission.output.snapshot == source.snapshot
+        });
         Some(OutputCandidate {
             source: Arc::clone(source),
             output: FrameOutput::projection(source.snapshot, latest),
@@ -588,6 +632,12 @@ impl Shared {
                 .last_exact
                 .filter(|(exact, _)| exact.scope == scope)
                 .map(|(_, at)| at),
+            drawable_due: frames.output.drawable_due(),
+            moved: source
+                .observer
+                .as_ref()
+                .filter(|_| !own_pixels_coming)
+                .map(|observer| observer.submitted),
         })
     }
 }
@@ -822,8 +872,7 @@ impl CameraPresenter {
         observer: Option<PresentedFrameCallback>,
     ) {
         let PreparedScene { command, mut frame } = copy;
-        frame.observer =
-            observer.map(|observer| Arc::new(SceneObserver(Mutex::new(Some(observer)))));
+        frame.observer = observer.map(|observer| Arc::new(SceneObserver::new(observer)));
         self.publish_on_completion(&command, ScenePublication::Frame(Arc::new(frame)));
     }
 
@@ -1097,6 +1146,9 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
                 if let Some(last_exact_at) = candidate.last_exact_at {
                     deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
                 }
+                if let Some(due) = candidate.drawable_due {
+                    deadline = deadline.max(due);
+                }
                 if let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
                     drop(candidate);
                     thread::park_timeout(remaining);
@@ -1109,16 +1161,7 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
                     .clone()
                     .map(|observe| Box::new(move |time| observe(time)) as PresentedFrameCallback);
                 match shared.admission.get() {
-                    Some(admit) => match admit(observer) {
-                        CameraFrameAdmission::Ready(observer) => Some(observer),
-                        CameraFrameAdmission::WaitUntil(deadline) => {
-                            drop(candidate);
-                            thread::park_timeout(
-                                deadline.saturating_duration_since(Instant::now()),
-                            );
-                            continue;
-                        }
-                    },
+                    Some(admit) => Some(admit(candidate.moved, observer)),
                     None => observer,
                 }
             }
@@ -1848,6 +1891,106 @@ mod tests {
             drop(frames);
             assert!(shared.candidate(false).is_none());
         }
+    }
+
+    #[test]
+    fn a_late_scene_leaves_every_refresh_of_the_gesture_a_moved_picture() {
+        let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+            return;
+        };
+        let texture = TextureShape {
+            width: 16,
+            height: 16,
+            format: MTLPixelFormat::BGRA8Unorm,
+        }
+        .allocate(&device)
+        .unwrap();
+        let shared = Shared::default();
+        shared.camera.activate(SCOPE.0);
+        // Nobody ever shows this finished scene as it was painted.
+        let scene = Arc::new(SceneObserver::new(Box::new(|_| {})));
+        shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+            texture,
+            overview: None,
+            snapshot: snapshot(1, 1, 0.),
+            background: Some(BackgroundState {
+                bg_color: 0xffffff,
+                dot_color: 0,
+                pattern: crate::render::background::BackgroundPattern::Plain,
+            }),
+            fixed_chrome: false,
+            observer: Some(Arc::clone(&scene)),
+        }));
+        let offer = |refresh: u64| {
+            let pose = [refresh as f32, 0., 1., 16., 16., 1.];
+            shared.camera.offer(SCOPE.0.unwrap(), refresh + 1, 0, pose);
+        };
+
+        // A picture is seen two refreshes after it was handed over.
+        let mut on_the_way = std::collections::VecDeque::new();
+        for refresh in 1..=30 {
+            offer(refresh);
+            if on_the_way.len() == 2 {
+                let seen = on_the_way.pop_front().unwrap();
+                shared.frames.lock().unwrap().output.complete(seen, true);
+            }
+            let candidate = shared.candidate(true).expect("the camera moved");
+            assert!(candidate.projection.is_some());
+            assert_eq!(
+                candidate.drawable_due, None,
+                "refresh {refresh} stays empty"
+            );
+            assert_eq!(candidate.moved, Some(scene.submitted));
+            on_the_way.push_back(
+                shared
+                    .frames
+                    .lock()
+                    .unwrap()
+                    .output
+                    .submit(candidate.output),
+            );
+        }
+
+        // A third one waits for the display, or until the oldest is taken as lost.
+        offer(31);
+        let due = on_the_way[0].at + STALE_DRAWABLE;
+        assert_eq!(shared.candidate(true).unwrap().drawable_due, Some(due));
+    }
+
+    #[test]
+    fn a_scene_keeps_its_place_while_its_own_pixels_are_on_their_way() {
+        let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+            return;
+        };
+        let texture = TextureShape {
+            width: 16,
+            height: 16,
+            format: MTLPixelFormat::BGRA8Unorm,
+        }
+        .allocate(&device)
+        .unwrap();
+        let shared = Shared::default();
+        shared.camera.activate(SCOPE.0);
+        let scene = Arc::new(SceneObserver::new(Box::new(|_| {})));
+        shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+            texture,
+            overview: None,
+            snapshot: snapshot(1, 1, 0.),
+            background: Some(BackgroundState {
+                bg_color: 0xffffff,
+                dot_color: 0,
+                pattern: crate::render::background::BackgroundPattern::Plain,
+            }),
+            fixed_chrome: false,
+            observer: Some(Arc::clone(&scene)),
+        }));
+        let output = shared.candidate(true).unwrap().output;
+        let exact = shared.frames.lock().unwrap().output.submit(output);
+        let pose = [5., 0., 1., 16., 16., 1.];
+        shared.camera.offer(SCOPE.0.unwrap(), 2, 0, pose);
+        assert_eq!(shared.candidate(true).unwrap().moved, None);
+        shared.frames.lock().unwrap().output.complete(exact, true);
+        assert_eq!(shared.candidate(true).unwrap().moved, Some(scene.submitted));
     }
 
     #[test]

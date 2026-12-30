@@ -19,6 +19,8 @@ mod presentation;
 mod surface_reads;
 mod thread_priority;
 
+#[cfg(all(feature = "metal", target_os = "macos"))]
+pub(crate) use animation_pacing::{MAX_DISPLAY_DEPTH, STALE_DRAWABLE};
 #[cfg(target_os = "macos")]
 pub use camera_gesture::{CameraMotion, CAMERA_EVENT_CLOCK_MARGIN_MS};
 #[cfg(all(feature = "metal", target_os = "macos"))]
@@ -41,8 +43,8 @@ pub use frame_commit::{
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
 pub use frame_target::{
-    offscreen_surface, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission,
-    FramePresentOutcome, FrameTarget, OffscreenTarget,
+    offscreen_surface, CameraAdmission, CameraDisplayObserver, FramePresentOutcome, FrameTarget,
+    OffscreenTarget,
 };
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,

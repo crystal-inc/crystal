@@ -1244,7 +1244,9 @@ pub(crate) fn run_thread(
     if let (Some(pacing), Some(camera)) = (&pacing, target.camera_presentation()) {
         pacing.attach_camera(camera);
         let pacing = Arc::clone(pacing);
-        target.set_camera_admission(Arc::new(move |observer| pacing.observe_camera(observer)));
+        target.set_camera_admission(Arc::new(move |moved, observer| {
+            pacing.observe_camera(moved, observer)
+        }));
     }
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);

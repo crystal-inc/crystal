@@ -5,8 +5,8 @@
 //! shows a frame three refreshes after its submission: the render thread keeps
 //! receiving (and coalescing) every mutation while it waits, so the frame it
 //! then renders shows the newest state.
+use super::CameraPresentation;
 use super::{messages::Msg, present_clock::PresentClock, PresentedFrameCallback};
-use super::{CameraFrameAdmission, CameraPresentation};
 pub(crate) use crate::trace::FrameDemand;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -70,7 +70,7 @@ pub(crate) struct AnimationPacing {
 /// How long an unresolved drawable holds back any frame. Core Animation can keep
 /// a drawable's callback past a resize or visibility change; without expiry the
 /// loop would wait on it forever (~6 vsyncs at 60 Hz).
-const STALE_DRAWABLE: Duration = Duration::from_millis(100);
+pub(crate) const STALE_DRAWABLE: Duration = Duration::from_millis(100);
 /// Private slices the GPU may hold when owed work starts another. In view, one:
 /// an input arriving now waits behind a single slice. Under an opening's cover
 /// no frame is due, so the next slice is prepared while the GPU paints the last
@@ -107,7 +107,7 @@ struct Credits {
 }
 
 /// Drawables a `CAMetalLayer` hands out: the deepest queue there can be.
-const MAX_DISPLAY_DEPTH: usize = 3;
+pub(crate) const MAX_DISPLAY_DEPTH: usize = 3;
 
 impl Credits {
     fn submit(&mut self, ordinal: u64, at: Instant, queue: OutputQueue) {
@@ -116,6 +116,13 @@ impl Credits {
         while self.unresolved.len() > MAX_TRACKED_SUBMISSIONS {
             self.unresolved.pop_first();
         }
+    }
+
+    /// A scene shown moved to a newer camera gets no drawable of its own, nor
+    /// does any scene before it: they stand in nobody's way.
+    fn release_scenes(&mut self, through: Instant) {
+        self.unresolved
+            .retain(|_, entry| entry.queue != OutputQueue::Scene || entry.since > through);
     }
 
     fn resolve(&mut self, ordinal: u64, queue: OutputQueue, displayed: bool) {
@@ -155,32 +162,26 @@ impl Credits {
         now: Instant,
         stale_after: Duration,
     ) -> FrameAdmission {
-        Self::pool_deadline(self.unresolved.values(), self.window(demand), stale_after)
+        self.unresolved
+            .values()
+            .rev()
+            .nth(self.window(demand) - 1)
+            .map(|entry| entry.since + stale_after)
             .filter(|deadline| now < *deadline)
             .map_or(FrameAdmission::Ready(demand), FrameAdmission::WaitUntil)
     }
 
-    fn pool_deadline<'a>(
-        entries: impl DoubleEndedIterator<Item = &'a DisplayCredit>,
-        limit: usize,
-        stale_after: Duration,
-    ) -> Option<Instant> {
-        entries
-            .rev()
-            .nth(limit - 1)
-            .map(|entry| entry.since + stale_after)
-    }
-
-    fn camera_deadline(&self, now: Instant) -> Option<Instant> {
-        // Leave one physical slot for a scene frame already rendering.
-        // A camera frame often reaches the display two refreshes after
-        // submission, so one pending frame cannot sustain every refresh.
-        Self::pool_deadline(
-            self.unresolved.values(),
-            MAX_DISPLAY_DEPTH - 1,
-            STALE_DRAWABLE,
-        )
-        .filter(|deadline| *deadline > now)
+    /// Whether the refused demand may start now. It is no longer waiting then.
+    fn wakes_waiting(&mut self) -> bool {
+        let wake = self.waiting.is_some_and(|demand| {
+            self.admission(demand, Instant::now(), STALE_DRAWABLE)
+                .ready()
+                .is_some()
+        });
+        if wake {
+            self.waiting = None;
+        }
+        wake
     }
 }
 
@@ -305,19 +306,25 @@ impl AnimationPacing {
         let _ = self.camera.set(camera);
     }
 
+    /// Track one picture the camera moved. `moved` is when its scene was
+    /// submitted, unless the scene's own pixels are still on their way.
     pub(crate) fn observe_camera(
         self: &Arc<Self>,
+        moved: Option<Instant>,
         observer: Option<PresentedFrameCallback>,
-    ) -> CameraFrameAdmission {
+    ) -> PresentedFrameCallback {
         let mut credits = self.credits();
-        let now = Instant::now();
-        if let Some(deadline) = credits.camera_deadline(now) {
-            return CameraFrameAdmission::WaitUntil(deadline);
+        if let Some(scene) = moved {
+            credits.release_scenes(scene);
         }
         let ordinal = self.latest_submission.fetch_add(1, Ordering::SeqCst) + 1;
-        credits.submit(ordinal, now, OutputQueue::Camera);
+        credits.submit(ordinal, Instant::now(), OutputQueue::Camera);
+        let wake = credits.wakes_waiting();
         drop(credits);
-        CameraFrameAdmission::Ready(self.submission(ordinal, OutputQueue::Camera, observer, false))
+        if wake {
+            let _ = self.wake.send(Msg::AnimationDisplayAvailable);
+        }
+        self.submission(ordinal, OutputQueue::Camera, observer, false)
     }
 
     fn submission(
@@ -401,15 +408,7 @@ impl Drop for Submission {
             credits.displayed_after(latency, interval);
         }
         credits.resolve(self.ordinal, self.queue, self.displayed);
-        let wake = credits.waiting.is_some_and(|demand| {
-            credits
-                .admission(demand, Instant::now(), STALE_DRAWABLE)
-                .ready()
-                .is_some()
-        });
-        if wake {
-            credits.waiting = None;
-        }
+        let wake = credits.wakes_waiting();
         drop(credits);
         if wake {
             let _ = pacing.wake.send(Msg::AnimationDisplayAvailable);
@@ -704,20 +703,50 @@ mod tests {
     }
 
     #[test]
-    fn camera_shares_the_pool_but_leaves_one_slot_for_the_scene() {
+    fn a_moved_scene_gives_its_place_to_the_next_one() {
+        let (send, receive) = channel();
+        let pacing = AnimationPacing::new(send);
+        let on_display = pacing.observe(None, false);
+        let late = pacing.observe(None, false);
+        let submitted = Instant::now();
+        while Instant::now() == submitted {}
+        let painting = pacing.observe(None, false);
+        assert!(!pacing.admits(FrameDemand::Fresh));
+
+        // The pixels of an earlier scene are still on their way: nothing is freed.
+        let camera = pacing.observe_camera(None, None);
+        assert_eq!(pacing.in_flight(), 4);
+        camera(1.);
+        assert!(!pacing.admits(FrameDemand::Fresh));
+        assert!(!woke(&receive));
+
+        // The late scene is only the source of a moved picture now.
+        let camera = pacing.observe_camera(Some(submitted), None);
+        assert_eq!(
+            pacing.in_flight(),
+            2,
+            "the scene in work and the moved picture"
+        );
+        camera(2.);
+        assert!(woke(&receive));
+        assert!(pacing.admits(FrameDemand::Fresh));
+
+        // Its own receipt changes nothing any more.
+        drop((on_display, late));
+        assert_eq!(pacing.in_flight(), 1);
+        assert!(!pacing.take_discard(), "a newer scene is in work");
+        painting(3.);
+        assert_eq!(pacing.in_flight(), 0);
+    }
+
+    #[test]
+    fn moved_pictures_hold_back_painting_like_any_other() {
         let (send, _receive) = channel();
         let pacing = AnimationPacing::new(send);
-        let CameraFrameAdmission::Ready(camera) = pacing.observe_camera(None) else {
-            panic!("empty pool has space for a camera frame");
-        };
+        let camera = pacing.observe_camera(None, None);
         assert!(pacing.admits(FrameDemand::Fresh));
-        let CameraFrameAdmission::Ready(next_camera) = pacing.observe_camera(None) else {
-            panic!("camera can pipeline one frame behind another");
-        };
-        assert!(matches!(
-            pacing.observe_camera(None),
-            CameraFrameAdmission::WaitUntil(_)
-        ));
+        let next_camera = pacing.observe_camera(None, None);
+        assert!(!pacing.admits(FrameDemand::Fresh));
         let scene = pacing.observe(None, false);
         assert!(!pacing.admits(FrameDemand::Fresh));
 
@@ -728,10 +757,6 @@ mod tests {
         drop(camera);
         assert_eq!(pacing.in_flight(), 0);
         assert!(!pacing.take_discard(), "camera is not a discarded scene");
-        assert!(matches!(
-            pacing.observe_camera(None),
-            CameraFrameAdmission::Ready(_)
-        ));
     }
 
     #[test]
