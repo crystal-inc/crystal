@@ -24,11 +24,17 @@ export function revealPastedSelection(
   const { bounds } = view;
   const { scale } = viewport;
   if (box.width > bounds.width || box.height > bounds.height) {
-    return fitBoundsToViewport(
+    const fitted = fitBoundsToViewport(
       box,
       { width: bounds.width * scale, height: bounds.height * scale },
       { minScale: MIN_ZOOM, maxScale: scale },
     );
+    // The fit is measured from the view's own corner, which may not be the canvas's.
+    return {
+      ...fitted,
+      x: fitted.x + bounds.x * scale + viewport.x,
+      y: fitted.y + bounds.y * scale + viewport.y,
+    };
   }
   // Move only the axes that clip the pasted selection, leaving a small
   // inset for selection handles, capped by the available room.

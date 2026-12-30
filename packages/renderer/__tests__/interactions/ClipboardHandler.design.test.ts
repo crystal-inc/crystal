@@ -19,15 +19,17 @@ function canvasWith(
   place: PlaceDesign | null,
   {
     editable = true,
+    size = 100,
     uncoveredRect,
   }: {
     editable?: boolean;
+    size?: number;
     uncoveredRect?: ClipboardHandlerOptions['uncoveredRect'];
   } = {},
 ) {
   const graph = createStandaloneSceneGraph();
   const design = createNode('frame', {
-    transform: { x: 2000, y: 0, width: 100, height: 100 },
+    transform: { x: 2000, y: 0, width: size, height: size },
   });
   graph.addNode(design);
   let selected: readonly string[] = [];
@@ -128,6 +130,18 @@ it('places a design in the middle of what no panel covers', async () => {
       expect.objectContaining({ center: { x: 500, y: 320 } }),
     ),
   );
+});
+
+it('fits a design larger than the view beside the panels, not beneath them', async () => {
+  const { design, setViewport } = canvasWith(async () => [design.id], {
+    size: 1200,
+    uncoveredRect: () => ({ x: 200, y: 0, width: 600, height: 600 }),
+  });
+  paste(pasted);
+  await vi.waitFor(() => expect(setViewport).toHaveBeenCalled());
+  const { x, scale } = setViewport.mock.calls[0]![0];
+  expect(x + (2000 + 600) * scale).toBeCloseTo(500);
+  expect(x + 2000 * scale).toBeGreaterThanOrEqual(200);
 });
 
 it('holds up no later work, and leaves what was selected meanwhile', async () => {
