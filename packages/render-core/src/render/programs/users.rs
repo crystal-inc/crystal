@@ -22,30 +22,41 @@ pub struct ProgramUsers {
     effect_hosts: HashSet<u32>,
 }
 
-fn fill_programs(fills: &[Fill]) -> impl Iterator<Item = u32> + '_ {
-    fills.iter().filter_map(|fill| match fill.paint {
-        Paint::Program { wire_id, .. } => Some(wire_id),
+/// One use of a program: its wire id and the usage's knobs.
+type Usage<'a> = (u32, &'a [f32]);
+
+fn fill_programs(fills: &[Fill]) -> impl Iterator<Item = Usage<'_>> + '_ {
+    fills.iter().filter_map(|fill| match &fill.paint {
+        Paint::Program { wire_id, knobs } => Some((*wire_id, knobs.as_slice())),
         _ => None,
     })
 }
 
-fn effect_programs(effects: &[Effect]) -> impl Iterator<Item = u32> + '_ {
+fn effect_programs(effects: &[Effect]) -> impl Iterator<Item = Usage<'_>> + '_ {
     effects
         .iter()
-        .filter_map(|effect| effect.program.as_ref().map(|p| p.wire_id))
+        .filter_map(|effect| effect.program.as_ref().map(|p| (p.wire_id, &p.knobs[..])))
+}
+
+/// The programs drawn INTO `shape`'s own effect content: its fills and
+/// everything its override records carry (its own effects are its output).
+pub fn content_usages(shape: &Shape) -> impl Iterator<Item = Usage<'_>> + '_ {
+    let records = shape
+        .instance_overrides
+        .iter()
+        .flat_map(|overrides| &overrides.records);
+    fill_programs(&shape.fills)
+        .chain(records.flat_map(|r| fill_programs(&r.fills).chain(effect_programs(&r.effects))))
+}
+
+/// Every use of a program `shape` paints with.
+pub fn usages(shape: &Shape) -> impl Iterator<Item = Usage<'_>> + '_ {
+    content_usages(shape).chain(effect_programs(&shape.effects))
 }
 
 /// Every program wire id `shape` paints with, deduplicated and sorted.
 fn programs_of(shape: &Shape) -> Vec<u32> {
-    let mut ids: Vec<u32> = fill_programs(&shape.fills)
-        .chain(effect_programs(&shape.effects))
-        .collect();
-    if let Some(overrides) = &shape.instance_overrides {
-        for record in &overrides.records {
-            ids.extend(fill_programs(&record.fills));
-            ids.extend(effect_programs(&record.effects));
-        }
-    }
+    let mut ids: Vec<u32> = usages(shape).map(|(wire_id, _)| wire_id).collect();
     ids.sort_unstable();
     ids.dedup();
     ids
@@ -110,8 +121,8 @@ impl ProgramUsers {
             .map(|(&id, programs)| (id, programs.as_slice()))
     }
 
-    /// Users of matching definitions, including override-only users. Time and
-    /// pointer dependencies belong to a definition, so classify it once.
+    /// Users of matching definitions, including override-only users. Each
+    /// definition is classified once.
     pub fn nodes_using(&self, mut accepts: impl FnMut(u32) -> bool) -> HashSet<u32> {
         self.by_program
             .iter()

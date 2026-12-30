@@ -4,10 +4,7 @@ import { componentLayerId, nodeSceneTarget } from '@repo/engine/scene';
 import type { Effect, Fill, ProgramDefinition } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import {
-  exportHasMotion,
-  programReadsTime,
-} from '@/features/editor/core/operations/export/video/exportHasMotion';
+import { exportHasMotion } from '@/features/editor/core/operations/export/video/exportHasMotion';
 
 const documents: WorkspaceDoc[] = [];
 afterEach(async () => {
@@ -125,22 +122,6 @@ async function componentFixture(fill: Fill, layerVisible = true) {
   return f;
 }
 
-describe('programReadsTime', () => {
-  it('matches the whole `time` identifier in the source or the state pass', () => {
-    expect(programReadsTime(TIMED)).toBe(true);
-    expect(programReadsTime(STILL)).toBe(false);
-    expect(
-      programReadsTime(program('x', 'float timeline = 1; float t_time;')),
-    ).toBe(false);
-    expect(
-      programReadsTime({
-        source: 'half4 main(float2 p) { return state.eval(p); }',
-        pass: { source: 'return half4(time);', resolutionScale: 1 },
-      }),
-    ).toBe(true);
-  });
-});
-
 describe('exportHasMotion', () => {
   it('a static frame does not move', async () => {
     const { graph, moves } = await fixture();
@@ -187,6 +168,36 @@ describe('exportHasMotion', () => {
       id: 'rect',
     });
     expect(moves('rect')).toBe(false);
+  });
+
+  it('a program slowed to zero is still, and moves once a use of it is not', async () => {
+    const { doc, graph, moves } = await fixture();
+    doc.programs.upsert({
+      ...program(
+        'speed',
+        'uniform float speed; half4 main(float2 p) { return half4(time * speed); }',
+      ),
+      inputs: [
+        {
+          name: 'speed',
+          label: 'Speed',
+          type: 'number',
+          default: 0,
+          min: 0,
+          max: 2,
+        },
+      ],
+    });
+    const use = (speed: number): Fill => ({
+      ...programFill('speed'),
+      paint: { type: 'program', programId: 'speed', inputs: { speed } },
+    });
+    const rect = (id: string, ...fills: Fill[]) =>
+      graph.addNode({ ...createTestNode('rect', { fills: { fills } }), id });
+    rect('default', programFill('speed'));
+    rect('both', use(0), use(1));
+    expect(moves('default')).toBe(false);
+    expect(moves('both')).toBe(true);
   });
 
   it('a hidden program layer, a hidden ancestor or a hidden fill does not move', async () => {

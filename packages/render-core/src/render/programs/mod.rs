@@ -16,7 +16,7 @@ mod frozen;
 mod pointer;
 mod provider;
 mod store;
-mod users;
+pub(crate) mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
 pub use frozen::ExportPrograms;
@@ -177,6 +177,108 @@ pub(crate) fn reads_pointer_builtin(source: &str) -> bool {
     POINTER_NAMES
         .iter()
         .any(|name| reads_identifier(source, name))
+}
+
+/// The inputs that hold `source` still at zero, whatever the program and the
+/// input are called: for each read of the clock, the places in a usage's knobs
+/// of the inputs it is multiplied by (`time * speed`, `speed * 0.1 * time`).
+/// `None` when a read has none, or a name might not mean the input.
+pub(crate) fn clock_rates(source: &str, inputs: &[(String, u8)]) -> Option<Vec<Vec<usize>>> {
+    // Where such a comment ends depends on who reads it.
+    if source.contains("**/") {
+        return None;
+    }
+    let tokens = tokens(source);
+    let token = |i: usize| tokens.get(i).copied().unwrap_or("");
+    let before = |i: usize| i.checked_sub(1).map_or("", token);
+    let is_name = |t: &str| t.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    let is_number = |t: &str| t.starts_with(|c: char| c.is_ascii_digit());
+    let is_declared = |i: usize| is_name(before(i)) && before(i) != "return";
+    // The input's place, if its uniform is the only thing its name means.
+    let knob = |name: &str| {
+        let mut uses = (0..tokens.len()).filter(|&i| tokens[i] == name);
+        let declared = uses.clone().filter(|&i| is_declared(i)).count();
+        // `float a, speed;` declares it too, and looks like an argument.
+        let hidden = |i| before(i) == "," && matches!(token(i + 1), "," | ";");
+        if declared != 1 || uses.any(|i| token(i + 1) == "=" || hidden(i)) {
+            return None;
+        }
+        let at = inputs.iter().position(|(input, _)| input == name)?;
+        (inputs[at].1 == 1).then(|| inputs[..at].iter().map(|(_, c)| *c as usize).sum::<usize>())
+    };
+    // One past the factor at `i`: a name or a number, not a call or an element.
+    let factor_end = |i: usize| {
+        let mut end = i + 1;
+        if is_number(token(i)) && token(end) == "." {
+            end += 1 + usize::from(is_number(token(end + 1)));
+        } else if token(i) == "." && is_number(token(end)) {
+            end += 1;
+        } else if !is_number(token(i)) && !is_name(token(i)) {
+            return None;
+        }
+        (!matches!(token(end), "(" | "[" | ".")).then_some(end)
+    };
+    let mut reads = Vec::new();
+    for time in (0..tokens.len()).filter(|&i| TIME_NAMES.contains(&tokens[i])) {
+        // `a / time * b` divides by the clock first.
+        if matches!(before(time), "/" | "%" | ".") || is_declared(time) {
+            return None;
+        }
+        let mut rates = Vec::new();
+        let mut at = time + 1;
+        while let ("*", Some(end)) | ("/", Some(end)) = (token(at), factor_end(at + 1)) {
+            if token(at) == "*" {
+                rates.extend(knob(token(at + 1)));
+            } else if is_name(token(at + 1)) {
+                break;
+            }
+            at = end;
+        }
+        // Back over `speed *` and `speed * 0.1 *`.
+        let mut at = time;
+        while at >= 2 && token(at - 1) == "*" {
+            let factor = at - 2;
+            if is_name(token(factor)) && !matches!(before(factor), "/" | "%" | ".") {
+                rates.extend(knob(token(factor)));
+            }
+            at = factor;
+            while at > 0 && (token(at - 1) == "." || token(at) == "." && is_number(token(at - 1))) {
+                at -= 1;
+            }
+        }
+        if rates.is_empty() {
+            return None;
+        }
+        reads.push(rates);
+    }
+    (!reads.is_empty()).then_some(reads)
+}
+
+/// Names and numbers whole, every other character on its own; no comments.
+fn tokens(source: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = source.trim_start();
+    while let Some(first) = rest.chars().next() {
+        let comment = if rest.starts_with("//") {
+            Some(rest.find('\n').unwrap_or(rest.len()))
+        } else {
+            rest.strip_prefix("/*")
+                .map(|body| body.find("*/").map_or(rest.len(), |end| end + 4))
+        };
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let end = comment.unwrap_or_else(|| {
+            if is_word(first) {
+                rest.find(|c| !is_word(c)).unwrap_or(rest.len())
+            } else {
+                first.len_utf8()
+            }
+        });
+        if comment.is_none() {
+            out.push(&rest[..end]);
+        }
+        rest = rest[end..].trim_start();
+    }
+    out
 }
 
 fn reads_identifier(source: &str, ident: &str) -> bool {

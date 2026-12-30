@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import * as library from '@paper-design/shaders-react';
 import { PROGRAM_LIMITS } from '@repo/paint';
 import { SKSL_WORDS } from '@/features/html-import/shaders/glslToSksl';
+import { programMoves } from '@/features/editor/core/operations/export/video/programMoves';
 import { paperShaderProgram } from '@/features/html-import/paper/paperShaders';
 
 /** Every shader of the package but those that draw over a picture. */
@@ -92,12 +93,15 @@ it('takes the settings a layer has, and offers them for editing', () => {
   expect(program!.source).toMatch(/\btime\b/);
 });
 
-it('never reads the clock for a still shader', () => {
-  const program = paperShaderProgram('MeshGradient', 'Sky', {
-    speed: 0,
-    frame: 4000,
-  });
-  expect(program!.source).not.toMatch(/\btime\b/);
+it.each(DRAWN)('holds %s still at speed 0, and lets it be started', (name) => {
+  const program = paperShaderProgram(name, name, { speed: 0 })!;
+  expect(programMoves(program)({})).toBe(false);
+  const speed = program.inputs.find((input) => input.name === 'speed');
+  // Some never move, at any speed.
+  expect(speed !== undefined).toBe(/\btime\b/.test(program.source));
+  if (!speed) return;
+  expect(speed).toMatchObject({ default: 0, min: 0, max: 2 });
+  expect(programMoves(program)({ speed: 1 })).toBe(true);
 });
 
 it('names the same shader the same, and answers null for what is none', () => {

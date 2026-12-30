@@ -495,6 +495,69 @@ fn static_program_never_requests_frames() {
     assert_eq!(m.program_live_visible, 0);
 }
 
+/// A frame that uses `LIVE`-like program 9 at `speed`.
+fn speed_record(speed: f32) -> Vec<u8> {
+    let mut sections = 1u16.to_le_bytes().to_vec();
+    sections.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
+    sections.extend_from_slice(&1.0f32.to_le_bytes());
+    sections.push(PAINT_PROGRAM);
+    sections.extend_from_slice(&9u32.to_le_bytes());
+    sections.extend_from_slice(&1u16.to_le_bytes());
+    sections.extend_from_slice(&0u16.to_le_bytes());
+    sections.extend_from_slice(&speed.to_le_bytes());
+    let core = CoreSpec::boxed(
+        1,
+        0,
+        KIND_RECT,
+        100.0,
+        100.0,
+        200.0,
+        200.0,
+        SECTION_BIT_FILLS,
+    )
+    .bytes();
+    upsert_record(&core, &sections)
+}
+
+#[test]
+fn a_speed_of_zero_costs_no_frames_and_an_edit_starts_and_stops_it() {
+    const SOURCE: &str = "uniform float speed; half4 main(float2 p) { return half4(fract(.2 + time * speed), 0, 0, 1); }";
+    let mut state = make_state();
+    let mut def = Vec::new();
+    def.extend_from_slice(&9u32.to_le_bytes());
+    def.extend_from_slice(&[0, 0, 0, 0]);
+    def.extend_from_slice(&0.0f32.to_le_bytes());
+    def.extend_from_slice(&(SOURCE.len() as u32).to_le_bytes());
+    def.extend_from_slice(SOURCE.as_bytes());
+    def.extend_from_slice(&1u16.to_le_bytes());
+    def.extend_from_slice(&5u16.to_le_bytes());
+    def.extend_from_slice(b"speed");
+    def.push(1);
+    assert_eq!(state.register_program(&def), REGISTER_PROGRAM_OK);
+    assert_eq!(state.apply_deltas(&delta(true, &[speed_record(0.0)])), 0);
+    let clock = TestClock::new();
+    let still = |state: &mut RenderState| {
+        for _ in 0..4 {
+            clock.advance_ms(100.0);
+            frame_at(state, &clock);
+        }
+        let painted = frame_metrics().tiles_painted;
+        (painted, state.needs_animation_frame(0.0))
+    };
+    assert_eq!(still(&mut state), (0, false));
+    let first = red_at(&mut state, 200, 200);
+    assert!((50..=52).contains(&first), "its first frame: {first}");
+
+    assert_eq!(state.apply_deltas(&delta(false, &[speed_record(1.0)])), 0);
+    let (painted, awake) = still(&mut state);
+    assert!(painted > 0 && awake, "the speed starts it");
+    assert_ne!(red_at(&mut state, 200, 200), first);
+
+    assert_eq!(state.apply_deltas(&delta(false, &[speed_record(0.0)])), 0);
+    assert_eq!(still(&mut state), (0, false));
+    assert_eq!(red_at(&mut state, 200, 200), first, "back at its start");
+}
+
 #[test]
 fn program_compiles_metric_reports_compiles_since_the_previous_frame() {
     let mut state = make_state();

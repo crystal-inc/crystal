@@ -191,11 +191,16 @@ function program(
   }
   const rate = isNumber(speed) ? speed : 0;
   const start = glsl((isNumber(frame) ? frame : 0) / 1000);
-  // A still shader never reads the clock, so its layer is not drawn again every frame.
+  // A still shader keeps its speed, at zero: the canvas draws it once, and it can be started.
+  const { min, max } = rangeOf(rate);
+  const speedInput = numberInput('speed', rate, {
+    min,
+    max: Math.max(2, max!),
+  });
   values.u_time =
-    rate === 0
+    rate === 0 && speedInput === glsl(0)
       ? start
-      : `time*${numberInput('speed', rate, rangeOf(rate))}+${start}`;
+      : `time*${speedInput}+${start}`;
   for (const [name, value] of entries)
     if (isNumber(value))
       values[name] =

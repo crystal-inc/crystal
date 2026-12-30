@@ -306,6 +306,64 @@ fn time_and_pointer_reads_are_told_apart() {
 }
 
 #[test]
+fn a_usage_holds_the_clock_only_when_every_read_is_multiplied_by_zero() {
+    let stops = |body: &str| {
+        let source = format!("uniform float2 at; uniform float speed; uniform float other; {body}");
+        let inputs = [("at", 2), ("speed", 1), ("other", 1)].map(|(n, c)| (n.to_string(), c));
+        super::clock_rates(&source, &inputs)
+    };
+    let main = |e: &str| format!("half4 main(float2 p) {{ return half4({e}); }}");
+    assert_eq!(stops(&main("fract(time*speed+1.)")), Some(vec![vec![2]]));
+    assert_eq!(
+        stops(&main("sin(.1 * time /* s */ * speed) + -time * other")),
+        Some(vec![vec![2], vec![3]]),
+        "each of several"
+    );
+    for (e, rates) in [
+        ("speed * time", vec![2]),
+        ("time * 0.1 * speed", vec![2]),
+        ("time / 10. * speed", vec![2]),
+        ("speed * .5 * time", vec![2]),
+        ("p.x * time * other * speed / p.y", vec![3, 2]),
+    ] {
+        assert_eq!(stops(&main(e)), Some(vec![rates]), "{e}");
+    }
+    for live in [
+        "time",
+        "time * speed + time",
+        "1. / speed * time",
+        "at.speed * time",
+        "time / other",
+        "time * sin(speed)",
+        "1. / time * speed",
+        "time * (speed + 1.)",
+        "time * at.x",
+        "time * speed2",
+        "p.x",
+    ] {
+        assert_eq!(stops(&main(live)), None, "{live}");
+    }
+    // The name may mean something else where it is read.
+    assert_eq!(
+        stops("half4 main(float2 p) { float speed = 1.; return half4(time * speed); }"),
+        None
+    );
+
+    assert_eq!(
+        stops("half4 main(float2 p) { float a, speed; set(speed); return half4(time * speed); }"),
+        None
+    );
+    assert_eq!(stops(&main("time /** a **/ * speed /* b */")), None);
+
+    let mut store = ProgramStore::default();
+    let source = "uniform float speed; half4 main(float2 p) { return half4(fract(time * speed)); }";
+    store.register(1, fill(source, vec![("speed", 1)])).unwrap();
+    assert!(store.animates(1));
+    assert!(store.animates_with(1, &[0.5]) && !store.animates_with(1, &[0.0]));
+    assert!(store.animates_with(1, &[]), "a usage it cannot read");
+}
+
+#[test]
 fn effect_shader_transforms_content_on_cpu_raster() {
     let mut store = ProgramStore::default();
     let def = ProgramDef {

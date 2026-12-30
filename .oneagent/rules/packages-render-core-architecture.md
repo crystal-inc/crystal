@@ -228,6 +228,16 @@ the placeholder and its node is listed in `RasterExportArtifact::images_omitted`
 The detached renderer, whose wire carries no report, refuses such pixels.
 PDF export keeps its own full-resolution image budget.
 
+## Programs that hold still
+
+A node whose program reads `time` is painted again every frame. It is not while
+its own knobs multiply every read by zero (`time * speed`, `speed * 0.1 * time`):
+such a use is drawn once, like any other content, until an edit starts it. The
+rule (`programs::clock_rates`) reads the source and asks neither where the program
+came from nor what the knob is called; a source it cannot be sure about stays
+live, and so does a program with a state pass. The video export decides what
+moves by the same rule (`programMoves` in `@repo/product`): change both.
+
 ## Programs in exports
 
 Agent-written program fills and effects (`render/programs`) render in raster and PDF

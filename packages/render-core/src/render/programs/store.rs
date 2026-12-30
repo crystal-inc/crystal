@@ -16,9 +16,9 @@ use skia_safe::{
 use crate::scene::paint_data::ProgramUse;
 
 use super::{
-    reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role,
-    Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS,
-    MAX_SOURCE_BYTES, MAX_STATE_BYTES, MAX_STATE_SIDE,
+    clock_rates, reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef,
+    ProgramDiagnostic, Role, Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS,
+    MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS, MAX_SOURCE_BYTES, MAX_STATE_BYTES, MAX_STATE_SIDE,
 };
 
 /// Where `pointer` / `prevPointer` read when there is no pointer: far outside
@@ -42,6 +42,8 @@ struct Registered {
     knob_len: usize,
     /// The main source or the pass reads `time`.
     reads_time: bool,
+    /// Where a usage's knobs hold what each read of `time` is multiplied by.
+    clock_rates: Option<Vec<Vec<usize>>>,
     /// The main source or the pass reads a pointer built-in.
     reads_pointer: bool,
     /// Effect only: how far its output may reach outside the box.
@@ -544,12 +546,29 @@ impl ProgramStore {
     }
 
     /// Whether a node painting with `wire_id` changes on every frame by
-    /// itself: the program reads the clock or steps a state pass. Decided once,
-    /// at registration.
+    /// itself, whatever its knobs: the program reads the clock or steps a state
+    /// pass. Decided once, at registration.
     pub fn animates(&self, wire_id: u32) -> bool {
         self.programs
             .get(&wire_id)
             .is_some_and(|p| p.reads_time || p.pass.is_some())
+    }
+
+    /// Whether a usage of `wire_id` with `knobs` changes on every frame by
+    /// itself: the program [animates](Self::animates), and these knobs do not
+    /// multiply every read of the clock by zero.
+    pub fn animates_with(&self, wire_id: u32, knobs: &[f32]) -> bool {
+        self.programs.get(&wire_id).is_some_and(|p| {
+            let stopped = || {
+                p.clock_rates.as_ref().is_some_and(|rates| {
+                    knobs.len() == p.knob_len
+                        && rates
+                            .iter()
+                            .all(|read| read.iter().any(|&at| knobs[at] == 0.0))
+                })
+            };
+            p.pass.is_some() || p.reads_time && !stopped()
+        })
     }
 
     /// Whether the program (main source or pass) reads a pointer built-in, so
@@ -680,6 +699,7 @@ impl ProgramStore {
             knob_len: def.inputs.iter().map(|(_, c)| *c as usize).sum(),
             inputs: def.inputs.clone(),
             reads_time,
+            clock_rates: clock_rates(&def.source, &def.inputs),
             reads_pointer,
             bleed: if def.role == Role::Effect {
                 def.bleed
