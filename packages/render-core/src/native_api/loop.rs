@@ -31,7 +31,7 @@ use super::host::{
 };
 use super::messages::{Msg, ReadDependency, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
-use super::presentation::PresentationTracker;
+use super::presentation::{PresentationSnapshot, PresentationTracker};
 use super::surface_reads::SurfaceReads;
 
 /// Quiet time (ms) after the last motion before an autonomously driven loop treats
@@ -114,7 +114,8 @@ struct PendingPresentation {
 }
 
 struct PendingPresentations {
-    /// Only the opening watcher can authorize hidden passes, for one scene.
+    /// Only the opening watcher can authorize hidden passes: for this scene, and
+    /// for what replaces it before a display has shown either.
     covered_generation: Option<u64>,
     covered_until: Option<Instant>,
     /// A covered pass finished tiles that have yet to reach a drawable.
@@ -142,6 +143,19 @@ impl Default for PendingPresentations {
 }
 
 impl PendingPresentations {
+    /// The opening's cover still hides the canvas: it goes with the first display
+    /// of the scene it was granted for, or of a newer one, and at its deadline.
+    fn covered(&self, shown: &PresentationSnapshot) -> bool {
+        self.covered_generation.is_some_and(|granted| {
+            granted <= shown.scene_generation
+                && shown
+                    .presented_scene_generation
+                    .is_none_or(|presented| presented < granted)
+        }) && self
+            .covered_until
+            .is_some_and(|deadline| Instant::now() < deadline)
+    }
+
     fn accept(
         &mut self,
         reply: Reply<FrameCommitReply>,
@@ -1004,20 +1018,20 @@ fn drive_frame_cycle(
     }
     recorder.render_returned(clock.now_ms());
     // A continuation can consume a private metatile slice without making
-    // a drawable. Keep input, clocks, readbacks and the first Full on the
-    // original path. Never consume a ticket or manufacture a presentation.
+    // a drawable, and nobody sees an unfinished pass under an opening's cover.
+    // Keep visible input, clocks, readbacks and the first Full on the original
+    // path. Never consume a ticket or manufacture a presentation.
     if frame_type == FrameType::Partial
         && presentations.as_ref().is_some_and(|p| {
-            p.demand == Some(FrameDemand::Continuation)
-                && p.pending.is_none()
-                && ((cycle.private_raster() && !p.private_progress)
-                    || presentation.is_some_and(|tracker| {
-                        let s = tracker.snapshot();
-                        p.covered_generation == Some(s.scene_generation)
-                            && p.covered_until
-                                .is_some_and(|deadline| Instant::now() < deadline)
-                            && s.presented_scene_generation != Some(s.scene_generation)
-                    }))
+            let covered = || presentation.is_some_and(|tracker| p.covered(&tracker.snapshot()));
+            p.pending.is_none()
+                && match p.demand {
+                    Some(FrameDemand::Continuation) => {
+                        (cycle.private_raster() && !p.private_progress) || covered()
+                    }
+                    Some(FrameDemand::Fresh) => covered(),
+                    _ => false,
+                }
         })
         && cycle.finish_private_raster()
     {
@@ -1266,6 +1280,7 @@ pub(crate) fn run_thread(
                 );
             }
         }
+        let covered = presentations.covered(&presentation.snapshot());
         let settle_due = state.settle_due_ms();
         // The demand of the frame the loop may start now, if any.
         let due_demand = |now_ms, state: &RenderState| {
@@ -1278,9 +1293,9 @@ pub(crate) fn run_thread(
             autonomous_frame(
                 demand,
                 |demand| {
-                    pacing
-                        .as_ref()
-                        .map_or(FrameAdmission::Ready(demand), |p| p.admission(demand))
+                    pacing.as_ref().map_or(FrameAdmission::Ready(demand), |p| {
+                        p.admission(demand, covered)
+                    })
                 },
                 resource_active,
                 render_drive,
@@ -1494,6 +1509,8 @@ pub(crate) fn run_thread(
                 if let Some(deadline) = covered_until {
                     presentations.covered_generation = Some(snapshot.scene_generation);
                     presentations.covered_until = Some(deadline);
+                    // A pass nobody sees needs no drawable: do not wait for one.
+                    retry_after_missing_drawable &= !presentations.covered(&snapshot);
                 }
                 // A drawable/command buffer may have been unavailable at the
                 // previous attempt. Re-arm painting; the read is never itself proof.
@@ -2463,13 +2480,16 @@ mod owed_work_tests {
         );
         assert_eq!(target.acquired, 3, "a new scene invalidates the cover");
         pending.covered_generation = Some(2);
-        for demand in [FrameDemand::Fresh, FrameDemand::Clock] {
+        // A scene replaced before any display showed it stays under its cover.
+        tracker.advance();
+        for (demand, acquired) in [
+            (FrameDemand::Continuation, 3),
+            (FrameDemand::Fresh, 3),
+            (FrameDemand::Clock, 4),
+        ] {
             drive(&mut target, &mut pending, &tracker, demand);
+            assert_eq!(target.acquired, acquired, "{demand:?} under the cover");
         }
-        assert_eq!(
-            target.acquired, 5,
-            "fresh input and animation keep their slots"
-        );
         // A covered slice publishes tiles, then the cover ends partway
         // through a different group. Show the prior progress immediately.
         drive(
@@ -2478,7 +2498,7 @@ mod owed_work_tests {
             &tracker,
             FrameDemand::Continuation,
         );
-        assert_eq!(target.acquired, 5);
+        assert_eq!(target.acquired, 4);
         target.scratch_only = true;
         pending.covered_until = Some(Instant::now());
         drive(
@@ -2487,7 +2507,7 @@ mod owed_work_tests {
             &tracker,
             FrameDemand::Continuation,
         );
-        assert_eq!(target.acquired, 6, "expired cover must present");
+        assert_eq!(target.acquired, 5, "expired cover must present");
         // The same preparation rule applies after a quiet pan or zoom. A
         // camera mutation between scratch portions gets its own visible pass.
         pending.covered_generation = None;
@@ -2506,7 +2526,7 @@ mod owed_work_tests {
                 demand != FrameDemand::Fresh
             );
         }
-        assert_eq!(target.acquired, 7);
+        assert_eq!(target.acquired, 6);
         target.result = FrameType::Full;
         drive(
             &mut target,
@@ -2514,10 +2534,10 @@ mod owed_work_tests {
             &tracker,
             FrameDemand::Continuation,
         );
-        assert_eq!(target.acquired, 8);
+        assert_eq!(target.acquired, 7);
         assert_eq!(tracker.snapshot().presented_scene_generation, Some(1));
         target.displayed.take().unwrap()(3.);
-        assert_eq!(tracker.snapshot().presented_scene_generation, Some(3));
+        assert_eq!(tracker.snapshot().presented_scene_generation, Some(4));
     }
 
     #[test]
