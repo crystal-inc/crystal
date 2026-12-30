@@ -151,6 +151,41 @@ describe('ValueSourceIndex', () => {
     expect(index.getConsumersForToken('spacing.base')).toEqual([expression]);
   });
 
+  it('lists the consumers of a path in one order, with the sources they hold now', () => {
+    const { graph } = freshGraph();
+    const index = new ValueSourceIndex();
+    graph.setHooks(index.createHooksForPage('p1', () => graph));
+    const add = (id: string, width: string) =>
+      graph.addNode(rectWithSources(id, { 'transform:width': source(width) }));
+    const listed = (path: string) =>
+      index
+        .getSourcedConsumersForToken(path)
+        .map(({ address, source }) => [address.sceneTarget, source.source]);
+    const node = (nodeId: string) => ({ kind: 'node', nodeId });
+    add('b', '{size}');
+    add('c', '{size} * {scale}');
+    expect(listed('size')).toEqual([
+      [node('b'), '{size}'],
+      [node('c'), '{size} * {scale}'],
+    ]);
+    add('a', '{size}');
+    graph.updateComponent('b', 'valueSources', {
+      sources: { 'transform:width': source('{size} + 1') },
+    });
+    expect(listed('size')).toEqual([
+      [node('a'), '{size}'],
+      [node('b'), '{size} + 1'],
+      [node('c'), '{size} * {scale}'],
+    ]);
+    // One slot under two paths is one consumer.
+    expect(index.getSourcedConsumersForToken('scale')[0]).toBe(
+      index.getSourcedConsumersForToken('size')[2],
+    );
+    graph.removeNode('a');
+    expect(listed('size')).toHaveLength(2);
+    expect(index.getSourcedConsumersForToken('unknown')).toEqual([]);
+  });
+
   it('indexes exact instance addresses and updates one override without scanning the graph', () => {
     const { graph } = freshGraph();
     const index = new ValueSourceIndex();

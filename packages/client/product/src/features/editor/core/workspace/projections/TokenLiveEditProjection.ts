@@ -23,6 +23,7 @@ import {
   planValueSourcePreviews,
   propagateValueSources,
   renameTokenWithConsumers,
+  type PaintContents,
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
@@ -96,6 +97,8 @@ class TokenDependentDocumentProjection implements TokenDependentProjection {
   private readonly publisher:
     ReturnType<typeof createAuthoredDocumentPublisher> | undefined;
   private projectedNodeIds = new Set<string>();
+  /** Every step of the edit plans the same layers. */
+  private readonly paintContents: PaintContents = new WeakMap();
 
   private readonly options: TokenDependentDocumentProjectionOptions;
 
@@ -116,16 +119,17 @@ class TokenDependentDocumentProjection implements TokenDependentProjection {
         previewSelection: { kind: 'owner', owner: this.options.owner },
         ...(plan.referenceRemap ? { referenceRemap: plan.referenceRemap } : {}),
       },
+      this.paintContents,
     );
     this.ownedScene?.batch(() => {
-      for (const id of this.projectedNodeIds)
-        this.ownedScene!.releaseOverride(id);
       const active = this.options.pageId
         ? pages?.get(this.options.pageId)
         : undefined;
+      for (const id of this.projectedNodeIds)
+        if (!active?.has(id)) this.ownedScene!.releaseOverride(id);
       this.projectedNodeIds = new Set(active?.keys());
       for (const [id, patch] of active ?? [])
-        this.ownedScene!.overrideNode(id, patch);
+        this.ownedScene!.replaceOverride(id, patch);
     });
     if (!pages || pages.size === 0) {
       this.publisher?.clear();
