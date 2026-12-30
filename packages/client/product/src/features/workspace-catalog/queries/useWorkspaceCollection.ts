@@ -1,22 +1,10 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { WorkspaceQuery, WorkspaceSummary } from '@repo/workspace';
 import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
-import { workspaceCatalogQueryKeys } from './queryKeys';
-
-function useCollectionQuery() {
-  const { catalog, queryOptions, hosted, scopeKey } = useWorkspaceCatalog();
-  return (query: WorkspaceQuery) => ({
-    queryKey: workspaceCatalogQueryKeys.collection(
-      query,
-      scopeKey ?? hosted?.scope.key,
-    ),
-    queryFn: () => catalog.listWorkspaces(query),
-    ...queryOptions,
-  });
-}
+import { collectionQuery } from './catalogQueries';
 
 export function useWorkspaceCollection(query: WorkspaceQuery) {
-  return useQuery(useCollectionQuery()(query));
+  return useQuery(collectionQuery(useWorkspaceCatalog(), query));
 }
 
 /** Several collections at once, each its own cached query, combined into one result. */
@@ -26,9 +14,9 @@ export function useWorkspaceCollections<T>(
     collections: readonly (readonly WorkspaceSummary[] | undefined)[],
   ) => T,
 ) {
-  const collectionQuery = useCollectionQuery();
+  const context = useWorkspaceCatalog();
   return useQueries({
-    queries: queries.map(collectionQuery),
+    queries: queries.map((query) => collectionQuery(context, query)),
     combine: (results) => ({
       data: combine(results.map((result) => result.data)),
       isPending: results.some((result) => result.isPending),

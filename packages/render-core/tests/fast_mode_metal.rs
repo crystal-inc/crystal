@@ -756,3 +756,101 @@ fn new_per_node_translation_and_corner_after_clean_cancel_terminal() {
         "accepted corner write restarts presence"
     );
 }
+
+#[test]
+fn settling_a_pan_over_full_quality_tiles_does_not_rasterize_them_again() {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
+        return;
+    };
+    let mut state = RenderState::new(
+        ctx,
+        screen,
+        Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SURFACE as f32,
+            surface_h: SURFACE as f32,
+            ..Viewport::default()
+        },
+    );
+    render_core::testing::configure_test_background(&mut state);
+    assert_eq!(
+        state.apply_deltas(&render_core::testing::grid_scene_delta_v2(20, 10)),
+        0
+    );
+    for _ in 0..8 {
+        render_at(&mut state, 32., 0., 1.);
+    }
+    let initial = state.read_screen_rgba_for_test();
+    for x in [64., 96., 64., 32.] {
+        render_at(&mut state, x, 0., 1.);
+        assert_eq!(frame_metrics().tiles_painted, 0, "warm pan");
+    }
+    assert!(state.fast_mode_active_for_test());
+    for _ in 0..6 {
+        render_at(&mut state, 32., 0., 1.);
+        assert_eq!(frame_metrics().tiles_painted, 0, "settle");
+    }
+    assert!(!state.fast_mode_active_for_test());
+    assert!(state.read_screen_rgba_for_test() == initial);
+}
+
+#[test]
+fn settling_a_pan_with_new_fast_pixels_matches_a_fresh_frame() {
+    use render_core::render::FrameType;
+    let Some(mut moving) = fresh_state() else {
+        return;
+    };
+    let Some(mut reference) = fresh_state() else {
+        return;
+    };
+    let mut scene = bulk_header(70);
+    for id in 1..=70 {
+        write_upsert(
+            &mut scene,
+            &core_bytes(
+                id,
+                0,
+                KIND_RECT,
+                50. * id as f32 + 0.3,
+                120.7,
+                42.6,
+                90.5,
+                SECTION_BIT_FILLS,
+            ),
+            &solid_fills(RED),
+        );
+    }
+    let clock = InstantClock::new();
+    let drain = |state: &mut RenderState| {
+        for _ in 0..30 {
+            if state.render(1000., &clock) == FrameType::Full {
+                return;
+            }
+        }
+        panic!("pan did not settle");
+    };
+    assert_eq!(moving.apply_deltas(&scene), 0);
+    drain(&mut moving);
+    let mut fast_paints = 0;
+    for step in 1..=9 {
+        moving.set_viewport(
+            -200.25 * step as f32,
+            0.,
+            1.,
+            SURFACE as f32,
+            SURFACE as f32,
+            1.,
+        );
+        moving.render(1000., &clock);
+        if moving.fast_mode_active_for_test() {
+            fast_paints += frame_metrics().tiles_painted;
+        }
+    }
+    assert!(fast_paints > 0);
+    drain(&mut moving);
+    reference.set_viewport(-200.25 * 9., 0., 1., SURFACE as f32, SURFACE as f32, 1.);
+    assert_eq!(reference.apply_deltas(&scene), 0);
+    drain(&mut reference);
+    assert!(moving.read_screen_rgba_for_test() == reference.read_screen_rgba_for_test());
+}

@@ -451,16 +451,42 @@ async fn with_blocking_output<T: Send + 'static>(
 pub async fn read_presentation_state(
     request: Request<'_>,
     state: State<'_, AppState>,
+    covered_until_ms: Option<u64>,
 ) -> Result<serde_json::Value, String> {
     let host = clone_output_host(&state, &request)?;
+    // A delayed IPC cannot extend the page's opening cover. The native
+    // scheduler uses a monotonic deadline from here on.
+    let covered_until = covered_until_ms.and_then(|end| {
+        use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+        // Zero is the opening watcher's explicit release on cancellation
+        // or error. Ordinary reads have no hint and leave the cover alone.
+        if end == 0 {
+            return Some(Instant::now());
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        let left = Duration::from_millis(end).checked_sub(now)?;
+        (left <= Duration::from_secs(5)).then(|| Instant::now() + left)
+    });
     tauri::async_runtime::spawn_blocking(move || {
-        let receipt = host.read_presentation_state().map_err(|_| "host dead".to_string())?;
+        let receipt = host.read_presentation_with_cover(covered_until).map_err(|_| "host dead".to_string())?;
         Ok(serde_json::json!({
             "hostInstance": receipt.host_instance.to_string(),
             "sceneGeneration": receipt.scene_generation.to_string(),
             "presentedSceneGeneration": receipt.presented_scene_generation.map(|value| value.to_string()),
         }))
     }).await.map_err(|error| error.to_string())?
+}
+
+fn scene_lease(request: &Request<'_>) -> Option<u128> {
+    let lease = request
+        .headers()
+        .get("x-crystal-scene-lease")?
+        .to_str()
+        .ok()?;
+    if lease.len() != 32 {
+        return None;
+    }
+    u128::from_str_radix(lease, 16).ok().filter(|id| *id != 0)
 }
 
 /// `frame_commit`: ONE engine frame's whole command log, applied indivisibly.
@@ -485,6 +511,7 @@ pub async fn frame_commit(
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_output_host(state.inner(), &request)?;
+    let lease = scene_lease(&request);
     let camera_generation = request
         .headers()
         .get("x-crystal-camera-generation")
@@ -492,7 +519,7 @@ pub async fn frame_commit(
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or_default();
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit_presented_in_camera_scope(bytes, camera_generation)
+        host.frame_commit_for_scene(bytes, camera_generation, lease)
             .map_err(|_| "host dead".to_string())
     })
     .await
@@ -1099,6 +1126,15 @@ fn update_canvas_activity(
     }
 }
 
+/// A file starts opening well before the first bulk or activation arrives.
+/// This only queues a cancellation. The main thread never disposes the scene.
+#[tauri::command]
+pub fn cancel_canvas_cleanup(state: State<'_, AppState>) {
+    if let Ok(render) = crate::canvas_outputs::host(state.inner(), "main-canvas") {
+        let _ = render.cancel_scene_retirement();
+    }
+}
+
 /// Show an independently addressed native canvas and return its ownership ticket
 /// after the main-thread update. A delayed cleanup can only release the matching
 /// output lifetime and activation, including after render-thread death.
@@ -1111,6 +1147,11 @@ pub async fn set_canvas_active(
 ) -> Result<Option<String>, String> {
     let id = crate::canvas_outputs::output_id(&request)?.to_owned();
     log_first_command("set_canvas_active");
+    let retired = if !active && id == "main-canvas" {
+        scene_lease(&request)
+    } else {
+        None
+    };
     let release_owner = if active {
         None
     } else {
@@ -1164,7 +1205,7 @@ pub async fn set_canvas_active(
                     render.set_camera_presentation_owner(
                         ticket.as_deref().map(canvas_owner).transpose()?,
                     );
-                    let _ = render.set_resource_active(active);
+                    let _ = render.set_resource_activity(active, retired);
                 }
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 if let Some(layer) = layer {

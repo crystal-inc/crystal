@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 import type {
@@ -514,4 +516,44 @@ describe('capture ownership scheduling compatibility', () => {
     expect(f.generate.mock.calls[1]).toEqual([checkpointFor('r1')]);
     f.scheduler.dispose();
   });
+});
+
+it('releases the closed document while the final card is waiting for storage', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  let finish!: (value: WorkspacePreviewGenerationResult) => void;
+  const waiting = new Promise<WorkspacePreviewGenerationResult>((resolve) => {
+    finish = resolve;
+  });
+  const generator = {
+    generateSnapshot: vi.fn(() => waiting),
+    repair: vi.fn(async () => undefined),
+    close: vi.fn(async () => undefined),
+  };
+  function leave() {
+    const document = { revision: 'r1' };
+    const scheduler = new WorkspacePreviewCheckpointScheduler({
+      generator,
+      captureCheckpoint: () => checkpointFor(document.revision),
+    });
+    scheduler.documentChanged(document.revision);
+    void scheduler.flushBestEffort();
+    scheduler.dispose();
+    return new WeakRef(document);
+  }
+  const closed = leave();
+  try {
+    expect(generator.generateSnapshot).toHaveBeenCalledWith(
+      checkpointFor('r1'),
+      { bypassMinInterval: true },
+    );
+    for (let i = 0; i < 4 && closed.deref(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      collect();
+    }
+    expect(closed.deref()).toBeUndefined();
+  } finally {
+    finish({ status: 'committed' });
+    await settleCapture();
+  }
 });

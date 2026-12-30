@@ -300,7 +300,7 @@ pub struct RenderState {
     /// re-tile AND the snapshot/effect re-bakes would then never fire until a later
     /// pan. Counting stable RENDER frames instead lets the view settle after a zoom
     /// with no further viewport events (the loop is held awake by `retile_owed`).
-    last_render_scale: f32,
+    last_render_scale: Option<f32>,
     /// Live-scale motion sampled once per `render()` vs `last_render_scale`: the
     /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
     zoom_motion: settle::MotionSettle,
@@ -768,10 +768,12 @@ impl RenderState {
             #[cfg(desktop_zoom_preview)]
             zoom_overview_leases: Default::default(),
             zoom_step: zoom_step(viewport.scale),
-            last_render_scale: viewport.scale,
-            zoom_motion: settle::MotionSettle::moved_at(0.0),
+            // An incremental scene can paint at the supplied viewport before
+            // the first render. A replacement BULK discards this baseline.
+            last_render_scale: Some(viewport.scale),
+            zoom_motion: settle::MotionSettle::at_rest(),
             settle_clock: settle::SettleClock::Ticks,
-            zoom_settled: false,
+            zoom_settled: true,
             baked_step: zoom_step(viewport.scale),
             // The grid is indexed at the initial viewport scale on the first
             // `apply_deltas` (BULK), so seed the bake anchor to match. It only

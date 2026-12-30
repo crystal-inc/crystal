@@ -28,10 +28,15 @@ function leased(
 const checkpoint = (
   revision = 'revision-1',
   firstPageId: string | null = 'page-1',
-): WorkspacePreviewCheckpoint => ({
-  snapshot: { workspaceId: 'workspace-1', update: new Uint8Array(), revision },
-  firstPageId,
-});
+) =>
+  ({
+    snapshot: {
+      workspaceId: 'workspace-1',
+      update: new Uint8Array(),
+      revision,
+    },
+    firstPageId,
+  }) satisfies WorkspacePreviewCheckpoint;
 
 function manifest(
   overrides: Partial<WorkspacePreviewManifest> = {},
@@ -415,4 +420,172 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     expect(activeDocument.destroy).toHaveBeenCalledOnce();
     expect(queuedDocument.destroy).not.toHaveBeenCalled();
   });
+});
+
+it.each(['fresh', 'stale', 'raced'] as const)(
+  'uses the held repair lease, copying the document only when it moved (%s)',
+  async (mode) => {
+    const { WorkspaceDoc } = await import('@repo/workspace');
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'workspace-1',
+      backend: 'yjs',
+    });
+    const close = vi.fn(() => doc.destroy());
+    const capture = vi.spyOn(doc, 'captureSnapshot');
+    const revision = doc.getRevision();
+    const firstPageId = doc.getUserPages()[0]!.id;
+    const f = fixture(
+      mode === 'fresh'
+        ? {
+            markStale: async () =>
+              manifest({
+                status: 'fresh',
+                targetRevision: revision,
+                renderedRevision: revision,
+                firstPageId,
+              }),
+          }
+        : {},
+    );
+    vi.mocked(f.source.open).mockResolvedValue({
+      ref: reference(doc.id),
+      doc,
+      close,
+    });
+    if (mode === 'raced')
+      vi.mocked(f.renderer.render).mockImplementationOnce(async () => {
+        doc.ydoc.getMap('test').set('changed', 1);
+        return { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' };
+      });
+    await f.generator.repair(doc.id as never);
+    expect(capture).toHaveBeenCalledTimes(mode === 'raced' ? 1 : 0);
+    expect(f.renderer.render).toHaveBeenCalledTimes(
+      mode === 'fresh' ? 0 : mode === 'stale' ? 1 : 2,
+    );
+    expect(f.repository.commitGeneration).toHaveBeenCalledTimes(
+      mode === 'fresh' ? 0 : 1,
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each(['fresh', 'stale', 'changed-during-admission'] as const)(
+  'checks a local card before a new lease on its source (%s)',
+  async (mode) => {
+    const { WorkspaceDoc } = await import('@repo/workspace');
+    const { workspaceCardTarget } =
+      await import('@/features/workspace-preview/generation/workspacePreviewCheckpoint');
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'workspace-1',
+      backend: 'yjs',
+    });
+    const ref = reference(doc.id);
+    const close = vi.fn(async () => {});
+    const capture = vi.spyOn(doc, 'captureSnapshot');
+    const checkpoint = workspaceCardTarget(doc, ref);
+    const revision = checkpoint.snapshot.revision;
+    const f = fixture({
+      markStale: async () => {
+        if (mode === 'changed-during-admission')
+          doc.ydoc.getMap('test').set('n', 2);
+        return manifest({
+          targetRevision: revision,
+          firstPageId: checkpoint.firstPageId,
+          status: mode === 'fresh' ? 'fresh' : 'stale',
+          renderedRevision: mode === 'fresh' ? revision : null,
+        });
+      },
+    });
+    vi.mocked(f.source.open).mockResolvedValue({ ref, doc, close });
+    try {
+      const result = await f.generator.generateSnapshot(checkpoint);
+      expect(result.status).toBe(
+        mode === 'fresh'
+          ? 'up-to-date'
+          : mode === 'stale'
+            ? 'committed'
+            : 'superseded',
+      );
+      expect(capture).not.toHaveBeenCalled();
+      expect(f.source.open).toHaveBeenCalledTimes(mode === 'fresh' ? 0 : 1);
+      expect(close).toHaveBeenCalledTimes(mode === 'fresh' ? 0 : 1);
+      expect(f.renderer.render).toHaveBeenCalledTimes(mode === 'stale' ? 1 : 0);
+    } finally {
+      await doc.destroy();
+    }
+  },
+);
+
+it('draws a card for a file someone keeps writing to while it is repaired', async () => {
+  const { WorkspaceDoc } = await import('@repo/workspace');
+  const doc = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'workspace-1',
+    backend: 'yjs',
+  });
+  const f = fixture();
+  vi.mocked(f.source.open).mockResolvedValue({
+    ref: reference(doc.id),
+    doc,
+    close: () => doc.destroy(),
+  });
+  // An agent working on the file in the background: it moves during every render.
+  let edits = 0;
+  vi.mocked(f.renderer.render).mockImplementation(async () => {
+    doc.ydoc.getMap('test').set('changed', ++edits);
+    return { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' };
+  });
+
+  // A card asks for its repair once (`useWorkspacePreviewVisibility`).
+  await f.generator.repair(doc.id as never);
+
+  expect(f.repository.commitGeneration).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the editor writable when its final card and a reopen wait on the same close', async () => {
+  const { localLibraryFixture } =
+    await import('../../workspace-runtime/_library');
+  const { createWorkspaceDocumentService } =
+    await import('@/features/workspace-runtime/workspaceDocumentService');
+  const { createWorkspacePreviewSource } =
+    await import('@/features/workspace-preview/generation/workspacePreviewSource');
+  const { workspaceCardTarget } =
+    await import('@/features/workspace-preview/generation/workspacePreviewCheckpoint');
+  const lib = localLibraryFixture();
+  const documents = createWorkspaceDocumentService({ localLibrary: lib.host });
+  const open = () => documents.open(lib.ref, new AbortController().signal);
+  const leaving = await open();
+  const target = workspaceCardTarget(leaving.doc);
+  const f = fixture();
+  f.source.open = createWorkspacePreviewSource(documents).open;
+  let closing!: () => void;
+  let finish!: () => void;
+  const started = new Promise<void>((resolve) => {
+    closing = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  lib.close.mockImplementationOnce(() => {
+    closing();
+    return held;
+  });
+  const retired = leaving.close();
+  await started;
+  const card = f.generator.generateSnapshot(target, {
+    bypassMinInterval: true,
+  });
+  const reopening = open();
+  // Let both native admissions finish while the old storage lease is retiring.
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  finish();
+  const editor = await reopening;
+  try {
+    await retired;
+    await card;
+    expect(f.repository.commitGeneration).toHaveBeenCalledOnce();
+    expect(editor.authority.getSnapshot().status).toBe('edit');
+  } finally {
+    await editor.close();
+    await f.generator.close();
+  }
 });

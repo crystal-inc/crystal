@@ -11,6 +11,8 @@ import {
   subscribeOpeningProgress,
   type OpeningProgress,
 } from '@/features/editor/core/opening/openingProgress';
+import { installClientHost } from '@/platform/clientHostRegistry';
+import type { ClientHost } from '@/platform/ClientHost';
 
 let clock = 0;
 
@@ -36,6 +38,23 @@ describe('openingProgress', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('cancels closed-canvas cleanup before opening observers can start work', () => {
+    const cancelCanvasCleanup = vi.fn();
+    const uninstall = installClientHost({
+      cancelCanvasCleanup,
+    } as Partial<ClientHost> as ClientHost);
+    const stop = subscribeOpeningProgress('w', () => {
+      expect(cancelCanvasCleanup).toHaveBeenCalledOnce();
+    });
+    try {
+      beginOpening('w');
+      expect(cancelCanvasCleanup).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+      uninstall();
+    }
   });
 
   it('is full only once the canvas has painted the file', () => {

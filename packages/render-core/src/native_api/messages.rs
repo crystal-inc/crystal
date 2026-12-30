@@ -217,6 +217,8 @@ pub(crate) enum Msg {
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
+        /// Zero identifies an unowned bulk. None is an incremental frame.
+        replacement_lease: Option<u128>,
         camera_scene_replacement: Option<(std::sync::Arc<super::CameraPresentation>, u32)>,
         ack: Reply<FrameCommitAck>,
         presented: Reply<FrameCommitReply>,
@@ -240,6 +242,7 @@ pub(crate) enum Msg {
 
     /// Native-only observation. Does not itself render or treat application as presentation.
     ReadPresentationState {
+        covered_until: Option<std::time::Instant>,
         reply: Reply<super::PresentationSnapshot>,
     },
 
@@ -287,8 +290,10 @@ pub(crate) enum Msg {
             >,
         >,
     },
+    CancelSceneRetirement,
     SetResourceActive {
         active: bool,
+        retired: Option<u128>,
     },
 
     // ── read-backs (request-reply) ───────────────────────────────────────────

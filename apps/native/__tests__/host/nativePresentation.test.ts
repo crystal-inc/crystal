@@ -18,6 +18,132 @@ const snapshot = (presented: string | null, hostInstance = '10') => ({
 });
 
 describe('native presented scene receipt', () => {
+  it('grants one bounded cover for opening, never for a capture', async () => {
+    const calls: unknown[] = [];
+    const host = createHost(async (_command, args) => {
+      calls.push(args);
+      return snapshot(calls.length === 1 ? null : '7');
+    });
+    const start = Date.now();
+    const signal = new AbortController().signal;
+    await host.awaitPresentedScene!(signal, 'covered');
+    await host.awaitPresentedScene!(signal);
+    expect(calls).toHaveLength(3);
+    const first = calls[0] as { coveredUntilMs: number };
+    expect(first.coveredUntilMs).toBeGreaterThanOrEqual(start + 4500);
+    expect(first.coveredUntilMs).toBeLessThanOrEqual(Date.now() + 5000);
+    expect(calls.slice(1)).toEqual([undefined, undefined]);
+    host.teardown();
+  });
+
+  it('releases unfinished frames before revealing on a failed read', async () => {
+    for (const failure of ['malformed', 'rejected']) {
+      const hints: (number | undefined)[] = [];
+      const host = createHost(async (_command, args) => {
+        hints.push(
+          (args as { coveredUntilMs?: number } | undefined)?.coveredUntilMs,
+        );
+        if (hints.length === 2) {
+          if (failure === 'malformed') return {};
+          throw new Error('receipt unavailable');
+        }
+        return snapshot(null);
+      });
+      const receipt = await host.awaitPresentedScene!(
+        new AbortController().signal,
+        'covered',
+      );
+      expect(receipt).toBeNull();
+      expect(hints).toEqual([expect.any(Number), undefined, 0]);
+      host.teardown();
+    }
+  });
+
+  it('bounds a stalled cover release by the original deadline', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    let reads = 0;
+    const host = createHost(async () => {
+      reads += 1;
+      if (reads === 2) throw new Error('receipt unavailable');
+      if (reads === 3) {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return snapshot(null);
+    });
+    try {
+      const waiting = host.awaitPresentedScene!(
+        new AbortController().signal,
+        'covered',
+      );
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(reads).toBe(3);
+      expect(await waiting).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      finish?.();
+      host.teardown();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends a cancelled cover before the next page starts watching', async () => {
+    const hints: (number | undefined)[] = [];
+    let finish!: () => void;
+    const host = createHost(async (_command, args) => {
+      hints.push(
+        (args as { coveredUntilMs?: number } | undefined)?.coveredUntilMs,
+      );
+      if (hints.length === 1) {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return snapshot('7');
+    });
+    const first = new AbortController();
+    const waiting = host.awaitPresentedScene!(first.signal, 'covered');
+    first.abort();
+    const next = host.awaitPresentedScene!(
+      new AbortController().signal,
+      'covered',
+    );
+    expect(await waiting).toBeNull();
+    finish();
+    expect(await next).toEqual({ hostInstance: '10', sceneGeneration: '7' });
+    expect(hints).toEqual([expect.any(Number), 0, expect.any(Number)]);
+    host.teardown();
+  });
+
+  it('lets the renderer show partial frames before the page uncovers an unfinished scene', async () => {
+    vi.useFakeTimers();
+    try {
+      let coveredUntil = Infinity;
+      const host = createHost(async (_command, args) => {
+        const hint = (args as { coveredUntilMs?: number } | undefined)
+          ?.coveredUntilMs;
+        if (hint !== undefined) coveredUntil = hint;
+        return snapshot(null);
+      });
+      let uncoveredAt = 0;
+      const waiting = host.awaitPresentedScene!(
+        new AbortController().signal,
+        'covered',
+      ).then(() => {
+        uncoveredAt = Date.now();
+      });
+      await vi.advanceTimersByTimeAsync(5100);
+      await waiting;
+      // Room for the renderer to finish a slice and put it on the display.
+      expect(uncoveredAt - coveredUntil).toBeGreaterThanOrEqual(100);
+      host.teardown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not accept frame application before actual presentation', async () => {
     let presented: string | null = null;
     const invoke = vi.fn(async (command: string) =>

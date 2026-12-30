@@ -194,6 +194,12 @@ An incremental (interactive) projection's aggregate budget is that same 4096 byt
 
 LocalScene changes reach the frame through `RenderCoreCanvasEngine.invalidateLocalSceneChange`. Scene Geometry's own derived-background writes land inside a frame whose dirty flags it already refeeds with exact touches, so they are not forwarded again; forwarding them made each projection re-invalidate the previous one's output as unclassified full updates.
 
+The first update after a binding solves nothing on a page where nothing is laid
+out: every node a box or a path of a fixed size, with no text, instance, Flex,
+group or auto-fitting container. The sizes read at the binding are then already
+final, so the update only builds the dependency index the first edit needs. Any
+other page, a change since the binding or a live preview takes the full solve.
+
 `SceneGeometrySystem` settles received, unknown, initial and resource-only
 geometry in a private derived-background owner. Canonical publication admits
 only changed fields whose exact contributors hold revocable owned-source

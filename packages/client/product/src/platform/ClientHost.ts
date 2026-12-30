@@ -528,6 +528,8 @@ export type RendererHost =
     }
   | {
       kind: 'native';
+      /** Compile shared code only. The canvas owns its heap and readiness. */
+      prepareTextMeasurement?(): Promise<void>;
       createHost(options: {
         outputId?: string;
         onReady(): void;
@@ -820,6 +822,8 @@ export interface ClientHost {
    * control (a browser schedules its own tabs).
    */
   holdBackgroundWork?(): () => void;
+  /** Stop pending cleanup of the previous canvas before loading a file. */
+  cancelCanvasCleanup?(): void;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
   /** Present when the host can sample colors outside the application. */
