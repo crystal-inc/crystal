@@ -3,21 +3,20 @@ use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
 use super::tile_layers::{source_of, TileLayers};
 use super::tile_space::{device_pan, screen_world_rect, tile_device_rect};
 use super::{alloc_render_target, BleedScratches, RenderState};
-use crate::render::background::{paint_background, paint_pixel_grid_overlay};
+use crate::render::background::paint_background;
 use crate::render::bleed::{
     bake_region_with_bleed, bake_tile_with_bleed, bleed_bucket_for, copy_region_with_bleed,
     prepare_region_with_bleed,
 };
-use crate::render::chrome::paint_chrome_with_strokes;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
+use crate::render::overlay::{Overlay, OverlayImages, OverlayView, PlayingAnimations};
 use crate::render::paint::{
     paint_region, paint_region_root_slice, relevant_from_ids, RegionPaintPlan, SceneRevealPlan,
 };
 use crate::render::programs::ProgramProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::render::{paint_tile, LodFlags, Viewport};
-use crate::scene::chrome_state::{ChromeSelection, ChromeState};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
@@ -999,26 +998,14 @@ pub(super) fn time_compose_passes(
         draw_tile_debug_overlay(state);
     }
 
-    // PIXEL-GRID OVERLAY: the fine 1px grid drawn OVER the composited content
-    // and UNDER chrome; a precision aid that reads on TOP of
-    // elements at high zoom. A no-op below the pixel-grid fade-in band (a single
-    // comparison), so it costs nothing at normal working zoom: untimed for that
-    // reason (no metrics-struct field for a pass that's usually a no-op).
-    blit_pixel_grid_overlay(state);
-
+    // Everything that keeps its own size on the screen, over the design.
     let t = crate::metrics::now();
-    state.chrome_left_out = chrome_for_target(state);
-    if state.chrome_left_out.is_none() {
-        blit_chrome(state);
+    if state.target_paints_overlay {
+        hand_out_overlay(state);
+    } else {
+        state.overlay_left_out = None;
+        blit_overlay(state);
     }
-    state.animation_player.paint(
-        state.screen.canvas(),
-        &state.viewport,
-        &super::providers::DecodedAssets(&state.assets),
-        &state.animation_clips,
-        state.animation_frame_ms,
-        state.lod_flags.show_labels,
-    );
     crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
 
     let t = crate::metrics::now();
@@ -1038,65 +1025,125 @@ pub(super) fn time_compose_passes(
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
 }
 
-/// The fine pixel-grid PRECISION OVERLAY (see `paint_pixel_grid_overlay`), drawn
-/// OVER the composited content and UNDER chrome so at high zoom the grid
-/// reads on TOP of elements. A no-op below the pixel-grid fade-in band.
-fn blit_pixel_grid_overlay(state: &mut RenderState) {
-    let background = state
-        .background
-        .get()
-        .expect("render host must supply background before composition");
-    paint_pixel_grid_overlay(state.screen.canvas(), background, &state.viewport);
-}
-
-/// The chrome of a frame whose target paints it over the moved scene: nothing on
-/// top of it in this frame, and no outlines that need the renderer's own scratch.
-fn chrome_for_target(state: &mut RenderState) -> Option<Arc<ChromeState>> {
-    let leaves_out = state.target_paints_chrome
-        && !state.scale_rests
-        && !state.debug_tiles
-        && state.chrome.animations.is_empty()
-        && !state.animation_player.is_playing();
-    if !leaves_out {
-        return None;
-    }
-    if state.shared_chrome.is_none() {
-        let outlined = |selection: &ChromeSelection| !selection.contour.is_empty();
-        if state.chrome.selection.iter().any(outlined) {
-            return None;
-        }
-        state.shared_chrome = Some(Arc::new(state.chrome.clone()));
-    }
-    state.shared_chrome.clone()
-}
-
-/// Put the chrome a frame left out onto the screen after all, for a reader that
-/// wants what the display shows.
-pub(super) fn add_chrome_left_out(state: &mut RenderState) {
-    if state.chrome_left_out.take().is_some() {
-        blit_chrome(state);
-    }
-}
-
-fn blit_chrome(state: &mut RenderState) {
+/// Paint the overlay onto the screen, over the composited design.
+fn blit_overlay(state: &mut RenderState) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::ComposeChrome,
     );
 
     let size = (state.screen.width(), state.screen.height());
-    paint_chrome_with_strokes(
+    let view = OverlayView {
+        background: state
+            .background
+            .get()
+            .expect("render host must supply background before composition"),
+        chrome: &state.chrome,
+        player: Some(&state.animation_player),
+        clips: &state.animation_clips,
+        animation_ms: state.animation_frame_ms,
+        show_labels: state.lod_flags.show_labels,
+    };
+    state.animation_player.frame_demand = view.paint(
         state.screen.canvas(),
-        &state.chrome,
         &state.viewport,
         &state.fonts,
-        state.lod_flags.show_labels,
+        &DecodedAssets(&state.assets),
         |canvas, batches| {
             state
                 .coverage
                 .draw(&mut state.ctx, canvas, size, state.budget, batches)
         },
     );
+}
+
+/// Leave the overlay to the target, which paints it over the scene for every
+/// camera it shows the scene at.
+fn hand_out_overlay(state: &mut RenderState) {
+    let background = *state
+        .background
+        .get()
+        .expect("render host must supply background before composition");
+    let animations = state.animation_player.is_playing().then(|| {
+        let images = overlay_images(state);
+        let playing = PlayingAnimations {
+            player: state.animation_player.clone(),
+            clips: Arc::clone(&state.animation_clips),
+            images,
+            now_ms: state.animation_frame_ms,
+        };
+        // Only a walk over the instances tells whether one in view goes on.
+        state.animation_player.frame_demand = playing.player.draw(
+            &skia_safe::utils::new_null_canvas(),
+            &state.viewport,
+            &playing.images,
+            &playing.clips,
+            playing.now_ms,
+            state.lod_flags.show_labels,
+        );
+        Arc::new(playing)
+    });
+    if animations.is_none() {
+        state.animation_player.frame_demand = false;
+        state.overlay_images.clear();
+    }
+    state.overlay_left_out = Some(Overlay {
+        background,
+        chrome: state.chrome.share(),
+        animations,
+        show_labels: state.lod_flags.show_labels,
+        viewport: state.viewport,
+        budget: state.budget,
+    });
+}
+
+/// The pictures of the animations in view, as far as they are ready to be shown.
+fn overlay_images(state: &mut RenderState) -> OverlayImages {
+    let needs = &state.resource_needs.animation_images;
+    state.overlay_images.retain(|id, _| needs.contains_key(id));
+    for id in needs.keys() {
+        let Some(entry) = state.assets.get(id).filter(|e| e.gpu_texture.is_some()) else {
+            state.overlay_images.remove(id);
+            continue;
+        };
+        let serial = entry.registration.serial();
+        let kept = state.overlay_images.get(id);
+        if kept.is_some_and(|(of, _)| *of == serial) {
+            continue;
+        }
+        let pixels = entry.cpu_source.clone();
+        match pixels.or_else(|| super::raster_prep::decode(&entry.registration)) {
+            Some(image) => state.overlay_images.insert(*id, (serial, image)),
+            None => state.overlay_images.remove(id),
+        };
+    }
+    let images = state.overlay_images.iter();
+    OverlayImages(
+        images
+            .map(|(id, (_, image))| (*id, image.clone()))
+            .collect(),
+    )
+}
+
+/// Put the overlay a frame left out onto the screen after all, for a reader that
+/// wants what the display shows.
+pub(super) fn add_overlay_left_out(state: &mut RenderState) {
+    let Some(overlay) = state.overlay_left_out.take() else {
+        return;
+    };
+    let size = (state.screen.width(), state.screen.height());
+    overlay.paint(
+        state.screen.canvas(),
+        &overlay.viewport,
+        &state.fonts,
+        |canvas, batches| {
+            state
+                .coverage
+                .draw(&mut state.ctx, canvas, size, overlay.budget, batches)
+        },
+    );
+    // The target keeps a mask of its own.
+    state.coverage.clear();
 }
 
 /// Allocation refusal falls back to the canonical tile painter on bounded CPU

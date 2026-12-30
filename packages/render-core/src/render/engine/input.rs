@@ -247,16 +247,14 @@ impl RenderState {
         }
     }
 
+    /// The camera of the last frame and the page behind the design.
     #[cfg(all(feature = "metal", target_os = "macos"))]
     pub(crate) fn screen_capture_camera(
         &self,
     ) -> (
         crate::render::Viewport,
         Option<crate::render::BackgroundState>,
-        bool,
     ) {
-        let background = self.background.get().copied();
-        let fixed_chrome = self.chrome_left_out.is_none() && self.painted_fixed_sizes();
         // The camera as the host sent it: the presenter compares it with the
         // host's newest one to tell whether the view has moved since.
         let (tx, ty) = self.pushed_pan;
@@ -265,61 +263,29 @@ impl RenderState {
             ty,
             ..self.viewport
         };
-        (camera, background, fixed_chrome)
+        (camera, self.background.get().copied())
     }
 
-    /// Whether the last frame painted anything whose size does not follow the
-    /// scale. The dots of the page are no such thing: they sit on the design's
-    /// own lattice. Scaled along with the scene for a refresh they keep their
-    /// places, and their radius changes by a fraction of a pixel.
+    /// Whether the target paints the overlay of the next frames itself. Such a
+    /// frame leaves it out.
     #[cfg(all(feature = "metal", target_os = "macos"))]
-    fn painted_fixed_sizes(&self) -> bool {
-        let chrome = &self.chrome;
-        self.debug_tiles
-            || chrome
-                .labels
-                .iter()
-                .any(|label| label.fit_based_visibility || self.lod_flags.show_labels)
-            || !chrome.selection.is_empty()
-            || !chrome.snap_lines.is_empty()
-            || chrome.marquee.is_some()
-            || !chrome.hover.is_empty()
-            || !chrome.cursors.is_empty()
-            || !chrome.corner_handles.is_empty()
-            || !chrome.path_vertices.is_empty()
-            || !chrome.measure_lines.is_empty()
-            || !chrome.remote_selections.is_empty()
-            || !chrome.pen_guides.is_empty()
-            || !chrome.auto_layout_marks.is_empty()
-            || self.animation_player.painted_fixed_pixels
+    pub(crate) fn leave_overlay_out(&mut self, target_paints_it: bool) {
+        if target_paints_it && !self.target_paints_overlay {
+            self.coverage.clear();
+        }
+        self.target_paints_overlay = target_paints_it;
     }
 
-    /// Whether the target can paint the chrome of the next frames while their
-    /// scale changes. Such a frame then leaves it out.
+    /// The overlay missing from the last frame.
     #[cfg(all(feature = "metal", target_os = "macos"))]
-    pub(crate) fn leave_chrome_out(&mut self, target_paints_it: bool) {
-        self.target_paints_chrome = target_paints_it;
-    }
-
-    /// The chrome missing from the last frame, the camera that frame was painted
-    /// for and whether its labels show.
-    #[cfg(all(feature = "metal", target_os = "macos"))]
-    pub(crate) fn chrome_left_out(
-        &self,
-    ) -> Option<(&std::sync::Arc<ChromeState>, crate::render::Viewport, bool)> {
-        let chrome = self.chrome_left_out.as_ref()?;
-        Some((chrome, self.viewport, self.lod_flags.show_labels))
-    }
-
-    #[cfg(all(test, feature = "metal", target_os = "macos"))]
-    pub(crate) fn viewport_for_test(&self) -> crate::render::Viewport {
-        self.viewport
+    pub(crate) fn overlay_left_out(&self) -> Option<&crate::render::overlay::Overlay> {
+        self.overlay_left_out.as_ref()
     }
 
     #[cfg(all(test, feature = "metal", target_os = "macos"))]
     pub(crate) fn set_chrome_for_test(&mut self, chrome: ChromeState) {
-        self.chrome = chrome;
-        self.shared_chrome = None;
+        self.animation_instances_pending |= self.chrome.animations != chrome.animations;
+        self.chrome = chrome.into();
     }
 
     /// The persistent screen a presenting target copies from. Its content is the
@@ -586,7 +552,7 @@ impl RenderState {
             };
             chrome
         };
-        if self.chrome == next {
+        if *self.chrome == next {
             return false;
         }
         if !next
@@ -611,8 +577,7 @@ impl RenderState {
         }
         self.animation_instances_pending |= self.chrome.animations != next.animations;
         self.growth_inputs_pending |= self.chrome.frame_growth != next.frame_growth;
-        self.chrome = next;
-        self.shared_chrome = None;
+        self.chrome = next.into();
         true
     }
 

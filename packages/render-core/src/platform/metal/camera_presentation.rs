@@ -25,11 +25,12 @@ use crate::native_api::{
     CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS, MAX_DISPLAY_DEPTH,
     STALE_DRAWABLE,
 };
-use crate::render::background::{camera_grid, pixel_grid_presence};
+use crate::render::background::camera_grid;
+use crate::render::overlay::Overlay;
 use crate::render::{BackgroundState, RenderState};
 
-use super::chrome_painter::{ChromePainter, FrameChrome};
 use super::output_pace::{fastest_display_ms, OutputPace};
+use super::overlay_painter::OverlayPainter;
 use super::{encode_copy, present_observed, zoom_overview::ZoomOverview, SendLayer};
 
 // While the display's rhythm is unknown (nothing was shown for a while), leave
@@ -53,11 +54,11 @@ unsafe impl Sync for Texture {}
 struct ReadyFrame {
     texture: Arc<Texture>,
     overview: Option<Arc<ZoomOverview>>,
-    /// The chrome that is missing from the texture.
-    chrome: Option<FrameChrome>,
+    /// What is missing from the texture. `None` while the presenter cannot paint
+    /// it yet and the scene holds it.
+    overlay: Option<Overlay>,
     snapshot: SceneSnapshot,
     background: Option<BackgroundState>,
-    fixed_chrome: bool,
     observer: Option<Arc<SceneObserver>>,
 }
 
@@ -97,13 +98,7 @@ impl ProjectionMode {
         if source == next {
             return Some([1., 0., 0.]);
         }
-        let source_scale = source.viewport().scale;
-        let next_scale = next.viewport().scale;
-        if source_scale != next_scale
-            && (self == Self::PanOnly
-                || pixel_grid_presence(source_scale) > 0.
-                || pixel_grid_presence(next_scale) > 0.)
-        {
+        if self == Self::PanOnly && source.viewport().scale != next.viewport().scale {
             return None;
         }
         next.projection_from(source)
@@ -114,7 +109,7 @@ impl ReadyFrame {
     fn projection_mode(&self, pipeline_ready: bool) -> ProjectionMode {
         if !pipeline_ready || self.background.is_none() {
             ProjectionMode::Unavailable
-        } else if self.fixed_chrome {
+        } else if self.overlay.is_none() {
             ProjectionMode::PanOnly
         } else {
             ProjectionMode::PanAndZoom
@@ -513,7 +508,7 @@ struct Shared {
     pipeline: OnceLock<Option<ProjectionPipeline>>,
     /// Only the presenter paints with it, and only the drop of the canvas's
     /// derived resources reaches in from outside.
-    chrome: OnceLock<Mutex<ChromePainter>>,
+    overlay: OnceLock<Mutex<OverlayPainter>>,
 }
 
 enum ScenePublication {
@@ -750,7 +745,7 @@ impl CameraPresenter {
         let shared = Arc::new(Shared::default());
         let worker_state = Arc::clone(&shared);
         let device = queue.device();
-        let chrome_queue = queue.clone();
+        let overlay_queue = queue.clone();
         thread::Builder::new()
             .name("crystal-metal-camera".to_owned())
             .spawn(move || {
@@ -771,8 +766,9 @@ impl CameraPresenter {
                     shared.camera.wake();
                     // The first call is slow. No gesture should wait for it.
                     shared.read_display();
-                    if let Some(painter) = autoreleasepool(|_| ChromePainter::new(&chrome_queue)) {
-                        let _ = shared.chrome.set(Mutex::new(painter));
+                    if let Some(painter) = autoreleasepool(|_| OverlayPainter::new(&overlay_queue))
+                    {
+                        let _ = shared.overlay.set(Mutex::new(painter));
                     }
                 }
             });
@@ -787,9 +783,9 @@ impl CameraPresenter {
         Arc::clone(&self.shared.camera)
     }
 
-    /// Whether a scene may leave its chrome to the presenter.
-    pub(super) fn paints_chrome(&self) -> bool {
-        self.shared.chrome.get().is_some() && matches!(self.shared.pipeline.get(), Some(Some(_)))
+    /// Whether a scene may leave its overlay to the presenter.
+    pub(super) fn paints_overlay(&self) -> bool {
+        self.shared.overlay.get().is_some() && matches!(self.shared.pipeline.get(), Some(Some(_)))
     }
 
     pub(super) fn finish_private_raster(&mut self) {
@@ -837,7 +833,7 @@ impl CameraPresenter {
         // Metal commands keep their own texture references until completion.
         drop(retired);
         drop(snapshots);
-        if let Some(painter) = self.shared.chrome.get() {
+        if let Some(painter) = self.shared.overlay.get() {
             let mut painter = painter.lock().unwrap_or_else(|e| e.into_inner());
             painter.release_resources();
         }
@@ -911,13 +907,13 @@ impl CameraPresenter {
         if !encode_copy(&command, source, &texture.0) {
             return None;
         }
-        let (view, background, fixed_chrome) = state.screen_capture_camera();
+        let (view, background) = state.screen_capture_camera();
         Some(PreparedScene {
             command,
             frame: ReadyFrame {
                 texture,
                 overview: state.zoom_overview(),
-                chrome: FrameChrome::left_out_of(state),
+                overlay: state.overlay_left_out().cloned(),
                 snapshot: SceneSnapshot::capture(
                     scope,
                     ordinal,
@@ -925,7 +921,6 @@ impl CameraPresenter {
                     state,
                 ),
                 background,
-                fixed_chrome,
                 observer: None,
             },
         })
@@ -1061,12 +1056,11 @@ fn encode_projection(
         rgba(background.bg_color),
         rgba(background.dot_color),
         grid.dots,
-        grid.pixels,
-        [grid.opacity[0], grid.opacity[1], 0., 0.],
+        [grid.opacity, 0., 0., 0.],
         overview.map_or([0.; 4], |(_, [s, x, y])| [s, x, y, 1.]),
     ];
     encoder.setRenderPipelineState(pipeline);
-    // SAFETY: the shader reads seven float4s; Metal copies the bytes now.
+    // SAFETY: the shader reads six float4s; Metal copies the bytes now.
     unsafe {
         encoder.setFragmentBytes_length_atIndex(
             NonNull::from(&uniform).cast(),
@@ -1145,15 +1139,15 @@ impl Presentation {
                 let _retained = &retained_frame;
             });
         unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
-        let command = match &frame.chrome {
+        let command = match &frame.overlay {
             None => command,
-            Some(chrome) => {
+            Some(overlay) => {
                 // Skia commits its own commands: the picture before, the hand-over after.
                 command.commit();
                 let projection = candidate.projection.unwrap_or([1., 0., 0.]);
-                let painted = shared.chrome.get().and_then(|painter| {
+                let painted = shared.overlay.get().and_then(|painter| {
                     let mut painter = painter.lock().unwrap_or_else(|e| e.into_inner());
-                    painter.paint(&target, chrome, projection)
+                    painter.paint(&target, overlay, projection)
                 });
                 let (Some(()), Some(command)) = (painted, self.queue.commandBuffer()) else {
                     return PresentResult::Unavailable;
@@ -1306,6 +1300,7 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::test_fixtures::FakeClock;
     use ProjectionMode::{PanAndZoom, PanOnly, Unavailable};
 
     const SCOPE: OutputScope = (Some((1, 21)), 0);
@@ -1337,14 +1332,13 @@ mod tests {
                 .allocate(&metal.device)
                 .unwrap(),
             overview: None,
-            chrome: None,
+            overlay: Some(super::super::overlay_painter::sample()),
             snapshot: scene,
             background: Some(BackgroundState {
                 bg_color: 0xffffff,
                 dot_color: 0,
                 pattern: crate::render::background::BackgroundPattern::Plain,
             }),
-            fixed_chrome: false,
             observer: None,
         });
         let copy = ScenePublication::Frame(Arc::clone(&frame));
@@ -1439,13 +1433,12 @@ mod tests {
             },
             texture: Arc::new(Texture(narrow.texture.clone())),
             overview: Some(overview),
-            chrome: None,
+            overlay: None,
             background: Some(BackgroundState {
                 bg_color: 0xff0000,
                 dot_color: 0,
                 pattern: BackgroundPattern::Plain,
             }),
-            fixed_chrome: false,
             observer: None,
         };
         let mut sample = |frame: &ReadyFrame| {
@@ -1497,7 +1490,7 @@ mod tests {
         device: Retained<ProtocolObject<dyn MTLDevice>>,
         queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
         pipeline: ProjectionPipeline,
-        painter: ChromePainter,
+        painter: OverlayPainter,
     }
 
     impl Stage {
@@ -1551,7 +1544,7 @@ mod tests {
                 output,
                 target,
                 device: metal.device,
-                painter: ChromePainter::new(&metal.queue).unwrap(),
+                painter: OverlayPainter::new(&metal.queue).unwrap(),
                 queue: metal.queue,
                 pipeline,
             })
@@ -1563,7 +1556,7 @@ mod tests {
         }
 
         fn render(&mut self, tx: f32, scale: f32, frames: usize) -> Vec<u8> {
-            let clock = crate::render::test_fixtures::FakeClock::new(40.);
+            let clock = FakeClock::new(40.);
             let (w, h) = (Self::W as f32, Self::H as f32);
             self.state.set_viewport(tx, 0., scale, w, h, 1.);
             for _ in 0..frames {
@@ -1573,7 +1566,7 @@ mod tests {
         }
 
         fn frame(&self, tx: f32, scale: f32) -> ReadyFrame {
-            let (_, background, fixed_chrome) = self.state.screen_capture_camera();
+            let (_, background) = self.state.screen_capture_camera();
             ReadyFrame {
                 snapshot: SceneSnapshot {
                     pose: Self::pose(tx, scale),
@@ -1581,9 +1574,8 @@ mod tests {
                 },
                 texture: Arc::new(Texture(self.shown.texture.clone())),
                 overview: self.state.zoom_overview(),
-                chrome: FrameChrome::left_out_of(&self.state),
+                overlay: self.state.overlay_left_out().cloned(),
                 background,
-                fixed_chrome,
                 observer: None,
             }
         }
@@ -1606,9 +1598,9 @@ mod tests {
             )
             .unwrap();
             command.commit();
-            if let Some(chrome) = &frame.chrome {
+            if let Some(overlay) = &frame.overlay {
                 let target = &self.target.texture;
-                self.painter.paint(target, chrome, transform).unwrap();
+                self.painter.paint(target, overlay, transform).unwrap();
             }
             let mut bytes = vec![0u8; Self::W * Self::H * 4];
             let info = skia_safe::ImageInfo::new(
@@ -1680,6 +1672,7 @@ mod tests {
         let Some(mut stage) = Stage::new(0, 1, 1) else {
             return;
         };
+        stage.state.leave_overlay_out(true);
         stage.paint(0., SCALE);
         let frame = stage.frame(0., SCALE);
         let moved = stage.moved(&frame, 0., SCALE * STEP);
@@ -1780,69 +1773,284 @@ mod tests {
         }
     }
 
-    /// At the end of a zoom the renderer paints the chrome again. Nothing may
-    /// move or change its shade when it takes over from the presenter.
-    #[test]
-    fn the_presenter_paints_the_chrome_like_a_frame_at_rest() {
-        let Some(mut stage) = Stage::new(0, 6, 3) else {
-            return;
+    /// The same with three more layers selected, each by its own outline.
+    fn several_selected() -> crate::scene::chrome_state::ChromeState {
+        use crate::scene::chrome_state::*;
+        let mut chrome = chrome();
+        for cell in [1, 9, 14] {
+            let (x, y) = ((cell % 6) as f32 * 290., (cell / 6) as f32 * 290.);
+            let corner = |dx, dy, first| ChromeContourVertex {
+                ax: x + dx,
+                ay: y + dy,
+                starts_sub_path: first,
+                ..ChromeContourVertex::default()
+            };
+            chrome.selection.push(ChromeSelection {
+                contour: vec![
+                    corner(0., 0., true),
+                    corner(250., 20., false),
+                    corner(230., 250., false),
+                    corner(0., 250., false),
+                ],
+                bbox: ChromeBox {
+                    x,
+                    y,
+                    w: 250.,
+                    h: 250.,
+                    ..ChromeBox::default()
+                },
+                uses_component_accent: cell == 9,
+                is_primary: false,
+                show_handles: false,
+                is_drop_target: false,
+                handle_mask: 0,
+            });
+        }
+        chrome
+    }
+
+    /// An agent at work: an outline and a tinted picture that follow the design,
+    /// and a dot of a fixed size beside it.
+    fn agent_at_work(
+        state: &mut RenderState,
+        looping: bool,
+    ) -> crate::scene::chrome_state::ChromeState {
+        use crate::render::animations::{
+            player::{AnimationInstance, Placement},
+            AnimationClip, ImageFrame, ImageVariant, Primitive, Sample,
         };
-        for (tx, scale) in [(0., 0.8), (-137.3, 0.6137), (-61.7, 1.37)] {
-            stage.state.set_chrome_for_test(chrome());
-            let full = stage.paint(tx, scale);
-            assert!(stage.state.chrome_left_out().is_none(), "at rest");
-            stage.state.set_chrome_for_test(Default::default());
-            let bare = stage.paint(tx, scale);
-            let mut frame = stage.frame(tx, scale);
-            assert!(!frame.fixed_chrome);
-            frame.chrome = Some(FrameChrome::for_test(
-                chrome(),
-                stage.state.viewport_for_test(),
-            ));
-            let added = stage.moved(&frame, tx, scale);
-            assert!(bare != full);
-            let off = added.iter().zip(&full).filter(|(a, b)| a != b).count();
-            assert_eq!(off, 0, "at {tx}, {scale}");
+        const MASK: u32 = 77;
+        let mut mask = skia_safe::surfaces::raster_n32_premul((16, 16)).unwrap();
+        let mut white = skia_safe::Paint::default();
+        white
+            .set_color(skia_safe::Color::WHITE)
+            .set_anti_alias(true);
+        mask.canvas().draw_circle((8., 8.), 5.3, &white);
+        let png = mask
+            .image_snapshot()
+            .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+            .unwrap();
+        state.register_asset(MASK, png.as_bytes().to_vec());
+
+        let pose = |time_ms, opacity| Sample {
+            time_ms,
+            transform: [1., 0., 0., 1., 0., 0.],
+            opacity,
+        };
+        let primitive = |kind| Primitive {
+            kind,
+            tint_slot: 0,
+            bounds: [0., 0., 100., 100.],
+            samples: if looping {
+                vec![pose(0., 1.), pose(500., 0.4)].into()
+            } else {
+                vec![pose(0., 0.8)].into()
+            },
+            variants: Vec::new(),
+            points: Vec::new(),
+            closed: true,
+            width_css_px: 1.5,
+            radius: 12.,
+        };
+        let outline = Primitive {
+            points: vec![[0., 0.], [100., 0.], [100., 100.], [0., 100.]],
+            ..primitive(2)
+        };
+        let picture = Primitive {
+            variants: vec![ImageVariant {
+                density: 1.,
+                asset_id: MASK,
+                width: 16,
+                height: 16,
+                padding: 0,
+                frames: vec![ImageFrame {
+                    time_ms: 0.,
+                    rect: [0., 0., 16., 16.],
+                }],
+            }],
+            ..primitive(1)
+        };
+        let clip = |primitives| AnimationClip {
+            duration_ms: 500.,
+            intro_duration_ms: 0.,
+            looping,
+            screen_space: false,
+            bounds: [0., 0., 100., 100.],
+            clip: None,
+            primitives,
+            reduced_primitives: Vec::new(),
+        };
+        let clips = Arc::make_mut(&mut state.animation_clips);
+        clips.insert(1, clip(vec![outline, picture]));
+        clips.insert(2, clip(vec![primitive(3)]));
+        let instance = |id, placement| AnimationInstance {
+            id,
+            generation: 1,
+            clip_id: id,
+            elapsed_ms: 0.,
+            placement,
+            placement_transition: None,
+            tints: vec![0xFF6A00CC],
+            tint_fade: None,
+            reduced_motion: false,
+            labels: false,
+            follow_node: None,
+        };
+        crate::scene::chrome_state::ChromeState {
+            animations: vec![
+                instance(
+                    1,
+                    Placement::World([330., 40., 480., 40., 480., 160., 330., 160.]),
+                ),
+                instance(
+                    2,
+                    Placement::Screen {
+                        anchor: [300., 60.],
+                        offset: [4., 7.],
+                        size: [22., 22.],
+                        rotation: 0.3,
+                    },
+                ),
+            ],
+            ..chrome()
         }
     }
 
-    /// While the scale changes the scene is moved without its chrome, which is
-    /// painted for the camera shown: names, outline and handles have the size and
-    /// the place of the next painted picture.
+    /// The presenter owns names, outlines, handles, the pixel grid and an
+    /// agent's animations on every picture. They must be those of a frame that
+    /// holds them, to the last pixel.
     #[test]
-    fn a_zoomed_picture_has_its_chrome_painted_for_the_new_camera() {
-        const SCALE: f32 = 0.8;
+    fn the_presenter_paints_the_overlay_like_a_frame_that_holds_it() {
+        let Some(mut stage) = Stage::new(0, 6, 3) else {
+            return;
+        };
+        let agent = agent_at_work(&mut stage.state, false);
+        // Its picture is decoded on another thread.
+        let middle = (100 * Stage::W + 405) * 4;
+        let bare = stage.paint(0., 1.)[middle..][..3].to_vec();
+        stage.state.set_chrome_for_test(agent.clone());
+        let decoded = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            // On a clock that stands still, so that there is time to take it.
+            stage.state.render(16., &FakeClock::new(0.));
+            stage.state.read_screen_rgba_for_test()[middle..][..3] != bare
+        });
+        assert!(decoded, "the agent's picture shows");
+        let overlays = [
+            ("one", chrome()),
+            ("several", several_selected()),
+            ("agent", agent),
+        ];
+        for (name, chrome) in overlays {
+            for (tx, scale) in [
+                (0., 0.8),
+                (-137.3, 0.6137),
+                (-61.7, 1.37),
+                (-285., 4.4),
+                (-285., 7.3),
+            ] {
+                stage.state.leave_overlay_out(false);
+                stage.state.set_chrome_for_test(Default::default());
+                let bare = stage.paint(tx, scale);
+                stage.state.set_chrome_for_test(chrome.clone());
+                let full = stage.paint(tx, scale);
+                assert!(
+                    name == "one" && scale > 4. || bare != full,
+                    "{name} at {scale}"
+                );
+
+                stage.state.leave_overlay_out(true);
+                stage.paint(tx, scale);
+                let frame = stage.frame(tx, scale);
+                let added = stage.moved(&frame, tx, scale);
+                let off = added.iter().zip(&full).filter(|(a, b)| a != b).count();
+                assert_eq!(off, 0, "{name} at {tx}, {scale}");
+
+                let (w, h) = (Stage::W as i32, Stage::H as i32);
+                let read = stage.state.sample_pixels(0, 0, w, h);
+                assert!(
+                    read == full,
+                    "a reader of the screen sees {name} at {scale}"
+                );
+            }
+        }
+    }
+
+    /// The first picture of a zoom is moved from one at rest. Names, outlines,
+    /// handles and the pixel grid have the size and the place of the next painted
+    /// picture there too, however close the view is.
+    #[test]
+    fn a_zoomed_picture_has_its_overlay_painted_for_the_new_camera() {
+        for (from, to, least) in [(0.8, 0.88, 6000), (3.9, 4.3, 9000), (5., 5.5, 9000)] {
+            let Some(mut stage) = Stage::new(1, 6, 3) else {
+                return;
+            };
+            stage.state.set_chrome_for_test(several_selected());
+            stage.state.leave_overlay_out(true);
+            stage.paint(0., from);
+            let resting = stage.frame(0., from);
+            let moved = stage.moved(&resting, 0., to);
+            stage.state.leave_overlay_out(false);
+            let painted = stage.paint(0., to);
+
+            // Off the squares and their soft edges, all that is on the plain page is overlay.
+            let page = |x: usize, y: usize| {
+                let on = |v: usize| ((v as f32 / to + 4.) % 290.) < 258.;
+                y > 20 && !(on(x) && on(y))
+            };
+            let (mut ink, mut off) = (0, 0);
+            for y in 0..Stage::H {
+                for x in (0..Stage::W).filter(|&x| page(x, y)) {
+                    let at = (y * Stage::W + x) * 4;
+                    let (a, b) = (&painted[at..at + 3], &moved[at..at + 3]);
+                    ink += usize::from(a.iter().any(|&c| c.abs_diff(0x1E) > 3));
+                    off += usize::from(a != b);
+                }
+            }
+            assert!(
+                ink > least && off == 0,
+                "{from} to {to}: {off} of {ink} differ"
+            );
+        }
+    }
+
+    /// The frames of an animation are asked for by the renderer, also when
+    /// another thread paints them, and only while one is in view.
+    #[test]
+    fn a_handed_out_animation_keeps_asking_for_frames_while_it_is_in_view() {
         let Some(mut stage) = Stage::new(1, 6, 3) else {
             return;
         };
-        stage.state.set_chrome_for_test(chrome());
-        stage.state.leave_chrome_out(true);
-        stage.paint(0., SCALE);
-        let resting = stage.frame(0., SCALE);
-        assert!(resting.chrome.is_none() && resting.fixed_chrome);
-
-        stage.render(0., SCALE * 1.02, 1);
-        let frame = stage.frame(0., SCALE * 1.02);
-        assert!(frame.chrome.is_some() && !frame.fixed_chrome);
-        let moved = stage.moved(&frame, 0., SCALE * 1.1);
-        let painted = stage.paint(0., SCALE * 1.1);
-        assert!(stage.state.chrome_left_out().is_none(), "at rest again");
-
-        // Off the squares and their soft edges, all that is on the plain page is chrome.
-        let page = |x: usize, y: usize| {
-            let on = |v: usize| ((v as f32 / (SCALE * 1.1) + 4.) % 290.) < 258.;
-            y > 20 && !(on(x) && on(y))
-        };
-        let (mut ink, mut off) = (0, 0);
-        for y in 0..Stage::H {
-            for x in (0..Stage::W).filter(|&x| page(x, y)) {
-                let at = (y * Stage::W + x) * 4;
-                let (a, b) = (&painted[at..at + 3], &moved[at..at + 3]);
-                ink += usize::from(a.iter().any(|&c| c.abs_diff(0x1E) > 24));
-                off += usize::from(a != b);
-            }
+        let playing = agent_at_work(&mut stage.state, true);
+        for handed_out in [false, true] {
+            stage.state.leave_overlay_out(handed_out);
+            stage.state.set_chrome_for_test(playing.clone());
+            stage.paint(0., 0.8);
+            assert!(stage.state.has_time_driven_pixels(0.), "{handed_out}");
+            stage.paint(-1500., 0.8);
+            assert!(!stage.state.has_time_driven_pixels(0.), "{handed_out}");
         }
-        assert!(ink > 6000 && off == 0, "{off} of {ink} differ");
+    }
+
+    /// The mask of several outlines is as large as they are. It goes with them.
+    #[test]
+    fn the_presenter_keeps_a_mask_only_while_several_layers_are_outlined() {
+        let Some(mut stage) = Stage::new(1, 6, 3) else {
+            return;
+        };
+        stage.state.leave_overlay_out(true);
+        // Also after a view that showed none of the outlined layers.
+        for (chrome, x, kept) in [
+            (several_selected(), 0., true),
+            (several_selected(), -9000., true),
+            (chrome(), 0., false),
+        ] {
+            stage.state.set_chrome_for_test(chrome);
+            stage.paint(x, 0.8);
+            let frame = stage.frame(x, 0.8);
+            stage.moved(&frame, x, 0.8);
+            assert_eq!(stage.painter.keeps_masks(), kept);
+        }
     }
 
     fn pose(x: f32) -> CameraPose {
@@ -1921,7 +2129,7 @@ mod tests {
     }
 
     #[test]
-    fn zoom_with_fixed_chrome_keeps_presenting_completed_frames() {
+    fn a_zoom_that_may_not_scale_keeps_presenting_completed_frames() {
         let zoom = |scale| CameraPose::new([0., 0., scale, 16., 16., 1.]).unwrap();
         let first = snapshot(1, 1, 0.);
         let intermediate = SceneSnapshot {
@@ -2344,13 +2552,12 @@ mod tests {
                     },
                     texture: Arc::clone(&texture),
                     overview: None,
-                    chrome: None,
+                    overlay: None,
                     background: Some(BackgroundState {
                         bg_color: 0xffffff,
                         dot_color: 0,
                         pattern: crate::render::background::BackgroundPattern::Plain,
                     }),
-                    fixed_chrome: false,
                     observer: None,
                 };
                 shared.frames.lock().unwrap().ready = Some(Arc::new(frame));
@@ -2392,14 +2599,13 @@ mod tests {
         shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
             texture: shape.allocate(&device).unwrap(),
             overview: None,
-            chrome: None,
+            overlay: None,
             snapshot: snapshot(1, 1, 0.),
             background: Some(BackgroundState {
                 bg_color: 0xffffff,
                 dot_color: 0,
                 pattern: crate::render::background::BackgroundPattern::Plain,
             }),
-            fixed_chrome: false,
             observer: Some(Arc::clone(&scene)),
         }));
         Some((shared, scene))
@@ -2538,11 +2744,10 @@ mod tests {
                     command: command.clone(),
                     frame: ReadyFrame {
                         overview: None,
-                        chrome: None,
+                        overlay: None,
                         snapshot: snapshot(1, 1, 0.),
                         texture,
                         background: None,
-                        fixed_chrome: false,
                         observer: None,
                     },
                 },
@@ -2616,22 +2821,20 @@ mod tests {
                     command,
                     frame: ReadyFrame {
                         overview: None,
-                        chrome: None,
+                        overlay: None,
                         snapshot: snapshot(ordinal, 1, 0.),
                         texture,
                         background: None,
-                        fixed_chrome: false,
                         observer: None,
                     },
                 }
             };
             shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
                 overview: None,
-                chrome: None,
+                overlay: None,
                 snapshot: snapshot(1, 1, 0.),
                 texture: ready_texture,
                 background: None,
-                fixed_chrome: false,
                 observer: None,
             }));
             let gpu_lease = shared.candidate(false).unwrap().source;
@@ -2691,11 +2894,10 @@ mod tests {
             };
             shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
                 overview: None,
-                chrome: None,
+                overlay: None,
                 snapshot: snapshot(1, 1, 0.),
                 texture,
                 background: None,
-                fixed_chrome: false,
                 observer: None,
             }));
 
@@ -2733,11 +2935,10 @@ mod tests {
                     command: command.clone(),
                     frame: ReadyFrame {
                         overview: None,
-                        chrome: None,
+                        overlay: None,
                         snapshot: snapshot(2, 1, 0.),
                         texture: reused,
                         background: None,
-                        fixed_chrome: false,
                         observer: None,
                     },
                 },
@@ -2765,15 +2966,15 @@ mod tests {
     }
 
     #[test]
-    fn only_pan_reuses_pixels_with_fixed_chrome_or_precision_grid() {
+    fn a_scene_that_holds_the_overlay_is_moved_but_never_scaled() {
         let pose = |x, scale| CameraPose::new([x, 0., scale, 600., 800., 2.]).unwrap();
-        assert!(PanOnly.transform(pose(0., 1.), pose(40., 1.)).is_some());
-        assert!(PanOnly.transform(pose(0., 1.), pose(40., 2.)).is_none());
-        assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 2.)).is_some());
-        assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 64.)).is_none());
-        assert!(PanAndZoom.transform(pose(0., 64.), pose(40., 1.)).is_none());
-        assert!(PanAndZoom
-            .transform(pose(0., 64.), pose(40., 64.))
-            .is_some());
+        for scale in [1., 4.5, 64.] {
+            let from = pose(0., scale);
+            assert!(PanOnly.transform(from, pose(40., scale)).is_some());
+            assert!(PanOnly.transform(from, pose(40., scale * 1.1)).is_none());
+            assert!(PanAndZoom.transform(from, pose(40., scale)).is_some());
+            assert!(PanAndZoom.transform(from, pose(40., scale * 1.1)).is_some());
+            assert!(PanAndZoom.transform(from, pose(40., 1. / scale)).is_some());
+        }
     }
 }

@@ -27,7 +27,7 @@ fn renderer(dpr: f32) -> RenderState {
     let w = (192.0 * dpr) as i32;
     let h = (144.0 * dpr) as i32;
     let screen = super::super::alloc_render_target(&mut ctx, w, h).unwrap();
-    RenderState::new(
+    let mut state = RenderState::new(
         ctx,
         screen,
         crate::render::Viewport {
@@ -38,12 +38,14 @@ fn renderer(dpr: f32) -> RenderState {
             surface_w: w as f32,
             surface_h: h as f32,
         },
-    )
+    );
+    crate::testing::configure_test_background(&mut state);
+    state
 }
 
 fn pixels(state: &mut RenderState) -> Vec<u8> {
     state.screen.canvas().clear(Color::WHITE);
-    blit_chrome(state);
+    blit_overlay(state);
     state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     let info = ImageInfo::new(
         (state.screen.width(), state.screen.height()),
@@ -63,7 +65,7 @@ fn coincident_translucent_contours_preserve_coverage_during_fractional_pan() {
         let mut state = renderer(dpr);
         for phase in 0..8 {
             state.viewport.tx = phase as f32 * 0.137 / dpr;
-            state.chrome = ChromeState {
+            *state.chrome = ChromeState {
                 selection: vec![member(10.0, true)],
                 component_selection_color: 0x9747FF80,
                 ..Default::default()
@@ -110,7 +112,7 @@ fn shared_composition_preserves_component_overlap_hover_and_handles() {
             is_drop_target: false,
             handle_mask: 255,
         };
-        state.chrome = ChromeState {
+        *state.chrome = ChromeState {
             selection: vec![member(10.0, false), member(30.0, true), frame],
             selection_color: 0x0000FFFF,
             component_selection_color: 0x9747FFFF,
@@ -137,7 +139,7 @@ fn shared_composition_preserves_component_overlap_hover_and_handles() {
 #[test]
 fn coverage_lifetime_follows_renderer_and_budget_not_swapchain_surface() {
     let mut state = renderer(2.0);
-    state.chrome = ChromeState {
+    *state.chrome = ChromeState {
         selection: vec![member(10.0, true)],
         component_selection_color: 0x9747FFFF,
         ..Default::default()
@@ -198,13 +200,13 @@ fn coverage_lifetime_follows_renderer_and_budget_not_swapchain_surface() {
 #[test]
 fn abandoned_context_releases_coverage_without_panicking() {
     let mut state = renderer(2.0);
-    state.chrome = ChromeState {
+    *state.chrome = ChromeState {
         selection: vec![member(10.0, true)],
         ..Default::default()
     };
     pixels(&mut state);
     assert!(state.coverage.has_surface());
     state.ctx.abandon();
-    blit_chrome(&mut state);
+    blit_overlay(&mut state);
     assert!(!state.coverage.has_surface());
 }

@@ -34,7 +34,7 @@ impl RenderState {
             (side.round() as i32).max(1)
         };
         let (width, height) = (reduced(width), reduced(height));
-        super::compose::add_chrome_left_out(self);
+        super::compose::add_overlay_left_out(self);
         let mut image = self.screen.image_snapshot();
         while image.width() != width || image.height() != height {
             image = self.halved_towards(&image, width, height)?;

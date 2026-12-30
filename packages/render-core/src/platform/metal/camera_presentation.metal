@@ -11,7 +11,6 @@ struct CameraUniforms {
     float4 background;
     float4 grid_color;
     float4 dots;
-    float4 pixels;
     float4 opacity;
     float4 overview;
 };
@@ -27,11 +26,6 @@ half4 exposed_background(float2 position, constant CameraUniforms &camera) {
         float distance = length(lattice_distance(position, camera.dots));
         float coverage = clamp(camera.dots.w + 0.5 - distance, 0., 1.);
         color = mix(color, camera.grid_color, coverage * camera.opacity.x);
-    }
-    if (camera.opacity.y > 0) {
-        float2 distance = lattice_distance(position, camera.pixels);
-        float2 uncovered = 1. - select(float2(0), float2(camera.opacity.y), distance <= camera.pixels.w);
-        color = mix(color, camera.grid_color, 1. - uncovered.x * uncovered.y);
     }
     return half4(color);
 }

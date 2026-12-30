@@ -45,7 +45,6 @@ use crate::render::eviction::EvictionReport;
 use crate::render::snapshot_cache::SnapshotPool;
 use crate::render::text::CachedText;
 use crate::render::{lod_flags_for, LodFlags, Viewport};
-use crate::scene::chrome_state::ChromeState;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::ShapesPool;
 use crate::scene::versioned::PinRegistry;
@@ -114,13 +113,13 @@ mod image_detail;
 mod image_hold;
 mod live_drawers;
 mod metrics;
-mod screen_still;
 #[cfg(test)]
 mod region_scratch_tests;
 pub mod resources;
 mod reveal_hold;
 mod scene_presentation;
 mod scene_reveal;
+mod screen_still;
 mod settle;
 mod staleness;
 #[cfg(desktop_zoom_preview)]
@@ -429,20 +428,21 @@ pub struct RenderState {
     animation_time_floor_ms: Option<f64>,
     animation_frame_start_ms: f64,
     pub(crate) animation_clips:
-        std::collections::HashMap<u32, crate::render::animations::AnimationClip>,
+        std::sync::Arc<std::collections::HashMap<u32, crate::render::animations::AnimationClip>>,
+    /// The pictures of the animations in view as pixels, for a target that paints
+    /// the overlay in a context of its own, each with the registration it is of.
+    overlay_images: std::collections::HashMap<u32, (u64, skia_safe::Image)>,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
     /// remote cursors), pushed each frame via `set_chrome`. Skia-free: the 7a.3
     /// chrome pass projects + draws it as a screen-space pass. `Default` = empty
     /// chrome (nothing to draw).
-    chrome: ChromeState,
-    /// Whether the target paints the chrome itself while the scale changes, over
-    /// the scene as it moves it (see `leave_chrome_out`).
-    target_paints_chrome: bool,
-    /// The chrome the last frame left out, `None` when that frame painted it.
-    chrome_left_out: Option<std::sync::Arc<ChromeState>>,
-    /// The current chrome as it is handed out, dropped when a new one arrives.
-    shared_chrome: Option<std::sync::Arc<ChromeState>>,
+    chrome: crate::scene::chrome_state::SharedChrome,
+    /// Whether the target paints the overlay itself, over the scene as it moves
+    /// it (see `leave_overlay_out`).
+    target_paints_overlay: bool,
+    /// The overlay the last frame left out, `None` when that frame painted it.
+    overlay_left_out: Option<crate::render::overlay::Overlay>,
     /// PRODUCTION canvas-background mirror (9b.5): the document's
     /// `canvasBackground` (page color + dot/grid color + pattern), pushed via
     /// `set_background`. Drives the screen-space background pass inside
@@ -814,11 +814,11 @@ impl RenderState {
             animation_present_lead_ms: None,
             animation_time_floor_ms: None,
             animation_frame_start_ms: 0.,
-            animation_clips: std::collections::HashMap::new(),
-            chrome: ChromeState::default(),
-            target_paints_chrome: false,
-            chrome_left_out: None,
-            shared_chrome: None,
+            animation_clips: Default::default(),
+            overlay_images: Default::default(),
+            chrome: Default::default(),
+            target_paints_overlay: false,
+            overlay_left_out: None,
             background: BackgroundSlot::default(),
             effect_executor: None,
             budget,

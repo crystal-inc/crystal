@@ -26,6 +26,7 @@ pub struct FrameGrowthSnapshot {
     pub placements: HashMap<u32, FrameGrowthPlacement>,
 }
 
+#[derive(Clone)]
 struct Height {
     generation: u32,
     from: f64,
@@ -45,7 +46,7 @@ impl Height {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct FrameGrowthPlayer {
     tracks: HashMap<u32, Height>,
     placements: HashMap<u32, FrameGrowthPlacement>,

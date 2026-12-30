@@ -344,11 +344,21 @@ impl AnimationPlayer {
         now_ms: f64,
         show_labels: bool,
     ) {
-        self.frame_demand = false;
-        #[cfg(all(feature = "metal", target_os = "macos"))]
-        {
-            self.painted_fixed_pixels = false;
-        }
+        self.frame_demand = self.draw(canvas, vp, images, clips, now_ms, show_labels);
+    }
+
+    /// Paint the instances as they stand at `now_ms`. Whether one of them that
+    /// is in view changes after it.
+    pub(crate) fn draw(
+        &self,
+        canvas: &Canvas,
+        vp: &Viewport,
+        images: &impl ImageProvider,
+        clips: &HashMap<u32, AnimationClip>,
+        now_ms: f64,
+        show_labels: bool,
+    ) -> bool {
+        let mut frame_demand = false;
         for playing in &self.instances {
             let i = &playing.instance;
             if i.labels && !show_labels {
@@ -380,7 +390,7 @@ impl AnimationPlayer {
                         1.,
                     )
                 });
-                self.frame_demand |= clip_can_enter
+                frame_demand |= clip_can_enter
                     && primitives.iter().any(|p| {
                         (p.kind == 0 || i.sampled_tint(p.tint_slot, fade_elapsed) as u8 != 0)
                             && swept_visible(p, base, target, vp)
@@ -424,7 +434,7 @@ impl AnimationPlayer {
                 if i.tint_fade.is_some() && p.kind != 0 && (tint as u8) == 0 {
                     continue;
                 }
-                self.frame_demand |= !i.reduced_motion
+                frame_demand |= !i.reduced_motion
                     && p.kind != 0
                     && i.tints.get(p.tint_slot as usize).is_some()
                     && i.tint_fade
@@ -434,19 +444,11 @@ impl AnimationPlayer {
                 // host placement and tint changes, but time cannot move its pixels.
                 let changes_with_time =
                     p.samples.frames.len() > 1 || variant.is_some_and(|v| v.frames.len() > 1);
-                self.frame_demand |= changes_with_time && playing.moving(clip, now_ms);
+                frame_demand |= changes_with_time && playing.moving(clip, now_ms);
                 let s = sample(p, time);
                 let m = mul(base, s.transform);
                 if s.opacity <= 0. || !visible(p, m, vp, effective_clip.as_ref()) {
                     continue;
-                }
-                #[cfg(all(feature = "metal", target_os = "macos"))]
-                {
-                    // Stroke width is in CSS pixels even for a world placement.
-                    // An untinted image uses its own alpha independently of tint.
-                    self.painted_fixed_pixels |= (p.kind == 2
-                        || matches!(sampled.as_ref(), Placement::Screen { .. }))
-                        && (p.kind == 0 || tint as u8 != 0);
                 }
                 let mut paint = Paint::default();
                 paint.set_anti_alias(true);
@@ -525,5 +527,6 @@ impl AnimationPlayer {
             }
             canvas.restore();
         }
+        frame_demand
     }
 }
