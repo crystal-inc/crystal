@@ -587,6 +587,12 @@ function processNode(
   const pushForNode: PushWarning = (feature, reason) =>
     push(feature, reason, node.id);
 
+  if (nc.mask === true)
+    pushForNode(
+      'Mask',
+      'Masks are not supported: the mask was imported as an ordinary layer',
+    );
+
   // Radial parametric shapes (polygon / star): preserve the params as an
   // editable `radialShape` (the contour is DERIVED, never stored), or surface
   // the loss when the shape fell back to a static path (never-silent). Same pure

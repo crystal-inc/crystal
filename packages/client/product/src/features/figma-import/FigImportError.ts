@@ -10,7 +10,14 @@ export type FigImportErrorCode =
   | 'invalid-hierarchy'
   | 'invalid-layout'
   | 'invalid-design'
-  | 'limit-exceeded';
+  | 'limit-exceeded'
+  | 'figma-unreadable'
+  | 'figma-too-large'
+  | 'figma-limit'
+  | 'figma-link'
+  | 'figma-no-access'
+  | 'figma-disconnected'
+  | 'figma-unavailable';
 const MESSAGES = {
   'invalid-format': 'This .fig file uses an unsupported format.',
   'invalid-archive': 'This .fig file is incomplete or damaged.',
@@ -23,6 +30,15 @@ const MESSAGES = {
   'invalid-design': 'This .fig file contains invalid design data.',
   'limit-exceeded':
     'This .fig file is too large or compressed too heavily. Try exporting fewer pages.',
+  'figma-unreadable': 'This Figma file could not be read.',
+  'figma-too-large':
+    'This Figma file is too large. Copy a link to one page or frame, or import it as a .fig file.',
+  'figma-limit':
+    'Your Figma plan allows no more file reads now. Try again later, or import the file as .fig.',
+  'figma-link': 'This is not a link to a Figma design file.',
+  'figma-no-access': 'Your Figma account cannot open this file.',
+  'figma-disconnected': 'Connect Figma again to import this file.',
+  'figma-unavailable': 'Figma cannot be reached now. Please try again.',
 } satisfies Record<FigImportErrorCode, string>;
 
 /** Stable failure category and owned user copy, separate from parser diagnostics. */

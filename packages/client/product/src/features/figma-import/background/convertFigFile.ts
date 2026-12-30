@@ -10,7 +10,11 @@
  * The worker imports this module: it must not import the runner.
  */
 import type { SourceImportIRTransfer } from '@repo/engine/import';
-import { defineBackgroundTask } from '@/shared/background/backgroundTask';
+import {
+  defineBackgroundTask,
+  type BackgroundTaskContext,
+  type BackgroundTaskResult,
+} from '@/shared/background/backgroundTask';
 import {
   sendSourceIR,
   type SourceIRNodesPart,
@@ -19,7 +23,7 @@ import { buildTree } from '../buildTree';
 import { buildComponentLibrary } from '../convertNode';
 import { convertFigmaTreeToSourceIR } from '../convertToSourceIR';
 import { FigImportError, type FigImportErrorCode } from '../FigImportError';
-import { parseFigFile } from '../parseFigFile';
+import { parseFigFile, type ParsedFigFile } from '../parseFigFile';
 
 export type ConvertFigFileResult =
   | { readonly ok: true; readonly ir: SourceImportIRTransfer }
@@ -29,35 +33,43 @@ export type ConvertFigFileResult =
       readonly message: string;
     };
 
+type Emit = BackgroundTaskContext<SourceIRNodesPart>['emit'];
+
+/** Converts what `read` answers, a `.fig` file or a file of Figma's API read as one. */
+export async function convertParsedFig(
+  read: () => Promise<ParsedFigFile>,
+  emit: Emit,
+): Promise<BackgroundTaskResult<ConvertFigFileResult>> {
+  try {
+    const { nodeChanges, blobs, zipImages } = await read();
+    const tree = buildTree(nodeChanges);
+    // The tree's root is the DOCUMENT; its CANVAS children are the pages.
+    const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
+    if (canvasNodes.length === 0)
+      throw new FigImportError('no-pages', 'No pages found in .fig file');
+    // One component library across every canvas, so an instance on one page
+    // resolves a component kept on another (Figma's "Internal Only" canvas).
+    const ir = convertFigmaTreeToSourceIR(
+      canvasNodes,
+      blobs,
+      zipImages,
+      buildComponentLibrary(canvasNodes),
+    );
+    const sent = sendSourceIR(ir, emit);
+    return { output: { ok: true, ir: sent.ir }, transfer: sent.transfer };
+  } catch (error) {
+    if (!(error instanceof FigImportError)) throw error;
+    return {
+      output: { ok: false, code: error.code, message: error.message },
+    };
+  }
+}
+
 export const convertFigFileTask = defineBackgroundTask<
   ArrayBuffer,
   ConvertFigFileResult,
   SourceIRNodesPart
 >({
   name: 'figma-import/convert-fig-file',
-  async run(bytes, { emit }) {
-    try {
-      const { nodeChanges, blobs, zipImages } = await parseFigFile(bytes);
-      const tree = buildTree(nodeChanges);
-      // The tree's root is the DOCUMENT; its CANVAS children are the pages.
-      const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
-      if (canvasNodes.length === 0)
-        throw new FigImportError('no-pages', 'No pages found in .fig file');
-      // One component library across every canvas, so an instance on one page
-      // resolves a component kept on another (Figma's "Internal Only" canvas).
-      const ir = convertFigmaTreeToSourceIR(
-        canvasNodes,
-        blobs,
-        zipImages,
-        buildComponentLibrary(canvasNodes),
-      );
-      const sent = sendSourceIR(ir, emit);
-      return { output: { ok: true, ir: sent.ir }, transfer: sent.transfer };
-    } catch (error) {
-      if (!(error instanceof FigImportError)) throw error;
-      return {
-        output: { ok: false, code: error.code, message: error.message },
-      };
-    }
-  },
+  run: (bytes, { emit }) => convertParsedFig(() => parseFigFile(bytes), emit),
 });

@@ -230,7 +230,7 @@ workspace-catalog     # the workspace list
 workspace-dashboard   # Home, the file lists and their shell (sidebar, bar)
 workspace-preview     # offscreen preview baking (has its own README)
 workspace-surface     # the WorkspaceSurface implementation
-figma-import          # .fig file import
+figma-import          # Figma import: .fig files, and links read through a connected account
 crystal-file          # .crystal export and import
 html-import           # HTML files, and tools whose designs are HTML (Paper): one path, a small format each
 web-import            # the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
@@ -948,6 +948,18 @@ a retry. The account's limit ends the reading, and the part read by then is
 imported with a notice; a file the account may not edit, or an ended
 connection, fails the import. Each frame is converted on its own
 (`paperFrameToHtml`) and stands where it stood (`joinDesigns`).
+
+**Figma by link** (`figma-import/importFigmaLink`). Where the server can connect Figma
+accounts, the `.fig` row becomes **Import Figma**: a window that connects the
+account and takes links, and still picks a `.fig` file. A link is asked where it
+leads before anything is imported, which spends none of the account's file
+reads; the file itself is read once and kept for a retry, and only the pictures
+it uses are fetched. `link/figmaFileToParsedFig` reads Figma's API answer as
+what `parseFigFile` answers for a `.fig`, so both share every conversion rule.
+The API gives outlines instead of vector networks and no point count of stars
+and polygons, which come in as paths; variables are not read. Masks come in as
+ordinary layers, from both. Without Figma set up on the server the row only
+picks a `.fig`.
 
 **Pasting a design onto the canvas.** `core/recognizeDesign` knows layers copied
 in Paper and HTML written as code; everything else (words of a web page, SVG,

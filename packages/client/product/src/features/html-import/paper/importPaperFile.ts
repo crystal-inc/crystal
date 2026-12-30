@@ -12,7 +12,7 @@ import {
 } from '@/features/import-jobs/core/importIntoNewFile';
 import { convertedFileImport } from '@/features/import-jobs/core/convertedFileImport';
 import type { ApiClient } from '@/shared/api/client';
-import { orpcErrorCode } from '@/shared/api/orpcError';
+import { createDesignToolAsk } from '@/features/design-connections/askDesignTool';
 import { createTaskLimit } from '@/shared/createTaskLimit';
 import { HtmlImportError, type HtmlImportErrorCode } from '../HtmlImportError';
 import { convertDesign } from '../core/importHtmlDesign';
@@ -30,12 +30,8 @@ export interface PaperFileChoice {
   readonly name: string | null;
 }
 
-/** Paper takes seconds to answer; more at a time the server refuses. */
-const readLimit = createTaskLimit(6);
 /** Measured on the page's own thread. */
 const convertLimit = createTaskLimit(1);
-/** How long to wait before asking again, each time Paper or the server could not answer. */
-const RETRY_MS = [1_000, 3_000, 10_000];
 
 const ERRORS: Readonly<Record<string, HtmlImportErrorCode>> = {
   DESIGN_TOOL_LIMIT_REACHED: 'paper-limit',
@@ -55,44 +51,15 @@ const ENDS_FILE: ReadonlySet<HtmlImportErrorCode> = new Set([
   'paper-edit-access',
 ]);
 
-/** One answer of Paper's, asked again while it is only out of reach. */
-export async function askPaper<T>(
-  ask: () => Promise<T>,
-  signal: AbortSignal,
-  waits: readonly number[] = RETRY_MS,
-): Promise<T> {
-  for (let tries = 0; ; tries += 1) {
-    try {
-      return await readLimit(ask, signal);
-    } catch (error) {
-      signal.throwIfAborted();
-      if (error instanceof HtmlImportError) throw error;
-      const known = orpcErrorCode(error);
-      // A lost connection carries no code of the feature's.
-      const code =
-        (known !== undefined && Object.hasOwn(ERRORS, known)
-          ? ERRORS[known]
-          : undefined) ?? 'paper-unavailable';
-      if (code !== 'paper-unavailable' || tries >= waits.length)
-        throw new HtmlImportError(code, String(error), { cause: error });
-      await pause(waits[tries]!, signal);
-    }
-  }
-}
-
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const stop = () => {
-      clearTimeout(timer);
-      reject(signal.reason as Error);
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', stop);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', stop, { once: true });
-  });
-}
+/** Paper takes seconds to answer; more at a time the server refuses. */
+export const askPaper = createDesignToolAsk({
+  atOnce: 6,
+  errors: ERRORS,
+  unavailable: 'paper-unavailable',
+  isImportError: (error) => error instanceof HtmlImportError,
+  importError: (code, cause) =>
+    new HtmlImportError(code, String(cause), { cause }),
+});
 
 /** What was read so far, kept for a retry. */
 interface Reading {
