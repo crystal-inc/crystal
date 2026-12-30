@@ -958,9 +958,14 @@ it uses are fetched. `link/figmaFileToParsedFig` reads Figma's API answer as
 what `parseFigFile` answers for a `.fig`, so both share every conversion rule.
 The API gives outlines instead of vector networks and no point count of stars
 and polygons, which come in as paths; a vector whose regions have fills of their
-own comes in as a frame of paths. Variables are not read. Masks come in as
+own comes in as a frame of paths. Variables are not read. A field the reader does
+not know is counted by its name (`link/unreadFields`), so what Figma adds later is too. Masks come in as
 ordinary layers, from both. Without Figma set up on the server the row only
 picks a `.fig`.
+
+**What an importer does not support never stops an import.** The layer comes in
+without it, or as plain layers where they stood, and the loss is an `ImportWarning`:
+counted by kind (`import.warning`), never shown. The same holds for a pasted design.
 
 **Pasting a design onto the canvas.** `core/recognizeDesign` knows layers copied
 in Paper and HTML written as code; everything else (words of a web page, SVG,

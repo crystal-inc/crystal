@@ -90,7 +90,7 @@ export function countImportWarnings(
 }
 
 /** At most this many kinds per import: a pathological file cannot flood the queue. */
-const MAX_KINDS_PER_IMPORT = 16;
+const MAX_KINDS_PER_IMPORT = 64;
 
 /** Records one event per kind of warning an import reported. */
 export function observeImportWarnings(

@@ -1,3 +1,4 @@
+import type { ImportWarning } from './importWarnings';
 import { FigImportError } from './FigImportError';
 import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
 import { Inflate } from 'pako';
@@ -11,6 +12,8 @@ export interface ParsedFigFile {
   nodeChanges: FigmaNodeChange[];
   blobs: FigmaBlob[];
   zipImages: FigImages; // hash → image bytes from ZIP images/ folder
+  /** What the reader itself left out. */
+  warnings?: readonly ImportWarning[];
 }
 
 export type FigImportLimits = ImportZipLimits;

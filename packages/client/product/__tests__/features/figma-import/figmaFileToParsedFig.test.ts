@@ -245,6 +245,50 @@ describe('layers', () => {
     ]);
   });
 
+  it('names what it does not read, also what Figma adds later', () => {
+    const { warnings } = figmaFileToParsedFig({
+      images: new Map(),
+      nodeId: null,
+      file: fileOf([
+        layer('RECTANGLE', {
+          name: 'Card',
+          fills: [{ type: 'SOLID', boundVariables: { color: {} } }],
+          strokeJoin: 'ROUND',
+          newThing: { on: true },
+          // What changes nothing is not worth a word.
+          interactions: [],
+          scrollBehavior: 'SCROLLS',
+          absoluteRenderBounds: { x: 1 },
+        } as object),
+        layer('NEW_FRAME', { children: [layer('RECTANGLE')] }),
+      ]),
+    });
+    expect(warnings!.map(({ feature }) => feature)).toEqual([
+      'Figma stroke join',
+      'Figma new thing',
+      'Layer type',
+    ]);
+  });
+
+  it('keeps the layers of an auto layout it does not know where they stand', () => {
+    const { nodes, named, warnings } = convert(
+      fileOf([
+        layer('FRAME', {
+          name: 'Spiral',
+          layoutMode: 'SPIRAL',
+          children: [layer('RECTANGLE', { relativeTransform: at(10, 5) })],
+        }),
+      ]),
+    );
+    expect(nodes).toHaveLength(2);
+    expect(named('Spiral').components.children!.flexLayout).toBeNull();
+    expect(named('RECTANGLE').components.transform).toMatchObject({
+      x: 10,
+      y: 5,
+    });
+    expect(warnings).toEqual(['Auto Layout']);
+  });
+
   it('gives a line its arrowheads and a mask its warning', () => {
     const { named, warnings } = convert(
       fileOf([

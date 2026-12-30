@@ -6,6 +6,10 @@ import { pendingImports } from '@/features/editor/core/operations/landing/pendin
 import { recognizeDesign } from '@/features/html-import/core/recognizeDesign';
 
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
+const observed = vi.hoisted(() => vi.fn());
+vi.mock('@/features/product-analytics/core/observe', () => ({
+  observeProduct: observed,
+}));
 
 const box = (label: string) => ({
   label,
@@ -75,6 +79,22 @@ it('lands layers from Paper around the middle, with their tokens, as one undo st
   doc.undo.undo();
   expect(graph.getAllNodes().size).toBe(0);
   expect(doc.tokenStore.getSets().size).toBe(0);
+  await doc.destroy();
+});
+
+it('counts what it left out, and why nothing came', async () => {
+  const { doc, paste } = await open();
+  const strange = { ...shader, label: 'New', component: 'ShaderFromTheFuture' };
+  expect(await paste(paper({ a: box('Home'), b: strange }))).not.toEqual([]);
+  expect(observed.mock.calls.map(([event]) => event)).toContainEqual(
+    expect.objectContaining({ type: 'import.warning', source: 'paper' }),
+  );
+  expect(notify).not.toHaveBeenCalled();
+  observed.mockClear();
+  await paste('<!--<paper-paste-start data-embed="{}"></paper-paste-start>-->');
+  expect(observed.mock.calls.map(([event]) => event)).toEqual([
+    { type: 'import.failed', source: 'paper', code: 'invalid-page' },
+  ]);
   await doc.destroy();
 });
 

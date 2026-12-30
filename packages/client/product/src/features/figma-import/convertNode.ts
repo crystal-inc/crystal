@@ -26,7 +26,7 @@ import {
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
-import { normalizeFigmaAutoLayout } from './normalizeAutoLayout';
+import { importFigmaAutoLayout } from './normalizeAutoLayout';
 import { convertConstraints } from './convertConstraints';
 import { convertLayoutGrids } from './convertLayoutGrids';
 import { convertVectorPath } from './convertPath';
@@ -915,7 +915,7 @@ function processNode(
       const directChildren = allNodes
         .slice(flattenStart)
         .filter((child) => child.parentId === node.id);
-      const normalizedLayout = normalizeFigmaAutoLayout(
+      const normalizedLayout = importFigmaAutoLayout(
         {
           kind: 'figma-source',
           nodeChange: nc,

@@ -41,7 +41,7 @@ export async function convertParsedFig(
   emit: Emit,
 ): Promise<BackgroundTaskResult<ConvertFigFileResult>> {
   try {
-    const { nodeChanges, blobs, zipImages } = await read();
+    const { nodeChanges, blobs, zipImages, warnings = [] } = await read();
     const tree = buildTree(nodeChanges);
     // The tree's root is the DOCUMENT; its CANVAS children are the pages.
     const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
@@ -55,7 +55,10 @@ export async function convertParsedFig(
       zipImages,
       buildComponentLibrary(canvasNodes),
     );
-    const sent = sendSourceIR(ir, emit);
+    const sent = sendSourceIR(
+      { ...ir, warnings: [...warnings, ...ir.warnings] },
+      emit,
+    );
     return { output: { ok: true, ir: sent.ir }, transfer: sent.transfer };
   } catch (error) {
     if (!(error instanceof FigImportError)) throw error;

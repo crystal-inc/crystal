@@ -18,6 +18,7 @@ import type {
 } from '../parseFigFile';
 import { FigImportError } from '../FigImportError';
 import { apply2x3, invert2x3 } from '../gradientGeometry';
+import type { ImportWarning } from '../importWarnings';
 import { apiTextFields } from './apiText';
 import { encodeVectorCommands } from './encodeVectorCommands';
 import type {
@@ -29,6 +30,7 @@ import type {
 } from './figmaApiTypes';
 import { gradientTransform } from './gradientTransform';
 import { splitPaintedRegions } from './splitPaintedRegions';
+import { unreadFields } from './unreadFields';
 
 const IDENTITY: FigmaMatrix = {
   m00: 1,
@@ -233,6 +235,7 @@ export function figmaFileToParsedFig({
   const nodeChanges: FigmaNodeChange[] = [];
   const blobs: FigmaBlob[] = [];
   const zipImages = new Map<string, Uint8Array>();
+  const warnings: ImportWarning[] = [];
   let unnamed = 0;
 
   const paints = (list: readonly ApiPaint[]): FigmaPaint[] =>
@@ -404,6 +407,7 @@ export function figmaFileToParsedFig({
     index: number,
     place: Place & { readonly local: FigmaMatrix },
   ): void {
+    warnings.push(...unreadFields(given));
     const node = splitPaintedRegions(given);
     // Layers inside an instance are named by their way there, which is no number.
     const guid = guidOf(node.id) ?? { sessionID: -1, localID: ++unnamed };
@@ -440,7 +444,7 @@ export function figmaFileToParsedFig({
   const pagePlace = { ...PAGE, local: IDENTITY };
   if (nodeId === null || nodeId === document.id) {
     add(document, null, 0, pagePlace);
-    return { nodeChanges, blobs, zipImages };
+    return { nodeChanges, blobs, zipImages, warnings };
   }
   const [, page, ...way] = pathTo(document, nodeId) ?? [];
   const target = way.at(-1);
@@ -458,5 +462,5 @@ export function figmaFileToParsedFig({
     for (const step of way) place = placeOf(step, place);
     add(target, nodeChanges.at(-1)!.guid!, 0, { ...place, local: place.world });
   }
-  return { nodeChanges, blobs, zipImages };
+  return { nodeChanges, blobs, zipImages, warnings };
 }
