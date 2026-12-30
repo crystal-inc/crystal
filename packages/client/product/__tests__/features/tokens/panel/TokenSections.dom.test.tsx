@@ -80,8 +80,6 @@ function Harness(props: {
       searching={(props.query ?? '') !== ''}
       hasSelection={false}
       appliedPaths={new Set()}
-      applyMenuFor={() => []}
-      moveTargetsFor={() => []}
       pathsInSet={() => []}
       pillActions={pillActions}
       groupActions={props.groupActions}
