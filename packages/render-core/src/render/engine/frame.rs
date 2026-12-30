@@ -1107,10 +1107,18 @@ impl RenderState {
                         dirty.insert(tile);
                     }
                 }
-                for tile in visible.tiles() {
-                    if (!state.textures.contains(tile) || is_stale_factor(tile))
+                // The private batch owns its missing or stale pixels until
+                // publication. Rediscovering them on every continuation would
+                // carry the just-completed work into another paint. Keep the
+                // explicit dirties above. Cancellation requeues the batch.
+                let inflight = state.inflight_metatile.as_ref().map(|job| job.batch());
+                let needs_bake = |tile: Tile| {
+                    (!state.textures.contains(tile) || is_stale_factor(tile))
                         && !image_held.contains(&tile)
-                    {
+                        && !inflight.is_some_and(|batch| batch.tiles().any(|t| t == tile))
+                };
+                for tile in visible.tiles() {
+                    if needs_bake(tile) {
                         dirty.insert(tile);
                     }
                 }
@@ -1123,9 +1131,7 @@ impl RenderState {
                 // the margin fills only with spare budget (typically at rest / slow
                 // pan), never stealing a frame from the visible region.
                 for tile in interest.tiles() {
-                    if (!state.textures.contains(tile) || is_stale_factor(tile))
-                        && !image_held.contains(&tile)
-                    {
+                    if needs_bake(tile) {
                         dirty.insert(tile);
                     }
                 }

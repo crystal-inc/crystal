@@ -2817,12 +2817,14 @@ fn selection_export_fractional_adjacent_roots_share_one_surface_and_keep_parent_
     let mut excluded = solid_rect_shape(13, 0.0, 0.0, 100.0, 1896.6, 0x00ff00ff);
     excluded.parent = 10;
     state.pool.upsert(excluded);
+    assert_fitted_bytes_match(&mut state, vec![11, 12], 1568.0 / 1896.6);
     let request = state.begin_selection_export(SelectionExportRequest {
         node_ids: vec![11, 12],
         scale: 1568.0 / 1896.6,
         format: EXPORT_FORMAT_PNG,
         quality: 100,
         contents_only: false,
+        preview_window: None,
     });
     let artifact = match drive_request(&mut state, request, f64::INFINITY) {
         ExportOutcome::Completed(artifact) => artifact,
@@ -2879,6 +2881,7 @@ fn selection_export_fractional_adjacent_roots_share_one_surface_and_keep_parent_
         format: EXPORT_FORMAT_PNG,
         quality: 100,
         contents_only: false,
+        preview_window: None,
     });
     let mut changed = state.pool.get(11).unwrap().clone();
     changed.x = 300.0;
@@ -2895,6 +2898,7 @@ fn selection_export_fractional_adjacent_roots_share_one_surface_and_keep_parent_
         format: EXPORT_FORMAT_PNG,
         quality: 100,
         contents_only: false,
+        preview_window: None,
     });
     assert!(state.cancel_export(cancel));
     assert_eq!(
@@ -2925,12 +2929,14 @@ fn selection_export_keeps_independent_rotated_parents_and_node_contents_only_cro
     let mut overflow = solid_rect_shape(12, 0.0, -200.0, 100.0, 100.0, 0x00ff00ff);
     overflow.parent = 11;
     state.pool.upsert(overflow);
+    assert_fitted_bytes_match(&mut state, vec![11, 21], 1.0);
     let id = state.begin_selection_export(SelectionExportRequest {
         node_ids: vec![11, 21],
         scale: 1.0,
         format: EXPORT_FORMAT_PNG,
         quality: 100,
         contents_only: true,
+        preview_window: None,
     });
     let artifact = match drive_request(&mut state, id, f64::INFINITY) {
         ExportOutcome::Completed(artifact) => artifact,
@@ -2976,12 +2982,14 @@ fn selection_export_final_union_uses_its_prepared_text_ink() {
         text_geometry[2] > 50,
         "prepared ink must exceed the authored text box"
     );
+    assert_fitted_bytes_match(&mut state, vec![TEXT_ID, 2], 1.0);
     let selection = state.begin_selection_export(SelectionExportRequest {
         node_ids: vec![TEXT_ID, 2],
         scale: 1.0,
         format: EXPORT_FORMAT_PNG,
         quality: 100,
         contents_only: false,
+        preview_window: None,
     });
     let geometry = match drive_request(&mut state, selection, f64::INFINITY) {
         ExportOutcome::Completed(artifact) => artifact.node_geometry.unwrap(),
@@ -2990,4 +2998,162 @@ fn selection_export_final_union_uses_its_prepared_text_ink() {
     assert!(geometry[0] <= text_geometry[0]);
     assert!(geometry[0] + geometry[2] >= text_geometry[0] + text_geometry[2]);
     assert!(geometry[1] + geometry[3] >= 170);
+}
+
+#[test]
+fn fitted_selection_keeps_overflow_between_roots_without_allocating_off_picture_pixels() {
+    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("Metal device");
+    let mut state = RenderState::new(ctx, screen, Viewport::default());
+    let mut frame = solid_rect_shape(1, 0., 0., 1440., 900., 0xff0000ff);
+    frame.kind = Kind::Frame;
+    let mut glow = solid_rect_shape(2, 700., -3000., 1000., 4300., 0x00ff00ff);
+    glow.parent = 1;
+    glow.kind = Kind::Ellipse;
+    state.pool.upsert(frame.clone());
+    state.pool.upsert(glow);
+    state
+        .pool
+        .upsert(solid_rect_shape(3, 1540., 0., 28., 900., 0x0000ffff));
+    for clipped in [false, true] {
+        frame.clip_content = clipped;
+        state.pool.upsert(frame.clone());
+        for ids in [vec![1], vec![1, 3]] {
+            let single = ids.len() == 1;
+            let scale = if single { 1568. / 1440. } else { 1. };
+            assert!(state.node_export_geometry(1, scale, false).is_none());
+            assert!(state.node_export_geometry(1, scale, true).is_some());
+            let request = state.begin_selection_export(SelectionExportRequest {
+                node_ids: ids,
+                scale,
+                format: EXPORT_FORMAT_PNG,
+                quality: 100,
+                contents_only: false,
+                preview_window: Some([0, 0, 1568, if single { 980 } else { 900 }]),
+            });
+            let artifact = match drive_request(&mut state, request, f64::INFINITY) {
+                ExportOutcome::Completed(artifact) => artifact,
+                other => panic!("fitted selection failed: {other:?}"),
+            };
+            let image = Image::from_encoded(Data::new_copy(&artifact.bytes)).unwrap();
+            let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+            let mut px = [0u8; 4];
+            assert!(image.read_pixels(&info, &mut px, 4, (1000, 100), CachingHint::Allow));
+            assert_eq!(px, [0, 255, 0, 255]);
+            if !single {
+                assert_eq!(artifact.node_geometry, Some([0, 0, 1568, 900]));
+                assert!(image.read_pixels(&info, &mut px, 4, (1445, 10), CachingHint::Allow));
+                assert_eq!(px, if clipped { [0; 4] } else { [0, 255, 0, 255] });
+            }
+        }
+    }
+}
+
+#[test]
+fn fitted_selection_preserves_existing_exact_geometry() {
+    let full = (-2.5, -10., 150., 120.);
+    let original = outward_device_geometry(full.0, full.1, full.2, full.3, 1.25);
+    assert_eq!(
+        selection_device_geometry(full, 1.25, Some([0, 0, 100, 100])),
+        original
+    );
+    assert_eq!(
+        selection_device_geometry((0., 0., 1440., 5000.), 1., None),
+        None
+    );
+    assert_eq!(
+        selection_device_geometry((0., 0., 1440., 5000.), 1., Some([0, 0, 1440, 5000])),
+        None
+    );
+}
+
+/// A settled mixed scene. Existing node bakes and the fitted selection path
+/// must have identical encoded bytes, including fractional parent transforms.
+#[test]
+fn fitted_preview_keeps_existing_mixed_scene_bytes() {
+    use crate::scene::paint_data::{Effect, EffectKind};
+    use crate::testing::export_fixture::{self, Flavor, FONT_BYTES, FONT_ID};
+    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("Metal device");
+    let mut state = RenderState::new(ctx, screen, Viewport::default());
+    state.register_font(FONT_ID, FONT_ID, FONT_BYTES, 400, 0, 0);
+    assert_eq!(state.apply_deltas(&export_fixture::scene(Flavor::Blue)), 0);
+    let mut frame = solid_rect_shape(2000, 0.25, 0.75, 1700., 1200., 0xffffffff);
+    frame.kind = Kind::Frame;
+    state.pool.upsert(frame.clone());
+    for id in 1..=export_fixture::ROOT_COUNT {
+        let mut shape = state.pool.get(id).unwrap().clone();
+        shape.parent = 2000;
+        state.pool.upsert(shape);
+    }
+    state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
+    let mut variant = solid_rect_shape(2001, 3000., 0., 10., 10., 0xff00ffff);
+    variant.kind = Kind::Frame;
+    state.pool.upsert(variant);
+    for id in 897..=1024 {
+        let mut shape = solid_rect_shape(id, (id - 897) as f32 * 12., 1180., 10., 10., 0xff00ffff);
+        shape.parent = 2000;
+        if id % 2 == 0 {
+            shape.kind = Kind::Image;
+            shape.image = Some(ImageRef {
+                asset_id: 7,
+                fit: ImageFit::Fill,
+                ..Default::default()
+            });
+        } else {
+            shape.kind = Kind::Instance;
+            shape.instance_variant = Some(2001);
+        }
+        state.pool.upsert(shape);
+    }
+    frame.effects.push(Effect {
+        program: None,
+        kind: EffectKind::DropShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x00000080,
+        offset: (2., 3.),
+        radius: 6.,
+        spread: 1.,
+    });
+    for (rotation, opacity, visible) in [
+        (0., 1., true),
+        (17., 0.6, true),
+        (0., 0., true),
+        (0., 1., false),
+    ] {
+        frame.rotation = rotation;
+        frame.opacity = opacity;
+        frame.visible = visible;
+        state.pool.upsert(frame.clone());
+        let before = export_node_bytes(&mut state, 2000, 0.875, EXPORT_FORMAT_PNG, 100, false);
+        let req = state.begin_selection_export(SelectionExportRequest {
+            node_ids: vec![2000],
+            scale: 0.875,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: false,
+            preview_window: Some([0, 0, 1488, 1050]),
+        });
+        let after = completed(drive_request(&mut state, req, f64::INFINITY));
+        assert!(
+            before == after,
+            "changed PNG at rotation={rotation}, opacity={opacity}, visible={visible}"
+        );
+    }
+}
+
+fn assert_fitted_bytes_match(state: &mut RenderState, ids: Vec<u32>, scale: f32) {
+    let mut render = |preview_window| {
+        let id = state.begin_selection_export(SelectionExportRequest {
+            node_ids: ids.clone(),
+            scale,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: false,
+            preview_window,
+        });
+        completed(drive_request(state, id, f64::INFINITY))
+    };
+    let original = render(None);
+    let fitted = render(Some([-13, 5, 800, 700]));
+    assert!(!original.is_empty() && original == fitted);
 }

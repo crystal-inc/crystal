@@ -17,8 +17,8 @@ use super::request::{
     export_text_working_bytes, AcceptedExport, DEFAULT_EXPORT_TEXT_WORKING_BYTES,
 };
 use super::{
-    compute_node_export_geometry, export_encoded_format, outward_device_geometry,
-    parent_world_matrix, raster_export_format_supported, region_export_geometry,
+    compute_node_export_geometry, export_encoded_format, parent_world_matrix,
+    raster_export_format_supported, region_export_geometry, selection_device_geometry,
     selection_export_bounds, slice_raster_geometry, slice_region_base, ExportOutcome,
     ExportRequest, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportFormat,
     RegionExportRequest, SelectionExportRequest, EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG,
@@ -459,20 +459,24 @@ impl RenderState {
         {
             return None;
         }
-        let (x, y, w, h) = selection_export_bounds(
+        let bounds = selection_export_bounds(
             pool,
             modifiers,
             &EmptyTextLayoutProvider,
             &request.node_ids,
             request.contents_only,
         )?;
-        outward_device_geometry(x, y, w, h, request.scale)?;
+        if request.contents_only && request.preview_window.is_some() {
+            return None;
+        }
+        selection_device_geometry(bounds, request.scale, request.preview_window)?;
         Some(ExportStart {
             roots: ExportRootSelection::Selection,
             modifiers: modifiers.clone(),
             framing: ExportFramingPlan::Selection {
                 scale: request.scale,
                 contents_only: request.contents_only,
+                preview_window: request.preview_window,
             },
             paint_scale: request.scale,
             clear: if request.format == EXPORT_FORMAT_JPEG {
@@ -667,9 +671,10 @@ impl RenderState {
             ExportFramingPlan::Selection {
                 scale,
                 contents_only,
+                preview_window,
             } => {
                 let shapes = self.pool.pinned(&job.pin);
-                let Some((x, y, w, h)) = selection_export_bounds(
+                let Some(bounds) = selection_export_bounds(
                     &shapes,
                     &job.modifiers,
                     &TextLayouts(&job.subtree_text, &job.override_text, None),
@@ -678,7 +683,8 @@ impl RenderState {
                 ) else {
                     return false;
                 };
-                let Some((left, top, width, height)) = outward_device_geometry(x, y, w, h, *scale)
+                let Some((left, top, width, height)) =
+                    selection_device_geometry(bounds, *scale, *preview_window)
                 else {
                     return false;
                 };

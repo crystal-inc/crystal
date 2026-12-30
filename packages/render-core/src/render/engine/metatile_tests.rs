@@ -1786,6 +1786,39 @@ fn seeded_production_state_with_effects(effects: bool) -> Option<(RenderState, V
 }
 
 #[test]
+fn private_metatile_is_not_scheduled_again_while_its_pixels_are_missing() {
+    let Some((mut state, _)) = seeded_production_state() else {
+        eprintln!("SKIP: no Metal device");
+        return;
+    };
+    for tile in TILES {
+        super::tiles::drop_tile(&mut state, tile);
+    }
+    let clock = crate::render::InstantClock::default();
+    state.render(1_000.0, &clock);
+    let batch = state
+        .inflight_metatile
+        .as_ref()
+        .expect("first slice")
+        .batch();
+    assert_eq!(batch.len(), 4);
+    // Explicit invalidations still count, even while the previous job owns
+    // these pixels. Only the automatic discovery of cache misses is redundant.
+    let edited = batch.origin();
+    state.rebake_tiles.insert(edited, 1.0);
+    state.render(1_000.0, &clock);
+    assert!(state.inflight_metatile.is_some());
+    let scheduled: Vec<_> = state
+        .pending
+        .take()
+        .into_iter()
+        .flatten()
+        .filter(|tile| batch.tiles().any(|member| member == *tile))
+        .collect();
+    assert_eq!(scheduled, vec![edited]);
+}
+
+#[test]
 fn production_metatile_keeps_old_tiles_until_all_effect_slices_finish() {
     let Some((mut state, before)) = seeded_production_state() else {
         eprintln!("SKIP: no Metal device");

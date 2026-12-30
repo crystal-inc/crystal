@@ -105,6 +105,7 @@ import {
   WorkspacePage,
 } from './WorkspacePage';
 import { createYjsRevision } from './yjsRevision';
+import { createYjsSnapshotParts } from './yjsSnapshotParts';
 import {
   isInternalPage,
   LIBRARY_PAGE_NAME,
@@ -1521,6 +1522,12 @@ export class WorkspaceDoc {
   ): Promise<WorkspaceWriteReceipt | null> {
     return (await this.persistence?.finishAtomic(operationId, outcome)) ?? null;
   }
+  /** A verified single-record load can seed one replica of this exact doc. */
+  takeOpeningUpdate(): Uint8Array | null {
+    return this.destroyed || this.backend !== 'yjs'
+      ? null
+      : (this.persistence?.takeOpeningUpdate?.() ?? null);
+  }
   get persistenceDurability(): 'browser' | 'disk' {
     return this.persistence?.durability ?? 'browser';
   }
@@ -1607,6 +1614,13 @@ export class WorkspaceDoc {
     const revision = `compact-state:${sha256(`${compact}\u0000${resources}`)}`;
     this.compactRevisionCache.current = { compact, resources, revision };
     return revision;
+  }
+
+  /** @internal Repeated, exact V1 preimages for a serialized local writer. */
+  createSnapshotParts() {
+    return this.backend === 'yjs' && !this.destroyed
+      ? createYjsSnapshotParts(this.ydoc)
+      : undefined;
   }
 
   /**

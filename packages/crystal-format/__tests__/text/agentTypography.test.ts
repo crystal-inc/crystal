@@ -460,3 +460,36 @@ describe('agent dialect: composite Tokens', () => {
     );
   });
 });
+
+describe('agent dialect: typography of an existing Text, stated alone', () => {
+  const rich = read(
+    `<Text id="t" ${box}><b>Hello</b> <span family='Lato'>world</span></Text>`,
+  ).doc.nodes.get('t')!.text;
+  const restyle = (tag: string, attributeText = rich) =>
+    parse(tag, {
+      mode: 'lenient',
+      dialect: 'agent',
+      fragment: { ...fragment, attributeText },
+    });
+
+  it('goes to every run the Text has and keeps their other marks', () => {
+    const result = restyle(`<Text id="t" ${box} family='Roboto' size={20} />`);
+    expect(result.diagnostics).toEqual([]);
+    const doc = result.doc.nodes.get('t')!;
+    const nodes = new Map([['t', { ...doc, text: result.attributeText! }]]);
+    const styled = runs({ ...result.doc, nodes }, 't');
+    expect(styled.map((run) => run.text).join('')).toBe('Hello world');
+    for (const run of styled)
+      expect(run.marks).toMatchObject({ fontFamily: 'Roboto', fontSize: 20 });
+    expect(styled[0]!.marks).toHaveProperty('fontWeight');
+  });
+
+  it('is refused where there is no run to carry it', () => {
+    const empty = read(`<Text id="t" ${box} />`).doc.nodes.get('t')!.text;
+    for (const text of [empty, null]) {
+      const result = restyle(`<Text id="t" ${box} family='Roboto' />`, text);
+      expect(result.attributeText).toBeUndefined();
+      expect(result.diagnostics.length).toBeGreaterThan(0);
+    }
+  });
+});

@@ -995,3 +995,75 @@ describe('merge3 cyclic moves', () => {
     expect(documentEquals(applyPatchToModel(theirs, patch), theirs)).toBe(true);
   });
 });
+
+it('merges new subtrees without walking unrelated live nodes, retaining collision and missing-parent conflicts', () => {
+  const b = base();
+  const ours = withNode(
+    withNode(b, node('fresh', 'f1')),
+    node('child', 'fresh'),
+  );
+  const check = (live: CrystalDocument) => {
+    live = withNode(live, node('unrelated', null));
+    const nodes = new Map(live.nodes);
+    nodes.get = (id) => {
+      if (id === 'unrelated') throw new Error('scanned unrelated live nodes');
+      return live.nodes.get(id);
+    };
+    nodes.values = () => {
+      throw new Error('scanned unrelated live nodes');
+    };
+    return merge3(b, ours, { ...live, nodes }, { sameAttr: 'theirs' });
+  };
+  expect(check(b).patch).toHaveLength(2);
+  expect(check(withoutNode(b, 'f1')).conflicts[0]?.kind).toBe('removed');
+  expect(check(withNode(b, node('fresh', null))).conflicts[0]?.kind).toBe(
+    'id-collision',
+  );
+});
+
+it('merges an unchanged move without scanning unrelated additions, but consults the live destination', () => {
+  const b = withNode(base(), node('f2', null));
+  const ours = applyPatchToModel(b, [
+    { op: 'move', id: 'a', pageId: 'p1', parentId: 'f2', index: 0 },
+  ]);
+  const theirs = withNode(b, node('extra', 'f1'));
+  const nodes = new Map(theirs.nodes);
+  nodes.values = () => {
+    throw Error('walked unrelated nodes');
+  };
+  const policy = { sameAttr: 'theirs' } as const;
+  expect(merge3(b, ours, { ...theirs, nodes }, policy).patch).toEqual([
+    expect.objectContaining({ op: 'move', id: 'a' }),
+  ]);
+  expect(
+    merge3(b, ours, withoutNode(b, 'f2'), policy).conflicts,
+  ).toContainEqual(expect.objectContaining({ kind: 'removed', id: 'a' }));
+  const displaced = applyPatchToModel(b, [
+    { op: 'move', id: 'a', pageId: 'p1', parentId: null, index: 0 },
+  ]);
+  expect(merge3(b, ours, displaced, policy).conflicts).toContainEqual(
+    expect.objectContaining({ kind: 'move', id: 'a' }),
+  );
+});
+
+it('removes an unchanged leaf locally, but preserves a new child and reports a concurrent edit', () => {
+  const b = base();
+  const ours = withoutNode(b, 'a');
+  const nodes = new Map(b.nodes);
+  nodes.values = () => {
+    throw Error('walked unrelated nodes');
+  };
+  const policy = { sameAttr: 'theirs' } as const;
+  expect(merge3(b, ours, { ...b, nodes }, policy).patch).toEqual([
+    expect.objectContaining({ op: 'remove', id: 'a' }),
+  ]);
+  const child = withNode(b, node('incoming', 'a'));
+  expect(merge3(b, ours, child, policy).patch).toEqual([]);
+  const changed = withNode(b, {
+    ...b.nodes.get('a')!,
+    attrs: { name: 'edited' },
+  });
+  expect(merge3(b, ours, changed, policy).conflicts).toContainEqual(
+    expect.objectContaining({ kind: 'removed', id: 'a', resolvedWith: 'ours' }),
+  );
+});

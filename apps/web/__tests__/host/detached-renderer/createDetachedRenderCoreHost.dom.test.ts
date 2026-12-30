@@ -1800,3 +1800,34 @@ describe('detached render-core host compile check', () => {
     expect(fakes.dependencies.loadCore).not.toHaveBeenCalled();
   });
 });
+
+it('defers missing root geometry only for a fitted preview and still requires the final selection', async () => {
+  const fakes = setup();
+  fakes.geometry.set(11, null);
+  const { session } = await readySession(fakes);
+  try {
+    const signal = new AbortController().signal;
+    const viewport = { ...VIEWPORT, contentsOnly: false };
+    await session.readiness.prepareGeometry({ signal, remainingMs: 1000 });
+    await session.readiness.applySnapshot({
+      selection: { rootIds: ['first'] },
+      viewport,
+      signal,
+      remainingMs: 1000,
+      fittedSelection: true,
+    });
+    await session.readiness.settleRender({
+      budget: { maxFrames: 4, maxWallTimeMs: 100 },
+      signal,
+    });
+    const result = await session.capture.exportSelectionPng!(
+      viewport,
+      signal,
+      1000,
+    );
+    expect(result.width).toBeGreaterThan(0);
+    expect(fakes.composer.compose).toHaveBeenCalledOnce();
+  } finally {
+    await session.dispose();
+  }
+});

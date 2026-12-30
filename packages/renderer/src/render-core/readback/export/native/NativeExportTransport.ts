@@ -131,6 +131,9 @@ export class NativeExportTransport implements ExportTransport {
                 format: request.format,
                 quality: request.quality,
                 contentsOnly: request.contentsOnly,
+                ...(request.previewWindow && {
+                  previewWindow: request.previewWindow,
+                }),
               })
             : await this.orderedInvoke('begin_export_region', {
                 viewportX: request.viewportX,

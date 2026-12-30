@@ -1,3 +1,4 @@
+import { LOCAL_AGENT_LIMITS } from '@repo/api-contracts/local-ai/helper';
 import { openLocalWorkspaceDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
 import {
@@ -273,7 +274,10 @@ export function createWorkspaceDocumentService(
       owned = await openLocalWorkspaceDocument({
         document: {
           workspaceId: ref.workspaceId,
-          storage: handle.storage.forDocument(ref.workspaceId),
+          storage: handle.storage.forDocument(
+            ref.workspaceId,
+            options.localAgent ? LOCAL_AGENT_LIMITS.documentBytes : undefined,
+          ),
         },
         values: handle.values,
         releaseStorage: () => handle.close(),
@@ -305,10 +309,12 @@ export function createWorkspaceDocumentService(
     if (!existing) bindWorkspaceEditAuthority(doc, authority);
     else resumeLocalWorkspaceEditAuthority(doc);
     bindReference(doc, ref);
-    // Offered to the on-device agent, which mirrors it into its helper only once the AI is
-    // used for it: opening a file costs the helper nothing.
+    // Replica readiness belongs to the first actual editor lease. A
+    // dashboard-only borrower does not attach a helper or need a session query.
     const detachAgent = options.localAgent
-      ? localAgentDocuments.register(doc, options.localAgent)
+      ? localAgentDocuments.register(doc, options.localAgent, undefined, {
+          readyWithEditor: true,
+        })
       : undefined;
     return {
       doc,

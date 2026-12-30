@@ -17,6 +17,10 @@ use skia_safe::{
     gpu::{self, backend_render_targets, backend_textures, mtl, Mipmapped, SurfaceOrigin},
     AlphaType, Canvas, ClipOp, Color, ColorType, Image, Paint, Picture, Rect, Surface,
 };
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 use std::{collections::VecDeque, ffi::c_void, ptr::NonNull};
 
 pub(crate) const PAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -50,6 +54,35 @@ struct Retired {
     output: GaussianOutput,
 }
 
+/// Only installed by the explicit host. Observe existing retirement markers,
+/// never submit a fence or retain a texture for the wait. The latest marker
+/// covers the submitted batch on this ordered queue. Callbacks may race or
+/// arrive after the host has cancelled, so they own only the signal.
+struct DetachedRetirement {
+    wake: Arc<dyn Fn() + Send + Sync>,
+    submitted: u64,
+    completed: Arc<AtomicU64>,
+    blocked: bool,
+}
+
+impl DetachedRetirement {
+    fn observe(&mut self, marker: &ProtocolObject<dyn MTLCommandBuffer>) {
+        self.submitted += 1;
+        let serial = self.submitted;
+        let completed = Arc::clone(&self.completed);
+        let wake = Arc::clone(&self.wake);
+        let handler =
+            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                // Error also retires a marker. Only poll() credits the bytes.
+                completed.fetch_max(serial, Ordering::Release);
+                wake();
+            });
+        // SAFETY: Metal copies the block before commit. Both captures are
+        // thread-safe and independent of the renderer's lifetime.
+        unsafe { marker.addCompletedHandler(block2::RcBlock::as_ptr(&handler)) };
+    }
+}
+
 pub(crate) struct GaussianExecutor {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -60,6 +93,7 @@ pub(crate) struct GaussianExecutor {
     unavailable: bool,
     budget: VramBudget,
     retired: VecDeque<Retired>,
+    detached: Option<Box<DetachedRetirement>>,
 }
 
 impl GaussianExecutor {
@@ -93,6 +127,7 @@ impl GaussianExecutor {
             frame_bytes: 0,
             unavailable: false,
             retired: VecDeque::new(),
+            detached: None,
         })
     }
 
@@ -178,6 +213,9 @@ impl GaussianExecutor {
         // not transfer an unretirable borrowed image to a caller.
         let marker = self.queue.commandBuffer()?;
         let output = self.execute(ctx, plans, page, pictures)?;
+        if let Some(detached) = &mut self.detached {
+            detached.observe(&marker);
+        }
         self.bytes += output.bytes;
         let retirement = Retirement {
             ctx,
@@ -188,6 +226,15 @@ impl GaussianExecutor {
         draw(retirement.output.as_ref().unwrap());
         drop(retirement);
         Some(())
+    }
+
+    fn pending(&mut self, minimum: usize) -> crate::render::effects::executor::Admission {
+        if let Some(detached) = &mut self.detached {
+            // A frame credit resets immediately. Only real outstanding
+            // allocations that exclude even one source warrant a wait.
+            detached.blocked |= minimum > IN_FLIGHT_BYTES.saturating_sub(self.bytes);
+        }
+        crate::render::effects::executor::Admission::Pending
     }
 
     fn admits(&self, ctx: &gpu::DirectContext, additional: usize) -> bool {
@@ -555,7 +602,25 @@ impl crate::render::effects::executor::EffectExecutor for GaussianExecutor {
         self.budget = budget;
     }
 
+    fn set_retirement_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.detached = Some(Box::new(DetachedRetirement {
+            wake,
+            submitted: 0,
+            completed: Arc::new(AtomicU64::new(0)),
+            blocked: false,
+        }));
+    }
+
+    fn waiting_for_retirement(&self) -> bool {
+        self.detached
+            .as_ref()
+            .is_some_and(|d| d.blocked && d.completed.load(Ordering::Acquire) < d.submitted)
+    }
+
     fn begin_frame(&mut self) {
+        if let Some(detached) = &mut self.detached {
+            detached.blocked = false;
+        }
         self.frame_bytes = 0;
         self.poll();
     }
@@ -593,7 +658,7 @@ impl crate::render::effects::executor::EffectExecutor for GaussianExecutor {
             return Admission::Unsupported;
         }
         if minimum > IN_FLIGHT_BYTES.saturating_sub(self.frame_bytes) {
-            return Admission::Pending;
+            return self.pending(minimum);
         }
         match self.page(plan, remaining) {
             Some(page)
@@ -605,9 +670,9 @@ impl crate::render::effects::executor::EffectExecutor for GaussianExecutor {
             }
             Some(_) => match self.page(plan, 1) {
                 Some(page) if self.admits(ctx, minimum) => Admission::Ready(page),
-                _ => Admission::Pending,
+                _ => self.pending(minimum),
             },
-            None => Admission::Pending,
+            None => self.pending(minimum),
         }
     }
 

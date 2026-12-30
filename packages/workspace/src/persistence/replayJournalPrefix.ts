@@ -6,6 +6,7 @@ type Prefix = Awaited<ReturnType<WorkspaceJournal['load']>>;
 export interface ReplayedJournalPrefix {
   readonly size: WorkspaceJournalSize;
   /** The prefix as one update, or null if the document holds anything less or more. */
+  isExact(): boolean;
   encode(): Uint8Array | null;
   release(): void;
 }
@@ -59,15 +60,16 @@ export function replayJournalPrefix(
     updateBytes += byteLength;
     largestUpdateBytes = Math.max(largestUpdateBytes, byteLength);
   }
+  const isExact = () => exact && !isIncomplete(doc);
   return {
+    isExact,
     size: {
       checkpointBytes: checkpoint?.byteLength ?? 0,
       updateCount: updates.length,
       updateBytes,
       largestUpdateBytes,
     },
-    encode: () =>
-      exact && !isIncomplete(doc) ? Y.encodeStateAsUpdate(doc) : null,
+    encode: () => (isExact() ? Y.encodeStateAsUpdate(doc) : null),
     release,
   };
 }

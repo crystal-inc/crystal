@@ -158,6 +158,12 @@ it.each([
   { kind: 'agent-rpc-end' },
   { kind: 'agent-rpc-cancel', requestId: 'rpc-1' },
   { kind: 'document-open', documentId: 'doc-1', snapshot: b64(32) },
+  {
+    kind: 'document-open',
+    documentId: 'doc-1',
+    snapshot: b64(32),
+    unused: true,
+  },
   { kind: 'document-update', documentId: 'doc-1', update: b64(8) },
   { kind: 'document-close', documentId: 'doc-1' },
   { kind: 'document-subscribe' },
@@ -179,6 +185,12 @@ it.each([
     part: { id: 'a-1', index: 0, count: 2 },
   },
   { kind: 'document-sync', documentId: 'doc-1', stateVector: b64(12) },
+  {
+    kind: 'document-sync',
+    documentId: 'doc-1',
+    stateVector: b64(12),
+    unused: true,
+  },
   { kind: 'document-sync-result', stateVector: b64(12) },
 ])('round-trips the local agent payload $kind', (payload) => {
   const frame = { version: 1, requestId: 'agent', sequence: 3, payload };

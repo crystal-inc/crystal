@@ -1719,7 +1719,8 @@ keeps from garbage collection what an undo could bring back: removed entities,
 everything removed with them, deleted text (not values overwritten in a live map;
 those are restored from the step), plus, ref-counted, their live ancestors.
 History releases it once the action leaves history; the released content is then
-collected (never inside a transaction), which is what bounds memory.
+collected (never inside a transaction), which is what bounds memory. The document
+then encodes to other bytes, and `onHistoryCollected` tells whoever keeps them.
 
 ## House rules
 
