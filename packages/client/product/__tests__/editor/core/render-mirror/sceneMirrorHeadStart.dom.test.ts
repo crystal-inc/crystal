@@ -78,6 +78,7 @@ describe('scene mirror head start', () => {
   it('releases after one paint opportunity, never inside its RAF', async () => {
     detach();
     store.mockResolvedValueOnce({
+      readStill: async () => null,
       read: async () => ({
         pageId: 'page',
         firstPage: true,

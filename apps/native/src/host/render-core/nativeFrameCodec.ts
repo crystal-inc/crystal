@@ -5,6 +5,7 @@ import {
   type TraceRefV2,
 } from '@repo/renderer/render-core/trace';
 import type { PresentedVisualIdentity } from '@repo/renderer/render-core/latency';
+import type { ScreenStill } from '@repo/renderer/render-core/RenderCoreHost';
 
 export const FRAME_VERSION_V1 = 1;
 export const FRAME_VERSION = 2;
@@ -106,6 +107,19 @@ const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
   'unsupported',
   'pending',
 ];
+
+/** A `read_screen_still` reply: `[u32 width, u32 height]` LE ++ RGBA pixels. */
+export function decodeScreenStill(reply: unknown): ScreenStill | null {
+  const bytes = decodeNativeBytes(reply);
+  if (!bytes || bytes.byteLength <= 8) return null;
+  const header = new DataView(bytes.buffer, bytes.byteOffset, 8);
+  const width = header.getUint32(0, true);
+  const height = header.getUint32(4, true);
+  const pixels = bytes.slice(8);
+  return pixels.byteLength === width * height * 4
+    ? { width, height, pixels }
+    : null;
+}
 
 /** Decode the native acknowledgement emitted only after `end_frame` returns. */
 export function decodeFrameCommitReply(

@@ -10,10 +10,15 @@ const { show, teardown, read } = vi.hoisted(() => ({
   read: vi.fn(),
 }));
 vi.mock('@/features/editor/core/render-core/loadSceneMirrorViewer', () => ({
-  loadSceneMirrorViewer: async () => ({ show, teardown, applyDeltas: () => 0 }),
+  loadSceneMirrorViewer: async () => ({
+    show,
+    teardown,
+    applyDeltas: () => 0,
+    setBackground: () => {},
+  }),
 }));
 vi.mock('@/features/editor/core/render-mirror/sceneMirrorStore', () => ({
-  whenSceneMirrorStore: async () => ({ read }),
+  whenSceneMirrorStore: async () => ({ read, readStill: async () => null }),
 }));
 
 const base = { x: -180, y: 35, scale: 0.5 };
@@ -109,6 +114,16 @@ it('uses a move during the store read on the first draw and rebases on resize', 
   resize();
   expect(show).toHaveBeenLastCalledWith({ x: -360, y: 70, scale: 0.5 });
   expect(canvas.style.transform).toBe('');
+});
+it('shows the recorded canvas colour wherever a pan uncovers it', async () => {
+  read.mockResolvedValue({
+    ...kept,
+    recording: { ...kept.recording, background: [0x0b0c10, 0x222222, 0] },
+  });
+  const box = attach().parentElement!;
+  await vi.advanceTimersByTimeAsync(0);
+  confirmSceneMirrorPage('key', 'p', { ...base, x: base.x + 300 });
+  expect(box.style.backgroundColor).toBe('rgb(11, 12, 16)');
 });
 it('retires a different page and ignores later motion after disposal', async () => {
   const canvas = attach();

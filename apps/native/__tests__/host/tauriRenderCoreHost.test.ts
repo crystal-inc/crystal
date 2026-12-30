@@ -1458,6 +1458,37 @@ describe('createTauriRenderCoreHost: read-back cache + background refresh', () =
     expect(pixel).toEqual({ r: 1, g: 128 / 255, b: 0, a: 192 / 255 });
     host.teardown();
   });
+
+  it('reads a still of the settled screen beside the frame queue', async () => {
+    const reply = new Uint8Array(8 + 2 * 1 * 4);
+    new DataView(reply.buffer).setUint32(0, 2, true);
+    new DataView(reply.buffer).setUint32(4, 1, true);
+    reply.set([1, 2, 3, 4, 5, 6, 7, 8], 8);
+    // An ordered call that never answers must not hold the still back.
+    const invoke = vi.fn<TauriInvoke>((command) =>
+      command === 'read_screen_still'
+        ? Promise.resolve(reply)
+        : new Promise(() => {}),
+    );
+    const host = make(invoke);
+    void host.samplePixel(1, 1);
+    expect(await host.readScreenStill!(384)).toEqual({
+      width: 2,
+      height: 1,
+      pixels: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+    });
+    expect(invoke).toHaveBeenLastCalledWith('read_screen_still', {
+      maxSide: 384,
+    });
+    invoke.mockResolvedValueOnce(new Uint8Array());
+    expect(await host.readScreenStill!(384)).toBeNull();
+    invoke.mockResolvedValueOnce(reply.slice(0, 12));
+    expect(await host.readScreenStill!(384)).toBeNull();
+    invoke.mockRejectedValueOnce(new Error('an older binary'));
+    expect(await host.readScreenStill!(384)).toBeNull();
+    host.teardown();
+    expect(await host.readScreenStill!(384)).toBeNull();
+  });
 });
 
 describe('createTauriRenderCoreHost: addressed native export', () => {

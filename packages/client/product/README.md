@@ -713,6 +713,16 @@ since) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
 of its own: it is shown through the camera Main will open that page with
 (`resolveMainOpening` over the editor space's saved view, the same rule the
 canvas opens by), and not at all when there is none.
+Beside the recording, a host that can read its own screen (`readScreenStill`)
+keeps a still: `persistSceneStill` asks for the canvas in at most 384 px two
+seconds after the scene and the camera come to rest, of the opening page only,
+and never on leaving. The next change of the document on any page, or of what
+that page draws, takes it away, so none is of an older design than this device
+last had open. Opening through a camera the still covers, enlarged at most
+twice, paints it at once
+(`sceneMirrorPreview`): no renderer is loaded, so the document's bytes never wait
+for one on the thread they share. The placeholder's blur hides everything finer
+than the still. Without a fitting still the recording is drawn as described next.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
@@ -727,9 +737,11 @@ for it: no read, renderer, replay or redraw. A read or a replay already under
 way runs to its end, and its result is dropped. A file opened again while its
 earlier attempt still closes keeps its picture. Once Main has restored its
 camera, the picture moves with it: a pan or a zoom transforms the pixels already
-drawn, and only a resize draws them again. It is a picture: no input reaches it,
-and a file changed elsewhere since shows its older state until the document
-arrives.
+drawn, and only a resize draws them again. Behind it, the box is painted in the
+canvas colour the picture was drawn on, kept with it, so what a pan uncovers and
+the soft edges of the blur look like that page's canvas. It is a picture: no
+input reaches it, and a file changed elsewhere since shows its older state until
+the document arrives.
 
 On native, the placeholder of a local file also starts what any file needs
 before its first frame and no document decides: the bundled fonts and the

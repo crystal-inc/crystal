@@ -1670,6 +1670,9 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
         Msg::SamplePixels { reply, .. } => {
             let _ = reply.send(Vec::new());
         }
+        Msg::ScreenStill { reply, .. } => {
+            let _ = reply.send(None);
+        }
         other => return Some(other),
     }
     None
@@ -2037,6 +2040,10 @@ fn handle(
         }
         Msg::SamplePixels { x, y, w, h, reply } => {
             let _ = reply.send(state.sample_pixels(x, y, w, h));
+            false
+        }
+        Msg::ScreenStill { max_side, reply } => {
+            let _ = reply.send(state.screen_still(max_side));
             false
         }
         Msg::MeasureLabel {

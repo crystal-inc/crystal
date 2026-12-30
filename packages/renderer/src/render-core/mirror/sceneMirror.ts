@@ -84,6 +84,8 @@ export interface SceneMirrorRecorder<
    * one: before the first bulk, after a rejected delta, or past `maxBytes`.
    */
   snapshot(): SceneMirrorRecording | null;
+  /** The canvas as the host was last told to paint it, also with no complete mirror. */
+  background(): SceneMirrorRecording['background'];
   /** Called after every recorded change; returns an unsubscribe. */
   subscribe(listener: () => void): () => void;
 }
@@ -111,7 +113,7 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
   let deltaBytes = 0;
   const fonts = new Map<string, SceneMirrorFont>();
   const assets = new Map<number, SceneMirrorAsset>();
-  let background: [number, number, number] | null = null;
+  let background: readonly [number, number, number] | null = null;
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of [...listeners]) listener();
@@ -192,7 +194,10 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
     },
     setBackground(bgColor, dotColor, pattern) {
       host.setBackground(bgColor, dotColor, pattern);
-      background = [bgColor, dotColor, pattern];
+      const next = [bgColor, dotColor, pattern] as const;
+      if (next.every((value, index) => value === background?.[index])) return;
+      background = next;
+      changed();
     },
   };
   if (host.registerAssetRgba) {
@@ -234,6 +239,7 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
         byteLength: total,
       };
     },
+    background: () => background,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

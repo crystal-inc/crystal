@@ -79,6 +79,7 @@ import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
 import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
+import { persistSceneStill } from '@/features/editor/core/render-mirror/persistSceneStill';
 import {
   markOpening,
   type OpeningMilestone,
@@ -341,8 +342,7 @@ export function useCanvasEngine(
         maxBytes: SCENE_MIRROR_MAX_BYTES,
       });
       mirrorRelease?.();
-      mirrorRelease = persistSceneMirror({
-        recorder,
+      const shown = {
         store,
         workspaceId: document.id,
         reference: getWorkspaceDocumentRef(document),
@@ -359,7 +359,25 @@ export function useCanvasEngine(
             : null;
         },
         isSettled: () => !showsLocalPreview(engine?.getLocalScene(), presence),
-      });
+      };
+      const releaseRecording = persistSceneMirror({ recorder, ...shown });
+      const readScreenStill = host.readScreenStill?.bind(host);
+      const releaseStill = readScreenStill
+        ? persistSceneStill({
+            ...shown,
+            readScreenStill,
+            subscribeDocument: (listener) =>
+              document.subscribeRevision(listener),
+            subscribeScene: recorder.subscribe,
+            canvasColor: () => recorder.background()?.[0] ?? null,
+            subscribeCamera: (listener) => state.viewport.subscribe(listener),
+            camera: () => state.viewport.getState(),
+          })
+        : undefined;
+      mirrorRelease = () => {
+        releaseRecording();
+        releaseStill?.();
+      };
       return recorder.host;
     }
 

@@ -10,6 +10,7 @@ vi.mock('@/features/editor/core/render-core/loadSceneMirrorViewer', () => ({
 }));
 vi.mock('@/features/editor/core/render-mirror/sceneMirrorStore', () => ({
   whenSceneMirrorStore: async () => ({
+    readStill: async () => null,
     read: async () => ({
       pageId: 'page',
       firstPage: true,

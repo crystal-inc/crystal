@@ -143,6 +143,7 @@ export const NATIVE_COMMANDS = [
   'read_clipboard_file_entries',
   'read_frame_metrics',
   'read_presentation_state',
+  'read_screen_still',
   'register_animation_clip',
   'register_asset',
   'register_asset_rgba',

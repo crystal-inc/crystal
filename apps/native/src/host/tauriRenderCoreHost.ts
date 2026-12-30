@@ -136,6 +136,8 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *                       |                     |   own render-thread frame timing
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
+ *   readScreenStill     | read_screen_still   | { maxSide } → [u32 w, u32 h] LE ++ rgba, or
+ *                       |                     |   empty. Outside the FIFO: answered at rest
  *   exportNode          | begin_export_node   | { id, scale, format, quality, contentsOnly }
  *                       |                     |   → request id
  *   exportNodePdf       | export_node_pdf     | { id, contentsOnly } → [status u8][reportLen u32][report][pdf]
@@ -181,6 +183,7 @@ import {
   type TraceRef,
   type TraceRefV2,
 } from '@repo/renderer/render-core/trace';
+import type { ScreenStill } from '@repo/renderer/render-core/RenderCoreHost';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
 import { isBulkSceneDelta } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
@@ -199,6 +202,7 @@ import {
 import {
   decodeNativeBytes,
   decodeFrameCommitReply,
+  decodeScreenStill,
   encodeFrame,
   f32Body,
   FRAME_ERROR_STATUSES,
@@ -1252,6 +1256,17 @@ export function createTauriRenderCoreHost(
         },
         () => null,
       );
+    },
+    async readScreenStill(maxSide): Promise<ScreenStill | null> {
+      if (dead) return null;
+      try {
+        // Beside the FIFO, like the metrics poll: the render thread answers once
+        // it is at rest, and no frame may wait behind that.
+        const reply = await invoke('read_screen_still', { maxSide });
+        return isHostAlive() ? decodeScreenStill(reply) : null;
+      } catch {
+        return null;
+      }
     },
     samplePixel(x, y): Promise<RGBA | null> | null {
       // Eyedropper read: async, returned directly. A failure is non-fatal (it

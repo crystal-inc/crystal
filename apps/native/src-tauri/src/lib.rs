@@ -939,6 +939,7 @@ pub fn run() {
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,
+            commands::read_screen_still,
             commands::begin_export_node,
             commands::begin_export_selection,
             commands::begin_export_region,

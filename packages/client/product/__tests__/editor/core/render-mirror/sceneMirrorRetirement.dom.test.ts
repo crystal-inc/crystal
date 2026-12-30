@@ -18,7 +18,7 @@ vi.mock('@/features/editor/core/render-core/loadSceneMirrorViewer', () => ({
   loadSceneMirrorViewer: load,
 }));
 vi.mock('@/features/editor/core/render-mirror/sceneMirrorStore', () => ({
-  whenSceneMirrorStore: async () => ({ read }),
+  whenSceneMirrorStore: async () => ({ read, readStill: async () => null }),
 }));
 
 const stored = {

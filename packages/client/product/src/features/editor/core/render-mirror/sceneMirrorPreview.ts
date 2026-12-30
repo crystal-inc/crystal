@@ -12,6 +12,7 @@ import { subscribeOpeningProgress } from '../opening/openingProgress';
 import {
   whenSceneMirrorStore,
   type SceneMirrorFrame,
+  type StoredSceneStill,
 } from './sceneMirrorStore';
 
 /**
@@ -22,6 +23,10 @@ import {
 const RELEASE_AFTER_MS = 3000;
 /** How soft the picture is while the file loads, in CSS px. */
 const PICTURE_BLUR_PX = 10;
+/** How far a still may be enlarged and still look like the picture under the blur. */
+const STILL_MAX_ENLARGEMENT = 2;
+/** Rounding of the two cameras may leave this much of the canvas uncovered, in CSS px. */
+const STILL_EDGE_PX = 1;
 /** How long opening waits for the account's store before showing the placeholder. */
 const STORE_WAIT_MS = 2000;
 
@@ -51,11 +56,15 @@ interface Preview {
    */
   openedOn: string | null | undefined;
   readonly canvas: HTMLCanvasElement;
+  /** Whether the canvas holds a still, which is drawn once and only ever moved. */
+  still: boolean;
   viewer: SceneMirrorViewer | null;
   /** CSS-pixel camera used by the last raster, and the camera Main shows now. */
   camera: ViewportState | null;
   live: ViewportState | null;
   frame: SceneMirrorFrame | null;
+  /** The canvas colour of the picture, 0xRRGGBB. */
+  canvasColor: number | null;
   container: HTMLElement | null;
   resize: ResizeObserver | null;
   releaseTimer: ReturnType<typeof setTimeout> | null;
@@ -131,6 +140,7 @@ function dispose(preview: Preview): void {
   if (preview.releaseTimer !== null) clearTimeout(preview.releaseTimer);
   preview.resize?.disconnect();
   preview.viewer?.teardown();
+  leave(preview);
   preview.canvas.remove();
   if (current === preview) current = null;
 }
@@ -150,17 +160,52 @@ function place(preview: Preview): void {
   canvas.style.height = `${frame.height}px`;
 }
 
-/** Map the existing pixels to Main without asking the viewer to render again.
+/**
+ * Paint the picture's own canvas behind it. A pan uncovers part of the box
+ * and the blur leaves the picture's edges soft: without this, the colour of
+ * the placeholder would show there, plainly light under a dark page.
+ */
+function paintBehind(preview: Preview): void {
+  if (!preview.container || preview.canvasColor === null) return;
+  preview.container.style.backgroundColor = `#${preview.canvasColor
+    .toString(16)
+    .padStart(6, '0')}`;
+}
+
+/** Take the picture's canvas colour out of the placeholder it leaves. */
+function leave(preview: Preview): void {
+  if (preview.container) preview.container.style.backgroundColor = '';
+  preview.container = null;
+}
+
+/** Map pixels drawn through `base` to the camera `next`.
  * A world point w maps to a + s*w. From that image to b + t*w the
  * compositor therefore applies (b - a*t/s) + (t/s)*imagePoint.
  * The frame origin is already positioned by place(), outside this transform. */
+function moveBetween(base: ViewportState, next: ViewportState) {
+  const k = next.scale / base.scale;
+  return { k, x: next.x - base.x * k, y: next.y - base.y * k };
+}
+
+/** Whether a still fills the whole canvas once moved to `camera`. */
+function fillsView(still: StoredSceneStill, camera: ViewportState): boolean {
+  const { k, x, y } = moveBetween(still.camera, camera);
+  const { width, height } = still.frame;
+  return (
+    k <= STILL_MAX_ENLARGEMENT &&
+    x <= STILL_EDGE_PX &&
+    y <= STILL_EDGE_PX &&
+    x + width * k >= width - STILL_EDGE_PX &&
+    y + height * k >= height - STILL_EDGE_PX
+  );
+}
+
+/** Follow Main without asking the viewer to render again. */
 function followCamera(preview: Preview, next: ViewportState): void {
   preview.live = next;
   const base = preview.camera;
-  if (!base || !preview.viewer) return;
-  const k = next.scale / base.scale;
-  const x = next.x - base.x * k;
-  const y = next.y - base.y * k;
+  if (!base || !(preview.viewer || preview.still)) return;
+  const { k, x, y } = moveBetween(base, next);
   preview.canvas.style.transform =
     k === 1 && x === 0 && y === 0
       ? ''
@@ -169,8 +214,16 @@ function followCamera(preview: Preview, next: ViewportState): void {
 
 function show(preview: Preview): void {
   if (preview.signal.aborted) return;
+  if (preview.still && preview.camera && preview.container) {
+    place(preview);
+    paintBehind(preview);
+    followCamera(preview, preview.live ?? preview.camera);
+    preview.canvas.style.opacity = '1';
+    return;
+  }
   if (preview.viewer && preview.camera && preview.container) {
     place(preview);
+    paintBehind(preview);
     // show measures the backing size from the DOM. A transformed bounding
     // rect would allocate a zoom-sized framebuffer on resize or handoff.
     preview.canvas.style.transform = '';
@@ -178,6 +231,55 @@ function show(preview: Preview): void {
     preview.viewer.show(sceneMirrorViewport(preview.camera));
     preview.canvas.style.opacity = '1';
   }
+}
+
+/** The camera Main opens with, when that is on the page `kept` is of. */
+function openingCamera(
+  preview: Preview,
+  opening: SceneMirrorOpening,
+  kept: { readonly pageId: string; readonly firstPage?: boolean },
+): ViewportState | null {
+  const onOpeningPage =
+    opening.pageId === undefined
+      ? kept.firstPage === true
+      : kept.pageId === opening.pageId;
+  const contradicted =
+    preview.openedOn !== undefined && preview.openedOn !== kept.pageId;
+  return onOpeningPage && !contradicted
+    ? (opening.cameras[kept.pageId] ?? null)
+    : null;
+}
+
+/** Draw the still of the canvas as it last was, when it stands for this opening. */
+function showStill(
+  preview: Preview,
+  opening: SceneMirrorOpening,
+  still: StoredSceneStill,
+): boolean {
+  const camera = openingCamera(preview, opening, still);
+  if (camera === null || !fillsView(still, camera)) return false;
+  const context = preview.canvas.getContext('2d');
+  if (!context) return false;
+  const { canvas } = preview;
+  canvas.width = still.width;
+  canvas.height = still.height;
+  context.putImageData(
+    new ImageData(
+      new Uint8ClampedArray(still.pixels),
+      still.width,
+      still.height,
+    ),
+    0,
+    0,
+  );
+  preview.still = true;
+  preview.pageId = still.pageId;
+  preview.frame = still.frame;
+  preview.canvasColor = still.canvasColor;
+  preview.live ??= camera;
+  preview.camera = still.camera;
+  show(preview);
+  return true;
 }
 
 async function load(preview: Preview): Promise<void> {
@@ -196,16 +298,16 @@ async function load(preview: Preview): Promise<void> {
       return;
     const store = await whenSceneMirrorStore(STORE_WAIT_MS);
     if (preview.signal.aborted) return;
+    const still = store ? await store.readStill(preview.workspaceId) : null;
+    if (preview.signal.aborted) return;
+    if (still !== null && showStill(preview, opening, still)) {
+      await afterCanvasPaintOpportunity();
+      return;
+    }
     const stored = store ? await store.read(preview.workspaceId) : null;
     if (preview.signal.aborted || stored === null) return;
-    const camera = opening.cameras[stored.pageId];
-    const onOpeningPage =
-      opening.pageId === undefined
-        ? stored.firstPage === true
-        : stored.pageId === opening.pageId;
-    const contradicted =
-      preview.openedOn !== undefined && preview.openedOn !== stored.pageId;
-    if (!onOpeningPage || contradicted || !camera) return;
+    const camera = openingCamera(preview, opening, stored);
+    if (camera === null) return;
     preview.pageId = stored.pageId;
     let viewer: SceneMirrorViewer;
     try {
@@ -231,6 +333,7 @@ async function load(preview: Preview): Promise<void> {
     preview.viewer = viewer;
     preview.camera = camera;
     preview.frame = stored.frame ?? null;
+    preview.canvasColor = stored.recording.background?.[0] ?? null;
     show(preview);
     await afterCanvasPaintOpportunity();
   } finally {
@@ -287,10 +390,12 @@ export function attachSceneMirrorPreview(
       pageId: null,
       openedOn: undefined,
       canvas,
+      still: false,
       viewer: null,
       camera: null,
       live: null,
       frame: null,
+      canvasColor: null,
       container: null,
       resize: null,
       releaseTimer: null,
@@ -303,6 +408,7 @@ export function attachSceneMirrorPreview(
   } else {
     if (preview.releaseTimer !== null) clearTimeout(preview.releaseTimer);
     preview.releaseTimer = null;
+    leave(preview);
     container.appendChild(preview.canvas);
     preview.container = container;
   }
@@ -313,7 +419,7 @@ export function attachSceneMirrorPreview(
   show(attached);
   return () => {
     if (attached.container !== container) return;
-    attached.container = null;
+    leave(attached);
     attached.resize?.disconnect();
     attached.resize = null;
     if (attached.signal.aborted) {

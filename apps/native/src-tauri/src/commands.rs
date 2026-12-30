@@ -35,8 +35,8 @@
 //! to swallow. `frame_commit` is the one value call whose rejection the TS maps to
 //! render-core's `-100` status (then idles); the void calls just latch.
 //!
-//! The exports and `sample_pixels` are the exception: a failed bake or pixel read
-//! resolves to null TS-side and never latches, because a one-shot user action
+//! The exports, `sample_pixels` and `read_screen_still` are the exception: a failed
+//! bake or pixel read resolves to null TS-side and never latches, because a one-shot user action
 //! failing is not a render fault.
 
 use std::sync::{Arc, Mutex};
@@ -826,6 +826,35 @@ pub async fn sample_pixels(
     .await
     .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
+}
+
+/// `read_screen_still`: `{ maxSide }` → `[u32 width, u32 height]` LE ++ RGBA bytes
+/// of the settled screen, reduced to at most `maxSide` device pixels a side.
+/// Empty when nothing was painted yet or the read failed.
+#[tauri::command]
+pub async fn read_screen_still(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    max_side: i32,
+) -> Result<Response, String> {
+    log_first_command("read_screen_still");
+    let host = clone_output_host(state.inner(), &request)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        host.screen_still(max_side)
+            .map(|still| still.map_or_else(Vec::new, screen_still_body))
+            .map_err(|_| "host dead".to_string())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
+}
+
+fn screen_still_body(still: render_core::render::ScreenStill) -> Vec<u8> {
+    let mut body = Vec::with_capacity(8 + still.pixels.len());
+    body.extend_from_slice(&still.width.to_le_bytes());
+    body.extend_from_slice(&still.height.to_le_bytes());
+    body.extend_from_slice(&still.pixels);
+    body
 }
 
 trait StoredExportTicket {

@@ -12,7 +12,7 @@ use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportFormat, RegionExportRequest,
     SelectionExportRequest,
 };
-use crate::render::Viewport;
+use crate::render::{ScreenStill, Viewport};
 #[cfg(debug_assertions)]
 use crate::trace::NativeTraceRuntime;
 
@@ -920,6 +920,12 @@ impl RenderHost {
 
     pub fn sample_pixels(&self, x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>, HostDead> {
         self.request(|reply| Msg::SamplePixels { x, y, w, h, reply })
+    }
+
+    /// The settled screen reduced to at most `max_side` device pixels a side,
+    /// `None` before it was ever painted (see `RenderState::screen_still`).
+    pub fn screen_still(&self, max_side: i32) -> Result<Option<ScreenStill>, HostDead> {
+        self.request(|reply| Msg::ScreenStill { max_side, reply })
     }
 
     pub fn begin_node_export(&self, request: NodeExportRequest) -> Result<ExportTicket, HostDead> {
